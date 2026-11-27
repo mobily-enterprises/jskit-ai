@@ -1183,6 +1183,19 @@ the last run's largest app server reached.**
   files still finish and report: look for what it leaves open (a server, child
   process, timer or socket) or a test without a timeout. A file with its own
   bound is stopped at twice that bound.
+- A file whose tests have all ended but whose process is still running 10
+  seconds later (the linger bound, `lingerMs`; its `after` hooks run within
+  it) is stopped too, and fails the run by name with what its process still
+  holds open, from `process.getActiveResourcesInfo()` read inside it, less
+  its own stdout and stderr, and stdin unless something reads it: `Timeout`
+  for an interval or timer, `TCPServerWrap` for a listening server,
+  `TCPSocketWrap` for a connection, `ProcessWrap` for a child process,
+  `PipeWrap` for a pipe or stdin being read. A test left it running: close
+  it in the test or an `after` hook. A file's process normally ends within
+  moments of its last test, and the report says the longest any took
+  against the bound. Files marked `alone` or `network` get the same bound. A
+  suite whose measured cleanup needs longer sets `lingerMs` in
+  `test-time-bounds.json`, with the measurement in the commit that raises it.
 
 Why: `jskit test` and `testConcurrency()` read one budget, so every runner
 uses the machine without starving the other runs on it.

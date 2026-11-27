@@ -13,7 +13,7 @@ import * as testBudget from "../scripts/test-budget.mjs";
 import { testConcurrency } from "../scripts/test-budget.mjs";
 import { browserTestWorkers } from "../scripts/browser-tests.mjs";
 import { planTestRuns, withTimeReporter } from "../scripts/test-command.mjs";
-import { checkTestTimes, FILE_TIMES, fileStop } from "../scripts/test-time-report.mjs";
+import { checkTestTimes, FILE_TIMES, fileStop, writeFileStops } from "../scripts/test-time-report.mjs";
 import { checkTestRuns, formatTestRunsReport } from "../scripts/test-runs.mjs";
 import { useTestAppEnvironment } from "../scripts/test-environment.mjs";
 
@@ -372,10 +372,44 @@ test("a file still running is stopped at twice its bound, or sooner at ten times
   assert.deepEqual(fileStop({ bound: 1, recorded: 50 }), { ms: 2000, reason: "past twice its 0.0 s bound" });
 });
 
+test("every file gets the linger bound, 10 s unless test-time-bounds.json sets lingerMs, a positive number like the others", async () => {
+  await withProject({}, async (root) => {
+    const files = ["test/a.test.js", "test/b.test.js"];
+    const lingerBounds = async () => Object.values(JSON.parse(await readFile(writeFileStops({ cwd: root, files, directory: root }), "utf8")))
+      .map(({ file, lingerMs }) => [file, lingerMs]);
+    assert.deepEqual(await lingerBounds(), [["test/a.test.js", 10_000], ["test/b.test.js", 10_000]]);
+    // A file with its own bound keeps the run's linger bound.
+    await writeFile(path.join(root, "test-time-bounds.json"), JSON.stringify({ lingerMs: 30_000, files: { "test/b.test.js": 60_000 } }));
+    assert.deepEqual(await lingerBounds(), [["test/a.test.js", 30_000], ["test/b.test.js", 30_000]]);
+    await writeFile(path.join(root, "test-time-bounds.json"), JSON.stringify({ lingerMs: 0 }));
+    assert.throws(() => writeFileStops({ cwd: root, files, directory: root }),
+      /^Error: test-time-bounds\.json: lingerMs must be a positive number of milliseconds\.$/u);
+  });
+});
+
+test("the time report fails a file that outlived its last test, naming what held it open, and says how long files lived on", () => {
+  const bounds = { runMs: 45 * 60_000, fileMs: 10 * 60_000, lingerMs: 10_000, files: { "test/linger.test.js": 5000 } };
+  const { overruns, report } = checkTestTimes({
+    bounds,
+    // The lingering file's time is past its own bound only because it lingered: it is named once, for lingering.
+    files: { "test/a.test.js": 1200, "test/linger.test.js": 11_500 },
+    tests: [],
+    wallMs: 12_000,
+    lingered: [{ file: "test/linger.test.js", ms: 10_003, resources: ["Timeout", "TCPServerWrap"] }],
+    exited: [{ file: "test/a.test.js", ms: 40 }, { file: "test/b.test.js", ms: 310 }]
+  });
+  assert.deepEqual(overruns, ["test/linger.test.js outlived its last test by 10.0 s and was stopped, held open by: Timeout, " +
+    "TCPServerWrap. Close what its tests leave open (an interval, a server, a socket, a child process) in the test or an after hook."]);
+  assert.match(report, /^jskit test: the longest a file's process lived after its last test, time \/ bound: 0\.3 s \/ 10\.0 s {2}test\/b\.test\.js$/mu);
+  const unnamed = checkTestTimes({ bounds, files: {}, tests: [], wallMs: 1, lingered: [{ file: "test/x.test.js", ms: 10_000, resources: [] }] });
+  assert.match(unnamed.overruns[0], /held open by: nothing process\.getActiveResourcesInfo\(\) lists\./u);
+  assert.doesNotMatch(unnamed.report, /lived after its last test/u);
+});
+
 test("jskit test stops a file that never finishes, fails it by name and still runs and reports the other files", async () => {
   await withProject({
-    // Its test passes, but the interval it leaves open would keep its process running for ever.
-    "test/hang.test.js": "import test from \"node:test\";\ntest(\"leaves an interval open\", () => { setInterval(() => {}, 60_000); });\n",
+    // Its test never ends, and the interval it starts keeps its process running for ever.
+    "test/hang.test.js": "import test from \"node:test\";\ntest(\"never ends\", () => new Promise(() => { setInterval(() => {}, 60_000); }));\n",
     "test/quick.test.js": "import test from \"node:test\";\ntest(\"quick\", () => {});\n",
     "test/skips.test.js": "import test from \"node:test\";\ntest(\"needs a database\", { skip: \"no database\" }, () => {});\n",
     "test-time-bounds.json": { files: { "test/hang.test.js": 500 } }
@@ -387,7 +421,7 @@ test("jskit test stops a file that never finishes, fails it by name and still ru
       .then(() => null, (error) => error);
     assert.equal(failure?.signal, null);
     assert.equal(failure?.code, 1);
-    assert.match(failure.stdout, /pass 2\b/u);
+    assert.match(failure.stdout, /pass 1\b/u);
     assert.match(failure.stdout, /fail 1\b/u);
     assert.match(failure.stdout, /^✖ test\/hang\.test\.js \(/mu);
     // The stopped file never reported its own time: the report counts the two that finished.
@@ -438,6 +472,8 @@ test("jskit test stops a file still running past the linger bound after its last
     assert.match(failure.stdout, /^✔ declared late \(/mu, said);
     assert.equal(failure.stdout.match(/^✔ in a CommonJS file \(/gmu)?.length, 1, said);
     assert.match(failure.stderr, /^ {2}[\d.]+ s \/ 10\.0 min {2}test\/quick\.test\.js$/mu, said);
+    // How long the other files' processes lived after their last test, against the bound.
+    assert.match(failure.stderr, /^jskit test: the longest a file's process lived after its last test, time \/ bound: [\d.]+ s \/ 1\.5 s {2}test\/(?:quick\.test\.js|declared-late\.test\.js|common\.test\.cjs)$/mu, said);
     const recorded = JSON.parse(await readFile(path.join(root, FILE_TIMES), "utf8"));
     assert.deepEqual(Object.keys(recorded).sort(), ["test/common.test.cjs", "test/declared-late.test.js", "test/quick.test.js"]);
   });

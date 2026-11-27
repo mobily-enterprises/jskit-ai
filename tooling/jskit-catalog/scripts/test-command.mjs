@@ -28,7 +28,8 @@ import {
 // --test-shard=<index>/<total> it runs only its shard's alone files, picked the way node --test picks a shard's files.
 // Given no files, it fails instead of leaving out a file under tests/ named as a test that node's default misses.
 // Every run also reports to test-time-report.mjs, which times the command's files against coarse bounds, and preloads
-// test-file-stop.mjs, which stops a file still running at a generous multiple of its time. With --databases, a run whose
+// test-file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
+// after its last test, naming what its process still has open. Marked files get the same. With --databases, a run whose
 // test databases let fewer files run at once than the budget asked for (no usable TEST_DB_NAME, or copies the database
 // user may not create) says so, and why, at its start and its end, and fails once its tests have run: a machine that
 // should run files in parallel never silently runs them one at a time. A budget set to what the databases allow

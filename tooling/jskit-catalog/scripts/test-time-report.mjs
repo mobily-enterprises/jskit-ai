@@ -2,16 +2,17 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import path from "node:path";
 import process from "node:process";
 import { toPosixPath } from "./files.mjs";
-import { STOPPED_PREFIX } from "./test-file-stop.mjs";
+import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeResources } from "./test-file-stop.mjs";
 
 // How long `jskit test` took, file by file. The node --test reporter below runs beside a run's own reporters and writes
 // the run's file and top-level test durations to the file `jskit test` names. After its last run, `jskit test` lists the
 // ten slowest files and tests, records each file's time in node_modules/.cache/jskit-test/file-times.json, and fails
 // when a file or the whole command went past a coarse bound that only a clearly broken suite reaches: a file waiting
 // out its timeouts, a suite that would run for hours. An application whose measured suite needs more writes its own
-// bounds in test-time-bounds.json, `{ "runMs": ..., "fileMs": ..., "files": { "<path>": ... } }`, with the measurement.
-// A file that has not finished by a generous multiple of its time is stopped while it runs (test-file-stop.mjs), so
-// one file that never ends fails by name instead of holding up the whole run until a runner's own ceiling ends it.
+// bounds in test-time-bounds.json, `{ "runMs": ..., "fileMs": ..., "lingerMs": ..., "files": { "<path>": ... } }`, with
+// the measurement. A file that has not finished by a generous multiple of its time is stopped while it runs
+// (test-file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
+// own ceiling ends it; so is a file still running `lingerMs` after its last test, naming what keeps it running.
 const SHOWN = 10;
 // Stops a file at twice its bound (at least two seconds, well past any file's start-up), or at ten times its recorded
 // time (at least two minutes, more than a cold compile cache or a loaded machine needs), whichever comes first. A file
@@ -21,7 +22,13 @@ const STOP_BOUND_MIN_MS = 2000;
 const STOP_RECORDED_TIMES = 10;
 const STOP_RECORDED_MIN_MS = 2 * 60_000;
 const BOUNDS_FILE = "test-time-bounds.json";
-const DEFAULT_BOUNDS = Object.freeze({ runMs: 45 * 60_000, fileMs: 10 * 60_000, files: Object.freeze({}) });
+// The linger bound: a file's process ends within moments of its last test and its after hooks, so one still running
+// LINGER_MS later has something open that its tests left running. Measured on the office test host (27 Nov 2026,
+// every JSKIT workspace's suite, 1221 files three at a time, load 4-12): the longest any suite's file lived after its
+// last test was 2.0 s (oidc-issuer-core's backchannel.test.js, whose test leaves a 2 s race timer running), then
+// 1.0 s (realtime's providerRuntime.test.js, a 1 s one), 0.2 s in six suites and 0.1 s or less in the other 42.
+const LINGER_MS = 10_000;
+const DEFAULT_BOUNDS = Object.freeze({ runMs: 45 * 60_000, fileMs: 10 * 60_000, lingerMs: LINGER_MS, files: Object.freeze({}) });
 const FILE_TIMES = path.join("node_modules", ".cache", "jskit-test", "file-times.json");
 
 const seconds = (ms) => (ms >= 60_000 ? `${(ms / 60_000).toFixed(1)} min` : `${(ms / 1000).toFixed(1)} s`);
@@ -68,7 +75,8 @@ function readTestTimeBounds(cwd) {
   if (!existsSync(file)) return DEFAULT_BOUNDS;
   const own = JSON.parse(readFileSync(file, "utf8"));
   const bounds = { ...DEFAULT_BOUNDS, ...own, files: { ...own.files } };
-  for (const [name, ms] of [["runMs", bounds.runMs], ["fileMs", bounds.fileMs], ...Object.entries(bounds.files)]) {
+  for (const [name, ms] of [["runMs", bounds.runMs], ["fileMs", bounds.fileMs], ["lingerMs", bounds.lingerMs],
+    ...Object.entries(bounds.files)]) {
     if (!(Number.isFinite(ms) && ms > 0)) throw new Error(`${BOUNDS_FILE}: ${name} must be a positive number of milliseconds.`);
   }
   return bounds;
@@ -88,7 +96,8 @@ function fileStop({ bound, recorded }) {
 }
 
 /**
- * Writes when each of the run's files is stopped, keyed by its absolute path, for test-file-stop.mjs; returns the file.
+ * Writes when each of the run's files is stopped, keyed by its absolute path, for test-file-stop.mjs, and how long
+ * after its last test (`lingerMs`, the same for every file); returns the file.
  * @param {{ cwd: string, files: string[], directory: string }} options `files`: the run's test files, relative to cwd
  */
 function writeFileStops({ cwd, files, directory }) {
@@ -97,7 +106,11 @@ function writeFileStops({ cwd, files, directory }) {
   const stops = Object.fromEntries(files.map((file) => [
     path.resolve(cwd, file),
     // A file's own bound is the application's measured statement of its time, so it alone sets the stop.
-    { file, ...fileStop(file in bounds.files ? { bound: bounds.files[file] } : { bound: bounds.fileMs, recorded: recorded[file] }) }
+    {
+      file,
+      ...fileStop(file in bounds.files ? { bound: bounds.files[file] } : { bound: bounds.fileMs, recorded: recorded[file] }),
+      lingerMs: bounds.lingerMs
+    }
   ]));
   const stopsFile = path.join(directory, "file-stops.json");
   writeFileSync(stopsFile, JSON.stringify(stops));
@@ -106,15 +119,23 @@ function writeFileStops({ cwd, files, directory }) {
 
 /**
  * The slowest files and tests of a `jskit test` command against its bounds, and the bounds it went past.
- * @param {{ bounds: { runMs: number, fileMs: number, files: Record<string, number> }, files: Record<string, number>,
- *   tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
- *   stopped?: Array<{ file: string, ms: number, reason: string }> }} times `stopped`: the files stopped while running
+ * @param {{ bounds: { runMs: number, fileMs: number, lingerMs?: number, files: Record<string, number> },
+ *   files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
+ *   stopped?: Array<{ file: string, ms: number, reason: string }>,
+ *   lingered?: Array<{ file: string, ms: number, resources: string[] }>,
+ *   exited?: Array<{ file: string, ms: number }> }} times `stopped`: the files stopped while running; `lingered`: those
+ *   stopped after their last test, with what was still open; `exited`: how long after its last test each other file's
+ *   process ended
  */
-function checkTestTimes({ bounds, files, tests, wallMs, stopped = [] }) {
+function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [] }) {
   const rows = Object.entries(files).map(([name, ms]) => ({ name, ms, bound: bounds.files[name] ?? bounds.fileMs }));
+  const ended = new Set([...stopped, ...lingered].map((stop) => stop.file));
   const overruns = [
     ...stopped.map((stop) => `${stop.file} was stopped after ${seconds(stop.ms)}, ${stop.reason}: it did not finish.`),
-    ...rows.filter((row) => row.ms > row.bound && !stopped.some((stop) => stop.file === row.name))
+    ...lingered.map((stop) => `${stop.file} outlived its last test by ${seconds(stop.ms)} and was stopped, held open by: ` +
+      `${describeResources(stop.resources)}. Close what its tests leave open (an interval, a server, a socket, a child ` +
+      "process) in the test or an after hook."),
+    ...rows.filter((row) => row.ms > row.bound && !ended.has(row.name))
       .map((row) => `${row.name} took ${seconds(row.ms)}, past its ${seconds(row.bound)} bound.`)
   ];
   if (wallMs > bounds.runMs) overruns.push(`The run took ${seconds(wallMs)}, past its ${seconds(bounds.runMs)} bound.`);
@@ -125,6 +146,11 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [] }) {
     ...[...tests].sort((a, b) => b.ms - a.ms).slice(0, SHOWN)
       .map((entry) => `  ${seconds(entry.ms)}  ${entry.file}: ${entry.name.slice(0, 120)}`)
   ];
+  const longest = [...exited].sort((a, b) => b.ms - a.ms)[0];
+  if (longest) {
+    lines.push(`jskit test: the longest a file's process lived after its last test, time / bound: ` +
+      `${seconds(longest.ms)} / ${seconds(bounds.lingerMs ?? LINGER_MS)}  ${longest.file}`);
+  }
   if (overruns.length > 0) {
     lines.push(
       "jskit test: past a time bound, so something is clearly broken:",
@@ -136,24 +162,30 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [] }) {
 }
 
 /**
- * Reads what the runs' reporters wrote and which files test-file-stop.mjs stopped, and records each finished file's
- * time for the next command (a stopped file, one that skipped a test, and every file of a run filtered to some of its
- * tests keep the time they last finished all their tests in, since the next stop is reckoned from it). A run whose
- * reporters were replaced (inside another node --test run) wrote nothing, and has no times unless a file was stopped.
+ * Reads what the runs' reporters wrote, which files test-file-stop.mjs stopped and how long after its last test each
+ * other file's process ended, and records each finished file's time for the next command (a stopped file, one that
+ * skipped a test, and every file of a run filtered to some of its tests keep the time they last finished all their
+ * tests in, since the next stop is reckoned from it). A run whose reporters were replaced (inside another node --test
+ * run) wrote nothing, and has no times unless a file was stopped.
  * @param {{ cwd: string, collected: string[], directory: string, filtered?: boolean }} options
  *   `collected`: the reporters' destination files; `directory`: where the stopped files are written; `filtered`: the run
  *   ran only the tests a name pattern or `only` picked
  * @returns {{ files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>,
- *   stopped: Array<{ file: string, ms: number, reason: string }> } | null}
+ *   stopped: Array<{ file: string, ms: number, reason: string }>,
+ *   lingered: Array<{ file: string, ms: number, resources: string[] }>, exited: Array<{ file: string, ms: number }> } | null}
  */
 function recordTestTimes({ cwd, collected, directory, filtered = false }) {
   const runs = collected.filter((file) => existsSync(file) && readFileSync(file, "utf8").trim())
     .map((file) => JSON.parse(readFileSync(file, "utf8")));
-  const stopped = readdirSync(directory).filter((name) => name.startsWith(STOPPED_PREFIX)).sort()
+  const written = readdirSync(directory).sort();
+  const read = (prefix) => written.filter((name) => name.startsWith(prefix))
     .map((name) => JSON.parse(readFileSync(path.join(directory, name), "utf8")));
+  const stopped = read(STOPPED_PREFIX);
+  const lingered = read(LINGERED_PREFIX);
   const files = Object.assign({}, ...runs.map((run) => run.files));
-  if (Object.keys(files).length === 0 && stopped.length === 0) return null;
-  const unrepresentative = new Set([...stopped.map((stop) => stop.file), ...runs.flatMap((run) => run.skipped ?? [])]);
+  if (Object.keys(files).length === 0 && stopped.length === 0 && lingered.length === 0) return null;
+  const unrepresentative = new Set([...stopped, ...lingered].map((stop) => stop.file)
+    .concat(runs.flatMap((run) => run.skipped ?? [])));
   const finished = filtered ? {} : Object.fromEntries(Object.entries(files).filter(([name]) => !unrepresentative.has(name)));
   const record = path.join(cwd, FILE_TIMES);
   const recorded = readRecordedTimes(cwd);
@@ -161,7 +193,7 @@ function recordTestTimes({ cwd, collected, directory, filtered = false }) {
   // Written whole, then renamed, so a command beside this one never reads half a file.
   writeFileSync(`${record}.${process.pid}`, `${JSON.stringify({ ...recorded, ...finished }, null, 2)}\n`);
   renameSync(`${record}.${process.pid}`, record);
-  return { files, tests: runs.flatMap((run) => run.tests), stopped };
+  return { files, tests: runs.flatMap((run) => run.tests), stopped, lingered, exited: read(EXITED_PREFIX) };
 }
 
 /**
