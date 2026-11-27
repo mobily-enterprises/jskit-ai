@@ -1193,10 +1193,13 @@ the last run's largest app server reached.**
   for an interval or timer, `TCPServerWrap` for a listening server,
   `TCPSocketWrap` for a connection, `ProcessWrap` for a child process,
   `PipeWrap` for a pipe or stdin being read. A test left it running: close
-  it in the test or an `after` hook. A file's process normally ends within
-  moments of its last test, and the report says the longest any took
-  against the bound. Files marked `alone` or `network` get the same bound. A
-  suite whose measured cleanup needs longer sets `lingerMs` in
+  it in the test or an `after` hook. A file still busy past the bound with
+  nothing open fails the run as `busy, not held open`, with how long it
+  lived on, whether its stop met it late or it ended by itself first: finish
+  the work it does after its last test within the tests. A file's process
+  normally ends within moments of its last test, and the report says the
+  longest any took against the bound. Files marked `alone` or `network` get
+  the same bound. A suite whose measured cleanup needs longer sets `lingerMs` in
   `test-time-bounds.json`, with the measurement in the commit that raises it.
 
 Why: `jskit test` and `testConcurrency()` read one budget, so every runner

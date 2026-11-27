@@ -483,7 +483,7 @@ Exports
 - `LINGERED_PREFIX`
 - `STOPPED_PREFIX`
 - `STOPS_VARIABLE`
-- `describeResources(resources)`
+- `describeHold(resources)`
 Local functions
 - `stdioHandle(fd)`
 - `heldOpen()`
