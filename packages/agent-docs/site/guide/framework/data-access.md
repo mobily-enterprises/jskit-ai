@@ -860,8 +860,10 @@ other than its id, takes `limit: 1`, one statement as `lock(id)` is
 (`workspaces.memberships.lockByWorkspaceIdAndUserId` locks its membership so).
 Without either, `lockWhere` locks every match in id order (on MySQL and MariaDB
 in the order of the index it reads, below), at most 1,000 (more throw), and
-PostgreSQL reads them once more under its locks, for a row that started to
-match while it waited; with a `limit` it stops once it holds that many. A
+on PostgreSQL it is two statements by design: it reads them once more under
+its locks, for a row that started to match while it waited; with a `limit` it
+stops once it holds that many. Lock rows whose ids you know with
+`lockMany(ids, txOptions)`, one statement on PostgreSQL, MySQL and MariaDB. A
 `limit` outside 1 to 1,000, or a `sort` on no stored field, is refused before
 any statement.
 

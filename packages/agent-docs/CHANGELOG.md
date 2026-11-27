@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The data access guide says `lockWhere` on PostgreSQL is two statements by design (it reads once more under its locks, for a row that started to match while it waited, until it holds its `limit`), and that rows whose ids are known take `lockMany(ids, txOptions)`, one statement on PostgreSQL, MySQL and MariaDB.
 - The authentication guide's Sign-in protection says that on mobilynet nothing needs setting: mobilynet gives every app it runs `MOBILYNET_EDGE_ADDRESSES`, its edge's addresses, and with `TRUSTED_PROXIES` unset the server believes those and `loopback`, refusing at startup any entry that is not one IPv4 or IPv6 address; elsewhere, set `TRUSTED_PROXIES`, which when set is the whole list. The existing application migration, initial scaffolding (Other names), Package an App with Nix and Security pass pages, and the foundations' `server.js`, say the same where they name `TRUSTED_PROXIES`.
 
 - The Material 3 guide's Actions item lists `ShellPageAction`'s `close`, a page's way out where the bar has no Up arrow, which every bar shows, as it does the `primary` action; the record form actions guide says `CrudAddEditScreen`'s Cancel there is one.
