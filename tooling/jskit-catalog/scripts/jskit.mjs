@@ -18,10 +18,10 @@ import { checkManifestCapabilities, formatManifestCapabilitiesReport } from "./m
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
 import { checkPackageNix, formatPackageNixReport, packageNix } from "./package-nix.mjs";
 import { checkProject, updateProject } from "./project-packages.mjs";
-import { runTests } from "./test-command.mjs";
-import { runMigrationHistory } from "./test-databases.mjs";
-import { checkTestRuns, formatTestRunsReport } from "./test-runs.mjs";
-import { checkTestSources, formatTestSourcesReport } from "./test-sources.mjs";
+import { runTests } from "./testing/command.mjs";
+import { runMigrationHistory } from "./testing/databases.mjs";
+import { checkTestRuns, formatTestRunsReport } from "./testing/runs.mjs";
+import { checkTestSources, formatTestSourcesReport } from "./testing/sources.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const PACKAGE_ROOT = path.resolve(path.dirname(SCRIPT_PATH), "..");

@@ -14,7 +14,7 @@ import { createJskitClientBootstrapPlugin } from "../../../packages/kernel/clien
 import { buildFrontend } from "../scripts/browser-test-build.mjs";
 import { SETTINGS_VARIABLE, browserTestConfig, browserTestServerPeakBytes, browserTestWorkers } from "../scripts/browser-tests.mjs";
 import { discoverProjectManifests } from "../scripts/project-manifests.mjs";
-import { checkTestRuns } from "../scripts/test-runs.mjs";
+import { checkTestRuns } from "../scripts/testing/runs.mjs";
 
 const SERVERS = fileURLToPath(new URL("../scripts/browser-test-servers.mjs", import.meta.url));
 const TIMES_REPORTER = fileURLToPath(new URL("../scripts/browser-test-times.mjs", import.meta.url));

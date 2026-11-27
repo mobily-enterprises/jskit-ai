@@ -8,7 +8,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { planTestRuns } from "../scripts/test-command.mjs";
+import { planTestRuns } from "../scripts/testing/command.mjs";
 import {
   NETWORK_GUARD_PRELOAD,
   NETWORK_GUARD_VARIABLE,
@@ -16,7 +16,7 @@ import {
   isAllowedTestHost,
   networkGuardEnvironment,
   withoutNetworkGuard
-} from "../scripts/test-network-guard.mjs";
+} from "../scripts/testing/network-guard.mjs";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));

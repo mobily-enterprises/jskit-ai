@@ -1,6 +1,6 @@
 // The test network guard: a test, and every app server and process it starts, reaches only this machine and the test
 // database. `jskit test` and the browser test servers give their processes NODE_OPTIONS with the guard's preload
-// (test-network-guard-preload.mjs), so a process those start with the same environment is guarded too. Every outbound
+// (network-guard-preload.mjs), so a process those start with the same environment is guarded too. Every outbound
 // TCP connection a guarded Node process makes passes through net.Socket.prototype.connect (net.connect, tls.connect,
 // http and https agents, fetch); the guard lets through loopback addresses, `localhost` names, unix sockets and named
 // pipes, and the database host the environment names (DB_HOST, DATABASE_URL's host, read when the connection is made),
@@ -9,14 +9,14 @@
 // it. A test that reaches a real outside service (an AI provider, a payment or mail API, a hosting API) costs money,
 // sends real messages or changes real data whenever a developer's keys sit in the environment the test inherits. A file
 // that must reach one says why on its first line, `// jskit-test: network - <reason>`, and `jskit test` runs it
-// without the guard (test-command.mjs).
+// without the guard (command.mjs).
 import net from "node:net";
 import process from "node:process";
 
 const NETWORK_REFUSED_CODE = "JSKIT_TEST_NETWORK_REFUSED";
 // Names the command whose processes are guarded, for the refusal: `jskit test` or `jskit browser tests`.
 const NETWORK_GUARD_VARIABLE = "JSKIT_TEST_NETWORK_GUARD";
-const NETWORK_GUARD_PRELOAD = new URL("./test-network-guard-preload.mjs", import.meta.url).href;
+const NETWORK_GUARD_PRELOAD = new URL("./network-guard-preload.mjs", import.meta.url).href;
 const PRELOAD_OPTION = `--import=${NETWORK_GUARD_PRELOAD}`;
 const INSTALLED = Symbol.for("@jskit-ai/jskit-catalog/testNetworkGuard");
 const BROWSER_TESTS = "jskit browser tests";

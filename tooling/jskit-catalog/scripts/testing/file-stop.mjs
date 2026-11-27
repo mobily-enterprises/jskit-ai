@@ -1,6 +1,6 @@
 // Preloaded (`--import`) by `jskit test` into every process of its node --test runs. In a test file's own process
 // (node --test starts one per file, with NODE_TEST_CONTEXT set), it stops the file at the time `jskit test` gave it
-// (fileStop in test-time-report.mjs): a file that never finishes, because a test has no timeout or a server, child
+// (fileStop in time-report.mjs): a file that never finishes, because a test has no timeout or a server, child
 // process, timer or socket was left open, then fails by name and the rest of the run still finishes and reports. It
 // also stops a file whose tests have all ended but whose process is still running `lingerMs` after its last test (the
 // linger bound): something its tests left open, an interval, a server, a socket or a child process, keeps it alive.

@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileExists, toPosixPath } from "./files.mjs";
+import { fileExists, toPosixPath } from "../files.mjs";
 
 // The test-run part of plain `jskit check`: every test run uses the machine's test budget, so a suite neither runs one
 // file at a time nor overwhelms the machine. A package script runs node's test runner through `jskit test`, passes no

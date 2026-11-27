@@ -1,15 +1,15 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import { fileExists } from "./files.mjs";
-import { formatSkipped, lintSkipped } from "./lint-ignores.mjs";
-import { DEFAULT_PATTERN, findTestFiles } from "./test-command.mjs";
-import { excusedWait, scanSource } from "./test-sources-scan.mjs";
+import { fileExists } from "../files.mjs";
+import { formatSkipped, lintSkipped } from "../lint-ignores.mjs";
+import { DEFAULT_PATTERN, findTestFiles } from "./command.mjs";
+import { excusedWait, scanSource } from "./sources-scan.mjs";
 
 // The test-source part of plain `jskit check`: what an app's tests, test scripts, CI workflows and Vite config hold that
 // makes a run slow, fragile or unsafe, each found by its shape:
 // - test/fixed-sleep: a test file waits a fixed time instead of for its condition. A timer racing another wait in
 //   `Promise.race([...])` bounds that wait, and a wait in a loop that re-reads its condition each round is a poll's
-//   interval: neither is reported (test-sources-scan.mjs). The fixed waits a test needs, a window that proves nothing
+//   interval: neither is reported (sources-scan.mjs). The fixed waits a test needs, a window that proves nothing
 //   happens (no second read within it) or the latency a stand-in simulates, say so on the line before:
 //   `// jskit-test: fixed-wait - <what the window proves, or the latency the stand-in simulates>`; a marker without a
 //   reason is a finding itself.

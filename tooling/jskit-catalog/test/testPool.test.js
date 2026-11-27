@@ -6,11 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
-import { runTestPool } from "../scripts/test-command.mjs";
-import { FILE_TIMES } from "../scripts/test-time-report.mjs";
+import { runTestPool } from "../scripts/testing/command.mjs";
+import { FILE_TIMES } from "../scripts/testing/time-report.mjs";
 
 const execFileAsync = promisify(execFile);
-const TEST_COMMAND = new URL("../scripts/test-command.mjs", import.meta.url).href;
+const TEST_COMMAND = new URL("../scripts/testing/command.mjs", import.meta.url).href;
 
 async function withProject(files, run) {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-test-pool-"));
@@ -49,7 +49,7 @@ const marks = process.env.POOL_MARKS;
 test("${self} runs beside ${other}, in its group's directory and environment", async () => {
   assert.equal(process.cwd(), path.dirname(path.dirname(fileURLToPath(import.meta.url))));
   assert.equal(path.basename(process.cwd()), process.env.POOL_GROUP);
-  assert.equal(/test-network-guard-preload/u.test(process.env.NODE_OPTIONS ?? ""), ${!network});
+  assert.equal(/network-guard-preload/u.test(process.env.NODE_OPTIONS ?? ""), ${!network});
   writeFileSync(path.join(marks, "${self}.running"), "");
   const deadline = Date.now() + 10_000;
   while (!existsSync(path.join(marks, "${other}.running")) && !existsSync(path.join(marks, "${other}.done")) && Date.now() < deadline) {

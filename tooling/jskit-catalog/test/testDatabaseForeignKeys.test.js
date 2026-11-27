@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import knexLib from "knex";
-import { foreignKeyCheckFor } from "../scripts/test-databases.mjs";
+import { foreignKeyCheckFor } from "../scripts/testing/databases.mjs";
 
 // The project sits inside the repository, so its modules resolve the workspace's @jskit-ai packages.
 const HERE = fileURLToPath(new URL("./", import.meta.url));

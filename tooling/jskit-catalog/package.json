@@ -16,7 +16,7 @@
     ".": "./catalog/packages.json",
     "./packages": "./catalog/packages.json",
     "./project-packages": "./scripts/project-packages.mjs",
-    "./test-budget": "./scripts/test-budget.mjs",
+    "./test-budget": "./scripts/testing/budget.mjs",
     "./browser-tests": "./scripts/browser-tests.mjs",
     "./package.json": "./package.json"
   },

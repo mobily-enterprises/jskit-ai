@@ -10,7 +10,7 @@ import {
 } from "./pattern-assets.mjs";
 import { collectSingletonPackageIds, discoverFrameworkPackages } from "./framework-packages.mjs";
 import { discoverProjectManifests, readJsonRecord } from "./project-manifests.mjs";
-import { checkTestRuns, formatTestRunsReport } from "./test-runs.mjs";
+import { checkTestRuns, formatTestRunsReport } from "./testing/runs.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const REPO_ROOT = path.resolve(path.dirname(SCRIPT_PATH), "../../..");

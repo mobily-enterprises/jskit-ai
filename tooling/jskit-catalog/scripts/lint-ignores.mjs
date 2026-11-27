@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { toPosixPath } from "./files.mjs";
 
 // What the app's ESLint config ignores, read as `eslint .` reads it, for the parts of `jskit check` that read the app's
-// own files: the data part (data-access-files.mjs) and the test-source part (test-sources.mjs). Each leaves out what the
+// own files: the data part (data-access-files.mjs) and the test-source part (testing/sources.mjs). Each leaves out what the
 // config ignores outside server source (lintIgnores), which no lint reads either, such as a vendored copy of old code
 // kept beside the app, and lists the paths it left out (formatSkipped).
 

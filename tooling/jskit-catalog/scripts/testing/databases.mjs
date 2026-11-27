@@ -3,8 +3,8 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { readTableResourceSources } from "./data-access.mjs";
-import { useTestAppEnvironment } from "./test-environment.mjs";
+import { readTableResourceSources } from "../data-access.mjs";
+import { useTestAppEnvironment } from "./environment.mjs";
 
 // `jskit test --databases`: each test file running at once gets a database of its own, a copy of TEST_DB_NAME restored
 // from a schema snapshot, from the application's installed @jskit-ai/database-runtime and its knexfile.js, which loads

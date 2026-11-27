@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
-import { toPosixPath } from "./files.mjs";
-import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeResources } from "./test-file-stop.mjs";
+import { toPosixPath } from "../files.mjs";
+import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeResources } from "./file-stop.mjs";
 
 // How long `jskit test` took, file by file. The node --test reporter below runs beside a run's own reporters and writes
 // the run's file and top-level test durations to the file `jskit test` names. After its last run, `jskit test` lists the
@@ -11,7 +11,7 @@ import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeResources } fro
 // out its timeouts, a suite that would run for hours. An application whose measured suite needs more writes its own
 // bounds in test-time-bounds.json, `{ "runMs": ..., "fileMs": ..., "lingerMs": ..., "files": { "<path>": ... } }`, with
 // the measurement. A file that has not finished by a generous multiple of its time is stopped while it runs
-// (test-file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
+// (file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
 // own ceiling ends it; so is a file still running `lingerMs` after its last test, naming what keeps it running.
 const SHOWN = 10;
 // Stops a file at twice its bound (at least two seconds, well past any file's start-up), or at ten times its recorded
@@ -96,7 +96,7 @@ function fileStop({ bound, recorded }) {
 }
 
 /**
- * Writes when each of the run's files is stopped, keyed by its absolute path, for test-file-stop.mjs, and how long
+ * Writes when each of the run's files is stopped, keyed by its absolute path, for file-stop.mjs, and how long
  * after its last test (`lingerMs`, the same for every file); returns the file.
  * @param {{ cwd: string, files: string[], directory: string }} options `files`: the run's test files, relative to cwd
  */
@@ -162,7 +162,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
 }
 
 /**
- * Reads what the runs' reporters wrote, which files test-file-stop.mjs stopped and how long after its last test each
+ * Reads what the runs' reporters wrote, which files file-stop.mjs stopped and how long after its last test each
  * other file's process ended, and records each finished file's time for the next command (a stopped file, one that
  * skipped a test, and every file of a run filtered to some of its tests keep the time they last finished all their
  * tests in, since the next stop is reckoned from it). A run whose reporters were replaced (inside another node --test

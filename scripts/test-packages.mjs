@@ -11,7 +11,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { runTestPool } from "../tooling/jskit-catalog/scripts/test-command.mjs";
+import { runTestPool } from "../tooling/jskit-catalog/scripts/testing/command.mjs";
 import { runKnexTestFiles } from "./test-sqlite.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);

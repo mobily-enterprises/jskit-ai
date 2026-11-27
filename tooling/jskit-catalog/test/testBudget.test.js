@@ -9,13 +9,13 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { parseArgs, usage } from "../scripts/jskit.mjs";
 import { discoverProjectManifests } from "../scripts/project-manifests.mjs";
-import * as testBudget from "../scripts/test-budget.mjs";
-import { testConcurrency } from "../scripts/test-budget.mjs";
+import * as testBudget from "../scripts/testing/budget.mjs";
+import { testConcurrency } from "../scripts/testing/budget.mjs";
 import { browserTestWorkers } from "../scripts/browser-tests.mjs";
-import { planTestRuns, withTimeReporter } from "../scripts/test-command.mjs";
-import { checkTestTimes, FILE_TIMES, fileStop, writeFileStops } from "../scripts/test-time-report.mjs";
-import { checkTestRuns, formatTestRunsReport } from "../scripts/test-runs.mjs";
-import { useTestAppEnvironment } from "../scripts/test-environment.mjs";
+import { planTestRuns, withTimeReporter } from "../scripts/testing/command.mjs";
+import { checkTestTimes, FILE_TIMES, fileStop, writeFileStops } from "../scripts/testing/time-report.mjs";
+import { checkTestRuns, formatTestRunsReport } from "../scripts/testing/runs.mjs";
+import { useTestAppEnvironment } from "../scripts/testing/environment.mjs";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
@@ -159,7 +159,7 @@ test("a file that states why it must run alone runs after the others, and a malf
   });
 });
 
-// jskit check's fixed-wait marker excuses the wait on the line after it, wherever that is (test-sources.mjs); jskit
+// jskit check's fixed-wait marker excuses the wait on the line after it, wherever that is (testing/sources.mjs); jskit
 // test's own markers, alone and network, are a file's first line. mobilynet's FINAL3 run (mn-final3-sr-1a2, 27 Nov 2026)
 // had four files refused before they ran, each for a fixed-wait marker on a later line.
 test("a file with jskit check's fixed-wait marker runs, and an alone, network or misspelt marker off its first line still fails", async () => {
@@ -302,7 +302,7 @@ test("jskit-catalog's own jskit test run takes only files that declare tests, so
 });
 
 test("every run reports its times beside its own reporters, which node pairs with their destinations by position", () => {
-  const reporter = new URL("../scripts/test-time-report.mjs", import.meta.url).href;
+  const reporter = new URL("../scripts/testing/time-report.mjs", import.meta.url).href;
   const run = (...options) => withTimeReporter(["--test", "--test-concurrency=2", ...options, "test/a.test.js"], "times.json");
   const added = [`--test-reporter=${reporter}`, "--test-reporter-destination=times.json"];
   // No reporter: node's own spec on stdout stays.

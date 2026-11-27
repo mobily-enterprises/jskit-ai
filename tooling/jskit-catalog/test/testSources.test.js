@@ -6,8 +6,8 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { checkTestSources, formatTestSourcesReport } from "../scripts/test-sources.mjs";
-import { planTestRuns } from "../scripts/test-command.mjs";
+import { checkTestSources, formatTestSourcesReport } from "../scripts/testing/sources.mjs";
+import { planTestRuns } from "../scripts/testing/command.mjs";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { testConcurrency } from "./test-budget.mjs";
+import { testConcurrency } from "./testing/budget.mjs";
 
 // An application's Playwright configuration: `defineConfig(browserTestConfig({ ... }))`. A local run builds the
 // production frontend once (cached by its sources) and starts one app server per Playwright worker, each on its own port

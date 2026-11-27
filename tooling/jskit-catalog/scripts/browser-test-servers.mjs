@@ -14,7 +14,7 @@
 // for one server a host starts, with `terminal`: that server's output also reaches the launcher's own. A run takes free
 // ports of its own, so its worker environments and signed-in states have names of their own; the launcher removes them
 // when it stops, so they never pile up in the cache, nor outlive the sessions they hold. Each app server, and what it
-// starts, reaches only this machine and the test database (test-network-guard.mjs).
+// starts, reaches only this machine and the test database (testing/network-guard.mjs).
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createWriteStream, fstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -24,8 +24,8 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { buildFrontend } from "./browser-test-build.mjs";
-import { useTestAppEnvironment } from "./test-environment.mjs";
-import { networkGuardEnvironment } from "./test-network-guard.mjs";
+import { useTestAppEnvironment } from "./testing/environment.mjs";
+import { networkGuardEnvironment } from "./testing/network-guard.mjs";
 
 const SETTINGS_VARIABLE = "JSKIT_BROWSER_TESTS";
 const LOG_DIRECTORY = path.join("test-results", "browser-test-servers");

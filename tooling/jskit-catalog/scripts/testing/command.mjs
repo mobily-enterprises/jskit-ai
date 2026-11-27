@@ -5,12 +5,12 @@ import path from "node:path";
 import process from "node:process";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
-import { toPosixPath } from "./files.mjs";
-import { BUDGET_VARIABLE, testConcurrency } from "./test-budget.mjs";
-import { DATABASES_OPTION, testDatabaseRunFor } from "./test-databases.mjs";
-import { useTestAppEnvironment } from "./test-environment.mjs";
-import { networkGuardEnvironment, withoutNetworkGuard } from "./test-network-guard.mjs";
-import { STOPS_VARIABLE } from "./test-file-stop.mjs";
+import { toPosixPath } from "../files.mjs";
+import { BUDGET_VARIABLE, testConcurrency } from "./budget.mjs";
+import { DATABASES_OPTION, testDatabaseRunFor } from "./databases.mjs";
+import { useTestAppEnvironment } from "./environment.mjs";
+import { networkGuardEnvironment, withoutNetworkGuard } from "./network-guard.mjs";
+import { STOPS_VARIABLE } from "./file-stop.mjs";
 import {
   checkTestTimes,
   readRecordedTimes,
@@ -19,16 +19,16 @@ import {
   reportTestTimes,
   testTimesOf,
   writeFileStops
-} from "./test-time-report.mjs";
+} from "./time-report.mjs";
 
 // `jskit test [node options] [files or globs]`: node --test, running test files in parallel within the machine's test
-// budget (test-budget.mjs). Its arguments go to node --test unchanged. A file that truly must run alone says why on its
+// budget (budget.mjs). Its arguments go to node --test unchanged. A file that truly must run alone says why on its
 // first line, `// jskit-test: alone - <reason>`, and runs after the others, one such file at a time. That second run
 // writes a reporter's file destination beside the first run's (`<name>.alone<ext>`) instead of over it, and with
 // --test-shard=<index>/<total> it runs only its shard's alone files, picked the way node --test picks a shard's files.
 // Given no files, it fails instead of leaving out a file under tests/ named as a test that node's default misses.
-// Every run also reports to test-time-report.mjs, which times the command's files against coarse bounds, and preloads
-// test-file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
+// Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
+// file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
 // after its last test, naming what its process still has open. Marked files get the same. With --databases, a run whose
 // test databases let fewer files run at once than the budget asked for (no usable TEST_DB_NAME, or copies the database
 // user may not create) says so, and why, at its start and its end, and fails once its tests have run: a machine that
@@ -36,7 +36,7 @@ import {
 // (V64_TEST_CONCURRENCY) runs that way on purpose. With --list it prints the files that run would take, one per line,
 // then `Total: <n> file(s)` (the closing line Playwright's --list prints), and runs nothing: a host checks that a run
 // of named files takes exactly those before it sends them anywhere. Every test file, and every process it starts with
-// its environment, reaches only this machine and the test database (test-network-guard.mjs); a file that must reach
+// its environment, reaches only this machine and the test database (network-guard.mjs); a file that must reach
 // an outside service says why on its first line, `// jskit-test: network - <reason>`, and runs without that guard, in
 // a parallel run of its own after the others.
 
@@ -49,7 +49,7 @@ const TEST_LIKE_PATTERN = "**/tests/**/*[._-]{integration,spec,specs,tests}.{js,
 const OTHER_RUNNER_FOLDER = /(?:^|\/)(?:e2e|browser)\//u;
 const OTHER_RUNNER_IMPORT = /\b(?:from|import|require)\s*\(?\s*["'](?:vitest|@playwright\/test)["']/u;
 const MARKER = /^\s*\/\/\s*jskit-test:(.*)$/u;
-// jskit check's marker for the wait on the line after it (test-sources.mjs), wherever that is: not a file marker.
+// jskit check's marker for the wait on the line after it (sources.mjs), wherever that is: not a file marker.
 const CHECK_MARKER = /^\s*fixed-wait\b/u;
 const MARKED = /^\s*(alone|network)\s+-\s+(\S.*)$/u;
 const MARKER_FORMS = Object.freeze({
@@ -61,8 +61,8 @@ const SHARD = "--test-shard";
 const TEST_FILTER = /^--test-(?:name-pattern|skip-pattern|only)(?:=|$)/u;
 const REPORTER = "--test-reporter";
 const DESTINATION = "--test-reporter-destination";
-const TIME_REPORTER = new URL("./test-time-report.mjs", import.meta.url).href;
-const FILE_STOP = new URL("./test-file-stop.mjs", import.meta.url).href;
+const TIME_REPORTER = new URL("./time-report.mjs", import.meta.url).href;
+const FILE_STOP = new URL("./file-stop.mjs", import.meta.url).href;
 // Every test file's process compiles the same modules; Node's compile cache keeps them for the next process and run.
 // A cache the environment names, or NODE_DISABLE_COMPILE_CACHE=1, wins.
 const COMPILE_CACHE = path.join("node_modules", ".cache", "jskit-node-compile-cache");
@@ -255,7 +255,7 @@ function runNode(args, env) {
 
 /**
  * Runs `jskit test` and resolves to its exit code: the first failing run's, or 0. With `--databases`, each file running
- * at once has a test database of its own (test-databases.mjs), and the run's concurrency is how many there are.
+ * at once has a test database of its own (databases.mjs), and the run's concurrency is how many there are.
  * @param {string[]} args
  */
 const LIST_OPTION = "--list";
