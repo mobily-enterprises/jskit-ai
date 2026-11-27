@@ -56,12 +56,9 @@ export async function fixture(t, options = {}) {
   const account = path.join(directory, "account.txt");
   const trace = path.join(directory, "trace.jsonl");
   await writeFile(account, "owner@example.test");
+  // The runtime runs `codex debug models` before each new runtime directory's
+  // app-server, so the fake answers it before loading what only the app-server uses.
   await writeFile(command, `#!${process.execPath}
-    import { createServer } from "node:http";
-    import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
-    import { randomUUID } from "node:crypto";
-    import { execFileSync } from "node:child_process";
-    import { WebSocketServer } from ${JSON.stringify(import.meta.resolve("ws"))};
     const args = process.argv.slice(2);
     const structuredResponse = ${JSON.stringify(options.structuredResponse || null)};
     const delayedFinal = ${JSON.stringify(options.completionBeforeDelayedFinal || null)};
@@ -69,6 +66,11 @@ export async function fixture(t, options = {}) {
       process.stdout.write(JSON.stringify({ models: [{ slug: "test-model", priority: 0 }] }));
       process.exit(0);
     }
+    const { createServer } = await import("node:http");
+    const { appendFileSync, readFileSync, writeFileSync, existsSync } = await import("node:fs");
+    const { randomUUID } = await import("node:crypto");
+    const { execFileSync } = await import("node:child_process");
+    const { WebSocketServer } = await import(${JSON.stringify(import.meta.resolve("ws"))});
     const socket = args[args.indexOf("--listen") + 1].slice(7);
     const log = value => appendFileSync(process.env.TEST_TRACE, JSON.stringify(value) + "\\n");
     log({ args });
