@@ -11,6 +11,9 @@ import { createClaudePromptDelivery } from "./claudePromptDelivery.js";
 import { createClaudeSessionCleanup } from "./claudeSessionCleanup.js";
 import { normalizeNullableText } from "./normalize.js";
 
+// The pause between reads of Claude's history while a goal command's attachment is awaited.
+const CLAUDE_GOAL_ATTACHMENT_POLL_MS = 250;
+
 // Claude records an admitted prompt in its history, and only a send in
 // progress writes prompts to a live process. With neither left, a prompt
 // missing from history can never arrive. A turn left marked active by a
@@ -256,13 +259,16 @@ export function createClaudeConversationGoals({ conversationId, readHistory, int
  *   onEvent: ClaudeConversationEventHandler,
  *   createError?: ClaudeConversationErrorFactory,
  *   disconnectedMessage?: string,
- *   interruptTimeoutMs?: number
+ *   interruptTimeoutMs?: number,
+ *   goalAttachmentPollMs?: number
  * }} options `interruptTimeoutMs` bounds a Stop's wait for Claude to end its turn
- *   before the owner stops the process instead (the native turn's default when absent).
+ *   before the owner stops the process instead (the native turn's default when absent). `goalAttachmentPollMs`, the
+ *   pause between history reads while a goal command's attachment is awaited (250 ms), is shorter only in tests.
  */
 export function createClaudeConversationOwner({
   configRoot, store, preparation, process, onEvent, createError = claudeTurnFailure,
-  disconnectedMessage = "Claude was interrupted when the application disconnected.", interruptTimeoutMs
+  disconnectedMessage = "Claude was interrupted when the application disconnected.", interruptTimeoutMs,
+  goalAttachmentPollMs = CLAUDE_GOAL_ATTACHMENT_POLL_MS
 }) {
   const entries = new Map();
   const applicationCall = new AsyncLocalStorage();
@@ -681,7 +687,7 @@ export function createClaudeConversationOwner({
         if (Date.now() >= deadline) throw Object.assign(new AppError(503,
           "Claude accepted the goal command, but its goal attachment is not available yet. Check its original receipt before trying again.",
           { code: "assistant_claude_goal_attachment_pending" }), { delivery: "accepted" });
-        await delay(Math.min(250, Math.max(1, deadline - Date.now())), undefined, { signal: operations?.signal });
+        await delay(Math.min(goalAttachmentPollMs, Math.max(1, deadline - Date.now())), undefined, { signal: operations?.signal });
       }
     }
     await onEvent(entry, { type: "goal-updated" });

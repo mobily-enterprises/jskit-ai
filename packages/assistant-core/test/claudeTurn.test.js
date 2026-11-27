@@ -1398,8 +1398,9 @@ async function publishedClaudeFixture(t, { publication = true, providerId = "ant
   // not begun (see queue()).
   const behavior = { account: "account-a", publication, requests: [], queued: new Map() };
   let beforeState;
-  // A Stop waits this long for Claude to end its turn before stopping the process.
-  const owner = createClaudeConversationOwner({ configRoot: root, interruptTimeoutMs: 250,
+  // A Stop waits this long for Claude to end its turn before stopping the process. A goal command's attachment, which
+  // this fixture's Claude writes just after the command, is looked for every 5 ms instead of every 250.
+  const owner = createClaudeConversationOwner({ configRoot: root, interruptTimeoutMs: 250, goalAttachmentPollMs: 5,
     store: {
       ...(releaseExecution ? { releaseExecution } : {}),
       select() {}, read: (_context, id) => saved.get(id),
