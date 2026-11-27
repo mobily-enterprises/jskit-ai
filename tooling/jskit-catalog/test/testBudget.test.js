@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -330,6 +330,63 @@ test("given no files, jskit test leaves out what sits under a support/ or fixtur
     assert.equal(filtered.code, 0, `stdout:\n${filtered.stdout}\nstderr:\n${filtered.stderr}`);
     assert.doesNotMatch(filtered.stderr, /declare no tests/u);
   });
+});
+
+// An app's database setup whose installed runtime records that a run prepared its test databases.
+const RECORDING_DATABASES = {
+  "knexfile.js": "export default {};\n",
+  "node_modules/@jskit-ai/database-runtime/package.json": {
+    name: "@jskit-ai/database-runtime",
+    type: "module",
+    exports: { "./server/testDatabases": "./server/testDatabases.js" }
+  },
+  "node_modules/@jskit-ai/database-runtime/server/testDatabases.js": `import { writeFileSync } from "node:fs";
+import path from "node:path";
+export async function testDatabaseRun({ appRoot, count }) {
+  writeFileSync(path.join(appRoot, "prepared"), String(count));
+  return { concurrency: count, env: {}, preload: "", summary: "1 test database", cleanup() {} };
+}
+`
+};
+
+test("given no files, jskit test fails a run that takes none, naming the folder, before it prepares a test database", async () => {
+  const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+  delete env.NODE_TEST_CONTEXT;
+  const run = (root, args) => execFileAsync(process.execPath, [CLI_PATH, "test", ...args], { cwd: root, env, timeout: 60_000 })
+    .then((result) => ({ ...result, code: 0 }), (error) => error);
+  const helper = (name) => `export const ${name} = 1;\n`;
+  const folders = {
+    empty: {},
+    // Helpers and fixtures set apart from the tests, beside the app's database setup.
+    "helpers only": { "test/support/db.js": helper("db"), "test/fixtures/app/x.js": helper("x"), ...RECORDING_DATABASES }
+  };
+  const seen = [];
+  const said = [];
+  for (const [folder, files] of Object.entries(folders)) {
+    await withProject(files, async (root) => {
+      const none = `jskit test: ${await realpath(root)} holds no test files, so this run would test nothing. Given no files, ` +
+        "jskit test runs the files node --test's default pattern matches (test.js, test-*.js, *.test.js, *_test.js, *-test.js, " +
+        "or any file under a test/ folder; jskit test leaves out the helpers under a support/ or fixtures/ folder and src/test/). " +
+        "Add the tests, or name the files to run.";
+      for (const args of [[], ["--databases"]]) {
+        const outcome = await run(root, args);
+        said.push(`${folder}, jskit test ${args.join(" ")}: exit ${outcome.code}\n${outcome.stdout}${outcome.stderr}`);
+        seen.push({ folder, args: args.join(" "), code: outcome.code, saysNone: outcome.stderr.split("\n").includes(none),
+          prepared: existsSync(path.join(root, "prepared")) });
+      }
+      // --list still lists the run's files, none, and passes.
+      const listed = await run(root, ["--databases", "--list"]);
+      seen.push({ folder, args: "--databases --list", code: listed.code, stdout: listed.stdout });
+    });
+  }
+  assert.deepEqual(seen, [
+    { folder: "empty", args: "", code: 1, saysNone: true, prepared: false },
+    { folder: "empty", args: "--databases", code: 1, saysNone: true, prepared: false },
+    { folder: "empty", args: "--databases --list", code: 0, stdout: "Total: 0 files\n" },
+    { folder: "helpers only", args: "", code: 1, saysNone: true, prepared: false },
+    { folder: "helpers only", args: "--databases", code: 1, saysNone: true, prepared: false },
+    { folder: "helpers only", args: "--databases --list", code: 0, stdout: "Total: 0 files\n" }
+  ], said.join("\n"));
 });
 
 test("jskit-catalog's own jskit test run takes only files that declare tests, so no module of its runs as a test file", async () => {
