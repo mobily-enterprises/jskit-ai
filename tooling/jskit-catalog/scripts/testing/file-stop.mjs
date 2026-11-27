@@ -4,8 +4,9 @@
 // process, timer or socket was left open, then fails by name and the rest of the run still finishes and reports. It
 // also stops a file whose tests have all ended but whose process is still running `lingerMs` after its last test (the
 // linger bound): something its tests left open, an interval, a server, a socket or a child process, keeps it alive.
-// Before it stops one, it says what is still open, from process.getActiveResourcesInfo() read in that process. The
-// runner's own process, worker threads and the processes a test starts do nothing.
+// Before it stops one, it says what is still open, from process.getActiveResourcesInfo() read in that process, or
+// that nothing is: then the process was still busy when its stop got a turn. The runner's own process, worker threads
+// and the processes a test starts do nothing.
 import { fstatSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -42,9 +43,14 @@ function heldOpen() {
   return resources;
 }
 
-/** @param {string[]} resources */
-function describeResources(resources) {
-  return resources.length > 0 ? resources.join(", ") : "nothing process.getActiveResourcesInfo() lists";
+/**
+ * What held a process open past its last test, or that nothing did: then it was still working when its stop got a turn.
+ * @param {string[]} resources
+ */
+function describeHold(resources) {
+  return resources.length > 0
+    ? `held open by: ${resources.join(", ")}`
+    : "busy, not held open: process.getActiveResourcesInfo() lists nothing";
 }
 
 const stopsFile = process.env[STOPS_VARIABLE];
@@ -76,14 +82,16 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
       const value = { file: hang.file, ms: Math.round(performance.now() - ended), resources: heldOpen() };
       record(LINGERED_PREFIX, value);
       writeFileSync(2, `\njskit test: stopped ${value.file} ${(value.ms / 1000).toFixed(1)} s after its last test, ` +
-        `held open by: ${describeResources(value.resources)}.\n`);
+        `${describeHold(value.resources)}.\n`);
       exit.call(process, 1);
     };
     const settle = () => {
       if (!loaded || late > 0) return;
       stopTimer(lingering);
       ended = performance.now();
-      // Unreferenced, as the stop below: a file that ends exits as it would have.
+      // Unreferenced, as the stop below: a file that ends exits as it would have. One still busy past the bound with
+      // nothing open either ends before this runs, and the run's report fails it from its exit record below, or
+      // takes another turn and meets this late, with nothing to name.
       lingering = startTimer(lingered, lingerMs).unref();
     };
     startTimer(() => {
@@ -124,4 +132,4 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
   }
 }
 
-export { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, STOPS_VARIABLE, describeResources };
+export { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, STOPS_VARIABLE, describeHold };

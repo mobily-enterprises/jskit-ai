@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import path from "node:path";
 import process from "node:process";
 import { toPosixPath } from "../files.mjs";
-import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeResources } from "./file-stop.mjs";
+import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeHold } from "./file-stop.mjs";
 
 // How long `jskit test` took, file by file. The node --test reporter below runs beside a run's own reporters and writes
 // the run's file and top-level test durations to the file `jskit test` names. After its last run, `jskit test` lists the
@@ -12,7 +12,8 @@ import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeResources } fro
 // bounds in test-time-bounds.json, `{ "runMs": ..., "fileMs": ..., "lingerMs": ..., "files": { "<path>": ... } }`, with
 // the measurement. A file that has not finished by a generous multiple of its time is stopped while it runs
 // (file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
-// own ceiling ends it; so is a file still running `lingerMs` after its last test, naming what keeps it running.
+// own ceiling ends it; so is a file still running `lingerMs` after its last test, naming what keeps it running, and a
+// file still busy then that ends by itself before its stop gets a turn fails the run too.
 const SHOWN = 10;
 // Stops a file at twice its bound (at least two seconds, well past any file's start-up), or at ten times its recorded
 // time (at least two minutes, more than a cold compile cache or a loaded machine needs), whichever comes first. A file
@@ -23,11 +24,16 @@ const STOP_RECORDED_TIMES = 10;
 const STOP_RECORDED_MIN_MS = 2 * 60_000;
 const BOUNDS_FILE = "test-time-bounds.json";
 // The linger bound: a file's process ends within moments of its last test and its after hooks, so one still running
-// LINGER_MS later has something open that its tests left running. Measured on the office test host (27 Nov 2026,
-// every JSKIT workspace's suite, 1221 files three at a time, load 4-12): the longest any suite's file lived after its
-// last test was 2.0 s (oidc-issuer-core's backchannel.test.js, whose test leaves a 2 s race timer running), then
-// 1.0 s (realtime's providerRuntime.test.js, a 1 s one), 0.2 s in six suites and 0.1 s or less in the other 42.
+// LINGER_MS later has something open that its tests left running, or is still working. Measured on the office test
+// host (27 Nov 2026, every JSKIT workspace's suite, 1221 files three at a time, load 4-12): the longest any suite's
+// file lived after its last test was 2.0 s (oidc-issuer-core's backchannel.test.js, whose test leaves a 2 s race timer
+// running), then 1.0 s (realtime's providerRuntime.test.js, a 1 s one), 0.2 s in six suites and 0.1 s or less in the
+// other 42.
 const LINGER_MS = 10_000;
+// What a file past the linger bound is told to do: close what its tests left open, or finish the work it still does.
+const CLOSE_WHAT_IS_OPEN = "Close what its tests leave open (an interval, a server, a socket, a child process) in the test or an after hook.";
+const FINISH_THE_WORK = "Find the work it still does after its last test (an after hook, or work a test started without waiting for " +
+  "it) and finish it within the tests.";
 const DEFAULT_BOUNDS = Object.freeze({ runMs: 45 * 60_000, fileMs: 10 * 60_000, lingerMs: LINGER_MS, files: Object.freeze({}) });
 const FILE_TIMES = path.join("node_modules", ".cache", "jskit-test", "file-times.json");
 
@@ -125,16 +131,19 @@ function writeFileStops({ cwd, files, directory }) {
  *   lingered?: Array<{ file: string, ms: number, resources: string[] }>,
  *   exited?: Array<{ file: string, ms: number }> }} times `stopped`: the files stopped while running; `lingered`: those
  *   stopped after their last test, with what was still open; `exited`: how long after its last test each other file's
- *   process ended
+ *   process ended, failing one past `lingerMs`, which was still busy then with nothing holding it open
  */
 function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [] }) {
   const rows = Object.entries(files).map(([name, ms]) => ({ name, ms, bound: bounds.files[name] ?? bounds.fileMs }));
   const ended = new Set([...stopped, ...lingered].map((stop) => stop.file));
+  const lingerMs = bounds.lingerMs ?? LINGER_MS;
   const overruns = [
     ...stopped.map((stop) => `${stop.file} was stopped after ${seconds(stop.ms)}, ${stop.reason}: it did not finish.`),
-    ...lingered.map((stop) => `${stop.file} outlived its last test by ${seconds(stop.ms)} and was stopped, held open by: ` +
-      `${describeResources(stop.resources)}. Close what its tests leave open (an interval, a server, a socket, a child ` +
-      "process) in the test or an after hook."),
+    ...lingered.map((stop) => `${stop.file} outlived its last test by ${seconds(stop.ms)} and was stopped, ` +
+      `${describeHold(stop.resources)}. ${stop.resources.length > 0 ? CLOSE_WHAT_IS_OPEN : FINISH_THE_WORK}`),
+    // Its stop never got a turn: the process was still working when the bound passed, then ended with nothing open.
+    ...exited.filter((exit) => exit.ms > lingerMs).map((exit) => `${exit.file} ended ${seconds(exit.ms)} after its last ` +
+      `test, past its ${seconds(lingerMs)} linger bound: busy, not held open. ${FINISH_THE_WORK}`),
     ...rows.filter((row) => row.ms > row.bound && !ended.has(row.name))
       .map((row) => `${row.name} took ${seconds(row.ms)}, past its ${seconds(row.bound)} bound.`)
   ];
@@ -149,7 +158,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
   const longest = [...exited].sort((a, b) => b.ms - a.ms)[0];
   if (longest) {
     lines.push(`jskit test: the longest a file's process lived after its last test, time / bound: ` +
-      `${seconds(longest.ms)} / ${seconds(bounds.lingerMs ?? LINGER_MS)}  ${longest.file}`);
+      `${seconds(longest.ms)} / ${seconds(lingerMs)}  ${longest.file}`);
   }
   if (overruns.length > 0) {
     lines.push(

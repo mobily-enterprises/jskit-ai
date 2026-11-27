@@ -199,8 +199,9 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   file, not a test's time limit.
 - The bounds stay: `jskit test`'s 10 minutes a file and 45 a run, its 10
   seconds a file's process may live on after its last test (the linger
-  bound, which names what a test left open), and `browserTestConfig()`'s
-  `actionTimeout`, `navigationTimeout` and `globalTimeout`. A bound in
+  bound, which names what a test left open, or says the file was busy), and
+  `browserTestConfig()`'s `actionTimeout`, `navigationTimeout` and
+  `globalTimeout`. A bound in
   `test-time-bounds.json` rises only with a measurement of the work's real
   need; a file stopped at the linger bound closes what its tests leave open.
 - A passing run prints what a person reads: test servers log at
