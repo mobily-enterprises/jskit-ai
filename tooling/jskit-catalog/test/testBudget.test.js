@@ -412,7 +412,7 @@ test("the time report fails a file that outlived its last test, naming what held
     "TCPServerWrap. Close what its tests leave open (an interval, a server, a socket, a child process) in the test or an after hook."]);
   assert.match(report, /^jskit test: the longest a file's process lived after its last test, time \/ bound: 0\.3 s \/ 10\.0 s {2}test\/b\.test\.js$/mu);
   const unnamed = checkTestTimes({ bounds, files: {}, tests: [], wallMs: 1, lingered: [{ file: "test/x.test.js", ms: 10_000, resources: [] }] });
-  assert.match(unnamed.overruns[0], /held open by: nothing process\.getActiveResourcesInfo\(\) lists\./u);
+  assert.match(unnamed.overruns[0], /was stopped, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\. Find the work it still does after its last test/u);
   assert.doesNotMatch(unnamed.report, /lived after its last test/u);
 });
 
@@ -486,6 +486,39 @@ test("jskit test stops a file still running past the linger bound after its last
     assert.match(failure.stderr, /^jskit test: the longest a file's process lived after its last test, time \/ bound: [\d.]+ s \/ 1\.5 s {2}test\/(?:quick\.test\.js|declared-late\.test\.js|common\.test\.cjs)$/mu, said);
     const recorded = JSON.parse(await readFile(path.join(root, FILE_TIMES), "utf8"));
     assert.deepEqual(Object.keys(recorded).sort(), ["test/common.test.cjs", "test/declared-late.test.js", "test/quick.test.js"]);
+  });
+});
+
+// 2.5 s of work without a break, which no timer can interrupt.
+const BUSY = "const busy = () => { const until = Date.now() + 2500; while (Date.now() < until); };\n";
+
+test("jskit test fails a file still busy past the linger bound after its last test with nothing holding it open, busy, not held open", async () => {
+  await withProject({
+    // Busy as its process ends, with nothing open: it ends by itself, before its linger stop gets a turn.
+    "test/busy-ends.test.js": `import { test } from "node:test";\n${BUSY}test("passes, then its process ends busy", () => {});\n` +
+      "process.once(\"beforeExit\", busy);\n",
+    // Busy in work its after hook starts: its process takes another turn after it, and the stop, late, finds nothing open.
+    "test/busy-stopped.test.js": `import { after, test } from "node:test";\n${BUSY}test("passes, then its after hook starts work", () => {});\n` +
+      "after(() => setImmediate(busy));\n",
+    "test-time-bounds.json": { lingerMs: 1000 }
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+    assert.equal(outcome.code, 1, said);
+    assert.match(outcome.stdout, /^✔ passes, then its process ends busy \(/mu, said);
+    assert.match(outcome.stdout, /^✔ passes, then its after hook starts work \(/mu, said);
+    // The run's report fails the file that ended by itself, by how long its process lived on.
+    assert.doesNotMatch(outcome.stdout, /jskit test: stopped test\/busy-ends/u, said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-ends\\.test\\.js ended [\\d.]+ s after its last test, past its 1\\.0 s linger " +
+      "bound: busy, not held open\\. Find the work it still does after its last test \\(an after hook, or work a test started " +
+      "without waiting for it\\) and finish it within the tests\\.$", "mu"), said);
+    // The stopped one is said to be busy, where nothing held it open.
+    assert.match(outcome.stdout, /^jskit test: stopped test\/busy-stopped\.test\.js [\d.]+ s after its last test, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\.$/mu, said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-stopped\\.test\\.js outlived its last test by [\\d.]+ s and was stopped, busy, " +
+      "not held open: process\\.getActiveResourcesInfo\\(\\) lists nothing\\. Find the work it still does after its last test", "mu"), said);
   });
 });
 
