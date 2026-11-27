@@ -291,6 +291,16 @@ test("jskit test --list prints the files a run would take and their count, runs 
   });
 });
 
+test("jskit-catalog's own jskit test run takes only files that declare tests, so no module of its runs as a test file", async () => {
+  const catalog = fileURLToPath(new URL("..", import.meta.url));
+  const { paths } = planTestRuns([], { cwd: catalog });
+  const declaringNone = [];
+  for (const file of paths) {
+    if (!(await readFile(path.join(catalog, file), "utf8")).includes("node:test")) declaringNone.push(file);
+  }
+  assert.deepEqual(declaringNone, [], "node's test pattern matches these modules: name them out of it");
+});
+
 test("every run reports its times beside its own reporters, which node pairs with their destinations by position", () => {
   const reporter = new URL("../scripts/test-time-report.mjs", import.meta.url).href;
   const run = (...options) => withTimeReporter(["--test", "--test-concurrency=2", ...options, "test/a.test.js"], "times.json");
