@@ -399,6 +399,50 @@ test("jskit test stops a file that never finishes, fails it by name and still ru
   });
 });
 
+// A test file whose one test passes but leaves an interval running, so its process never ends by itself.
+const LINGERING = "import test from \"node:test\";\ntest(\"passes, leaving an interval\", () => { setInterval(() => {}, 60_000); });\n";
+
+test("jskit test stops a file still running past the linger bound after its last test, naming it and what holds it open", async () => {
+  const lingering = ["test/linger.test.js", "test/linger-alone.test.js", "test/linger-network.test.js"];
+  await withProject({
+    "test/linger.test.js": LINGERING,
+    // A file marked to run alone or to reach the network gets the same bound in its own run.
+    "test/linger-alone.test.js": `${ALONE_LINE}\n${LINGERING}`,
+    "test/linger-network.test.js": `// jskit-test: network - it lingers in the network run\n${LINGERING}`,
+    "test/quick.test.js": "import test from \"node:test\";\ntest(\"quick\", () => {});\n",
+    // Its second test is declared after a top-level wait longer than the linger bound, so it is not stopped between.
+    "test/declared-late.test.js": "import test from \"node:test\";\ntest(\"first\", () => {});\n" +
+      "await new Promise((resolve) => setTimeout(resolve, 2500));\ntest(\"declared late\", () => {});\n",
+    "test/common.test.cjs": "const test = require(\"node:test\");\ntest(\"in a CommonJS file\", () => {});\n",
+    // 1.5 s after its last test; each lingering file's own bound would stop it as a hang only at 10 s.
+    "test-time-bounds.json": { lingerMs: 1500, files: Object.fromEntries(lingering.map((file) => [file, 5000])) }
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "3" };
+    delete env.NODE_TEST_CONTEXT;
+    const failure = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then(() => null, (error) => error);
+    assert.equal(failure?.signal, null);
+    assert.equal(failure?.code, 1);
+    const said = `stdout:\n${failure.stdout}\nstderr:\n${failure.stderr}`;
+    for (const file of lingering) {
+      const name = file.replaceAll(".", "\\.");
+      // Said in the file's own process when it is stopped, then in the run's report, which fails the run by name.
+      assert.match(failure.stdout, new RegExp(`^jskit test: stopped ${name} [\\d.]+ s after its last test, held open by: Timeout\\.$`, "mu"), said);
+      assert.match(failure.stderr, new RegExp(`^ {2}${name} outlived its last test by [\\d.]+ s and was stopped, held open by: Timeout\\. ` +
+        "Close what its tests leave open \\(an interval, a server, a socket, a child process\\) in the test or an after hook\\.$", "mu"), said);
+      assert.match(failure.stdout, new RegExp(`^✖ ${name} \\(`, "mu"), said);
+    }
+    assert.doesNotMatch(failure.stderr, /did not finish/u, said);
+    // Every test passed, and the files that did not linger still finished and were reported.
+    assert.doesNotMatch(failure.stdout, /^✖ (?!test\/linger|failing tests:)/mu, said);
+    assert.match(failure.stdout, /^✔ declared late \(/mu, said);
+    assert.equal(failure.stdout.match(/^✔ in a CommonJS file \(/gmu)?.length, 1, said);
+    assert.match(failure.stderr, /^ {2}[\d.]+ s \/ 10\.0 min {2}test\/quick\.test\.js$/mu, said);
+    const recorded = JSON.parse(await readFile(path.join(root, FILE_TIMES), "utf8"));
+    assert.deepEqual(Object.keys(recorded).sort(), ["test/common.test.cjs", "test/declared-late.test.js", "test/quick.test.js"]);
+  });
+});
+
 test("jskit test --databases takes the application's knexfile.js and its installed database runtime", async () => {
   await withProject({ "test/a.test.js": "" }, async (root) => {
     const env = { ...process.env };
