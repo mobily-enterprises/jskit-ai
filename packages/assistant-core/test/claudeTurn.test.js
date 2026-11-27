@@ -7,6 +7,7 @@ import { createClaudeConversationOwner, runClaudeRenewalTurn, waitForClaudeConve
 import { createClaudeConversationTurn } from "../src/server/conversation/claudeNativeTurn.js";
 import { claudeNativeMessageId, readClaudeHistory } from "../src/server/conversation/claudeHistory.js";
 import { exploreHostWaits } from "./fixtures/hostWaits.js";
+import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 import { mkdtemp, mkdir, rm, readFile, writeFile, appendFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -596,9 +597,10 @@ for (const answer of ["never", "without ending the turn"]) test(`a Stop Claude d
   await f.frame({ type: "stream_event", event: { type: "message_start", message: { id: "unanswered-api" } } });
   const native = f.entry.process;
   native.client.interrupt = answer === "never" ? () => new Promise(() => {}) : async () => ({});
+  const deadlines = holdDeadlines(t, stopDeadlineMs);
   let timer;
   try {
-    await Promise.race([f.owner.interrupt(f.entry), new Promise((_, reject) => {
+    await Promise.race([deadlines.expire(f.owner.interrupt(f.entry)), new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error("Stop waited on an interrupt Claude never answered")), 2_000);
     })]);
   } finally { clearTimeout(timer); }
@@ -660,7 +662,8 @@ for (const savedFrame of [false, true]) test(`verified Claude Stop retains parti
   const native = f.entry.process;
   native.client.interrupt = async () => {};
   native.stop = async () => ({ scopeEmpty: false, exited: false });
-  await assert.rejects(f.owner.interrupt(f.entry), { code: "claude_stop_unconfirmed" });
+  const deadlines = holdDeadlines(t, stopDeadlineMs);
+  await deadlines.expire(assert.rejects(f.owner.interrupt(f.entry), { code: "claude_stop_unconfirmed" }));
   const unconfirmed = await f.owner.read(f.entry, { messageId: "stopped-request" });
   assert.equal(unconfirmed.messages.find(m => m.text === "Already visible partial answer").complete, false);
   native.stop = async () => ({ scopeEmpty: true, exited: true });
@@ -707,7 +710,8 @@ for (const historyFirst of [true, false]) test(`stopped Claude output and late n
   await f.frame({ type: "stream_event", event: { type: "content_block_start", index: 1, content_block: { type: "text", text: "" } } });
   await f.frame({ type: "stream_event", event: { type: "content_block_delta", index: 1, delta: { text: "Already visible" } } });
   f.entry.process.client.interrupt = async () => {};
-  await f.owner.interrupt(f.entry);
+  const deadlines = holdDeadlines(t, stopDeadlineMs);
+  await deadlines.expire(f.owner.interrupt(f.entry));
   const saveNative = async () => {
     const directory = path.join(f.context.workdir, "projects", f.context.workdir.replace(/[^a-zA-Z0-9]/gu, "-"));
     await mkdir(directory, { recursive: true });
@@ -1386,6 +1390,10 @@ test("Claude split text followed by a tool is commentary, never a final answer",
   assert.deepEqual(events.filter(event => event.type === "message" && event.message.role === "assistant").map(event => event.message.text), ["Done"]);
 });
 
+// A Stop waits this long for Claude to end its turn before stopping the process. A test whose Claude never ends the
+// interrupted turn holds this deadline (holdDeadlines) and runs it itself.
+const stopDeadlineMs = 250;
+
 // Exercise the original supplied-store Send/process/event owner, without the
 // standalone execution-release capability or application-tool branch.
 async function publishedClaudeFixture(t, { publication = true, providerId = "anthropic", releaseExecution, canonicalAdmission = false } = {}) {
@@ -1398,9 +1406,9 @@ async function publishedClaudeFixture(t, { publication = true, providerId = "ant
   // not begun (see queue()).
   const behavior = { account: "account-a", publication, requests: [], queued: new Map() };
   let beforeState;
-  // A Stop waits this long for Claude to end its turn before stopping the process. A goal command's attachment, which
-  // this fixture's Claude writes just after the command, is looked for every 5 ms instead of every 250.
-  const owner = createClaudeConversationOwner({ configRoot: root, interruptTimeoutMs: 250, goalAttachmentPollMs: 5,
+  // A goal command's attachment, which this fixture's Claude writes just after the command, is looked for every 5 ms
+  // instead of every 250.
+  const owner = createClaudeConversationOwner({ configRoot: root, interruptTimeoutMs: stopDeadlineMs, goalAttachmentPollMs: 5,
     store: {
       ...(releaseExecution ? { releaseExecution } : {}),
       select() {}, read: (_context, id) => saved.get(id),
@@ -2716,7 +2724,8 @@ test("Claude failed Stop retains cleanup for an explicit retry without a hidden 
   let allowed = false;
   t.after(() => { allowed = true; });
   f.entry.process.stop = async () => { stops++; return { scopeEmpty: allowed, exited: allowed }; };
-  await assert.rejects(f.owner.cancel(f.control, { context: f.context, ...f.options }), { code: "claude_stop_unconfirmed" });
+  const deadlines = holdDeadlines(t, stopDeadlineMs);
+  await deadlines.expire(assert.rejects(f.owner.cancel(f.control, { context: f.context, ...f.options }), { code: "claude_stop_unconfirmed" }));
   await failedRun;
   assert.equal(stops, 1, "Turn failure must not retry unconfirmed cleanup behind the caller");
   allowed = true;

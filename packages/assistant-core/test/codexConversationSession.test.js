@@ -20,6 +20,7 @@ import { CodexAppServerAgentProvider } from "../src/server/conversation/codexPro
 import { createCodexAppServerRunOwner, codexAppServerTurnState } from "../src/server/conversation/codexTurn.js";
 import { codexApplicationToolConfiguration, ensureCodexAppServerThread } from "../src/server/conversation/codexProviderThreads.js";
 import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.js";
+import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 
 const configuration = { systemPrompt: "Keep these instructions fresh.", model: "test-model", effort: "high" };
 const input = { messageId: "first", text: "Hello" };
@@ -829,38 +830,6 @@ test("Codex refuses dispatch when its required command hook is missing", async t
 // answered ones on a busy host; the test holds these deadlines (holdDeadlines) and runs the unanswered one itself.
 const lostAcknowledgement = { admissionTimeoutMs: 2000 };
 
-/**
- * Holds every deadline the code under test arms with `delayMs` instead of waiting out its real time. A deadline
- * whose request is answered is cleared as usual; `expire(unanswered)` waits until `unanswered()` says the native side
- * has the request it will never answer and that request's deadline is the only one still pending, then runs it: its
- * time has run out.
- */
-function holdDeadlines(t, delayMs) {
-  const setTimer = globalThis.setTimeout, clearTimer = globalThis.clearTimeout;
-  const held = new Set();
-  t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
-    if (delay !== delayMs) return setTimer(callback, delay, ...args);
-    const handle = setTimer(() => {}, 2 ** 31 - 1);
-    handle.unref();
-    held.add({ handle, run: () => callback(...args) });
-    return handle;
-  });
-  t.mock.method(globalThis, "clearTimeout", handle => {
-    for (const deadline of held) if (deadline.handle === handle) held.delete(deadline);
-    return clearTimer(handle);
-  });
-  t.after(() => { for (const deadline of held) clearTimer(deadline.handle); held.clear(); });
-  return {
-    async expire(unanswered) {
-      while (held.size !== 1 || !(await unanswered())) await new Promise(resolve => setTimer(resolve, 5));
-      const [deadline] = held;
-      held.delete(deadline);
-      clearTimer(deadline.handle);
-      deadline.run();
-    }
-  };
-}
-
 /** Whether the native trace holds the request `method` for `messageId`, which the fake never answers. */
 async function nativeReceived(f, method, messageId) {
   try {
@@ -887,9 +856,7 @@ test("Codex receives authorized image content and retains receipts through uncer
     { type: "text", text: input.text, text_elements: [] }, { type: "image", url: `data:image/png;base64,${image.toString("base64")}` }
   ]);
   const missing = { messageId: "lost-image", text: "lost", attachmentIds: [receipt.attachmentId] };
-  const sending = assert.rejects(f.conversation.send(missing));
-  await deadlines.expire(() => nativeReceived(f, "turn/start", missing.messageId));
-  await sending;
+  await deadlines.expire(assert.rejects(f.conversation.send(missing)), () => nativeReceived(f, "turn/start", missing.messageId));
   const uncertain = await f.conversation.read();
   assert.deepEqual(uncertain.pendingRequest.attachments, [receipt]);
   assert.doesNotMatch(JSON.stringify(uncertain), /YXV0aG9yaXplZC1pbWFnZQ==/);
@@ -1441,9 +1408,7 @@ test("lost Codex steering acknowledgement keeps its own durable request without 
   const f = await fixture(t, { limits: lostAcknowledgement });
   await f.conversation.send({ messageId: "before", text: "wait" });
   const input = { messageId: "lost-steering", text: "lost-steer", steer: true };
-  const sending = assert.rejects(f.conversation.send(input), /timed out/);
-  await deadlines.expire(() => nativeReceived(f, "turn/steer", input.messageId));
-  await sending;
+  await deadlines.expire(assert.rejects(f.conversation.send(input), /timed out/), () => nativeReceived(f, "turn/steer", input.messageId));
   const active = await f.conversation.read();
   assert.equal(active.status, "working");
   assert.equal(active.pendingRequest.messageId, input.messageId);
@@ -1858,9 +1823,7 @@ test("lost Codex acknowledgement stays uncertain until native history proves the
   const deadlines = holdDeadlines(t, lostAcknowledgement.admissionTimeoutMs);
   const f = await fixture(t, { limits: lostAcknowledgement });
   const lost = { messageId: "lost-id", text: "lost" };
-  const sending = assert.rejects(f.conversation.send(lost), /timed out/);
-  await deadlines.expire(() => nativeReceived(f, "turn/start", lost.messageId));
-  await sending;
+  await deadlines.expire(assert.rejects(f.conversation.send(lost), /timed out/), () => nativeReceived(f, "turn/start", lost.messageId));
   assert.equal((await f.conversation.read()).status, "unconfirmed");
   await writeFile(path.join(f.directory, "history.json.unavailable"), "");
   try { await assert.rejects(f.conversation.send(lost), /uncertain/); }
@@ -2282,9 +2245,7 @@ test("an uncertain native receipt stays with its engine while another engine can
   const deadlines = holdDeadlines(t, lostAcknowledgement.admissionTimeoutMs);
   const f = await fixture(t, { ...apiOptions(), limits: lostAcknowledgement });
   const lost = { messageId: "lost-id", text: "lost" };
-  const sending = assert.rejects(f.conversation.send(lost), /timed out/);
-  await deadlines.expire(() => nativeReceived(f, "turn/start", lost.messageId));
-  await sending;
+  await deadlines.expire(assert.rejects(f.conversation.send(lost), /timed out/), () => nativeReceived(f, "turn/start", lost.messageId));
   await select(f.conversation, "api", "choose-api");
   await assert.rejects(f.conversation.send(lost), { code: "conversation_delivery_uncertain" });
   await f.conversation.send({ messageId: "api-work", text: "Different work" });
