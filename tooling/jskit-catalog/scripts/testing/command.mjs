@@ -28,7 +28,8 @@ import {
 // --test-shard=<index>/<total> it runs only its shard's alone files, picked the way node --test picks a shard's files.
 // Given no files, it takes node's default files less the helpers and fixtures under a support/ or fixtures/ folder or
 // src/test/, names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
-// node's default misses; the run's report fails a file it takes that declares no tests.
+// node's default misses, or when it finds no test file at all, before preparing any test database; the run's report
+// fails a file it takes that declares no tests.
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
 // after its last test, naming what its process still has open. Marked files get the same. With --databases, a run whose
@@ -48,6 +49,9 @@ import {
 const NAMED_PATTERN = "**/{test,test-*,*[._-]test}.{js,mjs,cjs,ts,mts,cts}";
 const FOLDER_PATTERN = "**/test/**/*.{js,mjs,cjs,ts,mts,cts}";
 const SET_APART = /(?:^|\/)(?:support|fixtures)\/|(?:^|\/)src\/test\//u;
+// Those files as the command's messages name them.
+const DEFAULT_FILES = "test.js, test-*.js, *.test.js, *_test.js, *-test.js, or any file under a test/ folder; jskit test " +
+  "leaves out the helpers under a support/ or fixtures/ folder and src/test/";
 // Files under a tests/ folder named as tests that the default leaves out (`x.integration.js`, `x.spec.js`, `x.tests.js`);
 // every file under a test/ folder already matches it, or is set apart as a helper. Files in Playwright's e2e and browser
 // folders, and files that import Vitest or Playwright, belong to those runners.
@@ -179,10 +183,8 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
   const missed = named.length > 0 ? [] : missedTestFiles(files, cwd);
   if (missed.length > 0) {
     throw new Error("jskit test: given no files, node --test runs only the files its default pattern matches " +
-      "(test.js, test-*.js, *.test.js, *_test.js, *-test.js, or any file under a test/ folder; jskit test leaves out " +
-      "the helpers under a support/ or fixtures/ folder and src/test/), so these test files would never run:\n" +
-      `- ${missed.join("\n- ")}\nRename each to end in .test.js (a database test: <name>.integration.test.js), or ` +
-      "name the files to run.");
+      `(${DEFAULT_FILES}), so these test files would never run:\n- ${missed.join("\n- ")}\n` +
+      "Rename each to end in .test.js (a database test: <name>.integration.test.js), or name the files to run.");
   }
   const { alone, network, problems } = readMarkedFiles(files, cwd);
   if (problems.length > 0) throw new Error(`jskit test:\n- ${problems.join("\n- ")}`);
@@ -287,6 +289,12 @@ async function runTests(args) {
   useTestAppEnvironment(process.env, "jskit test");
   const nodeArgs = args.filter((argument) => argument !== DATABASES_OPTION);
   let plan = planTestRuns(nodeArgs);
+  // A run of no files would test nothing and pass: it fails, before it prepares a test database for nothing.
+  if (plan.paths.length < 1) {
+    throw new Error(`jskit test: ${process.cwd()} holds no test files, so this run would test nothing. Given no files, ` +
+      `jskit test runs the files node --test's default pattern matches (${DEFAULT_FILES}). ` +
+      "Add the tests, or name the files to run.");
+  }
   const source = process.env[BUDGET_VARIABLE] ? BUDGET_VARIABLE : "half of this machine";
   // A database for each file that can run at once: a focused run of one file prepares one.
   const asked = Math.max(1, Math.min(plan.concurrency, plan.files));
