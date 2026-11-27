@@ -1581,7 +1581,7 @@ Exports
 - `openCodeStructuredOutput(value = "")`
 - `observeOpenCodeEvents(client, conversationId, { abortController, signal = abortController.signal, ...options } = {})`
 - `openCodeMessageError(message)`
-- `inspectOpenCodeMessageAdmission(client, conversationId, inputMessageId, { signal = AbortSignal.timeout(OPENCODE_INTERRUPT_TIMEOUT_MS), wait = false, readFailure = () => null } = {})`
+- `inspectOpenCodeMessageAdmission(client, conversationId, inputMessageId, { signal = AbortSignal.timeout(OPENCODE_INTERRUPT_TIMEOUT_MS), wait = false, readFailure = () => null, pollMs = OPENCODE_HISTORY_POLL_MS } = {})`
 - `steerOpenCodeTurn(client, conversationId, turn, input, { signal } = {})`
 - `dispatchOpenCodeTurn(turn, input, options = {})`
 - `readOpenCodeMessagesUntil(client, conversationId, found, { signal } = {})`
@@ -1591,7 +1591,7 @@ Exports
 - `openCodeRowsForInput(value = null, inputMessageId = "")`
 - `openCodeInputAnswered(value = null, inputMessageId = "")`
 - `openCodeLastAssistantResult(value = null, { readError = openCodeMessageError } = {})`
-- `waitForOpenCodeMessages(client, conversationId = "", inputMessageId = "", { onMessages = null, readFailure = () => null, readError = openCodeMessageError, signal } = {})`
+- `waitForOpenCodeMessages(client, conversationId = "", inputMessageId = "", { onMessages = null, readFailure = () => null, readError = openCodeMessageError, signal, pollMs = OPENCODE_HISTORY_POLL_MS } = {})`
 - `waitForOpenCodeFinalResponse(client, conversationId, turn, { agent, model, recoveryMessageId, beforeRecovery = recoverWithoutProjection, ...options } = {})`
 - `observeOpenCodeTurnCompletion(processOwner, target, conversationId, turn, { events, signal, timeoutMs, finalResponse, projectResult = value => value, afterClose = ignoreObservationClose, ...waitOptions } = {})`
 - `runOpenCodeConversationTurn(client, conversationId, input = {}, { expectedThreadId = "", forbiddenThreadId = "", requireFreshHistory = false, completeResult, close } = {})`

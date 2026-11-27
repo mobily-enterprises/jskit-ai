@@ -342,6 +342,8 @@ export async function openStandaloneOpenCodeConversation({
             timeoutError: new Error("OpenCode's event connection was not ready before the admission deadline.") },
           finalResponse: {
             agent: active.agent, model: active.prepared.model, recoveryMessageId,
+            // Tests that run many turns read native history more often than the turn's 250 ms.
+            ...(limits.opencodeHistoryPollMs ? { pollMs: limits.opencodeHistoryPollMs } : {}),
             beforeRecovery() {
               active.messageIds.set(recoveryMessageId, active.messageIds.get(turn.inputMessageId));
             }

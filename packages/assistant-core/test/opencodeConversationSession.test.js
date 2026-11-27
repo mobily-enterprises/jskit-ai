@@ -73,9 +73,9 @@ test("OpenCode receives inline authorized images without granting filesystem acc
   assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1);
 });
 
-// Every test starts its own OpenCode server, so the runtime checks the starting server's health every 5 ms instead of
-// every 100.
-const nativeChecks = { opencodeReadyPollMs: 5 };
+// Every test starts its own OpenCode server and runs its turns against it, so the runtime checks the starting server's
+// health every 5 ms instead of every 100, and reads a turn's native history every 5 ms instead of every 250.
+const nativeChecks = { opencodeReadyPollMs: 5, opencodeHistoryPollMs: 5 };
 
 async function fixture(t, options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-opencode-conversation-"));

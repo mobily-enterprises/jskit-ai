@@ -6,6 +6,9 @@ import { normalizeNullableText } from "./normalize.js";
 
 export const OPENCODE_INTERRUPT_TIMEOUT_MS = 5_000;
 const OPENCODE_EVENT_READY_TIMEOUT_MS = 120_000;
+// The pause between reads of a native conversation's history while its turn or a message's admission is awaited. A
+// caller's `pollMs` is shorter only in tests that run many turns.
+const OPENCODE_HISTORY_POLL_MS = 250;
 
 /** A final-answer recovery whose caller keeps no projection of the reasoning-only completion. */
 export function recoverWithoutProjection() {}
@@ -137,7 +140,8 @@ export function openCodeMessageError(message) {
 }
 
 export async function inspectOpenCodeMessageAdmission(client, conversationId, inputMessageId, {
-  signal = AbortSignal.timeout(OPENCODE_INTERRUPT_TIMEOUT_MS), wait = false, readFailure = () => null
+  signal = AbortSignal.timeout(OPENCODE_INTERRUPT_TIMEOUT_MS), wait = false, readFailure = () => null,
+  pollMs = OPENCODE_HISTORY_POLL_MS
 } = {}) {
   do {
     if (wait) signal.throwIfAborted();
@@ -159,7 +163,7 @@ export async function inspectOpenCodeMessageAdmission(client, conversationId, in
     if (failure && (await client.sessionStatus(conversationId, { signal: AbortSignal.any([
       signal, AbortSignal.timeout(OPENCODE_INTERRUPT_TIMEOUT_MS)
     ]) })).type === "idle") throw failure;
-    await delay(250, undefined, { signal });
+    await delay(pollMs, undefined, { signal });
   } while (wait);
 }
 
@@ -375,7 +379,8 @@ export async function waitForOpenCodeMessages(client, conversationId = "", input
   onMessages = null,
   readFailure = () => null,
   readError = openCodeMessageError,
-  signal
+  signal,
+  pollMs = OPENCODE_HISTORY_POLL_MS
 } = {}) {
   const resolveInputMessageId = typeof inputMessageId === "function"
     ? inputMessageId
@@ -409,7 +414,7 @@ export async function waitForOpenCodeMessages(client, conversationId = "", input
     } else {
       completedInputMessageId = null;
     }
-    await delay(250, undefined, { signal });
+    await delay(pollMs, undefined, { signal });
   }
 }
 
@@ -452,7 +457,7 @@ export async function waitForOpenCodeFinalResponse(client, conversationId, turn,
     const receiptAbort = new AbortController();
     const receiptSignal = AbortSignal.any([...(options.signal ? [options.signal] : []), receiptAbort.signal]);
     const receipt = inspectOpenCodeMessageAdmission(client, conversationId, recoveryMessageId, {
-      signal: receiptSignal, wait: true, readFailure: options.readFailure
+      signal: receiptSignal, wait: true, readFailure: options.readFailure, pollMs: options.pollMs
     }).then(observation => {
       const message = openCodeMessageRows(observation.messages).find(message =>
         message.type === "user" && normalizeNullableText(message.id) === recoveryMessageId);
