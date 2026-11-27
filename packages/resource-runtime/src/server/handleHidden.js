@@ -1,4 +1,4 @@
-import { RestApiResourceError, readOnlyQueryBuilder } from "json-rest-api";
+import { RestApiResourceError } from "json-rest-api";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { isJobContext } from "./contexts.js";
 import { namedFields } from "./handleRecords.js";
@@ -177,17 +177,18 @@ function isAsyncGenerator(value) {
  * since a report joins on them and they name the caller's own scope; never another hidden column, and never a blob,
  * so a report's `select("alias.*")` holds no unbounded bytes. `columns`, when given, lists the visible fields the report
  * reads: the derived table then carries those, the id and the ownership fields alone, so a source of a wide table that
- * a report reads two fields of names four columns in its statement, not every one. `column(field)`
- * names each under that alias. A CRUD feature's repository answers it to any feature, where it
- * refuses scopedQuery(). The builder comes wrapped, since a builder is thenable.
+ * a report reads two fields of names four columns in its statement, not every one. The query is scopedQuery()'s one
+ * derived table, which selects those columns alone (json-rest-api's `columns`), so a report's subquery over it is one
+ * derived table the database plans, not two, read-only as scopedQuery()'s builder is. `column(field)` names each under
+ * that alias. A CRUD feature's repository answers it to any feature, where it refuses scopedQuery(). The builder comes
+ * wrapped, since a builder is thenable.
  * @param {object} dependencies
- * @param {{ knex: { instance: any } }} dependencies.api
  * @param {{ name: string, schema: Record<string, any> }} dependencies.resource
  * @param {() => { vars: { schemaInfo: { schemaStructure: Record<string, any>, ownershipFields?: string[] } } }} dependencies.jsonRest
- * @param {(params: { alias: string, filters?: object }, options: object) => Promise<{ query: any }>} dependencies.scopedQuery
+ * @param {(params: { alias: string, columns: string[], filters?: object }, options: object) => Promise<{ query: any }>} dependencies.scopedQuery
  * @param {(field: string, alias?: string) => string} dependencies.column
  */
-function createJoinSource({ api, resource, jsonRest, scopedQuery, column }) {
+function createJoinSource({ resource, jsonRest, scopedQuery, column }) {
   const { name } = resource;
   /**
    * The fields a join source's `columns` lists, each a visible field the source carries.
@@ -229,16 +230,12 @@ function createJoinSource({ api, resource, jsonRest, scopedQuery, column }) {
     });
     const listed = columns === undefined ? null : listedColumns(columns, visible);
     const carried = ["id", ...(listed ? visible.filter((field) => joinKeys.has(field) || listed.has(field)) : visible)];
-    const { query } = await scopedQuery({ alias, ...(filters === undefined ? {} : { filters }) }, options);
-    // The scoped rows' visible columns (those `columns` lists, when given) and ownership fields, as a derived table
-    // under the alias: nothing a caller adds reaches the others.
-    const source = readOnlyQueryBuilder(
-      (options.trx || api.knex.instance).from(query.select(carried.map((field) => column(field, alias))).as(alias)),
-      { resourceType: name }
-    );
-    JOIN_SOURCES.add(source);
+    // The scoped rows' visible columns (those `columns` lists, when given) and ownership fields, as scopedQuery()'s one
+    // derived table under the alias: nothing a caller adds reaches the others.
+    const { query } = await scopedQuery({ alias, columns: carried, ...(filters === undefined ? {} : { filters }) }, options);
+    JOIN_SOURCES.add(query);
     return Object.freeze({
-      query: source,
+      query,
       column(field) {
         if (resource.schema[field]?.type === "blob") {
           throw new TypeError(`${name}.joinSource() carries no blob, so it has no column for "${field}": a report reads no blob, and get() reads one record's.`);

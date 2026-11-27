@@ -156,7 +156,7 @@ function createResourceHandle({ api, resource, hooks, settings, resourceNamed, h
   // The hidden fields a plain read names, which json-rest-api leaves out (see handleHidden.js).
   const hiddenFields = createHiddenFieldReads({ resource, scopedQuery, column });
   // The table as a join source, with its visible columns only (see handleHidden.js).
-  const joinSource = createJoinSource({ api, resource, jsonRest, scopedQuery, column });
+  const joinSource = createJoinSource({ resource, jsonRest, scopedQuery, column });
   // lock, lockMany, lockWhere, lockPages and claim (see handleLocks.js).
   const { lock, lockMany, lockWhere, lockPages, claim } = createLockReads({ api, name, resource, jsonRest, readFields, contextOf, hiddenFields, handleNamed, resourceNamed, settings });
 
