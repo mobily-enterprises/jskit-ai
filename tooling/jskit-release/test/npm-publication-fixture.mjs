@@ -103,7 +103,15 @@ async function makePublicationTemplate(publisher, directory) {
   for (const file of ["agent-docs-outputs.mjs", "agent-docs-source-symbols.mjs", "check-generated-files.mjs", "check-generated-reference-paths.mjs", "build-agent-docs.mjs"]) {
     await copyFile(path.join(sourceRoot, "scripts", file), path.join(repo, "scripts", file));
   }
-  await symlink(path.join(sourceRoot, "node_modules"), path.join(repo, "node_modules"), "dir");
+  if (publisher === "jskit") {
+    // Its prepare command's generators import JSKIT's own dependencies.
+    await symlink(path.join(sourceRoot, "node_modules"), path.join(repo, "node_modules"), "dir");
+  } else {
+    // The file-linked root has the tree npm installs for it: its file: dependency's link. (npm pack reads a root
+    // package's installed tree, so JSKIT's whole one made each pack of it take seconds.)
+    await mkdir(path.join(repo, "node_modules"));
+    await symlink("../packages/tool-stack", path.join(repo, "node_modules", "tool-stack"), "dir");
+  }
   await writeFile(path.join(repo, ".gitignore"), "node_modules\n");
   const packages = fixturePackages(publisher, repo);
   if (publisher === "jskit") {
