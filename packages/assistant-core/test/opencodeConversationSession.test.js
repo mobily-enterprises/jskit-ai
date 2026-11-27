@@ -664,8 +664,9 @@ test("intermediate tool messages cannot finish a turn and cancellation drains an
   t.after(() => complete.resolve({ value: 42 }));
   await f.conversation.send({ messageId: "cancel-tools", text: "tools" });
   await entered.promise;
-  // Allow several native completion polls to see the finished tool-call message.
-  await delay(650);
+  // Several native completion polls see the finished tool-call message.
+  const readsBefore = (await f.trace()).filter(row => row.url?.includes("/message")).length;
+  while ((await f.trace()).filter(row => row.url?.includes("/message")).length < readsBefore + 3) await delay(5);
   assert.equal((await f.conversation.read()).status, "working");
   let finished = false;
   const stopping = f.conversation.cancel().then(() => { finished = true; });
