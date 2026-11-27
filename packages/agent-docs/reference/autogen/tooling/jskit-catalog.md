@@ -430,7 +430,7 @@ Local functions
 - `findImports(root, packageIds)`
 - `approveInstallScripts(manifest, declared)`
 
-### `scripts/test-budget.mjs`
+### `scripts/testing/budget.mjs`
 Exports
 - `BUDGET_VARIABLE`
 - `availableCpus({ parallelism = os.availableParallelism(), readFile = readFileSync } = {})`
@@ -438,7 +438,7 @@ Exports
 Local functions
 - `quotaCpus(text)`
 
-### `scripts/test-command.mjs`
+### `scripts/testing/command.mjs`
 Exports
 - `DEFAULT_PATTERN`
 - `findTestFiles(patterns, cwd)`
@@ -461,7 +461,7 @@ Local functions
 - `reportPoolTimes(groups, wallMs)`
 - `textOf(stream)`
 
-### `scripts/test-databases.mjs`
+### `scripts/testing/databases.mjs`
 Exports
 - `DATABASES_OPTION`
 - `foreignKeyCheckFor(cwd)`
@@ -473,11 +473,11 @@ Local functions
 - `keyText({ tableName, columns, referencedTableName, referencedColumns })`
 - `applicationTestDatabases(cwd, command)`
 
-### `scripts/test-environment.mjs`
+### `scripts/testing/environment.mjs`
 Exports
 - `useTestAppEnvironment(env, command)`
 
-### `scripts/test-file-stop.mjs`
+### `scripts/testing/file-stop.mjs`
 Exports
 - `EXITED_PREFIX`
 - `LINGERED_PREFIX`
@@ -488,11 +488,11 @@ Local functions
 - `stdioHandle(fd)`
 - `heldOpen()`
 
-### `scripts/test-network-guard-preload.mjs`
+### `scripts/testing/network-guard-preload.mjs`
 Exports
 - None
 
-### `scripts/test-network-guard.mjs`
+### `scripts/testing/network-guard.mjs`
 Exports
 - `NETWORK_GUARD_PRELOAD`
 - `NETWORK_GUARD_VARIABLE`
@@ -507,7 +507,7 @@ Local functions
 - `refusal(command, host, port)`
 - `connectTarget(args)`
 
-### `scripts/test-runs.mjs`
+### `scripts/testing/runs.mjs`
 Exports
 - `checkTestRuns({ projectRoot, manifests })`
 - `formatTestRunsReport(result)`
@@ -525,7 +525,7 @@ Local functions
 - `checkLoggerLevel({ root, report })`
 - `checkRunnerConfig({ root, configPath, directory, runner, report })`
 
-### `scripts/test-sources-scan.mjs`
+### `scripts/testing/sources-scan.mjs`
 Exports
 - `excusedWait(text, offset, tokens = scanSource(text))`
 - `scanSource(text)`
@@ -539,7 +539,7 @@ Local functions
 - `rereads(tokens, keyword, body)`
 - `leaves(tokens, index, body, isBreak)`
 
-### `scripts/test-sources.mjs`
+### `scripts/testing/sources.mjs`
 Exports
 - `checkTestSources({ projectRoot })`
 - `formatTestSourcesReport(result)`
@@ -561,7 +561,7 @@ Local functions
 - `checkViteConfig(file, contents, report)`
 - `kindOf(file)`
 
-### `scripts/test-time-report.mjs`
+### `scripts/testing/time-report.mjs`
 Exports
 - `BOUNDS_FILE`
 - `FILE_TIMES`
