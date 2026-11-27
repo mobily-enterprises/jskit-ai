@@ -278,7 +278,7 @@ test("registry lookups and downloads run several at a time, never more than eigh
   f.git("add", "."); f.git("commit", "-m", "More packages"); f.git("push", "origin", "main");
   // Equal contents with other tarball metadata: each one is downloaded and compared.
   await f.publishedAll({ mtime: 2000 });
-  const result = f.run(["prepare", "--dry-run"], { RELEASE_TEST_REGISTRY_DELAY_MS: "300" });
+  const result = f.run(["prepare", "--dry-run"], { RELEASE_TEST_REGISTRY_DELAY_MS: "300", RELEASE_TEST_DELAYED_CALLS: "view,download" });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /0\/12 packages need publication/u);
   const lookups = await f.mostAtOnce(call => call.args[0] === "view");
@@ -293,7 +293,8 @@ test("uploads run several at a time, each package's once every package it requir
   f.regenerate();
   await f.syncLockfile();
   f.git("add", "."); f.git("commit", "-m", "More packages"); f.git("push", "origin", "main");
-  const result = f.run(["publish"], { RELEASE_TEST_REGISTRY_DELAY_MS: "300" });
+  // Only uploads are measured, so only they take their time; the registry lookups answer at once.
+  const result = f.run(["publish"], { RELEASE_TEST_REGISTRY_DELAY_MS: "300", RELEASE_TEST_DELAYED_CALLS: "publish" });
   assert.equal(result.status, 0, result.stderr);
   const isUpload = call => call.args[0] === "publish";
   assert.equal((await f.calls()).filter(isUpload).length, 12);

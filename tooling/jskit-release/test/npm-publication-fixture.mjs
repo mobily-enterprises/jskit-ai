@@ -169,9 +169,10 @@ function saveRegistry(){
   const next=process.env.RELEASE_TEST_REGISTRY+'.'+process.pid;
   fs.writeFileSync(next,JSON.stringify(registry));fs.renameSync(next,process.env.RELEASE_TEST_REGISTRY);
 }
-// A registry call (a lookup, a download or an upload) takes this long, and its end is logged beside its start, so a
-// test can see how many ran at once.
-if(process.env.RELEASE_TEST_REGISTRY_DELAY_MS&&(args[0]==='view'||args[0]==='publish'||(args[0]==='pack'&&!args[1].startsWith('--')))){
+// A registry call of a kind the test measures (RELEASE_TEST_DELAYED_CALLS: view for a lookup, download, publish for an
+// upload) takes this long, and its end is logged beside its start, so a test can see how many ran at once.
+const kind=args[0]==='pack'?(args[1].startsWith('--')?'pack':'download'):args[0];
+if(process.env.RELEASE_TEST_REGISTRY_DELAY_MS&&String(process.env.RELEASE_TEST_DELAYED_CALLS).split(',').includes(kind)){
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,Number(process.env.RELEASE_TEST_REGISTRY_DELAY_MS));
   fs.appendFileSync(process.env.RELEASE_TEST_LOG+'.ends',JSON.stringify({pid:process.pid,start:entry.start,end:Date.now()})+'\\n');
 }
