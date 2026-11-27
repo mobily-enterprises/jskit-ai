@@ -442,7 +442,9 @@ Local functions
 Exports
 - `DEFAULT_PATTERN`
 - `findTestFiles(patterns, cwd)`
+- `planTestPool(groups, { concurrency = testConcurrency() } = {})`
 - `planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency() } = {})`
+- `runTestPool(groups)`
 - `runTests(args)`
 - `withTimeReporter(run, destination)`
 Local functions
@@ -454,6 +456,10 @@ Local functions
 - `databaseShortfall(databases, asked)`
 - `runNode(args, env)`
 - `listTestFiles(args)`
+- `pooledName({ group, file })`
+- `longestFirst(first, second)`
+- `reportPoolTimes(groups, wallMs)`
+- `textOf(stream)`
 
 ### `scripts/test-databases.mjs`
 Exports
@@ -555,11 +561,14 @@ Exports
 - `FILE_TIMES`
 - `checkTestTimes({ bounds, files, tests, wallMs, stopped = [] })`
 - `fileStop({ bound, recorded })`
+- `readRecordedTimes(cwd)`
+- `readTestTimeBounds(cwd)`
+- `recordTestTimes({ cwd, collected, directory, filtered = false })`
 - `reportTestTimes({ cwd, collected, directory, wallMs, filtered = false })`
+- `testTimesOf`
 - `writeFileStops({ cwd, files, directory })`
 Local functions
 - `seconds(ms)`
-- `readTestTimeBounds(cwd)`
 
 ### `scripts/ui-components.mjs`
 Exports

@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
-import { globSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import { toPosixPath } from "./files.mjs";
 import { BUDGET_VARIABLE, testConcurrency } from "./test-budget.mjs";
@@ -10,7 +11,15 @@ import { DATABASES_OPTION, testDatabaseRunFor } from "./test-databases.mjs";
 import { useTestAppEnvironment } from "./test-environment.mjs";
 import { networkGuardEnvironment, withoutNetworkGuard } from "./test-network-guard.mjs";
 import { STOPS_VARIABLE } from "./test-file-stop.mjs";
-import { reportTestTimes, writeFileStops } from "./test-time-report.mjs";
+import {
+  checkTestTimes,
+  readRecordedTimes,
+  readTestTimeBounds,
+  recordTestTimes,
+  reportTestTimes,
+  testTimesOf,
+  writeFileStops
+} from "./test-time-report.mjs";
 
 // `jskit test [node options] [files or globs]`: node --test, running test files in parallel within the machine's test
 // budget (test-budget.mjs). Its arguments go to node --test unchanged. A file that truly must run alone says why on its
@@ -318,4 +327,189 @@ async function runTests(args) {
   return exitCode;
 }
 
-export { DEFAULT_PATTERN, findTestFiles, planTestRuns, runTests, withTimeReporter };
+/** A pooled file's name in the pool's output: its group's name, then its path in the group's directory. */
+const pooledName = ({ group, file }) => `${group.name}: ${file}`;
+
+// The longest recorded time first, a file with none (Infinity) before them all; equal times keep their order.
+const longestFirst = (first, second) => (first.ms === second.ms ? 0 : first.ms < second.ms ? 1 : -1);
+
+/**
+ * The files of a pool's groups (runTestPool), each with its group, why it runs alone or reaches the network (or
+ * undefined), and its time in its group's record, the longest first. A group takes files and globs only: a node option
+ * would apply to all of its files in a run of its own, which a pool has not.
+ * @param {Array<{ name: string, cwd: string, args?: string[] }>} groups
+ */
+function planTestPool(groups, { concurrency = testConcurrency() } = {}) {
+  return groups.flatMap((group) => {
+    const args = group.args ?? [];
+    const options = args.filter((argument) => argument.startsWith("-"));
+    if (options.length > 0) {
+      throw new Error(`${group.name}: runTestPool takes test files and globs, not node options (${options.join(", ")}).`);
+    }
+    const plan = planTestRuns(args, { cwd: group.cwd, concurrency });
+    const alone = new Map(plan.alone.map(({ file, reason }) => [file, reason]));
+    const network = new Map(plan.network.map(({ file, reason }) => [file, reason]));
+    const recorded = readRecordedTimes(group.cwd);
+    return plan.paths.map((file) => ({ group, file, alone: alone.get(file), network: network.get(file), ms: recorded[file] ?? Infinity }));
+  }).sort(longestFirst);
+}
+
+/**
+ * Records each group's file times where `jskit test` in its directory reads them, and checks them all as one run: each
+ * file against its own group's bound, the whole pool against the bound of this process's directory.
+ */
+function reportPoolTimes(groups, wallMs) {
+  const files = {};
+  const fileBounds = {};
+  const tests = [];
+  const stopped = [];
+  for (const { group, directory, collected } of groups) {
+    const times = recordTestTimes({ cwd: group.cwd, collected, directory });
+    if (!times) continue;
+    const bounds = readTestTimeBounds(group.cwd);
+    const name = (file) => pooledName({ group, file });
+    for (const [file, ms] of Object.entries(times.files)) {
+      files[name(file)] = ms;
+      fileBounds[name(file)] = bounds.files[file] ?? bounds.fileMs;
+    }
+    tests.push(...times.tests.map((entry) => ({ ...entry, file: name(entry.file) })));
+    stopped.push(...times.stopped.map((stop) => ({ ...stop, file: name(stop.file) })));
+  }
+  if (Object.keys(files).length === 0 && stopped.length === 0) return null;
+  return checkTestTimes({ bounds: { ...readTestTimeBounds(process.cwd()), files: fileBounds }, files, tests, wallMs, stopped });
+}
+
+/** All a stream's chunks as one string. */
+async function textOf(stream) {
+  let text = "";
+  for await (const chunk of stream) text += chunk;
+  return text;
+}
+
+// node:test's run() gives each file's process its own environment (`env`) from Node 24.14.
+const POOL_NODE = Object.freeze({ major: 24, minor: 14 });
+
+/**
+ * Runs the files of several `jskit test` runs as one pool within the machine's test budget, so many packages' tests take
+ * about their files' summed time over the budget, not the sum of one run after another. Each group, `{ name, cwd, args,
+ * env }`, is one such run: its directory, its files and globs as its `jskit test` script names them (none: node's
+ * default files) and what it adds to this process's environment. Every file runs as `jskit test` in the group's
+ * directory would run it, in a process of its own with the group's environment, the file stop and the network guard,
+ * reported by node --test's spec reporter: the longest first by its group's record (a file with none before them), as
+ * many at once as the budget allows, a network file without the guard, and the alone files after every other file of
+ * every group, one at a time. node:test's run() of one file, in this process, starts it: a runner process for each
+ * file cost kernel's 87 files 0.14 s of CPU each on office. Each file's report is printed whole when it ends, under
+ * `# <group>: <file>`. Then the files that failed, and one time report over every file, each group recording its own
+ * files' times. Resolves to the exit code: 1 when a file failed, was stopped or went past a bound.
+ * @param {Array<{ name?: string, cwd: string, args?: string[], env?: Record<string, string> }>} groups `name`: by
+ *   default, the directory relative to this process's
+ */
+async function runTestPool(groups) {
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  if (major < POOL_NODE.major || (major === POOL_NODE.major && minor < POOL_NODE.minor)) {
+    throw new Error(`runTestPool needs Node ${POOL_NODE.major}.${POOL_NODE.minor} or later, where node:test's run() gives ` +
+      `each file its own environment; this is Node ${process.versions.node}.`);
+  }
+  const { run: runTestFiles } = await import("node:test");
+  const { spec } = await import("node:test/reporters");
+  const named = groups.map((group) => {
+    const cwd = path.resolve(group.cwd);
+    return { ...group, cwd, name: group.name ?? (toPosixPath(path.relative(process.cwd(), cwd)) || ".") };
+  });
+  const concurrency = testConcurrency();
+  const files = planTestPool(named, { concurrency });
+  // Every run, and so every pooled file, is APP_ENV=test.
+  useTestAppEnvironment(process.env, "jskit test");
+  const source = process.env[BUDGET_VARIABLE] ? BUDGET_VARIABLE : "half of this machine";
+  process.stderr.write(`jskit test: ${files.length} test file(s) of ${named.length} group(s), ${concurrency} at a time ` +
+    `(${source}), the longest first.\n`);
+  for (const entry of files.filter(({ alone }) => alone)) process.stderr.write(`jskit test: ${pooledName(entry)} runs alone: ${entry.alone}\n`);
+  for (const entry of files.filter(({ network }) => network)) {
+    process.stderr.write(`jskit test: ${pooledName(entry)} reaches the network: ${entry.network}\n`);
+  }
+  const timesDirectory = mkdtempSync(path.join(os.tmpdir(), "jskit-test-times-"));
+  const runs = new Map(named.map((group, index) => {
+    const directory = path.join(timesDirectory, String(index));
+    mkdirSync(directory);
+    const stops = writeFileStops({ cwd: group.cwd, files: files.filter((entry) => entry.group === group).map(({ file }) => file), directory });
+    return [group, { group, directory, stops, collected: [] }];
+  }));
+  const abort = new AbortController();
+  const failed = [];
+  let interruption = null;
+  const interrupt = (signal) => {
+    interruption = signal;
+    abort.abort();
+  };
+  process.on("SIGINT", interrupt);
+  process.on("SIGTERM", interrupt);
+
+  // A file runs as node --test's own run of that one file (node:test's run(), the runner `jskit test` starts), here
+  // instead of in a runner process of its own: one process per file, as in a run of a group's files.
+  async function runFile(entry) {
+    const { group, file } = entry;
+    const run = runs.get(group);
+    const groupEnv = { ...process.env, ...group.env };
+    const env = {
+      ...groupEnv,
+      NODE_COMPILE_CACHE: groupEnv.NODE_COMPILE_CACHE || path.resolve(group.cwd, COMPILE_CACHE),
+      [STOPS_VARIABLE]: run.stops,
+      // The file, and what it starts, reach only this machine and the test database; a network file, anywhere.
+      ...(entry.network ? { NODE_OPTIONS: withoutNetworkGuard(groupEnv.NODE_OPTIONS) } : networkGuardEnvironment(groupEnv, "jskit test"))
+    };
+    const events = await Array.fromAsync(runTestFiles({
+      // By its absolute path, so each event names it whatever directory reads them.
+      files: [path.resolve(group.cwd, file)],
+      cwd: group.cwd,
+      env,
+      concurrency: 1,
+      execArgv: ["--import", FILE_STOP],
+      signal: abort.signal
+    }));
+    const collected = path.join(run.directory, `run-${run.collected.length}.json`);
+    run.collected.push(collected);
+    writeFileSync(collected, await textOf(testTimesOf(Readable.from(events), group.cwd)));
+    process.stdout.write(`\n# ${pooledName(entry)}\n${await textOf(Readable.from(events).compose(spec()))}`);
+    // The run's own summary, as node --test sets its exit code from it: no failed or cancelled test, no other error.
+    const summary = events.find((event) => event.type === "test:summary" && !event.data.file)?.data;
+    if (!summary || summary.success === false || summary.counts.failed > 0 || summary.counts.cancelled > 0) failed.push(entry);
+  }
+
+  // A file whose run could not start or report fails with what went wrong, and the pool goes on with the others.
+  function runFileOrFail(entry) {
+    return runFile(entry).catch((error) => {
+      process.stdout.write(`\n# ${pooledName(entry)}\n${error?.stack ?? error}\n`);
+      failed.push(entry);
+    });
+  }
+
+  const started = performance.now();
+  let exitCode = 0;
+  try {
+    const pending = files.filter(({ alone }) => !alone);
+    await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, async () => {
+      while (!interruption && pending.length > 0) await runFileOrFail(pending.shift());
+    }));
+    for (const entry of files.filter(({ alone }) => alone)) {
+      if (interruption) break;
+      await runFileOrFail(entry);
+    }
+    if (failed.length > 0) {
+      process.stderr.write(`jskit test: ${failed.length} of ${files.length} test file(s) failed:\n` +
+        `${failed.map((entry) => `  ${pooledName(entry)}`).sort().join("\n")}\n`);
+      exitCode = 1;
+    }
+    // An interrupted pool ends with the signal's code, and records no times: its files did not all run.
+    if (interruption) return 128 + (os.constants.signals[interruption] ?? 0);
+    const times = reportPoolTimes([...runs.values()], performance.now() - started);
+    if (times) process.stderr.write(times.report);
+    if (times?.overruns.length > 0) exitCode = 1;
+  } finally {
+    process.off("SIGINT", interrupt);
+    process.off("SIGTERM", interrupt);
+    rmSync(timesDirectory, { recursive: true, force: true });
+  }
+  return exitCode;
+}
+
+export { DEFAULT_PATTERN, findTestFiles, planTestPool, planTestRuns, runTestPool, runTests, withTimeReporter };

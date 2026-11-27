@@ -28,7 +28,17 @@ const seconds = (ms) => (ms >= 60_000 ? `${(ms / 60_000).toFixed(1)} min` : `${(
 
 /** @param {AsyncIterable<{ type: string, data: any }>} source node --test's events */
 export default async function* collectTestTimes(source) {
-  const relative = (file) => toPosixPath(path.relative(process.cwd(), file));
+  yield* testTimesOf(source, process.cwd());
+}
+
+/**
+ * What collectTestTimes writes, for events of files whose paths are relative to `cwd`: the run's directory, which is
+ * not this process's in jskit test's pool.
+ * @param {AsyncIterable<{ type: string, data: any }>} source
+ * @param {string} cwd
+ */
+async function* testTimesOf(source, cwd) {
+  const relative = (file) => toPosixPath(path.relative(cwd, file));
   const files = {};
   const tests = [];
   // Files that skipped a test: their time says little about how long they take when every test runs.
@@ -44,6 +54,12 @@ export default async function* collectTestTimes(source) {
     }
   }
   yield `${JSON.stringify({ files, tests, skipped: [...skipped] })}\n`;
+}
+
+/** Each file's last recorded time in `cwd`, in milliseconds by its path relative to `cwd`; none before a first run. */
+function readRecordedTimes(cwd) {
+  const record = path.join(cwd, FILE_TIMES);
+  return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : {};
 }
 
 /** The application's bounds over JSKIT's defaults; each must be a positive number of milliseconds. */
@@ -77,8 +93,7 @@ function fileStop({ bound, recorded }) {
  */
 function writeFileStops({ cwd, files, directory }) {
   const bounds = readTestTimeBounds(cwd);
-  const record = path.join(cwd, FILE_TIMES);
-  const recorded = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : {};
+  const recorded = readRecordedTimes(cwd);
   const stops = Object.fromEntries(files.map((file) => [
     path.resolve(cwd, file),
     // A file's own bound is the application's measured statement of its time, so it alone sets the stop.
@@ -121,17 +136,17 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [] }) {
 }
 
 /**
- * Reads what the runs' reporters wrote and which files test-file-stop.mjs stopped, records each finished file's time
- * for the next command (a stopped file, one that skipped a test, and every file of a run filtered to some of its tests
- * keep the time they last finished all their tests in, since the next stop is reckoned from it), and checks the times.
- * A run whose reporters were replaced (inside another node --test run) wrote nothing, and has no report unless a file
- * was stopped.
- * @param {{ cwd: string, collected: string[], directory: string, wallMs: number, filtered?: boolean }} options
+ * Reads what the runs' reporters wrote and which files test-file-stop.mjs stopped, and records each finished file's
+ * time for the next command (a stopped file, one that skipped a test, and every file of a run filtered to some of its
+ * tests keep the time they last finished all their tests in, since the next stop is reckoned from it). A run whose
+ * reporters were replaced (inside another node --test run) wrote nothing, and has no times unless a file was stopped.
+ * @param {{ cwd: string, collected: string[], directory: string, filtered?: boolean }} options
  *   `collected`: the reporters' destination files; `directory`: where the stopped files are written; `filtered`: the run
  *   ran only the tests a name pattern or `only` picked
- * @returns {{ overruns: string[], report: string } | null}
+ * @returns {{ files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>,
+ *   stopped: Array<{ file: string, ms: number, reason: string }> } | null}
  */
-function reportTestTimes({ cwd, collected, directory, wallMs, filtered = false }) {
+function recordTestTimes({ cwd, collected, directory, filtered = false }) {
   const runs = collected.filter((file) => existsSync(file) && readFileSync(file, "utf8").trim())
     .map((file) => JSON.parse(readFileSync(file, "utf8")));
   const stopped = readdirSync(directory).filter((name) => name.startsWith(STOPPED_PREFIX)).sort()
@@ -141,12 +156,33 @@ function reportTestTimes({ cwd, collected, directory, wallMs, filtered = false }
   const unrepresentative = new Set([...stopped.map((stop) => stop.file), ...runs.flatMap((run) => run.skipped ?? [])]);
   const finished = filtered ? {} : Object.fromEntries(Object.entries(files).filter(([name]) => !unrepresentative.has(name)));
   const record = path.join(cwd, FILE_TIMES);
-  const recorded = existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : {};
+  const recorded = readRecordedTimes(cwd);
   mkdirSync(path.dirname(record), { recursive: true });
   // Written whole, then renamed, so a command beside this one never reads half a file.
   writeFileSync(`${record}.${process.pid}`, `${JSON.stringify({ ...recorded, ...finished }, null, 2)}\n`);
   renameSync(`${record}.${process.pid}`, record);
-  return checkTestTimes({ bounds: readTestTimeBounds(cwd), files, tests: runs.flatMap((run) => run.tests), wallMs, stopped });
+  return { files, tests: runs.flatMap((run) => run.tests), stopped };
 }
 
-export { BOUNDS_FILE, FILE_TIMES, checkTestTimes, fileStop, reportTestTimes, writeFileStops };
+/**
+ * Records the run's times (recordTestTimes) and checks them against the bounds in `cwd`.
+ * @param {{ cwd: string, collected: string[], directory: string, wallMs: number, filtered?: boolean }} options
+ * @returns {{ overruns: string[], report: string } | null}
+ */
+function reportTestTimes({ cwd, collected, directory, wallMs, filtered = false }) {
+  const times = recordTestTimes({ cwd, collected, directory, filtered });
+  return times && checkTestTimes({ bounds: readTestTimeBounds(cwd), ...times, wallMs });
+}
+
+export {
+  BOUNDS_FILE,
+  FILE_TIMES,
+  checkTestTimes,
+  fileStop,
+  readRecordedTimes,
+  readTestTimeBounds,
+  recordTestTimes,
+  reportTestTimes,
+  testTimesOf,
+  writeFileStops
+};

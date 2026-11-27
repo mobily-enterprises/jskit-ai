@@ -32,9 +32,12 @@ npm run verify
 
 `npm run verify` runs every package's tests on the run's `DB_CLIENT` (CI's
 verify job: MariaDB), where each package data test gets a database of its own
-from `createPackageTestKnex()`, then `npm run test:sqlite`: the same data-test
-files again with `DB_CLIENT` unset, on SQLite in memory, which no other run
-covers. The `*.postgres.test.js` files skip on the MariaDB run: `npm run
+from `createPackageTestKnex()`, and the files of `npm run test:sqlite`: the same
+data-test files again with `DB_CLIENT` unset, on SQLite in memory, which no other
+run covers. `npm run test:packages` runs them as one pool, as many files at once
+as the machine's test budget allows, the longest first, each in its own
+package's directory as `npm test` there runs it; a package whose test script is
+not `jskit test [files or globs]` fails it, named. The `*.postgres.test.js` files skip on the MariaDB run: `npm run
 test:postgres` (CI's PostgreSQL job) runs them and the same data-test files on
 PostgreSQL, with `DB_CLIENT=pg` and `DB_NAME` the same as `TEST_DB_NAME`. A whole
 run is `npm run verify` on MariaDB, then `npm run test:postgres`. The browser

@@ -17,7 +17,9 @@ repeating it here.
 ## Tests
 
 - `npm run verify` is what CI's verify job runs after `npm ci` and the audit:
-  lint, the repository checks, every package's tests, then the SQLite run.
+  lint, the repository checks, then every package's tests and the SQLite run as
+  one pool of test files within the machine's test budget
+  (`npm run test:packages`).
   README's Common commands names the database settings data tests need (without
   `TEST_DB_NAME` a data test fails; it never skips), and the PostgreSQL and
   browser runs.
