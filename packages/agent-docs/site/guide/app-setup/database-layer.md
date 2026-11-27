@@ -393,7 +393,17 @@ the application's `knexfile.js`:
   those two replaced, is set.
   Every file starts from the snapshot, rows included: a copy an earlier file of
   the run used is restored before the next file takes it, so no file sees what
-  another wrote. On MySQL and MariaDB the restore replaces only the tables
+  another wrote. The run restores it in the background as soon as that file
+  ends, and when more files follow than run at once it keeps spare copies
+  ready, the next numbered ones, one for every four files at once, which it
+  makes in the background as the first files start: the file that follows
+  starts at once on a ready copy instead of waiting for a restore, and only
+  when none is ready does a file restore one itself. The run's last line says
+  how its files started (`jskit test: 41 of 42 test file(s) started on a ready
+  test database, 1 restored theirs first (390ms); 46 restore(s) in the
+  background (17204ms).`). A copy the run could not restore, such as one a
+  test left a view in, fails the run that left it, naming the copy and why.
+  On MySQL and MariaDB the restore replaces only the tables
   that differ from the snapshot, found exactly: a table's definition and its
   `AUTO_INCREMENT` counter (`SHOW CREATE TABLE`, so a row written and deleted,
   or a write rolled back, counts), a trigger on it, rows whose `CHECKSUM
@@ -401,10 +411,10 @@ the application's `knexfile.js`:
   table is made on the server, its definition and then its rows copied from
   the snapshot database (`INSERT ... SELECT`), so no row passes through Node;
   a preparation fills up to eight tables at once, each on a connection of its
-  own, shared between the databases it restores at once, and a test file's
-  restore fills on its share of the eight by the run's files at once, so a
-  run never fills on more than eight connections, plus one for each database
-  being restored. No table waits in a connection pool's queue, where Knex gives
+  own, shared between the databases it restores at once, and a restore during
+  the run, a file's or the run's own, fills on its share of the eight by the
+  run's copies, spares included, so a run never fills on more than eight
+  connections, plus one for each database being restored. No table waits in a connection pool's queue, where Knex gives
   up after its `acquireConnectionTimeout`.
   The tables it fills are then sampled for the planner in one `ANALYZE TABLE`:
   InnoDB keeps the statistics it took of the empty table until it samples it
@@ -417,15 +427,18 @@ the application's `knexfile.js`:
   whether its test files passed, failed or were stopped (Ctrl-C, `SIGTERM`),
   or its foreign key check failed before the first file, and so do the copies
   a run of fewer files does not take: the next run restores each one it takes
-  instead of making it again. On MySQL and MariaDB a run after one whose files
-  wrote three tables copies those three, not the schema; its summary says how
-  many tables its restores copied (`restore 412ms of 3 table(s)`). A run that
-  never reached its end (killed with `SIGKILL`, stopped at a command's time
-  limit, or on a machine that went down) leaves nothing the next run does not
-  restore, a table it was copying included. Each copy takes the disk space of
-  the snapshot's rows, and there are as many as the most files a run took at
-  once; they last until the project's test databases are dropped. Two runs at
-  once on one database name still are not supported.
+  instead of making it again. A run that reaches its end, stopped or not,
+  first restores the copies its last files used, so the next finds them
+  ready. On MySQL and MariaDB a run after one that did not reach its end, and
+  whose files wrote three tables, copies those three, not the schema; its
+  summary says how many tables its restores copied (`restore 412ms of 3
+  table(s)`). A run that never reached its end (killed with `SIGKILL`, stopped
+  at a command's time limit, or on a machine that went down) leaves nothing
+  the next run does not restore, a table it was copying included. Each copy
+  takes the disk space of the snapshot's rows, and there are as many as the
+  most files a run took at once and its spares; they last until the project's
+  test databases are dropped. Two runs at once on one database name still are
+  not supported.
 - The snapshot holds the schema as the engine reports it and the rows the
   migrations wrote, including the migration ledger, in a database of its own
   on the database server, where `npm ci`, which empties `node_modules`, cannot

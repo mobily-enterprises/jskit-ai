@@ -466,7 +466,7 @@ Exports
 - `DATABASES_OPTION`
 - `foreignKeyCheckFor(cwd)`
 - `runMigrationHistory(cwd = process.cwd())`
-- `testDatabaseRunFor(count, cwd = process.cwd())`
+- `testDatabaseRunFor(count, { spares = 0, cwd = process.cwd() } = {})`
 Local functions
 - `withOwnEnvironment(load)`
 - `exportedTableResources(namespace, isTableResource)`

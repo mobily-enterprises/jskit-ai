@@ -47,6 +47,7 @@ import { detectDialectFromClient } from "../shared/dialect.js";
 import { RUNTIME_QUERY_CHANNEL } from "./database.js";
 import { loadKnexFactory } from "./knexFactory.js";
 import { createMysqlPackageTestKnex, letteredCopies } from "./mysqlPackageTestDatabase.js";
+import { backgroundRestores, markUsed } from "./testDatabaseClaims.js";
 import {
   DIALECTS,
   POSTGRES_INSUFFICIENT_PRIVILEGE,
@@ -348,18 +349,30 @@ function refusedPrivilege(error) {
  * connected database itself, or one the database user may not prepare), one file at a time on the connected database.
  * Of the `asked` files at once, `concurrency` run; when fewer, `shortfall` says why, for the runner to report and fail
  * on. Anything else that stops the preparation, such as a TEST_DB_NAME copy named like a protected database or an
- * unreachable server, fails the run. Its cleanup() ends the run, removing its settings; its databases stay for the
- * next run, which restores them.
+ * unreachable server, fails the run.
+ *
+ * While the files run, the run restores each database an earlier file used as soon as that file ends, in the
+ * background (backgroundRestores() in testDatabaseClaims.js), so the file after it starts on one that is ready instead
+ * of restoring it first.
+ * With `spares`, the run has that many databases more than files at once, the next numbered copies of TEST_DB_NAME,
+ * which it makes in the background as the files start: a file that ends leaves its database to be restored while the
+ * next takes a spare. A file that finds no database ready restores one itself, as every file did before. A user who
+ * could not create every database the run asked for gets no spares.
+ *
+ * Its cleanup() ends the run: it restores the databases the last files used, waits for the restores going on, removes
+ * the run's settings, and answers a summary of the files' restores and, when one of the run's own failed, why, which
+ * fails the run. Its databases, spares included, stay for the next run, ready.
  * @param {object} options
  * @param {{ client: string, connection: object, migrations?: object }} options.knexConfig
  * @param {Record<string, string | undefined>} options.environment
  * @param {number} options.count How many test files run at once: at most the run's test budget.
+ * @param {number} [options.spares] How many databases the run keeps ready beyond those, for the files that follow.
  * @param {TestDatabaseSchema} [options.schema]
  * @param {string} [options.appRoot]
  * @param {(knex: import("knex").Knex) => Promise<string>} [options.checkDatabase] Runs once on the prepared TEST_DB_NAME,
  *   before any test file: what it answers joins the summary, and a throw fails the run.
  */
-async function testDatabaseRun({ knexConfig, environment, count, schema, appRoot = process.cwd(), checkDatabase }) {
+async function testDatabaseRun({ knexConfig, environment, count, spares = 0, schema, appRoot = process.cwd(), checkDatabase }) {
   assertNoRetiredVariables(environment);
   const oneAtATime = (reason) => ({
     concurrency: 1,
@@ -375,6 +388,8 @@ async function testDatabaseRun({ knexConfig, environment, count, schema, appRoot
   if (folded(connectedDatabaseName(environment)) === folded(testDatabase)) {
     return oneAtATime(`the connected database is TEST_DB_NAME (${testDatabase})`);
   }
+  // The spares' names are checked as the copies' are, before any database is touched.
+  requireDisposableDatabase(environment, "TEST_DB_NAME", count + spares, { connected: knexConfig.connection.database });
   let prepared;
   try {
     prepared = await prepareTestDatabases({ knexConfig, environment, count, schema, appRoot });
@@ -383,23 +398,37 @@ async function testDatabaseRun({ knexConfig, environment, count, schema, appRoot
     return oneAtATime(`the database user may not prepare ${testDatabase}: ${error.sqlMessage ?? error.message}`);
   }
   const checked = checkDatabase ? await withKnex(knexConfig, prepared.databases[0], checkDatabase) : "";
+  const spareNames = prepared.shortfall ? [] : testDatabaseNames(prepared.databases[0], count + spares).slice(count);
+  const databases = [...prepared.databases, ...spareNames];
   // mkdtemp makes the directory for this user alone; the settings file holds the connection password.
   const directory = mkdtempSync(path.join(os.tmpdir(), "jskit-test-databases-"));
   const { client, connection, migrations } = knexConfig;
   const settings = path.join(directory, RUN_SETTINGS_FILE);
   writeFileSync(settings, JSON.stringify({
-    databases: prepared.databases,
+    databases,
     snapshot: prepared.snapshot,
     knexConfig: { client, connection, migrations: { tableName: ledgerOf({ migrations }) } }
   }), { mode: 0o600 });
+  // The spares are made, or restored from an earlier run, in the background, before any file may take one.
+  for (const index of spareNames.keys()) markUsed(directory, prepared.databases.length + index);
+  // Each on its share of the fill's connections, as a file's own restore.
+  const stopRestores = backgroundRestores(directory, databases,
+    (database) => restoreTestDatabase(knexConfig, database, prepared.snapshot, databases.length));
   return {
     concurrency: prepared.databases.length,
     asked: count,
     shortfall: prepared.shortfall,
     env: { JSKIT_TEST_DATABASES: directory },
     preload: TEST_DATABASE_FILE,
-    summary: `${prepared.summary}${checked ? `; ${checked}` : ""}`,
-    cleanup: () => rmSync(directory, { recursive: true, force: true })
+    summary: `${prepared.summary}${checked ? `; ${checked}` : ""}` +
+      (spareNames.length ? `; ${spareNames.length} spare(s), ready in the background` : ""),
+    async cleanup() {
+      try {
+        return await stopRestores();
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
   };
 }
 

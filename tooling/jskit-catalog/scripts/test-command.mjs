@@ -275,7 +275,12 @@ async function runTests(args) {
   const source = process.env[BUDGET_VARIABLE] ? BUDGET_VARIABLE : "half of this machine";
   // A database for each file that can run at once: a focused run of one file prepares one.
   const asked = Math.max(1, Math.min(plan.concurrency, plan.files));
-  const databases = nodeArgs.length < args.length ? await testDatabaseRunFor(asked) : null;
+  // When files follow others, spares the run keeps ready, so a file that ends leaves its database to be restored in the
+  // background while the next starts at once: one for each four files at once, since a restore takes under a quarter
+  // of a file's time (12-17% of the slot time measured on an application's suite), so about that share of the
+  // databases are being restored at any moment.
+  const spares = plan.files > asked ? Math.ceil(asked / 4) : 0;
+  const databases = nodeArgs.length < args.length ? await testDatabaseRunFor(asked, { spares }) : null;
   const shortfall = databases ? databaseShortfall(databases, asked) : "";
   if (databases) {
     process.stderr.write(`jskit test: ${databases.summary}.\n`);
@@ -320,8 +325,14 @@ async function runTests(args) {
       if (exitCode === 0) exitCode = 1;
     }
   } finally {
-    // However the run ended, its settings go; its test databases stay for the next run, which restores them.
-    await databases?.cleanup();
+    // However the run ended, its settings go; its test databases stay for the next run, which restores them. A restore
+    // of the run's own that failed fails it.
+    const ended = await databases?.cleanup();
+    if (ended?.summary) process.stderr.write(`jskit test: ${ended.summary}.\n`);
+    if (ended?.failure) {
+      process.stderr.write(`jskit test: ${ended.failure}\n`);
+      if (exitCode === 0) exitCode = 1;
+    }
     rmSync(timesDirectory, { recursive: true, force: true });
   }
   return exitCode;

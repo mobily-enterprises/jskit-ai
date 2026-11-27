@@ -9,57 +9,36 @@
 // MySQL or MariaDB claims its lettered copies (mysqlPackageTestDatabase.js), not a copy's own. Every file starts
 // from the snapshot, rows included: a database an earlier file of the run used is restored before the next file takes
 // it, since that file may have written rows, or changed tables or the migration ledger (a migration test); on MySQL and
-// MariaDB only the tables it changed are replaced.
+// MariaDB only the tables it changed are replaced. The run restores it in the background as soon as its file ends, and
+// a file takes a database that is ready, the run's spares among them, first; only when none is free does it take one
+// that still needs its restore, and restore it itself, as every file did before.
 //
 // The directory holds the run's settings (only this user may read them: they include the connection password, which
-// reaches only the test files' own processes), a lock file per database holding its user's process id, and a marker
-// per database an earlier file used. The runner's own `node --test` process and every worker
-// thread a test starts load this module too, since they inherit --import: there it does nothing (and loads nothing
-// more), and nothing a file starts takes a database of its own.
-import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
+// reaches only the test files' own processes) and the databases' claims (testDatabaseClaims.js). The runner's own
+// `node --test` process and every worker thread a test starts load this module too, since they inherit --import: there
+// it does nothing (and loads nothing more), and nothing a file starts takes a database of its own.
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { isMainThread } from "node:worker_threads";
 
 const CLAIM_TIMEOUT_MS = 60_000;
 
-function isRunning(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code === "EPERM";
-  }
-}
-
 /**
- * Takes the first free database, and answers it and whether an earlier file of the run used it; a lock left by a
- * process that died without releasing it is taken over.
+ * Takes a free database, one that is ready first, and answers it and whether it still needs its restore.
  */
-async function claimDatabase(directory, databases) {
+async function claimDatabase(directory, databases, { markUsed, needsRestore, releaseDatabase, takeDatabase }) {
   const deadline = Date.now() + CLAIM_TIMEOUT_MS;
   while (Date.now() < deadline) {
-    for (const [index, database] of databases.entries()) {
-      const lock = path.join(directory, `${index}.lock`);
-      try {
-        const descriptor = openSync(lock, "wx");
-        writeSync(descriptor, String(process.pid));
-        closeSync(descriptor);
-        process.once("exit", () => rmSync(lock, { force: true }));
-        const marker = path.join(directory, `${index}.used`);
-        const used = existsSync(marker);
-        if (!used) writeFileSync(marker, "");
+    for (const readyOnly of [true, false]) {
+      for (const [index, database] of databases.entries()) {
+        if (readyOnly && needsRestore(directory, index)) continue;
+        if (!takeDatabase(directory, index)) continue;
+        process.once("exit", () => releaseDatabase(directory, index));
+        const used = needsRestore(directory, index);
+        if (!used) markUsed(directory, index);
         return { database, used };
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
       }
-      let owner = 0;
-      try {
-        owner = Number.parseInt(readFileSync(lock, "utf8"), 10);
-      } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-      }
-      if (owner && !isRunning(owner)) rmSync(lock, { force: true });
     }
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
@@ -70,14 +49,18 @@ const directory = process.env.JSKIT_TEST_DATABASES;
 if (isMainThread && process.env.NODE_TEST_CONTEXT && directory) {
   delete process.env.JSKIT_TEST_DATABASES;
   const { RUN_SETTINGS_FILE, RUN_SETTINGS_VARIABLE, restoreTestDatabase } = await import("./testDatabases.js");
+  const claims = await import("./testDatabaseClaims.js");
   const { DESIGNATED_TEST_DATABASE, letteredCopies } = await import("./mysqlPackageTestDatabase.js");
   const { TEST_DATABASE_GUARD } = await import("./testDatabaseGuard.js");
   const { databases, snapshot, knexConfig } = JSON.parse(readFileSync(path.join(directory, RUN_SETTINGS_FILE), "utf8"));
-  // The run restored every database as it started; one an earlier file used holds what that file left.
-  const { database, used } = await claimDatabase(directory, databases);
+  const { database, used } = await claimDatabase(directory, databases, claims);
   if (used) {
-    // Its share of the fill's connections: the run's other files may be restoring at the same time.
+    // Its share of the fill's connections: the run's other files, and the run itself, may be restoring at the same time.
+    const started = performance.now();
     await restoreTestDatabase(knexConfig, database, snapshot, databases.length);
+    claims.recordClaim(directory, `restored ${Math.round(performance.now() - started)}`);
+  } else {
+    claims.recordClaim(directory, "ready");
   }
   const { host, port, user, password } = knexConfig.connection;
   Object.assign(process.env, {

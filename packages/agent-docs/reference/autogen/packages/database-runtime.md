@@ -83,12 +83,26 @@ Local functions
 - `repairRecordedTable(knex, tableName, state, reference, keys)`
 - `dropTableLeftWithoutKey(knex, migration, tableName, keys)`
 
+### `src/server/testDatabaseClaims.js`
+Exports
+- `backgroundRestores(directory, databases, restore)`
+- `markUsed(directory, index)`
+- `needsRestore(directory, index)`
+- `recordClaim(directory, line)`
+- `releaseDatabase(directory, index)`
+- `takeDatabase(directory, index)`
+Local functions
+- `isRunning(pid)`
+- `lockOf(directory, index)`
+- `markerOf(directory, index)`
+- `markRestored(directory, index)`
+- `readClaims(directory)`
+
 ### `src/server/testDatabaseFile.js`
 Exports
 - None
 Local functions
-- `isRunning(pid)`
-- `claimDatabase(directory, databases)`
+- `claimDatabase(directory, databases, { markUsed, needsRestore, releaseDatabase, takeDatabase })`
 
 ### `src/server/testDatabaseGuard.js`
 Exports
@@ -115,7 +129,7 @@ Exports
 - `restoreTestDatabase(knexConfig, database, snapshot, databasesAtOnce = 1)`
 - `tableNames(knex)`
 - `testDatabaseNames(name, count)`
-- `testDatabaseRun({ knexConfig, environment, count, schema, appRoot = process.cwd(), checkDatabase })`
+- `testDatabaseRun({ knexConfig, environment, count, spares = 0, schema, appRoot = process.cwd(), checkDatabase })`
 - `testDatabaseSnapshotKey(knexConfig, { appRoot = process.cwd(), schemaFiles = [] } = {})`
 - `type TestDatabaseSchema`
 Local functions
