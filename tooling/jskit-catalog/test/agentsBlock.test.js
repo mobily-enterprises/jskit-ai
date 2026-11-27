@@ -43,6 +43,18 @@ const cli = (args) => execFileAsync(process.execPath, [CLI_PATH, ...args]).then(
 );
 const agentsFile = (root) => readFile(path.join(root, "AGENTS.md"), "utf8");
 
+// Every app's agents read this block first: a slow or failing suite is fixed from one whole run of it, read through
+// the test pass guide, and a check that passed on the exact tree is not run again.
+test("the block has a slow or failing suite run whole and read before it is fixed", async () => {
+  const { block } = await catalogBlock();
+  const flat = block.replace(/\s+/gu, " ");
+  assert.ok(flat.includes(
+    "To fix a slow or failing suite, first run it whole, keeping each file's and test's time, and read that run, as " +
+    "`https://mobily-enterprises.github.io/jskit-ai/guide/framework/test-pass` says; a check that passed on the exact " +
+    "tree is never run again."
+  ), "the block states the whole-run-first rule and links the test pass guide");
+});
+
 test("the published catalog ships the block jskit agents writes", async () => {
   const manifest = JSON.parse(await readFile(path.join(PACKAGE_ROOT, "package.json"), "utf8"));
   assert.ok(manifest.files.includes("app-guidance"), manifest.files.join(", "));

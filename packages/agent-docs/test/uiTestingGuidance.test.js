@@ -230,7 +230,7 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   assert.match(speedReference, /`npm run verify`[^.]*only with the person's OK/u);
   const testReference = passReference("test-pass.md");
   for (const heading of [
-    "## Run the checks first", "## Map and measure the suite", "## Each test proves a behavior", "## Each file owns what it uses",
+    "## Run the whole suite first", "## Map and measure the suite", "## Each test proves a behavior", "## Each file owns what it uses",
     "## Each run takes the time its work needs", "## Every run reports every failure", "## The guidance says how the suite runs",
     "## After a JSKIT update"
   ]) {
@@ -265,10 +265,26 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
     "`expectFlatQueries()`",
     "`PLAYWRIGHT_PORT`",
     "`browserTestWorkers()`",
-    "`genesis skills sync`"
+    "`genesis skills sync`",
+    // A slow or failing suite is fixed from one whole run, read for what is wrong, and repeated work is cut, each cut
+    // with its proof.
+    "Start from one run of the whole suite, as `npm run verify` runs it: each of its parts once",
+    "going on past a part that fails",
+    "This run is the pass's measurement before.",
+    "Fix from that run's evidence, never from guesses or partial runs, and prove each fix against its numbers.",
+    "rank the time by file and by parametrized test",
+    "each test's time before its first check",
+    "`page.setViewportSize()`",
+    "a worker-scoped fixture",
+    "No test runs `npm install`, `npm ci`, `git clone` or a build of its own",
+    "A file that holds a large share of a part's wall time is split at its real seams",
+    "An app of several packages runs every package's test files in one parallel pool",
+    "No script runs a suite, build or check twice",
+    "a check that passed on the exact tree is never run again"
   ]) {
     assert.match(testReference, new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replaceAll(" ", "\\s+"), "u"), phrase);
   }
+  assert.doesNotMatch(testReference, /^## Run the checks first$/mu);
   // The snapshot stays on the database server, where npm ci cannot empty it; no test database lives in node_modules.
   assert.doesNotMatch(testReference, /node_modules\/\.cache\/jskit-test-databases|vibe64-helper check/u);
   // The fixed-wait marker covers a window that proves nothing happens and the latency a stand-in simulates, and the
