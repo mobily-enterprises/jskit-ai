@@ -167,7 +167,21 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   assert.doesNotMatch(materialReference, /All user-visible\s+loading uses Material skeletons/u);
   assert.match(materialReference, /stable pending label\s+\("Saving…"\) and shared feedback, not a spinner/u);
   assert.match(materialReference, /While a command runs, mark its button pending rather than `disabled` when\s+possible/u);
-  assert.match(materialReference, /Playwright at compact, medium, and expanded widths/u);
+  // Screen sizes: the journeys at desktop, at phone only where their steps differ, layout checks at every width.
+  // Each phrase is matched across line breaks.
+  const phrasePattern = (phrase) => new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replaceAll(" ", "\\s+"), "u");
+  for (const phrase of [
+    "the journeys at desktop, at phone where their steps differ, and layout checks at compact, medium and expanded widths in light and dark",
+    "reloading a page that decides its layout at first load"
+  ]) {
+    assert.match(materialReference, phrasePattern(phrase), phrase);
+  }
+  assert.doesNotMatch(materialReference, /Playwright at compact, medium, and expanded widths/u);
+  const crudScreenPattern = await readFile(path.join(referencesRoot, "patterns/crud/crud-screen-set/PATTERN.md"), "utf8");
+  const crudScreenWidths = "Run the journeys at desktop, and at phone where their steps differ; check the layout of the " +
+    "finished pages at compact, medium, and expanded widths with Playwright";
+  assert.match(crudScreenPattern, phrasePattern(crudScreenWidths), crudScreenWidths);
+  assert.doesNotMatch(crudScreenPattern, /Exercise compact, medium, and expanded widths with Playwright/u);
   assert.match(materialReference, /Do not declare Material 3 compliance from visual resemblance alone/u);
   // #241 section 9.4: navigation is a MUST near the top, with the model, the declarations, the forbidden list and a
   // right and a wrong example per rule.
@@ -275,6 +289,13 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
     "rank the time by file and by parametrized test",
     "each test's time before its first check",
     "`page.setViewportSize()`",
+    // Screen sizes are covered once each: one journey at desktop, phone only where its steps differ, and layout checks
+    // at the other widths.
+    "Screen sizes are covered once each, not by repeating journeys",
+    "The full journey runs once at desktop",
+    "At phone, it runs only the steps that differ there",
+    "The other widths get layout checks on the finished pages",
+    "A page that decides its layout when it loads is reloaded at the new size first",
     "a worker-scoped fixture",
     "No test runs `npm install`, `npm ci`, `git clone` or a build of its own",
     "A file that holds a large share of a part's wall time is split at its real seams",
@@ -285,6 +306,7 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
     assert.match(testReference, new RegExp(phrase.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replaceAll(" ", "\\s+"), "u"), phrase);
   }
   assert.doesNotMatch(testReference, /^## Run the checks first$/mu);
+  assert.doesNotMatch(testReference, /runs its flow once and asserts the layout/u);
   // The snapshot stays on the database server, where npm ci cannot empty it; no test database lives in node_modules.
   assert.doesNotMatch(testReference, /node_modules\/\.cache\/jskit-test-databases|vibe64-helper check/u);
   // The fixed-wait marker covers a window that proves nothing happens and the latency a stand-in simulates, and the
@@ -323,8 +345,10 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   // signed-in user on every route and keeps its default visibility; 68 and 44 KiB since a control's own loading line
   // stays, apart from ad-hoc spinners, and spinners are counted by what renders; 70 and 46 KiB since a managed
   // browser run names its declared test target, with the target's declaration, keeps specs that write off the
-  // development target, and Application operations keeps verification output small).
-  assert.ok(Buffer.byteLength(operationalSource) <= 70 * 1024);
+  // development target, and Application operations keeps verification output small; 71 KiB since the Material 3
+  // audit covers screen sizes once each: the journeys at desktop, at phone where their steps differ, and layout checks
+  // at compact, medium and expanded widths, reloading a page that decides its layout at first load).
+  assert.ok(Buffer.byteLength(operationalSource) <= 71 * 1024);
   assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 46 * 1024);
 });
 
