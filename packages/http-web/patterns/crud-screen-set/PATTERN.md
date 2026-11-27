@@ -215,7 +215,9 @@ relation's `labelKey`, and what `fields.serviceId.output.includeFields` names.
 - Verify create, edit, validation failure, delete confirmation, and navigation.
 - Verify filters and actions when declared.
 - Delay lookup options and confirm a selection field never shows a stored id.
-- Exercise compact, medium, and expanded widths with Playwright.
+- Run the journeys at desktop, and at phone where their steps differ; check the
+  layout of the finished pages at compact, medium, and expanded widths with
+  Playwright.
 - Confirm keyboard access, 48 CSS-pixel compact targets, no horizontal overflow,
   and toast-based mutation feedback.
 

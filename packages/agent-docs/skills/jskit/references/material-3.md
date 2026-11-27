@@ -489,8 +489,10 @@ Run this behavior-preserving audit over every affected screen:
 4. Correct issues at the narrowest established owner. Consolidate only truly
    repeated policy; avoid pass-through wrappers and speculative abstractions.
 5. Run `jskit check` and `jskit check m3` on the affected files, then focused
-   tests and Playwright at compact, medium, and expanded widths in light and
-   dark (`shellBackButton(page)` and `pressShellBack(page)` from
+   tests, and Playwright: the journeys at desktop, at phone where their steps
+   differ, and layout checks at compact, medium and expanded widths in light and
+   dark, reloading a page that decides its layout at first load
+   (`shellBackButton(page)` and `pressShellBack(page)` from
    `@jskit-ai/shell-web/test/shellNavigation` drive Up).
 
 Do not declare Material 3 compliance from visual resemblance alone. Report any

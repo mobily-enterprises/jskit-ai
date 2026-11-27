@@ -158,12 +158,16 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   A build that writes into its own inputs is never reused (`not kept for
   reuse, as src changed while it ran`): vue-router's generated types go to
   `types/typed-router.d.ts`, outside `src`.
-- A test that covers several widths runs its flow once and asserts the layout
-  at each width with `page.setViewportSize()`; one for several locales, themes,
-  roles or providers repeats only the checks the variant changes. A
-  parametrized test's variants share the setup they don't change: a `before`
-  hook or a worker-scoped fixture, not a rebuild per variant. The minutes in
-  repeated parts, before and after, prove it.
+- Screen sizes are covered once each, not by repeating journeys. The full
+  journey runs once at desktop. At phone, it runs only the steps that differ
+  there: the drawer, the bottom navigation, a dialog that goes full screen. The
+  other widths get layout checks on the finished pages, with
+  `page.setViewportSize()` and the layout's assertions. A page that decides its
+  layout when it loads is reloaded at the new size first. A test for several
+  locales, themes, roles or providers repeats only the checks the variant
+  changes. A parametrized test's variants share the setup they don't change: a
+  `before` hook or a worker-scoped fixture, not a rebuild per variant. The
+  minutes in repeated parts, before and after, prove it.
 - What most of a test's time goes to before its first check is paid once per
   worker or file: `browserTestConfig()`'s `signIn` module signs each worker in
   once, and a worker-scoped fixture holds an app or page every test of the
