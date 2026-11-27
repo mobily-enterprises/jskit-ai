@@ -479,8 +479,14 @@ Exports
 
 ### `scripts/test-file-stop.mjs`
 Exports
+- `EXITED_PREFIX`
+- `LINGERED_PREFIX`
 - `STOPPED_PREFIX`
 - `STOPS_VARIABLE`
+- `describeResources(resources)`
+Local functions
+- `stdioHandle(fd)`
+- `heldOpen()`
 
 ### `scripts/test-network-guard-preload.mjs`
 Exports
@@ -559,7 +565,7 @@ Local functions
 Exports
 - `BOUNDS_FILE`
 - `FILE_TIMES`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [] })`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [] })`
 - `fileStop({ bound, recorded })`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`
