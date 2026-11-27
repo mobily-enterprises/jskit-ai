@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,9 +14,87 @@ const realNpm = execFileSync("sh", ["-c", "command -v npm"], { encoding: "utf8" 
 const sourceRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const releaseBin = fileURLToPath(new URL("../bin/jskit-release.mjs", import.meta.url));
 
-async function publicationFixture(t, publisher = "file-linked") {
-  const directory = await mkdtemp(path.join(tmpdir(), "npm-publication-test-"));
-  t.after(() => rm(directory, { recursive: true, force: true }));
+// The fixture's two packages: their names, directories and manifests.
+function fixturePackages(publisher, repo) {
+  const packages = publisher === "file-linked"
+    ? [{ name: "tool-compiler", dir: repo }, { name: "tool-stack", dir: path.join(repo, "packages/tool-stack") }]
+    : [{ name: "@jskit-ai/a", dir: path.join(repo, "packages/a") }, { name: "@jskit-ai/b", dir: path.join(repo, "packages/b") }];
+  for (const [index, record] of packages.entries()) {
+    record.packageJson = { name: record.name, version: "1.0.0", files: ["index.js"],
+      ...(publisher === "jskit" && index === 1 ? { dependencies: { "@jskit-ai/a": "1.0.0" } } : {}),
+      // File-linked shape: the root package reaches the second one only through `file:`.
+      ...(publisher === "file-linked" && index === 0 ? { devDependencies: { "tool-stack": "file:packages/tool-stack" } } : {}) };
+  }
+  return packages;
+}
+
+// The lockfile npm would write for the repository's manifests, written without npm.
+async function syncLockfileOf(repo, packages) {
+  const lock = { name: "release-fixture", lockfileVersion: 3, packages: {} };
+  for (const file of [path.join(repo, "package.json"), ...packages.map(record => path.join(record.dir, "package.json"))]) {
+    const manifest = JSON.parse(await readFile(file, "utf8"));
+    lock.packages[path.relative(repo, path.dirname(file)).split(path.sep).join("/")] = Object.fromEntries(
+      ["version", "dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
+        .filter(key => manifest[key] !== undefined).map(key => [key, manifest[key]])
+    );
+  }
+  await writeFile(path.join(repo, "package-lock.json"), JSON.stringify(lock) + "\n");
+}
+
+// A fixture made once per test process, by `make` in its own directory with the real generators and Git, that each
+// test copies (copyFixtureTemplate): no test writes into it. It is removed when the process exits.
+const templates = new Map();
+
+function fixtureTemplate(key, make) {
+  if (!templates.has(key)) {
+    templates.set(key, (async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), "npm-publication-template-"));
+      process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
+      await make(directory);
+      return directory;
+    })());
+  }
+  return templates.get(key);
+}
+
+// Copies a template into `directory`, each of its Git repositories (`origins`: repository -> its origin, both relative
+// to the template) pushing to its own copy of its origin. The origin's path is the only path of the template a
+// repository's Git directory holds: the template's repositories are made with git init, never cloned or linked. One cp
+// process copies it (links as links, modes kept) in a few milliseconds, where fs.cp took as long as making the fixture.
+// The first copy of each template is checked: its repositories are clean, and none of its files names the template.
+const checkedTemplates = new Set();
+
+async function copyFixtureTemplate(template, directory, origins) {
+  execFileSync("cp", ["-RPp", `${template}/.`, directory], { stdio: "pipe" });
+  for (const [repo, origin] of Object.entries(origins)) {
+    const gitConfig = path.join(directory, repo, ".git", "config");
+    const config = await readFile(gitConfig, "utf8");
+    const url = `\turl = ${path.join(template, origin)}\n`;
+    if (config.split(url).length !== 2) throw new Error(`${gitConfig} does not name its template origin once.`);
+    await writeFile(gitConfig, config.replace(url, `\turl = ${path.join(directory, origin)}\n`));
+  }
+  if (checkedTemplates.has(template)) return;
+  checkedTemplates.add(template);
+  for (const repo of Object.keys(origins)) {
+    const status = execFileSync("git", ["status", "--porcelain"], { cwd: path.join(directory, repo), encoding: "utf8" });
+    if (status) throw new Error(`The copy of ${template} at ${directory} is not clean:\n${status}`);
+  }
+  const naming = await filesHolding(directory, template);
+  if (naming.length) throw new Error(`The copy of ${template} at ${directory} names it in ${naming.join(", ")}.`);
+}
+
+// The files under `directory` (links not followed) that hold `text`.
+async function filesHolding(directory, text) {
+  const found = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const file = path.join(directory, entry.name);
+    if (entry.isDirectory()) found.push(...await filesHolding(file, text));
+    else if (entry.isFile() && (await readFile(file)).includes(text)) found.push(file);
+  }
+  return found;
+}
+
+async function makePublicationTemplate(publisher, directory) {
   const repo = path.join(directory, "repo");
   const tools = path.join(directory, "tools");
   await mkdir(path.join(repo, "scripts"), { recursive: true });
@@ -27,19 +105,13 @@ async function publicationFixture(t, publisher = "file-linked") {
   }
   await symlink(path.join(sourceRoot, "node_modules"), path.join(repo, "node_modules"), "dir");
   await writeFile(path.join(repo, ".gitignore"), "node_modules\n");
-  const packages = publisher === "file-linked"
-    ? [{ name: "tool-compiler", dir: repo }, { name: "tool-stack", dir: path.join(repo, "packages/tool-stack") }]
-    : [{ name: "@jskit-ai/a", dir: path.join(repo, "packages/a") }, { name: "@jskit-ai/b", dir: path.join(repo, "packages/b") }];
+  const packages = fixturePackages(publisher, repo);
   if (publisher === "jskit") {
     await writeFile(path.join(repo, "package.json"), JSON.stringify({ name: "release-fixture", private: true, workspaces: ["packages/*", "tooling/*"],
       jskitRelease: { prepare: "node ./scripts/check-generated-files.mjs --regenerate", nestedManifests: ["patterns", "examples"] } }) + "\n");
   }
-  for (const [index, record] of packages.entries()) {
+  for (const record of packages) {
     await mkdir(record.dir, { recursive: true });
-    record.packageJson = { name: record.name, version: "1.0.0", files: ["index.js"],
-      ...(publisher === "jskit" && index === 1 ? { dependencies: { "@jskit-ai/a": "1.0.0" } } : {}),
-      // File-linked shape: the root package reaches the second one only through `file:`.
-      ...(publisher === "file-linked" && index === 0 ? { devDependencies: { "tool-stack": "file:packages/tool-stack" } } : {}) };
     await writeFile(path.join(record.dir, "package.json"), JSON.stringify(record.packageJson) + "\n");
     await writeFile(path.join(record.dir, "index.js"), "export const value = 1;\n");
   }
@@ -52,22 +124,8 @@ async function publicationFixture(t, publisher = "file-linked") {
   await mkdir(path.join(repo, "packages/kernel/shared"), { recursive: true });
   await mkdir(path.join(repo, "packages/agent-docs/site/guide"), { recursive: true });
   await mkdir(path.join(repo, "packages/agent-docs/heuristics"), { recursive: true });
-  function regenerate() {
-    runGenerators(repo, { quiet: true });
-  }
-  async function syncLockfile() {
-    const lock = { name: "release-fixture", lockfileVersion: 3, packages: {} };
-    for (const file of [path.join(repo, "package.json"), ...packages.map(record => path.join(record.dir, "package.json"))]) {
-      const manifest = JSON.parse(await readFile(file, "utf8"));
-      lock.packages[path.relative(repo, path.dirname(file)).split(path.sep).join("/")] = Object.fromEntries(
-        ["version", "dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]
-          .filter(key => manifest[key] !== undefined).map(key => [key, manifest[key]])
-      );
-    }
-    await writeFile(path.join(repo, "package-lock.json"), JSON.stringify(lock) + "\n");
-  }
-  if (publisher === "jskit") regenerate();
-  await syncLockfile();
+  if (publisher === "jskit") runGenerators(repo, { quiet: true });
+  await syncLockfileOf(repo, packages);
   const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
   git("init", "--initial-branch=main");
   git("config", "user.email", "release-test@example.invalid");
@@ -78,10 +136,6 @@ async function publicationFixture(t, publisher = "file-linked") {
   execFileSync("git", ["init", "--bare", "--initial-branch=main", path.join(directory, "origin.git")], { stdio: "pipe" });
   git("remote", "add", "origin", path.join(directory, "origin.git"));
   git("push", "origin", "main");
-  const log = path.join(directory, "calls.jsonl");
-  const registryFile = path.join(directory, "registry.json");
-  const registry = {};
-  await writeFile(registryFile, "{}");
   await writeFile(path.join(tools, "npm"), `#!${process.execPath}
 const fs=require('node:fs');
 const path=require('node:path');
@@ -186,6 +240,25 @@ if(args[0]==='view'){
   fs.writeFileSync('package-lock.json',JSON.stringify(lock)+'\\n');
 }else console.log(args[0]==='whoami'?'release-fixture':'published fixture');
 `, { mode: 0o755 });
+}
+
+async function publicationFixture(t, publisher = "file-linked") {
+  const template = await fixtureTemplate(`publication:${publisher}`, directory => makePublicationTemplate(publisher, directory));
+  const directory = await mkdtemp(path.join(tmpdir(), "npm-publication-test-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  await copyFixtureTemplate(template, directory, { repo: "origin.git" });
+  const repo = path.join(directory, "repo");
+  const tools = path.join(directory, "tools");
+  const packages = fixturePackages(publisher, repo);
+  function regenerate() {
+    runGenerators(repo, { quiet: true });
+  }
+  const syncLockfile = () => syncLockfileOf(repo, packages);
+  const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+  const log = path.join(directory, "calls.jsonl");
+  const registryFile = path.join(directory, "registry.json");
+  const registry = {};
+  await writeFile(registryFile, "{}");
   const fixtureEnv = { ...process.env, PATH: tools + path.delimiter + process.env.PATH, NPM_TOKEN: "fixture-token",
     RELEASE_TEST_LOG: log, RELEASE_TEST_REGISTRY: registryFile };
   async function register(record, version, file, integrity) {
@@ -279,4 +352,4 @@ async function fixtureVersions(f) {
   })));
 }
 
-export { fixtureVersions, publicationFixture, publishFixtureBaseline };
+export { copyFixtureTemplate, fixtureTemplate, fixtureVersions, publicationFixture, publishFixtureBaseline };

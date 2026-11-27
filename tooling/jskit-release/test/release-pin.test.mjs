@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { publicationFixture } from "./npm-publication-fixture.mjs";
+import { copyFixtureTemplate, fixtureTemplate, publicationFixture } from "./npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
 import { discoverReleasePackages, validateReleaseState } from "../src/release.mjs";
 
@@ -53,8 +53,17 @@ test("a version file that disagrees with its package stops publication", async t
     /plugin\.json has version 0\.9\.0; expected 1\.0\.0/u);
 });
 
-async function consumerRepository(f) {
+// The consumer and its origin, made once per test process (with its starter branch, once more) and copied beside each
+// test's fixture repository.
+async function consumerRepository(f, { starter = false } = {}) {
+  const template = await fixtureTemplate(`consumer:${starter}`, directory => makeConsumer(directory, starter));
+  await copyFixtureTemplate(template, f.directory, { consumer: "consumer.git" });
   const consumer = path.join(f.directory, "consumer");
+  return { consumer, git: (...args) => execFileSync("git", args, { cwd: consumer, stdio: "pipe" }) };
+}
+
+async function makeConsumer(directory, starter) {
+  const consumer = path.join(directory, "consumer");
   const manifests = {
     "package.json": { name: "consumer", private: true, workspaces: ["packages/*"], jskitRelease: { manifests: ["composed/y"] },
       dependencies: { "@jskit-ai/a": "^0.9.0", "@jskit-ai/b": "1.0.0", "left-pad": "^1.0.0", "@jskit-ai/local": "file:vendor/local" } },
@@ -78,10 +87,15 @@ async function consumerRepository(f) {
   git("config", "user.name", "Release test");
   git("config", "commit.gpgsign", "false");
   git("add", "."); git("commit", "-m", "Consumer");
-  execFileSync("git", ["init", "--bare", "--initial-branch=main", path.join(f.directory, "consumer.git")], { stdio: "pipe" });
-  git("remote", "add", "origin", path.join(f.directory, "consumer.git"));
+  execFileSync("git", ["init", "--bare", "--initial-branch=main", path.join(directory, "consumer.git")], { stdio: "pipe" });
+  git("remote", "add", "origin", path.join(directory, "consumer.git"));
   git("push", "origin", "main");
-  return { consumer, git };
+  if (starter) {
+    // A consumer kept on a second branch beside main, as a project starter is.
+    git("switch", "-c", "public");
+    git("commit", "--allow-empty", "-m", "Starter");
+    git("push", "origin", "public");
+  }
 }
 
 test("pin --no-commit installs the released versions and leaves the edits uncommitted", async t => {
@@ -150,13 +164,10 @@ test("a pin that pushes still refuses a clone ahead of origin's main", async t =
   assert.equal(git("ls-remote", "origin", "refs/heads/main").toString().split("\t")[0] + "\n", main);
 });
 
-// A consumer kept on a second branch beside main, as a project starter is.
+// The consumer on its starter branch, with origin's heads of both branches.
 async function starterBranch(f) {
-  const repository = await consumerRepository(f);
+  const repository = await consumerRepository(f, { starter: true });
   const { git } = repository;
-  git("switch", "-c", "public");
-  git("commit", "--allow-empty", "-m", "Starter");
-  git("push", "origin", "public");
   const remoteHead = branch => git("ls-remote", "origin", `refs/heads/${branch}`).toString().split("\t")[0];
   return { ...repository, remoteHead, main: remoteHead("main"), starter: remoteHead("public") };
 }
