@@ -316,13 +316,18 @@ async function publicationFixture(t, publisher = "file-linked") {
       return register(record, manifest.version, file, integrity);
     },
     // Publishes every package's current files as its current version, all packed by one npm process.
-    async publishedAll() {
+    // With `mtime`, each archive holds the files npm packed for it with that modification time, as published(index,
+    // { mtime }) makes one.
+    async publishedAll({ mtime } = {}) {
       const packed = JSON.parse(execFileSync(realNpm, ["pack", "--json", "--pack-destination", directory, "--workspaces=false",
         ...packages.map(record => record.dir)], { cwd: packages[0].dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
       for (const [index, record] of packages.entries()) {
         const { version } = JSON.parse(await readFile(path.join(record.dir, "package.json"), "utf8"));
         const file = path.join(directory, `published-${index}-${version}.tgz`);
-        await copyFile(path.join(directory, packed[index].filename), file);
+        if (mtime !== undefined) {
+          await create({ cwd: record.dir, file, prefix: "package", gzip: { level: 9 }, portable: true, mtime: new Date(mtime) },
+            packed[index].files.map(entry => entry.path));
+        } else await copyFile(path.join(directory, packed[index].filename), file);
         await rm(path.join(directory, packed[index].filename));
         await register(record, version, file);
       }

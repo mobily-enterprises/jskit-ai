@@ -83,8 +83,7 @@ test("publication refuses newer registry releases discovered after preparation",
 
 test("publication accepts matching archive contents despite different tarball metadata", async t => {
   const f = await publicationFixture(t, "jskit");
-  await f.published(0, { mtime: 2000 });
-  await f.published(1, { mtime: 2000 });
+  await f.publishedAll({ mtime: 2000 });
   const result = f.run(["publish"]);
   assert.equal(result.status, 0, result.stderr);
   assert.equal((await f.calls()).some(call => call.args[0] === "publish"), false);
@@ -278,7 +277,7 @@ test("registry lookups and downloads run several at a time, never more than eigh
   await f.syncLockfile();
   f.git("add", "."); f.git("commit", "-m", "More packages"); f.git("push", "origin", "main");
   // Equal contents with other tarball metadata: each one is downloaded and compared.
-  for (let index = 0; index < f.packages.length; index++) await f.published(index, { mtime: 2000 });
+  await f.publishedAll({ mtime: 2000 });
   const result = f.run(["prepare", "--dry-run"], { RELEASE_TEST_REGISTRY_DELAY_MS: "300" });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /0\/12 packages need publication/u);

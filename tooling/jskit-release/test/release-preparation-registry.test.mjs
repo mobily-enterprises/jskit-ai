@@ -100,7 +100,7 @@ test("preparation fails on registry errors without modifying the checkout", asyn
 
 test("preparation ignores archive metadata differences and reuses package comparisons", async t => {
   const f = await publicationFixture(t, "jskit");
-  for (let index = 0; index < f.packages.length; index++) await f.published(index, { mtime: 2000 });
+  await f.publishedAll({ mtime: 2000 });
   const before = await snapshotFiles(f.repo);
   const result = f.run(["prepare"]);
   assert.equal(result.status, 0, result.stderr);
