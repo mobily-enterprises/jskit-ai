@@ -1103,7 +1103,8 @@ the last run's largest app server reached.**
   `<name>.integration.test.js`: given no files, `jskit test` runs node's
   default pattern, less the files under a `support/` or `fixtures/` folder or
   `src/test/` not named as tests, and fails on a `tests/` file it would leave
-  out, such as `<name>.integration.js` or `<name>.spec.js`.
+  out, such as `<name>.integration.js` or `<name>.spec.js`, and on a run that
+  takes no test file at all, before it prepares any test database.
 - A helper or fixture that tests import goes under `test/support/` or
   `test/fixtures/`, named as no test is (not `test-*.js`, `*.test.js`,
   `*_test.js` or `*-test.js`): `jskit test` fails a file it takes that declares
