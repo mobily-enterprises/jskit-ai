@@ -17,8 +17,19 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
 [UI operations](/guide/framework/ui-operations); query counts belong to the
 [data pass](/guide/framework/data-pass).
 
-## Run the checks first
+## Run the whole suite first
 
+- Start from one run of the whole suite, as `npm run verify` runs it: each of
+  its parts once, with the same commands, environment and
+  `V64_TEST_CONCURRENCY`, going on past a part that fails, each part's full
+  output and exit status kept in a file, with `jskit test`'s
+  `file-times.json`. This run is the pass's measurement before.
+- Read that run to find what is wrong: the slowest files and parametrized
+  tests and where their time goes, tests repeated per width, locale, theme,
+  role or provider, each test's time before its first check, files or
+  packages run one after another, failures, skips with no covering run, and
+  `JSKIT_TEST_NETWORK_REFUSED` or warning lines. Fix from that run's evidence,
+  never from guesses or partial runs, and prove each fix against its numbers.
 - `npx jskit check` reads the test scripts, test files, Playwright and Vitest
   configs, CI workflows and the root Vite config, and names what makes a run
   slow, fragile or unsafe, each finding with the change to make
@@ -55,6 +66,14 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   of serial runs queued one after another. Run on the host's test machine, when the host offers one, not on a
   shared development host; a time taken while other work loads the machine is
   reported as such and never used as a baseline.
+- From that run, rank the time by file and by parametrized test:
+  `file-times.json` and each part's 10 slowest files and tests, with a
+  parametrized test's variants (a loop over widths, roles or providers) summed
+  from the kept output. For each top item, say where its time goes:
+  preparation, server start, page load, sign-in, or its own checks.
+- List the tests repeated per width, locale, theme, role or provider, with the
+  minutes in their repeated parts, and take each browser test's time before its
+  first check from its trace or from a timestamp at that check.
 - The pass's own measurement, one run of each part before the work and one
   after, is part of the pass the person asked for. `npm run verify`, the whole
   run, runs once, at the end, only with the person's OK.
@@ -139,6 +158,31 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   A build that writes into its own inputs is never reused (`not kept for
   reuse, as src changed while it ran`): vue-router's generated types go to
   `types/typed-router.d.ts`, outside `src`.
+- A test that covers several widths runs its flow once and asserts the layout
+  at each width with `page.setViewportSize()`; one for several locales, themes,
+  roles or providers repeats only the checks the variant changes. A
+  parametrized test's variants share the setup they don't change: a `before`
+  hook or a worker-scoped fixture, not a rebuild per variant. The minutes in
+  repeated parts, before and after, prove it.
+- What most of a test's time goes to before its first check is paid once per
+  worker or file: `browserTestConfig()`'s `signIn` module signs each worker in
+  once, and a worker-scoped fixture holds an app or page every test of the
+  worker shares. Each test's time before its first check, before and after,
+  proves it.
+- No test runs `npm install`, `npm ci`, `git clone` or a build of its own:
+  what it needs is made once by `--test-global-setup`. A search of the test
+  files and helpers for those commands proves it.
+- A file that holds a large share of a part's wall time is split at its real
+  seams, as its tests run in turn: `file-times.json` shows its share, and the
+  part's wall time before and after proves the split.
+- An app of several packages runs every package's test files in one parallel
+  pool: `npm --workspaces test` runs them package after package. The whole
+  run's wall time, near the sum of all files' times divided by the budget,
+  proves it.
+- No script runs a suite, build or check twice: `npm run verify` and CI run
+  each part once, a preliminary check repeats nothing the run after it covers,
+  and a check that passed on the exact tree is never run again. Each part
+  starting once in the whole run's output proves it.
 - No fixed sleep: a web-first assertion (`await expect(locator).toBeVisible()`),
   `expect.poll()`, the event itself, or a fake clock (`mock.timers`,
   `vi.useFakeTimers()`, `page.clock`) for the app's own delays. A poll's
