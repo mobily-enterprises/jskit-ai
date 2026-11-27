@@ -9,6 +9,10 @@ import { create } from "tar";
 import { runGenerators } from "../../../scripts/check-generated-files.mjs";
 
 const realNpm = execFileSync("sh", ["-c", "command -v npm"], { encoding: "utf8" }).trim();
+// Every real npm the tests start (here, and the fake npm's handoff below) runs without its update notifier: a pack with
+// a new --cache has no record of an earlier check, so npm would reach for its registry, a service outside the machine.
+const UPDATE_NOTIFIER_OFF = { npm_config_update_notifier: "false" };
+const npmEnv = { ...process.env, ...UPDATE_NOTIFIER_OFF };
 
 // The JSKIT repository root supplies the generators its prepare command runs.
 const sourceRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -204,7 +208,7 @@ if(args[0]==='view'){
     fs.copyFileSync(remote.file,path.join(destination,filename));
     console.log(JSON.stringify([{name:remote.name,version:remote.version,filename}]));
   }else{
-    const result=spawnSync(${JSON.stringify(realNpm)},args,{encoding:'utf8'});
+    const result=spawnSync(${JSON.stringify(realNpm)},args,{encoding:'utf8',env:{...process.env,...${JSON.stringify(UPDATE_NOTIFIER_OFF)}}});
     process.stdout.write(result.stdout);process.stderr.write(result.stderr);process.exitCode=result.status;
   }
 }else if(args[0]==='publish'){
@@ -309,7 +313,7 @@ async function publicationFixture(t, publisher = "file-linked") {
         if (content !== undefined) await writeFile(source, content);
         manifest = JSON.parse(originalManifest);
         if (version) { manifest.version = version; await writeFile(manifestPath, JSON.stringify(manifest) + "\n"); }
-        const packed = JSON.parse(execFileSync(realNpm, ["pack", "--json", "--pack-destination", directory, "--workspaces=false"], { cwd: record.dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }))[0];
+        const packed = JSON.parse(execFileSync(realNpm, ["pack", "--json", "--pack-destination", directory, "--workspaces=false"], { cwd: record.dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: npmEnv }))[0];
         if (mtime !== undefined) await create({ cwd: record.dir, file, prefix: "package", gzip: { level: 9 }, portable: true, mtime: new Date(mtime) }, packed.files.map(entry => entry.path));
         else await copyFile(path.join(directory, packed.filename), file);
         await rm(path.join(directory, packed.filename));
@@ -321,7 +325,7 @@ async function publicationFixture(t, publisher = "file-linked") {
     // { mtime }) makes one.
     async publishedAll({ mtime } = {}) {
       const packed = JSON.parse(execFileSync(realNpm, ["pack", "--json", "--pack-destination", directory, "--workspaces=false",
-        ...packages.map(record => record.dir)], { cwd: packages[0].dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+        ...packages.map(record => record.dir)], { cwd: packages[0].dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: npmEnv }));
       for (const [index, record] of packages.entries()) {
         const { version } = JSON.parse(await readFile(path.join(record.dir, "package.json"), "utf8"));
         const file = path.join(directory, `published-${index}-${version}.tgz`);
