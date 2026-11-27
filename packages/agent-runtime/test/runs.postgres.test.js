@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRuns, startResumer } from "../src/server/index.js";
-import { BOT_COLUMN, DATABASE, agentOwner, testDatabase } from "./database.js";
+import { BOT_COLUMN, DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // A reply saves its steps as each one finishes; one a stopped server left part-way is taken over
 // by another server, once, and carried on from them.

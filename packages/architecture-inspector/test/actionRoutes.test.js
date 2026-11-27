@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callsFrom, inspectCallsOf, project } from "./support.js";
+import { callsFrom, inspectCallsOf, project } from "./support/inspection.js";
 
 // The System Graph shape: routes unrolled from a literal array, actions
 // unrolled with `.map` through a pass-through wrapper, one shared execute.

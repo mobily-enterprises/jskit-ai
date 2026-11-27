@@ -11,7 +11,7 @@ import { rewardedRuleTableResource as rulesResource } from "../src/shared/reward
 import { rewardedWatchSessionTableResource as watchSessionsResource } from "../src/shared/rewardedWatchSessionResource.js";
 import { rewardedUnlockReceiptTableResource as unlockReceiptsResource } from "../src/shared/rewardedUnlockReceiptResource.js";
 import { createService } from "../src/server/service.js";
-import { openOwnDatabase } from "./mysqlDatabase.js";
+import { openOwnDatabase } from "./support/mysqlDatabase.js";
 
 const RESOURCES = [
   ["rewardedProviderConfigs", providerConfigsResource, providerConfigsMigration],

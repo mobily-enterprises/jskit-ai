@@ -5,7 +5,7 @@ import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { copyFixtureTemplate, fixtureTemplate, publicationFixture } from "./npm-publication-fixture.mjs";
+import { copyFixtureTemplate, fixtureTemplate, publicationFixture } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
 import { discoverReleasePackages, validateReleaseState } from "../src/release.mjs";
 

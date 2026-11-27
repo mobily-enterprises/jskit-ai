@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { publicationFixture, publishFixtureBaseline } from "./npm-publication-fixture.mjs";
+import { publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { createPublicationInspection, planPublication, snapshotFiles } from "../src/npm-publication.mjs";
 
 test("publication skips a matching dependency and publishes only the absent consumer tarball", async t => {

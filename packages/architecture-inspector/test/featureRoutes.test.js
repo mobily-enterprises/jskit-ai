@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callsFrom, inspectCallsOf, project } from "./support.js";
+import { callsFrom, inspectCallsOf, project } from "./support/inspection.js";
 
 const FEATURE = "import { defineFeature } from \"@jskit-ai/kernel/server/features\";";
 

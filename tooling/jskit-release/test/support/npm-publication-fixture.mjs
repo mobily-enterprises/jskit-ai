@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { create } from "tar";
-import { runGenerators } from "../../../scripts/check-generated-files.mjs";
+import { runGenerators } from "../../../../scripts/check-generated-files.mjs";
 
 const realNpm = execFileSync("sh", ["-c", "command -v npm"], { encoding: "utf8" }).trim();
 // Every real npm the tests start (here, and the fake npm's handoff below) runs without its update notifier: a pack with
@@ -15,8 +15,8 @@ const UPDATE_NOTIFIER_OFF = { npm_config_update_notifier: "false" };
 const npmEnv = { ...process.env, ...UPDATE_NOTIFIER_OFF };
 
 // The JSKIT repository root supplies the generators its prepare command runs.
-const sourceRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const releaseBin = fileURLToPath(new URL("../bin/jskit-release.mjs", import.meta.url));
+const sourceRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+const releaseBin = fileURLToPath(new URL("../../bin/jskit-release.mjs", import.meta.url));
 
 // The fixture's two packages: their names, directories and manifests.
 function fixturePackages(publisher, repo) {

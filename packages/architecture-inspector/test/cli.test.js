@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { inspectVueArchitecture } from "../src/inspectVueArchitecture.js";
-import { project } from "./support.js";
+import { project } from "./support/inspection.js";
 
 const CLI = fileURLToPath(new URL("../src/cli.js", import.meta.url));
 

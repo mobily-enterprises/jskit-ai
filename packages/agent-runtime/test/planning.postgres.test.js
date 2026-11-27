@@ -3,7 +3,7 @@ import test from "node:test";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { planningNotes, planningTools } from "../src/server/index.js";
-import { DATABASE, testDatabase } from "./database.js";
+import { DATABASE, testDatabase } from "./support/database.js";
 
 // The app's chat tables, as an app keeps them, and its planning store on their table resources.
 const PLANNING_TABLES = { messages: "agent_messages", conversations: "agent_conversations" };

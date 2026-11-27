@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fixtureVersions, publicationFixture, publishFixtureBaseline } from "./npm-publication-fixture.mjs";
+import { fixtureVersions, publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
 
 test("selective preparation is a no-op for matching packages and excluded development changes", async t => {

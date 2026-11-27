@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { GOAL_LIMITS, createGoals, createRuns } from "../src/server/index.js";
-import { BOT_COLUMN, OTHER_DATABASE, agentOwner, testDatabase } from "./database.js";
+import { BOT_COLUMN, OTHER_DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // What createGoals answers and keeps today, pinned before its table moves onto a resource: the
 // goal row openGoal() answers and the view the tools answer, the cuts on objective and reason,

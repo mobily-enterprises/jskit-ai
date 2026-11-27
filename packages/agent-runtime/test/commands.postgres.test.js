@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { commandTools, createCommands, gvisorExecutor, localExecutor } from "../src/server/index.js";
-import { DATABASE, agentOwner, testDatabase } from "./database.js";
+import { DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 const gvisor = gvisorExecutor();
 const executors = [["local", localExecutor(), false], ["gVisor", gvisor, gvisor.available() ? false : "gVisor's runsc isn't installed (AGENT_RUNSC)"]];

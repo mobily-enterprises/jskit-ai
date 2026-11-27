@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inspectCallsOf } from "./support.js";
+import { inspectCallsOf } from "./support/inspection.js";
 
 // Shapes whose starts were checked against Genesis's ast-grep function sites
 // (Decision 6: the syntax node's start, after decorators, `export` and

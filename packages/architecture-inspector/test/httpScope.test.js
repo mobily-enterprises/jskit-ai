@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inspectVueArchitecture } from "../src/inspectVueArchitecture.js";
-import { project } from "./support.js";
+import { project } from "./support/inspection.js";
 
 // A starter-shaped application: the root manifest names the application, a
 // workspace package registers its routes and the client reads them.

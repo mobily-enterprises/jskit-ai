@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import knexLib from "knex";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
-import { agentResources } from "../src/server/index.js";
+import { agentResources } from "../../src/server/index.js";
 
 // A disposable PostgreSQL schema with only this package's tables, in the test database: run with
 // DB_NAME set to TEST_DB_NAME (and the usual DB_HOST, DB_PORT, DB_USER and DB_PASSWORD).
@@ -20,7 +20,7 @@ export async function testDatabase(context) {
   const admin = knexLib({ client: "pg", connection });
   await admin.raw(`create schema "${schema}"`);
   const knex = knexLib({ client: "pg", connection, searchPath: [schema] });
-  await knex.migrate.latest({ directory: path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "migrations"), extension: "cjs", schemaName: schema, loadExtensions: [".cjs"] });
+  await knex.migrate.latest({ directory: path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "migrations"), extension: "cjs", schemaName: schema, loadExtensions: [".cjs"] });
   context.after(async () => {
     await knex.destroy();
     await admin.raw(`drop schema "${schema}" cascade`);

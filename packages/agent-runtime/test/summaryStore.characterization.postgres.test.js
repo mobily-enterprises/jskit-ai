@@ -3,7 +3,7 @@ import test from "node:test";
 import { SUMMARY_LIMITS } from "@jskit-ai/agent/server";
 import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createSummaries } from "../src/server/index.js";
-import { OTHER_DATABASE, agentOwner, testDatabase } from "./database.js";
+import { OTHER_DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // What createSummaries answers and keeps today, pinned before its tables move onto resources: the
 // shapes of current() and compact(), summaries kept per conversation, the newest-summary-wins rule

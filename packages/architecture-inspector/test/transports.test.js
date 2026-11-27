@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { inspectVueArchitecture } from "../src/inspectVueArchitecture.js";
-import { inspectCallsOf, project } from "./support.js";
+import { inspectCallsOf, project } from "./support/inspection.js";
 
 const ROUTER = { id: "app", adapter: "vue-registered-router", surface: "app", mode: "registered", registrations: ["src/routes.js"], pageRoots: [] };
 const ALIAS = [{ client: "/api/notes", route: "/api/app/:slug/notes" }];

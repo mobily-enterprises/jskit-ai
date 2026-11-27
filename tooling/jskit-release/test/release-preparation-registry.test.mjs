@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fixtureVersions, publicationFixture, publishFixtureBaseline } from "./npm-publication-fixture.mjs";
+import { fixtureVersions, publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
 
 test("preparation retains unpublished versions for both existing and never-published packages", async t => {

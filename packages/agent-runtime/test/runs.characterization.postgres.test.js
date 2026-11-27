@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { RUN_LIMITS, createRuns, startResumer } from "../src/server/index.js";
-import { BOT_COLUMN, OTHER_DATABASE, agentOwner, testDatabase } from "./database.js";
+import { BOT_COLUMN, OTHER_DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // What createRuns answers and keeps today, pinned before its table moves onto a resource: the
 // shapes of saved() and of a taken-over run, what a claim of a stale run keeps, what save() does

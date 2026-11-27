@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GOAL_LIMITS, createGoals, createRuns, goalTools } from "../src/server/index.js";
-import { DATABASE, agentOwner, testDatabase } from "./database.js";
+import { DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // Goal rounds (after DeepSeek Harness P3–P5), with scripted turns in place of the model: a reply
 // that stops short is sent another round until it marks the goal complete; "blocked" needs real

@@ -3,7 +3,7 @@ import test from "node:test";
 import { SUMMARY_LIMITS } from "@jskit-ai/agent/server";
 import { createSummaries } from "../src/server/index.js";
 import { createSummariesRepository } from "../src/server/repositories/summariesRepository.js";
-import { DATABASE, agentOwner, testDatabase } from "./database.js";
+import { DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // Summarising conversations in the background: past a size, a conversation is queued; one server
 // summarises all but its latest turns, folding in the previous summary; replies read the summary

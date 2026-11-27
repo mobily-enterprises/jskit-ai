@@ -10,7 +10,7 @@ import { rewardedProviderConfigTableResource } from "../src/shared/rewardedProvi
 import { rewardedRuleTableResource } from "../src/shared/rewardedRuleResource.js";
 import { rewardedUnlockReceiptTableResource } from "../src/shared/rewardedUnlockReceiptResource.js";
 import { rewardedWatchSessionTableResource } from "../src/shared/rewardedWatchSessionResource.js";
-import { openOwnDatabase } from "./mysqlDatabase.js";
+import { openOwnDatabase } from "./support/mysqlDatabase.js";
 
 // Knex's filename order within rewarded-core's migrations/ directory.
 const TABLE_MIGRATIONS = [providerConfigsMigration, rulesMigration, unlockReceiptsMigration, watchSessionsMigration];

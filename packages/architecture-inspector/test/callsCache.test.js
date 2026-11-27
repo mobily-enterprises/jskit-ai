@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { inspectVueArchitecture } from "../src/inspectVueArchitecture.js";
-import { hashText, project } from "./support.js";
+import { hashText, project } from "./support/inspection.js";
 
 const CACHE_FILE = "jskit-calls.json";
 const SOURCE = {
