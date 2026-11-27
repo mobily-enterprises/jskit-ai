@@ -81,7 +81,8 @@ function beginShutdown({ native }) {
  * @param {CodexConversationConnections} [dependencies.connections]
  * @param {Record<string, any>} [dependencies.host] The application's host description. Its env, the application's
  *   environment such as process.env, is required by the driver's own conversations.
- * @param {object} [dependencies.limits]
+ * @param {object} [dependencies.limits] `codexReadyPollMs`, the pause between the app-server's readiness checks
+ *   (100 ms when unset), is shorter only in tests that start many app-servers.
  */
 // readable-check: allow dependency-default - data: a runtime without host settings runs Codex in its working directory with local execution
 export function createCodexConversationDriver({ connections, host = {}, limits = {} }) {
@@ -171,9 +172,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
     };
     const configuration = { commandHookCommand: host.commandWrapper ? codexCommandHookCommand(host.commandWrapper) : undefined };
     const parameters = { runtimeDir, codexCommand: command, env, workdir: "", terminalEnv: {},
-      readyTimeoutMs: CODEX_DRIVER_READY_TIMEOUT_MS,
-      // Tests that start many app-servers check readiness more often than the runtime's 100 ms.
-      ...(limits.codexReadyPollMs ? { readyPollMs: limits.codexReadyPollMs } : {}),
+      readyTimeoutMs: CODEX_DRIVER_READY_TIMEOUT_MS, readyPollMs: limits.codexReadyPollMs,
       compatibility: { attachmentHostRoot: "", executionContextHash: scope, runtimesHash: hash([command, configuration]) } };
     return { credentials, execution: processExecution, configuration, parameters,
       runtime: createCodexAppServerRuntime({ credentials, execution: processExecution, configuration }) };
