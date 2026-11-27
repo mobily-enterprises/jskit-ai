@@ -138,6 +138,21 @@ async function projectsAndTasks(knex) {
 
 const names = (rows) => rows.map(({ name }) => name);
 const sorted = { sort: ["id"] };
+// The derived tables a statement selects from, and a read's statements that read the projects.
+const derivedTables = (sql) => sql.match(/\bfrom\s*\(\s*select\b/giu)?.length ?? 0;
+const projectReads = (queries) => queries.filter((sql) => /\bprojects\b/u.test(sql));
+// Search filters, each with the join sources its statement reads and the projects it answers in a request and in
+// background work (projectsAndTasks).
+const SEARCHES = Object.freeze([
+  { filters: { taskStatus: "open" }, sources: 1, inRequest: ["Alpha"], inJob: ["Alpha", "Gamma"] },
+  { filters: { taskStatus: "done" }, sources: 1, inRequest: ["Alpha", "Beta"], inJob: ["Alpha", "Beta"] },
+  { filters: { idle: true }, sources: 1, inRequest: ["Gamma"], inJob: [] },
+  { filters: { idle: false }, sources: 1, inRequest: ["Alpha", "Beta"], inJob: ["Alpha", "Beta", "Gamma"] },
+  { filters: { named: "lph" }, sources: 2, inRequest: ["Alpha"], inJob: ["Alpha"] },
+  { filters: { named: "done" }, sources: 2, inRequest: ["Alpha", "Beta"], inJob: ["Alpha", "Beta"] },
+  { filters: { named: "elt" }, sources: 2, inRequest: [], inJob: [] },
+  { filters: { taskStatus: "open", idle: false }, sources: 2, inRequest: ["Alpha"], inJob: ["Alpha", "Gamma"] }
+]);
 
 /**
  * @param {(t: import("node:test").TestContext, suffix: string) => Promise<import("knex").Knex>} connect
@@ -198,6 +213,75 @@ function filterJoinSourcesCases(connect) {
         await assert.rejects(projects.queryAll({ filters: { reviewed: "ok" } }, options),
           /tasks\.joinSource\(\) carries no hidden field but its ownership fields, so it has no column for "reviewNote"/u);
       }
+    }],
+
+    ["a join source is one derived table, the owner's scoped rows with the columns it carries, and a search filter's statement holds one for each join source it reads", async (t) => {
+      const knex = await connect(t, "da_fjs_shape");
+      const { projects, tasks, job } = await projectsAndTasks(knex);
+      const request = { context: WORKSPACE_A };
+      // Where it wrapped the scoped rows' every column in a second derived table that kept the columns it carries.
+      for (const options of [request, job]) {
+        for (const filters of [undefined, { id: ["1", "4", "5"] }]) {
+          const source = await tasks.joinSource({ alias: "k", ...(filters === undefined ? {} : { filters }) }, options);
+          const sql = source.query.clone().select(source.column("id")).toSQL().sql;
+          assert.equal(derivedTables(sql), 1, sql);
+        }
+      }
+      for (const options of [request, job]) {
+        const plain = await countQueries(knex, () => projects.queryAll(sorted, options));
+        const baseline = derivedTables(projectReads(plain.queries)[0]);
+        for (const { filters, sources } of SEARCHES) {
+          const { queries } = await countQueries(knex, () => projects.queryAll({ ...sorted, filters }, options));
+          const reads = projectReads(queries);
+          assert.equal(reads.length, 1, JSON.stringify(filters));
+          assert.equal(derivedTables(reads[0]), baseline + sources, `${JSON.stringify(filters)}: ${reads[0]}`);
+        }
+      }
+    }],
+
+    ["a join source carries the owner's scoped rows and their values, and every search filter answers the same rows, in a request and in background work", async (t) => {
+      const knex = await connect(t, "da_fjs_rows");
+      const { projects, tasks, job } = await projectsAndTasks(knex);
+      const request = { context: WORKSPACE_A };
+      const carried = ["id", "workspaceId", "projectId", "status", "confidential"];
+      const read = (builder, column) => builder.select(Object.fromEntries(carried.map((field) => [field, column(field)]))).orderBy(column("id"));
+      for (const [options, visible] of [[request, ["1", "2", "3"]], [job, ["1", "2", "3", "4"]]]) {
+        for (const filters of [undefined, { id: ["1", "4", "5"] }]) {
+          const params = { alias: "k", ...(filters === undefined ? {} : { filters }) };
+          const source = await tasks.joinSource(params, options);
+          const rows = await read(source.query, source.column);
+          const { query: scoped } = await tasks.scopedQuery(params, options);
+          assert.deepEqual(rows, await read(scoped, (field) => tasks.column(field, "k")));
+          assert.deepEqual(rows.map(({ id }) => String(id)), filters ? visible.filter((id) => ["1", "4"].includes(id)) : visible);
+        }
+      }
+      for (const { filters, inRequest: inRequestNames, inJob } of SEARCHES) {
+        for (const [options, expected] of [[request, inRequestNames], [job, inJob]]) {
+          assert.deepEqual(names(await projects.queryAll({ ...sorted, filters }, options)), expected, JSON.stringify(filters));
+        }
+      }
+    }],
+
+    ["nothing a caller adds to a join source widens it, and it carries no hidden column but the ownership fields", async (t) => {
+      const knex = await connect(t, "da_fjs_narrow");
+      const { tasks, job } = await projectsAndTasks(knex);
+      // An orWhere on another workspace, on a row the policy hides in a request, or on anything at all reaches no row the
+      // join source does not carry.
+      const source = await tasks.joinSource({ alias: "k" }, { context: WORKSPACE_A });
+      const widened = source.query.select({ id: source.column("id") })
+        .where(source.column("status"), "none")
+        .orWhere(source.column("workspaceId"), 2)
+        .orWhere(source.column("confidential"), true)
+        .orWhereRaw("1 = 1")
+        .orderBy(source.column("id"));
+      assert.deepEqual((await widened).map(({ id }) => String(id)), ["1", "2", "3"]);
+
+      assert.throws(() => source.column("reviewNote"), /tasks\.joinSource\(\) carries no hidden field but its ownership fields, so it has no column for "reviewNote"/u);
+      // Background work, which reads the hidden field, gets a join source without it all the same.
+      const all = await tasks.joinSource({ alias: "k" }, job);
+      const [first] = await all.query.clone().select("k.*").orderBy(all.column("id")).limit(1);
+      assert.deepEqual(Object.keys(first).sort(), ["confidential", "id", "project_id", "status", "workspace_id"]);
+      await assert.rejects(async () => await all.query.clone().select("k.review_note"), /review_note/u);
     }],
 
     ["own() refuses, at startup, join sources it cannot use: no alias map, a name that is no alias, an owner that is no function, a filter with no applyFilter", async (t) => {
