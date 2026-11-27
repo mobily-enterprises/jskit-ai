@@ -252,6 +252,8 @@ test("pin follows released versions, keeps range prefixes, retries npm propagati
   const calls = await f.calls();
   const installs = calls.filter(call => call.args[0] === "install");
   assert.equal(installs.length, 2);
+  // Both installs ran with npm's update notifier off, as every npm the release starts does.
+  assert.deepEqual(installs.map(call => call.updateNotifier), ["false", "false"]);
   // The first install reads through the operator's npm cache; the retry through a throwaway one, so a stale package
   // list cached before the release is not read again and the operator's cache stays warm for later installs.
   assert.equal(calls.some(call => call.args[0] === "cache"), false, "the operator's npm cache is never cleaned");

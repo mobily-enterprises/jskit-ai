@@ -155,7 +155,7 @@ const crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
 const args=process.argv.slice(2);
 const config=args.includes('--userconfig')?args[args.indexOf('--userconfig')+1]:null;
-const entry={args,cwd:process.cwd(),config,pid:process.pid,start:Date.now()};
+const entry={args,cwd:process.cwd(),config,pid:process.pid,start:Date.now(),updateNotifier:process.env.npm_config_update_notifier??null};
 if(config){entry.mode=fs.statSync(config).mode&0o777;entry.tokenPresent=Boolean(process.env.NPM_TOKEN);}
 if(args[0]==='install'&&fs.existsSync('package-lock.json'))entry.lockKeys=Object.keys(JSON.parse(fs.readFileSync('package-lock.json','utf8')).packages||{});
 if(args[0]==='publish')entry.integrity='sha512-'+crypto.createHash('sha512').update(fs.readFileSync(args[1])).digest('base64');
@@ -272,7 +272,10 @@ async function publicationFixture(t, publisher = "file-linked") {
   const registryFile = path.join(directory, "registry.json");
   const registry = {};
   await writeFile(registryFile, "{}");
-  const fixtureEnv = { ...process.env, PATH: tools + path.delimiter + process.env.PATH, NPM_TOKEN: "fixture-token",
+  // The release CLI gets no update-notifier setting from the test's own environment (npm passes its config to the
+  // scripts it runs), so the setting its npm calls log is the one the release tool gave them.
+  const outside = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "npm_config_update_notifier"));
+  const fixtureEnv = { ...outside, PATH: tools + path.delimiter + process.env.PATH, NPM_TOKEN: "fixture-token",
     RELEASE_TEST_LOG: log, RELEASE_TEST_REGISTRY: registryFile };
   async function register(record, version, file, integrity) {
     const spec = `${record.name}@${version}`;

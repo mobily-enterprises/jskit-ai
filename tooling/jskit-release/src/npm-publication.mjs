@@ -7,11 +7,17 @@ import { list } from "tar";
 
 const execute = promisify(execFile);
 
+// The environment of every npm the release starts: `env` with npm's update notifier off. Each pack's new --cache holds
+// no record of an earlier update check, so every npm would otherwise ask the registry for a newer npm.
+function npmEnvironment(env = process.env) {
+  return { ...env, npm_config_update_notifier: "false" };
+}
+
 async function npmJson(args, { cwd, env = process.env, allowMissing = false } = {}) {
   let stdout;
   try {
     ({ stdout } = await execute("npm", args, {
-      cwd, env, encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 120_000
+      cwd, env: npmEnvironment(env), encoding: "utf8", maxBuffer: 16 * 1024 * 1024, timeout: 120_000
     }));
   } catch (error) {
     let detail;
@@ -328,4 +334,4 @@ async function planPublication(records, options) {
   return plan;
 }
 
-export { createPublicationInspection, fileState, inParallel, planPublication, snapshotFiles };
+export { createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles };

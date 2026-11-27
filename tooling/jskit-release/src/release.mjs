@@ -23,7 +23,7 @@ import {
   updatePatternPackageJsonContents,
   validateReleaseState
 } from "./manifests.mjs";
-import { createPublicationInspection, fileState, inParallel, planPublication, snapshotFiles } from "./npm-publication.mjs";
+import { createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles } from "./npm-publication.mjs";
 
 // The release target is the working directory (or --cwd). Its publishable
 // packages are every non-private package among the root, its workspaces and
@@ -115,16 +115,16 @@ function normalizeRegistryUrl(value) {
   return withScheme.replace(/\/+$/u, "");
 }
 
-async function runCommand(command, args, { cwd, env = process.env } = {}) {
+async function runNpm(args, { cwd } = {}) {
   await new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, env, stdio: "inherit" });
+    const child = spawn("npm", args, { cwd, env: npmEnvironment(), stdio: "inherit" });
     child.on("error", reject);
     child.on("close", (code, signal) => {
       if (code === 0) {
         resolve();
         return;
       }
-      reject(new Error(`${command} ${args.join(" ")} failed (code=${code}, signal=${signal || "none"})`));
+      reject(new Error(`npm ${args.join(" ")} failed (code=${code}, signal=${signal || "none"})`));
     });
   });
 }
@@ -282,7 +282,7 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     // refresh applies nothing.
     const updateLockfile = await lockfileNeedsUpdate(staged, source);
     if (!dryRun && updateLockfile) {
-      await runCommand("npm", ["install", "--package-lock-only", "--ignore-scripts"], { cwd: source });
+      await runNpm(["install", "--package-lock-only", "--ignore-scripts"], { cwd: source });
     }
     const order = topologicalPublishOrder(staged);
     const byName = new Map(staged.map(record => [record.name, record]));
@@ -476,7 +476,7 @@ async function waitUntilServedAsLatest(pins, inspection, catalog, {
 async function moveLatestToCatalog(entry, record, inspection, npmArgs) {
   if ((await inspection.serving(entry.name)).latest === entry.version) return;
   await waitUntilServedAsLatest(await catalogPins(record, entry), inspection, entry);
-  await runCommand("npm", ["dist-tag", "add", `${entry.name}@${entry.version}`, "latest", ...npmArgs]);
+  await runNpm(["dist-tag", "add", `${entry.name}@${entry.version}`, "latest", ...npmArgs]);
 }
 
 // The tarballs preparation packed that this release commit publishes: a package's tarball only when every file under
@@ -538,12 +538,12 @@ async function publishRelease(records, { cwd: repoRoot, registry }, carried = nu
   try {
     const configPath = await createNpmUserConfig(registry, directory, records);
     const npmArgs = ["--registry", registry, "--workspaces=false", "--userconfig", configPath];
-    await runCommand("npm", ["whoami", "--registry", registry, "--userconfig", configPath]);
+    await runNpm(["whoami", "--registry", registry, "--userconfig", configPath]);
     const inspection = createPublicationInspection({ directory, registry, configPath });
     await assertNoNewerVersions(records, inspection);
     const tarballs = carried ? await committedTarballs(repoRoot, records, carried) : new Map();
     const plan = await planPublication(order.map(name => recordsByName.get(name)), { inspection, tarballs });
-    const upload = (entry, tag) => runCommand("npm", ["publish", entry.tarball, "--access", "public", "--tag", tag, ...npmArgs]);
+    const upload = (entry, tag) => runNpm(["publish", entry.tarball, "--access", "public", "--tag", tag, ...npmArgs]);
     await uploadInDependencyOrder(plan.filter(entry => entry.state !== "skip" && entry.name !== CATALOG_PACKAGE), recordsByName,
       entry => upload(entry, "latest"));
     const catalog = plan.find(entry => entry.name === CATALOG_PACKAGE);
@@ -605,7 +605,7 @@ async function installReleasedPins(repoRoot, { attempts = 20, delayMs = Number(p
     let result;
     try {
       result = spawnSync("npm", ["install", "--no-audit", "--no-fund", "--prefer-online", ...(cache ? ["--cache", cache] : [])],
-        { cwd: repoRoot, encoding: "utf8" });
+        { cwd: repoRoot, encoding: "utf8", env: npmEnvironment() });
     } finally {
       if (cache) await rm(cache, { recursive: true, force: true });
     }

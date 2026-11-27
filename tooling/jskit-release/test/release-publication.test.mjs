@@ -41,8 +41,12 @@ test("publish prepares a changed published version, commits and pushes it, then 
   assert.equal(f.git("log", "-1", "--format=%s").toString().trim(), "Release @jskit-ai/a@1.0.0, @jskit-ai/b@1.0.1");
   assert.equal(f.git("rev-parse", "HEAD").toString(), f.git("rev-parse", "origin/main").toString());
   assert.equal(f.git("status", "--porcelain").toString(), "");
-  const publications = (await f.calls()).filter(call => call.args[0] === "publish");
+  const calls = await f.calls();
+  const publications = calls.filter(call => call.args[0] === "publish");
   assert.deepEqual(publications.map(call => path.basename(call.args[1])), ["jskit-ai-a-1.0.0.tgz", "jskit-ai-b-1.0.1.tgz"]);
+  // Every npm the release started (its lookups, packs, downloads, whoami and uploads) ran with npm's update notifier
+  // off: each pack's new --cache holds no record of an earlier check, so npm would ask the registry for a newer npm.
+  assert.deepEqual(calls.filter(call => call.updateNotifier !== "false").map(call => call.args.join(" ")), []);
 });
 
 test("publish refuses an unclean or unpushed checkout before preparing", async t => {
