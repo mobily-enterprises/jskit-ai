@@ -17,6 +17,8 @@ export const OPENCODE_EXPECTED_VERSION = "1.18.31";
 export const OPENCODE_HOST = "127.0.0.1";
 export const OPENCODE_READY_TIMEOUT_MS = 30_000;
 export const OPENCODE_STOP_TIMEOUT_MS = 3_000;
+// The pause between a starting server's health checks; `readinessPollMs` is shorter only in tests that start many.
+const OPENCODE_READY_POLL_MS = 100;
 
 const OPENCODE_VERIFY_LIMIT_BYTES = 256 * 1024;
 const OPENCODE_VERIFY_OUTPUT_TOKEN_MAX = 16;
@@ -107,6 +109,7 @@ async function waitForOpenCodeReady({
   expectedVersion = OPENCODE_EXPECTED_VERSION,
   processHandle,
   timeoutMs = OPENCODE_READY_TIMEOUT_MS,
+  pollMs = OPENCODE_READY_POLL_MS,
   signal
 } = {}) {
   const deadline = Date.now() + timeoutMs;
@@ -145,7 +148,7 @@ async function waitForOpenCodeReady({
       }
       lastError = error;
     }
-    await delay(100, undefined, { signal });
+    await delay(pollMs, undefined, { signal });
   }
   signal?.throwIfAborted();
   const error = new Error("OpenCode did not become ready before the startup deadline.");
@@ -204,12 +207,13 @@ function agentPermission(ask, nativeTools, tools) {
  * @param {(executionId: string, processDirectory: string) => unknown} [options.onStarted]
  * @param {(error: Error) => unknown} [options.onFailure]
  * @param {object} [options.executionLimits]
+ * @param {number} [options.readinessPollMs] The pause between the starting server's health checks (100 ms).
  * @param {AbortSignal} [options.signal]
  */
 export async function createOpenCodeConversationServer({
   command = "opencode", execution = createLocalConversationExecution(), env,
   workdir, stateDirectory, databasePath, sessionEnvironmentRegistry, connection, maxOutputTokens,
-  onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal
+  onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, readinessPollMs, signal
 }) {
   if (!env) throw new TypeError("An OpenCode conversation's host requires the application's environment, such as process.env, to start OpenCode.");
   await mkdir(stateDirectory, { recursive: true, mode: 0o700 });
@@ -247,7 +251,7 @@ export async function createOpenCodeConversationServer({
   });
   return createOpenCodeServerProcess({ command, execution, env: environment, workdir, privateRoot: directory,
     directory: workdir, connections: [connection], onStarted: id => onStarted(id, directory),
-    onFailure, executionLimits, signal });
+    onFailure, executionLimits, readinessPollMs, signal });
 }
 
 /**
@@ -265,6 +269,7 @@ export async function createOpenCodeConversationServer({
  * @param {boolean} [options.allowAttachmentDirectories]
  * @param {string} [options.expectedVersion]
  * @param {number} [options.readinessTimeoutMs]
+ * @param {number} [options.readinessPollMs] The pause between health checks (100 ms); shorter only in tests.
  * @param {(executionId: string) => unknown} [options.onStarted]
  * @param {(error: Error) => unknown} [options.onFailure]
  * @param {object} [options.executionLimits]
@@ -274,7 +279,7 @@ export async function createOpenCodeServerProcess({
   command = "opencode", execution = createLocalConversationExecution(), env,
   workdir, privateRoot, directory = "", connections = [], port = 0, fetchImpl = globalThis.fetch,
   allowAttachmentDirectories = false, expectedVersion = OPENCODE_EXPECTED_VERSION, readinessTimeoutMs = OPENCODE_READY_TIMEOUT_MS,
-  onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal
+  readinessPollMs = OPENCODE_READY_POLL_MS, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal
 }) {
   if (!env) {
     throw new TypeError("createOpenCodeServerProcess requires the application's environment, such as process.env.");
@@ -348,7 +353,8 @@ export async function createOpenCodeServerProcess({
       Promise.resolve().then(() => onFailure(error)).catch(() => {});
     };
     native.exited.then(() => fail(new Error("The owned OpenCode process exited."))).catch(fail);
-    const health = await waitForOpenCodeReady({ client, expectedVersion, processHandle, timeoutMs: readinessTimeoutMs, signal });
+    const health = await waitForOpenCodeReady({ client, expectedVersion, processHandle, timeoutMs: readinessTimeoutMs,
+      pollMs: readinessPollMs, signal });
     const authenticated = new Set();
     for (const connection of connections) {
       const providerId = normalizeNullableText(connection?.providerId);

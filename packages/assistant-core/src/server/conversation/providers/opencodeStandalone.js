@@ -217,6 +217,8 @@ export async function openStandaloneOpenCodeConversation({
                 execution, env: host.env, workdir: binding.workdir, stateDirectory: runtimeDirectory,
                 databasePath: facilities.databasePath, sessionEnvironmentRegistry: facilities.registryPath, connection,
                 maxOutputTokens: limits.maxOutputTokens, executionLimits: host.limits, signal: starting.signal,
+                // Tests that start many servers check readiness more often than the server's 100 ms.
+                readinessPollMs: limits.opencodeReadyPollMs,
                 onStarted: (executionId, processDirectory) => updateBinding({ executionId, processDirectory }),
                 async onFailure(error) {
                   for (const target of facilities.runtime.processes.values()) target.abortController.abort(error);

@@ -1507,8 +1507,8 @@ Exports
 - `openCodeProcessEnvironment(baseEnv = {}, { cacheRoot = "", dbPath = "", inlineConfig = "", outputTokenMax = 0, packageInstalls = true, password = "" } = {})`
 - `openCodeConversationAgent({ nativeTools = false, tools = false } = {})`
 - `openCodeConversationAgents({ sessionEnvironmentRegistry = "" } = {})`
-- `createOpenCodeConversationServer({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, stateDirectory, databasePath, sessionEnvironmentRegistry, connection, maxOutputTokens, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal })`
-- `createOpenCodeServerProcess({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, privateRoot, directory = "", connections = [], port = 0, fetchImpl = globalThis.fetch, allowAttachmentDirectories = false, expectedVersion = OPENCODE_EXPECTED_VERSION, readinessTimeoutMs = OPENCODE_READY_TIMEOUT_MS, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal })`
+- `createOpenCodeConversationServer({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, stateDirectory, databasePath, sessionEnvironmentRegistry, connection, maxOutputTokens, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, readinessPollMs, signal })`
+- `createOpenCodeServerProcess({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, privateRoot, directory = "", connections = [], port = 0, fetchImpl = globalThis.fetch, allowAttachmentDirectories = false, expectedVersion = OPENCODE_EXPECTED_VERSION, readinessTimeoutMs = OPENCODE_READY_TIMEOUT_MS, readinessPollMs = OPENCODE_READY_POLL_MS, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal })`
 - `readOpenCodeZenModelIds({ fetchImpl = globalThis.fetch, timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS } = {})`
 - `readOpenCodeCatalog({ createServerProcess, privateRoot = "", workdir = "" } = {})`
 - `verifyOpenCodeApiKey({ apiKey = "", agentId = openCodeConversationAgent(), prepareCommand, modelId = "", modelProviderId = "", privateRoot = "", workdir = "" } = {})`
@@ -1534,7 +1534,7 @@ Local functions
 - `ignoreServerFailure()`
 - `availableLoopbackPort()`
 - `openCodeExitReason(logs)`
-- `waitForOpenCodeReady({ client, expectedVersion = OPENCODE_EXPECTED_VERSION, processHandle, timeoutMs = OPENCODE_READY_TIMEOUT_MS, signal } = {})`
+- `waitForOpenCodeReady({ client, expectedVersion = OPENCODE_EXPECTED_VERSION, processHandle, timeoutMs = OPENCODE_READY_TIMEOUT_MS, pollMs = OPENCODE_READY_POLL_MS, signal } = {})`
 - `actionPermission(action)`
 - `agentPermission(ask, nativeTools, tools)`
 - `openCodeZenCatalogError(cause = null)`

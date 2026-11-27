@@ -73,6 +73,10 @@ test("OpenCode receives inline authorized images without granting filesystem acc
   assert.equal((await f.trace()).filter(row => row.url?.endsWith("/prompt_async")).length, 1);
 });
 
+// Every test starts its own OpenCode server, so the runtime checks the starting server's health every 5 ms instead of
+// every 100.
+const nativeChecks = { opencodeReadyPollMs: 5 };
+
 async function fixture(t, options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-opencode-conversation-"));
   const command = path.join(directory, "opencode.mjs");
@@ -257,7 +261,7 @@ async function fixture(t, options = {}) {
         modelLimits: { context: 32000, output: 4000 }, apiKey: key })) },
       host: { workdir: directory, env: { ...process.env, UNRELATED_SECRET: "must-not-inherit" },
         commands: { opencode: command }, execution: options.execution, nativeTools: options.nativeTools, commandWrapper: options.commandWrapper, opencode: options.opencode },
-      limits: { ...options.limits } });
+      limits: { ...nativeChecks, ...options.limits } });
     runtimes.push(value);
     return value;
   };
@@ -269,7 +273,7 @@ async function fixture(t, options = {}) {
         modelLimits: { context: 32000, output: 4000 }, apiKey: key })) },
       host: { workdir: directory, env: { ...process.env, UNRELATED_SECRET: "must-not-inherit" },
         commands: { opencode: command }, execution: options.execution, nativeTools: options.nativeTools, commandWrapper: options.commandWrapper, opencode: options.opencode },
-      limits: { ...options.limits }
+      limits: { ...nativeChecks, ...options.limits }
     },
     binding: () => storage.read("conversation", async tx => (await tx.readMetadata()).runtime.binding),
     releasePartialAnswer: () => writeFile(partialSeen, ""),
