@@ -928,6 +928,9 @@ async function select(conversation, engine, operationId) {
     engine, configuration: engine === "codex" ? configuration : { systemPrompt: "Continue this conversation.", integrationId: "assistant" } });
 }
 
+// Every test starts its own Codex app-server, so the runtime checks for its socket every 5 ms instead of every 100.
+const startupChecks = { codexReadyPollMs: 5 };
+
 async function fixture(t, options = {}) {
   // Keep enough room for the runtime's nested Unix socket path even when the
   // host supplies a comparatively long temporary-directory prefix.
@@ -1308,7 +1311,7 @@ async function fixture(t, options = {}) {
       onDeliveryTiming: options.onDeliveryTiming,
       actions: options.actions, connections: options.connections, fetch: options.fetch, attachments: options.attachments,
       host: { workdir: directory, runtimeDirectory: directory, env, commands: { codex: command }, execution, nativeTools, commandWrapper: options.commandWrapper },
-      limits: { ...options.limits } });
+      limits: { ...startupChecks, ...options.limits } });
     runtimes.push(value);
     return value;
   }
@@ -1317,7 +1320,7 @@ async function fixture(t, options = {}) {
   return { directory, storage, account, runtime, first, conversation, checkpoints,
     driverOptions: { connections: options.connections,
       host: { workdir: directory, runtimeDirectory: directory, env, commands: { codex: command }, execution, nativeTools: options.nativeTools, commandWrapper: options.commandWrapper },
-      limits: { ...options.limits } },
+      limits: { ...startupChecks, ...options.limits } },
     async restore(checkpoint) {
       assert.ok(checkpoint);
       await first.close();

@@ -122,6 +122,8 @@ export function createCodexAppServerProcessStart({
     killTimeoutMs = 0,
     processIdentityInspector,
     readyTimeoutMs = CODEX_APP_SERVER_READY_TIMEOUT_MS,
+    // The pause between readiness checks; unset keeps waitForCodexAppServerEndpoint's 100 ms.
+    readyPollMs,
     signalProcessGroup,
     stopExecution,
     terminalEnv = {},
@@ -376,6 +378,7 @@ export function createCodexAppServerProcessStart({
 
     const ready = await waitForCodexAppServer(endpoint, {
       timeoutMs: readyTimeoutMs,
+      pollMs: readyPollMs,
       WebSocketImpl
     });
     if (!ready) {

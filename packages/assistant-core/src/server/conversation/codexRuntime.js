@@ -73,10 +73,12 @@ const CODEX_APP_SERVER_READY_POLL_MS = 100;
  * finds it responsive. A socket that exists but refuses or drops a connection (bound and not yet listening, a window a
  * busy host stretches) is probed again after a short pause, until the server answers or the deadline passes.
  * @param {string} socketPath
- * @param {{ timeoutMs: number, probe: (remainingMs: number) => Promise<string> }} options
+ * @param {{ timeoutMs: number, probe: (remainingMs: number) => Promise<string>, pollMs?: number }} options `pollMs`,
+ *   the pause between checks (100 ms), is shorter only in tests that start many app-servers.
  * @returns {Promise<boolean>}
  */
-export async function waitForCodexAppServerEndpoint(socketPath, { timeoutMs, probe }) {
+export async function waitForCodexAppServerEndpoint(socketPath, { timeoutMs, probe, pollMs }) {
+  const pauseMs = normalizePositiveInteger(pollMs, { fallback: CODEX_APP_SERVER_READY_POLL_MS });
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (await fileExists(socketPath) &&
@@ -87,7 +89,7 @@ export async function waitForCodexAppServerEndpoint(socketPath, { timeoutMs, pro
     if (remainingMs <= 0) {
       return false;
     }
-    await delay(Math.min(CODEX_APP_SERVER_READY_POLL_MS, remainingMs));
+    await delay(Math.min(pauseMs, remainingMs));
   }
 }
 
@@ -328,6 +330,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
 
   async function waitForCodexAppServer(endpoint = "", {
     timeoutMs = CODEX_APP_SERVER_READY_TIMEOUT_MS,
+    pollMs,
     WebSocketImpl = WebSocket
   } = {}) {
     const socketPath = socketPathFromCodexAppServerEndpoint(endpoint);
@@ -336,6 +339,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     }
     return await waitForCodexAppServerEndpoint(socketPath, {
       timeoutMs,
+      pollMs,
       probe: (remainingMs) => probeCodexAppServer(endpoint, remainingMs, WebSocketImpl)
     });
   }

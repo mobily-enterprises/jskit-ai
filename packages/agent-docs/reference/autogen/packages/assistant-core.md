@@ -999,7 +999,7 @@ Local functions
 
 ### `src/server/conversation/codexRuntime.js`
 Exports
-- `waitForCodexAppServerEndpoint(socketPath, { timeoutMs, probe })`
+- `waitForCodexAppServerEndpoint(socketPath, { timeoutMs, probe, pollMs })`
 - `createCodexAppServerRuntime({ execution, credentials, configuration = {} })`
 - `type CodexRuntimeExecution`
 - `type CodexProcessIdentity`

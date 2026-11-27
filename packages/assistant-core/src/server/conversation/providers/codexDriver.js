@@ -172,6 +172,8 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
     const configuration = { commandHookCommand: host.commandWrapper ? codexCommandHookCommand(host.commandWrapper) : undefined };
     const parameters = { runtimeDir, codexCommand: command, env, workdir: "", terminalEnv: {},
       readyTimeoutMs: CODEX_DRIVER_READY_TIMEOUT_MS,
+      // Tests that start many app-servers check readiness more often than the runtime's 100 ms.
+      ...(limits.codexReadyPollMs ? { readyPollMs: limits.codexReadyPollMs } : {}),
       compatibility: { attachmentHostRoot: "", executionContextHash: scope, runtimesHash: hash([command, configuration]) } };
     return { credentials, execution: processExecution, configuration, parameters,
       runtime: createCodexAppServerRuntime({ credentials, execution: processExecution, configuration }) };
