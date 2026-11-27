@@ -65,7 +65,9 @@ test("ending every session reads only the approved apps and sends their logout t
     inFlight += 1;
     mostAtOnce = Math.max(mostAtOnce, inFlight);
     if (inFlight === 2) bothArrived();
-    await Promise.race([arrivals, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+    let giveUp;
+    await Promise.race([arrivals, new Promise((resolve) => { giveUp = setTimeout(resolve, 2_000); })]);
+    clearTimeout(giveUp);
     inFlight -= 1;
     return reply.code(200).send();
   });

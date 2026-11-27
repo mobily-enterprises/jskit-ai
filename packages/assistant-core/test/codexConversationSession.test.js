@@ -846,6 +846,18 @@ test("Codex receives authorized image content and retains receipts through uncer
   assert.equal((await f.trace()).filter(row => row.method === "turn/start").length, 2);
 });
 
+// Settles as `promise` does, or fails with `waited` after two seconds, and leaves no timer running either way.
+async function within(promise, waited) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(waited)), 2_000);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function settledNativeGoal(f) {
   for (let attempt = 0; attempt < 500; attempt++) {
     const state = await f.conversation.read();
@@ -1147,10 +1159,7 @@ test("account invalidation reaches common consumers without stopping another run
   assert.equal(result.ok, true, JSON.stringify(result));
   assert.equal(result.providerCount, 2);
   assert.equal(result.stopped, 1);
-  const states = await Promise.race([
-    Promise.all([f.conversation.wait(), peer.wait()]),
-    new Promise((_, reject) => setTimeout(() => reject(new Error("Invalidated consumers did not settle")), 2000))
-  ]);
+  const states = await within(Promise.all([f.conversation.wait(), peer.wait()]), "Invalidated consumers did not settle");
   assert.ok(states.every(state => state.status === "ready"));
   assert.equal((await other.conversation.read()).status, "working");
   await other.conversation.cancel();
@@ -1177,10 +1186,7 @@ test("unverified account invalidation keeps both common cleanup owners and settl
     assert.equal(result.providerCount, 2);
     assert.equal(result.stopped, 0);
     assert.ok(result.failed.some(failure => failure.code === "codex_runtime_exit_unverified" && failure.retryable));
-    const states = await Promise.race([
-      Promise.all([f.conversation.wait(), peer.wait()]),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Unverified consumers did not settle")), 2000))
-    ]);
+    const states = await within(Promise.all([f.conversation.wait(), peer.wait()]), "Unverified consumers did not settle");
     assert.ok(states.every(state => state.status === "unavailable"));
     for (const id of ["conversation", "peer"]) {
       const saved = await f.storage.read(id, async transaction => (await transaction.readMetadata()).runtime.binding);
@@ -1228,10 +1234,8 @@ for (const stage of ["preparation", "completion"]) test(`account invalidation re
     assert.equal(result.providerCount, 2);
     assert.equal(result.stopped, 1);
     assert.equal(result.failed.filter(value => value.error === failure.message && value.retryable).length, 2);
-    const states = await Promise.race([
-      Promise.all([f.conversation.wait(), peer.wait()]),
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Failed invalidation consumers did not settle")), 2000))
-    ]);
+    const states = await within(Promise.all([f.conversation.wait(), peer.wait()]),
+      "Failed invalidation consumers did not settle");
     assert.ok(states.every(state => state.status === "unavailable"));
     for (const id of ["conversation", "peer"]) {
       const saved = await f.storage.read(id, async transaction => (await transaction.readMetadata()).runtime.binding);

@@ -192,10 +192,12 @@ test("RealtimeProvider shutdown closes only Socket.IO and leaves the shared HTTP
   const disconnected = once(client, "disconnect", { signal: AbortSignal.timeout(5_000) });
 
   stopping = runtime.shutdown();
+  let giveUp;
   const outcome = await Promise.race([
     stopping.then(() => "stopped"),
-    new Promise((resolve) => setTimeout(() => resolve("waiting for the HTTP server"), 1_000))
+    new Promise((resolve) => { giveUp = setTimeout(() => resolve("waiting for the HTTP server"), 1_000); })
   ]);
+  clearTimeout(giveUp);
   assert.equal(outcome, "stopped", "another route's open connection must not hold realtime shutdown");
   // A stopping server ends the transport, as Server#close() does, so the
   // browser's own Socket.IO reconnection reaches the next server. A server
