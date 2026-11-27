@@ -23,6 +23,7 @@ import {
   restoreTestDatabase,
   testDatabaseRun
 } from "../src/server/testDatabases.js";
+import { markUsed, needsRestore, releaseDatabase, takeDatabase } from "../src/server/testDatabaseClaims.js";
 
 // Runs beside the PostgreSQL test database: run with DB_NAME set to TEST_DB_NAME (and the usual DB_HOST, DB_PORT,
 // DB_USER and DB_PASSWORD), DB_CLIENT unset or pg, and a database user that may create databases (CREATEDB).
@@ -430,6 +431,75 @@ test("a PostgreSQL snapshot built by the application's own schema build carries 
 
 // The contract a managed host gives on PostgreSQL (Vibe64 Online's project roles): a role that may create databases,
 // and nothing more, runs 16 files at once, each on a copy it makes, and their package tests.
+test("a jskit test --databases run on PostgreSQL makes its spare and restores a database a file left in the background, so the next file finds both ready", {
+  skip: SKIP
+}, async (context) => {
+  const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-pg-spare-"));
+  await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
+  await writeFile(path.join(appRoot, "migrations", "20200101000000_books.cjs"), BOOKS);
+  const name = `${TEST_DB_NAME}_spare`;
+  const environment = { ...process.env, DB_CLIENT: "pg", DB_NAME: TEST_DB_NAME, DATABASE_URL: "", TEST_DB_NAME: name };
+  const knexConfig = createKnexMigrationConfig({ client: "pg", environment, appRoot });
+  const on = (database) => knexFactory({ client: "pg", connection: { ...knexConfig.connection, database } });
+  const candidates = [name, `${name}_1`, `${name}_snapshot`];
+  const admin = on(TEST_DB_NAME);
+  const left = async () => (await admin("pg_database").where("datname", "like", `${name.replaceAll("_", "\\_")}%`)
+    .pluck("datname")).sort();
+  const books = async (database) => {
+    const db = on(database);
+    try {
+      return await db("books").pluck("title");
+    } finally {
+      await db.destroy();
+    }
+  };
+  context.after(async () => {
+    try {
+      for (const database of new Set([...candidates, ...await left()])) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+    }
+    await rm(appRoot, { recursive: true, force: true });
+  });
+  for (const database of candidates) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+  const until = async (done, what) => {
+    const deadline = Date.now() + 30_000;
+    while (!done()) {
+      if (Date.now() > deadline) throw new Error(`Not ready within 30s: ${what}.`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+
+  const run = await testDatabaseRun({ knexConfig, environment, count: 1, spares: 1, appRoot });
+  let ended;
+  try {
+    assert.equal(run.concurrency, 1);
+    assert.match(run.summary, /; 1 spare\(s\), ready in the background$/u);
+    const directory = run.env.JSKIT_TEST_DATABASES;
+    assert.deepEqual(JSON.parse(await readFile(path.join(directory, RUN_SETTINGS_FILE), "utf8")).databases, [name, `${name}_1`]);
+    await until(() => !needsRestore(directory, 1), "the spare");
+    assert.deepEqual(await books(`${name}_1`), ["Written by the migration"]);
+    // A file on the run's database, as testDatabaseFile.js takes it: it writes a book and ends.
+    assert.equal(takeDatabase(directory, 0), true);
+    markUsed(directory, 0);
+    const file = on(name);
+    try {
+      await file("books").insert({ title: "Written by a file" });
+    } finally {
+      await file.destroy();
+    }
+    releaseDatabase(directory, 0);
+    await until(() => !needsRestore(directory, 0), "the file's database");
+    assert.deepEqual(await books(name), ["Written by the migration"]);
+  } finally {
+    ended = await run.cleanup();
+  }
+  assert.match(ended.summary, /^0 of 0 test file\(s\) started on a ready test database; 2 restore\(s\) in the background \(\d+ms\)$/u);
+  assert.equal(ended.failure, "");
+  // The run's database, its spare and the snapshot, for the next run: never more.
+  assert.deepEqual(await left(), candidates.toSorted());
+});
+
 test("a jskit test --databases run of 16 files at once on PostgreSQL needs only a role that may create databases", {
   skip: SKIP
 }, async (context) => {

@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import Fastify from "fastify";
 import knex from "knex";
@@ -640,16 +640,127 @@ test("jskit test --databases gives each test file running at once its own restor
 test("jskit test --databases gives a file that follows another on the same copy the snapshot again, rows and counters included", {
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
 }, async (context) => {
+  // Three files one at a time, on the run's database and its spare: at least one follows another on the same copy,
+  // which the run or the file itself restored.
   const { appRoot, name, env } = await fixtureApplication(context, "rows", {
-    tests: { "a.test.js": FIXTURE_ROWS_TEST("a"), "b.test.js": FIXTURE_ROWS_TEST("b") },
+    tests: { "a.test.js": FIXTURE_ROWS_TEST("a"), "b.test.js": FIXTURE_ROWS_TEST("b"), "c.test.js": FIXTURE_ROWS_TEST("c") },
     concurrency: 1
   });
   const { stderr } = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env });
   assert.match(stderr, /jskit test: 1 test file\(s\) at a time \(test databases\)\./u);
-  for (const file of ["a", "b"]) {
-    const seen = JSON.parse(await readFile(path.join(appRoot, `seen-${file}.json`), "utf8"));
-    assert.deepEqual(seen, { db: name, titles: ["Written by the migration"], review: 1 }, `test file ${file}`);
+  const used = [];
+  for (const file of ["a", "b", "c"]) {
+    const { db, ...seen } = JSON.parse(await readFile(path.join(appRoot, `seen-${file}.json`), "utf8"));
+    assert.deepEqual(seen, { titles: ["Written by the migration"], review: 1 }, `test file ${file}`);
+    used.push(db);
   }
+  assert.ok(used.every((db) => db === name || db === `${name}_1`), used.join(", "));
+  assert.ok(new Set(used).size < used.length, `no file followed another on the same copy: ${used.join(", ")}`);
+});
+
+// Each file records the books it found and writes one; then, with `waitForOthers`, it waits until the run has every
+// database but its own ready (no claim marker but its own, testDatabaseClaims.js), so the file after it finds one so,
+// whichever it takes. With `view`, it also leaves a view in its database, which no restore takes.
+const FIXTURE_SPARE_TEST = (name, { waitForOthers = false, view = false } = {}) => `import { readdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import knex from "knex";
+test("${name}", async () => {
+  const { DB_HOST: host, DB_PORT: port, DB_USER: user, DB_PASSWORD: password, DB_NAME: database } = process.env;
+  const db = knex({ client: "mysql2", connection: { host, port: Number(port), user, password, database } });
+  try {
+    writeFileSync("seen-${name}.json", JSON.stringify({ db: database, titles: await db("books").pluck("title") }));
+    await db("books").insert({ title: "Written by ${name}" });
+    ${view ? "await db.raw(\"CREATE VIEW shelf AS SELECT 1 AS id\");" : ""}
+  } finally {
+    await db.destroy();
+  }
+  ${waitForOthers ? `const directory = path.dirname(process.env.${RUN_SETTINGS_VARIABLE});
+  const marked = () => readdirSync(directory).filter((entry) => entry.endsWith(".used")).length;
+  const deadline = Date.now() + 30000;
+  while (marked() > 1 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20));` : ""}
+});
+`;
+
+const seenBy = (appRoot, files) => Promise.all(files.map(async (file) =>
+  JSON.parse(await readFile(path.join(appRoot, `seen-${file}.json`), "utf8"))));
+
+test("jskit test --databases keeps a spare database ready, so a file that follows another starts at once on one the run restored in the background", {
+  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+}, async (context) => {
+  // One file at a time on the run's database and its spare: a and b each end once the other database is ready.
+  const { appRoot, name, server, env } = await fixtureApplication(context, "spare", {
+    tests: { "a.test.js": FIXTURE_SPARE_TEST("a", { waitForOthers: true }),
+      "b.test.js": FIXTURE_SPARE_TEST("b", { waitForOthers: true }), "c.test.js": FIXTURE_SPARE_TEST("c") },
+    concurrency: 1
+  });
+  const { stderr } = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env });
+  assert.match(stderr, /jskit test: 1 test database\(s\) from \S+_spare ready in \d+ms: [^\n]*; 1 spare\(s\), ready in the background\.\n/u);
+  // The spare made, then each file's database once that file ended: four restores, none by a file.
+  assert.match(stderr, /jskit test: 3 of 3 test file\(s\) started on a ready test database; 4 restore\(s\) in the background \(\d+ms\)\.\n/u);
+  const seen = await seenBy(appRoot, ["a", "b", "c"]);
+  assert.equal(seen[0].db, name);
+  for (const { db, titles } of seen) {
+    assert.ok(db === name || db === `${name}_1`, db);
+    assert.deepEqual(titles, ["Written by the migration"], db);
+  }
+  // The run leaves its database and its spare ready for the next run, and nothing else beside the snapshot.
+  const admin = knex({ client: "mysql2", connection: server });
+  try {
+    assert.deepEqual(await admin("information_schema.schemata").where("schema_name", "like", `${name.replaceAll("_", "\\_")}%`)
+      .orderBy("schema_name").pluck("schema_name"), [name, `${name}_0`, `${name}_1`]);
+    for (const database of [name, `${name}_1`]) {
+      assert.deepEqual(await admin(`${database}.books`).pluck("title"), ["Written by the migration"], database);
+    }
+  } finally {
+    await admin.destroy();
+  }
+});
+
+test("a jskit test --databases run whose file leaves its database in a state no restore takes fails, naming it", {
+  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+}, async (context) => {
+  // a leaves a view in its database and ends once the spare is ready, which b takes: the files pass, the run does not.
+  const { appRoot, name, env } = await fixtureApplication(context, "view", {
+    tests: { "a.test.js": FIXTURE_SPARE_TEST("a", { waitForOthers: true, view: true }), "b.test.js": FIXTURE_SPARE_TEST("b") },
+    concurrency: 1
+  });
+  const failed = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env })
+    .then(() => null, (error) => error);
+  assert.ok(failed, "the run fails");
+  assert.match(failed.stdout, /^ℹ pass 2$/mu);
+  assert.match(failed.stdout, /^ℹ fail 0$/mu);
+  assert.match(failed.stderr, new RegExp(`^jskit test: the run could not restore ${name}: ${name} holds a view`, "mu"));
+  assert.deepEqual((await seenBy(appRoot, ["a", "b"])).map(({ db }) => db), [name, `${name}_1`]);
+});
+
+test("a test file that finds no database of its run ready restores one itself, and records that it did", {
+  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+}, async (context) => {
+  const { appRoot, name, server, env } = await fixtureApplication(context, "own", {
+    tests: { "a.test.js": FIXTURE_SPARE_TEST("a") },
+    concurrency: 1
+  });
+  const environment = { ...process.env, DB_NAME: `${name}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
+  const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
+  const run = await testDatabaseRun({ knexConfig, environment, count: 1, appRoot });
+  const settings = await readFile(path.join(run.env.JSKIT_TEST_DATABASES, RUN_SETTINGS_FILE), "utf8");
+  await run.cleanup();
+  // The run's settings in a directory with no run restoring in it: its one database is used, and a book was written.
+  const directory = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-own-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  await writeFile(path.join(directory, RUN_SETTINGS_FILE), settings, { mode: 0o600 });
+  await writeFile(path.join(directory, "0.used"), "");
+  const admin = knex({ client: "mysql2", connection: server });
+  try {
+    await admin(`${name}.books`).insert({ title: "Written by an earlier file" });
+  } finally {
+    await admin.destroy();
+  }
+  await execFileAsync(process.execPath, ["--import", pathToFileURL(run.preload).href, "--test", "test/a.test.js"], { cwd: appRoot,
+    env: { ...env, JSKIT_TEST_DATABASES: directory } });
+  assert.deepEqual(await seenBy(appRoot, ["a"]), [{ db: name, titles: ["Written by the migration"] }]);
+  assert.match(await readFile(path.join(directory, "files"), "utf8"), /^restored \d+\n$/u);
 });
 
 const BROWSER_LAUNCHER = path.join(REPO_ROOT, "tooling", "jskit-catalog", "scripts", "browser-test-servers.mjs");
