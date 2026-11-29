@@ -112,13 +112,18 @@ const ITEMS = `exports.up = async (knex) => {
 exports.down = () => {};
 `;
 
-/** A pool whose connections record each statement they send, as SQL with its bindings left out, in `statements`. */
-function recordingPool(statements) {
+/**
+ * A pool whose connections pass each statement they send to `record(sql, session)`: its SQL, bindings left out, and
+ * the number of the connection that sent it.
+ */
+function recordingPool(record) {
+  let sessions = 0;
   return {
     afterCreate(connection, done) {
+      const session = ++sessions;
       const query = connection.query;
       connection.query = function recorded(sql, ...rest) {
-        statements.push(typeof sql === "string" ? sql : sql.sql);
+        record(typeof sql === "string" ? sql : sql.sql, session);
         return query.call(this, sql, ...rest);
       };
       done(null, connection);
@@ -128,7 +133,8 @@ function recordingPool(statements) {
 
 test("a restore deletes the rows a file added to a table keyed by an auto-increment id, and copies a table back only when that leaves it differing", { timeout: 120_000 }, async (context) => {
   const statements = [];
-  const { knexConfig, admin, copy, snapshot } = await preparedCopy(context, { migration: ITEMS, pool: recordingPool(statements) });
+  const { knexConfig, admin, copy, snapshot } = await preparedCopy(context, { migration: ITEMS,
+    pool: recordingPool((sql) => statements.push(sql)) });
   const restore = async () => {
     statements.length = 0;
     return restoreTestDatabase(knexConfig, copy, snapshot);
@@ -167,4 +173,21 @@ test("a restore deletes the rows a file added to a table keyed by an auto-increm
   assert.equal(copied("tags").length, 2, statements.join("\n"));
   assert.deepEqual((await admin.raw("SELECT code FROM ??.tags", [copy]))[0].map(({ code }) => code), ["a"]);
   assert.deepEqual(await restore(), []);
+});
+
+test("a restore copies a table back on connections without unique checks, and the table keeps its unique index", { timeout: 120_000 }, async (context) => {
+  const sessions = new Map();
+  const { knexConfig, admin, copy, snapshot } = await preparedCopy(context, { migration: ITEMS,
+    pool: recordingPool((sql, session) => sessions.set(session, [...(sessions.get(session) ?? []), sql])) });
+  await admin.raw("UPDATE ??.items SET name = 'TWO' WHERE id = 2", [copy]);
+  sessions.clear();
+  assert.deepEqual(await restoreTestDatabase(knexConfig, copy, snapshot), ["items"]);
+  // The connection that copied the rows back set its session first.
+  const fills = [...sessions.values()].filter((sent) => sent.some((sql) => sql.startsWith("INSERT INTO `items`")));
+  assert.equal(fills.length, 1, JSON.stringify([...sessions.values()]));
+  assert.match(fills[0][0], /\bFOREIGN_KEY_CHECKS = 0, UNIQUE_CHECKS = 0$/u, fills[0].join("\n"));
+  assert.deepEqual((await admin.raw("SELECT id, name FROM ??.items ORDER BY id", [copy]))[0].map(({ id, name }) => `${id} ${name}`),
+    ["1 one", "2 two", "3 three"]);
+  assert.deepEqual(await restoreTestDatabase(knexConfig, copy, snapshot), [], "the copy is the snapshot");
+  await assert.rejects(admin.raw("INSERT INTO ??.items (name) VALUES ('one')", [copy]), { code: "ER_DUP_ENTRY" });
 });
