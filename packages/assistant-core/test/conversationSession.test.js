@@ -8,7 +8,7 @@ import { createAiConnectionResolver } from "../../connectors-catalog/src/server/
 import { createClaudeConversationOwner } from "../src/server/conversation/claudeTurn.js";
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
 import { conversationHistoryVersions } from "../src/server/conversation/continuity.js";
-import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
+import { longConversationRecord, measuredConversationStorage, sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 
 const configuration = { systemPrompt: "Give concise answers.", integrationId: "assistant" };
 const context = { applicationId: "test-app", subjectId: "owner" };
@@ -128,6 +128,23 @@ test("an API send reads and writes as much at 12,000 saved turns as at 500, in a
     };
   }, [500, 12_000], "one");
   assert.deepEqual(withoutSize(costs[1]), withoutSize(costs[0]), JSON.stringify(costs));
+});
+
+test("a saved conversation's later opens read as many turns at 12,000 saved turns as at 500", async t => {
+  const costs = [];
+  for (const turns of [500, 12_000]) {
+    const measured = measuredConversationStorage({ one: longConversationRecord(turns) });
+    const cost = { turns };
+    // The first open gives the chat its runtime state; each later one looks for turns a restart interrupted.
+    for (const phase of ["first", "second", "third"]) {
+      measured.reset();
+      const { runtime } = await fixture(t, { storage: measured.storage, resume: phase !== "first" });
+      await runtime.close();
+      cost[phase] = { reads: measured.counted.reads, bytes: measured.counted.bytes };
+    }
+    costs.push(cost);
+  }
+  assert.deepEqual(withoutSize(costs[1]).third, withoutSize(costs[0]).third, JSON.stringify(costs));
 });
 
 test("a streamed reply authorizes its subscriber as often for 200 deltas as for 10", async t => {
