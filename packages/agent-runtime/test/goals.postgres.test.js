@@ -316,3 +316,44 @@ test("a goal loop asked to look while it scans looks again before it ends, so a 
   assert.equal(rounds, 1, "the scan looked again and ran the round queued meanwhile");
   assert.equal((await knex("agent_goals").where({ conversation_id: 8 }).first()).status, "complete");
 });
+
+test("goal work a test leaves running in the background ends before that test's database closes", { skip: DATABASE }, async (context) => {
+  // The round answers 100 ms after it starts, and the loop's last look (its second claim) ends the work the turn left.
+  let looks = 0;
+  let closedWhileRunning = null;
+  await context.test("a turn that leaves its goal's round running", async (inner) => {
+    const knex = await testDatabase(inner);
+    // When the test's teardown closes its database, has the round's work ended?
+    const { client } = knex;
+    const destroy = client.destroy.bind(client);
+    client.destroy = (...input) => {
+      closedWhileRunning ??= looks < 2;
+      return destroy(...input);
+    };
+    const agent = await agentOwner(knex);
+    const runs = createRuns(agent);
+    const handle = agent.resources.agentGoals;
+    const agentGoals = { ...handle, claim: async (query, options) => {
+      const claimed = await handle.claim(query, options);
+      looks += 1;
+      return claimed;
+    } };
+    let goals = null;
+    goals = createGoals({
+      ...agent, resources: { ...agent.resources, agentGoals }, runs, limits: { ...GOAL_LIMITS, retryMs: 200 },
+      find: async (goal) => ({ conversation_id: goal.conversation_id }),
+      respond: async (row, options) => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        return goalTools(goals.operationsFor(row, { human: !options.goalTurn, ...options })).updateGoal.execute({ action: "complete" });
+      },
+      claim: (row) => runs.claim(row.conversation_id),
+      record: async () => {},
+      notify: async () => {}
+    });
+    await goals.operationsFor({ conversation_id: 9 }, { human: true }).create("Finish after the turn.");
+    // The turn ends here; its round goes on in the background.
+    await goals.afterTurn(9);
+  });
+  assert.equal(closedWhileRunning, false, "the test's database closed while the round its turn queued was still running");
+  assert.equal(looks, 2, "the round ran, and the loop looked once more and found nothing due");
+});
