@@ -46,6 +46,7 @@ Exports
 - `createPublicationInspection({ directory, registry, configPath = "", env = process.env })`
 - `fileState(file)`
 - `inParallel(items, work, limit = REGISTRY_CONCURRENCY)`
+- `npmEnvironment(env = process.env)`
 - `planPublication(records, options)`
 - `snapshotFiles(root)`
 Local functions
@@ -76,7 +77,7 @@ Exports
 - `validateReleaseState`
 Local functions
 - `normalizeRegistryUrl(value)`
-- `runCommand(command, args, { cwd, env = process.env } = {})`
+- `runNpm(args, { cwd } = {})`
 - `compareVersions(left, right)`
 - `assertNoNewerVersions(records, inspection)`
 - `lockfileNeedsUpdate(records, repoRoot)`
