@@ -261,9 +261,10 @@ async function matchesSnapshot(knexConfig, database, snapshot) {
 }
 
 /**
- * Restores `database`, which must be disposable, to the snapshot, and answers the tables it replaced, sorted: on MySQL
+ * Restores `database`, which must be disposable, to the snapshot, and answers the tables it restored, sorted: on MySQL
  * and MariaDB those that differ from the snapshot's, found exactly (a table's definition and AUTO_INCREMENT counter,
- * its triggers, its rows' CHECKSUM TABLE, and tables missing or added), so a file that wrote three tables costs three; on PostgreSQL
+ * its triggers, its rows' CHECKSUM TABLE, and tables missing or added), so a file that wrote three tables costs three,
+ * and of a table keyed by an auto-increment id to which it only added rows, those rows; on PostgreSQL
  * every table, the database a new copy of the snapshot database, which costs less than finding them. A test file's
  * restore passes how many databases its run restores at once (its files at once), and fills on its share of the
  * connections a restore fills on, so the run's files never fill on more than those together.

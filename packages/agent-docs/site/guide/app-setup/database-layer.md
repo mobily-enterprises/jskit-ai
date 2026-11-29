@@ -407,9 +407,13 @@ the application's `knexfile.js`:
   that differ from the snapshot, found exactly: a table's definition and its
   `AUTO_INCREMENT` counter (`SHOW CREATE TABLE`, so a row written and deleted,
   or a write rolled back, counts), a trigger on it, rows whose `CHECKSUM
-  TABLE` is not the snapshot's, and tables missing or added; each replaced
-  table is made on the server, its definition and then its rows copied from
-  the snapshot database (`INSERT ... SELECT`), so no row passes through Node;
+  TABLE` is not the snapshot's, and tables missing or added. A table whose
+  primary key is one auto-increment id, and that differs only by the rows a
+  file added and the counter they moved, keeps its table: the rows from the
+  snapshot's counter on are deleted, reading only those, and the counter is
+  set back. Each other table is replaced, made on the server, its definition
+  and then its rows copied from the snapshot database (`INSERT ... SELECT`),
+  so no row passes through Node;
   a preparation fills up to eight tables at once, each on a connection of its
   own, shared between the databases it restores at once, and a restore during
   the run, a file's or the run's own, fills on its share of the eight by the
@@ -419,7 +423,8 @@ the application's `knexfile.js`:
   The tables it fills are then sampled for the planner in one `ANALYZE TABLE`:
   InnoDB keeps the statistics it took of the empty table until it samples it
   again, and the planner would read a filled table as empty.
-  A file that wrote three tables costs three tables, not the whole schema. On
+  A file that wrote three tables costs three tables, not the whole schema,
+  and one that only added rows to them costs those rows. On
   PostgreSQL the copy is made again from the snapshot database, which costs
   less than finding the tables; the snapshot database is analyzed once when
   it is built (`ANALYZE`), so each copy has its statistics.

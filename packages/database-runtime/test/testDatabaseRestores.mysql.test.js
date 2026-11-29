@@ -29,6 +29,9 @@ const MIGRATION = `exports.up = async (knex) => {
   await knex.schema.alterTable("templates", (table) => {
     table.foreign("current_version_id").references("id").inTable("template_versions").onDelete("SET NULL");
   });
+  const [id] = await knex("templates").insert({ name: "first" });
+  const [versionId] = await knex("template_versions").insert({ template_id: id, body: "first" });
+  await knex("templates").where({ id }).update({ current_version_id: versionId });
 };
 exports.down = () => {};
 `;
@@ -63,12 +66,17 @@ async function preparedCopy(context, { migration = MIGRATION, pool } = {}) {
   return { knexConfig, admin, copy: databases[1], snapshot };
 }
 
-/** A file's writes to both tables of `copy`, each row's key pointing at the other table's. */
+/**
+ * A file's writes to both tables of `copy`, each row's key pointing at the other table's, and to each table's row of
+ * the snapshot's, so a restore copies both tables back rather than only deleting the rows added.
+ */
 async function write(admin, copy) {
   // MariaDB's sequence tables (seq_1_to_500) are read in the session's database.
   await admin.raw(`USE ??; SET FOREIGN_KEY_CHECKS = 0;
     INSERT INTO templates (name, current_version_id) SELECT CONCAT('template ', seq), seq FROM seq_1_to_500;
     INSERT INTO template_versions (template_id, body) SELECT seq, REPEAT('body ', 40) FROM seq_1_to_500;
+    UPDATE templates SET name = 'changed' WHERE id = 1;
+    UPDATE template_versions SET body = 'changed' WHERE id = 1;
     SET FOREIGN_KEY_CHECKS = 1`, [copy]);
 }
 

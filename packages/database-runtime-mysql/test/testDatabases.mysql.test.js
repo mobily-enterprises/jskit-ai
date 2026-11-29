@@ -320,8 +320,8 @@ test("a preparation's restores fill their tables on as many connections as they 
 }, async (context) => {
   const { appRoot, environment, knexConfig, admin, lock, fillsWaiting, until } = await sixTables(context, "fill");
   const { databases } = await prepareTestDatabases({ knexConfig, environment, count: 5, appRoot });
-  // The files of an earlier run wrote every table of every copy.
-  for (const database of databases) for (const table of SIX) await admin(`${database}.${table}`).insert({ note: "Written by a file" });
+  // The files of an earlier run changed a row of the snapshot's in every table of every copy, which a restore copies back.
+  for (const database of databases) for (const table of SIX) await admin(`${database}.${table}`).update({ note: "Written by a file" });
   // Five copies share eight connections, one each: each copy's first fill waits on the server, as a large table's
   // does, past the time knex lets a query wait for a connection (one second here, 60 s by default).
   const unlock = await lock();
@@ -345,7 +345,7 @@ test("a test file's restore fills on its share of eight connections by the run's
   const run = await testDatabaseRun({ knexConfig, environment, count: 4, appRoot });
   context.after(() => run.cleanup());
   const file = `${name}_1`;
-  for (const table of SIX) await admin(`${file}.${table}`).insert({ note: "Written by an earlier test" });
+  for (const table of SIX) await admin(`${file}.${table}`).update({ note: "Written by an earlier test" });
   const unlock = await lock();
   let reset;
   let held;

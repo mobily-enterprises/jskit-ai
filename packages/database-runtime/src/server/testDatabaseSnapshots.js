@@ -2,8 +2,9 @@
 // the run's databases with them):
 //
 // - MySQL and MariaDB: a prepared database, `<name>_0`, that each copy's tables are made from on the server: each one's
-//   SHOW CREATE TABLE, then INSERT ... SELECT of its rows. A restore replaces only the tables that differ from it,
-//   found by definition and CHECKSUM TABLE, so no row passes through this process. The name's suffix has two
+//   SHOW CREATE TABLE, then INSERT ... SELECT of its rows. A restore finds the tables that differ from it by definition
+//   and CHECKSUM TABLE, deletes the rows a file added to those keyed by an auto-increment id, and copies back only the
+//   tables that still differ, so no row passes through this process. The name's suffix has two
 //   characters, as each copy's (`_1`, `_2`...), so a host that grants each database by name grants it within the same
 //   length. Its label, a table of its own, names its key, the server's version, the second its build's clock was
 //   stopped at, its migrations and each table's definition, columns and checksum;
@@ -47,6 +48,13 @@ const MYSQL_TEXT_CONNECTION = Object.freeze({
   bigNumberStrings: true
 });
 const MYSQL_GENERATED_COLUMN = /\b(?:VIRTUAL|STORED|PERSISTENT) GENERATED\b/iu;
+// A SHOW CREATE TABLE's AUTO_INCREMENT counter, the next id the table gives: shown only past 1.
+const MYSQL_COUNTER = / AUTO_INCREMENT=(\d+)/u;
+// The tables of a database keyed by one auto-increment column, with that column, that no trigger is on.
+const MYSQL_AUTO_INCREMENT_KEYS = "SELECT c.TABLE_NAME AS name, c.COLUMN_NAME AS keyColumn FROM information_schema.COLUMNS c WHERE " +
+  "c.TABLE_SCHEMA = ? AND c.COLUMN_KEY = 'PRI' AND c.EXTRA LIKE '%auto_increment%' AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS s " +
+  "WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA AND s.TABLE_NAME = c.TABLE_NAME AND s.INDEX_NAME = 'PRIMARY' AND s.COLUMN_NAME <> c.COLUMN_NAME) " +
+  "AND NOT EXISTS (SELECT 1 FROM information_schema.TRIGGERS t WHERE t.TRIGGER_SCHEMA = c.TABLE_SCHEMA AND t.EVENT_OBJECT_TABLE = c.TABLE_NAME)";
 // The date and time columns whose values a PostgreSQL build can take from the clock, and how the bounds of a build's
 // window, in seconds since the epoch, read as each: in the session's time zone, as now() is stored in them, and for a
 // column without a zone also as this process's wall clock (localWallClock()), as a JavaScript Date written to it is.
@@ -298,14 +306,51 @@ const mysql = {
     const [triggers] = await knex.raw("SELECT EVENT_OBJECT_TABLE AS name FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?",
       [database]);
     for (const { name } of triggers) changed.add(name);
-    const unchanged = () => definitions.filter(({ name }) => !changed.has(name));
-    for (const { name, create } of unchanged()) {
-      const [[definition]] = await knex.raw("SHOW CREATE TABLE ??", [name]);
-      if (definition["Create Table"] !== create) changed.add(name);
+    const differing = await mysql.differing(knex, database, definitions.filter(({ name }) => !changed.has(name)));
+    return [...changed, ...differing].sort();
+  },
+
+  /** Those of `definitions`, tables `database` holds, whose SHOW CREATE TABLE or CHECKSUM TABLE is not the snapshot's. */
+  async differing(knex, database, definitions) {
+    const changed = [];
+    for (const { name, create } of definitions) if ((await knex.raw("SHOW CREATE TABLE ??", [name]))[0][0]["Create Table"] !== create) changed.push(name);
+    const left = definitions.filter(({ name }) => !changed.includes(name));
+    const checksums = await mysql.checksums(knex, database, left.map(({ name }) => name));
+    return [...changed, ...left.filter(({ name, checksum }) => checksums.get(name) !== checksum).map(({ name }) => name)];
+  },
+
+  /**
+   * Puts back by their rows those of `names` (tables of `database` that differ from the snapshot's) keyed by one auto-increment
+   * column, with no trigger, whose definition is the snapshot's but for a higher counter: the snapshot's rows lie below its counter,
+   * so it deletes the rows from there on, reading only those, and sets the counter back in place. Answers the others, and those still
+   * differing (a snapshot row changed or deleted, or one added below the counter), for replaceTables() to copy back whole: daniela's
+   * browser run's restores rewrote 63 to 67 tables of each copy, about 600 MiB of redo a run; deleting its 652 rows wrote about 1 MiB.
+   */
+  async deleteAddedRows(knex, database, names, snapshot) {
+    const captured = new Map(snapshot.definitions.map((definition) => [definition.name, definition]));
+    const [keys] = await knex.raw(MYSQL_AUTO_INCREMENT_KEYS, [database]);
+    const added = [];
+    for (const { name, keyColumn } of keys.filter((key) => names.includes(key.name) && captured.has(key.name))) {
+      const { create } = captured.get(name);
+      const [[{ "Create Table": current }]] = await knex.raw("SHOW CREATE TABLE ??", [name]);
+      // The same counter: no row lies past the snapshot's, since a row written there moves it.
+      if (current === create || current.replace(MYSQL_COUNTER, "") !== create.replace(MYSQL_COUNTER, "")) continue;
+      added.push({ name, keyColumn, counter: Number(MYSQL_COUNTER.exec(create)?.[1] ?? 1) });
     }
-    const checksums = await mysql.checksums(knex, database, unchanged().map(({ name }) => name));
-    for (const { name, checksum } of unchanged()) if (checksums.get(name) !== checksum) changed.add(name);
-    return [...changed].sort();
+    if (added.length < 1) return names;
+    // No foreign key cascades or refuses: an added row another one references goes too, from its own table.
+    await knex.raw("SET FOREIGN_KEY_CHECKS = 0");
+    try {
+      for (const { name, keyColumn, counter } of added) {
+        await knex.raw("DELETE FROM ?? WHERE ?? >= ?", [name, keyColumn, counter]);
+        // An integer read from SHOW CREATE TABLE: ALTER TABLE takes no bound parameter.
+        await knex.raw(`ALTER TABLE ?? AUTO_INCREMENT = ${counter}`, [name]);
+      }
+    } finally {
+      await knex.raw("SET FOREIGN_KEY_CHECKS = 1");
+    }
+    const left = await mysql.differing(knex, database, added.map(({ name }) => captured.get(name)));
+    return names.filter((name) => left.includes(name) || !added.some((table) => table.name === name));
   },
 
   /** Each table of the snapshot database: its definition, the columns a copy fills, and its rows' checksum. */
@@ -439,15 +484,17 @@ const mysql = {
   },
 
   /**
-   * Replaces the tables of `database` that differ from the snapshot's (changedTables()), filling up to `connections` at
-   * once, and answers their names; another restore of `database` ends first (withRestoreLock()).
+   * Restores the tables of `database` that differ from the snapshot's (changedTables()), and answers their names: the
+   * rows a file added deleted where that is all that differs (deleteAddedRows()), the others replaced, filling up to
+   * `connections` at once. Another restore of `database` ends first (withRestoreLock()).
    */
   async restore(knexConfig, database, snapshot, connections = MYSQL_FILL_CONNECTIONS) {
     // A test may have dropped the whole database; one the user may not create but that exists is restored in place.
     await mysql.createDatabase(knexConfig, database);
     return withRestoreLock(knexConfig, database, () => withKnex(knexConfig, database, async (knex) => {
       const changed = await mysql.changedTables(knex, database, snapshot.definitions);
-      await mysql.replaceTables(knexConfig, knex, database, changed, snapshot, connections);
+      const copied = await mysql.deleteAddedRows(knex, database, changed, snapshot);
+      await mysql.replaceTables(knexConfig, knex, database, copied, snapshot, connections);
       return changed;
     }));
   },
