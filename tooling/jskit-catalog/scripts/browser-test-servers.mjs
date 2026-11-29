@@ -250,7 +250,10 @@ try {
       HOST: host,
       PORT: String(basePort + index),
       TEST_PARALLEL_INDEX: String(index),
-      APP_ENV: "test"
+      APP_ENV: "test",
+      // Every test of this worker reaches its server from this machine's one address, as a different person each time,
+      // so the server counts no per-address rate limit (@jskit-ai/kernel's browserTestServer).
+      JSKIT_BROWSER_TEST_SERVER: "1"
     };
     return { ...serverEnvironment, ...networkGuardEnvironment(serverEnvironment, "jskit browser tests") };
   });

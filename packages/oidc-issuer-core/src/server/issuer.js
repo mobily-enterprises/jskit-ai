@@ -1,4 +1,5 @@
 // readable-check: allow no-direct-knex - infrastructure: the OpenID provider's entry, which hands the application's Knex to the hub
+import { browserTestServer } from "@jskit-ai/kernel/shared/support/appEnvironment";
 import { RegistrationError, validateRegistrationMetadata } from "./clients.js";
 import { systemClock } from "./clock.js";
 import { resolveHubConfig, resolveHubDevAuth } from "./config.js";
@@ -75,7 +76,8 @@ async function createOidcIssuer({
     now,
     googleEndpoints,
     fetchImpl,
-    texts: createHubTexts({ appRoot, catalogs })
+    texts: createHubTexts({ appRoot, catalogs }),
+    sharedAddress: browserTestServer(env)
   });
   const { clients } = hub;
   let timer = null;

@@ -24,9 +24,11 @@ Exports
 - `APP_ENV_KEY`
 - `APP_ENVIRONMENTS`
 - `APP_ENVIRONMENT_META_NAME`
+- `BROWSER_TEST_SERVER_KEY`
 - `STAGING_REACHES_REAL_PEOPLE_KEY`
 - `STAGING_REAL_PEOPLE_META_NAME`
 - `appEnvironment(env)`
+- `browserTestServer(env)`
 - `isStagingOrProduction(env)`
 - `pageAppEnvironment(documentObject = globalThis.document)`
 - `pageStagingReachesRealPeople(documentObject = globalThis.document)`

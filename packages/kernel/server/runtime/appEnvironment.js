@@ -2,6 +2,7 @@ import {
   APP_ENV_KEY,
   STAGING_REACHES_REAL_PEOPLE_KEY,
   appEnvironment,
+  browserTestServer,
   isStagingOrProduction,
   stagingReachesRealPeople
 } from "../../shared/support/appEnvironment.js";
@@ -53,8 +54,9 @@ function assertNoRetiredVariables(env) {
 /**
  * Stops a server's startup, naming the fix, unless its environment is one JSKIT knows: no variable JSKIT no longer
  * reads (`assertNoRetiredVariables`); APP_ENV set to development, test, staging or production; NODE_ENV=production
- * in staging and production, where optimised builds run; and STAGING_REACHES_REAL_PEOPLE only as `true` and only in
- * staging (`stagingReachesRealPeople`). `createInstalledRuntime` checks it before anything else.
+ * in staging and production, where optimised builds run; STAGING_REACHES_REAL_PEOPLE only as `true` and only in
+ * staging (`stagingReachesRealPeople`); and JSKIT_BROWSER_TEST_SERVER only as `1` and only in test
+ * (`browserTestServer`). `createInstalledRuntime` checks it before anything else.
  * @param {RuntimeEnv} env
  */
 function assertAppEnvironment(env) {
@@ -69,6 +71,7 @@ function assertAppEnvironment(env) {
     );
   }
   stagingReachesRealPeople(env);
+  browserTestServer(env);
 }
 
 /**

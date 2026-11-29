@@ -69,9 +69,11 @@ Exports
 - `APP_ENV_KEY`
 - `APP_ENVIRONMENTS`
 - `APP_ENVIRONMENT_META_NAME`
+- `BROWSER_TEST_SERVER_KEY`
 - `STAGING_REACHES_REAL_PEOPLE_KEY`
 - `STAGING_REAL_PEOPLE_META_NAME`
 - `appEnvironment(env)`
+- `browserTestServer(env)`
 - `isStagingOrProduction(env)`
 - `pageAppEnvironment(documentObject = globalThis.document)`
 - `pageStagingReachesRealPeople(documentObject = globalThis.document)`
@@ -797,7 +799,7 @@ Exports
 
 ### `server/http/capabilityHttpRuntime.js`
 Exports
-- `createCapabilityHttpRuntime({ fastify, actions })`
+- `createCapabilityHttpRuntime({ fastify, actions, env = {} })`
 - `type ActionCatalogue`
 - `type RuntimeFastify`
 Local functions
@@ -883,10 +885,11 @@ Local functions
 Exports
 - `normalizeRouteRateLimit(value, routeLabel)`
 - `rateLimitRouteConfig(rateLimit)`
-- `registerRouteRateLimiter(fastify, routes)`
+- `registerRouteRateLimiter(fastify, routes, { sharedAddress = false } = {})`
 Local functions
 - `toTimeWindowMs(timeWindow)`
 - `buildRateLimitedError(_request, { ttl })`
+- `countsNone()`
 
 ### `server/http/lib/routeRegistration.js`
 Exports

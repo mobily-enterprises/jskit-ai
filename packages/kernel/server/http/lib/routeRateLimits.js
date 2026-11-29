@@ -68,22 +68,30 @@ function buildRateLimitedError(_request, { ttl }) {
   });
 }
 
+// Lets every request through, counting none.
+const countsNone = () => true;
+
 /**
  * Registers the limiter that enforces routes' `rateLimit`, before the routes
  * themselves, when any route declares one. Each limited route counts the
- * requests of each client address on its own. The limiter is loaded only then,
- * so importing the kernel never loads a Fastify plugin.
+ * requests of each client address on its own. On a server whose clients all
+ * share one address (`sharedAddress`: a browser test server, which every test
+ * of its Playwright worker reaches from 127.0.0.1), an address is many people,
+ * so the limiter counts none. The limiter is loaded only when a route has a
+ * limit, so importing the kernel never loads a Fastify plugin.
  * @param {import("../../types.js").RuntimeFastify} fastify
  * @param {ReadonlyArray<{ rateLimit: { max: number, timeWindowMs: number } | null }>} routes
+ * @param {{ sharedAddress?: boolean }} [options]
  */
-async function registerRouteRateLimiter(fastify, routes) {
+async function registerRouteRateLimiter(fastify, routes, { sharedAddress = false } = {}) {
   if (!routes.some((route) => route.rateLimit)) {
     return;
   }
   const { default: fastifyRateLimit } = await import("@fastify/rate-limit");
   await fastify.register(fastifyRateLimit, {
     global: false,
-    errorResponseBuilder: buildRateLimitedError
+    errorResponseBuilder: buildRateLimitedError,
+    ...(sharedAddress ? { allowList: countsNone } : {})
   });
 }
 

@@ -123,6 +123,13 @@ without it adds:
 - Ready when: `GET` `/api/health` returns `200`
 ```
 
+Every test of a worker reaches its server from one address, 127.0.0.1, as a
+different person each time, so a browser test server counts no per-address
+rate limit: a route's `rateLimit`, auth's sign-in limits and the accounts hub's
+per-address counters. The servers' launcher sets `JSKIT_BROWSER_TEST_SERVER=1`,
+and a server with it whose `APP_ENV` is not `test` refuses to start. Prove a
+limit with a Node test against an ordinary server.
+
 The build and the snapshot are reused while their sources are unchanged, so a
 focused check never rebuilds them. After a change to the browser-test setup,
 run the suite twice: the second run says `Frontend build unchanged, reused` and

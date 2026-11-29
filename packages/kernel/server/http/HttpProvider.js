@@ -7,6 +7,9 @@ const HttpProvider = defineProvider({
     actions: "runtime.actions",
     fastify: "runtime.fastify"
   },
+  optional: {
+    env: "runtime.env"
+  },
   provides: {
     http: "runtime.http"
   },
@@ -14,10 +17,11 @@ const HttpProvider = defineProvider({
    * @param {object} dependencies
    * @param {import("../types.js").ActionCatalogue} dependencies.actions
    * @param {import("../types.js").RuntimeFastify} dependencies.fastify
+   * @param {import("../types.js").RuntimeEnv | null} dependencies.env Null in a runtime that seeds no runtime.env.
    */
-  setup({ actions, fastify }) {
+  setup({ actions, fastify, env }) {
     return {
-      http: createCapabilityHttpRuntime({ actions, fastify })
+      http: createCapabilityHttpRuntime({ actions, fastify, env: env || {} })
     };
   },
   /**
