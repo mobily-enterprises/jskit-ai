@@ -157,6 +157,7 @@ Local functions
 - `knexOn(knexConfig, database, connectionOptions = {}, session = "", connections = 1)`
 - `localWallClock(seconds)`
 - `withDateStopped(milliseconds, work)`
+- `withRestoreLock(knexConfig, database, work)`
 - `ledgerNames(knex, ledger, tables)`
 
 ### `src/server/types.js`
