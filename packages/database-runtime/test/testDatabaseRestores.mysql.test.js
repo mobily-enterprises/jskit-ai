@@ -7,11 +7,13 @@ import test from "node:test";
 import knexFactory from "knex";
 import { prepareTestDatabases, requireTestDatabase, restoreTestDatabase } from "../src/server/testDatabases.js";
 
-// Restores of one MySQL or MariaDB test database at once, as two `jskit test --databases` runs of one tree make, or a
-// run and a file, or a restore whose process died while the server still ran its statement: each ends, one after the
-// other, and leaves the database as the snapshot. The tables reference each other, as a template and its current
-// version do, since two DROP TABLEs of such tables at once never end on MariaDB from 10.6.18 (MDEV-36129). Each test
-// restores databases of its own named after TEST_DB_NAME, on DB_HOST, DB_PORT, DB_USER and DB_PASSWORD.
+// Restores of a MySQL or MariaDB test database: each test restores databases of its own named after TEST_DB_NAME, on
+// DB_HOST, DB_PORT, DB_USER and DB_PASSWORD.
+//
+// Restores of one database at once, as two `jskit test --databases` runs of one tree make, or a run and a file, or a
+// restore whose process died while the server still ran its statement: each ends, one after the other, and leaves the
+// database as the snapshot. The tables reference each other, as a template and its current version do, since two DROP
+// TABLEs of such tables at once never end on MariaDB from 10.6.18 (MDEV-36129).
 
 const MIGRATION = `exports.up = async (knex) => {
   await knex.schema.createTable("templates", (table) => {
@@ -36,14 +38,17 @@ function serverConnection() {
     password: process.env.DB_PASSWORD };
 }
 
-/** A test database of the test's own, prepared from MIGRATION with one numbered copy, dropped after the test. */
-async function preparedCopy(context) {
+/**
+ * A test database of the test's own, prepared from `migration` with one numbered copy, dropped after the test. With
+ * `pool`, the restores' connections are made with it (a pool's afterCreate sees each one).
+ */
+async function preparedCopy(context, { migration = MIGRATION, pool } = {}) {
   const base = `${requireTestDatabase(process.env)}_r${randomBytes(2).toString("hex")}`;
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-restores-"));
   await mkdir(path.join(appRoot, "migrations"));
-  await writeFile(path.join(appRoot, "migrations", "20261101000000_templates.cjs"), MIGRATION);
+  await writeFile(path.join(appRoot, "migrations", "20261101000000_restored.cjs"), migration);
   const knexConfig = { client: "mysql2", connection: serverConnection(),
-    migrations: { directory: path.join(appRoot, "migrations"), tableName: "knex_migrations" } };
+    migrations: { directory: path.join(appRoot, "migrations"), tableName: "knex_migrations" }, ...(pool ? { pool } : {}) };
   const admin = knexFactory({ client: "mysql2", connection: { ...serverConnection(), multipleStatements: true }, pool: { min: 0, max: 1 } });
   context.after(async () => {
     try {
@@ -81,4 +86,77 @@ test("four restores of one test database at once each end, one after the other, 
       "WHERE CONSTRAINT_SCHEMA = ?", [copy]);
     assert.equal(Number(foreignKeys), 2, `round ${round}: both foreign keys hold`);
   }
+});
+
+// Items, keyed by an auto-increment id, filled by the migration; tags, keyed by a code.
+const ITEMS = `exports.up = async (knex) => {
+  await knex.schema.createTable("items", (table) => {
+    table.increments("id");
+    table.string("name", 190).notNullable().unique();
+  });
+  await knex.schema.createTable("tags", (table) => {
+    table.string("code", 40).primary();
+    table.string("label", 190).notNullable();
+  });
+  await knex("items").insert([{ name: "one" }, { name: "two" }, { name: "three" }]);
+  await knex("tags").insert({ code: "a", label: "A" });
+};
+exports.down = () => {};
+`;
+
+/** A pool whose connections record each statement they send, as SQL with its bindings left out, in `statements`. */
+function recordingPool(statements) {
+  return {
+    afterCreate(connection, done) {
+      const query = connection.query;
+      connection.query = function recorded(sql, ...rest) {
+        statements.push(typeof sql === "string" ? sql : sql.sql);
+        return query.call(this, sql, ...rest);
+      };
+      done(null, connection);
+    }
+  };
+}
+
+test("a restore deletes the rows a file added to a table keyed by an auto-increment id, and copies a table back only when that leaves it differing", { timeout: 120_000 }, async (context) => {
+  const statements = [];
+  const { knexConfig, admin, copy, snapshot } = await preparedCopy(context, { migration: ITEMS, pool: recordingPool(statements) });
+  const restore = async () => {
+    statements.length = 0;
+    return restoreTestDatabase(knexConfig, copy, snapshot);
+  };
+  const copied = (table) => statements.filter((sql) => sql === `DROP TABLE \`${table}\`` || sql.startsWith(`INSERT INTO \`${table}\``));
+  const rows = async () => (await admin.raw("SELECT id, name FROM ??.items ORDER BY id", [copy]))[0].map(({ id, name }) => `${id} ${name}`);
+  const add = (name) => admin.raw("INSERT INTO ??.items (name) VALUES (?)", [copy, name]);
+
+  // Rows added: deleted from the snapshot's counter on, the counter put back, and the table is the snapshot's.
+  await add("four");
+  await add("five");
+  assert.deepEqual(await restore(), ["items"]);
+  assert.deepEqual(copied("items"), [], statements.join("\n"));
+  assert.deepEqual(await rows(), ["1 one", "2 two", "3 three"]);
+  assert.deepEqual(await restore(), [], "the copy is the snapshot");
+  await add("four");
+  assert.deepEqual(await rows(), ["1 one", "2 two", "3 three", "4 four"], "the next row takes the snapshot's next id");
+
+  // Only the counter moved: a row added and deleted.
+  await admin.raw("DELETE FROM ??.items WHERE id = 4", [copy]);
+  assert.deepEqual(await restore(), ["items"]);
+  assert.deepEqual(copied("items"), [], statements.join("\n"));
+  assert.deepEqual(await restore(), []);
+
+  // A row of the snapshot's changed as well: the table differs once the added rows are gone, and is copied back.
+  await admin.raw("UPDATE ??.items SET name = 'TWO' WHERE id = 2", [copy]);
+  await add("four");
+  assert.deepEqual(await restore(), ["items"]);
+  assert.equal(copied("items").length, 2, statements.join("\n"));
+  assert.deepEqual(await rows(), ["1 one", "2 two", "3 three"]);
+  assert.deepEqual(await restore(), []);
+
+  // A table keyed by anything else is copied back.
+  await admin.raw("INSERT INTO ??.tags (code, label) VALUES ('b', 'B')", [copy]);
+  assert.deepEqual(await restore(), ["tags"]);
+  assert.equal(copied("tags").length, 2, statements.join("\n"));
+  assert.deepEqual((await admin.raw("SELECT code FROM ??.tags", [copy]))[0].map(({ code }) => code), ["a"]);
+  assert.deepEqual(await restore(), []);
 });
