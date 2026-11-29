@@ -16,12 +16,25 @@ import { CodexAppServerJsonRpcClient } from "../src/server/conversation/codexCli
 import { CodexAppServerAgentProvider } from "../src/server/conversation/codexProvider.js";
 import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 import { configuration, input, lostAcknowledgement, nativeReceived, apiOptions, select, fixture, applicationActions } from "./fixtures/codexConversationSession.js";
+import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 
 // A saved message as the runtime reads it, without the storage's revision stamps.
 const asRead = ({ transcriptRevision: _revision, transcriptRemovals: _removals, ...message }) => message;
 
 // Codex conversation sessions: goals, admission and steering, the shared process and its restarts, account changes
 // and stops. codexConversationSessionTools.test.js has the rest.
+
+test("a Codex send reads and writes as much at 12,000 saved turns as at 500, its native turn's end included", async t => {
+  const costs = await sendCostAt(async measured => {
+    const f = await fixture(t, { storage: () => measured.storage });
+    return async messageId => {
+      await f.conversation.send({ messageId, text: `Question ${messageId}` });
+      const state = await f.conversation.wait({ limit: 1 });
+      assert.equal(state.conversationLog.at(-1).metadata.runtime.status, "complete", state.error);
+    };
+  });
+  assert.deepEqual(withoutSize(costs[1]), withoutSize(costs[0]), JSON.stringify(costs));
+});
 
 test("marked native output keeps its admitted private turn while human messages are queued", async t => {
   const directory = await mkdtemp(path.join(tmpdir(), "codex-private-output-"));
