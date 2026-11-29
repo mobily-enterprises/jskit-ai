@@ -102,7 +102,8 @@ test("jskit test passes its arguments to node --test with the budget, and parses
   });
   assert.match(usage(), /^ {2}jskit test \[node options\] \[files or globs\]$/mu);
   await withProject({ "test/a.test.js": "", "test/b.test.js": "" }, async (root) => {
-    assert.deepEqual(planTestRuns([], { cwd: root, concurrency: 3 }).runs, [["--test", "--test-concurrency=3"]]);
+    // Given no files, it names the files its own pattern takes, which node's default would widen.
+    assert.deepEqual(planTestRuns([], { cwd: root, concurrency: 3 }).runs, [["--test", "--test-concurrency=3", "test/a.test.js", "test/b.test.js"]]);
     assert.deepEqual(planTestRuns(["--test-reporter", "spec", "test/a.test.js"], { cwd: root, concurrency: 2 }).runs, [
       ["--test", "--test-concurrency=2", "--test-reporter", "spec", "test/a.test.js"]
     ]);
@@ -170,10 +171,10 @@ test("a file with jskit check's fixed-wait marker runs, and an alone, network or
     "test/window.test.js": "// jskit-test: fixed-wait - the window in which the list must make no second read\n" +
       "await page.waitForTimeout(2000);\n"
   }, async (root) => {
-    // No file is marked, so the one parallel run takes node's default files, all three.
+    // No file is marked, so the one parallel run takes the default files, all three, named to node --test.
     const plan = planTestRuns([], { cwd: root, concurrency: 4 });
     assert.deepEqual(plan.alone, []);
-    assert.deepEqual(plan.runs, [["--test", "--test-concurrency=4"]]);
+    assert.deepEqual(plan.runs, [["--test", "--test-concurrency=4", "test/a.test.js", "test/latency.test.js", "test/window.test.js"]]);
   });
   await withProject({
     "test/a.test.js": `import "node:test";\n${ALONE_LINE}\n`,
@@ -288,6 +289,46 @@ test("jskit test --list prints the files a run would take and their count, runs 
     // A name that matches no file is no file of the run.
     assert.equal(await list("--list", "test/a.test.js", "test/missing.test.js"), "test/a.test.js\nTotal: 1 file\n");
     for (const name of ["a", "b", "c"]) assert.equal(existsSync(path.join(root, `${name}.ran`)), false, `${name} ran`);
+  });
+});
+
+test("given no files, jskit test leaves out what sits under a support/ or fixtures/ folder or src/test/ unless it is named as a test, and fails a file it takes that declares no tests", async () => {
+  const helper = (name) => `export const ${name} = 1;\n`;
+  await withProject({
+    "test/a.test.js": MARKS("a"),
+    // Under a test/ folder and named as no test, as node's default allows: still a test file.
+    "test/unit/b.js": MARKS("b"),
+    // A helper directly under test/: taken, and it declares no tests.
+    "test/helper.js": helper("helper"),
+    // Helpers and fixtures set apart by their folder, and a test file there named as one, which still runs.
+    "test/support/db.js": helper("db"),
+    "test/support/check.test.js": MARKS("check"),
+    // A helper under support/ named as a test is still taken by its name.
+    "test/support/test-data.js": helper("data"),
+    "test/fixtures/app/x.js": helper("x"),
+    "test/fixtures/app/test/y.js": helper("y"),
+    // A package's published test helpers, beside a test of its own named as one.
+    "src/test/feature.js": helper("feature"),
+    "src/test/feature.test.js": MARKS("feature"),
+    "scripts/test-tool.mjs": MARKS("tool")
+  }, async (root) => {
+    assert.deepEqual(planTestRuns([], { cwd: root, concurrency: 2 }).paths, ["scripts/test-tool.mjs", "src/test/feature.test.js",
+      "test/a.test.js", "test/helper.js", "test/support/check.test.js", "test/support/test-data.js", "test/unit/b.js"]);
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+    assert.equal(outcome.code, 1, said);
+    for (const name of ["a", "b", "check", "feature", "tool"]) assert.ok(existsSync(path.join(root, `${name}.ran`)), `${name} did not run\n${said}`);
+    assert.match(outcome.stderr, new RegExp("^jskit test: 2 file\\(s\\) it takes as test files declare no tests: move each under a support/ or " +
+      "fixtures/ folder, named as no test file is \\(test\\.js, test-\\*, \\*\\.test\\.\\*, \\*_test\\.\\*, \\*-test\\.\\*\\), or give it " +
+      "its tests\\.\\n {2}test/helper\\.js\\n {2}test/support/test-data\\.js$", "mu"), said);
+    // A run of only some tests says nothing of the files whose tests it left out.
+    const filtered = await execFileAsync(process.execPath, [CLI_PATH, "test", "--test-name-pattern=^a$"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    assert.equal(filtered.code, 0, `stdout:\n${filtered.stdout}\nstderr:\n${filtered.stderr}`);
+    assert.doesNotMatch(filtered.stderr, /declare no tests/u);
   });
 });
 

@@ -250,7 +250,7 @@ test("a stand-in's latency marker on a later line excuses its wait in jskit chec
     assert.deepEqual(await findings(root), []);
     const plan = planTestRuns([], { cwd: root, concurrency: 4 });
     assert.deepEqual(plan.alone, []);
-    assert.deepEqual(plan.runs, [["--test", "--test-concurrency=4"]]);
+    assert.deepEqual(plan.runs, [["--test", "--test-concurrency=4", "test/a.test.js", "test/mail.test.js"]]);
   });
 });
 
@@ -462,6 +462,25 @@ test("test/script-files names only a script whose files are the ones node's defa
     "tests/helpers/setup.js": "export async function globalSetup() {}\n"
   }, async (root) => {
     assert.deepEqual(await findings(root), ["package.json:5 test/script-files", "package.json:6 test/script-files"]);
+  });
+});
+
+// jskit test, given no files, takes node's default files less the helpers and fixtures under a support/ or fixtures/
+// folder: a script that names every other file names the ones it takes anyway, though the helpers sit beside them.
+test("test/script-files names a script whose files are the ones jskit test takes given none, helpers set apart", async () => {
+  const testFile = "import test from \"node:test\";\ntest(\"runs\", () => {});\n";
+  await withProject({
+    "package.json": {
+      name: "helpers",
+      private: true,
+      scripts: { test: "jskit test test/*.test.js", "test:one": "jskit test test/a.test.js" }
+    },
+    "test/a.test.js": testFile,
+    "test/b.test.js": testFile,
+    "test/support/server.js": "export const port = 0;\n",
+    "test/fixtures/rows.js": "export default [];\n"
+  }, async (root) => {
+    assert.deepEqual(await findings(root), ["package.json:5 test/script-files"]);
   });
 });
 
