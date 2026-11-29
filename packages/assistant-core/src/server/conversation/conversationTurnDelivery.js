@@ -289,6 +289,10 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
         async beforeDispatch(native) {
           request.deliveryTiming("runtime-ready");
           await beforeDispatch(entry, active, request);
+          // Where the native turns this dispatch starts will write: the turns changed after this revision.
+          if (active.dispatchedAfter === undefined && active.driver.canonicalTranscript && !entry.conversation) {
+            active.dispatchedAfter = await storage.read(entry.id, transaction => keepsConversationRevisions(transaction) ? transaction.readRevision() : null);
+          }
           threadId = native?.threadId;
           if (!threadId) throw new Error("Native admission requires the saved conversation identity.");
           await input.onPromptSending(entry.conversation ? native : { threadId, displayAttachments: files.attachments,
@@ -300,7 +304,10 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
         },
         async accept(native) {
           if (entry.conversation) nativeResult = native.nativeResult;
-          if (native?.nativeTurnId) active.nativeTurnId = native.nativeTurnId;
+          if (native?.nativeTurnId) {
+            active.nativeTurnId = native.nativeTurnId;
+            active.nativeTurns.add(native.nativeTurnId);
+          }
           request.nativeThreadId = threadId;
           await admit(entry, active, request, undefined, { nativeDelivery: true, conversationTurn: native?.conversationTurn });
           admitted.resolve(entry.conversation ? nativeResult.value

@@ -36,6 +36,24 @@ test("a Codex send reads and writes as much at 12,000 saved turns as at 500, its
   assert.deepEqual(withoutSize(costs[1]), withoutSize(costs[0]), JSON.stringify(costs));
 });
 
+test("a Codex turn's end gives its outcome to every turn its native turn wrote, not only its request's", async t => {
+  const f = await fixture(t);
+  await f.conversation.send({ messageId: "before", text: "steering" });
+  const [request] = (await f.conversation.read()).conversationLog;
+  const { segmentId, nativeTurnId } = request.metadata.runtime;
+  assert.ok(nativeTurnId);
+  // A turn the native turn's history wrote, as the Codex store saves a user message the runtime did not author.
+  const turnId = await f.storage.write("conversation", async transaction => {
+    const id = await transaction.nextTurnId();
+    await transaction.appendMessage(id, { role: "user", messageId: "native-only", text: "Typed into the native session",
+      at: new Date().toISOString(), turnMetadata: { runtime: { status: "running", engine: "codex", segmentId, origin: "user", nativeTurnId } } });
+    return id;
+  });
+  await f.conversation.cancel();
+  const turns = (await f.conversation.read()).conversationLog;
+  assert.deepEqual(turns.map(turn => [turn.turnId, turn.metadata.runtime.status]), [[request.turnId, "cancelled"], [turnId, "cancelled"]]);
+});
+
 test("marked native output keeps its admitted private turn while human messages are queued", async t => {
   const directory = await mkdtemp(path.join(tmpdir(), "codex-private-output-"));
   t.after(() => rm(directory, { recursive: true, force: true }));

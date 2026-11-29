@@ -32,6 +32,8 @@ const HISTORY_FILE_MESSAGES = 20;
  * @property {Promise<void> | null} [steering] Settles once a steering request is reserved.
  * @property {boolean} [finishing]
  * @property {string} [nativeTurnId]
+ * @property {Set<string>} nativeTurns The native turns this turn dispatched, or its native owner started after it.
+ * @property {number | null} [dispatchedAfter] The storage revision before its first dispatch, when the storage keeps them.
  * @property {string} [steerError]
  */
 
@@ -88,7 +90,8 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
     /** @type {ActiveTurn} */
     const active = { request, requests: new Map([[request.input.messageId, request]]), controller: new AbortController(),
       driver: entry.driver, engine: entry.engine, segmentId: entry.segmentId, bindingOwner: entry.bindingOwner,
-      goalOwner: request.input.goal ? request : null, rejectionSaves: new Map(), nativeCheckpoint: recordNoNativeCheckpoint };
+      goalOwner: request.input.goal ? request : null, rejectionSaves: new Map(), nativeCheckpoint: recordNoNativeCheckpoint,
+      nativeTurns: new Set() };
     entry.active = active;
     entry.error = "";
     if (timeoutMs !== undefined) active.timer = setTimeout(() => {
@@ -161,6 +164,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       active.controller.signal.throwIfAborted();
       // A native successor turn keeps the admitted request, actor and budget.
       active.nativeTurnId = turnId;
+      active.nativeTurns.add(turnId);
       if (!active.request.nativeTurnId && !entry.conversation) {
         active.request.nativeTurnId = turnId;
         await storage.write(entry.id, async transaction => {
@@ -168,6 +172,17 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
           await transaction.updateTurnMetadata(active.request.turnId, { runtime: { ...turn.metadata.runtime, nativeTurnId: turnId } });
         });
       }
+    }
+
+    // The turns a native turn's work can be in. A native turn this turn dispatched, or one its owner started
+    // after it, writes its turns after the first dispatch, so only the turns changed since then; any other is
+    // looked for in every turn, one at a time.
+    async function* nativeWorkTurns(transaction, turnId) {
+      if (active.dispatchedAfter != null && active.nativeTurns.has(turnId)) {
+        yield* (await transaction.readChangesAfter(active.dispatchedAfter)).turns;
+        return;
+      }
+      for (const id of await transaction.listTurnIds()) yield await transaction.readTurn(id);
     }
 
     async function completeNativeTurn({ turnId, status = "completed", nativeOwner = false }) {
@@ -193,8 +208,8 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
             else written.push(await transaction.readTurn(request.turnId));
           }
         }
-        if (nativeOwner) for (const id of await transaction.listTurnIds()) {
-          const turn = await transaction.readTurn(id);
+        if (nativeOwner) for await (const turn of nativeWorkTurns(transaction, turnId)) {
+          const id = turn.turnId;
           const saved = turn.metadata?.runtime;
           if (saved?.segmentId !== segmentId || saved.nativeTurnId !== turnId || written.some(row => row.turnId === id)) continue;
           if (["cancelled", "failed"].includes(saved.status)) continue;
