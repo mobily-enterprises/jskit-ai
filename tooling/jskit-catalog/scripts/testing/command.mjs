@@ -555,4 +555,4 @@ async function runTestPool(groups) {
   return exitCode;
 }
 
-export { defaultTestFiles, findTestFiles, planTestPool, planTestRuns, runTestPool, runTests, withTimeReporter };
+export { defaultTestFiles, findTestFiles, missedTestFiles, planTestPool, planTestRuns, runTestPool, runTests, withTimeReporter };

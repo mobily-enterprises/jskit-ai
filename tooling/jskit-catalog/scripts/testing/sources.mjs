@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileExists } from "../files.mjs";
 import { formatSkipped, lintSkipped } from "../lint-ignores.mjs";
-import { defaultTestFiles, findTestFiles } from "./command.mjs";
+import { defaultTestFiles, findTestFiles, missedTestFiles } from "./command.mjs";
 import { excusedWait, scanSource } from "./sources-scan.mjs";
 
 // The test-source part of plain `jskit check`: what an app's tests, test scripts, CI workflows and Vite config hold that
@@ -19,8 +19,10 @@ import { excusedWait, scanSource } from "./sources-scan.mjs";
 //   derives each browser worker's. A name in a thrown error's message text names no database.
 // - test/test-database-is-app-database: a CI workflow gives TEST_DB_NAME or BROWSER_TEST_DB_NAME the value of its DB_NAME.
 // - test/script-files: a script gives `jskit test` the files it takes given none anyway (node's default pattern, less
-//   the helpers and fixtures it sets apart), so `npm test -- <file>` runs every file and that one. A script that runs
-//   some of them, or files the pattern leaves out, names them for a reason.
+//   the helpers and fixtures it sets apart), so `npm test -- <file>` runs every file and that one. While a tests/ file
+//   named as a test is one the pattern leaves out (x.integration.js), which jskit test given no files refuses, the
+//   finding names it to rename first. A script that runs some of them, or files the pattern leaves out (x.bench.js),
+//   names them for a reason.
 // - test/generated-into-src: the app's Vite config writes a generated file (`dts`) into src, which the browser tests'
 //   frontend build reads, so a build is never kept for reuse.
 // No other comment excuses them. Like the data part, it reads none of what the app's ESLint config ignores outside server
@@ -198,9 +200,17 @@ function checkScripts(root, file, contents, report) {
     const files = jskitTestFiles(script);
     if (files.length > 0 && selectsDefaultFiles(directory, files, defaults)) {
       const run = name === "test" ? "npm test" : `npm run ${name}`;
+      // Given no files, jskit test refuses while a tests/ file named as a test is one the pattern leaves out: the list
+      // goes once those files are renamed, which the finding says first.
+      const missed = missedTestFiles(defaults(), directory);
       report({ file, line, rule: "test/script-files",
-        message: `${file}'s ${name} script names ${files.join(" ")}: drop ${files.length > 1 ? "them" : "it"}. \`jskit test\` finds ` +
-          `test files by node's default pattern, so \`${run} -- <file>\` runs exactly that file.` });
+        message: missed.length > 0
+          ? `${file}'s ${name} script names ${files.join(" ")}, the files \`jskit test\` takes given none, but given none it ` +
+            "refuses to run while these test files under tests/ end in no .test.js, so node's default pattern leaves them " +
+            `out: ${missed.join(", ")}. Rename each to end in .test.js (a database test: <name>.integration.test.js), then ` +
+            `drop ${files.join(" ")}, so \`${run} -- <file>\` runs exactly that file.`
+          : `${file}'s ${name} script names ${files.join(" ")}: drop ${files.length > 1 ? "them" : "it"}. \`jskit test\` ` +
+            `finds test files by node's default pattern, so \`${run} -- <file>\` runs exactly that file.` });
     }
     if (!TEST_SCRIPT_NAME.test(name) && !TEST_COMMAND.test(String(script))) continue;
     for (const token of String(script).split(/\s+/u).map((part) => part.replace(/^['"(]+|['");]+$/gu, ""))) {

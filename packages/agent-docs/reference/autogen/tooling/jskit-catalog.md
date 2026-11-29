@@ -442,13 +442,13 @@ Local functions
 Exports
 - `defaultTestFiles(cwd)`
 - `findTestFiles(patterns, cwd)`
+- `missedTestFiles(defaultFiles, cwd)`
 - `planTestPool(groups, { concurrency = testConcurrency() } = {})`
 - `planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency() } = {})`
 - `runTestPool(groups)`
 - `runTests(args)`
 - `withTimeReporter(run, destination)`
 Local functions
-- `missedTestFiles(defaultFiles, cwd)`
 - `readMarkedFiles(files, cwd)`
 - `markedDestination(destination, kind)`
 - `markedRunOptions(options, kind)`
