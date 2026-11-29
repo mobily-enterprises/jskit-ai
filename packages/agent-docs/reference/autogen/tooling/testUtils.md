@@ -38,6 +38,13 @@ Exports
 Local functions
 - `passCsrfProtection(_request, _reply, done)`
 
+### `ports.mjs`
+Exports
+- `freeConsecutivePorts(count, host = "127.0.0.1")`
+- `freePort(host = "127.0.0.1")`
+Local functions
+- `listenOn(port, host)`
+
 ### `visualBaseline.mjs`
 Exports
 - `expectMaterialBaseline(page, { directory, name, probes })`
