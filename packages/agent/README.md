@@ -92,10 +92,10 @@ person's message
   back on every step, adaptive thinking at high effort, a 32,000-token output cap.
 - **Reasoning:** on for **every step of every loop**, adaptive, so the model spends a lot on a hard
   bug and almost nothing on "hi" (`REASONING.on`). It is asked for in both formats: adaptive thinking
-  at high effort in the Anthropic format, and `thinking` with `reasoning_effort: "high"` in the OpenAI
-  style, since some hosts reason only when asked. `runLoop`'s `effort` sets the level instead, for the
-  loop's steps alone. One-shot side calls (rule matching, summaries, activity lines, the claims
-  checker) don't reason (`REASONING.off`); a call that builds something may.
+  at high effort in the Anthropic format, and `reasoning_effort: "high"` alone in the OpenAI style,
+  which DeepSeek's API, Together and DeepInfra take for DeepSeek V4 (DeepInfra reasons only with it).
+  One-shot side calls (rule matching, summaries, activity lines, the claims checker) don't reason
+  (`REASONING.off`); a call that builds something may.
 - **Retries:** the AI SDK retries a failed call 6 times (`MODEL_RETRIES`), waiting 2, 4, 8… seconds
   (about two minutes in all), longer than DeepSeek Harness's five quick tries.
 - **Output cap:** 32,000 tokens for loop steps (`LOOP_OUTPUT_TOKENS`; the Anthropic format needs

@@ -1,4 +1,4 @@
-import { extractReasoningMiddleware, wrapLanguageModel } from "ai";
+import { defaultSettingsMiddleware, extractReasoningMiddleware, wrapLanguageModel } from "ai";
 import {
   LEAKED_MARKUP, REASONING, checkTexts, clipOldResult, compactMessages, createTool, remindOnRepeat, reportsActions, runLoop,
   stoppedShort, stripNotes, toolRecord, unsupportedClaims, windowLimits, withinBudget, withoutClosingWords, withoutMarkup
@@ -158,7 +158,8 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       // The tools whose calls and results stay in this reply alone.
       const unsavedTools = new Set((tools?.descriptors || []).filter(tool => tool.unsaved === true).map(tool => tool.name));
       const connected = await authorize();
-      // The conversation's effort, else its connection's; without either, REASONING.on asks for reasoning.
+      // The conversation's effort, else its connection's, reaches every call of the model, as a conversation's
+      // effort always has; without either, the reply's steps take REASONING.on and the one-shot calls REASONING.off.
       const effort = configuration.effort || connected.effort || "";
       const model = wrapLanguageModel({ model: connected.model, middleware: [
         { specificationVersion: "v4", async transformParams({ params }) {
@@ -173,7 +174,8 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
             controller.enqueue(part);
           } })) };
         } },
-        extractReasoningMiddleware({ tagName: "think" })
+        extractReasoningMiddleware({ tagName: "think" }),
+        ...(effort ? [defaultSettingsMiddleware({ settings: { reasoning: effort } })] : [])
       ] });
       await accept();
 
@@ -324,9 +326,8 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
           turnLimits: window.turn,
           // With nothing done yet, a failed call is the reply's error, not an account.
           throwIf: (_error, steps) => !step && !steps.length,
-          // An effort reaches every provider the standard way, on the reply's steps alone: summaries,
-          // checks and accounts keep REASONING.off.
-          reasoning: effort ? {} : REASONING.on, ...(effort ? { effort } : {}),
+          // An effort reaches every provider the standard way.
+          reasoning: effort ? {} : REASONING.on,
           ...(limits.maxOutputTokens ? { maxOutputTokens: limits.maxOutputTokens } : {}) });
         stopped.throwIfAborted();
         return result;

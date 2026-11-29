@@ -2554,16 +2554,16 @@ status information; after some steps, the engine's account ends the reply instea
 Admission precedes every model call. The first resolves the authorized connection,
 checks access and admits the request; every later call (steps, checks, summaries,
 accounts) authorizes the same connection again and stops the reply when access is
-gone. The reply's steps reason at the conversation's `effort`, else the one its
-connection declares (an AI integration's `settings.effort`, or the client's
-`effort`), sent as the AI SDK's standard reasoning setting in each provider's own
-field. Without one, the engine's default asks for reasoning at high effort:
-adaptive thinking for Anthropic-format models, and `thinking` with
-`reasoning_effort` for DeepSeek models in the OpenAI style, which some
-OpenAI-compatible hosts need before they reason; other providers keep their own
-default. A connection's effort outside the engine's levels is refused before any
-model call. The engine's checks, summaries and accounts never reason, whatever
-the effort. The system prompt is the configured
+gone. A reply reasons at the conversation's `effort`, else the one its connection
+declares (an AI integration's `settings.effort`, or the client's `effort`), sent
+on every call (steps, checks, summaries, accounts) as the AI SDK's standard
+reasoning setting in each provider's own field. Without one, the reply's steps
+ask for reasoning at high effort: adaptive thinking for Anthropic-format models,
+and `reasoning_effort: "high"` alone for DeepSeek models in the OpenAI style,
+which some OpenAI-compatible hosts need before they reason; other providers keep
+their own default, and the checks, summaries and accounts do not reason. A
+connection's effort outside the engine's levels is refused before any model call.
+The system prompt is the configured
 instructions, then the summary. The engine's state note with the current UTC time
 follows the conversation as its last message, so the provider's prompt cache keeps
 the whole history from one turn to the next.
