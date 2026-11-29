@@ -440,7 +440,7 @@ Local functions
 
 ### `scripts/testing/command.mjs`
 Exports
-- `DEFAULT_PATTERN`
+- `defaultTestFiles(cwd)`
 - `findTestFiles(patterns, cwd)`
 - `planTestPool(groups, { concurrency = testConcurrency() } = {})`
 - `planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency() } = {})`
@@ -565,7 +565,7 @@ Local functions
 Exports
 - `BOUNDS_FILE`
 - `FILE_TIMES`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [] })`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], empty = [] })`
 - `fileStop({ bound, recorded })`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`
