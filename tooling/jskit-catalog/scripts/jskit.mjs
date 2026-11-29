@@ -18,6 +18,7 @@ import { checkManifestCapabilities, formatManifestCapabilitiesReport } from "./m
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
 import { checkPackageNix, formatPackageNixReport, packageNix } from "./package-nix.mjs";
 import { checkProject, updateProject } from "./project-packages.mjs";
+import { checkServerSetup, formatServerSetupReport } from "./server-setup.mjs";
 import { runTests } from "./testing/command.mjs";
 import { runMigrationHistory } from "./testing/databases.mjs";
 import { checkTestRuns, formatTestRunsReport } from "./testing/runs.mjs";
@@ -413,6 +414,7 @@ async function main(argv = process.argv.slice(2)) {
   const capabilities = await checkManifestCapabilities({ projectRoot: options.projectRoot, manifests: result.manifests });
   const nixPackage = await checkPackageNix({ projectRoot: options.projectRoot });
   const agents = await checkAgentsBlock({ projectRoot: options.projectRoot });
+  const server = await checkServerSetup({ projectRoot: options.projectRoot });
   // The data rules first: a graph that fails on many pin versions would otherwise bury them.
   const reports = [
     formatDataAccessReport(data),
@@ -425,9 +427,10 @@ async function main(argv = process.argv.slice(2)) {
     formatTestSourcesReport(sources),
     formatManifestCapabilitiesReport(capabilities),
     formatPackageNixReport(nixPackage),
-    formatAgentsBlockReport(agents)
+    formatAgentsBlockReport(agents),
+    formatServerSetupReport(server)
   ];
-  if (!result.ok || !ui.ok || !tests.ok || !sources.ok || !data.ok || !capabilities.ok || !nixPackage.ok || !agents.ok) {
+  if (!result.ok || !ui.ok || !tests.ok || !sources.ok || !data.ok || !capabilities.ok || !nixPackage.ok || !agents.ok || !server.ok) {
     throw new Error(reports.join("\n"));
   }
   process.stdout.write(`${reports.join("\n")}\n`);
