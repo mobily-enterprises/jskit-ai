@@ -44,15 +44,17 @@ const cli = (args) => execFileAsync(process.execPath, [CLI_PATH, ...args]).then(
 const agentsFile = (root) => readFile(path.join(root, "AGENTS.md"), "utf8");
 
 // Every app's agents read this block first: a slow or failing suite is fixed from one whole run of it, read through
-// the test pass guide, and a check that passed on the exact tree is not run again.
-test("the block has a slow or failing suite run whole and read before it is fixed", async () => {
+// the test pass guide, and a check that passed on the exact tree is not run again. When the whole suite runs is the
+// project's own rule where it has one (Vibe64 Online's whole run waits for the person's OK), as the block's test rules
+// are: the block defers to it.
+test("the block has a slow or failing suite run whole and read before it is fixed, unless the project says when", async () => {
   const { block } = await catalogBlock();
   const flat = block.replace(/\s+/gu, " ");
   assert.ok(flat.includes(
     "To fix a slow or failing suite, first run it whole, keeping each file's and test's time, and read that run, as " +
-    "`https://mobily-enterprises.github.io/jskit-ai/guide/framework/test-pass` says; a check that passed on the exact " +
-    "tree is never run again."
-  ), "the block states the whole-run-first rule and links the test pass guide");
+    "`https://mobily-enterprises.github.io/jskit-ai/guide/framework/test-pass` says, unless this project's own rules " +
+    "say when the whole suite runs: then follow them. A check that passed on the exact tree is never run again."
+  ), "the block states the whole-run-first rule, links the test pass guide and defers to the project's own rules");
 });
 
 test("the published catalog ships the block jskit agents writes", async () => {
