@@ -318,8 +318,9 @@ test("a long turn's old action results give way within the model's window", asyn
 
 // OpenAI's and xAI's Responses APIs keep each request and its answer unless a request says not
 // to; the provider's 400 ends each reply after its first request, which is all this reads.
-test("a reply's steps reason at the conversation's effort, else its connection's; its one-shot calls never do", async () => {
-  // The reply claims an action, so the claims check, a one-shot call, runs after it.
+test("a reply reasons at the conversation's effort, else its connection's, on every call a conversation's effort reached", async () => {
+  // The reply claims an action, so the claims check, a one-shot call, runs after it. A conversation's effort has
+  // always reached the engine's checks, summaries and accounts too, and the connection's does the same.
   for (const [configured, declared, expected] of [[undefined, "low", "low"], ["medium", "low", "medium"], ["medium", undefined, "medium"],
     [undefined, undefined, undefined]]) {
     const f = fixture({ reply: () => ({ text: "I've sent the note." }), once: () => "", connection: declared ? { effort: declared } : {} });
@@ -328,7 +329,7 @@ test("a reply's steps reason at the conversation's effort, else its connection's
     const oneShot = f.requests.filter(body => !body.stream);
     assert.ok(f.streamed.length && oneShot.length, `${configured}/${declared}: the reply streamed and was checked`);
     assert.deepEqual(f.streamed.map(body => body.reasoning_effort), f.streamed.map(() => expected), `${configured}/${declared}`);
-    assert.deepEqual(oneShot.map(body => body.reasoning_effort), oneShot.map(() => undefined), `${configured}/${declared}`);
+    assert.deepEqual(oneShot.map(body => body.reasoning_effort), oneShot.map(() => expected), `${configured}/${declared}`);
   }
 });
 

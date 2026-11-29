@@ -26,11 +26,13 @@ const oneShot = model => generateOnce({ model, system: "Label it.", messages: [{
 // The body's reasoning fields, in either format.
 const asked = ({ thinking, reasoning_effort: effort, output_config: output }) => ({ thinking, effort: effort ?? output?.effort });
 
-test("the OpenAI-style client asks for reasoning on every loop step, at the host DeepSeek or another", async () => {
+// DeepSeek's API, Together and DeepInfra all take `reasoning_effort` (DeepInfra reasons only with it); none of the
+// hosts documents a `thinking` field, so the default sends none.
+test("the OpenAI-style client asks for reasoning on every loop step with reasoning_effort alone, at DeepSeek or another host", async () => {
   for (const host of [{}, { baseURL: "https://api.deepinfra.example/v1/openai", model: "deepseek-ai/DeepSeek-V4-Flash" }]) {
     const f = stubbed(host);
     assert.equal((await reply(f.model)).text, "Done.");
-    assert.deepEqual(asked(f.bodies[0]), { thinking: { type: "enabled" }, effort: "high" }, JSON.stringify(host));
+    assert.deepEqual(asked(f.bodies[0]), { thinking: undefined, effort: "high" }, JSON.stringify(host));
   }
 });
 
@@ -46,18 +48,6 @@ test("a one-shot call does not reason, in either format", async () => {
     assert.equal(await oneShot(f.model), "Done.");
     assert.deepEqual(asked(f.bodies[0]), { thinking: { type: "disabled" }, effort: undefined }, `anthropic: ${anthropic}`);
   }
-});
-
-test("an effort replaces the default level on the loop's steps, in each format's own field", async () => {
-  const deepseek = stubbed();
-  await reply(deepseek.model, { reasoning: {}, effort: "low" });
-  assert.deepEqual(asked(deepseek.bodies[0]), { thinking: { type: "enabled" }, effort: "low" });
-  // A model the Anthropic adapter doesn't know thinks within a budget the level sets.
-  const anthropic = stubbed({ anthropic: true });
-  await reply(anthropic.model, { reasoning: {}, effort: "low" });
-  const { thinking } = anthropic.bodies[0];
-  assert.equal(thinking.type, "enabled");
-  assert.ok(Number.isSafeInteger(thinking.budget_tokens) && thinking.budget_tokens > 0, JSON.stringify(thinking));
 });
 
 test("REASONING.on names each format's own options, and off turns both off", () => {

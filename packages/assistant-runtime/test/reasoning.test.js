@@ -74,9 +74,10 @@ async function chatTurn(t, { assistantServer, env = {}, settings }) {
 }
 
 const reasoningOf = ({ thinking, reasoning_effort: effort }) => ({ thinking, effort });
-// A one-shot call (the claims check) does not reason, whatever the reply's steps do.
-function oneShotStaysOff(bodies) {
-  for (const body of bodies.oneShot) assert.deepEqual(reasoningOf(body), { thinking: { type: "disabled" }, effort: undefined });
+// A one-shot call (the claims check) keeps the reasoning it had: thinking off, and a configured effort where the
+// provider's adapter sends one alongside (`effort`).
+function oneShotAsBefore(bodies, effort = undefined) {
+  for (const body of bodies.oneShot) assert.deepEqual(reasoningOf(body), { thinking: { type: "disabled" }, effort });
 }
 
 // DeepSeek V4.1 Flash on an OpenAI-compatible host that reasons only when asked (DeepInfra), through
@@ -86,26 +87,27 @@ const DEEPINFRA = Object.freeze({ provider: "deepseek", apiKey: "test-key", base
 
 test("a surface's DeepSeek model asks its OpenAI-compatible host for reasoning on every step, with no effort configured", async t => {
   const bodies = await chatTurn(t, { assistantServer: { aiConfigPrefix: "COACH", ...DEEPINFRA } });
-  for (const body of bodies.steps) assert.deepEqual(reasoningOf(body), { thinking: { type: "enabled" }, effort: "high" });
-  oneShotStaysOff(bodies);
+  for (const body of bodies.steps) assert.deepEqual(reasoningOf(body), { thinking: undefined, effort: "high" });
+  oneShotAsBefore(bodies);
 });
 
 test("a surface's configured effort, in its config or its environment, is the level its reply's steps ask for", async t => {
   for (const [assistantServer, env] of [[{ aiConfigPrefix: "COACH", ...DEEPINFRA, effort: "low" }, {}],
     [{ aiConfigPrefix: "COACH", ...DEEPINFRA, effort: "high" }, { COACH_AI_EFFORT: "low" }]]) {
     const bodies = await chatTurn(t, { assistantServer, env });
+    // A configured effort is the AI SDK's standard setting, which the DeepSeek adapter sends with thinking on.
     for (const body of bodies.steps) assert.deepEqual(reasoningOf(body), { thinking: { type: "enabled" }, effort: "low" }, JSON.stringify(env));
-    oneShotStaysOff(bodies);
+    oneShotAsBefore(bodies);
   }
 });
 
 test("an AI integration's DeepSeek model reasons by default, and at the effort the integration declares", async t => {
   const asked = await chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "deepseek/deepseek-v4-flash" } });
-  for (const body of asked.steps) assert.deepEqual(reasoningOf(body), { thinking: { type: "enabled" }, effort: "high" });
-  oneShotStaysOff(asked);
+  for (const body of asked.steps) assert.deepEqual(reasoningOf(body), { thinking: undefined, effort: "high" });
+  oneShotAsBefore(asked);
   const declared = await chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "deepseek/deepseek-v4-flash", effort: "low" } });
-  for (const body of declared.steps) assert.equal(body.reasoning_effort, "low");
-  oneShotStaysOff(declared);
+  for (const body of declared.steps) assert.deepEqual(reasoningOf(body), { thinking: undefined, effort: "low" });
+  oneShotAsBefore(declared, "low");
 });
 
 test("an OpenAI chat model is sent no reasoning request it did not ask for", async t => {
