@@ -390,27 +390,36 @@ function planTestPool(groups, { concurrency = testConcurrency() } = {}) {
 
 /**
  * Records each group's file times where `jskit test` in its directory reads them, and checks them all as one run: each
- * file against its own group's bound, the whole pool against the bound of this process's directory.
+ * file against its own group's bound, the whole pool against the bound of this process's directory; a file stopped
+ * past its linger bound, and one that declares no tests, are named by their group and path, as `jskit test` names them.
  */
 function reportPoolTimes(groups, wallMs) {
   const files = {};
   const fileBounds = {};
   const tests = [];
   const stopped = [];
+  const lingered = [];
+  const exited = [];
+  const empty = [];
   for (const { group, directory, collected } of groups) {
     const times = recordTestTimes({ cwd: group.cwd, collected, directory });
     if (!times) continue;
     const bounds = readTestTimeBounds(group.cwd);
     const name = (file) => pooledName({ group, file });
+    const named = (entry) => ({ ...entry, file: name(entry.file) });
     for (const [file, ms] of Object.entries(times.files)) {
       files[name(file)] = ms;
       fileBounds[name(file)] = bounds.files[file] ?? bounds.fileMs;
     }
-    tests.push(...times.tests.map((entry) => ({ ...entry, file: name(entry.file) })));
-    stopped.push(...times.stopped.map((stop) => ({ ...stop, file: name(stop.file) })));
+    tests.push(...times.tests.map(named));
+    stopped.push(...times.stopped.map(named));
+    lingered.push(...times.lingered.map(named));
+    exited.push(...times.exited.map(named));
+    empty.push(...times.empty.map(name));
   }
-  if (Object.keys(files).length === 0 && stopped.length === 0) return null;
-  return checkTestTimes({ bounds: { ...readTestTimeBounds(process.cwd()), files: fileBounds }, files, tests, wallMs, stopped });
+  if (Object.keys(files).length === 0 && stopped.length === 0 && lingered.length === 0) return null;
+  return checkTestTimes({ bounds: { ...readTestTimeBounds(process.cwd()), files: fileBounds }, files, tests, wallMs, stopped,
+    lingered, exited, empty });
 }
 
 /** All a stream's chunks as one string. */
@@ -537,7 +546,7 @@ async function runTestPool(groups) {
     if (interruption) return 128 + (os.constants.signals[interruption] ?? 0);
     const times = reportPoolTimes([...runs.values()], performance.now() - started);
     if (times) process.stderr.write(times.report);
-    if (times?.overruns.length > 0) exitCode = 1;
+    if (times?.overruns.length > 0 || times?.empty.length > 0) exitCode = 1;
   } finally {
     process.off("SIGINT", interrupt);
     process.off("SIGTERM", interrupt);
