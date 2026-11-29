@@ -299,14 +299,16 @@ async function fetchAnthropicMessage({
 
 /**
  * An assistant client for Anthropic's Messages API, or a disabled client without a key.
- * @param {{ enabled?: boolean, apiKey?: string, baseUrl?: string, model?: string, timeoutMs?: number }} [options]
+ * `effort` is the reasoning effort its configuration declares, which the API conversation engine sends.
+ * @param {{ enabled?: boolean, apiKey?: string, baseUrl?: string, model?: string, timeoutMs?: number, effort?: string }} [options]
  */
 function createAnthropicClient({
   enabled = true,
   apiKey = "",
   baseUrl = "",
   model = "",
-  timeoutMs = 120_000
+  timeoutMs = 120_000,
+  effort = ""
 } = {}) {
   const normalizedApiKey = normalizeText(apiKey);
   const normalizedBaseUrl = normalizeOptionalHttpUrl(normalizeText(baseUrl) || DEFAULT_ANTHROPIC_BASE_URL, {
@@ -356,6 +358,7 @@ function createAnthropicClient({
     enabled: true,
     provider: "anthropic",
     defaultModel: normalizedModel,
+    ...(effort ? { effort } : {}),
     model: streaming.model,
     createChatCompletion: createCompletion,
     createChatCompletionStream

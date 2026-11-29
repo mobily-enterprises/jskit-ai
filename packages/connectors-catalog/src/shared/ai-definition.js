@@ -34,6 +34,9 @@ const activeModels = [...configurableModels.values()].filter((model) => model.st
 const modelItems = Object.freeze(activeModels.map((model) => Object.freeze({
   value: model.key, title: `${model.name} (${model.providerId})`, props: { subtitle: aiAccessLabels[model.access] }
 })));
+// The reasoning efforts an AI integration may declare: the AI SDK's standard reasoning levels, which
+// each provider sends in its own format.
+const aiReasoningEfforts = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh"]);
 const aiDefinition = Object.freeze({
   id: "ai", name: "AI", description: "jskit.connectors.ai.description",
   accountModes: ["shared", "per-user"], authenticationMethods: ["api-key", "none"], scopes: [],
@@ -41,8 +44,10 @@ const aiDefinition = Object.freeze({
     ? ["none", "api-key"] : ["api-key"],
   authenticationLabels: { none: "jskit.connectors.ai.authenticationLabels.none", "api-key": "jskit.connectors.ai.authenticationLabels.apiKey" },
   authenticationHint: "jskit.connectors.ai.authenticationHint",
+  // `effort` is optional: the reasoning effort the connection's calls ask for, where the engine's
+  // default is not what the model or its host needs.
   settingsSchema: createSchema({ model: { type: "string", required: true,
-    enum: modelItems.map((item) => item.value) } }),
+    enum: modelItems.map((item) => item.value) }, effort: { type: "string", enum: aiReasoningEfforts } }),
   settingsFields: [{ name: "model", label: "jskit.connectors.ai.fields.model.label", searchable: true, items: modelItems,
     credentialScope: (key) => configurableModels.get(key)?.providerId,
     // The catalogue date is display text: formatDate (useJskitText's) uses the app's active

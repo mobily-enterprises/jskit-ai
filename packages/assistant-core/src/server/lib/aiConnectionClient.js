@@ -46,8 +46,12 @@ function sdkMessages(messages) {
   });
 }
 
-/** Accept only the server-side result of an authorized AI connection resolver. */
-export function createAiConnectionClient(connection, { fetch, timeoutMs = 120_000, maxOutputTokens, effort, reportUnavailableToolCalls = false } = {}) {
+/**
+ * Accept only the server-side result of an authorized AI connection resolver. Its calls reason at
+ * `effort`, by default the effort the connection declares; the client names it as `effort`.
+ */
+export function createAiConnectionClient(connection, { fetch, timeoutMs = 120_000, maxOutputTokens, effort = connection?.effort,
+  reportUnavailableToolCalls = false } = {}) {
   if (!connection?.apiKey || !connection.model || !Object.hasOwn(providers, connection.sdkPackage)) {
     throw new TypeError("An authorized AI connection with a supported SDK and model is required.");
   }
@@ -97,6 +101,7 @@ export function createAiConnectionClient(connection, { fetch, timeoutMs = 120_00
     supportsAttachments: true,
     provider: connection.providerId,
     defaultModel: connection.model,
+    ...(effort ? { effort } : {}),
     // The AI SDK model itself, for the agent engine's loop.
     model,
     createChatCompletion,

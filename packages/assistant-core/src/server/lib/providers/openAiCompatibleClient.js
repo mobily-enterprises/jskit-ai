@@ -10,8 +10,9 @@ import {
 
 /**
  * An assistant client for an OpenAI-compatible chat completions API, or a disabled client without a key.
+ * `effort` is the reasoning effort its configuration declares, which the API conversation engine sends.
  * @param {{ enabled?: boolean, apiKey?: string, baseUrl?: string, model?: string, defaultModel?: string, provider?: string,
- *   timeoutMs?: number }} [options]
+ *   timeoutMs?: number, effort?: string }} [options]
  */
 function createOpenAiCompatibleClient({
   enabled = true,
@@ -20,7 +21,8 @@ function createOpenAiCompatibleClient({
   model = "",
   defaultModel = "",
   provider = "openai",
-  timeoutMs = 120_000
+  timeoutMs = 120_000,
+  effort = ""
 } = {}) {
   const normalizedApiKey = normalizeText(apiKey);
   const normalizedProvider = normalizeText(provider).toLowerCase() || "openai";
@@ -78,6 +80,7 @@ function createOpenAiCompatibleClient({
     enabled: true,
     provider: normalizedProvider,
     defaultModel: normalizedModel,
+    ...(effort ? { effort } : {}),
     // The same endpoint as an AI SDK model, for the agent engine's loop.
     model: normalizedProvider === "deepseek"
       ? chatModel({ apiKey: normalizedApiKey, model: normalizedModel, baseURL })

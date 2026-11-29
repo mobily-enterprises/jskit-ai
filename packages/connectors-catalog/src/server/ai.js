@@ -52,7 +52,8 @@ function createAiConnectionResolver({ configuration, authorize, resolveReference
       modelLimits: Object.freeze({ ...model.limit }),
       ...(provider.baseURL ? { baseURL: provider.baseURL } : {}),
       apiKey,
-      access: model.access
+      access: model.access,
+      ...(integration.settings.effort ? { effort: integration.settings.effort } : {})
     });
   }
   return Object.freeze({ resolve });

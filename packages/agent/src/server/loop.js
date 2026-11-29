@@ -26,11 +26,13 @@ export const REPLY_DEADLINE_MS = (Number(process.env.AGENT_REPLY_MINUTES) || 15)
  * When `throwIf(error, steps)` says so, a failed call ends the run with its error instead of an
  * account (an app that shows errors itself, when nothing was done yet). Each callback option is a
  * function, or left out for its named default; anything else is refused with a TypeError naming it.
+ * `reasoning` is each step's provider options (REASONING.on by default); `effort`, when given, is the
+ * AI SDK's standard reasoning level for each step (pass `reasoning: {}` with it to leave the level alone).
  */
 export async function runLoop({
   model, name, instructions, history, tools = {}, summary = "", state = "", maxSteps,
   onSteps = saveNoSteps, onStep = ignoreStep, onText = null, signal = null, carriesOn = false, quietIfEmpty = false, clean = stripNotes, throwIf = neverThrow,
-  reasoning = REASONING.on, maxOutputTokens = LOOP_OUTPUT_TOKENS, turnLimits = TURN_LIMITS, deadlineMs = REPLY_DEADLINE_MS
+  reasoning = REASONING.on, effort = "", maxOutputTokens = LOOP_OUTPUT_TOKENS, turnLimits = TURN_LIMITS, deadlineMs = REPLY_DEADLINE_MS
 }) {
   assertCallbacks("runLoop", { onSteps, onStep, clean, throwIf });
   const messages = [...history];
@@ -59,6 +61,9 @@ export async function runLoop({
       tools: modelTools(tools),
       stopWhen: stepCountIs(maxSteps),
       providerOptions: reasoning,
+      // The AI SDK's standard reasoning level, which each provider sends in its own format. Only the
+      // loop's steps reason at it: its one-shot calls (the account at the end) keep REASONING.off.
+      ...(effort ? { reasoning: effort } : {}),
       maxOutputTokens,
       maxRetries: MODEL_RETRIES,
       abortSignal: signal ? AbortSignal.any([deadline.signal, signal]) : deadline.signal,

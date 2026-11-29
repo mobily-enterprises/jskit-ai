@@ -9,6 +9,9 @@ const SUPPORTED_AI_PROVIDERS = Object.freeze(["openai", "deepseek", "anthropic"]
 const SUPPORTED_AI_PROVIDER_SET = new Set(SUPPORTED_AI_PROVIDERS);
 const DEFAULT_AI_PROVIDER = "openai";
 const DEFAULT_AI_TIMEOUT_MS = 120_000;
+// The reasoning efforts an API conversation accepts: the AI SDK's standard reasoning levels, which
+// each provider sends in its own format.
+const AI_REASONING_EFFORTS = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh"]);
 
 function normalizeProvider(provider) {
   const normalizedProvider = normalizeText(provider).toLowerCase() || DEFAULT_AI_PROVIDER;
@@ -146,6 +149,7 @@ export {
   SUPPORTED_AI_PROVIDERS,
   DEFAULT_AI_PROVIDER,
   DEFAULT_AI_TIMEOUT_MS,
+  AI_REASONING_EFFORTS,
   normalizeProvider,
   normalizeTimeoutMs,
   normalizeModel,

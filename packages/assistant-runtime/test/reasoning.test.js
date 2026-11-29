@@ -118,5 +118,6 @@ test("a reasoning effort outside the engine's levels is refused where it is conf
     { message: /assistantServer\.assistant\.effort must be one of none, minimal, low, medium, high, xhigh/u });
   await assert.rejects(chatTurn(t, { assistantServer: { aiConfigPrefix: "COACH", ...DEEPINFRA }, env: { COACH_AI_EFFORT: "extreme" } }),
     { message: /COACH_AI_EFFORT must be one of/u });
-  await assert.rejects(chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "deepseek/deepseek-v4-flash", effort: "extreme" } }));
+  await assert.rejects(chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "deepseek/deepseek-v4-flash", effort: "extreme" } }),
+    { code: "integration_configuration_invalid" });
 });

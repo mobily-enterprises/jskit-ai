@@ -1,6 +1,7 @@
 import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { isRecord, normalizeObject, normalizeText, normalizeUniqueTextList } from "@jskit-ai/kernel/shared/support/normalize";
 import {
+  AI_REASONING_EFFORTS,
   DEFAULT_AI_TIMEOUT_MS,
   normalizeOptionalHttpUrl,
   normalizeTimeoutMs
@@ -59,6 +60,18 @@ function normalizeMaxToolBytes(entry, key, targetSurfaceId) {
   );
 }
 
+/**
+ * A surface's reasoning effort, as configured (`effort`, or its `<prefix>_AI_EFFORT`), or "" for the
+ * engine's default, which asks for reasoning in the DeepSeek and Anthropic formats.
+ * @param {unknown} value
+ * @param {string} name What the error names: the config key or the environment variable.
+ */
+function normalizeEffort(value, name) {
+  const effort = normalizeText(value);
+  if (!effort || AI_REASONING_EFFORTS.includes(effort)) return effort;
+  throw new TypeError(`${name} must be one of ${AI_REASONING_EFFORTS.join(", ")}.`);
+}
+
 function resolveAssistantServerConfigMap(appConfig) {
   const source = normalizeObject(appConfig?.assistantServer);
   const resolved = {};
@@ -70,6 +83,7 @@ function resolveAssistantServerConfigMap(appConfig) {
       continue;
     }
 
+    const effort = normalizeEffort(entry.effort, `assistantServer.${targetSurfaceId}.effort`);
     resolved[targetSurfaceId] = Object.freeze({
       aiIntegrationId: normalizeText(entry.aiIntegrationId),
       aiIntegrationIds: Object.freeze(normalizeUniqueTextList(entry.aiIntegrationIds)),
@@ -78,6 +92,7 @@ function resolveAssistantServerConfigMap(appConfig) {
       apiKey: normalizeText(entry.apiKey),
       baseUrl: normalizeText(entry.baseUrl),
       model: normalizeText(entry.model),
+      ...(effort ? { effort } : {}),
       timeoutMs: entry.timeoutMs,
       barredActionIds: Object.freeze(normalizeUniqueTextList(entry.barredActionIds, { acceptSingle: true })),
       toolSkipActionPrefixes: Object.freeze(normalizeUniqueTextList(entry.toolSkipActionPrefixes, { acceptSingle: true })),
@@ -139,6 +154,8 @@ function resolveAssistantAiConfig({ appConfig = {}, env = {} } = {}, targetSurfa
   const model = normalizeText(
     readPrefixedEnvValue(env, aiConfigPrefix, "AI_MODEL") || surfaceServerConfig.model
   );
+  const effort = normalizeEffort(readPrefixedEnvValue(env, aiConfigPrefix, "AI_EFFORT"), `${aiConfigPrefix}_AI_EFFORT`) ||
+    surfaceServerConfig.effort || "";
   const timeoutMs = normalizeTimeoutMs(
     readPrefixedEnvValue(env, aiConfigPrefix, "AI_TIMEOUT_MS") || surfaceServerConfig.timeoutMs,
     DEFAULT_AI_TIMEOUT_MS
@@ -152,6 +169,7 @@ function resolveAssistantAiConfig({ appConfig = {}, env = {} } = {}, targetSurfa
       apiKey,
       baseUrl,
       model,
+      ...(effort ? { effort } : {}),
       timeoutMs
     })
   });

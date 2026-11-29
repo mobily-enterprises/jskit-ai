@@ -458,6 +458,7 @@ Exports
 Local functions
 - `normalizeSettingsUpdatePermission(value, targetSurfaceId)`
 - `normalizeMaxToolBytes(entry, key, targetSurfaceId)`
+- `normalizeEffort(value, name)`
 - `readPrefixedEnvValue(env = {}, prefix = "", key = "")`
 
 ### `src/server/support/assistantStreamWriter.js`

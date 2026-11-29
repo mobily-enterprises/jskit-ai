@@ -2007,6 +2007,7 @@ Exports
 - `SUPPORTED_AI_PROVIDERS`
 - `DEFAULT_AI_PROVIDER`
 - `createAiConnectionClient`
+- `AI_REASONING_EFFORTS`
 - `DEFAULT_AI_TIMEOUT_MS`
 - `normalizeOptionalHttpUrl`
 - `normalizeTimeoutMs`
@@ -2032,7 +2033,7 @@ Exports
 
 ### `src/server/lib/aiConnectionClient.js`
 Exports
-- `createAiConnectionClient(connection, { fetch, timeoutMs = 120_000, maxOutputTokens, effort, reportUnavailableToolCalls = false } = {})`
+- `createAiConnectionClient(connection, { fetch, timeoutMs = 120_000, maxOutputTokens, effort = connection?.effort, reportUnavailableToolCalls = false } = {})`
 Local functions
 - `sdkMessages(messages)`
 
@@ -2061,7 +2062,7 @@ Local functions
 
 ### `src/server/lib/providers/anthropicClient.js`
 Exports
-- `createAnthropicClient({ enabled = true, apiKey = "", baseUrl = "", model = "", timeoutMs = 120_000 } = {})`
+- `createAnthropicClient({ enabled = true, apiKey = "", baseUrl = "", model = "", timeoutMs = 120_000, effort = "" } = {})`
 - `DEFAULT_ANTHROPIC_MODEL`
 - `DEFAULT_ANTHROPIC_BASE_URL`
 Local functions
@@ -2077,6 +2078,7 @@ Exports
 - `SUPPORTED_AI_PROVIDERS`
 - `DEFAULT_AI_PROVIDER`
 - `DEFAULT_AI_TIMEOUT_MS`
+- `AI_REASONING_EFFORTS`
 - `normalizeProvider(provider)`
 - `normalizeTimeoutMs(value, fallback = DEFAULT_AI_TIMEOUT_MS)`
 - `normalizeModel(value, fallback = "")`
@@ -2101,7 +2103,7 @@ Exports
 
 ### `src/server/lib/providers/openAiCompatibleClient.js`
 Exports
-- `createOpenAiCompatibleClient({ enabled = true, apiKey = "", baseUrl = "", model = "", defaultModel = "", provider = "openai", timeoutMs = 120_000 } = {})`
+- `createOpenAiCompatibleClient({ enabled = true, apiKey = "", baseUrl = "", model = "", defaultModel = "", provider = "openai", timeoutMs = 120_000, effort = "" } = {})`
 
 ### `src/server/lib/resolveWorkspaceSlug.js`
 Exports

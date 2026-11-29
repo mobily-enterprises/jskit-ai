@@ -118,6 +118,15 @@ An administrator-funded Z.AI model:
 }
 ```
 
+An integration may also declare `settings.effort`, the reasoning effort its
+calls ask for: one of `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, the
+AI SDK's standard reasoning levels; any other value fails validation. Leave it
+out for the engine's default. Set it where a model or its host needs one: some
+OpenAI-compatible hosts reason only when asked, so a reasoning model there
+answers without reasoning unless an effort is sent. It has no editor field; set
+it in `integrations.json`, for example
+`"settings": { "model": "deepseek/deepseek-v4-flash", "effort": "high" }`.
+
 Store the key's **value** in the
 existing Env screen or the application's normal private environment. The host's
 existing launch/deployment environment mechanism supplies it to the backend;
@@ -128,8 +137,8 @@ the variable's name.
 `createAiConnectionResolver({ configuration, authorize, resolveReference? })`
 is imported from `@jskit-ai/connectors-catalog/server/ai`. It uses the existing
 environment-reference resolver by default. `resolve({ context, integrationId })`
-returns `{ providerId, model, sdkPackage, baseURL?, apiKey, access }` **to backend
-code only**. An absent `baseURL` means use the named provider SDK's normal
+returns `{ providerId, model, sdkPackage, modelLimits, baseURL?, apiKey, access, effort? }` **to backend
+code only**, with `effort` when the integration declares one. An absent `baseURL` means use the named provider SDK's normal
 endpoint. Pass the result to an explicitly installed SDK adapter; never
 dynamically install a package or send the result through a browser route.
 

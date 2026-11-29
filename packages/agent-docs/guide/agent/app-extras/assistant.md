@@ -273,7 +273,11 @@ assistantServer: {
 ```
 
 `aiIntegrationId` is the default. `aiIntegrationIds` is an optional allowlist for
-user selection. For a fixed agent, omit that list and hide its model control.
+user selection. The integration may declare `settings.effort` (`none`,
+`minimal`, `low`, `medium`, `high` or `xhigh`) to set how hard its replies
+reason; without one the engine's default applies, which asks DeepSeek and
+Anthropic-format models to reason at high effort. Some OpenAI-compatible hosts
+reason only when asked: set an effort for a reasoning model served there. For a fixed agent, omit that list and hide its model control.
 For selection, pass allowed `{ id, label }` choices to the client. Client values
 never extend the server allowlist. Resolution runs for each request, so account
 isolation, key rotation and disconnect remain the existing resolver's job.
@@ -287,6 +291,11 @@ The ordinary action-tool loop stays the runtime's owner; the SDK does not execut
 application tools. Provider availability and account entitlement still come from
 the provider. Existing `aiConfigPrefix` environment configuration is supported
 when no integration is selected; that path rejects client integration overrides.
+Its surface entry may set `effort` the same way, or `<PREFIX>_AI_EFFORT` in the
+environment, which wins. A model on an OpenAI-compatible host that reasons only
+when asked, such as DeepSeek V4.1 Flash on DeepInfra, is configured as
+`provider: "deepseek"` with the host's `baseUrl`: its replies ask for thinking at
+high effort, or at the configured effort.
 
 The `assistant/assistant-surface` pattern includes a concrete AI capability and
 integration file. The published `assistant-core/examples/conversation` template

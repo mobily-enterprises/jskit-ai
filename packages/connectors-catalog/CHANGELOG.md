@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An AI integration may declare `settings.effort`, the reasoning effort its calls ask for: `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, validated with the integration; `createAiConnectionResolver` returns it as the connection's `effort`. It has no editor field and is kept when the model changes. Some OpenAI-compatible hosts reason only when asked.
 - The Wave, Mapbox, Logo.dev and Inngest instructions, the Firebase and GA4 field hints and the event delivery pattern name the staging or production server, or the application's pages, where they said the deployed application.
 - The patterns and docs give `createConnectionService` `appEnv: appEnvironment(env)` in place of `sideEffects`; a marked operation is logged outside production (`APP_ENV`).
 - Operations that act on the world are marked `sideEffect`, so a test copy (`SIDE_EFFECTS` is not `live`) simulates them: Brevo email, SMS, campaign sends and events; Calendly cancellations and invitees; Chargebee subscription changes; Firebase Cloud Messaging; GatewayAPI; Gmail sends; Google Ads campaign status; incident.io incidents; Inngest events; LinkedIn posts; Mailgun; Outlook mail and events; Teams messages; Resend emails and broadcasts; Slack messages; Telegram; Twilio messages and calls; Twitch chat; Wave invoice and estimate sends; Wix Bookings changes; WooCommerce refunds. The api-key and Firebase messaging patterns pass `sideEffects: resolveSideEffectsMode(env)`.

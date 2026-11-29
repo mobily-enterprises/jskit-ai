@@ -14,11 +14,14 @@ export function chatModel({ apiKey, model, baseURL, anthropicURL = "", fetch: fe
   return client(model);
 }
 
-// Reasoning, written for both formats (each reads only its own options). On: adaptive thinking at
-// high effort, so the model spends a lot on a hard step and almost nothing on "hi"; the OpenAI-style
-// client thinks when no setting is sent. Off: for quick one-shot calls.
+// Reasoning, written for both formats (each reads only its own options). On asks for it in each: adaptive
+// thinking at high effort in the Anthropic format, so the model spends a lot on a hard step and almost nothing
+// on "hi"; thinking at high effort in the OpenAI style (`thinking` and `reasoning_effort`, the body the AI SDK's
+// standard `reasoning: "high"` gives DeepSeek), since some hosts reason only when asked (DeepInfra's DeepSeek
+// V4.1 Flash). DeepSeek's own API reasons unasked, and is now asked as well. Off: for quick one-shot calls.
 export const REASONING = {
-  on: { anthropic: { thinking: { type: "adaptive", display: "summarized" }, effort: "high" } },
+  on: { anthropic: { thinking: { type: "adaptive", display: "summarized" }, effort: "high" },
+    deepseek: { thinking: { type: "enabled" }, reasoningEffort: "high" } },
   off: { deepseek: { thinking: { type: "disabled" } }, anthropic: { thinking: { type: "disabled" } } }
 };
 

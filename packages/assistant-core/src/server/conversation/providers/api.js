@@ -1,8 +1,9 @@
-import { defaultSettingsMiddleware, extractReasoningMiddleware, wrapLanguageModel } from "ai";
+import { extractReasoningMiddleware, wrapLanguageModel } from "ai";
 import {
   LEAKED_MARKUP, REASONING, checkTexts, clipOldResult, compactMessages, createTool, remindOnRepeat, reportsActions, runLoop,
   stoppedShort, stripNotes, toolRecord, unsupportedClaims, windowLimits, withinBudget, withoutClosingWords, withoutMarkup
 } from "@jskit-ai/agent/server";
+import { AI_REASONING_EFFORTS } from "../../lib/providers/common.js";
 import { conversationRequestText } from "../continuity.js";
 import { validateConversationConfiguration, validateConnectionModel } from "../configuration.js";
 
@@ -109,7 +110,7 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
     open() { return { run: driver.run, dispose: async () => {} }; },
     validateConfiguration(configuration) {
       validateConversationConfiguration(configuration, { engine: "API", connections, apiClientFactory, connectionRequired: true,
-        efforts: ["none", "minimal", "low", "medium", "high", "xhigh"] });
+        efforts: AI_REASONING_EFFORTS });
     },
     // `summary` is the stored summary of the turns before `history`; `saveSummary`
     // stores a new one, so the next turn reads only the turns after it.
@@ -125,22 +126,26 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
         return stop.signal.reason;
       };
 
+      // The model, and the reasoning effort its connection (or the application's client) declares.
       async function resolveModel() {
         if (apiClientFactory) {
           const client = await apiClientFactory.resolveClient({ context, configuration });
           if (!client?.enabled || !client.model) throw new Error("Assistant provider is not configured.");
           validateConnectionModel(configuration, { model: client.defaultModel });
-          return client.model;
+          return { model: client.model, effort: client.effort };
         }
         const connection = await connections.resolve({ context, integrationId: configuration.integrationId });
         validateConnectionModel(configuration, connection);
-        return createAiConnectionClient(connection, { fetch }).model;
+        return { model: createAiConnectionClient(connection, { fetch }).model, effort: connection.effort };
       }
       async function authorize() {
-        const model = await resolveModel();
+        const resolved = await resolveModel();
+        if (resolved.effort != null && !AI_REASONING_EFFORTS.includes(resolved.effort)) {
+          throw new TypeError("The AI connection declares a reasoning effort the API engine does not support.");
+        }
         stopped.throwIfAborted();
         await beforeDispatch();
-        return model;
+        return resolved;
       }
 
       // Admission precedes every model call. Each later call (steps, checks,
@@ -152,7 +157,10 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       let stepWords = "";
       // The tools whose calls and results stay in this reply alone.
       const unsavedTools = new Set((tools?.descriptors || []).filter(tool => tool.unsaved === true).map(tool => tool.name));
-      const model = wrapLanguageModel({ model: await authorize(), middleware: [
+      const connected = await authorize();
+      // The conversation's effort, else its connection's; without either, REASONING.on asks for reasoning.
+      const effort = configuration.effort || connected.effort || "";
+      const model = wrapLanguageModel({ model: connected.model, middleware: [
         { specificationVersion: "v4", async transformParams({ params }) {
           if (admitted) await authorize().catch(error => { throw fail(error); });
           admitted = true;
@@ -165,8 +173,7 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
             controller.enqueue(part);
           } })) };
         } },
-        extractReasoningMiddleware({ tagName: "think" }),
-        ...(configuration.effort ? [defaultSettingsMiddleware({ settings: { reasoning: configuration.effort } })] : [])
+        extractReasoningMiddleware({ tagName: "think" })
       ] });
       await accept();
 
@@ -317,8 +324,9 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
           turnLimits: window.turn,
           // With nothing done yet, a failed call is the reply's error, not an account.
           throwIf: (_error, steps) => !step && !steps.length,
-          // A configured effort reaches every provider the standard way.
-          reasoning: configuration.effort ? {} : REASONING.on,
+          // An effort reaches every provider the standard way, on the reply's steps alone: summaries,
+          // checks and accounts keep REASONING.off.
+          reasoning: effort ? {} : REASONING.on, ...(effort ? { effort } : {}),
           ...(limits.maxOutputTokens ? { maxOutputTokens: limits.maxOutputTokens } : {}) });
         stopped.throwIfAborted();
         return result;
