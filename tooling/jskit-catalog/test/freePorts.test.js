@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
 import test from "node:test";
-import { reservePort } from "./browserFixture.mjs";
+import { reservePort } from "../../testUtils/browserFixture.mjs";
 
 // The ports the system gives listen(0) and outgoing connections: Linux's ip_local_port_range, elsewhere IANA's dynamic
 // range.
