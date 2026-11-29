@@ -147,3 +147,19 @@ test("runTestPool takes each group's files and globs as its `jskit test` script 
     assert.equal(existsSync(path.join(root, "a", FILE_TIMES)), true);
   });
 });
+
+test("runTestPool fails a file that declares no tests, and one still running past its linger bound, each named", async () => {
+  await withProject({
+    "a/test/real.test.js": "import test from \"node:test\";\ntest(\"real\", () => {});\n",
+    "a/test/helper.test.js": "export const helper = 1;\n",
+    // Its test leaves an interval running, so its process outlives its last test; b's own bounds make that 0.5 s.
+    "b/test/lingers.test.js": "import test from \"node:test\";\ntest(\"leaves an interval\", () => { setInterval(() => {}, 1000); });\n",
+    "b/test-time-bounds.json": { lingerMs: 500 }
+  }, async (root) => {
+    const groups = ["a", "b"].map((name) => ({ name, cwd: path.join(root, name), args: [] }));
+    const { code, stdout, stderr } = await runPool(root, groups, 3);
+    assert.equal(code, 1, `${stdout}\n${stderr}`);
+    assert.match(stderr, /^jskit test: 1 file\(s\) it takes as test files declare no tests: .*\n {2}a: test\/helper\.test\.js$/mu);
+    assert.match(stderr, /^ {2}b: test\/lingers\.test\.js outlived its last test by [\d.]+ s and was stopped, held open by: .*Timeout/mu);
+  });
+});
