@@ -130,6 +130,30 @@ test("without TRUSTED_PROXIES only a proxy on the same machine is believed", asy
   assert.equal(await addressOf("203.0.113.9"), "203.0.113.9");
 });
 
+// On mobilynet the edge connects from the address MOBILYNET_EDGE_ADDRESSES names (the host's bridge address), and
+// the other machines on the same bridge are not the edge.
+test("without TRUSTED_PROXIES the edge MOBILYNET_EDGE_ADDRESSES names is believed, and no other machine", async (t) => {
+  const app = await startRoutes(t, (router) => {
+    router.get("/api/address", {}, async (request, reply) => {
+      reply.header("x-seen-ip", request.ip);
+      return { ok: true };
+    });
+  }, { trustProxy: resolveTrustedProxies({ MOBILYNET_EDGE_ADDRESSES: "10.64.3.1,fd64:0:0:3::1" }) });
+  const addressOf = async (remoteAddress) => (await app.inject({
+    method: "GET",
+    url: "/api/address",
+    remoteAddress,
+    headers: { "x-forwarded-for": "198.51.100.20" }
+  })).headers["x-seen-ip"];
+
+  assert.equal(await addressOf("10.64.3.1"), "198.51.100.20");
+  assert.equal(await addressOf("fd64:0:0:3::1"), "198.51.100.20");
+  assert.equal(await addressOf("127.0.0.1"), "198.51.100.20");
+  assert.equal(await addressOf("10.64.3.7"), "10.64.3.7");
+  assert.equal(await addressOf("fd64:0:0:3::7"), "fd64:0:0:3::7");
+  assert.equal(await addressOf("203.0.113.9"), "203.0.113.9");
+});
+
 test("a malformed rateLimit, or one hidden in config, stops the route's definition", () => {
   const router = createRouter();
   const handler = async () => ({});
