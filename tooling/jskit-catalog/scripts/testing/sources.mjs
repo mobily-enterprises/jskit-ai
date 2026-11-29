@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileExists } from "../files.mjs";
 import { formatSkipped, lintSkipped } from "../lint-ignores.mjs";
-import { DEFAULT_PATTERN, findTestFiles } from "./command.mjs";
+import { defaultTestFiles, findTestFiles } from "./command.mjs";
 import { excusedWait, scanSource } from "./sources-scan.mjs";
 
 // The test-source part of plain `jskit check`: what an app's tests, test scripts, CI workflows and Vite config hold that
@@ -18,9 +18,9 @@ import { excusedWait, scanSource } from "./sources-scan.mjs";
 //   or its host names it, `jskit test --databases` gives each file its own copy, and browserTestConfig()'s prepare module
 //   derives each browser worker's. A name in a thrown error's message text names no database.
 // - test/test-database-is-app-database: a CI workflow gives TEST_DB_NAME or BROWSER_TEST_DB_NAME the value of its DB_NAME.
-// - test/script-files: a script gives `jskit test` the files node's default pattern selects anyway, so `npm test --
-//   <file>` runs every file and that one. A script that runs some of them, or files the pattern leaves out, names them
-//   for a reason.
+// - test/script-files: a script gives `jskit test` the files it takes given none anyway (node's default pattern, less
+//   the helpers and fixtures it sets apart), so `npm test -- <file>` runs every file and that one. A script that runs
+//   some of them, or files the pattern leaves out, names them for a reason.
 // - test/generated-into-src: the app's Vite config writes a generated file (`dts`) into src, which the browser tests'
 //   frontend build reads, so a build is never kept for reuse.
 // No other comment excuses them. Like the data part, it reads none of what the app's ESLint config ignores outside server
@@ -173,8 +173,9 @@ function jskitTestFiles(script) {
 }
 
 /**
- * Whether the files a script names are the ones `jskit test` runs given none: node's default pattern. A glob or folder
- * that matches no file leaves `jskit test` with the default's files too.
+ * Whether the files a script names are the ones `jskit test` runs given none: node's default pattern, less the helpers
+ * and fixtures it sets apart (defaultTestFiles). A glob or folder that matches no file leaves `jskit test` with the
+ * default's files too.
  */
 function selectsDefaultFiles(directory, files, defaults) {
   const named = findTestFiles(files, directory);
@@ -191,7 +192,7 @@ function checkScripts(root, file, contents, report) {
   }
   const directory = path.join(root, path.posix.dirname(file));
   let defaultFiles;
-  const defaults = () => (defaultFiles ??= findTestFiles([DEFAULT_PATTERN], directory));
+  const defaults = () => (defaultFiles ??= defaultTestFiles(directory));
   for (const [name, script] of Object.entries(manifest?.scripts || {})) {
     const line = lineOf(contents, `"${name}"`, '"scripts"');
     const files = jskitTestFiles(script);

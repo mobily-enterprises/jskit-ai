@@ -13,7 +13,8 @@ import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeHold } from "./
 // the measurement. A file that has not finished by a generous multiple of its time is stopped while it runs
 // (file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
 // own ceiling ends it; so is a file still running `lingerMs` after its last test, naming what keeps it running, and a
-// file still busy then that ends by itself before its stop gets a turn fails the run too.
+// file still busy then that ends by itself before its stop gets a turn fails the run too. So does a file the run took
+// as a test file that declares no tests, a helper or fixture outside the folders `jskit test` sets apart.
 const SHOWN = 10;
 // Stops a file at twice its bound (at least two seconds, well past any file's start-up), or at ten times its recorded
 // time (at least two minutes, more than a cold compile cache or a loaded machine needs), whichever comes first. A file
@@ -56,9 +57,13 @@ async function* testTimesOf(source, cwd) {
   const tests = [];
   // Files that skipped a test: their time says little about how long they take when every test runs.
   const skipped = new Set();
+  // Files that passed declaring neither a test nor a suite.
+  const empty = new Set();
   for await (const event of source) {
     if (event.type === "test:summary" && event.data.file) {
       files[relative(event.data.file)] = event.data.duration_ms;
+      const { counts } = event.data;
+      if (event.data.success && counts?.tests === 0 && counts.suites === 0) empty.add(relative(event.data.file));
     } else if ((event.type === "test:pass" || event.type === "test:fail") && event.data.file) {
       if (event.data.skip != null && event.data.skip !== false) skipped.add(relative(event.data.file));
       if (event.data.nesting === 0) {
@@ -66,7 +71,7 @@ async function* testTimesOf(source, cwd) {
       }
     }
   }
-  yield `${JSON.stringify({ files, tests, skipped: [...skipped] })}\n`;
+  yield `${JSON.stringify({ files, tests, skipped: [...skipped], empty: [...empty] })}\n`;
 }
 
 /** Each file's last recorded time in `cwd`, in milliseconds by its path relative to `cwd`; none before a first run. */
@@ -124,16 +129,18 @@ function writeFileStops({ cwd, files, directory }) {
 }
 
 /**
- * The slowest files and tests of a `jskit test` command against its bounds, and the bounds it went past.
+ * The slowest files and tests of a `jskit test` command against its bounds, the bounds it went past, and the files it
+ * took that declare no tests.
  * @param {{ bounds: { runMs: number, fileMs: number, lingerMs?: number, files: Record<string, number> },
  *   files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
  *   stopped?: Array<{ file: string, ms: number, reason: string }>,
  *   lingered?: Array<{ file: string, ms: number, resources: string[] }>,
- *   exited?: Array<{ file: string, ms: number }> }} times `stopped`: the files stopped while running; `lingered`: those
- *   stopped after their last test, with what was still open; `exited`: how long after its last test each other file's
- *   process ended, failing one past `lingerMs`, which was still busy then with nothing holding it open
+ *   exited?: Array<{ file: string, ms: number }>, empty?: string[] }} times `stopped`: the files stopped while running;
+ *   `lingered`: those stopped after their last test, with what was still open; `exited`: how long after its last test
+ *   each other file's process ended, failing one past `lingerMs`, which was still busy then with nothing holding it
+ *   open; `empty`: the files that passed declaring no tests, which fail too
  */
-function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [] }) {
+function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], empty = [] }) {
   const rows = Object.entries(files).map(([name, ms]) => ({ name, ms, bound: bounds.files[name] ?? bounds.fileMs }));
   const ended = new Set([...stopped, ...lingered].map((stop) => stop.file));
   const lingerMs = bounds.lingerMs ?? LINGER_MS;
@@ -160,6 +167,13 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
     lines.push(`jskit test: the longest a file's process lived after its last test, time / bound: ` +
       `${seconds(longest.ms)} / ${seconds(lingerMs)}  ${longest.file}`);
   }
+  if (empty.length > 0) {
+    lines.push(
+      `jskit test: ${empty.length} file(s) it takes as test files declare no tests: move each under a support/ or ` +
+        "fixtures/ folder, named as no test file is (test.js, test-*, *.test.*, *_test.*, *-test.*), or give it its tests.",
+      ...empty.map((file) => `  ${file}`)
+    );
+  }
   if (overruns.length > 0) {
     lines.push(
       "jskit test: past a time bound, so something is clearly broken:",
@@ -167,7 +181,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
       `Find what got slow and fix it; raise a bound in ${BOUNDS_FILE} only when the work itself grew, with the measurement.`
     );
   }
-  return { overruns, report: `${lines.join("\n")}\n` };
+  return { overruns, empty, report: `${lines.join("\n")}\n` };
 }
 
 /**
@@ -178,10 +192,11 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
  * run) wrote nothing, and has no times unless a file was stopped.
  * @param {{ cwd: string, collected: string[], directory: string, filtered?: boolean }} options
  *   `collected`: the reporters' destination files; `directory`: where the stopped files are written; `filtered`: the run
- *   ran only the tests a name pattern or `only` picked
+ *   ran only the tests a name pattern or `only` picked, so a file whose tests it left out declares none it ran
  * @returns {{ files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>,
  *   stopped: Array<{ file: string, ms: number, reason: string }>,
- *   lingered: Array<{ file: string, ms: number, resources: string[] }>, exited: Array<{ file: string, ms: number }> } | null}
+ *   lingered: Array<{ file: string, ms: number, resources: string[] }>, exited: Array<{ file: string, ms: number }>,
+ *   empty: string[] } | null} `empty`: the files that passed declaring no test
  */
 function recordTestTimes({ cwd, collected, directory, filtered = false }) {
   const runs = collected.filter((file) => existsSync(file) && readFileSync(file, "utf8").trim())
@@ -202,13 +217,14 @@ function recordTestTimes({ cwd, collected, directory, filtered = false }) {
   // Written whole, then renamed, so a command beside this one never reads half a file.
   writeFileSync(`${record}.${process.pid}`, `${JSON.stringify({ ...recorded, ...finished }, null, 2)}\n`);
   renameSync(`${record}.${process.pid}`, record);
-  return { files, tests: runs.flatMap((run) => run.tests), stopped, lingered, exited: read(EXITED_PREFIX) };
+  const empty = filtered ? [] : [...new Set(runs.flatMap((run) => run.empty ?? []))].sort();
+  return { files, tests: runs.flatMap((run) => run.tests), stopped, lingered, exited: read(EXITED_PREFIX), empty };
 }
 
 /**
  * Records the run's times (recordTestTimes) and checks them against the bounds in `cwd`.
  * @param {{ cwd: string, collected: string[], directory: string, wallMs: number, filtered?: boolean }} options
- * @returns {{ overruns: string[], report: string } | null}
+ * @returns {{ overruns: string[], empty: string[], report: string } | null}
  */
 function reportTestTimes({ cwd, collected, directory, wallMs, filtered = false }) {
   const times = recordTestTimes({ cwd, collected, directory, filtered });

@@ -26,7 +26,9 @@ import {
 // first line, `// jskit-test: alone - <reason>`, and runs after the others, one such file at a time. That second run
 // writes a reporter's file destination beside the first run's (`<name>.alone<ext>`) instead of over it, and with
 // --test-shard=<index>/<total> it runs only its shard's alone files, picked the way node --test picks a shard's files.
-// Given no files, it fails instead of leaving out a file under tests/ named as a test that node's default misses.
+// Given no files, it takes node's default files less the helpers and fixtures under a support/ or fixtures/ folder or
+// src/test/, names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
+// node's default misses; the run's report fails a file it takes that declares no tests.
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
 // after its last test, naming what its process still has open. Marked files get the same. With --databases, a run whose
@@ -40,11 +42,15 @@ import {
 // an outside service says why on its first line, `// jskit-test: network - <reason>`, and runs without that guard, in
 // a parallel run of its own after the others.
 
-// node --test's own default (Node 26) when it is given no files.
-const DEFAULT_PATTERN = "**/{test,test/**/*,test-*,*[._-]test}.{js,mjs,cjs,ts,mts,cts}";
+// node --test's own default (Node 26) when it is given no files: files named as tests, and every file under a test/
+// folder, of which jskit test leaves out those under a support/ or fixtures/ folder or src/test/ (a package's published
+// test helpers), where only a file named as a test is one.
+const NAMED_PATTERN = "**/{test,test-*,*[._-]test}.{js,mjs,cjs,ts,mts,cts}";
+const FOLDER_PATTERN = "**/test/**/*.{js,mjs,cjs,ts,mts,cts}";
+const SET_APART = /(?:^|\/)(?:support|fixtures)\/|(?:^|\/)src\/test\//u;
 // Files under a tests/ folder named as tests that the default leaves out (`x.integration.js`, `x.spec.js`, `x.tests.js`);
-// every file under a test/ folder already matches it. Files in Playwright's e2e and browser folders, and files that
-// import Vitest or Playwright, belong to those runners.
+// every file under a test/ folder already matches it, or is set apart as a helper. Files in Playwright's e2e and browser
+// folders, and files that import Vitest or Playwright, belong to those runners.
 const TEST_LIKE_PATTERN = "**/tests/**/*[._-]{integration,spec,specs,tests}.{js,mjs,cjs,ts,mts,cts}";
 const OTHER_RUNNER_FOLDER = /(?:^|\/)(?:e2e|browser)\//u;
 const OTHER_RUNNER_IMPORT = /\b(?:from|import|require)\s*\(?\s*["'](?:vitest|@playwright\/test)["']/u;
@@ -74,6 +80,12 @@ function findTestFiles(patterns, cwd) {
     .filter((entry) => entry.isFile() || entry.isSymbolicLink())
     .map((entry) => toPosixPath(path.relative(cwd, path.join(entry.parentPath, entry.name))));
   return [...new Set(files)].sort();
+}
+
+/** The test files a run given no files takes: node's default files, less the helpers and fixtures set apart. */
+function defaultTestFiles(cwd) {
+  const inTestFolders = findTestFiles([FOLDER_PATTERN], cwd).filter((file) => !SET_APART.test(file));
+  return [...new Set([...findTestFiles([NAMED_PATTERN], cwd), ...inTestFolders])].sort();
 }
 
 /** The files named as Node tests that a run of node's default files would silently leave out. */
@@ -160,15 +172,15 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
   }
   const candidates = args.filter((argument) => !argument.startsWith("-"));
   // An argument that matches no file is an option's value (--test-reporter spec) or a typo node reports itself; with
-  // none that matches, the run is node's default files.
+  // none that matches, the run is the default files (defaultTestFiles).
   const matched = new Map(candidates.map((candidate) => [candidate, findTestFiles([candidate], cwd)]));
   const named = [...new Set([...matched.values()].flat())].sort();
-  const files = named.length > 0 ? named : findTestFiles([DEFAULT_PATTERN], cwd);
+  const files = named.length > 0 ? named : defaultTestFiles(cwd);
   const missed = named.length > 0 ? [] : missedTestFiles(files, cwd);
   if (missed.length > 0) {
     throw new Error("jskit test: given no files, node --test runs only the files its default pattern matches " +
-      "(test.js, test-*.js, *.test.js, *_test.js, *-test.js, or any file under a test/ folder), so these test files " +
-      "would never run:\n" +
+      "(test.js, test-*.js, *.test.js, *_test.js, *-test.js, or any file under a test/ folder; jskit test leaves out " +
+      "the helpers under a support/ or fixtures/ folder and src/test/), so these test files would never run:\n" +
       `- ${missed.join("\n- ")}\nRename each to end in .test.js (a database test: <name>.integration.test.js), or ` +
       "name the files to run.");
   }
@@ -176,7 +188,9 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
   if (problems.length > 0) throw new Error(`jskit test:\n- ${problems.join("\n- ")}`);
   const parallel = ["--test", `--test-concurrency=${concurrency}`];
   if (alone.length < 1 && network.length < 1) {
-    return { concurrency, files: files.length, paths: files, alone, network, runs: [[...parallel, ...args]], guarded: [true] };
+    // Given no files, node --test is given this run's, since its own default takes the helpers this one leaves out.
+    const runs = named.length > 0 ? [[...parallel, ...args]] : files.length > 0 ? [[...parallel, ...args, ...files]] : [];
+    return { concurrency, files: files.length, paths: files, alone, network, runs, guarded: runs.map(() => true) };
   }
 
   const options = args.filter((argument) => !(matched.get(argument)?.length > 0));
@@ -320,7 +334,7 @@ async function runTests(args) {
       : reportTestTimes({ cwd: process.cwd(), collected, directory: timesDirectory, wallMs: performance.now() - started,
         filtered: nodeArgs.some((argument) => TEST_FILTER.test(argument)) });
     if (times) process.stderr.write(times.report);
-    if (times?.overruns.length > 0 && exitCode === 0) exitCode = 1;
+    if ((times?.overruns.length > 0 || times?.empty.length > 0) && exitCode === 0) exitCode = 1;
     if (shortfall && !interrupted) {
       process.stderr.write(`jskit test: ${shortfall}\njskit test: the run fails: its test databases cost it concurrency.\n`);
       if (exitCode === 0) exitCode = 1;
@@ -524,4 +538,4 @@ async function runTestPool(groups) {
   return exitCode;
 }
 
-export { DEFAULT_PATTERN, findTestFiles, planTestPool, planTestRuns, runTestPool, runTests, withTimeReporter };
+export { defaultTestFiles, findTestFiles, planTestPool, planTestRuns, runTestPool, runTests, withTimeReporter };

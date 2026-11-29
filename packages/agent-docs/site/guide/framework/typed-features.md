@@ -1104,8 +1104,13 @@ the last run's largest app server reached.**
   same number for a config.
 - A Node test file is named `<name>.test.js`, and a database test
   `<name>.integration.test.js`: given no files, `jskit test` runs node's
-  default pattern and fails on a `tests/` file it would leave out, such as
-  `<name>.integration.js` or `<name>.spec.js`.
+  default pattern, less the files under a `support/` or `fixtures/` folder or
+  `src/test/` not named as tests, and fails on a `tests/` file it would leave
+  out, such as `<name>.integration.js` or `<name>.spec.js`.
+- A helper or fixture that tests import goes under `test/support/` or
+  `test/fixtures/`, named as no test is (not `test-*.js`, `*.test.js`,
+  `*_test.js` or `*-test.js`): `jskit test` fails a file it takes that declares
+  no tests, naming it.
 - No script passes a fixed concurrency or worker count. `jskit check` fails a
   package script that runs `node --test` directly or passes one, a Vitest
   config those scripts use whose `maxWorkers` does not come from
