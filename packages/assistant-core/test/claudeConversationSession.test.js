@@ -9,6 +9,7 @@ import { createClaudeConversationDriver } from "../src/server/conversation/provi
 import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.js";
 import { conversationRequestText } from "../src/server/conversation/continuity.js";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
+import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 import { createSchema } from "json-rest-schema";
 
 const configuration = { systemPrompt: "Keep these instructions fresh.", model: "test-model", effort: "high" };
@@ -429,6 +430,18 @@ async function fixture(t, options = {}) {
       limits: { ...options.limits } },
     async trace() { return (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line)); } };
 }
+
+test("a Claude send reads and writes as much at 12,000 saved turns as at 500, joining the saved chat and returning to it", async t => {
+  const costs = await sendCostAt(async measured => {
+    const f = await fixture(t, { wrapStorage: () => measured.storage });
+    return async messageId => {
+      await f.conversation.send({ messageId, text: `Question ${messageId}` });
+      const state = await f.conversation.wait({ limit: 1 });
+      assert.equal(state.conversationLog.at(-1).metadata.runtime.status, "complete", state.error);
+    };
+  });
+  assert.deepEqual(withoutSize(costs[1]), withoutSize(costs[0]), JSON.stringify(costs));
+});
 
 test("Claude structured output reuses the original schema flag and restarts only when its schema changes", async t => {
   const outputSchema = { type: "object", additionalProperties: false,

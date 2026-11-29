@@ -9,6 +9,7 @@ import { createLocalConversationExecution } from "../src/server/conversation/loc
 import { createOpenCodeConversationDriver } from "../src/server/conversation/providers/opencodeDriver.js";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { createSchema } from "json-rest-schema";
+import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 
 const configuration = { systemPrompt: "Fresh instructions", integrationId: "assistant" };
 const input = { messageId: "first", text: "Hello" };
@@ -247,7 +248,7 @@ async function fixture(t, options = {}) {
       inheritedSecret: process.env.UNRELATED_SECRET || null });
     server.listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1");
   `, { mode: 0o700 });
-  const storage = createFileConversationStorage({ directory: path.join(directory, "storage") });
+  const storage = options.storage || createFileConversationStorage({ directory: path.join(directory, "storage") });
   let key = "test-key";
   const runtimes = [];
   t.after(async () => {
@@ -279,6 +280,18 @@ async function fixture(t, options = {}) {
     releasePartialAnswer: () => writeFile(partialSeen, ""),
     async trace() { return (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line)); } };
 }
+
+test("an OpenCode send reads and writes as much at 12,000 saved turns as at 500, joining the saved chat and returning to it", async t => {
+  const costs = await sendCostAt(async measured => {
+    const f = await fixture(t, { storage: measured.storage });
+    return async messageId => {
+      await f.conversation.send({ messageId, text: `Question ${messageId}` });
+      const state = await f.conversation.wait({ limit: 1 });
+      assert.equal(state.conversationLog.at(-1).metadata.runtime.status, "complete", state.error);
+    };
+  });
+  assert.deepEqual(withoutSize(costs[1]), withoutSize(costs[0]), JSON.stringify(costs));
+});
 
 test("OpenCode delivery timing uses the common receipt stages without recording authored content", async t => {
   const timings = [];

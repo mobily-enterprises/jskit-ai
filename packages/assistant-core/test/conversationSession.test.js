@@ -7,6 +7,8 @@ import { createConversationRuntime, createConversationTranscript, createMemoryCo
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 import { createClaudeConversationOwner } from "../src/server/conversation/claudeTurn.js";
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
+import { conversationHistoryVersions } from "../src/server/conversation/continuity.js";
+import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 
 const configuration = { systemPrompt: "Give concise answers.", integrationId: "assistant" };
 const context = { applicationId: "test-app", subjectId: "owner" };
@@ -109,6 +111,24 @@ async function streamedReply(t, deltas, { subscriberAllowed = () => true, during
 }
 
 const words = count => Array.from({ length: count }, (_, index) => `w${index}`).join(" ");
+
+test("an API send reads and writes as much at 12,000 saved turns as at 500, in a chat the API engine has answered all along", async t => {
+  const costs = await sendCostAt(async (measured, record) => {
+    // The state the API engine saved, before this release, while it answered every saved turn: its segment,
+    // and every version each request sent.
+    const { runtime } = await (await fixture(t)).storage.read("one", transaction => transaction.readMetadata());
+    const { seenThrough: _kept, ...segment } = runtime;
+    record.metadata = { runtime: { ...segment, lastEngine: "api",
+      seen: conversationHistoryVersions([...record.turns].map(([turnId, turn]) => ({ turnId, ...turn }))) } };
+    const f = await fixture(t, { storage: measured.storage, resume: true });
+    return async messageId => {
+      await f.conversation.send({ messageId, text: `Question ${messageId}` });
+      const state = await f.conversation.wait({ limit: 1 });
+      assert.equal(state.conversationLog.at(-1).metadata.runtime.status, "complete", state.error);
+    };
+  }, [500, 12_000], "one");
+  assert.deepEqual(withoutSize(costs[1]), withoutSize(costs[0]), JSON.stringify(costs));
+});
 
 test("a streamed reply authorizes its subscriber as often for 200 deltas as for 10", async t => {
   const short = await streamedReply(t, 10);
