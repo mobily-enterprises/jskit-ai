@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-local-db-core",
-  "version": "0.1.213",
+  "version": "0.1.214",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -11,14 +11,14 @@
     "./server/types": "./src/server/types.js"
   },
   "dependencies": {
-    "@jskit-ai/auth-provider-local-core": "0.2.50",
-    "@jskit-ai/resource-core": "0.1.228"
+    "@jskit-ai/auth-provider-local-core": "0.2.51",
+    "@jskit-ai/resource-core": "0.1.229"
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.42",
-    "@jskit-ai/database-runtime": "0.1.294",
-    "@jskit-ai/kernel": "0.2.37",
-    "@jskit-ai/resource-runtime": "0.2.60"
+    "@jskit-ai/auth-core": "0.2.43",
+    "@jskit-ai/database-runtime": "0.1.295",
+    "@jskit-ai/kernel": "0.2.38",
+    "@jskit-ai/resource-runtime": "0.2.61"
   },
   "description": "Database-backed local auth storage backend for JSKIT local auth.",
   "jskit": {

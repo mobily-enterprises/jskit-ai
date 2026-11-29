@@ -10,14 +10,14 @@
     "./shared": "./src/shared/index.js"
   },
   "dependencies": {
-    "@jskit-ai/crud-core": "0.2.64",
-    "@jskit-ai/resource-crud-core": "0.1.230",
-    "@jskit-ai/users-core": "0.2.75",
-    "@jskit-ai/workspaces-core": "0.2.75"
+    "@jskit-ai/crud-core": "0.2.65",
+    "@jskit-ai/resource-crud-core": "0.1.231",
+    "@jskit-ai/users-core": "0.2.76",
+    "@jskit-ai/workspaces-core": "0.2.76"
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.37",
-    "@jskit-ai/resource-runtime": "0.2.60"
+    "@jskit-ai/kernel": "0.2.38",
+    "@jskit-ai/resource-runtime": "0.2.61"
   },
   "jskit": {
     "kind": "runtime",
