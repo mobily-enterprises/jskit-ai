@@ -3,13 +3,28 @@ import { isCompletedEnvelopeTurn } from "./transcript.js";
 import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { createConversationTools } from "./tools.js";
 import { readAssistantResponseEnvelope } from "./boundedToolLoop.js";
-import { conversationMessageIdentity, conversationMessageVersion } from "./continuity.js";
+import { conversationMessageIdentity, conversationMessageVersion, keepsConversationRevisions, storedConversationHistory } from "./continuity.js";
 import { failure } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
 import { saveTools } from "./conversationTurns.js";
 import { serial } from "./conversationEvents.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
+
+/**
+ * The version of a published reply its engine has seen: the one saved for it, or, once a delivery's
+ * cursor covers it and it has not changed since, the version it has now.
+ * @param {object} transaction
+ * @param {object} runtime
+ * @param {string} assistantId
+ * @param {string} current
+ */
+async function seenReplyVersion(transaction, runtime, assistantId, current) {
+  if (Object.hasOwn(runtime.seen, assistantId)) return runtime.seen[assistantId];
+  if (runtime.seenThrough === undefined || !keepsConversationRevisions(transaction)) return undefined;
+  const { messages } = await storedConversationHistory(read => read(transaction)).readChangesAfter(runtime.seenThrough);
+  return messages.some(message => message.id === assistantId) ? undefined : current;
+}
 
 /**
  * A completed native response handed to the application worker: its verified text, and
@@ -139,8 +154,9 @@ function createCompletedResponses({ storage, transcript, events, catalog, isClos
             const assistantId = conversationMessageIdentity(input.turnId, { role: "assistant" });
             const published = saved.turn.metadata.runtime.publishedReplyTurnId;
             if (published !== undefined) {
+              const version = target.assistant && conversationMessageVersion(target.assistant, { includeData: true });
               if (published !== input.turnId || !target.assistant || target.assistant.text !== text ||
-                  saved.runtime.seen[assistantId] !== conversationMessageVersion(target.assistant, { includeData: true })) {
+                  await seenReplyVersion(transaction, saved.runtime, assistantId, version) !== version) {
                 throw failure("The published reply target or text changed.", "conversation_published_reply_changed", 409, { messageCode: "assistant.conversation.publishedReplyChanged" });
               }
               signal.throwIfAborted();

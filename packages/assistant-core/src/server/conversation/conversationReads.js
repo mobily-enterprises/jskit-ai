@@ -1,4 +1,5 @@
 import { codexAppServerTurnStateFromAgentRun } from "./codexTurn.js";
+import { keepsConversationRevisions, storedConversationHistory } from "./continuity.js";
 import { failure, stateErrorFields } from "./conversationRefusals.js";
 import { hasMessages, isCompletedEnvelopeTurn } from "./transcript.js";
 
@@ -13,6 +14,9 @@ const retainedSegments = state => [...new Map([...state.predecessors, state].map
 
 // readable-check: allow method-probe - optional operation: a host's conversation transcript may offer paged history
 const offersPages = entry => typeof entry.conversation.transcript.readConversationLogPage === "function";
+
+// readable-check: allow method-probe - optional operation: a host's conversation transcript may offer the changeover's history reads
+const readsChanges = transcript => ["readChangesAfter", "readRecentMessages", "readMessage"].every(method => typeof transcript[method] === "function");
 
 /** The predecessor whose replacement still waits for its successor's first accepted message. */
 const pendingSuccessor = state => state.engine !== "api" && state.predecessors.findLast(segment => segment.successorId === state.segmentId &&
@@ -29,6 +33,9 @@ const pendingSuccessor = state => state.engine !== "api" && state.predecessors.f
  * @param {boolean} dependencies.completedEnvelope
  */
 function createConversationReads({ storage, transcript, streams, attachmentsOffered, completedEnvelope }) {
+  // Each entry's history reader, or null when it has none; a storage's operations don't change.
+  const histories = new WeakMap();
+
   /** @param {ConversationEntry} entry */
   function capabilities(entry) {
     const value = { ...entry.driver.capabilities, ...entry.provider?.capabilities,
@@ -47,6 +54,22 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
    */
   const readTranscript = (entry, afterTurnId = "") => entry.conversation
     ? entry.conversation.transcript.readConversationLog() : transcript.readConversationLog(entry.id, { afterTurnId });
+
+  /**
+   * The changeover's reader of the conversation's native history (ConversationHistoryReader): a bound
+   * conversation's transcript when it offers the reads, the runtime's storage when it keeps revisions,
+   * or null, and the changeover then reads the whole history as a list.
+   * @param {ConversationEntry} entry
+   * @returns {Promise<import("./continuity.js").ConversationHistoryReader | null>}
+   */
+  async function nativeHistory(entry) {
+    if (!histories.has(entry)) {
+      histories.set(entry, entry.conversation ? readsChanges(entry.conversation.transcript) ? entry.conversation.transcript : null
+        : await storage.read(entry.id, keepsConversationRevisions)
+          ? storedConversationHistory(operation => storage.read(entry.id, operation), turn => !turn.metadata?.runtime?.supersededBy) : null);
+    }
+    return histories.get(entry);
+  }
 
   /**
    * The stored compaction summary, when it belongs to this history. A bound conversation's host
@@ -207,6 +230,7 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
   return Object.freeze({
     capabilities,
     readTranscript,
+    nativeHistory,
     readSummary,
     findSubmittedTurn,
     readBoundTurn,

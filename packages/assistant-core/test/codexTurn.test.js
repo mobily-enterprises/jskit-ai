@@ -3897,7 +3897,7 @@ test("native history budget resolves only for new catch-up and preserves the ret
 
 // One saved turn that native continuations can add replies to, delivered through a changeover.
 async function continuedConversation() {
-  const { createConversationChangeover, conversationNativeMessages, conversationHistoryVersions } = await import("../src/server/conversation/continuity.js");
+  const { createConversationChangeover, conversationNativeMessages, conversationHistoryVersions, storedConversationHistory } = await import("../src/server/conversation/continuity.js");
   const storage = createMemoryConversationStorage();
   const transcript = createConversationTranscript({ storage });
   const { turnId } = await transcript.writeConversationUserMessage("chat", { messageId: "request", text: "Write a report",
@@ -3924,8 +3924,15 @@ async function continuedConversation() {
     versions: async () => conversationHistoryVersions(await turns()),
     save(value) { saved = value; },
     seen: (engineId = "claude") => saved.engines[engineId].seen,
+    cursor: (engineId = "claude") => saved.engines[engineId].seenThrough,
     async send(engineId = "claude", messages) {
       await changeover.send({ engineId, messages: messages || conversationNativeMessages(await turns()),
+        input: { messageId: `follow-up-${++sends}`, message: "Next" } });
+      return prompt;
+    },
+    // A send that reads the history through the storage's revisions, as a stored conversation's does.
+    async sendReading(engineId = "claude") {
+      await changeover.send({ engineId, history: storedConversationHistory(read => storage.read("chat", read)),
         input: { messageId: `follow-up-${++sends}`, message: "Next" } });
       return prompt;
     }
@@ -3978,6 +3985,40 @@ test("a corrected reply in a shared turn is delivered alone, and merged replies 
   assert.deepEqual(carriedHistory(await f.send()),
     { messages: [["interim", "One merged answer.", true]], removedMessageIds: ["000001/assistant/report"] });
   assert.equal(await f.send(), "Next");
+});
+
+test("through the storage's revisions, a corrected reply in a shared turn is delivered alone, and merged replies are reported removed", async () => {
+  const f = await continuedConversation();
+  await f.reply("interim", "The query is still running.");
+  await f.reply("report", "The report.");
+  assert.equal(await f.sendReading(), "Next");
+  assert.deepEqual(f.seen(), {}, "A cursor stands for every message delivered; no list of them is saved.");
+  assert.equal(await f.sendReading(), "Next");
+  await f.edit("report", "The corrected report.");
+  assert.deepEqual(carriedHistory(await f.sendReading()),
+    { messages: [["report", "The corrected report.", true]], removedMessageIds: [] });
+  assert.equal(await f.sendReading(), "Next");
+  await f.edit("interim", "The corrected status.");
+  assert.deepEqual(carriedHistory(await f.sendReading()),
+    { messages: [["interim", "The corrected status.", true]], removedMessageIds: [] });
+  assert.equal(await f.sendReading(), "Next");
+  await f.transcript.upsertConversationAssistantMessage("chat", { turnId: f.turnId, text: "One merged answer." });
+  assert.deepEqual(carriedHistory(await f.sendReading()),
+    { messages: [["interim", "One merged answer.", true]], removedMessageIds: ["000001/assistant/report"] });
+  assert.equal(await f.sendReading(), "Next");
+});
+
+test("a list of versions saved before the storage kept revisions is read in full once, then becomes a cursor", async () => {
+  const f = await continuedConversation();
+  await f.reply("report", "The report.");
+  f.save({ lastEngine: "claude", engines: { claude: { seen: await f.versions() } } });
+  assert.equal(await f.sendReading(), "Next");
+  assert.deepEqual(f.seen(), {});
+  assert.ok(Number.isSafeInteger(f.cursor()));
+  await f.edit("report", "The corrected report.");
+  assert.deepEqual(carriedHistory(await f.sendReading()),
+    { messages: [["report", "The corrected report.", true]], removedMessageIds: [] });
+  assert.equal(await f.sendReading(), "Next");
 });
 
 test("a cursor saved while replies shared one identity delivers one correction, then none", async () => {

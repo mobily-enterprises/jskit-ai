@@ -17,6 +17,9 @@ import { CodexAppServerAgentProvider } from "../src/server/conversation/codexPro
 import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 import { configuration, input, lostAcknowledgement, nativeReceived, apiOptions, select, fixture, applicationActions } from "./fixtures/codexConversationSession.js";
 
+// A saved message as the runtime reads it, without the storage's revision stamps.
+const asRead = ({ transcriptRevision: _revision, transcriptRemovals: _removals, ...message }) => message;
+
 // Codex conversation sessions: goals, admission and steering, the shared process and its restarts, account changes
 // and stops. codexConversationSessionTools.test.js has the rest.
 
@@ -383,7 +386,7 @@ test("a native create_goal retains its authored owner and recovers only the exac
     !record.turns.some(([, turn]) => turn.messages.some(message => message.role === "assistant" && message.text === "Goal reply 3")));
   assert.ok(checkpoint, "The original owner must persist successor ownership before its output.");
   assert.equal(checkpoint.metadata.runtime.binding.codexAppServerRun.outerTurnId, "native");
-  const savedReplies = checkpoint.turns.flatMap(([, turn]) => turn.messages.filter(message => message.role === "assistant"));
+  const savedReplies = checkpoint.turns.flatMap(([, turn]) => turn.messages.filter(message => message.role === "assistant").map(asRead));
   await f.restore(checkpoint);
   const reopened = await f.runtime().open({ id: "conversation" });
   const receipt = await reopened.inspectDelivery({ messageId: "native" });
@@ -657,7 +660,7 @@ test("failed tracked Codex history storage stops owned work and recovers the exa
     record.metadata.runtime.binding.codexAppServerRun.active &&
     !record.turns.some(([, turn]) => turn.messages.some(message => message.role === "assistant" && message.text === "Goal reply 3")));
   assert.ok(checkpoint, "The original run must own the exact missing result before startup recovery.");
-  const previousReplies = checkpoint.turns.flatMap(([, turn]) => turn.messages.filter(message => message.role === "assistant"));
+  const previousReplies = checkpoint.turns.flatMap(([, turn]) => turn.messages.filter(message => message.role === "assistant").map(asRead));
   await f.restore(checkpoint);
   const recoveryTraceStart = (await f.trace()).length;
   const reopened = await f.runtime().open({ id: "conversation" });

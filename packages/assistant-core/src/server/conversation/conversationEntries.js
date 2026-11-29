@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { normalizeConversationConfiguration } from "./configuration.js";
 import { createReentrantConversationStorage } from "./storage.js";
+import { keepsConversationRevisions } from "./continuity.js";
 import { createCodexConversationStore } from "./codexConversationStore.js";
 import { conversationNativeBinding, hasUnfinishedConversationRewind } from "./runtimeStateUpgrade.js";
 import { failure, stateErrorFields } from "./conversationRefusals.js";
@@ -250,6 +251,13 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
         metadata.runtime = { version: 3, segmentId: randomUUID(), engine: entry.engine, configuration: structuredClone(configuration), predecessors: [], seen: {},
           lastEngine: (await transaction.listTurnIds()).length ? "" : entry.engine };
         if (driver.createBinding) metadata.runtime.binding = await driver.createBinding();
+      }
+      // An API segment's list of every version it has sent becomes a revision (seenThrough), once:
+      // nothing reads the list, and it grew with the conversation.
+      if (keepsConversationRevisions(transaction)) {
+        for (const segment of [metadata.runtime, ...metadata.runtime.predecessors]) {
+          if (segment.engine === "api" && segment.seenThrough === undefined) Object.assign(segment, { seen: {}, seenThrough: await transaction.readRevision() });
+        }
       }
       await transaction.writeMetadata(metadata);
       entry.segmentId = metadata.runtime.segmentId;

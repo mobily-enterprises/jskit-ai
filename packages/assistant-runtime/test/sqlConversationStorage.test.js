@@ -550,6 +550,22 @@ test("a server sees another server's saves, direct row inserts and conversation 
   assert.deepEqual(await f.storage.read(conversation.id, transaction => transaction.readMetadata()), { runtime: { external: true } });
 });
 
+test("revision stamps live in the rows: another server reads the same revision and the same changed turns", async t => {
+  const f = await fixture(t);
+  const conversation = await f.conversation();
+  await writeTurns(f.storage, conversation.id, 2);
+  const changesAfter = (storage, after) => storage.read(conversation.id, transaction => transaction.readChangesAfter(after));
+  const before = await f.storage.read(conversation.id, transaction => transaction.readRevision());
+  await f.storage.write(conversation.id, transaction => transaction.replaceAssistant("000001", { role: "assistant", text: "A corrected answer" }));
+  await f.storage.write(conversation.id, transaction => transaction.updateTurnMetadata("000002", { product: { edited: true } }));
+  const here = await changesAfter(f.storage, before);
+  const there = await changesAfter((await f.connect()).storage, before);
+  assert.equal(here.revision, before + 2);
+  assert.deepEqual(there, here);
+  assert.deepEqual(there.turns.map(turn => [turn.turnId, turn.assistant.transcriptRevision, turn.metadata.transcriptRevision]),
+    [["000001", { added: before, changed: before + 1 }, before], ["000002", { added: before, changed: before }, before + 2]]);
+});
+
 test("a save that fails to commit leaves the cached rows on what the database holds", async t => {
   const f = await fixture(t);
   const conversation = await f.conversation();

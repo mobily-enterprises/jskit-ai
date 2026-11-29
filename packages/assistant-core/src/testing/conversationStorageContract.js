@@ -9,6 +9,61 @@ async function turnFactsAndReads(transaction) {
   return { listed: await transaction.listTurnFacts(), read: turns.map(conversationTurnFacts) };
 }
 
+/**
+ * When the storage keeps revisions (readRevision and readChangesAfter): each write that changes a turn takes
+ * the next one, its stamps are saved with the turn and read back, and nothing else moves the revision.
+ */
+async function verifyRevisions(storage, scope) {
+  // readable-check: allow method-probe - optional operation: only a storage that keeps revisions has them checked
+  const keeps = await storage.read(scope, transaction => typeof transaction.readRevision === "function" && typeof transaction.readChangesAfter === "function");
+  if (!keeps) return;
+  const read = turnId => storage.read(scope, async transaction => ({ revision: await transaction.readRevision(),
+    turn: await transaction.readTurn(turnId) }));
+  const changes = (after) => storage.read(scope, transaction => transaction.readChangesAfter(after));
+  const start = await storage.read(scope, transaction => transaction.readRevision());
+  const question = { role: "user", messageId: "revision-question", text: "A question", at: "2026-01-01T00:00:10.000Z" };
+  const turnId = await storage.write(scope, async transaction => {
+    const id = await transaction.nextTurnId();
+    await transaction.appendMessage(id, question);
+    return id;
+  });
+  const asked = await read(turnId);
+  assert.ok(asked.revision > start, "A write that adds a message takes a new revision.");
+  assert.equal(asked.turn.user.transcriptRevision, undefined, "readTurn returns no revision stamps.");
+  const added = await changes(start);
+  assert.equal(added.revision, asked.revision, "readChangesAfter gives the record's revision.");
+  assert.deepEqual(added.turns.map(turn => turn.turnId), [turnId], "readChangesAfter reads only the turns written after the revision.");
+  assert.deepEqual(added.turns[0].user.transcriptRevision, { added: asked.revision, changed: asked.revision },
+    "A message keeps the revisions that added and changed it, as saved.");
+  const unchanged = await storage.write(scope, async transaction => {
+    await transaction.appendMessage(turnId, question);
+    return transaction.readRevision();
+  });
+  assert.equal(unchanged, asked.revision,
+    "A write that changes nothing keeps the revision, so a revision read in it is one the saved stamps hold.");
+  assert.equal(await storage.read(scope, transaction => transaction.readRevision()), asked.revision);
+  const edited = { ...question, text: "An edited question" };
+  await storage.write(scope, transaction => transaction.appendMessage(turnId, edited));
+  const corrected = await changes(asked.revision);
+  assert.ok(corrected.revision > asked.revision);
+  assert.deepEqual(corrected.turns.map(turn => turn.turnId), [turnId]);
+  assert.deepEqual(corrected.turns[0].user.transcriptRevision, { added: asked.revision, changed: corrected.revision },
+    "A changed message keeps the revision that added it.");
+  await assert.rejects(storage.write(scope, async transaction => {
+    await transaction.appendMessage(turnId, { ...question, text: "Uncommitted" });
+    throw new Error("contract-rollback");
+  }), /contract-rollback/);
+  assert.equal(await storage.read(scope, transaction => transaction.readRevision()), corrected.revision, "A failed write keeps the revision.");
+  await storage.write(scope, transaction => transaction.updateTurnMetadata(turnId, { product: { revised: true } }));
+  const marked = await changes(corrected.revision);
+  assert.deepEqual(marked.turns.map(turn => turn.turnId), [turnId], "A turn's metadata change is a change to the turn.");
+  assert.deepEqual((await read(turnId)).turn.metadata, { product: { revised: true } }, "readTurn returns no revision stamps in metadata.");
+  assert.deepEqual((await changes(marked.revision)).turns, [], "Nothing changed after the last revision.");
+  assert.equal((await changes(-1)).turns.length, (await storage.read(scope, transaction => transaction.listTurnIds())).length,
+    "readChangesAfter(-1) reads every turn.");
+  await assert.rejects(changes(-2), TypeError);
+}
+
 /** Run against an app's isolated adapter fixture; never point this at production data. */
 export async function verifyConversationStorageContract(storage, { runtime = false } = {}) {
   const transcript = createConversationTranscript({ storage, clock: () => new Date("2026-01-01T00:00:00Z") });
@@ -108,6 +163,7 @@ export async function verifyConversationStorageContract(storage, { runtime = fal
     }), /contract-rollback/);
     assert.deepEqual(await storage.read(scope, transaction => transaction.readSummary()), summary,
       "Failed runtime writes must preserve the summary.");
+    await verifyRevisions(storage, scope);
   }
   return { scope, other, transcript };
 }

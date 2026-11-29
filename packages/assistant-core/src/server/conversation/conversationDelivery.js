@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { notSentDeliveryReceipt } from "./providers/scoped.js";
 import { isCompletedEnvelopeTurn } from "./transcript.js";
 import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
-import { createConversationChangeover, conversationNativeMessages } from "./continuity.js";
+import { createConversationChangeover, conversationNativeMessages, keepsConversationRevisions } from "./continuity.js";
 import { deliveryFailure, failure, stateErrorFields } from "./conversationRefusals.js";
 import { pendingSuccessor, retainedSegments, submittedMessage } from "./conversationReads.js";
 
@@ -53,6 +53,7 @@ function createConversationDelivery({ storage, transcript, events, entries, read
         const engines = Object.fromEntries(retainedSegments(runtime).filter(segment => segment.engine !== "api").map(segment => {
           const pending = segment.request;
           return [segment.engine, { seen: structuredClone(segment.seen),
+            ...(segment.seenThrough !== undefined ? { seenThrough: segment.seenThrough } : {}),
             ...(typeof pending?.message === "string" || pending?.inspectionOnly ? { pending: structuredClone({ ...pending,
               ...(pending.inspectionOnly ? { attempted: true, displayMessage: pending.text, displayAttachments: pending.attachments } : {}) }) } : {}) }];
         }));
@@ -74,8 +75,11 @@ function createConversationDelivery({ storage, transcript, events, entries, read
           const runtime = metadata.runtime;
           if (runtime.segmentId !== entry.segmentId || runtime.engine !== entry.engine) throw new Error("The native conversation changed before its delivery was saved.");
           const binding = value.engines[entry.engine];
-          if (binding.seen !== undefined) runtime.seen = binding.seen;
-          else if (!runtime.request?.inspectionOnly) throw new Error("Native delivery has no saved history cursor.");
+          if (binding.seen !== undefined) {
+            runtime.seen = binding.seen;
+            if (binding.seenThrough === undefined) delete runtime.seenThrough;
+            else runtime.seenThrough = binding.seenThrough;
+          } else if (!runtime.request?.inspectionOnly) throw new Error("Native delivery has no saved history cursor.");
           // A pre-preparation v2 reservation has no snapshot. Its confirmed
           // receipt settles only that request; it cannot acknowledge extra history.
           runtime.lastEngine = value.lastEngine;
@@ -174,7 +178,13 @@ function createConversationDelivery({ storage, transcript, events, entries, read
    */
   async function rememberNative(entry, transaction, turns) {
     const changeover = createConversationChangeover({ state: changeoverState(entry, null, transaction) });
-    await changeover.remember({ engineId: entry.engine, messages: conversationNativeMessages(turns) });
+    // With revisions, the turns as this transaction stamped them, so a cursor knows which messages are new.
+    let stamped = turns;
+    if (keepsConversationRevisions(transaction)) {
+      const written = new Map((await transaction.readChangesAfter(await transaction.readRevision() - 1)).turns.map(turn => [turn.turnId, turn]));
+      stamped = turns.map(turn => written.get(turn.turnId) || turn);
+    }
+    await changeover.remember({ engineId: entry.engine, messages: conversationNativeMessages(stamped) });
   }
 
   /**
@@ -350,8 +360,9 @@ function createConversationDelivery({ storage, transcript, events, entries, read
         const sender = nativeChangeover(entry, context, null, () => {
           throw new Error("Receipt inspection cannot submit another native prompt.");
         });
+        const history = await reads.nativeHistory(entry);
         const delivered = await sender.send({ engineId: entry.engine,
-          messages: await entry.conversation.transcript.history(), input: { messageId }, inspectOnly: true });
+          ...(history ? { history } : { messages: await entry.conversation.transcript.history() }), input: { messageId }, inspectOnly: true });
         if (delivered?.notSent) return notSentDeliveryReceipt(messageId);
         if (!delivered?.delivered) throw deliveryFailure(delivered);
       }
@@ -373,16 +384,18 @@ function createConversationDelivery({ storage, transcript, events, entries, read
       if (runtime.request?.goal || runtime.binding?.goalRequest?.messageId === messageId ||
           runtime.binding?.goalReceipt?.messageId === messageId) return result;
     }
-    const messages = conversationNativeMessages((await reads.readTranscript(entry)).filter(turn => !turn.metadata?.runtime?.supersededBy));
+    const history = await reads.nativeHistory(entry);
+    const known = history ? { history } : { messages: conversationNativeMessages((await reads.readTranscript(entry))
+      .filter(turn => !turn.metadata?.runtime?.supersededBy)) };
     const sender = nativeChangeover(entry, context, null, () => {
       throw new Error("Receipt inspection cannot submit another native prompt.");
     });
     const pending = (await entries.readState(entry)).request;
     if (pending?.messageId === messageId) {
-      const delivered = await sender.send({ engineId: entry.engine, messages, input: { messageId } });
+      const delivered = await sender.send({ engineId: entry.engine, ...known, input: { messageId } });
       if (!delivered?.delivered) throw deliveryFailure(delivered);
     }
-    await sender.remember({ engineId: entry.engine, messages });
+    await sender.remember({ engineId: entry.engine, ...known });
     return result;
   }
 

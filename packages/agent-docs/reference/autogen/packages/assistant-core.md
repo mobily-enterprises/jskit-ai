@@ -1241,6 +1241,8 @@ Exports
 - `createCompletedResponses({ storage, transcript, events, catalog, isClosed, completedEnvelope, maximumToolCalls })`
 - `type ConversationEntry`
 - `type CompletedResponses`
+Local functions
+- `seenReplyVersion(transaction, runtime, assistantId, current)`
 
 ### `src/server/conversation/configuration.js`
 Exports
@@ -1253,10 +1255,13 @@ Exports
 - `conversationMessageIdentity(turnId, message)`
 - `conversationMessageVersion(message, { includeData = false } = {})`
 - `createConversationChangeover({ state, transcript, agent, identity, presentation = {}, log = logNothing, captureContext = false, applicationMessages = false, maximumInitialMessages = 30, maximumInitialMessageCharacters = Infinity, maximumHistoryBytes = Infinity })`
+- `storedConversationHistory(read, shown = () => true)`
+- `keepsConversationRevisions(transaction)`
 - `conversationHistoryVersions(history)`
 - `conversationRequestText({ text, origin, data })`
 - `conversationContinuity({ history, briefing = "", maximumCharacters = 128_000 })`
 - `conversationNativeMessages(history)`
+- `type ConversationHistoryReader`
 Local functions
 - `distinctMessages(messages)`
 - `logNothing()`
@@ -1316,6 +1321,7 @@ Exports
 - `type ConversationReads`
 Local functions
 - `offersPages(entry)`
+- `readsChanges(transcript)`
 
 ### `src/server/conversation/conversationRefusals.js`
 Exports
@@ -1401,6 +1407,7 @@ Exports
 - `conversationHistoryVersions`
 - `createConversationChangeover`
 - `conversationRequestText`
+- `storedConversationHistory`
 - `createMemoryConversationStorage`
 - `createConversationStorage`
 - `createReentrantConversationStorage`
@@ -1740,7 +1747,7 @@ Exports
 - `hasUnfinishedConversationRewind(runtime)`
 - `conversationNativeIdentity(segment)`
 - `conversationNativeBinding(engine, id)`
-- `createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, destination })`
+- `createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, seenThrough, destination })`
 - `releaseConversationRuntimeBinding(state, pending, request, engine)`
 - `finishConversationRuntimeReplacement(state, { engine, selection, retireNative, pending, value })`
 - `createInertCodexConversationBinding({ workdir, configRoot })`
@@ -1748,6 +1755,8 @@ Exports
 - `prepareConversationRuntimeCopy(transaction, { at })`
 Local functions
 - `object(value)`
+- `badCursor(value)`
+- `cursorOf(value)`
 - `invalid(message)`
 - `validateSegment(segment)`
 - `nativeIdentityField(engine)`
@@ -1765,6 +1774,10 @@ Exports
 Local functions
 - `conversationMessageStorageKey({ role, at, messageId } = {})`
 - `conversationMessageIndex(record)`
+- `unstampedMessage(message)`
+- `turnRevision(turn)`
+- `recordRevision(record)`
+- `orderedReplies(turn)`
 - `savedTurnFacts(turnId, turn)`
 
 ### `src/server/conversation/streams.js`
@@ -2430,6 +2443,7 @@ Exports
 - `verifyConversationStorageContract(storage, { runtime = false } = {})`
 Local functions
 - `turnFactsAndReads(transaction)`
+- `verifyRevisions(storage, scope)`
 
 ### `src/testing/nativeCodex.js`
 Exports

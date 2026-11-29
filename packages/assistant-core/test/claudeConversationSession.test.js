@@ -61,7 +61,7 @@ test("a warm Claude send neither rescans the whole transcript nor authorizes its
   authorizations.length = 0;
   assert.equal((await f.conversation.send({ messageId: "second", text: "Hello again" })).status, "accepted");
   await f.conversation.wait();
-  assert.equal(scans, 2, "Only native catch-up history and the final snapshot read the whole log; admission uses message identity.");
+  assert.equal(scans, 1, "Only the final snapshot reads the whole log; native catch-up reads what changed since its last delivery, and admission uses message identity.");
   assert.equal(authorizations.filter(operation => operation === "send").length, 3,
     "Send shares one grant with its admission; dispatch and receipt admission authorize again.");
 });
@@ -2510,7 +2510,9 @@ test("completed Claude wake exclusions retain all product fingerprints only afte
         await tx.appendMessage(turnId, { role: "user", messageId, text, at: "2026-10-10T00:00:00.000Z" });
       }
     });
-    assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.seen, {});
+    const unseen = (await f.storage.read("conversation", tx => tx.readMetadata())).runtime;
+    assert.deepEqual(unseen.seen, {});
+    assert.equal(unseen.seenThrough, undefined);
     const receipt = await f.conversation.wake({ messageId: "internal-batch", text: "Read a number" },
       { excludedMessageIds: ["batch-a", "batch-b"] });
     const state = await f.conversation.wait();
@@ -2524,8 +2526,9 @@ test("completed Claude wake exclusions retain all product fingerprints only afte
     assert.equal(frame.uuid, nativeMessageId);
     assert.doesNotMatch(frame.message.content, /Product A|Product B/);
     const { runtime } = await f.storage.read("conversation", tx => tx.readMetadata());
-    assert.ok(runtime.seen["000001/user/"]);
-    assert.ok(runtime.seen["000002/user/"]);
+    // The delivery's cursor covers both product messages as they are, so no later send delivers them.
+    const changedSince = await f.storage.read("conversation", tx => tx.readChangesAfter(runtime.seenThrough));
+    assert.deepEqual(changedSince.turns.filter(turn => ["000001", "000002"].includes(turn.turnId)), []);
     assert.equal(runtime.request, undefined);
     const internal = await f.storage.read("conversation", tx => tx.readTurn(receipt.turnId));
     assert.equal(internal.system.messageId, "internal-batch");

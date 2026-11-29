@@ -4,7 +4,7 @@ import { normalizeConversationConfiguration } from "./configuration.js";
 import { hasUnfinishedConversationRewind, createConversationRuntimeReplacement,
   releaseConversationRuntimeBinding, finishConversationRuntimeReplacement,
   conversationNativeIdentity } from "./runtimeStateUpgrade.js";
-import { createConversationChangeover, conversationContinuity, conversationHistoryVersions } from "./continuity.js";
+import { createConversationChangeover, conversationContinuity, conversationHistoryVersions, keepsConversationRevisions } from "./continuity.js";
 import { failure } from "./conversationRefusals.js";
 import { pendingSuccessor, retainedSegments } from "./conversationReads.js";
 
@@ -67,7 +67,9 @@ function createConversationReplacement({ storage, providers, events, entries, re
         const replacement = createConversationChangeover({ state: entry.conversation.state,
           identity: entry.conversation.identity, presentation: entry.conversation.presentation,
           agent: { async closeSession() { await entry.provider.dispose({ changeover: true, forgetConversationBinding: true }); return { ok: true }; } } });
-        nativeResult = await replacement.replace({ engineId: entry.engine, messages: await entry.conversation.transcript.history(),
+        const history = await reads.nativeHistory(entry);
+        nativeResult = await replacement.replace({ engineId: entry.engine,
+          ...(history ? { history } : { messages: await entry.conversation.transcript.history() }),
           operationId: input.operationId, expectedId: input.expectedSegmentId.startsWith(`${entry.engine}:`)
             ? input.expectedSegmentId.slice(entry.engine.length + 1) : "", handover: input.briefing || "" });
         if (retry && saved.replacement.status === "accepted") {
@@ -120,6 +122,7 @@ function createConversationReplacement({ storage, providers, events, entries, re
         const current = metadata.runtime;
         current.predecessors.push({ segmentId: current.segmentId, engine: current.engine,
           configuration: current.configuration, binding: current.binding, seen: current.seen,
+          ...(current.seenThrough !== undefined ? { seenThrough: current.seenThrough } : {}),
           request: current.request, successorId: current.segmentId, replacement: request });
         current.configuration = structuredClone(configuration);
         await transaction.writeMetadata(metadata);
@@ -129,7 +132,6 @@ function createConversationReplacement({ storage, providers, events, entries, re
       return receipt;
     }
     if (!pending) {
-      const history = (await reads.readTranscript(entry)).filter(turn => !turn.metadata?.runtime?.supersededBy);
       let destination = null;
       if (selection) {
         if (retainNativeBinding) destination = state;
@@ -139,13 +141,22 @@ function createConversationReplacement({ storage, providers, events, entries, re
         }
       }
       if (engine !== "api" && (input.briefing || "").length > maximumContinuity) throw new Error("The continuity briefing exceeds the configured history budget.");
+      // Only a new API segment reads the transcript: its briefing, and the history it starts from (a
+      // revision, when the storage keeps them).
+      let started = null;
+      if (!destination && engine === "api") {
+        const seenThrough = await storage.read(entry.id, transaction => keepsConversationRevisions(transaction) ? transaction.readRevision() : undefined);
+        started = { seenThrough, history: (await reads.readTranscript(entry)).filter(turn => !turn.metadata?.runtime?.supersededBy) };
+      }
       const continuity = destination ? { text: destination.continuity, attachments: destination.continuityAttachments || [] }
-        : engine === "api" ? conversationContinuity({ history, briefing: input.briefing, maximumCharacters: maximumContinuity })
+        : started ? conversationContinuity({ history: started.history, briefing: input.briefing, maximumCharacters: maximumContinuity })
           : { text: undefined, attachments: [] };
       pending = createConversationRuntimeReplacement({ request, engine, configuration: structuredClone(configuration),
         reason: selection ? state.engine === engine ? "model-change" : "engine-change" : input.reason,
         segmentId: destination?.segmentId || randomUUID(), continuity,
-        seen: destination ? destination.seen : engine === "api" ? conversationHistoryVersions(history) : {}, destination });
+        ...(destination ? { seen: destination.seen, seenThrough: destination.seenThrough }
+          : started?.seenThrough !== undefined ? { seen: {}, seenThrough: started.seenThrough }
+            : { seen: started ? conversationHistoryVersions(started.history) : {} }), destination });
     }
 
     function saveReplacement() {

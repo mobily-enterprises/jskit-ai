@@ -3,6 +3,10 @@ import { prepareCopiedConversationAgentRun } from "./agentRun.js";
 
 const engines = new Set(["api", "claude", "codex", "opencode"]);
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
+// A saved history cursor (seenThrough) is a storage revision.
+const badCursor = value => Object.hasOwn(value, "seenThrough") && (!Number.isSafeInteger(value.seenThrough) || value.seenThrough < 0);
+// The history cursor a segment or request keeps, as its own fields.
+const cursorOf = value => value.seenThrough === undefined ? {} : { seenThrough: value.seenThrough };
 
 function invalid(message) {
   throw Object.assign(new Error(message), { code: "conversation_runtime_upgrade_unavailable" });
@@ -18,7 +22,7 @@ export function hasUnfinishedConversationRewind(runtime) {
 function validateSegment(segment) {
   if (!object(segment) || !engines.has(segment.engine) || typeof segment.segmentId !== "string" ||
       !segment.segmentId || !object(segment.configuration) || !object(segment.seen) ||
-      Object.values(segment.seen).some(value => typeof value !== "string") ||
+      Object.values(segment.seen).some(value => typeof value !== "string") || badCursor(segment) ||
       Object.hasOwn(segment, "preparedAt") && typeof segment.preparedAt !== "string") {
     invalid("Conversation runtime has an unsupported segment. Inspect its saved state before upgrading.");
   }
@@ -55,7 +59,7 @@ function inspectRequest(request, segment, version, warnings) {
     if (typeof request.attempted !== "boolean" || request.attempted &&
         (typeof threadId !== "string" || !threadId || request.threadId !== threadId || typeof request.message !== "string") ||
         Object.hasOwn(request, "message") && (typeof request.message !== "string" || typeof request.displayMessage !== "string" ||
-          !Array.isArray(request.displayAttachments) || !Array.isArray(request.attachmentIds) || !object(request.seen)) ||
+          !Array.isArray(request.displayAttachments) || !Array.isArray(request.attachmentIds) || !object(request.seen) || badCursor(request)) ||
         Object.hasOwn(request, "contextText") && (typeof request.contextText !== "string" || !Array.isArray(request.contextAttachments)) ||
         Object.hasOwn(request, "attachmentManifest") && typeof request.attachmentManifest !== "string") {
       invalid("A native delivery journal has an unsupported frozen prompt or identity. Inspect it before upgrading.");
@@ -84,27 +88,33 @@ function inspectRequest(request, segment, version, warnings) {
 }
 
 /** Literal replacement state assembly shared by live and explicit offline callers. */
-export function createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, destination }) {
+export function createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, seenThrough, destination }) {
   return { request, engine, configuration, reason, segmentId,
-    continuity: continuity.text, continuityAttachments: continuity.attachments, seen,
+    continuity: continuity.text, continuityAttachments: continuity.attachments, seen, ...cursorOf({ seenThrough }),
     ...(destination ? { binding: destination.binding || null, submission: destination.request } : {}) };
 }
 
 export function releaseConversationRuntimeBinding(state, pending, request, engine) {
   state.predecessors.push({ segmentId: state.segmentId, engine: state.engine,
-    configuration: state.configuration, binding: state.binding, seen: state.seen,
+    configuration: state.configuration, binding: state.binding, seen: state.seen, ...cursorOf(state),
     continuity: state.continuity, continuityAttachments: state.continuityAttachments, request: state.request,
     successorId: pending.segmentId, replacement: request,
     ...(pending.preparedAt ? { preparedAt: pending.preparedAt } : {}) });
+  delete state.seenThrough;
   Object.assign(state, { engine, configuration: pending.configuration, binding: pending.binding,
-    segmentId: pending.segmentId, continuity: pending.continuity, continuityAttachments: pending.continuityAttachments, seen: pending.seen });
+    segmentId: pending.segmentId, continuity: pending.continuity, continuityAttachments: pending.continuityAttachments, seen: pending.seen,
+    ...cursorOf(pending) });
   if (pending.submission) state.request = pending.submission;
   else delete state.request;
 }
 
 export function finishConversationRuntimeReplacement(state, { engine, selection, retireNative, pending, value }) {
   if (value) {
-    if (engine !== "api") state.seen = value.engines[engine].seen;
+    if (engine !== "api") {
+      state.seen = value.engines[engine].seen;
+      delete state.seenThrough;
+      Object.assign(state, cursorOf(value.engines[engine]));
+    }
     state.lastEngine = value.lastEngine;
   } else if (engine !== "api" &&
       (!selection || retireNative === true || engine === "opencode" && !pending.binding.sessionId)) {

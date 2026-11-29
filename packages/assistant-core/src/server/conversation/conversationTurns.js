@@ -1,7 +1,7 @@
 import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { createConversationTools } from "./tools.js";
 import { conversationAttachmentIds } from "./attachments.js";
-import { conversationHistoryVersions, conversationRequestText } from "./continuity.js";
+import { conversationHistoryVersions, conversationRequestText, keepsConversationRevisions } from "./continuity.js";
 import { failure, stateErrorFields } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
 
@@ -189,7 +189,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
           if (request.turnId && request.accepted && !request.finished &&
               (nativeOwner && driver.canonicalTranscript || request.nativeTurnId === turnId)) {
             const versions = await turnDelivery.writeProgress(active, transaction, request, completedStatus, completedError);
-            if (engine === "api") Object.assign(metadata.runtime.seen, versions);
+            if (engine === "api") await turnDelivery.recordApiHistory(metadata.runtime, transaction, versions);
             else written.push(await transaction.readTurn(request.turnId));
           }
         }
@@ -413,8 +413,9 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
               : [{ type: "text", text: `(Files attached to this message, no longer shown: ${message.attachments.map(file => file.fileName).join(", ")}.)` }];
           }
         }
-        // The versions saved before a summary still stand for the turns it covers.
-        const seen = summary ? { ...metadata.runtime.seen, ...conversationHistoryVersions(activeHistory) }
+        // The versions saved before a summary still stand for the turns it covers. A storage that keeps
+        // revisions records a revision instead (recordApiHistory).
+        const seen = () => summary ? { ...metadata.runtime.seen, ...conversationHistoryVersions(activeHistory) }
           : conversationHistoryVersions(activeHistory);
         const priorFiles = await readAttachments(metadata.runtime.continuityAttachments || []);
         // The application's note for this turn goes before the request, to the model alone: the saved
@@ -423,14 +424,16 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         if (typeof note !== "string") throw new TypeError("An API turn note must be a string.");
         const input = { ...initial.input, text: [note, conversationRequestText(initial.input)].filter(Boolean).join("\n\n"), contextText: "",
           content: [...priorFiles.content, ...files.content] };
+        let sent;
         await storage.write(entry.id, async transaction => {
           const metadata = await transaction.readMetadata();
-          metadata.runtime.request.seen = seen;
+          sent = keepsConversationRevisions(transaction) ? {} : seen();
+          metadata.runtime.request.seen = sent;
           metadata.runtime.request.attachments = files.attachments;
           await transaction.writeMetadata(metadata);
         });
         const completion = await entry.provider.run({ ...providerInput, input, signal: active.controller.signal, continuity, history, requestHistory,
-          beforeDispatch: () => turnDelivery.beforeDispatch(entry, active, initial), accept: () => turnDelivery.admit(entry, active, initial, seen),
+          beforeDispatch: () => turnDelivery.beforeDispatch(entry, active, initial), accept: () => turnDelivery.admit(entry, active, initial, sent),
           ...(entry.conversation ? {} : { summary: summary?.text || "",
             saveSummary: saved => storage.write(entry.id, transaction => transaction.writeSummary(saved)) }) });
         if (completion?.metadata && Object.keys(completion.metadata).length) {
@@ -481,7 +484,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         for (const request of active.requests.values()) {
           if (request.accepted && !request.finished) {
             const versions = await turnDelivery.writeProgress(active, transaction, request, status, error);
-            if (engine === "api") Object.assign(metadata.runtime.seen, versions);
+            if (engine === "api") await turnDelivery.recordApiHistory(metadata.runtime, transaction, versions);
             else written.push(await transaction.readTurn(request.turnId));
           }
         }

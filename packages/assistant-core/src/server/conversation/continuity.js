@@ -51,6 +51,11 @@ function logNothing() {}
  * @param {{ inspect(expectedId: string): Promise<object> }} [options.identity] The native predecessor's identity.
  * @param {object} [options.presentation] How history is rendered for the native engine.
  * @param {(event: object) => void} [options.log] Receives each delivery event.
+ * A binding saved with a cursor (`seenThrough`) has seen every message as it was at that sequence of a
+ * history reader (ConversationHistoryReader), and `seen` holds the versions it has seen of messages
+ * changed since; one without keeps every version it has seen in `seen`. Given a reader, send() and
+ * remember() read only the messages changed after the cursor, and a binding without one is read in
+ * full once and then saves a cursor. Given a list of messages, they keep every version.
  * @param {boolean} [options.captureContext]
  * @param {boolean} [options.applicationMessages]
  * @param {number} [options.maximumInitialMessages]
@@ -81,15 +86,16 @@ export function createConversationChangeover({ state, transcript, agent, identit
     unconfirmedMessage = "The AI may have received this message, but delivery could not be confirmed. Retry this same message to check its receipt without sending it twice. You can still choose another AI."
   } = presentation;
 
-  async function readState({ engineId, messages }) {
+  async function readState({ engineId, messages, history }) {
     const saved = await state.read();
     if (saved !== undefined) return saved;
+    const existing = history ? (await history.readChangesAfter(-1)).messages : messages;
     // Existing conversations already have their current engine's native history.
     return {
       lastEngine: engineId,
       engines: {
         [engineId]: {
-          seen: Object.fromEntries(distinctMessages(messages).map((message) => [message.id, message.originalVersion || message.version]))
+          seen: Object.fromEntries(distinctMessages(existing).map((message) => [message.id, message.originalVersion || message.version]))
         }
       }
     };
@@ -97,20 +103,76 @@ export function createConversationChangeover({ state, transcript, agent, identit
 
   function rememberReplies(value, engineId, messages) {
     if (value.lastEngine !== engineId) return;
-    const seen = value.engines[engineId].seen;
+    const binding = value.engines[engineId];
+    const seen = binding.seen;
     // New replies from the last engine are already in that native conversation.
     // Preserve old fingerprints: an edited bubble still needs to be delivered.
     for (const message of distinctMessages(messages)) {
+      // A message the cursor covers was seen as it was then, so a later change to it is still delivered.
+      if (message.addedSequence <= binding.seenThrough) continue;
       if (message.engineId === engineId && !Object.hasOwn(seen, message.id)) {
         seen[message.id] = message.originalVersion || message.version;
       }
     }
   }
 
-  async function remember({ engineId, messages }) {
-    const value = await readState({ engineId, messages });
-    rememberReplies(value, engineId, messages);
+  async function remember({ engineId, messages, history }) {
+    const value = await readState({ engineId, messages, history });
+    const binding = value.engines[engineId];
+    const remembered = history && binding?.seenThrough !== undefined
+      ? (await history.readChangesAfter(binding.seenThrough)).messages
+      : history ? (await history.readChangesAfter(-1)).messages : messages;
+    rememberReplies(value, engineId, remembered);
     await state.write(value);
+  }
+
+  /**
+   * What the binding's engine has not seen of the history, and the binding that delivering it saves.
+   * @param {object} value The saved delivery record.
+   * @param {object} binding The engine's binding in it.
+   * @param {string} engineId
+   * @param {object[] | null} listed The history's distinct messages, when it is a list.
+   * @param {ConversationHistoryReader | undefined} history
+   * @param {Set<string>} excluded
+   */
+  async function missedHistory(value, binding, engineId, listed, history, excluded) {
+    if (history && binding.seenThrough !== undefined) {
+      const after = binding.seenThrough;
+      const { sequence, messages, removed } = await history.readChangesAfter(after);
+      const remembered = message => Object.hasOwn(binding.seen, message.id);
+      if (value.lastEngine === engineId) {
+        for (const message of messages) {
+          if (message.engineId === engineId && message.addedSequence > after && !remembered(message)) {
+            binding.seen[message.id] = message.originalVersion || message.version;
+          }
+        }
+      }
+      // The engine had a message when the cursor covers it or it was remembered since.
+      const known = message => message.addedSequence <= after || remembered(message);
+      const current = new Set(messages.map(message => message.id));
+      return { returning: true, changed: messages.filter(message => binding.seen[message.id] !== message.version), recent: [],
+        deleted: [...new Set(removed.filter(removal => known(removal) && !current.has(removal.id)).map(removal => removal.id))],
+        corrected: known, delivered: { seen: {}, seenThrough: sequence } };
+    }
+    if (history && !Object.keys(binding.seen).length && value.lastEngine !== engineId) {
+      // Joining: only the newest messages are sent, and one more than the excluded ones tells whether there are any.
+      const { sequence, messages } = await history.readRecentMessages(maximumInitialMessages + excluded.size + 1);
+      return { returning: false, changed: messages, recent: messages, deleted: [], corrected: () => false,
+        delivered: { seen: {}, seenThrough: sequence } };
+    }
+    let messages = listed;
+    let sequence;
+    if (history) {
+      ({ sequence, messages } = await history.readChangesAfter(-1));
+      rememberReplies(value, engineId, messages);
+      messages = distinctMessages(messages);
+    }
+    const snapshot = Object.fromEntries(messages.map((message) => [message.id, message.version]));
+    return { returning: Object.keys(binding.seen).length > 0,
+      changed: messages.filter((message) => binding.seen[message.id] !== message.version), recent: messages,
+      deleted: Object.keys(binding.seen).filter((id) => !Object.hasOwn(snapshot, id)),
+      corrected: message => Boolean(binding.seen[message.id]),
+      delivered: history ? { seen: {}, seenThrough: sequence } : { seen: snapshot } };
   }
 
   async function replace({ engineId, messages, operationId, expectedId, handover }) {
@@ -165,19 +227,26 @@ export function createConversationChangeover({ state, transcript, agent, identit
       code: unconfirmedCode, messageId, threadId, error: unconfirmedMessage };
   }
 
-  async function send({ engineId, messages: written, input, turnMetadata, completedEnvelope = false, excludedMessageIds = [], inspectOnly = false }) {
+  async function send({ engineId, messages: written, history, input, turnMetadata, completedEnvelope = false, excludedMessageIds = [], inspectOnly = false }) {
     if (typeof completedEnvelope !== "boolean" || !Array.isArray(excludedMessageIds) ||
         excludedMessageIds.some(id => typeof id !== "string" || !id.trim() || id.length > 128) ||
         new Set(excludedMessageIds).size !== excludedMessageIds.length || excludedMessageIds.length && !completedEnvelope) {
       throw new TypeError("Native history exclusions require a tracked completed envelope and exact message IDs.");
     }
     const excluded = new Set(excludedMessageIds);
-    const value = await readState({ engineId, messages: written });
+    const value = await readState({ engineId, messages: written, history });
     const binding = value.engines[engineId] ||= { seen: {} };
-    rememberReplies(value, engineId, written);
-    const messages = distinctMessages(written);
+    if (!history) rememberReplies(value, engineId, written);
+    const listed = history ? null : distinctMessages(written);
+    // The history's message with this id, when it is one `matches` accepts.
+    const find = async (messageId, matches) => {
+      if (!history) return listed.find(message => message.messageId === messageId && matches(message)) || null;
+      const message = await history.readMessage(messageId);
+      return message && matches(message) ? message : null;
+    };
+    const authored = message => message.role === "user" || applicationMessages && message.role === "application";
     const persist = () => state.write(value);
-    async function markDelivered(seen) {
+    async function markDelivered({ seen, seenThrough }) {
       const replacement = value.replacement;
       if (replacement?.engineId === engineId && replacement.status === "ready") {
         if (!binding.pending?.threadId || binding.pending.threadId === replacement.previous.conversationId) {
@@ -193,6 +262,8 @@ export function createConversationChangeover({ state, transcript, agent, identit
           successorConversationId: replacement.successorConversationId, acceptedAt: replacement.acceptedAt });
       }
       binding.seen = seen;
+      if (seenThrough === undefined) delete binding.seenThrough;
+      else binding.seenThrough = seenThrough;
       value.lastEngine = engineId;
       delete binding.pending;
       await persist();
@@ -202,8 +273,7 @@ export function createConversationChangeover({ state, transcript, agent, identit
     // Inspect that native message id on retry; never blindly replay it.
     if (binding.pending?.attempted) {
       const pending = binding.pending;
-      const savedReceipt = messages.some((message) => (message.role === "user" || applicationMessages && message.role === "application") &&
-        message.engineId === engineId && message.messageId === pending.messageId && message.receipt !== false);
+      const savedReceipt = await find(pending.messageId, message => authored(message) && message.engineId === engineId && message.receipt !== false);
       const receipt = savedReceipt ? { admission: "accepted" } : await agent.inspectMessageAdmission({
         messageId: pending.messageId, threadId: pending.threadId
       }).catch(() => null);
@@ -224,7 +294,7 @@ export function createConversationChangeover({ state, transcript, agent, identit
           ...(pending.data !== undefined ? { data: pending.data } : {}),
           turnMetadata: { ...pending.turnMetadata, ...turnMetadata }
         });
-        await markDelivered(pending.seen);
+        await markDelivered(pending);
         log({ event: "accepted", engineId, messageId: pending.messageId, threadId: pending.threadId, recovered: true });
         if (pending.messageId === input.messageId) {
           return { ok: true, delivered: true, messageId: input.messageId, threadId: pending.threadId };
@@ -232,8 +302,7 @@ export function createConversationChangeover({ state, transcript, agent, identit
       }
     }
 
-    const provisional = messages.find((message) => (message.role === "user" || applicationMessages && message.role === "application") &&
-      message.messageId === input.messageId && message.receipt === false);
+    const provisional = await find(input.messageId, message => authored(message) && message.receipt === false);
     // The original pending write precedes every native dispatch. A retained
     // false attempt for this exact input proves it has not crossed that boundary
     // (or the native owner explicitly rejected it before writing).
@@ -246,15 +315,13 @@ export function createConversationChangeover({ state, transcript, agent, identit
     if (!provisional && await transcript.hasMessage(input.messageId)) {
       return { ok: true, delivered: true, messageId: input.messageId, duplicate: true };
     }
-    const snapshot = Object.fromEntries(messages.map((message) => [message.id, message.version]));
-    const returning = Object.keys(binding.seen).length > 0;
-    const changed = messages.filter((message) => binding.seen[message.id] !== message.version);
+    const { returning, changed, recent, deleted, corrected, delivered: seenAfter } =
+      await missedHistory(value, binding, engineId, listed, history, excluded);
     const renderChanged = changed.filter(message => !excluded.has(message.messageId));
-    const deleted = Object.keys(binding.seen).filter((id) => !Object.hasOwn(snapshot, id));
     const switched = value.lastEngine !== engineId;
     // Returning conversations select missed/edited bubbles independently of
     // the initial message window. The total byte budget applies to both paths.
-    let catchup = (returning ? changed : maximumInitialMessages ? messages.slice(-maximumInitialMessages) : [])
+    let catchup = (returning ? changed : maximumInitialMessages ? recent.slice(-maximumInitialMessages) : [])
       .filter(message => !excluded.has(message.messageId));
     let pending = binding.pending;
     if (pending && pending.messageId !== input.messageId) {
@@ -274,11 +341,11 @@ export function createConversationChangeover({ state, transcript, agent, identit
           throw new TypeError("Native history requires an available positive byte limit.");
         }
       }
-      const encoded = catchup.map(({ version, originalVersion, receipt, ...message }) => JSON.stringify({
+      const encoded = catchup.map(({ version, originalVersion, receipt, addedSequence, ...message }) => JSON.stringify({
         ...message,
         ...(!returning && typeof message.text === "string" && message.text.length > maximumInitialMessageCharacters
           ? { text: message.text.slice(0, maximumInitialMessageCharacters) } : {}),
-        ...(binding.seen[message.id] ? { corrected: true } : {})
+        ...(corrected({ ...message, addedSequence }) ? { corrected: true } : {})
       }));
       const envelopeBytes = Buffer.byteLength(JSON.stringify({ messages: [], removedMessageIds: deleted }));
       let first = 0;
@@ -317,7 +384,7 @@ export function createConversationChangeover({ state, transcript, agent, identit
         displayAttachments: input.displayAttachments || input.attachments || [],
         attachmentIds: input.attachmentIds || [],
         ...(input.data !== undefined ? { data: structuredClone(input.data) } : {}),
-        seen: snapshot, attempted: false,
+        ...seenAfter, attempted: false,
         ...(captureContext && needsContext ? {
           contextText: preamble.slice(0, preamble.length - String(input.message || "").length - "\n\nUser's message:\n".length),
           contextAttachments: [...new Map(catchup.flatMap(message => message.attachments || [])
@@ -326,7 +393,7 @@ export function createConversationChangeover({ state, transcript, agent, identit
       };
       await persist();
       log({ event: "prepared", engineId, messageId: input.messageId,
-        returning, messageCount: catchup.length, correctionCount: catchup.filter((m) => binding.seen[m.id]).length,
+        returning, messageCount: catchup.length, correctionCount: catchup.filter(corrected).length,
         removedCount: deleted.length, promptCharacters: preamble.length });
     }
     const { onPromptSending = ignorePromptSending, onPromptRejected = ignorePromptRejection } = input;
@@ -355,7 +422,7 @@ export function createConversationChangeover({ state, transcript, agent, identit
       }
     } : input);
     if (delivered?.delivered === true) {
-      await markDelivered(pending?.seen || snapshot);
+      await markDelivered(pending || seenAfter);
       if (pending) log({ event: "accepted", engineId, messageId: input.messageId, threadId: pending.threadId });
     }
     return delivered;
@@ -397,10 +464,81 @@ function writtenMessages(history, native = false) {
       ...(message.attachments?.length ? { attachments: message.attachments } : {}),
       ...(native ? { engineId: turn.metadata?.runtime?.engine,
         originalVersion: turn.metadata?.nativeMessageVersions?.[conversationMessageIdentity(turn.turnId, message)] } : {}),
+      // A turn read with its revision stamps (readChangesAfter) gives each message's.
+      ...(message.transcriptRevision ? { addedSequence: message.transcriptRevision.added, changedSequence: message.transcriptRevision.changed } : {}),
       version: conversationMessageVersion(message, { includeData: true }) })));
 }
 
 export const conversationNativeMessages = history => writtenMessages(history, true);
+
+/**
+ * @typedef {object} ConversationHistoryReader
+ * The changeover's reads of a conversation's history, in history()'s message shape (conversationNativeMessages,
+ * with distinct ids), each at a sequence that grows with every change to it.
+ * @property {(sequence: number) => Promise<{ sequence: number, messages: object[], removed: { id: string, addedSequence: number }[] }>} readChangesAfter
+ *   The messages added or changed after `sequence` (-1 is every message), each with the `addedSequence` it was
+ *   first added at (0 for one saved before sequences were kept); the messages removed after it, with theirs;
+ *   and the history's sequence now.
+ * @property {(limit: number) => Promise<{ sequence: number, messages: object[] }>} readRecentMessages
+ *   The newest `limit` messages, and the history's sequence now.
+ * @property {(messageId: string) => Promise<object | null>} readMessage The message with this messageId.
+ */
+
+/**
+ * The history reader over a conversation saved in storage that keeps revisions: its transactions offer
+ * readRevision(), readChangesAfter() and findMessageTurnId(), as createConversationStorage's do.
+ * @param {(operation: (transaction: object) => Promise<any>) => Promise<any>} read Runs a read of the conversation.
+ * @param {(turn: object) => boolean} [shown] Whether a saved turn is part of the history.
+ * @returns {ConversationHistoryReader}
+ */
+export function storedConversationHistory(read, shown = () => true) {
+  const messagesOf = turn => shown(turn) ? distinctMessages(writtenMessages([turn], true)) : [];
+  return Object.freeze({
+    readChangesAfter: after => read(async transaction => {
+      const { revision, turns } = await transaction.readChangesAfter(after);
+      const messages = [];
+      const removed = [];
+      for (const turn of turns) {
+        if (isCompletedEnvelopeTurn(turn)) continue;
+        if (!shown(turn)) {
+          // A turn the application took out of the history (supersededBy) takes all its messages out with it.
+          for (const { id, addedSequence = 0 } of distinctMessages(writtenMessages([turn], true))) removed.push({ id, addedSequence });
+          continue;
+        }
+        for (const { changedSequence = 0, addedSequence = 0, ...message } of messagesOf(turn)) {
+          if (changedSequence > after) messages.push({ ...message, addedSequence });
+        }
+        // A reply replaceAssistant dropped had the identity distinctMessages gave it in its turn.
+        for (const removal of turn.messages.flatMap(message => message.transcriptRemovals || [])) {
+          if (removal.removed > after) removed.push({ addedSequence: removal.added,
+            id: `${conversationMessageIdentity(turn.turnId, removal)}${removal.messageId || removal.position + 1}` });
+        }
+      }
+      return { sequence: revision, messages, removed };
+    }),
+    readRecentMessages: limit => read(async transaction => {
+      const sequence = await transaction.readRevision();
+      const ids = await transaction.listTurnIds();
+      const messages = [];
+      for (let index = ids.length - 1; index >= 0 && messages.length < limit; index -= 1) {
+        const turn = await transaction.readTurn(ids[index]);
+        if (turn) messages.unshift(...messagesOf(turn));
+      }
+      return { sequence, messages: limit ? messages.slice(-limit) : [] };
+    }),
+    readMessage: messageId => read(async transaction => {
+      const turnId = await transaction.findMessageTurnId(messageId);
+      const turn = turnId ? await transaction.readTurn(turnId) : null;
+      return turn && messagesOf(turn).find(message => message.messageId === messageId) || null;
+    })
+  });
+}
+
+/** Whether a storage transaction keeps the revisions storedConversationHistory reads. */
+export function keepsConversationRevisions(transaction) {
+  // readable-check: allow method-probe - optional operation: a storage that keeps revisions offers the changeover its change reads
+  return ["readRevision", "readChangesAfter", "findMessageTurnId"].every(method => typeof transaction[method] === "function");
+}
 
 export function conversationHistoryVersions(history) {
   return Object.fromEntries(distinctMessages(writtenMessages(history)).map(message => [message.id, message.version]));

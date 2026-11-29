@@ -1,6 +1,6 @@
 import { conversationAttachmentManifest } from "../../shared/conversation/attachments.js";
 import { createConversationAttachmentReader } from "./attachments.js";
-import { conversationHistoryVersions, conversationNativeMessages, conversationRequestText } from "./continuity.js";
+import { conversationHistoryVersions, conversationNativeMessages, conversationRequestText, keepsConversationRevisions } from "./continuity.js";
 import { ignorePromptRejection, ignorePromptSending } from "./nativeCommandCallbacks.js";
 import { deliveryFailure, failure } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
@@ -38,6 +38,21 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
   const authoredRequestRecord = request => ({ ...request.input, at: request.at,
     ...(request.completedEnvelope ? { completedEnvelope: true, excludedMessageIds: request.excludedMessageIds } : {}),
     ...(typeof request.nativeToolAttempt === "boolean" ? { nativeToolAttempt: request.nativeToolAttempt } : {}) });
+
+  /**
+   * Records in the API engine's state the history its requests have sent: with revisions, the revision
+   * through this transaction's writes (`seenThrough`), and without, each version (`versions`).
+   * @param {object} runtime The runtime state being saved.
+   * @param {object} transaction
+   * @param {Record<string, string>} versions
+   * @param {boolean} [replace] Whether `versions` are all the API has sent.
+   */
+  async function recordApiHistory(runtime, transaction, versions, replace = false) {
+    if (keepsConversationRevisions(transaction)) {
+      runtime.seen = {};
+      runtime.seenThrough = await transaction.readRevision();
+    } else runtime.seen = replace ? versions : Object.assign(runtime.seen, versions);
+  }
 
   /**
    * Saves a request's progress on its turn, and returns the history versions it wrote.
@@ -96,7 +111,7 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
       if (metadata.runtime.request?.messageId !== request.input.messageId) throw new Error("The pending conversation message changed before admission.");
       if (previous !== request && !previous.finished) {
         const versions = await writeProgress(active, transaction, previous, "running", "", { continuedBy: request.input.messageId });
-        if (active.engine === "api") Object.assign(metadata.runtime.seen, versions);
+        if (active.engine === "api") await recordApiHistory(metadata.runtime, transaction, versions);
       }
       let id;
       if (conversationTurn) {
@@ -119,7 +134,8 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
             ...(nativeTurnId ? { nativeTurnId } : {}) }) } } });
       }
       if (active.engine === "api") {
-        metadata.runtime.seen = { ...(seen || metadata.runtime.seen), ...conversationHistoryVersions([await transaction.readTurn(id)]) };
+        await recordApiHistory(metadata.runtime, transaction,
+          { ...(seen || metadata.runtime.seen), ...conversationHistoryVersions([await transaction.readTurn(id)]) }, true);
         metadata.runtime.lastEngine = active.engine;
         delete metadata.runtime.request;
       }
@@ -208,8 +224,10 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
    * @param {(input: object) => Promise<unknown>} dispatch Runs the engine with the prepared input.
    */
   async function deliverNative(entry, active, request, dispatch) {
-    // A bound conversation supplies its own native history below.
-    const history = entry.conversation ? [] : (await reads.readTranscript(entry)).filter(turn => !turn.metadata?.runtime?.supersededBy);
+    // The changeover reads what the engine missed through the history reader, or, without one, the whole
+    // history: a bound conversation's own, or the saved turns.
+    const history = await reads.nativeHistory(entry);
+    const savedTurns = async () => (await reads.readTranscript(entry)).filter(turn => !turn.metadata?.runtime?.supersededBy);
     let completion;
     let committed;
     let rendered;
@@ -336,7 +354,9 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
               displayAttachments, attachmentIds: rendered.attachmentIds,
               attachmentManifest,
               ...(rendered.contextText !== undefined ? { contextText: rendered.contextText, contextAttachments: rendered.contextAttachments } : {}),
-              seen: pending?.seen || conversationHistoryVersions(history), attempted: true, threadId, turnMetadata,
+              seen: pending?.seen || conversationHistoryVersions(await savedTurns()),
+              ...(pending?.seen && pending.seenThrough !== undefined ? { seenThrough: pending.seenThrough } : {}),
+              attempted: true, threadId, turnMetadata,
               ...(request.operation === "steer" ? { steering: true } : {}) };
             await transaction.writeMetadata(metadata);
           });
@@ -357,7 +377,8 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
       const delivered = entry.conversation && request.input.goal
         ? await dispatchPrepared(input)
         : await delivery.nativeChangeover(entry, request.context, request, dispatchPrepared, active.controller.signal).send({ engineId: active.engine,
-          messages: entry.conversation ? await entry.conversation.transcript.history() : conversationNativeMessages(history),
+          ...(history ? { history } : { messages: entry.conversation ? await entry.conversation.transcript.history()
+            : conversationNativeMessages(await savedTurns()) }),
           ...(entry.conversation ? { turnMetadata: { engineId: active.engine } } : {}),
           ...(request.completedEnvelope ? { completedEnvelope: true, excludedMessageIds: request.excludedMessageIds } : {}), input });
       if (!delivered?.delivered) {
@@ -402,6 +423,7 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
   }
 
   return Object.freeze({
+    recordApiHistory,
     writeProgress,
     admit,
     attachmentReader,

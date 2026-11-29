@@ -1550,6 +1550,8 @@ transcript service. All the others are mandatory for `createConversationRuntime(
 | `writeMetadata(value)` | Replace conversation metadata within this transaction, committing atomically with its turn/message changes. |
 | `updateTurnMetadata(turnId, patch)` | Shallow-merge a detached patch into an existing turn's metadata; preserve unrelated keys and reject absent turns. |
 | `readTurnsAfter(turnId)` | Detached snapshots of the turns after that turn, oldest first, as `readTurn` returns them; `""` reads every turn. Reject an absent turn. |
+| `readRevision()` | Optional, with `readChangesAfter`. The conversation's revision: a whole number that each write changing a turn raises by one, a write's own changes included. |
+| `readChangesAfter(revision)` | Optional, with `readRevision`. `{ revision, turns }`: the revision now and the turns a write changed after `revision` (`-1` is every turn), in `listTurnIds()` order, with their revision stamps (below). With both, a native engine's send reads only what changed since its last delivery; without them, each send reads the whole transcript. |
 | `readSummary()` | The API compaction summary `{ text, throughTurnId }` (the last turn it covers), detached, or null. |
 | `writeSummary({ text, throughTurnId })` | Replace that summary within this transaction; reject empty text or an absent turn. Messages are never deleted. |
 
@@ -1566,6 +1568,17 @@ an in-process promise queue alone does not provide that guarantee.
 
 `readConversationLog(scope, { afterTurnId })` reads only the turns after that turn,
 through the transaction's `readTurnsAfter`.
+
+`createConversationStorage()` keeps the revisions, so the memory, file and
+assistant-runtime SQL storages have both reads. Its stamps live in the saved
+record: a message a write adds or changes keeps `transcriptRevision: { added,
+changed }`, a turn whose metadata it changes keeps `metadata.transcriptRevision`,
+and the replies `replaceAssistant` drops are kept as `transcriptRemovals` on the
+reply that stays. An adapter saves them as it saves a message's other fields and a
+turn's metadata, and `readTurn` returns none of them. A message written to the
+backing store around the storage, such as a row inserted directly, has no stamps:
+it counts as written before every delivery, so an engine returning to the
+conversation is not told of it.
 
 The service exposes `readConversationLog`, `readConversationLogPage`,
 `conversationMessageIdExists`, `writeConversationUserMessage`,
@@ -1598,7 +1611,11 @@ await verifyConversationStorageContract(storage, { runtime: true });
 Those checks cover scoped isolation, concurrent duplicate writes, stable
 ordering, pagination, final replacement, attachments and detached reads, and,
 for a transaction that offers `listTurnFacts()`, that its facts agree with
-`readTurn` for every turn, inside a rolled-back write too when `runtime: true`. An
+`readTurn` for every turn, inside a rolled-back write too when `runtime: true`.
+With `runtime: true`, a storage that keeps revisions is checked too: a write
+that changes a turn takes the next revision, one that changes nothing or fails
+keeps it, inside the write as after it, and `readChangesAfter` returns exactly
+the changed turns with the stamps saved. An
 adapter selected with `runtime: true` also checks all metadata operations, scope
 isolation, patch preservation, combined transcript/metadata rollback, reading the
 turns after a turn and the saved, scoped and rolled-back compaction summary. Use a
@@ -1963,7 +1980,23 @@ history. Returning to OpenCode restores only a binding for that integration; an
 unselected account change still fails its identity guard. Selection never submits
 a prompt or replays a retained failed or uncertain request. Before
 the next request, JSKIT supplies missed messages, corrections and removed message
-identities as quoted history. Unchanged messages are not injected again. All
+identities as quoted history. Unchanged messages are not injected again.
+
+Each engine's delivery record is a cursor, `seenThrough`: the storage revision its
+last delivery covered, with the versions of its own replies written since. A send
+reads only the turns changed after it (`readChangesAfter`) and saves one number,
+so what it reads and writes does not grow with the conversation. A record an
+earlier release saved, the version of every message delivered, is compared with
+the whole transcript once, at that engine's next send (the API engine's when the
+conversation opens), and then becomes a cursor. Two cases are delivered once that
+the list of versions did not deliver: an edit changed back to its earlier text
+before the next delivery is sent as a correction, since the cursor sees that the
+message changed, not that it changed back; and the messages of a turn the
+application hid (`metadata.runtime.supersededBy`) before a delivery are reported
+removed again if that turn changes later. A storage without the revision reads,
+and a bound conversation whose transcript does not offer the changeover's
+`readChangesAfter`, `readRecentMessages` and `readMessage`, keep the list of
+versions and read the whole history at each send, as before. All
 corrections are included, even outside the recent-history window; if they exceed
 `maxContinuityCharacters`, delivery fails with an instruction to renew the context
 with a briefing. Nothing is silently dropped. The application remains responsible

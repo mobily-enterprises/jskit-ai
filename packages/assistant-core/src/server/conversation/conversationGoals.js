@@ -97,8 +97,8 @@ function createConversationGoals({ events, entries, reads, sending, stopping, ca
       if (entry.storageFailure) throw entry.storageFailure;
       if (entry.executionFailure) throw entry.executionFailure;
       if (messageCommand) {
-        const history = await reads.readTranscript(entry);
-        const existing = history.find(turn => submittedMessage(turn)?.messageId === input.messageId);
+        // The message's own turn, found by its id: never a read of every turn.
+        const existing = await reads.findSubmittedTurn(entry, input.messageId);
         if (existing) {
           if (!entry.conversation && !isDeepStrictEqual(submittedMessage(existing).goal, goal)) throw failure("This messageId already belongs to different content.", "conversation_message_id_content_conflict", 409, { messageCode: "assistant.conversation.messageIdContentConflict" });
           return { receipt: { status: "accepted", messageId: input.messageId, turnId: existing.turnId, origin: "user", duplicate: true } };
