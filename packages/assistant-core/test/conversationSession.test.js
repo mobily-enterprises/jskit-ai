@@ -1346,6 +1346,20 @@ test("a saved running turn is marked interrupted and its accepted message is not
   assert.equal(f.requests.length, 0);
 });
 
+test("a turn set running after an open looked is marked interrupted at the next open", async t => {
+  const storage = createMemoryConversationStorage();
+  const turn = (id, messageId, status) => storage.write("one", transaction => transaction.appendMessage(id, { messageId, text: messageId,
+    role: "user", at: new Date().toISOString(), attachments: [], turnMetadata: { runtime: { engine: "api", segmentId: "initial", status } } }));
+  await storage.write("one", transaction => transaction.writeMetadata({ runtime: { version: 3, lastEngine: "api", segmentId: "initial",
+    predecessors: [], seen: {}, engine: "api", configuration } }));
+  await turn("000001", "answered", "complete");
+  await (await fixture(t, { storage, resume: true })).runtime.close();
+  // A run the application's restart cut short, after that open.
+  await turn("000002", "cut-short", "running");
+  const f = await fixture(t, { storage, resume: true });
+  assert.deepEqual((await f.conversation.read()).conversationLog.map(row => row.metadata.runtime.status), ["complete", "interrupted"]);
+});
+
 test("limits and unsupported operations fail explicitly without silently changing the request", async t => {
   const f = await fixture(t, { limits: { maxOutputCharacters: 3 } });
   await assert.rejects(f.conversation.send({ ...input, attachments: [{ id: "one" }] }), { code: "conversation_attachment_ids_only" });

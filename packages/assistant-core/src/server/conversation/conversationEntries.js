@@ -239,17 +239,20 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
         } else if (metadata.runtime.request) {
           metadata.runtime.request.error = "The previous submission was interrupted. Check delivery before submitting it again.";
         }
-        for (const id of await transaction.listTurnIds()) {
-          const turn = await transaction.readTurn(id);
+        for await (const turn of turnsSinceLastOpen(transaction, metadata.runtime)) {
           if (turn.metadata?.runtime?.status === "running") {
-            await transaction.updateTurnMetadata(id, { runtime: { ...turn.metadata.runtime,
+            await transaction.updateTurnMetadata(turn.turnId, { runtime: { ...turn.metadata.runtime,
               status: "interrupted", error: "The application restarted before this answer completed. The request was not replayed." } });
           }
         }
+        if (keepsConversationRevisions(transaction)) metadata.runtime.openedThrough = await transaction.readRevision();
       } else {
         driver.validateConfiguration(configuration);
+        const empty = !(await transaction.listTurnIds()).length;
         metadata.runtime = { version: 3, segmentId: randomUUID(), engine: entry.engine, configuration: structuredClone(configuration), predecessors: [], seen: {},
-          lastEngine: (await transaction.listTurnIds()).length ? "" : entry.engine };
+          lastEngine: empty ? entry.engine : "" };
+        // A conversation without turns has no work a restart interrupted: later opens look only at what changes.
+        if (empty && keepsConversationRevisions(transaction)) metadata.runtime.openedThrough = await transaction.readRevision();
         if (driver.createBinding) metadata.runtime.binding = await driver.createBinding();
       }
       // An API segment's list of every version it has sent becomes a revision (seenThrough), once:
@@ -264,6 +267,22 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
       return metadata.runtime.binding;
     });
     entry.provider = await openProvider(entry, entry.driver, binding, entry.segmentId);
+  }
+
+  /**
+   * The turns an open looks at for work a restart interrupted. A turn is set running by a write, so it is
+   * one changed since the last open looked (openedThrough, a storage revision); a conversation no open has
+   * looked at that way yet, or a storage without revisions, has every turn looked at, one at a time.
+   * @param {object} transaction
+   * @param {object} runtime The saved runtime state.
+   */
+  async function* turnsSinceLastOpen(transaction, runtime) {
+    const after = runtime.openedThrough;
+    if (keepsConversationRevisions(transaction) && Number.isSafeInteger(after) && after >= 0) {
+      yield* (await transaction.readChangesAfter(after)).turns;
+      return;
+    }
+    for (const id of await transaction.listTurnIds()) yield await transaction.readTurn(id);
   }
 
   /** @param {HostConversation} conversation */

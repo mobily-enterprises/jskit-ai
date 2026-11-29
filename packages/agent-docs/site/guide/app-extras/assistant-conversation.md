@@ -2411,7 +2411,10 @@ delivery and require receipt inspection before any resend.
 
 Saved turns distinguish complete, failed, cancelled and interrupted work. Error
 messages are not assistant replies. After restart, accepted work is marked
-interrupted and is never replayed. API reservations interrupted before admission
+interrupted and is never replayed. Opening the conversation finds that work
+among the turns changed since the last open looked (`openedThrough`, a storage
+revision, when the storage keeps them), so an open reads every turn only the
+first time, or always on a storage without revisions. API reservations interrupted before admission
 were never dispatched; only another explicit send can start them. Storage failure
 retains unsaved output in the current handle and prevents new submissions through
 that handle. Repair storage and call `retrySave()` to save the retained result;
