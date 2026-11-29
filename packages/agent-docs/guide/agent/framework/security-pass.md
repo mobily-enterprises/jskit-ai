@@ -75,7 +75,8 @@ a JSKIT app. The rules it applies are already in [Typed features](/guide/framewo
   account wait after repeated failures; both are on by default.
   `config.auth.rateLimits` changes a limit and `false` removes one: a removed
   limit is a finding unless the person chose it. Behind a proxy,
-  `TRUSTED_PROXIES` names it, or every client shares one count
+  `TRUSTED_PROXIES` names it (on mobilynet, the `MOBILYNET_EDGE_ADDRESSES`
+  mobilynet sets names its edge), or every client shares one count
   ([Sign-in protection](/guide/app-setup/authentication#sign-in-protection)).
 - Any other route that repetition can abuse (sending email or codes,
   invitations, costly reads, calls to a paid service) declares

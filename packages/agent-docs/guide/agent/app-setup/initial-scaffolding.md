@@ -208,8 +208,9 @@ answers it, so people, links and search engines end up at one address:
 APP_PUBLIC_URL=https://example.com APP_REDIRECT_HOSTS=www.example.com,example.net npm start
 ```
 
-The name is the request's Host, or the `X-Forwarded-Host` of a proxy that
-`TRUSTED_PROXIES` names (see [Authentication](/guide/app-setup/authentication));
+The name is the request's Host, or the `X-Forwarded-Host` of a proxy the
+server believes, the ones `TRUSTED_PROXIES` names or, on mobilynet, its edge
+(see [Authentication](/guide/app-setup/authentication#sign-in-protection));
 a client's own `X-Forwarded-Host` changes nothing. `APP_PUBLIC_URL`'s own name
 and every name the setting doesn't list, such as the instance's own name or
 address a load balancer's health check uses, are served as before. Each name

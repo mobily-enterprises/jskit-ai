@@ -50,7 +50,7 @@ function resolveRedirectHosts(env) {
  * Sends a request for one of the application's other names (APP_REDIRECT_HOSTS, such as www.example.com) on to the
  * same path and query at APP_PUBLIC_URL's origin, with a 301, before any route answers it. The name is the one the
  * request was sent to as Fastify reads it (`request.hostname`): its Host, or the X-Forwarded-Host of a proxy that
- * `trustProxy` (TRUSTED_PROXIES) believes, so a client's own header changes nothing. Every other name, the main one
+ * `trustProxy` (resolveTrustedProxies) believes, so a client's own header changes nothing. Every other name, the main one
  * and an instance's own name or address as a load balancer's health check sends it among them, is served as before.
  * A setting it can't follow stops the server from starting. Register it before any plugin, so every route and the
  * not-found handler inherit it; `createInstalledRuntime` does.

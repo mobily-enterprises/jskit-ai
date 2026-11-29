@@ -133,17 +133,30 @@ The address is Fastify's `request.ip`. Behind a reverse proxy every request
 comes from the proxy, so all clients would share one count. The app's
 `server.js` creates Fastify with
 `trustProxy: resolveTrustedProxies(runtimeEnv)` (from
-`@jskit-ai/kernel/server/http`), which reads one setting, `TRUSTED_PROXIES`:
-the addresses or ranges of the proxies in front of the server, comma-separated,
-in Fastify's `trustProxy` syntax (`10.0.0.5`, `10.0.0.0/24`, `fd00::/8`, or
-`loopback`, `linklocal` or `uniquelocal`), for example
-`TRUSTED_PROXIES=loopback,10.0.0.5`. Only those proxies' `X-Forwarded-For` (and
-`-Host` and `-Proto`) is believed, so each client behind them has its own count
-and a client that sends the header itself changes nothing. Without the setting
-only a proxy on the same machine (`loopback`) is believed. `true` and hop counts
-stop startup, because they believe a header any client can send. Name the
-narrowest addresses that are only your proxies: a private range shared with
-other machines lets each of them choose its address.
+`@jskit-ai/kernel/server/http`), which names the proxies in front of the
+server. Only those proxies' `X-Forwarded-For` (and `-Host` and `-Proto`) is
+believed, so each client behind them has its own count and a client that sends
+the header itself changes nothing.
+
+- **On mobilynet, nothing needs setting.** mobilynet gives every app it runs
+  `MOBILYNET_EDGE_ADDRESSES`: the addresses its edge connects to the app's
+  machine from, comma-separated. With `TRUSTED_PROXIES` unset, the server
+  believes those addresses and `loopback`. Each entry must be one IPv4 or IPv6
+  address; a range, a range name, `true` or a hop count there stops startup
+  with an error naming `MOBILYNET_EDGE_ADDRESSES` and the entry, because what
+  the hosting provider sets must never make the server believe more than the
+  addresses it lists.
+- **Elsewhere, set `TRUSTED_PROXIES`:** the addresses or ranges of the proxies
+  in front of the server, comma-separated, in Fastify's `trustProxy` syntax
+  (`10.0.0.5`, `10.0.0.0/24`, `fd00::/8`, or `loopback`, `linklocal` or
+  `uniquelocal`), for example `TRUSTED_PROXIES=loopback,10.0.0.5`. It is the
+  app owner's choice: when it is set, it is the whole list, also on mobilynet,
+  and `MOBILYNET_EDGE_ADDRESSES` is not read. `true` and hop counts stop
+  startup, because they believe a header any client can send. Name the
+  narrowest addresses that are only your proxies: a private range shared with
+  other machines lets each of them choose its address.
+
+With neither set, only a proxy on the same machine (`loopback`) is believed.
 
 **Per account (local auth).** After 5 failed sign-ins in a row for one email,
 that email must wait 30 seconds before its next attempt; each further failure
@@ -374,12 +387,14 @@ caller in, beside `request.secondFactorAt`:
 - `request.sessionSignIn` is `{ at, ip, userAgent, purpose }`: when the
   session was signed in (`at`, its creation, which refreshing the session
   never renews), the address (`request.ip` of the request that signed it in,
-  so set `TRUSTED_PROXIES` behind a proxy) and browser (its `User-Agent`, at
-  most 512 characters) it was signed in from, and why (`purpose`: `normal` for
-  an ordinary sign-in, by password, registration, a confirmation link, a
-  provider or a one-time pass; `dev-auth` for a development sign-in; or what an
-  application's own `auth.local.sessions` `update` set). They are written once,
-  when the session is created, and never again: the session's `ip` and
+  so behind a proxy other than mobilynet's edge set `TRUSTED_PROXIES`, as
+  [sign-in protection](#sign-in-protection) says) and browser (its
+  `User-Agent`, at most 512 characters) it was signed in from, and why
+  (`purpose`: `normal` for an ordinary sign-in, by password, registration, a
+  confirmation link, a provider or a one-time pass; `dev-auth` for a
+  development sign-in; or what an application's own `auth.local.sessions`
+  `update` set). They are written once, when the session is created, and
+  never again: the session's `ip` and
   `userAgent` (where it was last seen) move with later requests, these do not.
 - `request.credentialsChangedAt` is `{ password, email }`: when the account's
   password last changed (a reset or a change, also `auth.local.accounts`'
@@ -608,7 +623,8 @@ account out: its sessions work again after `enable`, unless
 `auth.local.sessions`' `revokeForUser` ended them.
 
 Every session keeps where and when it was last seen: `ip` (the request's
-address, Fastify's `request.ip`, so set `TRUSTED_PROXIES` behind a proxy),
+address, Fastify's `request.ip`, so behind a proxy other than mobilynet's edge
+set `TRUSTED_PROXIES`, as [sign-in protection](#sign-in-protection) says),
 `userAgent` (the browser's `User-Agent`, at most 512 characters) and
 `lastSeenAt`. Signing in sets them from the sign-in's request, and a request
 that finds the session more than five minutes after it was last seen sets them

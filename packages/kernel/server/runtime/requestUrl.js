@@ -14,8 +14,9 @@ export function safePathnameFromRequest(request) {
   return safeRequestUrl(request).pathname;
 }
 
-// The client's address: Fastify's request.ip, which reads X-Forwarded-For only from the proxies TRUSTED_PROXIES names
-// (resolveTrustedProxies), so a client cannot choose it by sending the header itself.
+// The client's address: Fastify's request.ip, which reads X-Forwarded-For only from the proxies resolveTrustedProxies
+// believes (TRUSTED_PROXIES; without it, loopback and MOBILYNET_EDGE_ADDRESSES), so a client cannot choose it by
+// sending the header itself.
 export function resolveClientIpAddress(request) {
   const requestIp = String(request?.ip || "").trim();
   if (requestIp) {

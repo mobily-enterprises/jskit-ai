@@ -94,8 +94,8 @@ function canServeStaticFile(distRoot, relativePath) {
 async function createServer({ runtimeEnv }) {
   const app = Fastify({
     logger: buildLoggerOptions(runtimeEnv),
-    // The proxies in front of the server (TRUSTED_PROXIES; loopback without it), so request.ip and the rate limits
-    // counted by it are each client's address behind them.
+    // The proxies in front of the server (TRUSTED_PROXIES; without it, loopback and the MOBILYNET_EDGE_ADDRESSES
+    // mobilynet sets), so request.ip and the rate limits counted by it are each client's address behind them.
     trustProxy: resolveTrustedProxies(runtimeEnv),
     schemaController: {
       compilersFactory: {

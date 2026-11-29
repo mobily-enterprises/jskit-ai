@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The authentication guide's Sign-in protection says that on mobilynet nothing needs setting: mobilynet gives every app it runs `MOBILYNET_EDGE_ADDRESSES`, its edge's addresses, and with `TRUSTED_PROXIES` unset the server believes those and `loopback`, refusing at startup any entry that is not one IPv4 or IPv6 address; elsewhere, set `TRUSTED_PROXIES`, which when set is the whole list. The existing application migration, initial scaffolding (Other names), Package an App with Nix and Security pass pages, and the foundations' `server.js`, say the same where they name `TRUSTED_PROXIES`.
+
 - The Material 3 guide's Actions item lists `ShellPageAction`'s `close`, a page's way out where the bar has no Up arrow, which every bar shows, as it does the `primary` action; the record form actions guide says `CrudAddEditScreen`'s Cancel there is one.
 - The Material 3 guide's Actions item says that after the page actions every bar moves the top-right items that don't fit into More actions, and that expanded and large bars hide the account's name first.
 - The data access guide's Layer 5 says `joinSource({ alias, filters, columns }, options)` keeps only the visible fields `columns` lists beside the id and the ownership fields, for a report reading a few fields of a wide table, that a name that is no visible field is refused when the source is built and `column(field)` refuses a field it does not list; its idle projects report names `columns`, and the multi-homing guide's owner API table names the parameter.

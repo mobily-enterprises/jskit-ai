@@ -153,7 +153,7 @@ import SerializerSelector from "@fastify/fast-json-stringify-compiler";
 import { createCachedResponseSerializerFactory, resolveTrustedProxies } from "@jskit-ai/kernel/server/http";
 
 const app = Fastify({
-  // TRUSTED_PROXIES: the proxies whose X-Forwarded-For is believed (loopback without it).
+  // TRUSTED_PROXIES: the proxies whose X-Forwarded-For is believed (without it, loopback and MOBILYNET_EDGE_ADDRESSES).
   trustProxy: resolveTrustedProxies(runtimeEnv),
   schemaController: {
     compilersFactory: {
@@ -167,7 +167,8 @@ Keep the application's other Fastify options, including serializer options and
 validator configuration, but replace an application's own `trustProxy` setting
 with `resolveTrustedProxies(runtimeEnv)` (`runtimeEnv` is the environment the
 server starts with, `process.env` if it has no other), and its environment
-variable with `TRUSTED_PROXIES`; see
+variable with `TRUSTED_PROXIES` (on mobilynet none is needed: the server reads
+the `MOBILYNET_EDGE_ADDRESSES` mobilynet sets); see
 [sign-in protection](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/authentication#sign-in-protection)
 for the setting. This setup wraps the native default serializer builder;
 retain any deliberately chosen custom compiler instead of replacing or wrapping

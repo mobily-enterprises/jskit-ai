@@ -981,6 +981,8 @@ Exports
 - `type RuntimeEnv`
 Local functions
 - `isProxyRange(entry)`
+- `listEntries(setting)`
+- `resolveEdgeAddresses(env)`
 
 ### `server/i18n.js`
 Exports
