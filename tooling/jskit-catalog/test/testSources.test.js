@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -481,6 +481,39 @@ test("test/script-files names a script whose files are the ones jskit test takes
     "test/fixtures/rows.js": "export default [];\n"
   }, async (root) => {
     assert.deepEqual(await findings(root), ["package.json:5 test/script-files"]);
+  });
+});
+
+// Mercbot's test script named tests/server/*.test.js, the files jskit test takes given none, and its database tests,
+// named x.integration.js, ran from test:database. Dropping the list, as the finding said, left a test script jskit test
+// refuses, since it fails given no files on a tests/ file named as a test that node's default pattern leaves out: the
+// finding names those files to rename, after which the list it asks to drop is the run jskit test makes given none.
+test("test/script-files names the test files to rename, not just the list to drop, while jskit test given none refuses", async () => {
+  const testFile = "import test from \"node:test\";\ntest(\"runs\", () => {});\n";
+  await withProject({
+    "package.json": {
+      name: "bot",
+      private: true,
+      scripts: { test: "jskit test tests/server/*.test.js", "test:database": "jskit test --databases tests/server/*.integration.js" }
+    },
+    "tests/server/a.test.js": testFile,
+    "tests/server/b.integration.js": testFile,
+    "tests/server/c.integration.js": testFile
+  }, async (root) => {
+    assert.throws(() => planTestRuns([], { cwd: root, concurrency: 2 }), /these test files would never run/u);
+    assert.deepEqual(await findings(root), ["package.json:5 test/script-files"]);
+    assert.equal((await checkTestSources({ projectRoot: root })).findings[0].message,
+      "package.json's test script names tests/server/*.test.js, the files `jskit test` takes given none, but given none " +
+      "it refuses to run while these test files under tests/ end in no .test.js, so node's default pattern leaves them " +
+      "out: tests/server/b.integration.js, tests/server/c.integration.js. Rename each to end in .test.js (a database " +
+      "test: <name>.integration.test.js), then drop tests/server/*.test.js, so `npm test -- <file>` runs exactly that file.");
+    for (const name of ["b", "c"]) {
+      await rename(path.join(root, `tests/server/${name}.integration.js`), path.join(root, `tests/server/${name}.integration.test.js`));
+    }
+    assert.equal(planTestRuns([], { cwd: root, concurrency: 2 }).files, 3);
+    assert.equal((await checkTestSources({ projectRoot: root })).findings[0].message,
+      "package.json's test script names tests/server/*.test.js: drop it. `jskit test` finds test files by node's default " +
+      "pattern, so `npm test -- <file>` runs exactly that file.");
   });
 });
 
