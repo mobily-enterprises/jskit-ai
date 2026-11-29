@@ -19,6 +19,7 @@
 // SQL clock (SET TIMESTAMP) and JavaScript's Date. PostgreSQL's clock cannot be stopped, so each build's time window on
 // the server is stored instead, and a date or time inside it compares as "clock" (each build's against its own window);
 // one outside it, such as one computed from the clock, still differs.
+import { createHash } from "node:crypto";
 import { detectDialectFromClient } from "../shared/dialect.js";
 import { loadKnexFactory } from "./knexFactory.js";
 import { MYSQL_DATABASE_OPTIONS } from "./mysqlPackageTestDatabase.js";
@@ -31,6 +32,8 @@ const MYSQL_SNAPSHOT_SUFFIX = "_0";
 // at once (MariaDB 11.4, a busy test machine), and a fill past what the server's cores and disk can take only queues.
 const MYSQL_FILL_CONNECTIONS = 8;
 const MYSQL_LABEL_TABLE = "jskit_test_snapshot";
+// How long a MySQL or MariaDB restore waits for another restore of the same database to end (withRestoreLock()).
+const MYSQL_RESTORE_LOCK_SECONDS = 600;
 const MYSQL_ACCESS_DENIED = new Set(["ER_DBACCESS_DENIED_ERROR", "ER_ACCESS_DENIED_ERROR", "ER_SPECIFIC_ACCESS_DENIED_ERROR"]);
 const POSTGRES_INSUFFICIENT_PRIVILEGE = "42501";
 // PostgreSQL 15 and later copy a template file by file (STRATEGY FILE_COPY) instead of through the write-ahead log, the
@@ -135,6 +138,33 @@ async function withKnex(knexConfig, database, use, connectionOptions) {
   } finally {
     await knex.destroy();
   }
+}
+
+/**
+ * Runs `work` holding the database server's named lock on `database`'s restores (GET_LOCK, on a connection of its own
+ * held until `work` ends), so two restores of one database never run at once: two runs', a run's and a test file's, or
+ * one whose process died while the server still ran its statement, which holds the lock until that statement ends. Two
+ * at once collided, one failing on a table the other had just dropped or created; and two DROP TABLEs at once of tables
+ * whose foreign keys reference each other, without foreign key checks, never end on MariaDB from 10.6.18, KILL
+ * included, until the server restarts (MDEV-36129), and everything that then opens those tables waits behind them. The
+ * lock's name is a digest of the database's, within MariaDB's 64 characters.
+ */
+async function withRestoreLock(knexConfig, database, work) {
+  const name = `jskit-test-restore:${createHash("sha1").update(database).digest("hex")}`;
+  return withKnex(knexConfig, undefined, async (knex) => {
+    const held = await knex.client.acquireConnection();
+    try {
+      const [[{ locked }]] = await knex.raw("SELECT GET_LOCK(?, ?) AS locked", [name, MYSQL_RESTORE_LOCK_SECONDS]).connection(held);
+      if (Number(locked) !== 1) {
+        const [[{ holder }]] = await knex.raw("SELECT IS_USED_LOCK(?) AS holder", [name]).connection(held);
+        throw new Error(`Another restore of ${database}, on database connection ${holder}, has not ended in ` +
+          `${MYSQL_RESTORE_LOCK_SECONDS / 60} minutes: end that connection, or restart the database server.`);
+      }
+      return await work();
+    } finally {
+      await knex.client.releaseConnection(held);
+    }
+  });
 }
 
 /**
@@ -392,11 +422,11 @@ const mysql = {
     });
   },
 
-  /** Empties `database`, every table of it dropped, and creates it when missing. */
+  /** Empties `database`, every table of it dropped, and creates it when missing, as no other restore of it runs. */
   async clear(knexConfig, database) {
     await mysql.createDatabase(knexConfig, database);
-    await withKnex(knexConfig, database, async (knex) =>
-      mysql.replaceTables(knexConfig, knex, database, await mysql.tables(knex, database), null));
+    await withRestoreLock(knexConfig, database, () => withKnex(knexConfig, database, async (knex) =>
+      mysql.replaceTables(knexConfig, knex, database, await mysql.tables(knex, database), null)));
   },
 
   /**
@@ -410,16 +440,16 @@ const mysql = {
 
   /**
    * Replaces the tables of `database` that differ from the snapshot's (changedTables()), filling up to `connections` at
-   * once, and answers their names.
+   * once, and answers their names; another restore of `database` ends first (withRestoreLock()).
    */
   async restore(knexConfig, database, snapshot, connections = MYSQL_FILL_CONNECTIONS) {
     // A test may have dropped the whole database; one the user may not create but that exists is restored in place.
     await mysql.createDatabase(knexConfig, database);
-    return withKnex(knexConfig, database, async (knex) => {
+    return withRestoreLock(knexConfig, database, () => withKnex(knexConfig, database, async (knex) => {
       const changed = await mysql.changedTables(knex, database, snapshot.definitions);
       await mysql.replaceTables(knexConfig, knex, database, changed, snapshot, connections);
       return changed;
-    });
+    }));
   },
 
   /**
