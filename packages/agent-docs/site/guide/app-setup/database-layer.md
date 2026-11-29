@@ -412,8 +412,9 @@ the application's `knexfile.js`:
   file added and the counter they moved, keeps its table: the rows from the
   snapshot's counter on are deleted, reading only those, and the counter is
   set back. Each other table is replaced, made on the server, its definition
-  and then its rows copied from the snapshot database (`INSERT ... SELECT`),
-  so no row passes through Node;
+  and then its rows copied from the snapshot database (`INSERT ... SELECT`,
+  without foreign key or unique checks, since the snapshot's rows hold every
+  key), so no row passes through Node;
   a preparation fills up to eight tables at once, each on a connection of its
   own, shared between the databases it restores at once, and a restore during
   the run, a file's or the run's own, fills on its share of the eight by the

@@ -239,8 +239,8 @@ const mysql = {
    * definitions, on the pool's one connection, so FOREIGN_KEY_CHECKS applies to every statement: a table another one's
    * foreign key references is dropped and created again, and the key holds again once it is. Then copies their rows
    * from the snapshot database on the server (INSERT ... SELECT, generated columns left to the server), up to
-   * `connections` tables at once, each on a connection of its own without foreign key checks, and samples those that
-   * hold rows (analyze()).
+   * `connections` tables at once, each on a connection of its own without foreign key or unique checks (the snapshot's
+   * rows hold every key; MariaDB then fills an empty table's indexes in bulk), and samples those that hold rows (analyze()).
    */
   async replaceTables(knexConfig, knex, database, names, snapshot, connections = MYSQL_FILL_CONNECTIONS) {
     const [[actual]] = await knex.raw("SELECT DATABASE() AS name");
@@ -259,7 +259,7 @@ const mysql = {
     // in the pool's queue, where knex gives up after its acquireConnectionTimeout (60 s by default): daniela's cold
     // preparation of five copies queued 73 tables on each copy's one connection, and the last two gave up.
     const fillers = Math.min(connections, replaced.length);
-    const fill = knexOn(knexConfig, database, {}, "SET FOREIGN_KEY_CHECKS = 0", fillers);
+    const fill = knexOn(knexConfig, database, {}, "SET FOREIGN_KEY_CHECKS = 0, UNIQUE_CHECKS = 0", fillers);
     const queue = [...replaced];
     try {
       await settleAll(Array.from({ length: fillers }, async () => {
