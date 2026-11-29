@@ -443,8 +443,13 @@ the application's `knexfile.js`:
   the next run does not restore, a table it was copying included. Each copy
   takes the disk space of the snapshot's rows, and there are as many as the
   most files a run took at once and its spares; they last until the project's
-  test databases are dropped. Two runs at once on one database name still are
-  not supported.
+  test databases are dropped. A run holds its test databases, on the
+  database server, from before it prepares them until it ends, and so does
+  `jskit migration-history`: another run on the same `TEST_DB_NAME`, from
+  another checkout or another session of the project on that server, waits
+  for it up to a minute, then refuses, naming the first run's database
+  session (`GET_LOCK` on MySQL and MariaDB, an advisory lock on PostgreSQL).
+  A run that ends without its cleanup gives them up with its process.
 - The snapshot holds the schema as the engine reports it and the rows the
   migrations wrote, including the migration ledger, in a database of its own
   on the database server, where `npm ci`, which empties `node_modules`, cannot

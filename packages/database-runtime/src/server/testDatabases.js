@@ -26,7 +26,7 @@
 // The database the application connects to (DB_NAME, the one DATABASE_URL names, the Knex configuration's own), and the
 // Staging and Production databases an application names on that server (STAGING_DB_NAME, PRODUCTION_DB_NAME), are never
 // touched. A preparation refuses to start while a variable JSKIT no longer reads is set, PROD_DB_NAME among them
-// (`assertNoRetiredVariables`). Two runs at once need different database names, as before.
+// (`assertNoRetiredVariables`). A second run on the same names waits for the first to end, or refuses (testDatabaseRunLock.js).
 //
 // A database test that guards a path's cost counts the statements the path sends with countQueries(), or, for a route
 // of a server the test booted, countRuntimeQueries(); expectFlatQueries() in @jskit-ai/resource-runtime/test compares
@@ -48,6 +48,7 @@ import { RUNTIME_QUERY_CHANNEL } from "./database.js";
 import { loadKnexFactory } from "./knexFactory.js";
 import { createMysqlPackageTestKnex, letteredCopies } from "./mysqlPackageTestDatabase.js";
 import { backgroundRestores, markUsed } from "./testDatabaseClaims.js";
+import { holdingRun, whileHeld } from "./testDatabaseRunLock.js";
 import {
   DIALECTS,
   POSTGRES_INSUFFICIENT_PRIVILEGE,
@@ -293,50 +294,54 @@ async function restoreTestDatabase(knexConfig, database, snapshot, databasesAtOn
  * @param {Record<string, string | undefined>} options.environment The application's environment, such as `process.env`.
  * @param {TestDatabaseSchema} [options.schema] How the schema is built, when not by the migrations alone.
  * @param {string} [options.appRoot]
+ * @param {number} [options.waitMs] How long it waits for another run on TEST_DB_NAME to end (testDatabaseRunLock.js).
  * @returns {Promise<{ summary: string }>}
  */
-async function proveMigrationHistory({ knexConfig, environment, schema = {}, appRoot = process.cwd() }) {
+async function proveMigrationHistory({ knexConfig, environment, schema = {}, appRoot = process.cwd(), waitMs }) {
   const dialect = dialectOf(knexConfig);
   const name = requireDisposableDatabase(environment, "TEST_DB_NAME", 1, { connected: knexConfig.connection.database });
-  const root = path.resolve(appRoot);
-  const { key, migrations } = await testDatabaseSnapshotKey(knexConfig, { appRoot: root, schemaFiles: schema.files });
-  const build = schema.build ?? ((knex) => knex.migrate.latest());
-  const snapshot = await dialect.ensureSnapshot(knexConfig, name, key, build);
-  const failure = (reason) => new Error(`The migration history proof: ${reason}`);
-  let restored = false;
-  try {
-    await dialect.clear(knexConfig, name);
-    const started = performance.now();
-    const { result: left, window } = await dialect.replay(knexConfig, name, snapshot, async (knex) => {
-      await build(knex);
-      return (await knex.migrate.latest())[1];
-    });
-    const replayMs = milliseconds(started);
-    if (left.length > 0) {
-      throw failure(`a second pass over ${name} applied ${left.length} migration(s) the ${schema.build ? "schema build" : "first"} ` +
-        `left: ${left.join(", ")}. The tests run on what the first pass built, without them: build the whole schema in one.`);
+  // Another run on TEST_DB_NAME, this checkout's or another session's, ends first (testDatabaseRunLock.js).
+  return whileHeld(knexConfig, name, waitMs, async () => {
+    const root = path.resolve(appRoot);
+    const { key, migrations } = await testDatabaseSnapshotKey(knexConfig, { appRoot: root, schemaFiles: schema.files });
+    const build = schema.build ?? ((knex) => knex.migrate.latest());
+    const snapshot = await dialect.ensureSnapshot(knexConfig, name, key, build);
+    const failure = (reason) => new Error(`The migration history proof: ${reason}`);
+    let restored = false;
+    try {
+      await dialect.clear(knexConfig, name);
+      const started = performance.now();
+      const { result: left, window } = await dialect.replay(knexConfig, name, snapshot, async (knex) => {
+        await build(knex);
+        return (await knex.migrate.latest())[1];
+      });
+      const replayMs = milliseconds(started);
+      if (left.length > 0) {
+        throw failure(`a second pass over ${name} applied ${left.length} migration(s) the ${schema.build ? "schema build" : "first"} ` +
+          `left: ${left.join(", ")}. The tests run on what the first pass built, without them: build the whole schema in one.`);
+      }
+      const differing = await dialect.differences(knexConfig, name, snapshot, window);
+      if (differing.length > 0) {
+        // The rows each side holds, the snapshot's read from TEST_DB_NAME restored to it.
+        const shown = differing.slice(0, 3);
+        const built = await dialect.rows(knexConfig, name, shown, window);
+        await restoreTestDatabase(knexConfig, name, snapshot);
+        restored = true;
+        const captured = await dialect.rows(knexConfig, name, shown, snapshot.window);
+        const more = differing.length > shown.length ? `; and ${differing.length - shown.length} more` : "";
+        throw failure(`${name}, built from empty, differs from the test snapshot in ${differing.join(", ")}: ` +
+          `${shown.map((table) => rowDifference(table, built.get(table), captured.get(table))).join("; ")}${more}. A migration ` +
+          `builds something else on each replay (${dialect.unstopped}), so the tests run on a schema the history does not ` +
+          "build. Make each migration build the same definitions and rows every time.");
+      }
+      return {
+        summary: `${schema.build ? "schema built" : `${migrations.length} migrations replayed`} from empty into ${name} in ${replayMs}ms, ` +
+          `nothing left for a second pass, the same tables, definitions and rows as the test snapshot (${snapshot.tables.length} tables)`
+      };
+    } finally {
+      if (!restored) await restoreTestDatabase(knexConfig, name, snapshot);
     }
-    const differing = await dialect.differences(knexConfig, name, snapshot, window);
-    if (differing.length > 0) {
-      // The rows each side holds, the snapshot's read from TEST_DB_NAME restored to it.
-      const shown = differing.slice(0, 3);
-      const built = await dialect.rows(knexConfig, name, shown, window);
-      await restoreTestDatabase(knexConfig, name, snapshot);
-      restored = true;
-      const captured = await dialect.rows(knexConfig, name, shown, snapshot.window);
-      const more = differing.length > shown.length ? `; and ${differing.length - shown.length} more` : "";
-      throw failure(`${name}, built from empty, differs from the test snapshot in ${differing.join(", ")}: ` +
-        `${shown.map((table) => rowDifference(table, built.get(table), captured.get(table))).join("; ")}${more}. A migration ` +
-        `builds something else on each replay (${dialect.unstopped}), so the tests run on a schema the history does not ` +
-        "build. Make each migration build the same definitions and rows every time.");
-    }
-    return {
-      summary: `${schema.build ? "schema built" : `${migrations.length} migrations replayed`} from empty into ${name} in ${replayMs}ms, ` +
-        `nothing left for a second pass, the same tables, definitions and rows as the test snapshot (${snapshot.tables.length} tables)`
-    };
-  } finally {
-    if (!restored) await restoreTestDatabase(knexConfig, name, snapshot);
-  }
+  });
 }
 
 /** The server refused the database user a database or table it needs, rather than failing in some other way. */
@@ -360,6 +365,8 @@ function refusedPrivilege(error) {
  * next takes a spare. A file that finds no database ready restores one itself, as every file did before. A user who
  * could not create every database the run asked for gets no spares.
  *
+ * It holds its test databases from before it prepares them until cleanup() (testDatabaseRunLock.js): another run on the
+ * same ones, this checkout's or another session's, waits for it up to a minute, then refuses, naming its session.
  * Its cleanup() ends the run: it restores the databases the last files used, waits for the restores going on, removes
  * the run's settings, and answers a summary of the files' restores and, when one of the run's own failed, why, which
  * fails the run. Its databases, spares included, stay for the next run, ready.
@@ -372,8 +379,9 @@ function refusedPrivilege(error) {
  * @param {string} [options.appRoot]
  * @param {(knex: import("knex").Knex) => Promise<string>} [options.checkDatabase] Runs once on the prepared TEST_DB_NAME,
  *   before any test file: what it answers joins the summary, and a throw fails the run.
+ * @param {number} [options.waitMs] How long it waits for another run on its test databases to end.
  */
-async function testDatabaseRun({ knexConfig, environment, count, spares = 0, schema, appRoot = process.cwd(), checkDatabase }) {
+async function testDatabaseRun({ knexConfig, environment, count, spares = 0, schema, appRoot = process.cwd(), checkDatabase, waitMs }) {
   assertNoRetiredVariables(environment);
   const oneAtATime = (reason) => ({
     concurrency: 1,
@@ -391,46 +399,50 @@ async function testDatabaseRun({ knexConfig, environment, count, spares = 0, sch
   }
   // The spares' names are checked as the copies' are, before any database is touched.
   requireDisposableDatabase(environment, "TEST_DB_NAME", count + spares, { connected: knexConfig.connection.database });
-  let prepared;
-  try {
-    prepared = await prepareTestDatabases({ knexConfig, environment, count, schema, appRoot });
-  } catch (error) {
-    if (!refusedPrivilege(error)) throw error;
-    return oneAtATime(`the database user may not prepare ${testDatabase}: ${error.sqlMessage ?? error.message}`);
-  }
-  const checked = checkDatabase ? await withKnex(knexConfig, prepared.databases[0], checkDatabase) : "";
-  const spareNames = prepared.shortfall ? [] : testDatabaseNames(prepared.databases[0], count + spares).slice(count);
-  const databases = [...prepared.databases, ...spareNames];
-  // mkdtemp makes the directory for this user alone; the settings file holds the connection password.
-  const directory = mkdtempSync(path.join(os.tmpdir(), "jskit-test-databases-"));
-  const { client, connection, migrations } = knexConfig;
-  const settings = path.join(directory, RUN_SETTINGS_FILE);
-  writeFileSync(settings, JSON.stringify({
-    databases,
-    snapshot: prepared.snapshot,
-    knexConfig: { client, connection, migrations: { tableName: ledgerOf({ migrations }) } }
-  }), { mode: 0o600 });
-  // The spares are made, or restored from an earlier run, in the background, before any file may take one.
-  for (const index of spareNames.keys()) markUsed(directory, prepared.databases.length + index);
-  // Each on its share of the fill's connections, as a file's own restore.
-  const stopRestores = backgroundRestores(directory, databases,
-    (database) => restoreTestDatabase(knexConfig, database, prepared.snapshot, databases.length));
-  return {
-    concurrency: prepared.databases.length,
-    asked: count,
-    shortfall: prepared.shortfall,
-    env: { JSKIT_TEST_DATABASES: directory },
-    preload: TEST_DATABASE_FILE,
-    summary: `${prepared.summary}${checked ? `; ${checked}` : ""}` +
-      (spareNames.length ? `; ${spareNames.length} spare(s), ready in the background` : ""),
-    async cleanup() {
-      try {
-        return await stopRestores();
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
+  // Another run on these databases, this checkout's or another session's, ends first (testDatabaseRunLock.js).
+  return holdingRun(knexConfig, testDatabase, waitMs, async (waitedMs) => {
+    let prepared;
+    try {
+      prepared = await prepareTestDatabases({ knexConfig, environment, count, schema, appRoot });
+    } catch (error) {
+      if (!refusedPrivilege(error)) throw error;
+      return oneAtATime(`the database user may not prepare ${testDatabase}: ${error.sqlMessage ?? error.message}`);
     }
-  };
+    const checked = checkDatabase ? await withKnex(knexConfig, prepared.databases[0], checkDatabase) : "";
+    const spareNames = prepared.shortfall ? [] : testDatabaseNames(prepared.databases[0], count + spares).slice(count);
+    const databases = [...prepared.databases, ...spareNames];
+    // mkdtemp makes the directory for this user alone; the settings file holds the connection password.
+    const directory = mkdtempSync(path.join(os.tmpdir(), "jskit-test-databases-"));
+    const { client, connection, migrations } = knexConfig;
+    const settings = path.join(directory, RUN_SETTINGS_FILE);
+    writeFileSync(settings, JSON.stringify({
+      databases,
+      snapshot: prepared.snapshot,
+      knexConfig: { client, connection, migrations: { tableName: ledgerOf({ migrations }) } }
+    }), { mode: 0o600 });
+    // The spares are made, or restored from an earlier run, in the background, before any file may take one.
+    for (const index of spareNames.keys()) markUsed(directory, prepared.databases.length + index);
+    // Each on its share of the fill's connections, as a file's own restore.
+    const stopRestores = backgroundRestores(directory, databases,
+      (database) => restoreTestDatabase(knexConfig, database, prepared.snapshot, databases.length));
+    return {
+      concurrency: prepared.databases.length,
+      asked: count,
+      shortfall: prepared.shortfall,
+      env: { JSKIT_TEST_DATABASES: directory },
+      preload: TEST_DATABASE_FILE,
+      summary: `${prepared.summary}${checked ? `; ${checked}` : ""}` +
+        (spareNames.length ? `; ${spareNames.length} spare(s), ready in the background` : "") +
+        (waitedMs >= 1000 ? `; waited ${Math.round(waitedMs / 1000)}s for another test run on ${testDatabase} to end` : ""),
+      async cleanup() {
+        try {
+          return await stopRestores();
+        } finally {
+          rmSync(directory, { recursive: true, force: true });
+        }
+      }
+    };
+  });
 }
 
 // The recordings open in the current async context, outermost first: a statement counts for each recording whose work

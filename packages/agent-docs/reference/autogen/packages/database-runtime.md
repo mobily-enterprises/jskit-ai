@@ -111,6 +111,13 @@ Exports
 Local functions
 - `shown(databases)`
 
+### `src/server/testDatabaseRunLock.js`
+Exports
+- `RUN_LOCK_WAIT_MS`
+- `holdTestDatabases(knexConfig, database, { waitMs = RUN_LOCK_WAIT_MS } = {})`
+- `holdingRun(knexConfig, database, waitMs, start)`
+- `whileHeld(knexConfig, database, waitMs, work)`
+
 ### `src/server/testDatabases.js`
 Exports
 - `RUN_SETTINGS_FILE`
@@ -122,14 +129,14 @@ Exports
 - `countRuntimeQueries(work)`
 - `matchesSnapshot(knexConfig, database, snapshot)`
 - `prepareTestDatabases({ knexConfig, environment, variable = "TEST_DB_NAME", count = 1, seed, schema = {}, appRoot = process.cwd() })`
-- `proveMigrationHistory({ knexConfig, environment, schema = {}, appRoot = process.cwd() })`
+- `proveMigrationHistory({ knexConfig, environment, schema = {}, appRoot = process.cwd(), waitMs })`
 - `requireDisposableDatabase(environment, variable, count = 1, { connected = "" } = {})`
 - `requireTestDatabase(environment)`
 - `resetTestDatabase({ environment })`
 - `restoreTestDatabase(knexConfig, database, snapshot, databasesAtOnce = 1)`
 - `tableNames(knex)`
 - `testDatabaseNames(name, count)`
-- `testDatabaseRun({ knexConfig, environment, count, spares = 0, schema, appRoot = process.cwd(), checkDatabase })`
+- `testDatabaseRun({ knexConfig, environment, count, spares = 0, schema, appRoot = process.cwd(), checkDatabase, waitMs })`
 - `testDatabaseSnapshotKey(knexConfig, { appRoot = process.cwd(), schemaFiles = [] } = {})`
 - `type TestDatabaseSchema`
 Local functions
