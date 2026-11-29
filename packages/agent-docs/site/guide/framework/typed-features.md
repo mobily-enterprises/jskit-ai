@@ -1153,6 +1153,26 @@ the last run's largest app server reached.**
   each test signing in. `jskit check` fails a webServer that runs the development server
   (`npm run develop`, `vite`), one webServer shared by every worker, and a
   config without a `globalTimeout`.
+- Every test of a worker reaches its server from 127.0.0.1, as a different
+  person each time, so the servers `jskit browser tests` starts count no
+  per-address rate limit: a route's `rateLimit`, auth's sign-in limits and the
+  accounts hub's per-address counters. The launcher sets
+  `JSKIT_BROWSER_TEST_SERVER=1`, and a server with it whose `APP_ENV` is not
+  `test` refuses to start. Prove a limit with a Node test against an ordinary
+  server.
+- A failed test keeps its trace with DOM snapshots. To take them, Playwright
+  runs a script in every frame, and Chromium logs `Blocked script execution in
+  'about:srcdoc' because the document's frame is sandboxed and the
+  'allow-scripts' permission is not set.` for each frame sandboxed without
+  `allow-scripts`, such as an email preview: the sandbox at work, not the app.
+  A test that fails on console errors leaves out that line, and only that line.
+- JSKIT's realtime connects by WebSocket only, which `page.route()` and
+  `context.route()` never see, so an HTTP route that aborts `/socket.io`
+  changes nothing. A test that must run without live updates closes the socket
+  with `context.routeWebSocket(/\/socket\.io\//, (socket) => socket.close())`
+  before its page opens. Any HTTP route also turns the browser's cache off for
+  its page or context, so a guard that only watches requests listens to
+  `page.on("request")` instead.
 - A file that truly cannot run beside others, because it holds a resource of
   the whole machine, says why on its first line,
   `// jskit-test: alone - <reason>`. `jskit test` runs it after the others,
