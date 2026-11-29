@@ -134,7 +134,10 @@ comes from the proxy, so all clients would share one count. The app's
 `@jskit-ai/kernel/server/http`), which names the proxies in front of the
 server. Only those proxies' `X-Forwarded-For` (and `-Host` and `-Proto`) is
 believed, so each client behind them has its own count and a client that sends
-the header itself changes nothing.
+the header itself changes nothing. Plain `jskit check` fails a `server.js` that
+creates Fastify without a `trustProxy` option (`server/trust-proxy`), as an
+application started before this setup does; a `trustProxy` the application sets
+itself is its own choice.
 
 - **On mobilynet, nothing needs setting.** mobilynet gives every app it runs
   `MOBILYNET_EDGE_ADDRESSES`: the addresses its edge connects to the app's

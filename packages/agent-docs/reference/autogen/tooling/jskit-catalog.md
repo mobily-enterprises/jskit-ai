@@ -430,6 +430,14 @@ Local functions
 - `findImports(root, packageIds)`
 - `approveInstallScripts(manifest, declared)`
 
+### `scripts/server-setup.mjs`
+Exports
+- `checkServerSetup({ projectRoot })`
+- `formatServerSetupReport(result)`
+Local functions
+- `fastifyNames(code)`
+- `fastifyCalls({ code, masked, position })`
+
 ### `scripts/testing/budget.mjs`
 Exports
 - `BUDGET_VARIABLE`

@@ -1384,7 +1384,8 @@ Why: a comment that narrates history is wrong the day after it is written.
 `npm run lint` runs ESLint with `@jskit-ai/config-eslint`, and `npm run
 verify` is the whole suite, each section once: `jskit check` (the package
 graph, navigation, [data access](/guide/framework/data-access#exceptions),
-[test runs](#test-run-rules) and [package manifests](#package-manifest)),
+[test runs](#test-run-rules), [package manifests](#package-manifest) and the
+server's [trusted proxies](/guide/app-setup/authentication#sign-in-protection)),
 lint, the Node tests (`npm test`), the client tests (`npm run test:client`)
 and the browser suite (`npm run test:e2e`), which builds the production
 frontend it serves, so no separate build runs. Each section takes its
