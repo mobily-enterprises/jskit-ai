@@ -146,3 +146,19 @@ directly:
 ```bash
 npx playwright test <test-file> -g "<changed behavior>"
 ```
+
+A test that must run without live updates closes the realtime socket with
+`context.routeWebSocket(/\/socket\.io\//, (socket) => socket.close())` before
+its page opens. JSKIT's realtime connects by WebSocket only, which
+`page.route()` and `context.route()` never see, so an HTTP route that aborts
+`/socket.io` changes nothing. Any HTTP route also turns the browser's cache off
+for its page or context, so a guard that only watches requests listens to
+`page.on("request")` instead.
+
+`browserTestConfig()` keeps a failed test's trace with DOM snapshots. To take
+them, Playwright runs a script in every frame, and Chromium logs `Blocked script
+execution in 'about:srcdoc' because the document's frame is sandboxed and the
+'allow-scripts' permission is not set.` for each frame sandboxed without
+`allow-scripts`, such as an email preview. That is the sandbox doing its job,
+not the app failing: a test that fails on console errors leaves out that line,
+and only that line.
