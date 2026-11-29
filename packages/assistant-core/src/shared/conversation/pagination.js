@@ -4,7 +4,9 @@ import { conversationTurnMessages } from "./turns.js";
 // The paged transcript representation, shared by all browser bindings.
 const CONVERSATION_LOG_PAGE_LIMIT = 10;
 
-const messageRoles = ["system", "user", "assistant"];
+// The messages a page counts, in the order a turn holds them.
+const CONVERSATION_LOG_PAGE_ROLES = Object.freeze(["system", "user", "assistant"]);
+const messageRoles = CONVERSATION_LOG_PAGE_ROLES;
 
 // Live updates retain whole boundary turns. Reasoning/progress never uses the
 // message allowance, and never evicts the question it follows.
@@ -19,18 +21,23 @@ function conversationLogPageStart(turns, limit, end = turns.length) {
   return turns.slice(0, start).some(turn => messageRoles.some(role => turn?.[role])) ? start : 0;
 }
 
-// A cursor can stop between the question and answer of one stored turn. It is
-// read-only presentation state; stored turn and message identities never change.
-function conversationLogPage(turns, { beforeTurnId = "", limit = 0 } = {}) {
-  const messages = turns.flatMap((turn, index) => messageRoles.filter(role => turn[role])
-    .map(role => ({ index, role, turnId: turn.turnId })));
-  let boundary = turns.findIndex(turn => turn.turnId === beforeTurnId);
+/**
+ * Which turns, and which of their messages, a page of `limit` messages before the cursor holds,
+ * from each entry's `turnId` and `roles` (the CONVERSATION_LOG_PAGE_ROLES its turn holds, in that
+ * order) alone. A cursor can stop between the question and answer of one stored turn. It is
+ * read-only presentation state; stored turn and message identities never change.
+ * @param {Array<{ turnId: string, roles: string[] }>} entries
+ * @param {{ beforeTurnId?: string, limit?: number }} [options]
+ */
+function conversationLogPageWindow(entries, { beforeTurnId = "", limit = 0 } = {}) {
+  const messages = entries.flatMap((entry, index) => entry.roles.map(role => ({ index, role, turnId: entry.turnId })));
+  let boundary = entries.findIndex(entry => entry.turnId === beforeTurnId);
   let beforeRole = "";
   if (boundary < 0 && beforeTurnId.startsWith("message:")) {
     try {
       const [id, role] = JSON.parse(beforeTurnId.slice(8));
       if (messageRoles.includes(role)) {
-        boundary = turns.findIndex(turn => turn.turnId === id);
+        boundary = entries.findIndex(entry => entry.turnId === id);
         beforeRole = role;
       }
     } catch { /* An unknown cursor retains the existing latest-page behavior. */ }
@@ -43,13 +50,33 @@ function conversationLogPage(turns, { beforeTurnId = "", limit = 0 } = {}) {
   const start = limit > 0 ? Math.max(0, end - limit) : 0;
   const first = messages[start];
   const firstRoleIndex = start > 0 ? messageRoles.indexOf(first.role) : 0;
-  const startTurn = start > 0 ? first.index : 0;
-  const endTurn = boundary < 0 ? turns.length : boundary + (beforeRole ? 1 : 0);
-  const selected = turns.slice(startTurn, endTurn).map((turn, offset) => {
-    const index = startTurn + offset;
+  let nextBeforeTurnId = "";
+  if (start > 0) {
+    const split = messageRoles.slice(0, firstRoleIndex).some(role => entries[first.index].roles.includes(role));
+    nextBeforeTurnId = split ? `message:${JSON.stringify([first.turnId, first.role])}` : first.turnId;
+  }
+  return {
+    startTurn: start > 0 ? first.index : 0,
+    endTurn: boundary < 0 ? entries.length : boundary + (beforeRole ? 1 : 0),
+    firstRoleIndex,
+    boundary,
+    boundaryRoleEnd: beforeRole ? beforeRoleIndex : messageRoles.length,
+    hasMoreBefore: start > 0,
+    nextBeforeTurnId
+  };
+}
+
+/**
+ * The page's turns, from `turns`, the window's own (entries startTurn to endTurn, read in full). A
+ * turn the window cuts keeps only its messages inside it.
+ * @param {object[]} turns
+ * @param {ReturnType<typeof conversationLogPageWindow>} window
+ */
+function conversationLogPageTurns(turns, window) {
+  return turns.map((turn, offset) => {
     const roles = messageRoles.filter(role => turn[role]);
-    const fromRole = index === startTurn ? firstRoleIndex : 0;
-    const toRole = index === boundary && beforeRole ? beforeRoleIndex : messageRoles.length;
+    const fromRole = offset === 0 ? window.firstRoleIndex : 0;
+    const toRole = window.startTurn + offset === window.boundary ? window.boundaryRoleEnd : messageRoles.length;
     const keep = roles.filter(role => {
       const position = messageRoles.indexOf(role);
       return position >= fromRole && position < toRole;
@@ -64,15 +91,16 @@ function conversationLogPage(turns, { beforeTurnId = "", limit = 0 } = {}) {
       .filter(message => keep.includes(message.role) || (keepActivity && !messageRoles.includes(message.role)));
     return result;
   }).filter(turn => messageRoles.some(role => turn[role]) || turn.thinking?.length || turn.commentary?.length);
-  let nextBeforeTurnId = "";
-  if (start > 0) {
-    const split = messageRoles.slice(0, firstRoleIndex).some(role => turns[first.index][role]);
-    nextBeforeTurnId = split ? `message:${JSON.stringify([first.turnId, first.role])}` : first.turnId;
-  }
+}
+
+// A page of `limit` messages before the cursor, from the turns it chooses among.
+function conversationLogPage(turns, { beforeTurnId = "", limit = 0 } = {}) {
+  const window = conversationLogPageWindow(turns.map(turn => ({ turnId: turn.turnId, roles: messageRoles.filter(role => turn[role]) })),
+    { beforeTurnId, limit });
   return {
-    conversationLog: selected,
-    hasMoreBefore: start > 0,
-    nextBeforeTurnId
+    conversationLog: conversationLogPageTurns(turns.slice(window.startTurn, window.endTurn), window),
+    hasMoreBefore: window.hasMoreBefore,
+    nextBeforeTurnId: window.nextBeforeTurnId
   };
 }
 
@@ -158,7 +186,10 @@ function conversationLogReadQuery({
 
 export {
   CONVERSATION_LOG_PAGE_LIMIT,
+  CONVERSATION_LOG_PAGE_ROLES,
   conversationLogPageStart,
+  conversationLogPageWindow,
+  conversationLogPageTurns,
   conversationLogPage,
   normalizeConversationLogPagination,
   normalizeConversationLogPage,

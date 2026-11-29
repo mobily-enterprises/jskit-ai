@@ -1,5 +1,9 @@
 import { normalizeNullableText } from "./normalize.js";
-import { conversationLogPage } from "../../shared/conversation/pagination.js";
+import {
+  CONVERSATION_LOG_PAGE_ROLES,
+  conversationLogPageTurns,
+  conversationLogPageWindow
+} from "../../shared/conversation/pagination.js";
 
 /** The time a transcript records when its owner supplies no clock. */
 function currentDate() {
@@ -34,23 +38,26 @@ export function createConversationTranscript({ storage, clock = currentDate, app
     if (typeof presentation !== "boolean") throw new TypeError("Transcript presentation requires an explicit boolean.");
     if (!["turns", "messages"].includes(pageUnit)) throw new TypeError("Transcript pageUnit must be turns or messages.");
     return storage.read(scope, async (transaction) => {
-      const allIds = await transaction.listTurnIds();
-      const visible = presentation || pageUnit === "messages"
-        ? (await Promise.all(allIds.map(id => transaction.readTurn(id))))
-          .filter(turn => hasMessages(turn) && (!presentation || !isCompletedEnvelopeTurn(turn))) : null;
-      const ids = visible ? visible.map(turn => turn.turnId) : allIds;
+      // A message page and a presentation page count only the turns they can show.
+      const shown = presentation || pageUnit === "messages" ? await shownTurns(transaction, presentation) : null;
+      const ids = shown ? shown.facts.map(fact => fact.turnId) : await transaction.listTurnIds();
       const before = normalizeNullableText(beforeTurnId);
       const requestedLimit = Number.parseInt(String(limit || ""), 10);
       const pageLimit = Number.isFinite(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 0;
       let page;
       if (pageUnit === "messages") {
-        page = conversationLogPage(visible, { beforeTurnId: before, limit: pageLimit });
+        const window = conversationLogPageWindow(shown.facts, { beforeTurnId: before, limit: pageLimit });
+        page = {
+          conversationLog: conversationLogPageTurns(await shown.read(ids.slice(window.startTurn, window.endTurn)), window),
+          hasMoreBefore: window.hasMoreBefore,
+          nextBeforeTurnId: window.nextBeforeTurnId
+        };
       } else {
         const end = before && ids.includes(before) ? ids.indexOf(before) : ids.length;
         const start = pageLimit ? Math.max(0, end - pageLimit) : 0;
         const selected = ids.slice(start, end);
         page = {
-          conversationLog: visible ? visible.slice(start, end)
+          conversationLog: shown ? await shown.read(selected)
             : (await Promise.all(selected.map(id => transaction.readTurn(id)))).filter(hasMessages),
           hasMoreBefore: start > 0,
           nextBeforeTurnId: start > 0 ? ids[start] : ""
@@ -161,6 +168,39 @@ export function createConversationTranscript({ storage, clock = currentDate, app
     writeConversationSystemMessage,
     upsertConversationAssistantMessage
   });
+}
+
+/**
+ * The turns a message or presentation page chooses among, oldest first: those holding messages and,
+ * for presentation, no completed envelope. With the transaction's optional listTurnFacts() a page
+ * reads only the turns it returns; without it, every turn is read once.
+ * @param {object} transaction
+ * @param {boolean} presentation
+ */
+async function shownTurns(transaction, presentation) {
+  const shown = fact => fact.hasMessages && !(presentation && fact.completedEnvelope);
+  // readable-check: allow method-probe - optional operation: a storage transaction may list each turn's page facts without copying it
+  if (typeof transaction.listTurnFacts === "function") {
+    return { facts: (await transaction.listTurnFacts()).filter(shown), read: ids => Promise.all(ids.map(id => transaction.readTurn(id))) };
+  }
+  const turns = (await Promise.all((await transaction.listTurnIds()).map(id => transaction.readTurn(id)))).filter(hasMessages);
+  const byId = new Map(turns.map(turn => [turn.turnId, turn]));
+  return { facts: turns.map(conversationTurnFacts).filter(shown), read: async ids => ids.map(id => byId.get(id)) };
+}
+
+/**
+ * What a page read chooses a turn by, from the turn as readTurn returns it. A storage transaction's
+ * optional listTurnFacts() returns exactly these for every turn, in listTurnIds order, without
+ * copying any.
+ * @param {object} turn
+ */
+export function conversationTurnFacts(turn) {
+  return {
+    turnId: turn.turnId,
+    roles: CONVERSATION_LOG_PAGE_ROLES.filter(role => turn[role]),
+    hasMessages: hasMessages(turn),
+    completedEnvelope: isCompletedEnvelopeTurn(turn)
+  };
 }
 
 export function hasMessages(turn) {

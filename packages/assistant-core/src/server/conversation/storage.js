@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { CONVERSATION_LOG_PAGE_ROLES } from "../../shared/conversation/pagination.js";
+import { isCompletedEnvelopeTurn } from "./transcript.js";
 
 const conversationMessageRoles = ["assistant", "commentary", "system", "thinking", "user"];
 
@@ -111,6 +113,23 @@ function conversationMessageIndex(record) {
   return record.index;
 }
 
+// Every combination of the page roles a turn can hold, as one frozen list each, shared by all turns' facts.
+const pageRoleLists = Array.from({ length: 2 ** CONVERSATION_LOG_PAGE_ROLES.length }, (_, held) =>
+  Object.freeze(CONVERSATION_LOG_PAGE_ROLES.filter((_role, index) => held & (1 << index))));
+
+// conversationTurnFacts of the turn readTurn returns, from the saved turn itself, copying none of it.
+// A page read lists every turn's, so it reads each saved message once and allocates one object a turn.
+function savedTurnFacts(turnId, turn) {
+  let held = 0;
+  let activity = false;
+  for (const message of turn.messages) {
+    const index = CONVERSATION_LOG_PAGE_ROLES.indexOf(message.role);
+    if (index >= 0) held |= 1 << index;
+    else activity ||= conversationMessageRoles.includes(message.role);
+  }
+  return { turnId, roles: pageRoleLists[held], hasMessages: held > 0 || activity, completedEnvelope: isCompletedEnvelopeTurn(turn) };
+}
+
 /**
  * Transaction implementation for single-writer record adapters. This serializes
  * one instance's writes; a database with multiple writers must also hold its own
@@ -221,6 +240,13 @@ export function createConversationStorage({ readRecord, writeRecord, deleteRecor
         // Optional transaction extension: the turn holding this message ID.
         async findMessageTurnId(id) { return messageTurnId(id); },
         async readTurn(id) { return readTurn(id); },
+        // Optional transaction extension: each turn's page facts, in listTurnIds order, so a page
+        // read copies only the turns it returns.
+        async listTurnFacts() {
+          const facts = [];
+          turns().forEach((turn, id) => facts.push(savedTurnFacts(id, turn)));
+          return facts;
+        },
         // The turns after `turnId`, in order ("" is all of them).
         async readTurnsAfter(turnId) {
           const ids = [...turns().keys()];

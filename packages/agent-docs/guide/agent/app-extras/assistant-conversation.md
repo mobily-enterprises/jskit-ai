@@ -1535,13 +1535,14 @@ client-supplied scope directly into storage. Apply the same authorization to
 history, sends, stops, deletion and attachment reads. The memory reference
 adapter requires a nonempty string; other adapters may use structured scopes.
 
-Each callback receives these asynchronous operations. The first six serve the
+Each callback receives these asynchronous operations. The first eight serve the
 transcript service. All the others are mandatory for `createConversationRuntime()`:
 
 | Transaction operation | Contract |
 | --- | --- |
 | `listTurnIds()` | Stable IDs in oldest-to-newest order; include all stored turns. |
 | `readTurn(id)` | Detached turn snapshot in the client model above, or null if absent. |
+| `listTurnFacts()` | Optional. For every turn `listTurnIds()` lists, in that order, `{ turnId, roles, hasMessages, completedEnvelope }` as `readTurn` would give them, read without copying any turn: `roles` names which of `system`, `user` and `assistant` the turn holds, in that order; `hasMessages` whether it holds any message; `completedEnvelope` whether its `metadata.runtime` has `origin: "application"` and `completedEnvelope: true`. A write's own uncommitted changes are included. With it, a presentation or `pageUnit: "messages"` page reads only the turns it returns; without it, such a page reads every turn. |
 | `nextTurnId()` | Allocate an ID after the current tail under the write lock. |
 | `hasMessage(messageId)` | Check uniqueness across the whole scoped conversation. |
 | `findMessageTurnId(messageId)` | Optional. The turn ID holding that message, or an empty string; lets identity lookups avoid reading every turn. |
@@ -1597,7 +1598,9 @@ await verifyConversationStorageContract(storage, { runtime: true });
 ```
 
 Those checks cover scoped isolation, concurrent duplicate writes, stable
-ordering, pagination, final replacement, attachments and detached reads. An
+ordering, pagination, final replacement, attachments and detached reads, and,
+for a transaction that offers `listTurnFacts()`, that its facts agree with
+`readTurn` for every turn, inside a rolled-back write too when `runtime: true`. An
 adapter selected with `runtime: true` also checks all metadata operations, scope
 isolation, patch preservation, combined transcript/metadata rollback, reading the
 turns after a turn and the saved, scoped and rolled-back compaction summary. Use a

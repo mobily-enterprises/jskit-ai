@@ -1765,6 +1765,7 @@ Exports
 Local functions
 - `conversationMessageStorageKey({ role, at, messageId } = {})`
 - `conversationMessageIndex(record)`
+- `savedTurnFacts(turnId, turn)`
 
 ### `src/server/conversation/streams.js`
 Exports
@@ -1795,10 +1796,12 @@ Local functions
 ### `src/server/conversation/transcript.js`
 Exports
 - `createConversationTranscript({ storage, clock = currentDate, applicationTurns = false })`
+- `conversationTurnFacts(turn)`
 - `hasMessages(turn)`
 - `isCompletedEnvelopeTurn(turn)`
 Local functions
 - `currentDate()`
+- `shownTurns(transaction, presentation)`
 
 ### `src/server/hosts/claudeHistory.js`
 Exports
@@ -2275,7 +2278,10 @@ Local functions
 ### `src/shared/conversation/pagination.js`
 Exports
 - `CONVERSATION_LOG_PAGE_LIMIT`
+- `CONVERSATION_LOG_PAGE_ROLES`
 - `conversationLogPageStart(turns, limit, end = turns.length)`
+- `conversationLogPageWindow(entries, { beforeTurnId = "", limit = 0 } = {})`
+- `conversationLogPageTurns(turns, window)`
 - `conversationLogPage(turns, { beforeTurnId = "", limit = 0 } = {})`
 - `normalizeConversationLogPagination(pagination = {})`
 - `normalizeConversationLogPage(payload = {})`
@@ -2420,6 +2426,8 @@ Exports
 ### `src/testing/conversationStorageContract.js`
 Exports
 - `verifyConversationStorageContract(storage, { runtime = false } = {})`
+Local functions
+- `turnFactsAndReads(transaction)`
 
 ### `src/testing/nativeCodex.js`
 Exports

@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { createConversationTranscript } from "../server/conversation/transcript.js";
+import { conversationTurnFacts, createConversationTranscript } from "../server/conversation/transcript.js";
+
+/** Each turn's facts from listTurnFacts() and from readTurn, when the transaction offers listTurnFacts(). */
+async function turnFactsAndReads(transaction) {
+  // readable-check: allow method-probe - optional operation: only a transaction that lists turn facts has them checked
+  if (typeof transaction.listTurnFacts !== "function") return null;
+  const turns = await Promise.all((await transaction.listTurnIds()).map(id => transaction.readTurn(id)));
+  return { listed: await transaction.listTurnFacts(), read: turns.map(conversationTurnFacts) };
+}
 
 /** Run against an app's isolated adapter fixture; never point this at production data. */
 export async function verifyConversationStorageContract(storage, { runtime = false } = {}) {
@@ -31,6 +39,8 @@ export async function verifyConversationStorageContract(storage, { runtime = fal
   assert.deepEqual(older.conversationLog[0].messages.map((message) => message.role), ["user", "thinking", "commentary", "assistant"]);
   older.conversationLog[0].user.text = "Client mutation";
   assert.equal((await transcript.readConversationLog(scope))[0].user.text, "First question", "Reads must be detached snapshots.");
+  const facts = await storage.read(scope, turnFactsAndReads);
+  if (facts) assert.deepStrictEqual(facts.listed, facts.read, "listTurnFacts() gives each turn's facts, as readTurn holds it, in listTurnIds order.");
   if (runtime) {
     const retainedMetadata = (await storage.read(scope, transaction => transaction.readTurn(first.turnId))).metadata || {};
     await storage.write(scope, async transaction => {
@@ -60,6 +70,24 @@ export async function verifyConversationStorageContract(storage, { runtime = fal
       metadata: await transaction.readMetadata(), turn: await transaction.readTurn(first.turnId), ids: await transaction.listTurnIds()
     }));
     assert.deepEqual(after, before, "Failed runtime writes must preserve transcript and metadata together.");
+    if (facts) {
+      let changed = null;
+      await assert.rejects(storage.write(scope, async transaction => {
+        await transaction.appendMessage(await transaction.nextTurnId(), { role: "system", messageId: "facts-a", text: "Application request",
+          at: "2026-01-01T00:00:00Z", turnMetadata: { runtime: { origin: "application", completedEnvelope: true } } });
+        await transaction.appendMessage(await transaction.nextTurnId(), { role: "thinking", messageId: "facts-b", text: "Reasoning", at: "2026-01-01T00:00:01Z" });
+        await transaction.updateTurnMetadata(first.turnId, { runtime: { origin: "application", completedEnvelope: true } });
+        changed = await turnFactsAndReads(transaction);
+        throw new Error("contract-rollback");
+      }), /contract-rollback/);
+      assert.deepStrictEqual(changed.listed, changed.read, "listTurnFacts() in a write includes its uncommitted turns and metadata.");
+      assert.deepStrictEqual(changed.listed.slice(-2).map(({ roles, completedEnvelope }) => ({ roles, completedEnvelope })),
+        [{ roles: ["system"], completedEnvelope: true }, { roles: [], completedEnvelope: false }]);
+      assert.equal(changed.listed[0].completedEnvelope, true, "listTurnFacts() reads a turn's completed envelope marker.");
+      const committed = await storage.read(scope, turnFactsAndReads);
+      assert.deepStrictEqual(committed.listed, committed.read, "listTurnFacts() still agrees with readTurn after a rolled-back write.");
+      assert.equal(committed.listed.length, before.ids.length);
+    }
     const ids = before.ids;
     const later = await storage.read(scope, async transaction => ({
       all: await transaction.readTurnsAfter(""), after: await transaction.readTurnsAfter(first.turnId),
