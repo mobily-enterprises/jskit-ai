@@ -12,13 +12,13 @@ const lastText = body => body.messages.at(-2).content;
 // One step of a streamed reply: words, an action call or both. Calls the engine
 // makes without streaming (accounts, checks, summaries) answer with `once`.
 function fixture({ reply = () => ({ text: "Done." }), once = () => "Done.", execute, failure,
-  descriptors = [{ name: "action_execute", parameters: { type: "object" } }], authorize = () => {}, limits } = {}) {
+  descriptors = [{ name: "action_execute", parameters: { type: "object" } }], authorize = () => {}, limits, connection = {} } = {}) {
   const requests = [], streamed = [], executions = [], messages = [], order = [];
   let accepted = false;
   const driver = createApiConversationDriver({ limits, connections: { resolve: async () => {
     await authorize();
     return { providerId: "test", model: "exact-model", sdkPackage: "@ai-sdk/openai-compatible",
-      apiKey: "test", baseURL: "http://test.invalid/v1" };
+      apiKey: "test", baseURL: "http://test.invalid/v1", ...connection };
   } }, fetch: (_url, request) => {
     const body = JSON.parse(request.body);
     requests.push(body);
@@ -318,6 +318,26 @@ test("a long turn's old action results give way within the model's window", asyn
 
 // OpenAI's and xAI's Responses APIs keep each request and its answer unless a request says not
 // to; the provider's 400 ends each reply after its first request, which is all this reads.
+test("a reply's steps reason at the conversation's effort, else its connection's; its one-shot calls never do", async () => {
+  // The reply claims an action, so the claims check, a one-shot call, runs after it.
+  for (const [configured, declared, expected] of [[undefined, "low", "low"], ["medium", "low", "medium"], ["medium", undefined, "medium"],
+    [undefined, undefined, undefined]]) {
+    const f = fixture({ reply: () => ({ text: "I've sent the note." }), once: () => "", connection: declared ? { effort: declared } : {} });
+    await f.run("Send the note.", { configuration: { systemPrompt: "Use the supplied actions.", integrationId: "assistant",
+      ...(configured ? { effort: configured } : {}) } });
+    const oneShot = f.requests.filter(body => !body.stream);
+    assert.ok(f.streamed.length && oneShot.length, `${configured}/${declared}: the reply streamed and was checked`);
+    assert.deepEqual(f.streamed.map(body => body.reasoning_effort), f.streamed.map(() => expected), `${configured}/${declared}`);
+    assert.deepEqual(oneShot.map(body => body.reasoning_effort), oneShot.map(() => undefined), `${configured}/${declared}`);
+  }
+});
+
+test("a connection declaring an effort the engine does not support is refused before any model call", async () => {
+  const f = fixture({ connection: { effort: "ultra" } });
+  await assert.rejects(f.run(), { name: "TypeError", message: "The AI connection declares a reasoning effort the API engine does not support." });
+  assert.equal(f.requests.length, 0);
+});
+
 test("a reply offering an unsaved tool asks the Responses APIs to keep nothing; one without leaves the default", async () => {
   const stored = async (sdkPackage, unsaved) => {
     const bodies = [];

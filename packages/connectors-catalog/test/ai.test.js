@@ -110,6 +110,22 @@ test("AI refuses missing models, deprecated models, coding subscriptions and uns
   }
 });
 
+test("AI keeps the reasoning effort an integration declares, refuses one outside the levels, and resolves it with the connection", async () => {
+  const model = "deepseek/deepseek-v4-flash";
+  const authentication = { method: "api-key", secretRef: "env:KEY" };
+  const saved = validate(configuration({ settings: { model, effort: "high" }, authentication }));
+  assert.deepEqual(saved.integrations.suggestions.settings, { model, effort: "high" });
+  const resolve = settings => createAiConnectionResolver({ configuration: configuration({ settings, authentication }), authorize,
+    resolveReference: () => "test-key" }).resolve(request);
+  assert.equal((await resolve({ model, effort: "high" })).effort, "high");
+  assert.equal(Object.hasOwn(await resolve({ model }), "effort"), false, "Without one the engine's default applies");
+  for (const effort of ["extreme", "max", ""]) {
+    assert.throws(() => validate(configuration({ settings: { model, effort }, authentication })), (error) => {
+      assert.ok(error.fieldErrors["integrations.suggestions.settings.effort"], JSON.stringify(error.fieldErrors)); return true;
+    });
+  }
+});
+
 test("AI resolves explicit no-account SDK parameters without environment, network or an OpenCode runtime", async (t) => {
   t.mock.method(globalThis, "fetch", () => { throw new Error("Network is forbidden in this resolver."); });
   const resolver = createAiConnectionResolver({ configuration: configuration({ settings: { model: "opencode/mimo-v2.5-free" } }), authorize,
