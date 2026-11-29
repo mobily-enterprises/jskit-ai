@@ -382,7 +382,8 @@ http.createServer((request, response) => {
   const signedInAs = new URL(request.url, "http://app").searchParams.get("database");
   if (request.method === "POST") response.setHeader("set-cookie", \`session=\${process.env.PORT}.\${signedInAs}; Path=/; HttpOnly\`);
   response.end(JSON.stringify({ port: process.env.PORT, database: process.env.DB_NAME, index: process.env.TEST_PARALLEL_INDEX,
-    publicUrl: process.env.PUBLIC_APP_URL, driver: process.env.EMAIL_DRIVER, appEnv: process.env.APP_ENV }));
+    publicUrl: process.env.PUBLIC_APP_URL, driver: process.env.EMAIL_DRIVER, appEnv: process.env.APP_ENV,
+    browserTestServer: process.env.JSKIT_BROWSER_TEST_SERVER }));
 }).listen(Number(process.env.PORT), process.env.HOST);
 `;
 const PREPARE = "export default async ({ workers, baseUrls }) => Array.from({ length: workers }, (_, index) => " +
@@ -471,7 +472,8 @@ test("a local run starts one server per worker, each on its own port and with it
         index: String(index),
         publicUrl: `http://127.0.0.1:${basePort + index}`,
         driver: "simulate",
-        appEnv: "test"
+        appEnv: "test",
+        browserTestServer: "1"
       })));
       // A worker's own process gets its server's prepared environment, so a test that opens the database itself
       // reaches its server's copy; only this user may read it.
@@ -664,7 +666,7 @@ test("jskit browser-test-server serves the app on a host's address as one worker
       assert.equal(await readFile(path.join(root, "dist", "index.html"), "utf8"), "built");
       assert.deepEqual(await (await fetch(`http://127.0.0.1:${port}/api/health`)).json(), {
         port: String(port), database: "app_browser_0", index: "0", publicUrl: `http://127.0.0.1:${port}`,
-        driver: "simulate", appEnv: "test"
+        driver: "simulate", appEnv: "test", browserTestServer: "1"
       });
       assert.equal(await answers(port + 1), false);
       // The host's suite signs in with the login state its host supplies: the target makes none.
@@ -773,7 +775,8 @@ test("jskit browser-test-server serves as many app servers as a host asks, each 
       for (const index of [0, 1, 2]) {
         assert.deepEqual(await (await fetch(`http://127.0.0.1:${port + index}/api/health`)).json(), {
           port: String(port + index), database: `app_browser_${index}`, index: String(index),
-          publicUrl: `http://127.0.0.1:${port + index}`, driver: "simulate", appEnv: "test"
+          publicUrl: `http://127.0.0.1:${port + index}`, driver: "simulate", appEnv: "test",
+          browserTestServer: "1"
         });
       }
       assert.equal(await answers(port + 3), false);

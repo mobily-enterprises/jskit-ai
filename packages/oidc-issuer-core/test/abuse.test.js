@@ -37,6 +37,30 @@ test("14. sign-in is limited to 10 attempts a minute per address", async () => {
   assert.equal((await signIn(browser)).status, 200);
 });
 
+// Every test of one Playwright worker reaches its browser test server from the same address, 127.0.0.1, as a different
+// person each time: that server counts no address's attempts, and still each account's failures.
+test("14. a browser test server's hub counts no address's sign-ins or emails", async () => {
+  const testHub = await startHub({ env: { JSKIT_BROWSER_TEST_SERVER: "1" }, now: () => new Date(clock) });
+  try {
+    const people = Array.from({ length: 12 }, (_, index) => `person${index}@example.test`);
+    for (const email of people) {
+      const { response } = await createAccount(createBrowser(), testHub.url, { email, password: PASSWORD });
+      assert.ok(response.ok, `${email}'s account is created from the worker's address: ${response.status}`);
+    }
+    const browser = createBrowser();
+    for (const email of people) {
+      const response = await browser.api(`${testHub.url}/hub/api/sign-in`, { body: { email, password: PASSWORD } });
+      assert.equal(response.status, 200, `${email} signs in from the worker's address`);
+    }
+    for (let index = 0; index < 22; index += 1) {
+      const response = await browser.api(`${testHub.url}/hub/api/recovery/start`, { body: { email: `nobody${index}@example.test` } });
+      assert.notEqual(response.status, 429, `recovery email ${index + 1} from the worker's address`);
+    }
+  } finally {
+    await testHub.stop();
+  }
+});
+
 test("14. after 100 consecutive failures the right password is refused until recovery", async () => {
   await hub.knex("oidc_issuer_accounts").where({ email: EMAIL }).update({ failed_logins: 99 });
   const browser = createBrowser();

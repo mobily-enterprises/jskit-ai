@@ -16,9 +16,9 @@ import { resolveClientIpAddress } from "../runtime/requestUrl.js";
 
 /**
  * A started runtime whose feature registers each route through runtime.http, as
- * every JSKIT package does, on a real Fastify instance.
+ * every JSKIT package does, on a real Fastify instance, with `env` as its runtime.env when given.
  */
-async function startRoutes(t, register, fastifyOptions = {}) {
+async function startRoutes(t, register, fastifyOptions = {}, env = null) {
   const app = Fastify(fastifyOptions);
   const feature = defineFeature({
     id: "feature.rate-limit-proof",
@@ -30,7 +30,7 @@ async function startRoutes(t, register, fastifyOptions = {}) {
     }
   });
   const runtime = createCapabilityRuntime({
-    inputs: { "runtime.logger": silentLogger, "runtime.fastify": app },
+    inputs: { "runtime.logger": silentLogger, "runtime.fastify": app, ...(env ? { "runtime.env": env } : {}) },
     providers: [EventProvider, ActionProvider, HttpProvider, feature]
   });
   await runtime.start();
@@ -73,6 +73,26 @@ test("each client address has its own count", async (t) => {
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.1" })).statusCode, 200);
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.1" })).statusCode, 429);
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.2" })).statusCode, 200);
+});
+
+// Every test of one Playwright worker reaches its browser test server from the same address, 127.0.0.1, as a different
+// person each time: an app whose tests sign in their own members met auth's 10 sign-ins a minute there.
+test("a browser test server counts no client's requests against a route's limit; another test server still does", async (t) => {
+  const register = (router) => {
+    router.post("/api/limited", { rateLimit: { max: 2, timeWindow: "1 minute" } }, async () => ({ ok: true }));
+  };
+  const browserTestServer = await startRoutes(t, register, {}, { APP_ENV: "test", JSKIT_BROWSER_TEST_SERVER: "1" });
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const response = await browserTestServer.inject({ method: "POST", url: "/api/limited", remoteAddress: "127.0.0.1" });
+    assert.equal(response.statusCode, 200, `request ${attempt} from the worker's address`);
+  }
+
+  const testServer = await startRoutes(t, register, {}, { APP_ENV: "test" });
+  const statuses = [];
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    statuses.push((await testServer.inject({ method: "POST", url: "/api/limited", remoteAddress: "127.0.0.1" })).statusCode);
+  }
+  assert.deepEqual(statuses, [200, 200, 429]);
 });
 
 // A server created with trustProxy: resolveTrustedProxies(env) counts each client behind the proxies TRUSTED_PROXIES
