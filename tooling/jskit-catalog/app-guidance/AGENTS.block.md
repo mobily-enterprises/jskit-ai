@@ -26,8 +26,10 @@ Read the guide's page before the work it covers:
   `https://mobily-enterprises.github.io/jskit-ai/guide/framework/material-3`
 - tests:
   `https://mobily-enterprises.github.io/jskit-ai/guide/framework/typed-features#test-files-run-in-parallel`,
-  and browser tests:
-  `https://mobily-enterprises.github.io/jskit-ai/guide/framework/ui-operations#browser-verification`
+  browser tests:
+  `https://mobily-enterprises.github.io/jskit-ai/guide/framework/ui-operations#browser-verification`,
+  and a slow or failing suite, run whole first:
+  `https://mobily-enterprises.github.io/jskit-ai/guide/framework/test-pass`
 - a new capability: the pattern library; read the narrow pattern completely
   before implementing.
 
@@ -38,12 +40,6 @@ file, unless this project's own rules say how its tests run and when the whole
 suite does: then follow them. Each finding links the guide section that
 explains it: fix it in the code, and excuse one only with the guide's
 `readable-check: allow` comment and reason prefix.
-
-To fix a slow or failing suite, first run it whole, keeping each file's and
-test's time, and read that run, as
-`https://mobily-enterprises.github.io/jskit-ai/guide/framework/test-pass` says,
-unless this project's own rules say when the whole suite runs: then follow
-them. A check that passed on the exact tree is never run again.
 
 Where the host provides a managed browser runner, such as Vibe64's, every
 Playwright suite runs through it from the first run, on a declared test target:
