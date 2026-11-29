@@ -277,7 +277,7 @@ Exports
 
 ### `patterns/shell-foundation/example/src/components/ShellLayout.vue`
 Exports
-- `default`
+- None
 
 ### `patterns/shell-foundation/example/src/error.js`
 Exports

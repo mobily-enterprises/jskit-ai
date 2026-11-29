@@ -148,6 +148,10 @@ Exports
 Exports
 - None
 
+### `src/client/components/ShellPullRefresh.vue`
+Exports
+- None
+
 ### `src/client/components/ShellRouteTransition.vue`
 Exports
 - None
@@ -932,6 +936,10 @@ Exports
 Exports
 - None
 
+### `fixtures/adaptive-shell/src/WrappedSurface.vue`
+Exports
+- None
+
 ### `fixtures/adaptive-shell/vite.config.mjs`
 Exports
 - None
@@ -996,7 +1004,7 @@ Exports
 
 ### `patterns/application-shell/example/src/components/ShellLayout.vue`
 Exports
-- `default`
+- None
 
 ### `patterns/application-shell/example/src/error.js`
 Exports

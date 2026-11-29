@@ -120,10 +120,14 @@ test("shell-web shell layout registers navigation at the app layout level", asyn
   assert.match(source, /target="shell-layout:supporting-side-panel"/);
   assert.match(source, /data-testid="jskit-shell-supporting-bottom-sheet"/);
   assert.match(source, /data-testid="jskit-shell-supporting-side-panel"/);
-  assert.match(source, /inject\(SHELL_WEB_REFRESH_RUNTIME_KEY, NO_SHELL_WEB_REFRESH_RUNTIME\)/);
+  // The pull-to-refresh indicator is a component of its own, which owns the gesture's state.
+  const pullSource = await readClientSources("components/ShellPullRefresh.vue");
+  assert.match(source, /<ShellPullRefresh :enabled="isCompactLayout" \/>/);
+  assert.doesNotMatch(source, /useShellPullToRefresh|SHELL_WEB_REFRESH_RUNTIME_KEY/);
+  assert.match(pullSource, /inject\(SHELL_WEB_REFRESH_RUNTIME_KEY, NO_SHELL_WEB_REFRESH_RUNTIME\)/);
   const refreshRuntimeSource = await readFile(path.join(PACKAGE_DIR, "src", "client", "runtime", "refreshRuntime.js"), "utf8");
   assert.match(refreshRuntimeSource, /SHELL_WEB_REFRESH_RUNTIME_KEY = "jskit\.shell-web\.runtime\.web-refresh\.client"/);
-  assert.match(source, /useShellPullToRefresh\(\{ enabled: isCompactLayout, refreshRuntime \}\)/);
+  assert.match(pullSource, /useShellPullToRefresh\(\{ enabled: toRef\(props, "enabled"\), refreshRuntime \}\)/);
   const pullToRefreshSource = await readFile(
     path.join(PACKAGE_DIR, "src", "client", "composables", "useShellPullToRefresh.js"),
     "utf8"
@@ -131,7 +135,7 @@ test("shell-web shell layout registers navigation at the app layout level", asyn
   assert.match(pullToRefreshSource, /window\.addEventListener\("pointerdown", handlePullPointerDown/);
   assert.match(pullToRefreshSource, /window\.addEventListener\("touchmove", handlePullTouchMove/);
   assert.match(pullToRefreshSource, /refreshRuntime\.refresh\("pull-to-refresh"\)/);
-  assert.match(source, /data-testid="jskit-shell-pull-refresh"/);
+  assert.match(pullSource, /data-testid="jskit-shell-pull-refresh"/);
   assert.match(source, /target="shell-layout:primary-menu"[\s\S]*default/);
   assert.doesNotMatch(source, /target="shell-layout:primary-bottom-nav"[\s\S]*default/);
   assert.match(source, /data-testid="jskit-shell-drawer"/);
@@ -169,7 +173,10 @@ test("shell-web shell layout registers navigation at the app layout level", asyn
 
   assert.match(template, /PackageShellLayout from "@jskit-ai\/shell-web\/client\/components\/ShellLayout"/);
   assert.match(template, /drawerWidth, railWidth, navigationItemSpacing, and future shell props package-owned/);
-  assert.match(template, /h\(PackageShellLayout, attrs, slots\)/);
+  // A template, so the page a surface gives reaches the layout as a stable slot.
+  assert.match(template, /defineOptions\(\{ name: "ShellLayout", inheritAttrs: false \}\)/);
+  assert.match(template, /<PackageShellLayout v-bind="\$attrs">\s*<slot \/>\s*<\/PackageShellLayout>/u);
+  assert.doesNotMatch(template, /\bh\(/);
   assert.doesNotMatch(template, /ShellOutlet|ShellRouteTransition|useShellLayoutState|pointerdown|v-navigation-drawer|v-bottom-navigation/);
 });
 
