@@ -24,6 +24,7 @@ import {
   testDatabaseRun
 } from "../src/server/testDatabases.js";
 import { markUsed, needsRestore, releaseDatabase, takeDatabase } from "../src/server/testDatabaseClaims.js";
+import { secondRunWaitsForTheFirst } from "./support/runLock.js";
 
 // Runs beside the PostgreSQL test database: run with DB_NAME set to TEST_DB_NAME (and the usual DB_HOST, DB_PORT,
 // DB_USER and DB_PASSWORD), DB_CLIENT unset or pg, and a database user that may create databases (CREATEDB).
@@ -541,4 +542,23 @@ test("a jskit test --databases run of 16 files at once on PostgreSQL needs only 
   } finally {
     await run.cleanup();
   }
+});
+
+// Two sessions of one project on one server share its test databases (support/runLock.js).
+test("a second jskit test --databases run on the same PostgreSQL test databases, in another process, waits for the first, then refuses, naming its session", {
+  skip: SKIP
+}, async (context) => {
+  const name = `${TEST_DB_NAME}_held`;
+  const environment = { ...process.env, DB_CLIENT: "pg", DB_NAME: TEST_DB_NAME, DATABASE_URL: "", TEST_DB_NAME: name };
+  context.after(async () => {
+    const admin = knexFactory({ client: "pg", connection: createKnexMigrationConfig({ client: "pg", environment }).connection });
+    try {
+      for (const database of [name, `${name}_snapshot`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+    }
+  });
+  const label = `jskit test, process ${process.pid} on ${os.hostname()}`.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  await secondRunWaitsForTheFirst(context, { client: "pg", environment,
+    holder: new RegExp(`PostgreSQL session \\d+ \\(${label}\\) from (?:\\S+|a local socket), connected for \\d+s`, "u") });
 });

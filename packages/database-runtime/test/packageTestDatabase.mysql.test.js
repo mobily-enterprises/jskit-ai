@@ -10,6 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import knexFactory from "knex";
 import { createKnexMigrationConfig } from "../src/server/knexMigrationConfig.js";
 import { RUN_SETTINGS_FILE, createPackageTestKnex, requireTestDatabase, testDatabaseRun } from "../src/server/testDatabases.js";
+import { secondRunWaitsForTheFirst } from "./support/runLock.js";
 
 // createPackageTestKnex() on MariaDB and MySQL for a database user granted only its test database and that database's
 // copies, each by name with every _ escaped, as a managed host may grant them: a package test claims one of the 26 lettered
@@ -310,4 +311,20 @@ test("a jskit test --databases run of 16 files at once on MySQL or MariaDB needs
   } finally {
     await run.cleanup();
   }
+});
+
+// Two sessions of one project on one server share its test databases (support/runLock.js).
+test("a second jskit test --databases run on the same test databases, in another process, waits for the first, then refuses, naming its session", async (context) => {
+  const base = `${requireTestDatabase(process.env)}_c10`;
+  const granted = await userGrantedOnly(context, base, ["0"]);
+  const admin = knexFactory({ client: "mysql2", connection: serverConnection(), pool: { min: 0, max: 1 } });
+  context.after(async () => {
+    try {
+      for (const database of [base, `${base}_0`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+    }
+  });
+  await secondRunWaitsForTheFirst(context, { client: "mysql2", environment: { ...granted, DB_NAME: `${base}_application` },
+    holder: /database connection \d+ from \S+, holding them for \d+s/u });
 });
