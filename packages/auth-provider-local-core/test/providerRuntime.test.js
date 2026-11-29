@@ -34,6 +34,10 @@ const PRODUCTION = Object.freeze({
 });
 const STAGING = Object.freeze({ ...PRODUCTION, APP_ENV: "staging" });
 const temporaryStoreDirs = [];
+// Every runtime a test started. Local auth sends emails and sign-in events after answering, and each one's store
+// transaction creates store.lock in the store directory, so a directory is removed only once its app has stopped,
+// which waits for them.
+const startedRuntimes = [];
 
 async function temporaryStoreDir(prefix) {
   const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -41,7 +45,16 @@ async function temporaryStoreDir(prefix) {
   return storeDir;
 }
 
-test.after(() => Promise.all(temporaryStoreDirs.map((storeDir) => fs.rm(storeDir, { recursive: true, force: true }))));
+/** Stops a started app, then removes its store directory. */
+async function removeStartedApp(app) {
+  await app.runtime.shutdown();
+  await fs.rm(app.storeDir, { recursive: true, force: true });
+}
+
+test.after(async () => {
+  for (const runtime of startedRuntimes) await runtime.shutdown();
+  await Promise.all(temporaryStoreDirs.map((storeDir) => fs.rm(storeDir, { recursive: true, force: true })));
+});
 
 // The setup code a production server without accounts asks its first registration for.
 async function firstAccountSetupCode(storeDir) {
@@ -186,6 +199,7 @@ async function createStartedApp({
     ]
   });
   await runtime.start();
+  startedRuntimes.push(runtime);
   return {
     actionExecutor,
     authService,
@@ -1428,7 +1442,7 @@ test("production sessions use host-only __Host- cookies and ignore the old names
   const app = await createStartedApp({
     env: { APP_ENV: "production", NODE_ENV: "production", AUTH_LOCAL_SESSION_SECRET: "fixture-session-secret", AUTH_LOCAL_RECOVERY_DEV_OUTPUT: "" }
   });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   const registered = await app.authService.register({
     email: "host@example.com",
     password: "correct horse battery staple",
@@ -1454,7 +1468,7 @@ test("an installed auth.local.sign-in-events is given each sign-in event, and wi
   const PASSWORD = "correct horse battery staple";
   const events = [];
   const app = await createStartedApp({ signInEvents: async (event) => { events.push(event); } });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   const ada = (await app.authService.register({ email: "ada@example.com", password: PASSWORD })).actor.providerUserId;
   await assert.rejects(app.authService.login({ email: "ada@example.com", password: "a wrong password" }), { status: 401 });
   // Stopping waits for the events still being handed over.
@@ -1468,7 +1482,7 @@ test("an installed auth.local.sign-in-events is given each sign-in event, and wi
   const logged = await createStartedApp({
     logger: { info: (fields, message) => logs.push([message, fields?.signInEvent?.method]), warn() {}, error() {}, debug() {} }
   });
-  t.after(() => fs.rm(logged.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(logged));
   await logged.authService.register({ email: "ada@example.com", password: PASSWORD });
   await logged.runtime.shutdown();
   assert.deepEqual(logs.filter(([message]) => String(message).startsWith("Local auth sign-in")),
@@ -1487,7 +1501,7 @@ test("an installed auth.local.email-change-sender sends as APP_ENV says; without
     // Production sends each link to its address.
     const sent = [];
     const production = await createStartedApp({ env: { ...PRODUCTION, ...stagingOrProduction }, emailChangeSender: async (delivery) => { sent.push(delivery); } });
-    t.after(() => fs.rm(production.storeDir, { recursive: true, force: true }));
+    t.after(() => removeStartedApp(production));
     assert.equal(production.authService.getCapabilities().features.emailChange, true);
     await production.authService.requestEmailChangeForUser({ userId: await account(production, "usr_ada", "ada@example.com"), email: "ada.new@example.com" });
     // Stopping waits for the links still being sent.
@@ -1500,7 +1514,7 @@ test("an installed auth.local.email-change-sender sends as APP_ENV says; without
     const logs = [];
     const logger = { info: (details, message) => logs.push({ details, message }), warn() {}, error() {}, debug() {} };
     const copy = await createStartedApp({ emailChangeSender: async (delivery) => { sent.push(delivery); }, logger });
-    t.after(() => fs.rm(copy.storeDir, { recursive: true, force: true }));
+    t.after(() => removeStartedApp(copy));
     await copy.authService.requestEmailChangeForUser({ userId: await account(copy, "usr_bob", "bob@example.com"), email: "bob.new@example.com" });
     await copy.runtime.shutdown();
     assert.equal(sent.length, 1, "nothing more sent");
@@ -1511,7 +1525,7 @@ test("an installed auth.local.email-change-sender sends as APP_ENV says; without
     // Without one, development and test log each link.
     logs.length = 0;
     const logged = await createStartedApp({ logger });
-    t.after(() => fs.rm(logged.storeDir, { recursive: true, force: true }));
+    t.after(() => removeStartedApp(logged));
     await logged.authService.requestEmailChangeForUser({ userId: await account(logged, "usr_eve", "eve@example.com"), email: "eve.new@example.com" });
     await logged.runtime.shutdown();
     assert.deepEqual(logs.filter(({ message }) => String(message).startsWith("Local auth email change")).map(({ details, message }) => [message, details.email]),
@@ -1520,7 +1534,7 @@ test("an installed auth.local.email-change-sender sends as APP_ENV says; without
     // Staging and production without one offer no email change, and a sender needs the public URL its links name.
     for (const env of [STAGING, PRODUCTION]) {
       const without = await createStartedApp({ env: { ...env, ...stagingOrProduction } });
-      t.after(() => fs.rm(without.storeDir, { recursive: true, force: true }));
+      t.after(() => removeStartedApp(without));
       assert.equal(without.authService.getCapabilities().features.emailChange, false, env.APP_ENV);
       for (const asked of [
         without.authService.requestEmailChange({ cookies: {} }, { email: "x@example.com", password: PASSWORD }),
@@ -1545,7 +1559,7 @@ test("local recovery uses the application sender without returning or logging it
     recoverySender: async (message) => { messages.push(message); },
     logger: { info: (...args) => logs.push(args), warn() {}, error() {}, debug() {} }
   });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   await app.authService.register({
     email: "sender@example.com",
     password: "correct horse battery staple",
@@ -1578,7 +1592,7 @@ test("staging sends an installed sender's emails only to STAGING_EMAIL_TO, namin
     confirmationSender: async (message) => { sent.push(message); },
     logger: { info: (details, message) => logs.push({ details, message }), warn() {}, error() {}, debug() {} }
   });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   await app.authService.register({
     email: "owner@example.com",
     password: "correct horse battery staple",
@@ -1657,7 +1671,7 @@ test("a failing recovery sender is logged, never answered", async (t) => {
     recoverySender: async () => { throw failure; },
     logger: { info: (...args) => logs.push(args), warn() {}, error: (...args) => errors.push(args), debug() {} }
   });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   await app.authService.register({
     email: "failure@example.com",
     password: "correct horse battery staple",
@@ -1685,7 +1699,7 @@ test("stopping the server waits for a password reset email still being sent", as
       sent.push(email);
     }
   });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   await app.authService.register({
     email: "late@example.com",
     password: "correct horse battery staple",
@@ -1744,7 +1758,7 @@ test("with AUTH_LOCAL_SELF_REGISTRATION=false, production starts without a confi
       }
     }
   });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   assert.equal(app.authService.getCapabilities().features.emailConfirmation, false);
   // Until the first account exists, its registration is offered; then only an invited person's.
   const password = () => app.authService.getCapabilities().features.password;
@@ -1775,7 +1789,7 @@ test("with AUTH_LOCAL_SELF_REGISTRATION=false, production starts without a confi
 
 test("in development with AUTH_LOCAL_SELF_REGISTRATION=false, the first account's registration is offered until it exists", async (t) => {
   const app = await createStartedApp({ env: { AUTH_LOCAL_SELF_REGISTRATION: "false", AUTH_LOCAL_EMAIL_CONFIRMATION: "false" } });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   const password = () => app.authService.getCapabilities().features.password;
   assert.equal(password().selfRegister, true);
   assert.equal(app.authService.getCapabilities().features.firstAccountSetupCode, false, "development needs no setup code");
@@ -1787,7 +1801,7 @@ test("in development with AUTH_LOCAL_SELF_REGISTRATION=false, the first account'
   );
   // With self-registration on (the default), anyone may register.
   const open = await createStartedApp({ env: { AUTH_LOCAL_EMAIL_CONFIRMATION: "false" } });
-  t.after(() => fs.rm(open.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(open));
   assert.equal(open.authService.getCapabilities().features.password.selfRegister, true);
 });
 
@@ -1813,7 +1827,7 @@ test("the confirmation sender emails the link, which is never returned or logged
       }));
     }
   });
-  t.after(() => fs.rm(app.storeDir, { recursive: true, force: true }));
+  t.after(() => removeStartedApp(app));
   const features = app.authService.getCapabilities().features;
   assert.deepEqual([features.emailConfirmation, features.emailConfirmationCode], [true, true]);
 
