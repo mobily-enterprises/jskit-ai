@@ -1,20 +1,12 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createVoiceClientToken, readVoiceServiceCatalogue, voiceTokenSha256 } from "@jskit-ai/assistant-voice/server";
 import { createStandInSpeechEngine } from "@jskit-ai/assistant-voice/stand-in";
+import { freePort } from "../../../tooling/testUtils/ports.mjs";
 import { runVoiceCli } from "../src/cli.js";
-
-async function freePort() {
-  const server = net.createServer();
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
-  await new Promise(resolve => server.close(resolve));
-  return port;
-}
 
 async function captureStdout(work) {
   const write = process.stdout.write;

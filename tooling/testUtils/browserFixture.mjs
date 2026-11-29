@@ -1,11 +1,11 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { after, beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
+import { freePort } from "./ports.mjs";
 
 const VITE_FIXTURE_SERVER = fileURLToPath(new URL("./viteFixtureServer.mjs", import.meta.url));
 
@@ -141,23 +141,8 @@ async function stopChild(child) {
   });
 }
 
-async function reservePort() {
-  const server = net.createServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  if (!address || typeof address !== "object") {
-    server.close();
-    throw new Error("Unable to reserve a loopback TCP port.");
-  }
-  const port = address.port;
-  await new Promise((resolve, reject) => {
-    server.close((error) => error ? reject(error) : resolve());
-  });
-  return port;
-}
+// A port for a server the fixture or its test starts in another process (ports.mjs says why not listen(0)'s).
+const reservePort = () => freePort();
 
 // Vite replaces a shared dependency cache directory under servers still reading it,
 // so no two running servers share one. A fixture's server reuses a directory that a

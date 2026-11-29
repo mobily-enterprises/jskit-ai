@@ -4,10 +4,10 @@ import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServer } from "node:net";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { freePort } from "../../../tooling/testUtils/ports.mjs";
 import createKnex from "knex";
 import migration from "../migrations/connectors_core_initial.cjs";
 import { checkForeignKeys } from "@jskit-ai/resource-runtime/server";
@@ -116,11 +116,8 @@ test("durable connector storage on an isolated SQL database", { skip: !databaseU
     await t.test("the actual CLI source connects, survives restart, reads data and disconnects", { timeout: 20_000 }, async () => {
       const example = new URL("../../connector-google-calendar/patterns/calendar-cli/example/", import.meta.url);
       const directory = await mkdtemp(join(tmpdir(), "connector-cli-"));
-      const listener = createServer();
-      listener.listen(0, "127.0.0.1");
-      await once(listener, "listening");
-      const port = listener.address().port;
-      await new Promise((resolve) => listener.close(resolve));
+      // The port the CLI's callback server listens on.
+      const port = await freePort();
       const env = { ...process.env,
         DATABASE_URL: databaseUrl,
         GOOGLE_CLIENT_SECRET: "test-only-client-secret",

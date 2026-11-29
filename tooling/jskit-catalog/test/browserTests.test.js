@@ -15,6 +15,7 @@ import { buildFrontend } from "../scripts/browser-test-build.mjs";
 import { SETTINGS_VARIABLE, browserTestConfig, browserTestServerPeakBytes, browserTestWorkers } from "../scripts/browser-tests.mjs";
 import { discoverProjectManifests } from "../scripts/project-manifests.mjs";
 import { checkTestRuns } from "../scripts/test-runs.mjs";
+import { freeConsecutivePorts } from "../../testUtils/ports.mjs";
 
 const SERVERS = fileURLToPath(new URL("../scripts/browser-test-servers.mjs", import.meta.url));
 const TIMES_REPORTER = fileURLToPath(new URL("../scripts/browser-test-times.mjs", import.meta.url));
@@ -416,22 +417,6 @@ function listenOn(port) {
     server.once("error", () => resolve(null));
     server.listen(port, "127.0.0.1", () => resolve(server));
   });
-}
-
-/**
- * The first of `count` consecutive ports nothing listens on: the system assigns the first, and each next one is held
- * while it is checked, since the launcher gives worker n the base port + n.
- */
-async function freeConsecutivePorts(count) {
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const held = [await listenOn(0)];
-    const base = held[0]?.address().port;
-    for (let offset = 1; offset < count && held.at(-1); offset += 1) held.push(await listenOn(base + offset));
-    const free = held.every(Boolean);
-    await Promise.all(held.filter(Boolean).map((server) => new Promise((resolve) => server.close(resolve))));
-    if (free) return base;
-  }
-  throw new Error(`No ${count} consecutive free ports on 127.0.0.1.`);
 }
 
 test("a local run starts one server per worker, each on its own port and with its own database, and signs each in once", async () => {
