@@ -9,12 +9,15 @@ const LIMITS = Object.freeze({
 });
 
 /**
- * Fixed-window counters kept in the database, so limits hold across restarts.
+ * Fixed-window counters kept in the database, so limits hold across restarts. On a server whose clients all share one
+ * address (`sharedAddress`: a browser test server, which every test of its Playwright worker reaches from 127.0.0.1),
+ * an address is many people, so only each email address is counted.
  * @param {object} dependencies
  * @param {import("@jskit-ai/database-runtime/server/types").RuntimeKnex} dependencies.knex
  * @param {import("./types.js").HubClock} dependencies.now
+ * @param {boolean} [dependencies.sharedAddress]
  */
-function createRateLimiter({ knex, now }) {
+function createRateLimiter({ knex, now, sharedAddress = false }) {
   async function hit(bucket, { limit, windowSeconds }) {
     return knex.transaction(async (trx) => {
       const current = now();
@@ -32,13 +35,13 @@ function createRateLimiter({ knex, now }) {
     });
   }
 
-  function signIn(ip) {
-    return hit(`sign-in:${ip}`, LIMITS.signInPerIp);
+  async function signIn(ip) {
+    return sharedAddress || hit(`sign-in:${ip}`, LIMITS.signInPerIp);
   }
 
   async function email(address, ip) {
     const perAddress = await hit(`email:${String(address).toLowerCase()}`, LIMITS.emailPerAddress);
-    const perIp = await hit(`email-ip:${ip}`, LIMITS.emailPerIp);
+    const perIp = sharedAddress || await hit(`email-ip:${ip}`, LIMITS.emailPerIp);
     return perAddress && perIp;
   }
 

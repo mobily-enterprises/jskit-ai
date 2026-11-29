@@ -109,7 +109,7 @@ Exports
 
 ### `src/server/hub.js`
 Exports
-- `createHub({ knex, config, devAuth, logger, mailer, now, googleEndpoints, fetchImpl, texts })`
+- `createHub({ knex, config, devAuth, logger, mailer, now, googleEndpoints, fetchImpl, texts, sharedAddress = false })`
 
 ### `src/server/hubErrors.js`
 Exports
@@ -210,7 +210,7 @@ Exports
 ### `src/server/rateLimits.js`
 Exports
 - `RATE_LIMITS_TABLE`
-- `createRateLimiter({ knex, now })`
+- `createRateLimiter({ knex, now, sharedAddress = false })`
 
 ### `src/server/signingKeys.js`
 Exports

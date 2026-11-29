@@ -24,8 +24,10 @@ import { createSigningKeyStore } from "./signingKeys.js";
  * @param {import("./types.js").GoogleEndpoints} dependencies.googleEndpoints
  * @param {typeof fetch} dependencies.fetchImpl
  * @param {import("./types.js").HubTexts} dependencies.texts The hub's pages and emails in a person's language.
+ * @param {boolean} [dependencies.sharedAddress] Every client shares one address (a browser test server), so the hub
+ *   counts no address's sign-ins or emails, only each email address's.
  */
-async function createHub({ knex, config, devAuth, logger, mailer, now, googleEndpoints, fetchImpl, texts }) {
+async function createHub({ knex, config, devAuth, logger, mailer, now, googleEndpoints, fetchImpl, texts, sharedAddress = false }) {
   const Adapter = createKnexAdapterClass({ knex, now });
   const accounts = createAccountStore({ knex, now });
   const clients = createClientStore({ knex, now });
@@ -33,7 +35,7 @@ async function createHub({ knex, config, devAuth, logger, mailer, now, googleEnd
   const sessions = createHubSessionStore({ knex, now });
   const settings = createSettingStore({ knex });
   const emailTokens = createEmailTokenStore({ knex, now });
-  const rateLimiter = createRateLimiter({ knex, now });
+  const rateLimiter = createRateLimiter({ knex, now, sharedAddress });
   const google = config.google
     ? createGoogleSignIn({ google: config.google, issuer: config.issuer, Adapter, endpoints: googleEndpoints, fetchImpl })
     : null;

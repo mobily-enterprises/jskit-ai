@@ -11,6 +11,8 @@ const route = useRoute();
 const theme = useTheme();
 const { mergeContext } = useWebPlacementContext();
 const bare = computed(() => route.meta.bare === true);
+// A route whose own page draws the shell (WrappedSurface), as an app's surface page does.
+const routeLayout = computed(() => route.meta.routeLayout === true);
 const ownBar = computed(() => route.meta.ownBar === true);
 const surface = computed(() => {
   if (route.path.startsWith("/w/")) return "admin";
@@ -58,7 +60,7 @@ watchEffect(function applyFixtureTheme() {
 
 <template>
   <v-app>
-    <RouterView v-if="bare" />
+    <RouterView v-if="bare || routeLayout" />
     <OwnBarLayout v-else-if="ownBar">
       <RouterView />
     </OwnBarLayout>

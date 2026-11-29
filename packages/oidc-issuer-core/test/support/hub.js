@@ -1,6 +1,6 @@
-import { createServer } from "node:net";
 import Fastify from "fastify";
 import createKnex from "knex";
+import { freePort } from "../../../../tooling/testUtils/ports.mjs";
 import { createOidcIssuer } from "../../src/server/issuer.js";
 
 const migration = (await import("../../migrations/oidc_issuer_initial.cjs")).default;
@@ -8,17 +8,6 @@ const migration = (await import("../../migrations/oidc_issuer_initial.cjs")).def
 const REGISTRATION_TOKEN = "test-registration-token-0123456789abcdef";
 const OWNER_EMAIL = "owner@example.test";
 const silentLogger = { info() {}, warn(...args) { if (process.env.HUB_TEST_DEBUG) console.warn(...args); }, error(...args) { if (process.env.HUB_TEST_DEBUG) console.error(...args); }, debug() {} };
-
-async function freePort() {
-  return new Promise((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const { port } = server.address();
-      server.close(() => resolve(port));
-    });
-  });
-}
 
 async function createDatabase() {
   const knex = createKnex({

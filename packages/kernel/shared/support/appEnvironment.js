@@ -23,6 +23,9 @@ const STAGING_AND_PRODUCTION = Object.freeze(["staging", "production"]);
 // The host's word that real people use this staging server, so its email and SMS reach them. Only staging takes it,
 // and only as `true`.
 const STAGING_REACHES_REAL_PEOPLE_KEY = "STAGING_REACHES_REAL_PEOPLE";
+// `jskit browser tests`' word that every client of this server shares one address, as every test of one Playwright
+// worker reaches that worker's server from 127.0.0.1. Only a test server takes it, and only as `1`.
+const BROWSER_TEST_SERVER_KEY = "JSKIT_BROWSER_TEST_SERVER";
 
 /**
  * The page's environment travels in this meta tag: the JSKIT server adds it to
@@ -102,6 +105,33 @@ function stagingReachesRealPeople(env) {
 }
 
 /**
+ * Whether this server is one `jskit browser tests` started, which every test of one Playwright worker reaches from
+ * the same address: true only when JSKIT_BROWSER_TEST_SERVER is `1` and APP_ENV is test. Such a server counts no
+ * per-address rate limit, since one address there is many people; each account's own limits still count. Unset or
+ * empty, it is false. Any other value, or the setting in any other environment, throws, naming the fix, so it never
+ * lifts a limit anywhere real clients reach.
+ * @param {Record<string, string | undefined>} env
+ */
+function browserTestServer(env) {
+  const value = String(env[BROWSER_TEST_SERVER_KEY] ?? "").trim();
+  if (!value) {
+    return false;
+  }
+  const environment = appEnvironment(env);
+  if (environment !== "test") {
+    throw new Error(
+      `${BROWSER_TEST_SERVER_KEY} is set and ${APP_ENV_KEY} is ${environment}. It says every client of this server ` +
+        "shares one address, so the server counts no per-address rate limit; only the servers `jskit browser tests` " +
+        `starts take it, with ${APP_ENV_KEY}=test: remove ${BROWSER_TEST_SERVER_KEY} from the ${environment} environment.`
+    );
+  }
+  if (value !== "1") {
+    throw new Error(`${BROWSER_TEST_SERVER_KEY} is "${value}". Only \`jskit browser tests\` sets it, to 1; leave it unset.`);
+  }
+  return true;
+}
+
+/**
  * The page with its environment meta tag, first in its head, and after it, on a staging page that real people use,
  * the `jskit-staging-reaches-real-people` tag: a page that has them already gets them replaced, and text with no
  * head is returned unchanged.
@@ -156,9 +186,11 @@ export {
   APP_ENV_KEY,
   APP_ENVIRONMENTS,
   APP_ENVIRONMENT_META_NAME,
+  BROWSER_TEST_SERVER_KEY,
   STAGING_REACHES_REAL_PEOPLE_KEY,
   STAGING_REAL_PEOPLE_META_NAME,
   appEnvironment,
+  browserTestServer,
   isStagingOrProduction,
   pageAppEnvironment,
   pageStagingReachesRealPeople,

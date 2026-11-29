@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { planTestRuns } from "../scripts/testing/command.mjs";
+import { freePort } from "../../testUtils/ports.mjs";
 import {
   NETWORK_GUARD_PRELOAD,
   NETWORK_GUARD_VARIABLE,
@@ -255,14 +255,8 @@ test("the browser test servers are guarded: an app server's outside call is refu
     "server.mjs": GUARDED_APP_SERVER,
     "build.mjs": BUILD
   }, async (root) => {
-    // A port the system picks, free again for the launcher's one server.
-    const basePort = await new Promise((resolve) => {
-      const server = net.createServer();
-      server.listen(0, "127.0.0.1", () => {
-        const { port } = server.address();
-        server.close(() => resolve(port));
-      });
-    });
+    // A free port for the launcher's one server.
+    const basePort = await freePort();
     const settings = {
       workers: 1, host: "127.0.0.1", basePort, server: "node ./server.mjs", build: "node ./build.mjs", env: {},
       health: "/", workerEnvironments: path.join(root, "node_modules", ".cache", "jskit-browser-tests", `workers-${basePort}.json`)

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assertAppEnvironment,
   assertDevelopmentOnlySettings,
   deliverMessage,
   logSideEffect,
@@ -147,6 +148,32 @@ test("STAGING_REACHES_REAL_PEOPLE is true only in staging and only as true; anyt
     });
   }
   assert.throws(() => sharedAppEnvironment.stagingReachesRealPeople({ STAGING_REACHES_REAL_PEOPLE: "true" }), { message: /^APP_ENV is not set/u });
+});
+
+// `jskit browser tests` sets it on each server it starts, beside APP_ENV=test: every test of one Playwright worker
+// reaches that server from the same address, so it is many people at one address.
+test("JSKIT_BROWSER_TEST_SERVER is 1 only on a test server; anything else stops startup, naming the fix", () => {
+  const TEST = Object.freeze({ APP_ENV: "test" });
+  assert.equal(sharedAppEnvironment.browserTestServer({ ...TEST, JSKIT_BROWSER_TEST_SERVER: "1" }), true);
+  assert.equal(sharedAppEnvironment.browserTestServer({ ...TEST, JSKIT_BROWSER_TEST_SERVER: " 1 " }), true);
+  assert.equal(sharedAppEnvironment.browserTestServer(TEST), false);
+  assert.equal(sharedAppEnvironment.browserTestServer({ ...TEST, JSKIT_BROWSER_TEST_SERVER: " " }), false, "empty is unset");
+  for (const env of [{ APP_ENV: "development" }, STAGING, { APP_ENV: "production", NODE_ENV: "production" }]) {
+    assert.throws(() => sharedAppEnvironment.browserTestServer({ ...env, JSKIT_BROWSER_TEST_SERVER: "1" }), {
+      message: `JSKIT_BROWSER_TEST_SERVER is set and APP_ENV is ${env.APP_ENV}. It says every client of this server ` +
+        "shares one address, so the server counts no per-address rate limit; only the servers `jskit browser tests` " +
+        `starts take it, with APP_ENV=test: remove JSKIT_BROWSER_TEST_SERVER from the ${env.APP_ENV} environment.`
+    });
+    assert.throws(() => assertAppEnvironment({ ...env, JSKIT_BROWSER_TEST_SERVER: "1" }), {
+      message: /^JSKIT_BROWSER_TEST_SERVER is set and APP_ENV is /u
+    }, "a server with it refuses to start");
+  }
+  for (const value of ["true", "yes", "0"]) {
+    assert.throws(() => sharedAppEnvironment.browserTestServer({ ...TEST, JSKIT_BROWSER_TEST_SERVER: value }), {
+      message: `JSKIT_BROWSER_TEST_SERVER is "${value}". Only \`jskit browser tests\` sets it, to 1; leave it unset.`
+    });
+  }
+  assert.doesNotThrow(() => assertAppEnvironment({ ...TEST, JSKIT_BROWSER_TEST_SERVER: "1" }));
 });
 
 test("an email staging redirected shows who it was for in its text, its HTML and a header", () => {

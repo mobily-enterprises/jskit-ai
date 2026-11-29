@@ -351,7 +351,10 @@ function browserTestConfig({
       headless: true,
       actionTimeout,
       navigationTimeout,
-      // A failed test keeps its trace to read; no screencast is recorded while tests run.
+      // A failed test keeps its trace to read; no screencast is recorded while tests run. Its DOM snapshots make
+      // Playwright run a script in every frame, which a frame sandboxed without allow-scripts refuses, and Chromium logs
+      // "Blocked script execution in 'about:srcdoc' ..." as a console error the app did not cause (the typed features
+      // guide's test files section says so).
       trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true },
       ...(storageState ? { storageState } : {})
     },

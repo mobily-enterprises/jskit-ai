@@ -12,6 +12,7 @@ import {
   codexProviderModelCatalog,
   readCodexCustomModels
 } from "../src/server/conversation/codexConfiguration.js";
+import { freePort } from "../../../tooling/testUtils/ports.mjs";
 import { claudeModelConfiguration } from "../src/server/conversation/claudeProcess.js";
 import { prepareCodexHistory, startCodexHistoryAdapter } from "../src/server/conversation/codexHistoryAdapter.js";
 import { checkCustomEndpoint, probeCustomEndpoint, verifyCustomEndpoint } from "../src/server/conversation/customEndpoint.js";
@@ -150,10 +151,8 @@ test("the connection check names the fix for each failure", async (t) => {
   await rejects({ engineId: "codex", baseUrl: `${denied.root}/v1` }, "custom_endpoint_key_rejected", /rejected the key/u);
   const failing = await startOllamaStub(t, { status: 500 });
   await rejects({ engineId: "codex", baseUrl: `${failing.root}/v1` }, "custom_endpoint_request_failed", /\(HTTP 500\)/u);
-  const closed = createServer();
-  await new Promise((resolve) => closed.listen(0, "127.0.0.1", resolve));
-  const { port } = closed.address();
-  await new Promise((resolve) => closed.close(resolve));
+  // A port nothing answers on.
+  const port = await freePort();
   await rejects({ engineId: "opencode", baseUrl: `http://127.0.0.1:${port}/v1` }, "custom_endpoint_unreachable",
     new RegExp(`Nothing answers at http://127\\.0\\.0\\.1:${port}/v1\\. Start your model server`, "u"));
   const redirect = createServer((_request, response) => response.writeHead(302, { location: "http://example.test/" }).end());
@@ -210,9 +209,7 @@ test("Health's reachability read asks only for the model list and counts any ans
   assert.equal(await probeCustomEndpoint({ engineId: "codex", baseUrl: `${stub.root}/v1` }), true);
   assert.equal(await probeCustomEndpoint({ engineId: "claude", baseUrl: stub.root }), true);
   assert.deepEqual(stub.requests.map(({ method, url }) => `${method} ${url}`), ["GET /v1/models", "GET /v1/models"]);
-  const closed = createServer();
-  await new Promise((resolve) => closed.listen(0, "127.0.0.1", resolve));
-  const { port } = closed.address();
-  await new Promise((resolve) => closed.close(resolve));
+  // A port nothing answers on.
+  const port = await freePort();
   assert.equal(await probeCustomEndpoint({ engineId: "opencode", baseUrl: `http://127.0.0.1:${port}/v1` }), false);
 });
