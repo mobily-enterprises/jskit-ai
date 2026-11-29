@@ -28,6 +28,7 @@ import DialogFeedbackPage from "./DialogFeedbackPage.vue";
 import ReportsPage from "./ReportsPage.vue";
 import ReviewPage from "./ReviewPage.vue";
 import ScreenPage from "./ScreenPage.vue";
+import WrappedSurface from "./WrappedSurface.vue";
 import StudioPage from "./StudioPage.vue";
 import SettingsPage from "./SettingsPage.vue";
 import StatusButton from "./StatusButton.vue";
@@ -428,6 +429,20 @@ const routes = [
   { path: "/home/studio", component: StudioPage, meta: { ownBar: true, jskit: { title: "Studio" } } },
   { path: "/home/studio/:id", component: StudioPage, meta: { ownBar: true, jskit: { parent: "/studio" } } },
   { path: "/home/studio-actions", component: LongActionsPage, meta: { ownBar: true, jskit: { title: "Hosted service" } } },
+  // A surface whose page draws the shell through the application-shell pattern's wrapper, as an app's surface does.
+  {
+    path: "/home/wrapped",
+    component: WrappedSurface,
+    meta: { routeLayout: true },
+    children: [
+      { path: "", component: ScreenPage, meta: { title: "Wrapped surface", jskit: { title: "Wrapped surface" } } },
+      {
+        path: "next",
+        component: ScreenPage,
+        meta: { title: "Wrapped next", jskit: { title: "Wrapped next", parent: "/wrapped" } }
+      }
+    ]
+  },
   { path: "/home/:section?", component: ScreenPage, meta: { title: "Home surface" } },
   { path: "/w/:workspaceSlug/admin/:section?", component: ScreenPage, meta: { title: "Admin surface" } },
   { path: "/help", component: ScreenPage, meta: { title: "Help and support" } },
@@ -492,6 +507,8 @@ app.provide(SHELL_WEB_REFRESH_RUNTIME_KEY, {
 });
 useShellLayoutStore(pinia).setDrawerDefaultOpen(true);
 // Opens the layout's supporting content (the side panel beside a medium or wider page) with `title`, as a page does.
+// Navigates as a link would.
+window.__shellFixtureNavigate = (to) => router.push(to);
 window.__shellFixtureOpenSupportingContent = (title) => useShellLayoutStore(pinia).openSupportingContent({ title });
 await router.isReady();
 // The fixture boots as an app does. An app makes its Vuetify options (createMaterialVuetifyOptions) before its shell
