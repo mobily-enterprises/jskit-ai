@@ -104,7 +104,7 @@ Exports
 ### `src/server/handleHidden.js`
 Exports
 - `createHiddenFieldReads({ resource, scopedQuery, column })`
-- `createJoinSource({ api, resource, jsonRest, scopedQuery, column })`
+- `createJoinSource({ resource, jsonRest, scopedQuery, column })`
 - `markHandleFunctions({ scopedQuery, withTransaction, lockOrCreate })`
 - `withoutHiddenFields(repository, resources)`
 Local functions
