@@ -5,7 +5,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@jskit-ai/kernel": "0.2.36",
+    "@jskit-ai/kernel": "0.2.37",
     "json-rest-schema": "^1.0.20"
   },
   "exports": {

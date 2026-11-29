@@ -8,14 +8,14 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@jskit-ai/assistant-core": "0.2.99",
-    "@jskit-ai/http-runtime": "0.2.37",
-    "@jskit-ai/kernel": "0.2.36",
+    "@jskit-ai/assistant-core": "0.2.100",
+    "@jskit-ai/http-runtime": "0.2.38",
+    "@jskit-ai/kernel": "0.2.37",
     "@jskit-ai/material-web": "0.1.17",
     "vue": "^3.5.13",
     "vuetify": "^4.0.0",
-    "@jskit-ai/connectors-core": "0.2.62",
-    "@jskit-ai/connectors-catalog": "0.2.65"
+    "@jskit-ai/connectors-core": "0.2.63",
+    "@jskit-ai/connectors-catalog": "0.2.66"
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.7",
