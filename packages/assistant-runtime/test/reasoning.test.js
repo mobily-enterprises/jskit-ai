@@ -110,6 +110,17 @@ test("an AI integration's DeepSeek model reasons by default, and at the effort t
   oneShotAsBefore(declared, "low");
 });
 
+test("an AI integration's OpenAI-compatible model under any provider name reasons by default too, at the effort it declares", async t => {
+  // OpenCode Zen's DeepSeek: an OpenAI-compatible connection whose provider is not called deepseek.
+  const asked = await chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "opencode/deepseek-v4-flash" } });
+  for (const body of asked.steps) assert.deepEqual(reasoningOf(body), { thinking: undefined, effort: "high" });
+  for (const body of asked.oneShot) assert.deepEqual(reasoningOf(body), { thinking: undefined, effort: undefined });
+  const declared = await chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "opencode/deepseek-v4-flash", effort: "low" } });
+  for (const body of [...declared.steps, ...declared.oneShot]) assert.deepEqual(reasoningOf(body), { thinking: undefined, effort: "low" });
+});
+
+// OpenAI's chat completions adapter would send a reasoning setting to any model, and OpenAI refuses it for one that
+// cannot reason, such as the assistant's default OpenAI model.
 test("an OpenAI chat model is sent no reasoning request it did not ask for", async t => {
   const bodies = await chatTurn(t, { assistantServer: { aiConfigPrefix: "COACH", provider: "openai", apiKey: "test-key", model: "gpt-4.1-mini" } });
   for (const body of [...bodies.steps, ...bodies.oneShot]) assert.deepEqual(reasoningOf(body), { thinking: undefined, effort: undefined });
@@ -117,7 +128,7 @@ test("an OpenAI chat model is sent no reasoning request it did not ask for", asy
 
 test("a reasoning effort outside the engine's levels is refused where it is configured", async t => {
   await assert.rejects(chatTurn(t, { assistantServer: { aiConfigPrefix: "COACH", ...DEEPINFRA, effort: "extreme" } }),
-    { message: /assistantServer\.assistant\.effort must be one of none, minimal, low, medium, high, xhigh/u });
+    { message: /assistantServer\.assistant\.effort must be one of none, minimal, low, medium, high, xhigh, provider-default/u });
   await assert.rejects(chatTurn(t, { assistantServer: { aiConfigPrefix: "COACH", ...DEEPINFRA }, env: { COACH_AI_EFFORT: "extreme" } }),
     { message: /COACH_AI_EFFORT must be one of/u });
   await assert.rejects(chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "deepseek/deepseek-v4-flash", effort: "extreme" } }),

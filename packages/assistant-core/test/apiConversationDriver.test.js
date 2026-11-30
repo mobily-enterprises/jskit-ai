@@ -318,19 +318,86 @@ test("a long turn's old action results give way within the model's window", asyn
 
 // OpenAI's and xAI's Responses APIs keep each request and its answer unless a request says not
 // to; the provider's 400 ends each reply after its first request, which is all this reads.
-test("a reply reasons at the conversation's effort, else its connection's, on every call a conversation's effort reached", async () => {
+test("a reply reasons at the conversation's effort, else its connection's, on every call; without either its steps reason at high effort", async () => {
   // The reply claims an action, so the claims check, a one-shot call, runs after it. A conversation's effort has
-  // always reached the engine's checks, summaries and accounts too, and the connection's does the same.
-  for (const [configured, declared, expected] of [[undefined, "low", "low"], ["medium", "low", "medium"], ["medium", undefined, "medium"],
-    [undefined, undefined, undefined]]) {
+  // always reached the engine's checks, summaries and accounts too, and the connection's does the same. Without
+  // either, the steps reason by default (the fixture's connection is OpenAI-compatible under the name "test"),
+  // and the one-shot calls don't; "none" asks the model not to, and "provider-default" sends no setting.
+  for (const [configured, declared, steps, checks] of [[undefined, "low", "low", "low"], ["medium", "low", "medium", "medium"],
+    ["medium", undefined, "medium", "medium"], [undefined, undefined, "high", undefined], [undefined, "none", "none", "none"],
+    [undefined, "provider-default", undefined, undefined]]) {
     const f = fixture({ reply: () => ({ text: "I've sent the note." }), once: () => "", connection: declared ? { effort: declared } : {} });
     await f.run("Send the note.", { configuration: { systemPrompt: "Use the supplied actions.", integrationId: "assistant",
       ...(configured ? { effort: configured } : {}) } });
     const oneShot = f.requests.filter(body => !body.stream);
     assert.ok(f.streamed.length && oneShot.length, `${configured}/${declared}: the reply streamed and was checked`);
-    assert.deepEqual(f.streamed.map(body => body.reasoning_effort), f.streamed.map(() => expected), `${configured}/${declared}`);
-    assert.deepEqual(oneShot.map(body => body.reasoning_effort), oneShot.map(() => expected), `${configured}/${declared}`);
+    assert.deepEqual(f.streamed.map(body => body.reasoning_effort), f.streamed.map(() => steps), `${configured}/${declared}`);
+    assert.deepEqual(oneShot.map(body => body.reasoning_effort), oneShot.map(() => checks), `${configured}/${declared}`);
   }
+});
+
+/**
+ * The first request a reply sends to `sdkPackage`'s `model` (provider `providerId`), at the connection's `effort`
+ * when given: the provider refuses it (400, in whatever error format), which ends the reply after that request,
+ * all this reads.
+ */
+async function firstRequest({ sdkPackage, providerId, model, effort }) {
+  const bodies = [];
+  const driver = createApiConversationDriver({ connections: { resolve: async () => ({ providerId, model, sdkPackage, apiKey: "test",
+    ...(sdkPackage === "@ai-sdk/openai-compatible" ? { baseURL: "http://test.invalid/v1" } : {}), ...(effort ? { effort } : {}) }) },
+  fetch: async (_url, request) => {
+    bodies.push(JSON.parse(request.body));
+    return Response.json({ error: { message: "Stopped by the test", type: "invalid_request_error" } }, { status: 400 });
+  } });
+  await assert.rejects(driver.run({ configuration: { systemPrompt: "Help.", integrationId: "assistant" },
+    context: {}, input: { messageId: "request", text: "Plan my week." }, history: [],
+    signal: new AbortController().signal, beforeDispatch: async () => {}, accept: async () => {}, onMessage: async () => {} }));
+  assert.equal(bodies.length, 1, "The reply ends at the provider's refusal of its first request");
+  return bodies[0];
+}
+
+// Every SDK an AI connection can name, with one of its models that reasons, and where that SDK's adapter puts the
+// reasoning a reply's step asks for. A model's reasoning was asked for only where REASONING.on's options named its
+// adapter (anthropic, and an OpenAI-compatible host under the name deepseek); every other one got none. Perplexity's
+// adapter takes no reasoning setting, and its reasoning models always reason.
+const REASONING_PATHS = Object.freeze([
+  ["@ai-sdk/openai-compatible", "opencode", "deepseek-v4-flash", body => body.reasoning_effort],
+  ["@ai-sdk/openai-compatible", "zai", "glm-5", body => body.reasoning_effort],
+  ["@ai-sdk/openai-compatible", "deepseek", "deepseek-v4-flash", body => body.reasoning_effort],
+  ["@ai-sdk/anthropic", "anthropic", "claude-sonnet-4-6", body => body.output_config?.effort],
+  ["@ai-sdk/openai", "openai", "gpt-5", body => body.reasoning?.effort],
+  ["@ai-sdk/google", "google", "gemini-3-pro-preview", body => body.generationConfig?.thinkingConfig?.thinkingLevel],
+  ["@ai-sdk/groq", "groq", "openai/gpt-oss-120b", body => body.reasoning_effort],
+  ["@openrouter/ai-sdk-provider", "openrouter", "deepseek/deepseek-v4-flash", body => body.reasoning?.effort],
+  ["@ai-sdk/cerebras", "cerebras", "gpt-oss-120b", body => body.reasoning_effort],
+  ["@ai-sdk/mistral", "mistral", "magistral-medium-latest", body => body.reasoning_effort],
+  ["@ai-sdk/togetherai", "togetherai", "deepseek-ai/DeepSeek-V4-Flash", body => body.reasoning_effort],
+  ["@ai-sdk/xai", "xai", "grok-4.6", body => body.reasoning?.effort ?? body.reasoning_effort]
+]);
+for (const [sdkPackage, providerId, model, asked] of REASONING_PATHS) {
+  test(`a reply's step asks ${providerId}'s ${model} (${sdkPackage}) to reason by default, in that SDK's own field`, async () => {
+    assert.equal(asked(await firstRequest({ sdkPackage, providerId, model })), "high");
+  });
+}
+
+test("a connection's declared effort reaches OpenRouter, whose adapter takes no standard setting", async () => {
+  const body = await firstRequest({ sdkPackage: "@openrouter/ai-sdk-provider", providerId: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "low" });
+  assert.equal(body.reasoning?.effort, "low");
+});
+
+test("a provider that refuses to reason fails the reply, naming the setting that turns it off, and is not asked again without it", async () => {
+  // An OpenAI-compatible host whose model takes no reasoning_effort answers it with 400, as some hosts do.
+  const refusal = async () => Response.json({ error: { message: "reasoning_effort is not supported for this model" } }, { status: 400 });
+  const refusing = (_count, body) => body.reasoning_effort ? refusal() : { text: "Done." };
+  const f = fixture({ reply: refusing });
+  await assert.rejects(f.run(), { message: /reasoning_effort is not supported for this model[^]*by default[^]*reasoning effort to "provider-default"/u });
+  assert.deepEqual(f.streamed.map(body => body.reasoning_effort), ["high"], "Nothing is sent again without reasoning");
+  // A declared effort's refusal names it, and provider-default, which sends no setting, lets that model answer.
+  const declared = fixture({ connection: { effort: "low" }, reply: refusing });
+  await assert.rejects(declared.run(), { message: /reasoning_effort is not supported for this model[^]*"low"[^]*"provider-default"/u });
+  const off = fixture({ connection: { effort: "provider-default" }, reply: refusing });
+  await off.run();
+  assert.equal(off.messages.at(-1).text, "Done.");
 });
 
 test("a connection declaring an effort the engine does not support is refused before any model call", async () => {

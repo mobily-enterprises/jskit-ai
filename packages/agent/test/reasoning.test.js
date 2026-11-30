@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { MockLanguageModelV4 } from "ai/test";
 import { REASONING, chatModel, generateOnce, runLoop } from "../src/server/index.js";
 
 // What each format's request body asks of the model's reasoning, read from a stub that answers every
@@ -53,4 +54,33 @@ test("a one-shot call does not reason, in either format", async () => {
 test("REASONING.on names each format's own options, and off turns both off", () => {
   assert.deepEqual(Object.keys(REASONING.on).sort(), ["anthropic", "deepseek"]);
   assert.deepEqual(Object.keys(REASONING.off).sort(), ["anthropic", "deepseek"]);
+});
+
+// A model of a provider REASONING.on does not name (an application's own, or any other adapter), answering at once.
+function otherProvider(provider) {
+  return new MockLanguageModelV4({ provider, doGenerate: async () => ({ content: [{ type: "text", text: "Done." }],
+    finishReason: { unified: "stop", raw: "stop" }, warnings: [],
+    usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } } }) });
+}
+
+test("a loop step asks a model of any other provider to reason, through the AI SDK's standard setting and OpenRouter's own", async () => {
+  for (const provider of ["together.chat", "openai.responses", "openrouter.chat", "google.generative-ai"]) {
+    const model = otherProvider(provider);
+    assert.equal((await reply(model)).text, "Done.");
+    const [call] = model.doGenerateCalls;
+    assert.equal(call.reasoning, "high", provider);
+    assert.deepEqual(call.providerOptions, { openrouter: { reasoning: { effort: "high" } } }, provider);
+  }
+});
+
+test("a loop given an effort asks every provider for it in place of the default, and provider-default asks nothing", async () => {
+  const f = stubbed();
+  await reply(f.model, { effort: "low" });
+  // The standard setting, which the DeepSeek adapter sends with thinking on, as a configured effort always has.
+  assert.deepEqual(asked(f.bodies[0]), { thinking: { type: "enabled" }, effort: "low" });
+  const model = otherProvider("together.chat");
+  await reply(model, { effort: "provider-default" });
+  // Adapters send nothing for provider-default, whether or not the AI SDK passes it on.
+  assert.ok([undefined, "provider-default"].includes(model.doGenerateCalls[0].reasoning));
+  assert.equal(model.doGenerateCalls[0].providerOptions, undefined);
 });

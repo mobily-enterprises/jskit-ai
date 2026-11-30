@@ -119,6 +119,8 @@ test("AI keeps the reasoning effort an integration declares, refuses one outside
     resolveReference: () => "test-key" }).resolve(request);
   assert.equal((await resolve({ model, effort: "high" })).effort, "high");
   assert.equal(Object.hasOwn(await resolve({ model }), "effort"), false, "Without one the engine's default applies");
+  // provider-default sends no reasoning setting, for a model that cannot reason.
+  assert.equal((await resolve({ model, effort: "provider-default" })).effort, "provider-default");
   for (const effort of ["extreme", "max", ""]) {
     assert.throws(() => validate(configuration({ settings: { model, effort }, authentication })), (error) => {
       assert.ok(error.fieldErrors["integrations.suggestions.settings.effort"], JSON.stringify(error.fieldErrors)); return true;
