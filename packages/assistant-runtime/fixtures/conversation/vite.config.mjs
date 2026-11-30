@@ -21,6 +21,7 @@ export default defineConfig({
       let streams = [];
       let requests = [];
       let transcript = [];
+      let cancels = [];
       let turnRequests = createMemoryTurnRequests();
       let realService = false;
       server.middlewares.use(async (req, res, next) => {
@@ -30,14 +31,25 @@ export default defineConfig({
         const send = (stream, event) => stream.res.write(`${JSON.stringify(event)}\n`);
         if (url.pathname === "/api/session") return json({ csrfToken: "fixture-only" });
         if (url.pathname === "/fixture/service") { realService = true; return json({ ok: true }); }
-        // A test file's tests share the server; each starts here, with new streams, requests and transcript, so
+        // A test file's tests share the server; each starts here, with new streams, requests, stops and transcript, so
         // nothing an earlier test left, or a stream of its that ends late, reaches it.
         if (url.pathname === "/fixture/reset") {
-          streams = []; requests = []; transcript = [];
+          streams = []; requests = []; transcript = []; cancels = [];
           turnRequests = createMemoryTurnRequests(); realService = false;
           return json({ ok: true });
         }
-        if (url.pathname === "/fixture/state") return json({ requests, transcript, streams: streams.map(({ closed }) => ({ closed })) });
+        if (url.pathname === "/fixture/state") {
+          return json({ requests, transcript, cancels, streams: streams.map(({ closed }) => ({ closed })) });
+        }
+        // Stop asks the server to stop the conversation's turn until it answers, and counts a refusal (a 4xx) as a
+        // failed stop: the route answers as the real one does, saying whether a turn was running. Its stream ends
+        // as the client leaves it.
+        const cancel = req.method === "POST" && url.pathname.match(/\/conversations\/([^/]+)\/cancel$/u);
+        if (cancel) {
+          const conversationId = decodeURIComponent(cancel[1]);
+          cancels.push(conversationId);
+          return json({ conversationId, cancelled: streams.some((stream) => !stream.closed) });
+        }
         if (url.pathname === "/fixture/next") {
           for (const stream of streams.filter((entry) => !entry.closed)) {
             if (stream.advance) { stream.advance(url.searchParams); continue; }
