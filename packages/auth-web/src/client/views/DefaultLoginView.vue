@@ -253,7 +253,7 @@
               :label="t('jskit.auth.login.rememberedAccount.rememberDevice')"
               :hint="t('jskit.auth.login.rememberedAccount.rememberDeviceHint')"
               persistent-hint
-              class="mb-2"
+              class="remember-device mb-4"
             />
 
             <div v-if="isOtp" class="aux-links d-flex justify-end mb-4">
@@ -529,6 +529,12 @@ function toggleConfirmPasswordVisibility() {
 
 .auth-content {
   padding: 28px;
+}
+
+/* The remember checkbox's hint starts under its label's text, past the 40dp control, as a checkbox's supporting
+   text does. */
+.remember-device :deep(.v-input__details) {
+  padding-inline: 40px 0;
 }
 
 .auth-content--mobile {

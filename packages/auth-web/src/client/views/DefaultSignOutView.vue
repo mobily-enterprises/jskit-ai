@@ -79,6 +79,14 @@ const { status, errorMessage, retrySignOut, goToLogin } = useSignOutView();
   padding: 28px;
 }
 
+/* The banner's title is title-medium: a line under the page's headline, not a second headline. */
+.signout-content :deep(.v-alert-title) {
+  font-size: 1rem;
+  font-weight: 500;
+  letter-spacing: 0.009375rem;
+  line-height: 1.5rem;
+}
+
 /* The title starts where every auth screen's does: no browser margin above it. */
 .signout-title {
   margin-top: 0;
