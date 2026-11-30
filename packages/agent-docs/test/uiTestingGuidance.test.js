@@ -368,9 +368,13 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   // at compact, medium and expanded widths, reloading a page that decides its layout at first load; 82 and 55 KiB,
   // which the owner approved on 30 Nov for richer guidance rather than squeezing it, since the Material 3 rules say
   // what a finished screen has, with the colour roles, icons and type roles that carry its hierarchy and a record card
-  // before and after: 73.8 and 49.5 KiB then, with about 10% to spare).
-  assert.ok(Buffer.byteLength(operationalSource) <= 82 * 1024);
-  assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 55 * 1024);
+  // before and after: 73.8 and 49.5 KiB then, with about 10% to spare; 86 and 60 KiB, with the same approval of
+  // richer guidance rather than squeezing it, since the guidance earlier budgets had cut or moved out came back: the
+  // Material 3 rules' After the title, Actions, Navigation bar labels and Theme from one seed items, and Browser
+  // verification's notes on rate limits, live updates and the trace's console line: 77.8 and 53.1 KiB then, with about
+  // 10% to spare). Guidance that outgrows a budget raises it; it is never cut or moved out to fit.
+  assert.ok(Buffer.byteLength(operationalSource) <= 86 * 1024);
+  assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 60 * 1024);
 });
 
 test("the published JSKIT skill remains self-contained after relocation", async (t) => {
