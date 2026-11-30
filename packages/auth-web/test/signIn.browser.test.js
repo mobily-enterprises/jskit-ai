@@ -897,6 +897,16 @@ test("the auth screens' text buttons have their labels in primary, in light and 
     await page.goto("/auth/email-change");
     await read("email change: Continue", page.getByRole("link", { name: "Continue" }));
     const primary = await roleColor(page, "primary");
+    if (colorScheme === "light") {
+      // In-page navigation to a named place carries the place's own icon (Material 3's guide): each way back to
+      // sign-in has sign-in's, as Go to the app has home's.
+      const icons = {};
+      await page.goto("/auth/login?mode=forgot");
+      icons.forgot = await page.locator(".switch-row").getByRole("button", { name: "Sign in", exact: true }).locator(".v-icon path").getAttribute("d");
+      await page.goto("/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery");
+      icons.reset = await page.getByRole("link", { name: "Sign in", exact: true }).locator(".v-icon path").getAttribute("d");
+      assert.deepEqual(icons, { forgot: symbolPath("login"), reset: symbolPath("login") });
+    }
     assert.deepEqual(colors, Object.fromEntries(Object.keys(colors).map((key) => [key, primary])), colorScheme);
   }
   await finish(api);
@@ -1382,7 +1392,8 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
   await page.goto("/auth/login");
   const remember = page.getByRole("checkbox", { name: "Remember this account on this device" });
   await expect(remember).toHaveAccessibleDescription("Shows your account here next time. It doesn't keep you signed in.");
-  // Its hint starts where its label does, as a checkbox's supporting text does, and Sign in keeps 16px from it.
+  // Its hint starts where its label does, as a checkbox's supporting text does, close under it, and Sign in keeps a
+// group's distance from it.
   const target = await remember.evaluate((input) => {
     const control = input.closest(".v-selection-control");
     const layer = control.querySelector(".v-selection-control__input").getBoundingClientRect();
@@ -1397,10 +1408,12 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
       layer: [Math.round(layer.width), Math.round(layer.height)],
       row: Math.round(control.getBoundingClientRect().height) >= 48,
       hintLined: Math.round(hint.left) === Math.round(textBox(control.querySelector(".v-label")).left),
-      submitGap: Math.round(submit.top - hint.bottom) >= 16
+      // Nearer its label than Sign in, as a field's message line is to its field; Sign in a group's 24px away.
+      nearLabel: (hint.top - textBox(control.querySelector(".v-label")).bottom) * 2 <= submit.top - hint.bottom,
+      submitGap: Math.round(submit.top - hint.bottom) >= 24
     };
   });
-  assert.deepEqual(target, { layer: [40, 40], row: true, hintLined: true, submitGap: true });
+  assert.deepEqual(target, { layer: [40, 40], row: true, hintLined: true, nearLabel: true, submitGap: true });
 
   for (const colorScheme of ["light", "dark"]) {
     // Loaded in the scheme, as the file's other light and dark checks are, so no read meets the theme mid-switch.
@@ -1439,6 +1452,12 @@ test("the auth-surface pattern's sign-in, reset and sign-out pages show the app'
       await expect(page.getByTestId("app-brand"), `${at} ${path}: one brand`).toHaveCount(1);
       await expect(page.getByRole("heading", { level: 1 }), `${at} ${path}: the brand adds no heading`).toHaveCount(1);
       if (viewport.width >= 960) {
+        // The card's top lines up with the app's identity at the top of the pane beside it.
+        const tops = await page.evaluate(() => [
+          document.querySelector(".v-card").getBoundingClientRect().top,
+          document.querySelector(".app-brand__identity").getBoundingClientRect().top
+        ].map(Math.round));
+        assert.equal(tops[0], tops[1], `${at} ${path}: card and identity tops ${tops.join(", ")}`);
         // The line about the app is a quiet supporting line, well under the card's title, so the screen's message
         // (a failed sign-out's above all) keeps the eye.
         const tagline = await page.locator(".app-brand__tagline").evaluate((line) => {

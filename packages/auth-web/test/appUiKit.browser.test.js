@@ -144,7 +144,7 @@ test("sign-in and registration draw the app's buttons and type through the kit, 
   assert.deepEqual(await kitButton(page, "Resend confirmation email"), {
     kit: true, emphasis: "subtle", tone: "neutral", size: "default", block: false, icon: ""
   });
-  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "" });
+  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "$login" });
   assert.deepEqual(await materialLeftovers(page, ".auth-card"), []);
   await page.getByRole("button", { name: "Resend confirmation email" }).click();
   await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/resend")).toEqual([{ email: "ada@example.com" }]);
