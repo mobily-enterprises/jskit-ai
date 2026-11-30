@@ -196,7 +196,7 @@ test("assistant-specific result transforms are validated against their explicit 
     }
   })]));
   const invalidToolSet = invalidCatalog.resolveToolSet(context);
-  // The action is a read: a result its contract refuses changed nothing, and the model is told so.
+  // The action is a read: a result its contract refuses changed nothing, and the model is told so, with the code.
   assert.deepEqual(await invalidCatalog.executeToolCall({
     toolName: invalidToolSet.tools[0].name,
     context,
@@ -204,7 +204,7 @@ test("assistant-specific result transforms are validated against their explicit 
   }), {
     ok: false,
     error: {
-      code: "assistant_read_failed",
+      code: "assistant_tool_output_invalid",
       message: "The read failed and changed nothing.",
       status: 500,
       changedNothing: true
