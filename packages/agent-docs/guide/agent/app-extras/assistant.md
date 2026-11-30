@@ -968,16 +968,21 @@ has ended, its replay shows the stored answer, its saved messages' `storedId`s
 and the tools it ran. A failure the server reports, on the stream or in the
 replay, still shows as an error, and a refusal (a 4xx answer) ends the reads.
 Each read is one lookup of the turn's request by its message ID, the same in a
-long conversation as in a short one. When the turn's time limit
-(`assistant.timeoutMs`, 120 seconds from the send by default) passes before an
-outcome, the turn ends on "The connection to the assistant dropped, and its
-answer did not arrive in time. Open this conversation again to see it."
+long conversation as in a short one. The turn's time limit
+(`assistant.timeoutMs`, 120 seconds from the send by default) asks the server
+to stop the turn, as Stop does, whether its stream is open or being read again;
+when it passes before an outcome, the turn ends on "The connection to the
+assistant dropped, and its answer did not arrive in time, so the assistant was
+asked to stop. Open this conversation again to see what it finished."
 (`jskit.assistant.runtime.request.streamLost`). Stop works throughout.
 
 Stop aborts the browser's response request and asks the server to stop the
 conversation's turns (`POST .../conversations/:conversationId/cancel`): the one
 running and any message waiting for it, which then never runs and replays as
-stopped. That request is the only thing that stops a turn on the server. A
+stopped. That request is the only thing that stops a turn on the server, so a
+Stop pressed before the server has named the turn's conversation (its `meta`
+event) waits for that event, then asks: before it, the turn may not have
+started on the server, and the request could miss it. A
 stream that closes, whether the browser left, the network dropped it or a proxy
 closed it, leaves its turn, and a message waiting behind it, running to its end
 with the outcome saved, so a browser that reads the turn again finds its answer.

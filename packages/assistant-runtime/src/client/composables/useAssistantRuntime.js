@@ -175,6 +175,8 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   let restoreVersion = 0;
   // The server's answer to the running stream's Stop, while Stop waits for it.
   let serverStop = null;
+  // The stream whose turn the server has named, with its conversation: Stop asks the server only for such a turn.
+  let acceptedStream = null;
 
   const placementSnapshot = computed(() => normalizeObject(placementContext.value));
   const assistantSurface = computed(() =>
@@ -434,13 +436,21 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   // Stop aborts the stream and asks the server to stop the conversation's turn too: a proxy can keep the stream's
   // request open after the browser has aborted it, and the server would never hear. The turn counts as running
   // until the server answers, so Send stays off and the next message never meets the turn still running there.
+  // Asks the server to stop the conversation's turn, which nothing else stops there (a stream that closes leaves it
+  // running), and ends the stream here. A failed or refused stop request still ends it here; the server's turn then
+  // runs to its end.
+  function stopTurn(controller) {
+    const stoppedConversationId = normalizeRecordId(conversationId.value, { fallback: null });
+    if (stoppedConversationId) serverStop = (async () => runtimeApi.cancelConversation(stoppedConversationId))().catch(() => null);
+    controller.abort();
+  }
+
   function cancelStream() {
     if (!abortController.value || isCanceling.value) return;
     isCanceling.value = true;
-    const stoppedConversationId = normalizeRecordId(conversationId.value, { fallback: null });
-    // A failed or refused stop request still ends the stream here; the server then stops the turn when it hears.
-    if (stoppedConversationId) serverStop = (async () => runtimeApi.cancelConversation(stoppedConversationId))().catch(() => null);
-    abortController.value.abort();
+    // Until the server names the turn's conversation the turn may not have started there, and a stop request could
+    // miss it: Stop then waits for that first event.
+    if (acceptedStream === abortController.value) stopTurn(abortController.value);
   }
 
   async function sendMessage({ attachments = [], onAccepted = ignoreAcceptance, retryMessageId = "" } = {}) {
@@ -493,8 +503,10 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     const streamAbortController = new AbortController();
     abortController.value = streamAbortController;
 
+    // The turn's time limit stops it as Stop does, on the server too once the server has named it.
     const streamTimeout = setTimeout(() => {
-      streamAbortController.abort();
+      if (accepted) stopTurn(streamAbortController);
+      else streamAbortController.abort();
     }, runtimePolicy.timeoutMs);
 
     let streamDoneStatus = "";
@@ -519,6 +531,9 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
         }
         conversationId.value = normalizeRecordId(event?.conversationId, { fallback: null });
         writeStoredActiveConversationId(runtimeScope.value, conversationId.value);
+        acceptedStream = streamAbortController;
+        // A Stop pressed before the server named the turn asks the server now.
+        if (isCanceling.value) stopTurn(streamAbortController);
         return;
       }
 
