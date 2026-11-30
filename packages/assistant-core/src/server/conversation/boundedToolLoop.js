@@ -125,7 +125,9 @@ async function runBoundedAssistantToolLoop({ prompt, signal, policy, complete, o
       previousResponse = { ...response, result: toolResult };
       continue;
     }
+    // A structured response's schema has no integer for the reader's offset, so a cut result here is not read on.
     const tools = createConversationTools({ catalog: toolCatalog, context: toolContext,
+      toolSet: toolCatalog.resolveToolSet(toolContext, { offerResultReader: false }),
       signal: signal || new AbortController().signal, maximumCalls: 1, discoveryOnly: false,
       transient: true, propagateErrors: true });
     const schema = boundedResponseSchema(outputSchema, tools.descriptors);

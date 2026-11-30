@@ -4351,6 +4351,37 @@
       ]
     },
     {
+      "id": "assistant/model-sized-results",
+      "title": "Model-sized tool results",
+      "summary": "Keep what an action gives the assistant within its result limit with text over markup, the first part of long text and the action that reads the rest, and paged lists, so the catalogue's own cut stays the last resort.",
+      "keywords": [
+        "ai",
+        "assistant",
+        "document",
+        "email",
+        "limit",
+        "long text",
+        "maxToolResultBytes",
+        "paging",
+        "read on",
+        "result",
+        "size",
+        "tool"
+      ],
+      "requires": [
+        "@jskit-ai/assistant-core"
+      ],
+      "packageId": "@jskit-ai/assistant-core",
+      "packageVersion": "0.2.106",
+      "documentPath": "patterns/model-sized-results/PATTERN.md",
+      "examplePath": "patterns/model-sized-results/example",
+      "files": [
+        "packages/inbox/src/server/inbox.js",
+        "packages/inbox/src/server/inboxActions.js",
+        "packages/inbox/src/server/types.js"
+      ]
+    },
+    {
       "id": "auth/accounts-hub",
       "title": "Accounts hub",
       "summary": "Run one OpenID Connect sign-in for all of an owner's apps as its own JSKIT project, with production apps approved by the owner.",

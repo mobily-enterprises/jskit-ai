@@ -42,6 +42,17 @@ Configure an assistant runtime for one application surface and expose its chat a
 - Examples: [example/](patterns/assistant/assistant-surface/example/)
 - Requires: `@jskit-ai/assistant-runtime`, `@jskit-ai/connectors-catalog`, `@jskit-ai/connectors-core`, `@jskit-ai/shell-web`
 
+## Model-sized tool results
+
+Keep what an action gives the assistant within its result limit with text over markup, the first part of long text and the action that reads the rest, and paged lists, so the catalogue's own cut stays the last resort.
+
+- Id: `assistant/model-sized-results`
+- Keywords: `ai`, `assistant`, `document`, `email`, `limit`, `long text`, `maxToolResultBytes`, `paging`, `read on`, `result`, `size`, `tool`
+- Owner: `@jskit-ai/assistant-core@0.2.106`
+- Read: [PATTERN.md](patterns/assistant/model-sized-results/PATTERN.md)
+- Examples: [example/](patterns/assistant/model-sized-results/example/)
+- Requires: `@jskit-ai/assistant-core`
+
 ## Accounts hub
 
 Run one OpenID Connect sign-in for all of an owner's apps as its own JSKIT project, with production apps approved by the owner.

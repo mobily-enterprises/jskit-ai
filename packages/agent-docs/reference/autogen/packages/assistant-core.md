@@ -2051,6 +2051,7 @@ Exports
 - `writeNdjson`
 - `resolveWorkspaceSlug`
 - `createServiceToolCatalog`
+- `readTextPart`
 - `MCP_PROTOCOL_VERSIONS`
 - `MCP_TOOL_CATALOG_OPTIONS`
 - `createMcpToolServer`
@@ -2069,6 +2070,16 @@ Exports
 - `createAiConnectionClient(connection, { fetch, timeoutMs = 120_000, maxOutputTokens, effort = connection?.effort, reportUnavailableToolCalls = false } = {})`
 Local functions
 - `sdkMessages(messages)`
+
+### `src/server/lib/longTextFields.js`
+Exports
+- `cutLongTextFields(result, declarations)`
+- `longTextNote(declarations)`
+- `normalizeLongTextDeclarations(actionId, value, isReadAction)`
+Local functions
+- `parseLongTextPath(actionId, path)`
+- `cutRecord(record, declaration)`
+- `cutRecords(value, steps, declaration)`
 
 ### `src/server/lib/mcpToolServer.js`
 Exports
@@ -2151,9 +2162,7 @@ Exports
 Local functions
 - `parseToolPayload(argumentsText)`
 - `normalizeNonNegativeInteger(value, fallback)`
-- `serializedByteLength(value)`
 - `createToolError(status, code, message)`
-- `ensureSerializedSize(value, maxBytes, { code = "assistant_tool_result_too_large", label = "Tool result" } = {})`
 - `ensureToolArgumentsSize(argumentsText, maxBytes)`
 - `normalizeActionLookupKey(actionId, version)`
 - `normalizeDiscoveryQuery(value)`
@@ -2167,6 +2176,7 @@ Local functions
 - `stripWorkspaceSlugFromSchema(schema, context = {})`
 - `canUseToolOnSurface(entry = {}, context = {})`
 - `reportNoToolFailure()`
+- `resultOwner(context)`
 
 ### `src/server/lib/serviceToolEntries.js`
 Exports
@@ -2184,6 +2194,28 @@ Local functions
 - `hasAutomationChannel(action = {})`
 - `normalizeSurfaceList(value)`
 - `resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput = false } = {})`
+
+### `src/server/lib/textParts.js`
+Exports
+- `readTextPart(text, offset, length)`
+Local functions
+- `splitsCharacter(text, index)`
+
+### `src/server/lib/toolResultParts.js`
+Exports
+- `KEPT_RESULT_CHARACTERS`
+- `KEPT_RESULT_MILLISECONDS`
+- `RESULT_READ_ACTION_ID`
+- `RESULT_READ_TOOL`
+- `createToolResultParts({ maxResultBytes, now = Date.now })`
+Local functions
+- `pieceWidth(json, index, inString)`
+- `escapedBytes(json, index, width)`
+- `pieceAt(json, offset)`
+- `partEnd(json, start, inString, budget)`
+- `partNote({ offset, end, total, resultId, readOn })`
+- `toolResultPart({ json, offset, end, resultId, readOn })`
+- `resultUnknownError()`
 
 ### `src/server/types.js`
 Exports
@@ -2555,3 +2587,21 @@ Local functions
 ### `fixtures/responsive-assistant/vite.config.mjs`
 Exports
 - None
+
+### patterns
+
+### `patterns/model-sized-results/example/packages/inbox/src/server/inbox.js`
+Exports
+- `createInbox({ messages })`
+
+### `patterns/model-sized-results/example/packages/inbox/src/server/inboxActions.js`
+Exports
+- `ACTION_READ_MESSAGE_TEXT`
+- `ACTION_READ_THREAD`
+- `createInboxActions({ inbox })`
+
+### `patterns/model-sized-results/example/packages/inbox/src/server/types.js`
+Exports
+- `type InboxMessage`
+- `type InboxMessages`
+- `type Inbox`

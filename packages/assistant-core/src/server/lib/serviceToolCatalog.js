@@ -1,11 +1,14 @@
 import { withoutExecutionLog } from "@jskit-ai/kernel/server/actions";
+import { resolveActorId } from "@jskit-ai/kernel/server/actions/actionContributorHelpers";
 import { AppError, resolveApiErrorStatus } from "@jskit-ai/kernel/server/runtime/errors";
 import { requireAuth } from "@jskit-ai/kernel/server/runtime";
 import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { normalizePositiveInteger, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { errorFieldErrors, validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
+import { cutLongTextFields } from "./longTextFields.js";
 import { resolveWorkspaceSlug } from "./resolveWorkspaceSlug.js";
 import { AUTOMATION_CHANNEL, normalizePermissionSpec, resolveActionToolEntries } from "./serviceToolEntries.js";
+import { RESULT_READ_ACTION_ID, RESULT_READ_TOOL, createToolResultParts } from "./toolResultParts.js";
 
 const DEFAULT_MAX_DIRECT_TOOLS = 32;
 const MAX_ALWAYS_AVAILABLE_TOOLS = 8;
@@ -23,6 +26,11 @@ const DISCOVERY_TOOL_NAMES = Object.freeze({
   search: "assistant_action_search",
   contract: "assistant_action_contract",
   execute: "assistant_action_execute"
+});
+// How a part of a result too long to come whole tells the model to read on, with each mode's tools.
+const READ_ON = Object.freeze({
+  direct: `call ${RESULT_READ_TOOL.name} with { resultId, offset }`,
+  discovery: `call ${DISCOVERY_TOOL_NAMES.execute} with { actionId: "${RESULT_READ_ACTION_ID}", input: { resultId, offset } }`
 });
 
 const OPEN_OBJECT_SCHEMA = Object.freeze({
@@ -172,33 +180,8 @@ function normalizeNonNegativeInteger(value, fallback) {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-function serializedByteLength(value) {
-  const serialized = JSON.stringify(value);
-  if (serialized === undefined) {
-    return Buffer.byteLength("null", "utf8");
-  }
-  return Buffer.byteLength(serialized, "utf8");
-}
-
 function createToolError(status, code, message) {
   return new AppError(status, message, { code });
-}
-
-function ensureSerializedSize(value, maxBytes, { code = "assistant_tool_result_too_large", label = "Tool result" } = {}) {
-  let byteLength = 0;
-  try {
-    byteLength = serializedByteLength(value);
-  } catch {
-    throw createToolError(500, "assistant_tool_result_unserializable", "Tool result could not be serialized.");
-  }
-
-  if (byteLength > maxBytes) {
-    throw createToolError(
-      413,
-      code,
-      `${label} exceeds the assistant size limit. Narrow the request and try again.`
-    );
-  }
 }
 
 function ensureToolArgumentsSize(argumentsText, maxBytes) {
@@ -365,6 +348,13 @@ function canUseToolOnSurface(entry = {}, context = {}) {
 // A tool call whose caller does not watch its failures.
 function reportNoToolFailure() {}
 
+// Whose kept results a call may read on in: the signed-in person, on one surface and in one workspace. A call
+// without a person keeps none.
+function resultOwner(context) {
+  const actorId = resolveActorId(context);
+  return actorId ? JSON.stringify([actorId, normalizeSurfaceId(context.surface), resolveWorkspaceSlug(context)]) : null;
+}
+
 /**
  * The assistant tools an application's actions offer one caller: direct tools, or discovery
  * tools when there are too many, each checked against permission, surface and policy.
@@ -412,6 +402,8 @@ function createServiceToolCatalog(
   const maxToolResultBytes = normalizePositiveInteger(rawMaxToolResultBytes, { fallback: DEFAULT_MAX_TOOL_RESULT_BYTES });
   // Every tool set carries these, so the calls made with one surface's set keep that surface's limits.
   const limits = Object.freeze({ maxToolArgumentBytes, maxToolResultBytes });
+  // A result over maxToolResultBytes comes as its first part, kept here for the model to read on.
+  const resultParts = createToolResultParts({ maxResultBytes: maxToolResultBytes });
   const toolSetStates = new WeakMap();
   let methodEntries = null;
 
@@ -459,12 +451,15 @@ function createServiceToolCatalog(
    * The tools one caller offers its model. An unsaved action is offered only when the caller keeps
    * its calls in the live turn (`offerUnsaved`), and only as a direct tool: through discovery its id,
    * input and result would ride in the discovery calls, which are saved. Otherwise the tool set lists
-   * it in `withheld`, with the reason: `unsavedRefusal`, the caller's own, or the catalogue's.
+   * it in `withheld`, with the reason: `unsavedRefusal`, the caller's own, or the catalogue's. A caller
+   * whose model cannot call the tool that reads on in a cut result (`offerResultReader: false`) gets its
+   * results cut with nothing kept to read on in.
    * @param {object} [context]
-   * @param {{ discoveryOnly?: boolean, offerUnsaved?: boolean, unsavedRefusal?: string }} [options]
+   * @param {{ discoveryOnly?: boolean, offerUnsaved?: boolean, unsavedRefusal?: string, offerResultReader?: boolean }} [options]
    */
-  function resolveToolSet(context = {}, { discoveryOnly = false, offerUnsaved = false, unsavedRefusal = "" } = {}) {
+  function resolveToolSet(context = {}, { discoveryOnly = false, offerUnsaved = false, unsavedRefusal = "", offerResultReader = true } = {}) {
     if (typeof offerUnsaved !== "boolean") throw new TypeError("offerUnsaved must be a boolean.");
+    if (typeof offerResultReader !== "boolean") throw new TypeError("offerResultReader must be a boolean.");
     const authorizedEntries = resolveAuthorizedEntries(context);
     // Discovery searches, describes and runs only the actions whose calls may be saved.
     const actionEntries = authorizedEntries.filter((entry) => entry.descriptor.unsaved !== true);
@@ -487,12 +482,15 @@ function createServiceToolCatalog(
     const withheld = authorizedEntries
       .filter((entry) => entry.descriptor.unsaved === true && !directEntrySet.has(entry))
       .map((entry) => Object.freeze({ name: entry.descriptor.name, actionId: entry.descriptor.actionId, reason: refusal }));
-    const tools = useDiscovery
+    const actionTools = useDiscovery
       ? [
           ...DISCOVERY_TOOL_DESCRIPTORS,
           ...directBesideDiscovery.map((entry) => entry.descriptor)
         ]
       : directEntries.map((entry) => entry.descriptor);
+    // Any tool's result may be too long to come whole, so direct tools come with the tool that reads on in one.
+    // Discovery reads on through its execute tool, so a native thread's fixed discovery tools stay as they are.
+    const tools = actionTools.length && !useDiscovery && offerResultReader ? [...actionTools, RESULT_READ_TOOL] : actionTools;
     const byName = new Map();
     for (const descriptor of tools) {
       byName.set(descriptor.name, descriptor);
@@ -514,6 +512,7 @@ function createServiceToolCatalog(
     }
     toolSetStates.set(toolSet, {
       mode: useDiscovery ? "discovery" : "direct",
+      offerResultReader,
       actionEntries,
       actionEntriesById,
       directEntriesByToolName,
@@ -564,7 +563,7 @@ function createServiceToolCatalog(
     const limit = Math.min(MAX_DISCOVERY_PAGE_SIZE, requestedLimit);
     const page = matches.slice(offset, offset + limit);
     const nextOffset = offset + page.length;
-    const result = {
+    return {
       items: page.map((entry) => ({
         actionId: entry.descriptor.actionId,
         version: entry.descriptor.actionVersion,
@@ -574,8 +573,6 @@ function createServiceToolCatalog(
       nextCursor: nextOffset < matches.length ? encodeDiscoveryCursor(nextOffset, query) : null,
       total: matches.length
     };
-    ensureSerializedSize(result, maxToolResultBytes);
-    return result;
   }
 
   function resolveActionContract(state, payload = {}) {
@@ -588,10 +585,6 @@ function createServiceToolCatalog(
       inputSchema: entry.descriptor.parameters,
       outputSchema: entry.descriptor.outputSchema
     };
-    ensureSerializedSize(contract, maxToolResultBytes, {
-      code: "assistant_tool_contract_too_large",
-      label: "Action contract"
-    });
     state.contractedActionKeys.add(
       normalizeActionLookupKey(entry.descriptor.actionId, entry.descriptor.actionVersion)
     );
@@ -631,12 +624,9 @@ function createServiceToolCatalog(
         }))
       : rawResult;
 
-    let result = transformedResult;
     // Only a remote client's catalogue offers an action without an output schema: it answers as it ran, as its route does.
-    if (!entry.outputDefinition) {
-      ensureSerializedSize(result, maxToolResultBytes);
-      return result;
-    }
+    if (!entry.outputDefinition) return cutLongTextFields(transformedResult, entry.longText);
+    let result;
     try {
       result = validateSchemaPayload(entry.outputDefinition, transformedResult, {
         phase: "output",
@@ -645,8 +635,8 @@ function createServiceToolCatalog(
     } catch {
       throw createToolError(500, "assistant_tool_output_invalid", "Assistant tool output validation failed.");
     }
-    ensureSerializedSize(result, maxToolResultBytes);
-    return result;
+    // Long text is cut in the result as the model reads it, after its check: its Rest fields are the catalogue's.
+    return cutLongTextFields(result, entry.longText);
   }
 
   async function executeDiscoveredAction(state, payload = {}, context = {}) {
@@ -660,13 +650,11 @@ function createServiceToolCatalog(
       );
     }
     const result = await executeActionEntry(entry, payload.input, context);
-    const response = {
+    return {
       actionId: entry.descriptor.actionId,
       version: entry.descriptor.actionVersion,
       result
     };
-    ensureSerializedSize(response, maxToolResultBytes);
-    return response;
   }
 
   // The status the HTTP layer answers with, so a refusal json-rest-api throws without one (REST_API_VALIDATION) is a
@@ -704,18 +692,30 @@ function createServiceToolCatalog(
     try {
       ensureToolArgumentsSize(argumentsText, maxToolArgumentBytes);
       const payload = parseToolPayload(argumentsText);
+      const owner = resultOwner(context);
+      const readOn = READ_ON[state.mode];
+      const readsOnInDiscovery = state.mode === "discovery" && state.offerResultReader &&
+        normalizedToolName === DISCOVERY_TOOL_NAMES.execute && normalizeText(payload.actionId).toLowerCase() === RESULT_READ_ACTION_ID;
+      if (normalizedToolName === RESULT_READ_TOOL.name || readsOnInDiscovery) {
+        // Reading on is the action's own read again, so it holds while that action is still the person's.
+        const isReadable = (source) => !source || actionAvailable(source, context);
+        return { ok: true, result: resultParts.read(readsOnInDiscovery ? payload.input : payload, { owner, isReadable, readOn }) };
+      }
+      // An unsaved action's result is not kept: reading on would save its parts in the read's own calls.
+      const keepFor = (source) => owner !== null && state.offerResultReader && source?.descriptor.unsaved !== true;
+      const fit = (result, source) => ({ ok: true, result: resultParts.fit(result, { owner, source, keep: keepFor(source), readOn }) });
       if (state.mode === "discovery") {
         const actionEntries = state.actionEntries.filter(entry => actionAvailable(entry, context));
         state = { ...state, actionEntries,
           actionEntriesById: new Map(actionEntries.map(entry => [entry.descriptor.actionId.toLowerCase(), entry])) };
         if (normalizedToolName === DISCOVERY_TOOL_NAMES.search) {
-          return { ok: true, result: searchActionEntries(state, payload) };
+          return fit(searchActionEntries(state, payload), null);
         }
         if (normalizedToolName === DISCOVERY_TOOL_NAMES.contract) {
-          return { ok: true, result: resolveActionContract(state, payload) };
+          return fit(resolveActionContract(state, payload), null);
         }
         if (normalizedToolName === DISCOVERY_TOOL_NAMES.execute) {
-          return { ok: true, result: await executeDiscoveredAction(state, payload, context) };
+          return fit(await executeDiscoveredAction(state, payload, context), requireActionEntry(state, payload));
         }
       }
 
@@ -723,11 +723,7 @@ function createServiceToolCatalog(
       if (!entry) {
         throw createToolError(404, "assistant_tool_unknown", "Unknown tool.");
       }
-      const result = await executeActionEntry(entry, payload, context);
-      return {
-        ok: true,
-        result
-      };
+      return fit(await executeActionEntry(entry, payload, context), entry);
     } catch (error) {
       onFailure(error);
       return resolveToolFailure(error);

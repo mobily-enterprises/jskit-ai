@@ -2750,7 +2750,9 @@ settle; actions must honor their signal where cancellation is supported.
 
 `limits.maxToolCalls` defaults to 32 per turn, including repeat requests.
 `maxToolArgumentBytes` and `maxToolResultBytes` use the service catalogue's existing
-defaults (32 KiB and 48 KiB). These bounds also apply during streaming and before
+defaults (32 KiB and 48 KiB); a longer result reaches the model as its first part,
+which it reads on in ([tool result size](./assistant.md#database-surface-action-tools)).
+These bounds also apply during streaming and before
 call reservation; discovery switches to bounded catalogue entry points using the
 existing `maxDirectTools` and `discoveryPageSize` settings.
 

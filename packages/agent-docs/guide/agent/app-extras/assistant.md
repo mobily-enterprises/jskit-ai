@@ -607,26 +607,91 @@ assistantServer: {
 
 Every engine is given the surface's argument limit, and a larger call ends the
 turn with "The application tool arguments exceed their size limit." before the
-action runs. A larger result is not handed to the model: the action has run, and
-the model reads the error `assistant_tool_result_too_large` (status 413) in its
-place and carries on. The Claude engine starts Claude Code with the surface's
-result limit, so a result within it reaches the model whole, up to Claude Code's
-own ceiling of 500,000 characters; past that, Claude Code saves the result to a
-file and shows the model only its start. A malformed value stops the server from
-starting. On
+action runs. A larger result, a discovery page or an action contract included,
+is never refused: the model reads its first part, cut from the result's JSON
+text where it fits the limit, as
+`{ toolResultPart: { note, resultId, offset, nextOffset, total, text } }`. The
+note says how many characters are left out and how to read on, and the model
+reads on only if what it needs may be further on: with the `assistant_result_read`
+tool (`{ resultId, offset }`), which every direct tool set ends with, or through
+discovery as `assistant_action_execute` with `actionId: "assistant.result.read"`,
+so a native thread's three discovery tools stay as they are. Each part starts
+where the one before ended and the parts join to the whole result. A part ends
+between two items or members when one is near, else after a space in a long
+string, and never inside an escape or a character.
+
+The catalogue keeps a cut result in its process's memory for 15 minutes, up to
+4 Mi characters of all its cut results, and lets the oldest go first when a
+newer one needs the room; a result longer than all the room is cut but not kept.
+Only the person it answered, on the same surface and in the same workspace,
+reads on in it, and only while its action is still theirs; a call with no
+signed-in person keeps nothing to read on in. Steered messages and
+later steps of the turn read on in it; a restart, which interrupts the turn,
+drops it. A read of a result no longer kept answers
+`assistant_tool_result_unknown` (404), and the model calls the tool again. An
+unsaved action's result is cut with nothing kept, since reading on would save
+its parts in the reads' own calls, and so is a result for a caller that resolved
+its tool set with `resolveToolSet(context, { offerResultReader: false })`, such
+as the bounded structured-response loop, whose schema cannot name the reader's
+offset; their notes say to ask for less.
+
+The Claude engine starts Claude Code with the surface's result limit, so a part
+reaches the model whole. A malformed value stops the server from starting. On
 MySQL, apply the package's migrations as usual: one lets a saved call's
 arguments and result pass 64 KiB. The model must still write the call in one
 step: the API engine asks for at most 32,000 output tokens a step, and a model's
 own output limit, or its reasoning, can leave less.
 
-By default the assistant refuses a tool's arguments past 32 KiB and its result
-past 48 KiB ([limits](./assistant-conversation.md#application-tools)). An
+By default the assistant refuses a tool's arguments past 32 KiB and cuts its
+result past 48 KiB ([limits](./assistant-conversation.md#application-tools)). An
 action that takes a whole document (a template, a plan, a long settings record)
 as its input usually works on small documents and fails on the largest, and
 the model must write the whole document again on every edit. Prefer actions
 shaped as changes for the assistant (add, update or remove one part, by id),
 and call each tool with the largest real document, seeded and library records
 included, not only with the small ones tests create.
+
+The catalogue's cut is the last resort: reading a result on costs a call a part,
+and every part stays in what the model reads for the rest of the turn. An action
+whose result can be long gives the model plain text, never its markup beside it,
+pages its lists, and declares its long text, so the model reads the first part
+of each and reads on in only the one it needs
+([model-sized tool results](/patterns/assistant/model-sized-results)):
+
+```js
+extensions: {
+  assistant: {
+    longText: {
+      "messages[].bodyText": {
+        partLength: 2000,
+        readAction: "inbox.messages.read_text",
+        input: (message) => ({ messageId: message.id })
+      }
+    }
+  }
+}
+```
+
+Each path names a text field in the tool's result: field names joined by dots,
+with `[]` after a name for each item of an array, or alone first when the
+result is an array (`[].bodyText`). A text longer than `partLength` characters
+comes as its first part, with `bodyTextRest` beside it:
+`{ characters, actionId, input }`, the characters left out and the call that
+reads the next part, whose input is `input(record)` with the `offset` it starts
+at. The read action is an automation query that answers from the same stored
+text with `readTextPart(text, offset, length)` from
+`@jskit-ai/assistant-core/server`, which returns
+`{ text, offset, nextOffset, total }` and never splits a character, as the cut
+does; both text fields are `noTrim: true`, since json-rest-schema trims strings
+and a trimmed part would lose its edge spaces. The catalogue cuts after the
+output check, so the output schema does not name the `Rest` fields, and the
+tool's description tells the model how its long text comes. It cuts the text as
+the action and its policy left it, so a text they marked (wrapped as untrusted,
+say) is cut as marked: the read action slices the same marked text, or the
+marking sits outside the text field, or the offsets point to the wrong place. A wrong declaration
+(a path, a part length, a read action that is not an automation query, an
+`input` that is not a function) stops the catalogue with an error naming the
+action.
 
 ### Framework account and workspace actions
 
@@ -1122,5 +1187,6 @@ actions that change how the person signs in (`auth.*` and `settings.security.*`:
 signing out, their sessions, sign-in methods and linked providers), since a
 key acts as the person and their sign-in stays theirs. `tools/list` pages
 50 tools at a time. The surface's `assistantServer` barred ids and skipped
-prefixes apply too, and a result is held to 256 KiB unless the surface sets
-`maxToolResultBytes`.
+prefixes apply too, and a result past 256 KiB, unless the surface sets
+`maxToolResultBytes`, comes as its first part, which the client reads on in
+with the `assistant_result_read` tool, one message at a time.
