@@ -1,0 +1,179 @@
+import assert from "node:assert/strict";
+import { setTimeout as delay } from "node:timers/promises";
+import Fastify from "fastify";
+import knex from "knex";
+import { createSchema } from "json-rest-schema";
+import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
+import { createRouter } from "../../../kernel/server/http/lib/router.js";
+import { registerRoutes as registerFastifyRoutes } from "../../../kernel/server/http/lib/routeRegistration.js";
+import { registerApiErrorHandler } from "../../../kernel/server/http/errorHandling.js";
+import transcriptsMigration from "../../migrations/assistant_transcripts_initial.cjs";
+import summaryMigration from "../../migrations/assistant_transcripts_summary.cjs";
+import claimsMigration from "../../migrations/assistant_turn_requests.cjs";
+import { createAssistantActions } from "../../src/server/actions.js";
+import { registerRoutes } from "../../src/server/registerRoutes.js";
+import { createAssistantConversationRuntime } from "../../src/server/createAssistantRuntime.js";
+import { createSqlConversationStorage } from "../../src/server/sqlConversationStorage.js";
+import { createChatService } from "../../src/server/services/chatService.js";
+import { createTranscriptService } from "../../src/server/services/transcriptService.js";
+import { createSurfaceAwareToolCatalog } from "../../src/server/support/createSurfaceAwareToolCatalog.js";
+import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../../src/server/support/personContext.js";
+import { NO_TURN_GUARD, createTurnAdmission } from "../../src/server/support/turnGuard.js";
+import { createScriptedModel } from "./scriptedModel.js";
+import { createTestAssistantStore } from "./assistantStore.js";
+
+const config = Object.freeze({
+  surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
+  assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "global" } }
+});
+const BASE_PATH = "/api/assistant/assistant";
+const HEADERS = Object.freeze({ "x-jskit-surface": "assistant", "content-type": "application/json" });
+
+/** A model step that answers `text` and stops. */
+async function* answer(text) {
+  yield { choices: [{ delta: { content: text }, finish_reason: "stop" }] };
+}
+
+/** A model step that calls the tool `name` once with `input`. */
+async function* callsTool(name, input) {
+  yield { choices: [{ delta: { tool_calls: [{ index: 0, id: `call-${name}`, function: { name, arguments: JSON.stringify(input) } }] } }] };
+  yield { choices: [{ delta: {}, finish_reason: "tool_calls" }] };
+}
+
+/**
+ * An application action the assistant calls as a tool that takes as long as the test says, as CompAS's AI drafting
+ * call took 71 s: it reports when it starts and answers once `finish` resolves, or the test ends. Make it before the
+ * server, so a failed test's turn can end before the server closes.
+ * @param {import("node:test").TestContext} t
+ */
+function slowDraftTool(t) {
+  const tool = { started: Promise.withResolvers(), finish: Promise.withResolvers(), calls: 0 };
+  t.after(() => tool.finish.resolve());
+  tool.action = {
+    version: 1, kind: "command", channels: ["automation"], surfaces: ["assistant"], permission: { require: "authenticated" },
+    id: "drafts.write",
+    input: { schema: createSchema({ text: { type: "string", required: true } }), mode: "replace" },
+    output: { schema: createSchema({ draftId: { type: "string", required: true } }), mode: "replace" },
+    async execute() {
+      tool.calls += 1;
+      tool.started.resolve();
+      await tool.finish.promise;
+      return { draftId: "143" };
+    }
+  };
+  return tool;
+}
+
+async function eventually(check, message, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await delay(5);
+  }
+  assert.fail(message);
+}
+
+/**
+ * The database-backed assistant as an application serves it: its SQL rows on SQLite, the conversation runtime over
+ * them with a scripted model, and its routes on a listening Fastify server with the signed-in user "1", reached over
+ * real HTTP, so a browser that aborts its request closes a real connection. Each model step answers from `steps`
+ * (a function of the request's body, its abort signal and the server's `model`). `actions` are application actions
+ * the assistant offers as tools on its surface, `assistant`.
+ * @param {import("node:test").TestContext} t
+ * @param {Array<(body: any, signal: AbortSignal, model: any) => AsyncIterable<any>>} steps
+ * @param {{ actions?: object[] }} [options]
+ */
+async function assistantServer(t, steps, { actions: applicationActions = [] } = {}) {
+  const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
+  const store = await createTestAssistantStore(db);
+  const app = Fastify();
+  const logger = { debug() {}, info() {}, warn() {}, error() {} };
+  const model = { requests: [], started: Promise.withResolvers(), stopped: Promise.withResolvers(), ending: new AbortController() };
+  const repositories = { conversationsRepository: store.conversations, messagesRepository: store.messages };
+  const aiClientFactory = { resolveClient() {
+    return { enabled: true, provider: "test", defaultModel: "fixture-model", model: createScriptedModel((body, signal) => {
+      model.requests.push(body);
+      const step = steps.shift();
+      assert.ok(step, "Expected a scripted model step.");
+      return step(body, signal, model);
+    }, { model: "fixture-model" }) };
+  } };
+  const actions = createActionCatalogue();
+  if (applicationActions.length) actions.register({ contributorId: "test.application", domain: "test", actions: applicationActions });
+  const toolCatalog = createSurfaceAwareToolCatalog(actions, { appConfig: config });
+  const conversationStorage = createSqlConversationStorage(repositories);
+  const conversationRuntime = createAssistantConversationRuntime({ storage: conversationStorage,
+    conversationsRepository: store.conversations, aiClientFactory, toolCatalog });
+  // A turn a failed test left running ends with the test.
+  t.after(async () => {
+    model.ending.abort();
+    await conversationRuntime.close();
+    await app.close();
+    await store.close();
+    await db.destroy();
+  });
+  await db.schema.createTable("users", table => table.bigInteger("id").primary());
+  await db("users").insert([{ id: 1 }]);
+  await transcriptsMigration.up(db);
+  await summaryMigration.up(db);
+  await claimsMigration.up(db);
+
+  const chatService = createChatService({
+    conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,
+    transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests,
+    assistantConfigService: { resolveSystemPrompt: async () => "Plan the person's training." },
+    personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger }),
+    turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig: config, logger
+  });
+  actions.register({ contributorId: "test.assistant", domain: "assistant", actions: createAssistantActions({ config, chatService, assistantConfigService: {} }) });
+  actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "1" } }) });
+  const router = createRouter();
+  registerRoutes(router, { config });
+  registerApiErrorHandler(app);
+  registerFastifyRoutes(app, { routes: router.list(), actions });
+  const origin = await app.listen({ host: "127.0.0.1", port: 0 });
+
+  /**
+   * One chat stream, read as it comes: `events` fills with its NDJSON events and `heartbeats()` counts its empty
+   * lines; `ended` settles with the events once the stream ends (or with the events so far once `signal` aborts it).
+   */
+  function stream(body, { signal } = {}) {
+    const events = [];
+    let heartbeats = 0;
+    const ended = (async () => {
+      try {
+        const response = await fetch(`${origin}${BASE_PATH}/chat/stream`, { method: "POST", headers: HEADERS, body: JSON.stringify(body), signal });
+        const decoder = new TextDecoder();
+        let buffered = "";
+        for await (const chunk of response.body) {
+          buffered += decoder.decode(chunk, { stream: true });
+          const lines = buffered.split("\n");
+          buffered = lines.pop();
+          heartbeats += lines.filter(line => !line.trim()).length;
+          events.push(...lines.filter(line => line.trim()).map(line => JSON.parse(line)));
+        }
+      } catch (error) {
+        if (error?.name !== "AbortError") throw error;
+      }
+      return events;
+    })();
+    return { events, heartbeats: () => heartbeats, ended };
+  }
+  async function stop(conversationId) {
+    const response = await fetch(`${origin}${BASE_PATH}/conversations/${encodeURIComponent(conversationId)}/cancel`,
+      { method: "POST", headers: { "x-jskit-surface": "assistant" } });
+    return { status: response.status, body: await response.json() };
+  }
+  // The conversation a stream names in its first event.
+  async function conversationOf(opened) {
+    await eventually(() => opened.events.some(event => event.type === "meta"), "The stream names its conversation first");
+    return opened.events.find(event => event.type === "meta").conversationId;
+  }
+  // The name the model calls an application action by, as the assistant's surface offers it.
+  function toolName(actionId) {
+    return toolCatalog.resolveToolSet({ actor: { id: "1" }, surface: "assistant" }).tools.find(tool => tool.actionId === actionId).name;
+  }
+  return { model, stream, stop, conversationOf, toolName, turnRequests: () => db("assistant_turn_requests").orderBy("id") };
+}
+
+export { answer, assistantServer, callsTool, eventually, slowDraftTool };

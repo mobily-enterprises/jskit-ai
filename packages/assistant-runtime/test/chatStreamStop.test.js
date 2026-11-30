@@ -1,37 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import Fastify from "fastify";
-import knex from "knex";
-import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
-import { createRouter } from "../../kernel/server/http/lib/router.js";
-import { registerRoutes as registerFastifyRoutes } from "../../kernel/server/http/lib/routeRegistration.js";
-import { registerApiErrorHandler } from "../../kernel/server/http/errorHandling.js";
-import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
-import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
-import claimsMigration from "../migrations/assistant_turn_requests.cjs";
-import { createAssistantActions } from "../src/server/actions.js";
-import { registerRoutes } from "../src/server/registerRoutes.js";
-import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
-import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
-import { createChatService } from "../src/server/services/chatService.js";
-import { createTranscriptService } from "../src/server/services/transcriptService.js";
-import { createSurfaceAwareToolCatalog } from "../src/server/support/createSurfaceAwareToolCatalog.js";
-import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../src/server/support/personContext.js";
-import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGuard.js";
-import { createScriptedModel } from "./support/scriptedModel.js";
-import { createTestAssistantStore } from "./support/assistantStore.js";
-
-const config = Object.freeze({
-  surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
-  assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "global" } }
-});
-const BASE_PATH = "/api/assistant/assistant";
-const HEADERS = Object.freeze({ "x-jskit-surface": "assistant", "content-type": "application/json" });
-
-async function* answer(text) {
-  yield { choices: [{ delta: { content: text }, finish_reason: "stop" }] };
-}
+import { answer, assistantServer, eventually } from "./support/chatStreamServer.js";
 
 // A step that streams a few words, then runs until the engine aborts its model request, as a long turn does, or
 // the test ends. The server's model hears when it starts and when its request is aborted.
@@ -44,104 +14,6 @@ async function* runsUntilStopped(_body, signal, model) {
     if (ends.aborted) reject(ends.reason);
     else ends.addEventListener("abort", () => reject(ends.reason), { once: true });
   });
-}
-
-async function eventually(check, message, timeoutMs = 3000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await delay(5);
-  }
-  assert.fail(message);
-}
-
-// The database-backed assistant as an application serves it: its SQL rows on SQLite, the conversation runtime over
-// them with a scripted model, and its routes on a listening Fastify server with the signed-in user "1", reached over
-// real HTTP, so a browser that aborts its request closes a real connection. Each model step answers from `steps`.
-async function assistantServer(t, steps) {
-  const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
-  const store = await createTestAssistantStore(db);
-  const app = Fastify();
-  const logger = { debug() {}, info() {}, warn() {}, error() {} };
-  const model = { requests: [], started: Promise.withResolvers(), stopped: Promise.withResolvers(), ending: new AbortController() };
-  const repositories = { conversationsRepository: store.conversations, messagesRepository: store.messages };
-  const aiClientFactory = { resolveClient() {
-    return { enabled: true, provider: "test", defaultModel: "fixture-model", model: createScriptedModel((body, signal) => {
-      model.requests.push(body);
-      const step = steps.shift();
-      assert.ok(step, "Expected a scripted model step.");
-      return step(body, signal, model);
-    }, { model: "fixture-model" }) };
-  } };
-  const actions = createActionCatalogue();
-  const toolCatalog = createSurfaceAwareToolCatalog(actions, { appConfig: config });
-  const conversationStorage = createSqlConversationStorage(repositories);
-  const conversationRuntime = createAssistantConversationRuntime({ storage: conversationStorage,
-    conversationsRepository: store.conversations, aiClientFactory, toolCatalog });
-  // A turn a failed test left running ends with the test.
-  t.after(async () => {
-    model.ending.abort();
-    await conversationRuntime.close();
-    await app.close();
-    await store.close();
-    await db.destroy();
-  });
-  await db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await db("users").insert([{ id: 1 }]);
-  await transcriptsMigration.up(db);
-  await summaryMigration.up(db);
-  await claimsMigration.up(db);
-
-  const chatService = createChatService({
-    conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,
-    transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests,
-    assistantConfigService: { resolveSystemPrompt: async () => "Plan the person's training." },
-    personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger }),
-    turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig: config, logger
-  });
-  actions.register({ contributorId: "test.assistant", domain: "assistant", actions: createAssistantActions({ config, chatService, assistantConfigService: {} }) });
-  actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "1" } }) });
-  const router = createRouter();
-  registerRoutes(router, { config });
-  registerApiErrorHandler(app);
-  registerFastifyRoutes(app, { routes: router.list(), actions });
-  const origin = await app.listen({ host: "127.0.0.1", port: 0 });
-
-  /**
-   * One chat stream, read as it comes: `events` fills with its NDJSON events, `ended` settles with them once the
-   * stream ends (or with the events so far once `signal` aborts it).
-   */
-  function stream(body, { signal } = {}) {
-    const events = [];
-    const ended = (async () => {
-      try {
-        const response = await fetch(`${origin}${BASE_PATH}/chat/stream`, { method: "POST", headers: HEADERS, body: JSON.stringify(body), signal });
-        const decoder = new TextDecoder();
-        let buffered = "";
-        for await (const chunk of response.body) {
-          buffered += decoder.decode(chunk, { stream: true });
-          const lines = buffered.split("\n");
-          buffered = lines.pop();
-          events.push(...lines.filter(line => line.trim()).map(line => JSON.parse(line)));
-        }
-      } catch (error) {
-        if (error?.name !== "AbortError") throw error;
-      }
-      return events;
-    })();
-    return { events, ended };
-  }
-  async function stop(conversationId) {
-    const response = await fetch(`${origin}${BASE_PATH}/conversations/${encodeURIComponent(conversationId)}/cancel`,
-      { method: "POST", headers: { "x-jskit-surface": "assistant" } });
-    return { status: response.status, body: await response.json() };
-  }
-  // The conversation a stream names in its first event.
-  async function conversationOf(opened) {
-    await eventually(() => opened.events.some(event => event.type === "meta"), "The stream names its conversation first");
-    return opened.events.find(event => event.type === "meta").conversationId;
-  }
-  return { model, stream, stop, conversationOf, turnRequests: () => db("assistant_turn_requests").orderBy("id") };
 }
 
 test("a browser that leaves a chat stream stops its turn on the server", async t => {
