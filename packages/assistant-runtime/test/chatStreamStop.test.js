@@ -91,6 +91,28 @@ function answersOnceReleased(released, text) {
   };
 }
 
+test("a turn whose stream closed during a slow tool is stopped at its time limit, and its replay says so", async t => {
+  const tool = slowDraftTool(t);
+  let draftTool = "";
+  const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Draft 143 is saved.")],
+    { actions: [tool.action], turnTimeoutMs: 2000 });
+  draftTool = f.toolName("drafts.write");
+  const request = { messageId: "draft", input: "Draft a reply to the vessel's agent" };
+  const leaving = new AbortController();
+  const first = f.stream(request, { signal: leaving.signal });
+  await tool.started.promise;
+  await leaves(f, leaving, first);
+
+  await eventually(() => tool.heardStop, "The turn's time limit stops it, its browser gone", 6000);
+  tool.finish.resolve();
+  await eventually(async () => (await f.turnRequests())[0]?.status === "aborted", "The turn is saved as stopped");
+  const replayed = await f.stream(request).ended;
+  assert.deepEqual(replayed.slice(-2).map(event => event.type), ["error", "done"], JSON.stringify(replayed));
+  assert.deepEqual([replayed.at(-2).code, replayed.at(-2).messageCode, replayed.at(-1).status],
+    ["assistant_turn_time_limit", "assistant.runtime.request.timeLimit", "aborted"]);
+  assert.equal(f.model.requests.length, 1, "The model never hears the stopped tool's result");
+});
+
 test("a message sent once Stop has reached the server is answered when the stopped turn ends", async t => {
   const tool = slowDraftTool(t);
   let draftTool = "";

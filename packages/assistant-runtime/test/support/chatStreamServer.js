@@ -81,12 +81,13 @@ async function eventually(check, message, timeoutMs = 3000) {
  * them with a scripted model, and its routes on a listening Fastify server with the signed-in user "1", reached over
  * real HTTP, so a browser that aborts its request closes a real connection. Each model step answers from `steps`
  * (a function of the request's body, its abort signal and the server's `model`). `actions` are application actions
- * the assistant offers as tools on its surface, `assistant`.
+ * the assistant offers as tools on its surface, `assistant`. `turnTimeoutMs` is the app's `assistant.timeoutMs`.
  * @param {import("node:test").TestContext} t
  * @param {Array<(body: any, signal: AbortSignal, model: any) => AsyncIterable<any>>} steps
- * @param {{ actions?: object[] }} [options]
+ * @param {{ actions?: object[], turnTimeoutMs?: number }} [options]
  */
-async function assistantServer(t, steps, { actions: applicationActions = [] } = {}) {
+async function assistantServer(t, steps, { actions: applicationActions = [], turnTimeoutMs } = {}) {
+  const appConfig = turnTimeoutMs ? { ...config, assistant: { timeoutMs: turnTimeoutMs } } : config;
   const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
   const store = await createTestAssistantStore(db);
   const app = Fastify();
@@ -126,7 +127,7 @@ async function assistantServer(t, steps, { actions: applicationActions = [] } = 
     transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests,
     assistantConfigService: { resolveSystemPrompt: async () => "Plan the person's training." },
     personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger }),
-    turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig: config, logger
+    turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig, logger
   });
   actions.register({ contributorId: "test.assistant", domain: "assistant", actions: createAssistantActions({ config, chatService, assistantConfigService: {} }) });
   actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "1" } }) });
