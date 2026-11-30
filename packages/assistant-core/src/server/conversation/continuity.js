@@ -175,11 +175,11 @@ export function createConversationChangeover({ state, transcript, agent, identit
       delivered: history ? { seen: {}, seenThrough: sequence } : { seen: snapshot } };
   }
 
-  async function replace({ engineId, messages, operationId, expectedId, handover }) {
+  async function replace({ engineId, messages, history, operationId, expectedId, handover }) {
     const fail = (message, translation = {}) => {
       throw new AppError(409, message, { code: replacementUnavailableCode, ...translation });
     };
-    const value = await readState({ engineId, messages });
+    const value = await readState({ engineId, messages, history });
     let replacement = value.replacement;
     if (replacement?.operationId === operationId) {
       if (replacement.previous.conversationId !== expectedId || replacement.engineId !== engineId ||
