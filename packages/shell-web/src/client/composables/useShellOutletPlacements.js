@@ -34,13 +34,17 @@ function useShellOutletPlacements(target, context = {}) {
     }
     return readPlacementSurfaceConfig(contextValue).defaultSurfaceId || "*";
   });
+  // The placements read the layout class, never the width itself: the width changes with every pixel of a resize, and
+  // each change would make a new list of the same placements and draw every outlet again. The layout class changes
+  // only when the window crosses into another size class.
+  const layoutClass = computed(() => resolveShellLayoutClass(display.width.value));
 
   return computed(() => {
     void revision.value;
     return placementRuntime.getPlacements({
       surface: surface.value,
       target: String(toValue(target) || "").trim(),
-      layoutClass: resolveShellLayoutClass(display.width.value),
+      layoutClass: layoutClass.value,
       context: toValue(context)
     });
   });

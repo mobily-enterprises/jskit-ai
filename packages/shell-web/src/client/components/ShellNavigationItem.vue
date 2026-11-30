@@ -1,5 +1,5 @@
 <script setup>
-import { computed, inject } from "vue";
+import { computed, getCurrentInstance, inject } from "vue";
 import { useLink } from "vue-router";
 import {
   NO_SHELL_NAVIGATION_PRESENTATION,
@@ -11,11 +11,13 @@ import {
   filledIconAlias
 } from "../support/navigationPresentation.js";
 import { activateShellNavigationLinkOnSpace } from "../support/navigationLinkKeyboard.js";
+import { rootScopeAttributes } from "../support/rootScope.js";
 
 // One navigation destination as Material 3 draws it where it sits: a drawer item (a 56dp pill), a rail item (icon in a
 // 56x32 indicator with its label below) or a list item. The active destination's icon is filled. In a list (the
 // drawer's, the rail's, a settings section's) it is a list item holding its link: Vuetify makes the item itself the
-// link, and a list holds only list items (WCAG 1.3.1). Attributes land on the link.
+// link, and a list holds only list items (WCAG 1.3.1). Attributes land on the link, with the scope Vue gives the
+// component's root, so the scoped rules of the template that gives it a class reach the link inside the list item.
 defineOptions({ inheritAttrs: false });
 
 const props = defineProps({
@@ -63,6 +65,7 @@ const listItem = computed(() => Boolean(list && props.href));
 // What holds an item outside a list: nothing, the link stands alone.
 const Unwrapped = (_props, { slots }) => slots.default();
 Unwrapped.inheritAttrs = false;
+const scope = rootScopeAttributes(getCurrentInstance());
 </script>
 
 <template>
@@ -79,7 +82,7 @@ Unwrapped.inheritAttrs = false;
       :active="active"
       :disabled="props.disabled"
       :ripple="false"
-      v-bind="$attrs"
+      v-bind="{ ...scope, ...$attrs }"
       @keydown.space="activateShellNavigationLinkOnSpace"
     >
       <span class="shell-menu-link-item__indicator">
@@ -96,7 +99,7 @@ Unwrapped.inheritAttrs = false;
       :prepend-icon="displayIcon || undefined"
       :active="active"
       :disabled="props.disabled"
-      v-bind="$attrs"
+      v-bind="{ ...scope, ...$attrs }"
       @keydown.space="activateShellNavigationLinkOnSpace"
     />
   </component>

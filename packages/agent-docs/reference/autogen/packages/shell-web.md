@@ -724,6 +724,10 @@ Exports
 Local functions
 - `pathMatchesNavigationEntry(pathname = "", entry = {})`
 
+### `src/client/support/rootScope.js`
+Exports
+- `rootScopeAttributes(instance)`
+
 ### `src/client/support/routeParams.js`
 Exports
 - `normalizeRouteParams(params = null)`
