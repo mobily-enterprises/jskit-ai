@@ -48,6 +48,7 @@
           "unconfirmed": "This message was already submitted. Its completion is not confirmed; check conversation history before sending new work.",
           "failed": "Assistant request failed.",
           "cancelled": "Assistant request was cancelled.",
+          "timeLimit": "The assistant's turn reached its time limit, so it was stopped.",
           "noOutput": "Assistant returned no output.",
           "notConfirmed": "Assistant did not confirm this message.",
           "streamLost": "The connection to the assistant dropped, and its answer did not arrive in time, so the assistant was asked to stop. Open this conversation again to see what it finished."

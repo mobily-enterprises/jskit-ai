@@ -35,8 +35,8 @@ import { useWorkspaceWebScopeSupport } from "../support/workspaceScopeSupport.js
 import { useJskitText } from "../i18n.js";
 import { failureMessage } from "../support/conversationFailures.js";
 import { UNCONFIRMED_TURN_CODE, endedWithoutOutcome, pauseBeforeReading } from "../support/turnRecovery.js";
+import { resolveTurnTimeoutMs } from "../../shared/assistantRuntimeConfig.js";
 
-const DEFAULT_STREAM_TIMEOUT_MS = 120_000;
 const DEFAULT_HISTORY_PAGE_SIZE = 20;
 const DEFAULT_HISTORY_STALE_TIME_MS = 60_000;
 
@@ -130,7 +130,7 @@ function resolveRuntimePolicy() {
   });
 
   return Object.freeze({
-    timeoutMs: toPositiveInteger(assistantConfig.timeoutMs, DEFAULT_STREAM_TIMEOUT_MS),
+    timeoutMs: resolveTurnTimeoutMs(appConfig),
     historyPageSize: toPositiveInteger(assistantConfig.historyPageSize, DEFAULT_HISTORY_PAGE_SIZE),
     restoreMessagesPageSize: conversationRestorePolicy.pageSize,
     restoreMessagesMaxEntries: conversationRestorePolicy.maxEntries,

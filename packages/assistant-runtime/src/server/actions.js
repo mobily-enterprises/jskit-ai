@@ -359,7 +359,7 @@ function createAssistantActions({
         streamWriter: deps.streamWriter
       })
     }),
-    // Stop: the only way a turn is stopped on the server; a stream that closes leaves its turn running to its end.
+    // Stop: with the turn's time limit, all that stops a turn on the server; a stream that closes leaves it running.
     Object.freeze({
       id: actionIds.conversationCancel,
       version: 1,

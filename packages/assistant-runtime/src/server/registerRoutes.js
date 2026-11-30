@@ -151,7 +151,7 @@ function registerRuntimeRoutes(
       });
       const requestBody = request?.input?.body && typeof request.input.body === "object" ? request.input.body : {};
       // A stream that closes before its turn's end leaves the turn running to its end, its outcome saved for the
-      // browser to read again with the same message id: only Stop (the cancel route) stops a turn.
+      // browser to read again with the same message id: only Stop (the cancel route) or its time limit stops a turn.
       let streamStarted = false;
       // The stream's heartbeat, from its first event until the route ends it.
       let heartbeat;
