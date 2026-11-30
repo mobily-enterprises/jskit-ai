@@ -38,6 +38,8 @@ function resolveCrudActionChannels(permission, servedOverHttp) {
 
 function buildActionInput(resource, operation, scopeInputValidator, listFilterQueryValidator, operationInputs) {
   const definitions = scopeInputValidator ? [scopeInputValidator] : [];
+  // The record ids the contract's recordId says it takes, else positive integers (see defineCrudContract).
+  const recordIdParams = resource.recordIdParams ?? recordIdParamsValidator;
   // A fieldset for a type the includes reach below their first level is checked by the action's checkInput, after this
   // schema (see createIncludedFieldsetsCheck): only the tables they cross name that type, and every feature owns its
   // tables at boot.
@@ -48,15 +50,15 @@ function buildActionInput(resource, operation, scopeInputValidator, listFilterQu
       fieldsetsQueryValidator: createJsonApiFieldsetsQueryValidator({ resource, deferIncludedTypes: true })
     }));
   } else if (operation === "view") {
-    definitions.push(recordIdParamsValidator, ...createStandardCrudViewQueryValidators({
+    definitions.push(recordIdParams, ...createStandardCrudViewQueryValidators({
       fieldsetsQueryValidator: createJsonApiFieldsetsQueryValidator({ resource, deferIncludedTypes: true })
     }));
   } else if (operation === "create") {
     definitions.push(operationInputs.create || resource.operations.create.body);
   } else if (operation === "update") {
-    definitions.push(recordIdParamsValidator, operationInputs.update || resource.operations.patch.body);
+    definitions.push(recordIdParams, operationInputs.update || resource.operations.patch.body);
   } else {
-    definitions.push(recordIdParamsValidator);
+    definitions.push(recordIdParams);
   }
 
   // Only update changes part of a record; every other operation's input is strict.

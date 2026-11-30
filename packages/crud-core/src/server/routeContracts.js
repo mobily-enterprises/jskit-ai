@@ -392,12 +392,14 @@ function createCrudJsonApiRouteContracts({
       includeQueryValidator: lookupIncludeQueryValidator
     })
   );
+  // The record ids the contract's recordId says it takes, else positive integers (see defineCrudContract).
+  const recordIdParams = resource.recordIdParams ?? recordIdParamsValidator;
   const recordRouteParamsValidator = routeParamsValidator
     ? composeSchemaDefinitions([
         routeParamsValidator,
-        recordIdParamsValidator
+        recordIdParams
       ])
-    : recordIdParamsValidator;
+    : recordIdParams;
   const routeType = resource.namespace;
   const viewOutput = resource.operations?.view?.output;
   const createBody = operationInputs.create || resource.operations?.create?.body;

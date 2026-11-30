@@ -47,6 +47,12 @@ field's `output.includeFields`, never another contract's output. The list
 names a link by its relationship, as deep as listed: `{ breed: ["name"] }`
 shows the breed's name, `{ location: [] }` its id; a field name such as
 `"locationId"` is refused at boot.
+A contract's record ids are positive integers in its record routes, its
+actions' input and its outputs. A table whose owner keeps other ids with its
+`owns` entry's `normalizeId` (a legacy row 0) says what they look like with the
+contract's `recordId`, text rules merged over that default, such as
+`recordId: { pattern: "^(0|[1-9][0-9]*)$" }`; without it the record routes
+refuse such an id and the assistant's output check refuses the list it is in.
 A package with a CRUD feature lists `crud.contracts` in its descriptor's
 `capabilities.requires`. Do not duplicate their schema or serializers.
 Prefer `useCrudListScreen()`, `useCrudViewScreen()`, and

@@ -334,7 +334,9 @@ resolved ids goes, and the read is one statement however many rows match,
 where the id list grew with the matches.
 
 A table keyed by a `uuid` or `string` primary key takes its ids as text; an
-`owns` entry's `normalizeId` is only for an id written some other way.
+`owns` entry's `normalizeId` is only for an id written some other way, and the
+table's CRUD contract then says what those ids look like with its `recordId`
+([CRUD operations](/guide/framework/crud-operations#author-the-resource-normally)).
 
 A handle finds every row by one `id`. A table whose rows another key
 identifies (a workspace and a day, or one row per user keyed by the user's id)

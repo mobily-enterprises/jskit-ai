@@ -19,11 +19,13 @@ Exports
 - `defineCrudContract(resource, config)`
 - `isCrudContract(value)`
 Local functions
-- `buildCrudRecordIdFieldDefinition()`
+- `buildCrudRecordIdFieldDefinition(recordId)`
+- `buildCrudRecordIdParams(recordId)`
+- `requireCrudRecordId(resourceName, recordId)`
 - `resolveConfiguredLookupContainerKey(config)`
 - `buildDerivedCrudRecordOutputDefinition(source)`
 - `buildDerivedCrudBodyDefinition(source, operationName = "patch", bodyMode = "patch")`
-- `buildCrudDeleteOutputDefinition()`
+- `buildCrudDeleteOutputDefinition(recordId)`
 - `requireCrudOperationName(value = "")`
 - `resolveCrudOperationNames(operations)`
 - `resolveFirstPresentValue(source = {}, keys = [])`

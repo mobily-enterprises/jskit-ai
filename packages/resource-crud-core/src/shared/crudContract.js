@@ -49,6 +49,7 @@ const CONTRACT_KEYS = new Set([
   "fields",
   "messages",
   "contract",
+  "recordId",
   ...SCHEMA_KEYS
 ]);
 
@@ -91,13 +92,59 @@ const CRUD_OPERATION_SPECS = Object.freeze({
 
 const crudContracts = new WeakSet();
 
-function buildCrudRecordIdFieldDefinition() {
+/**
+ * The record id a contract's record routes and actions take and its outputs answer: required text, a positive integer
+ * unless the contract's `recordId` gives the rules its ids follow, merged over these. A table whose owner keeps other
+ * ids with its own normalizeId (a legacy row 0) says so: `recordId: { pattern: "^(0|[1-9][0-9]*)$" }`.
+ * @param {Record<string, unknown>} [recordId]
+ */
+function buildCrudRecordIdFieldDefinition(recordId) {
   return {
     type: "string",
     required: true,
     minLength: 1,
-    pattern: RECORD_ID_PATTERN
+    pattern: RECORD_ID_PATTERN,
+    ...recordId
   };
+}
+
+/**
+ * The record id params a contract whose `recordId` gives its ids' rules takes in its record routes and actions (view,
+ * replace, patch and delete), in place of the kernel's recordIdParamsValidator.
+ * @param {Record<string, unknown>} recordId
+ */
+function buildCrudRecordIdParams(recordId) {
+  return {
+    schema: createSchema({
+      recordId: {
+        messages: {
+          pattern: {
+            code: "kernel.validation.recordIdInvalid",
+            message: "Record id is not one of this resource's record ids."
+          }
+        },
+        ...buildCrudRecordIdFieldDefinition(recordId)
+      }
+    }),
+    mode: "patch"
+  };
+}
+
+/**
+ * A contract's `recordId`, when given: text rules for its record ids, which stay required text.
+ * @param {string} resourceName
+ * @param {unknown} recordId
+ */
+function requireCrudRecordId(resourceName, recordId) {
+  if (recordId === undefined) {
+    return;
+  }
+  if (!isRecord(recordId) || (recordId.type ?? "string") !== "string" || recordId.required === false || recordId.nullable === true) {
+    throw new TypeError(
+      `defineCrudContract(${resourceName}) recordId gives the text rules its record ids follow, merged over a positive ` +
+        "integer, such as { pattern: \"^(0|[1-9][0-9]*)$\" }: a record id is always required text."
+    );
+  }
 }
 
 /**
@@ -119,7 +166,7 @@ function buildDerivedCrudRecordOutputDefinition(source) {
   }
 
   const fields = {
-    id: buildCrudRecordIdFieldDefinition(),
+    id: buildCrudRecordIdFieldDefinition(source.config.recordId),
     ...outputFields
   };
   const lookupContainerKey = resolveConfiguredLookupContainerKey(source.config);
@@ -158,9 +205,9 @@ function buildDerivedCrudBodyDefinition(source, operationName = "patch", bodyMod
   });
 }
 
-function buildCrudDeleteOutputDefinition() {
+function buildCrudDeleteOutputDefinition(recordId) {
   return createSchemaDefinition(createSchema({
-    id: buildCrudRecordIdFieldDefinition(),
+    id: buildCrudRecordIdFieldDefinition(recordId),
     deleted: {
       type: "boolean",
       required: true
@@ -296,7 +343,7 @@ function resolveCrudOutputDefinition(spec, resolveRecordOutputDefinition, config
   return resolveExplicitCrudSchemaDefinition(config, ["deleteOutput"], {
     context: "defineCrudContract operations.delete.output",
     defaultMode: "replace"
-  }) || buildCrudDeleteOutputDefinition();
+  }) || buildCrudDeleteOutputDefinition(config.recordId);
 }
 
 function buildCrudOperations(source, namespace, operationNames) {
@@ -381,12 +428,15 @@ function requireContractConfig(config) {
  * @param {string} [config.apiAccess] "authenticated" or "public".
  * @param {string[]} [config.operations] The CRUD operations offered; list, view, create, patch and delete when absent.
  * @param {Record<string, Record<string, unknown>>} [config.fields]
+ * @param {Record<string, unknown>} [config.recordId] The text rules its record ids follow when they are not positive
+ *   integers, merged over those (see buildCrudRecordIdFieldDefinition).
  */
 function defineCrudContract(resource, config) {
   if (!isTableResource(resource)) {
     throw new TypeError("defineCrudContract requires a table resource from defineTableResource.");
   }
   requireContractConfig(config);
+  requireCrudRecordId(resource.name, config.recordId);
   const namespace = normalizeText(config.namespace);
   if (!namespace) {
     throw new TypeError(
@@ -404,6 +454,7 @@ function defineCrudContract(resource, config) {
     ...(config.apiAccess === undefined ? {} : { apiAccess: config.apiAccess }),
     ...(config.messages === undefined ? {} : { messages: config.messages }),
     ...(config.contract === undefined ? {} : { contract: normalizeObject(config.contract) }),
+    ...(config.recordId === undefined ? {} : { recordIdParams: buildCrudRecordIdParams(config.recordId) }),
     resource,
     operations: buildCrudOperations(source, namespace, resolveCrudOperationNames(config.operations))
   });
