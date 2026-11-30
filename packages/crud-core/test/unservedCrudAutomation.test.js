@@ -73,7 +73,8 @@ async function startFeatures(context, features) {
 function toolActionIds(actions, permissions) {
   const catalog = createServiceToolCatalog(actions, { maxDirectTools: 100 });
   const toolSet = catalog.resolveToolSet({ actor: { id: "7" }, permissions, surface: "home" });
-  return toolSet.tools.map((tool) => tool.actionId).sort();
+  // The ids of the actions the tools reach: the tool that reads on in a long result reaches none.
+  return toolSet.tools.filter((tool) => tool.actionId).map((tool) => tool.actionId).sort();
 }
 
 test("the assistant reaches a CRUD action without HTTP routes only when a permission guards it", async (context) => {

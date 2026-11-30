@@ -72,7 +72,8 @@ test("tools/list names every action the person may run, past the in-app direct-t
     names(listed).filter((name) => name.startsWith("demo_books")),
     ["demo_books_delete", "demo_books_list", "demo_books_mail", "demo_books_reorder", "demo_books_update"]
   );
-  assert.equal(names(listed).length, 45, "all 40 others are tools too, not discovery");
+  assert.equal(names(listed).length, 46, "all 40 others are tools too, not discovery, beside the tool that reads on in a long result");
+  assert.equal(names(listed).at(-1), "assistant_result_read");
   const tool = (name) => listed.result.tools.find((entry) => entry.name === name);
   assert.deepEqual(tool("demo_books_list").annotations, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false });
   assert.deepEqual(tool("demo_books_update").annotations, { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false });
@@ -93,7 +94,7 @@ test("tools/list pages by its cursor and refuses one it did not give", async () 
   const first = await mcp.handle(rpc(1, "tools/list"), PERSON);
   assert.deepEqual(names(first), ["demo_a_list", "demo_b_list"]);
   const second = await mcp.handle(rpc(2, "tools/list", { cursor: first.result.nextCursor }), PERSON);
-  assert.deepEqual(names(second), ["demo_c_list"]);
+  assert.deepEqual(names(second), ["demo_c_list", "assistant_result_read"]);
   assert.equal(second.result.nextCursor, undefined);
   for (const cursor of ["nonsense", "OTk5", 7]) {
     const refused = await mcp.handle(rpc(3, "tools/list", { cursor }), PERSON);

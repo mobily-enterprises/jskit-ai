@@ -83,20 +83,24 @@ test("a 128 KiB tool call passes end to end on a surface that allows it, and one
   assert.deepEqual(over.received, []);
 });
 
-test("a 67 KiB document read back reaches the model on a surface whose maxToolResultBytes allows it, and only the error does elsewhere", async t => {
+test("a 67 KiB document read back reaches the model whole on a surface whose maxToolResultBytes allows it, and as its first part elsewhere", async t => {
   const reader = await converse(t, "reader", "documents.read", {}, { resultBytes: 67 * KIB });
   assert.equal(reader.result.error, "");
   assert.equal(reader.result.conversationLog[0].metadata.applicationTools[0].result.ok, true);
   assert.equal(reader.modelSaw.text.length, 67 * KIB - 11, "The model reads the whole document");
 
   const home = await converse(t, "home", "documents.read", {}, { resultBytes: 67 * KIB });
-  assert.equal(home.result.error, "", "The turn carries on with the error in the document's place");
+  assert.equal(home.result.error, "");
   assert.deepEqual(home.received, ["read"]);
-  assert.equal(home.result.conversationLog[0].metadata.applicationTools[0].result.error.code, "assistant_tool_result_too_large");
-  assert.equal(home.modelSaw.error.code, "assistant_tool_result_too_large", "Over the default 48 KiB the model gets the error, not the document");
+  assert.equal(home.result.conversationLog[0].metadata.applicationTools[0].result.ok, true, "No call fails for its result's size");
+  const part = home.modelSaw.toolResultPart;
+  assert.deepEqual([part.offset, part.total, typeof part.resultId], [0, 67 * KIB, "string"],
+    "Over the default 48 KiB the model gets the document's first part and the handle that reads on");
+  assert.ok(Buffer.byteLength(JSON.stringify(home.modelSaw)) <= 48 * KIB);
 
   const atLimit = await converse(t, "reader", "documents.read", {}, { resultBytes: 96 * KIB });
   assert.equal(atLimit.modelSaw.text.length, 96 * KIB - 11);
   const over = await converse(t, "reader", "documents.read", {}, { resultBytes: 96 * KIB + 1 });
-  assert.equal(over.modelSaw.error.code, "assistant_tool_result_too_large");
+  assert.equal(over.modelSaw.toolResultPart.total, 96 * KIB + 1);
+  assert.ok(Buffer.byteLength(JSON.stringify(over.modelSaw)) <= 96 * KIB);
 });

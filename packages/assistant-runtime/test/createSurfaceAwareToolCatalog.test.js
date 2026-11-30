@@ -136,8 +136,10 @@ test("each surface's tool sets carry and enforce its maxToolResultBytes", async 
   assert.equal((await reader.result).result.text.length, 67 * 1024);
   const home = call("home");
   assert.equal(home.limit, 48 * 1024, "A surface without the key keeps the default");
-  assert.deepEqual((await home.result).error, { code: "assistant_tool_result_too_large",
-    message: "Tool result exceeds the assistant size limit. Narrow the request and try again.", status: 413 });
+  const cut = await home.result;
+  assert.equal(cut.ok, true);
+  assert.equal(cut.result.toolResultPart.total, 67 * 1024 + 11);
+  assert.ok(Buffer.byteLength(JSON.stringify(cut.result)) <= 48 * 1024, "and holds a result to it as its first part");
 });
 
 test("an application reaches the surface-aware tool catalog through the package's server entry", async () => {

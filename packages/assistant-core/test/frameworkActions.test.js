@@ -123,7 +123,7 @@ for (const spec of specifications.filter((entry) => !entry.extensions?.assistant
     const observed = [];
     const catalog = catalogFor(spec, result, (args) => observed.push(args));
     const toolSet = catalog.resolveToolSet(context);
-    assert.equal(toolSet.tools.length, 1);
+    assert.deepEqual(toolSet.tools.map((tool) => tool.actionId ?? tool.name), [spec.id, "assistant_result_read"]);
     const response = await catalog.executeToolCall({ toolName: toolSet.tools[0].name,
       argumentsText: JSON.stringify(input), context, toolSet });
     assert.equal(response.ok, true, JSON.stringify(response));
