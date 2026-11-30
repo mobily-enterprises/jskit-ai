@@ -16,7 +16,8 @@ test("a route handler still holding its fetched response when the test ends", as
   await page.route("**/index.html", async (route) => {
     const response = await route.fetch();
     fetched();
-    // jskit-test: fixed-wait - holds the handler until the fixture closes the test's context; the 2 s cap only ends a teardown that waits for running handlers
+    // Holds the handler until the fixture closes the test's context (its close event); the 2 s timer racing it only
+    // ends a teardown that waits for running handlers, so it is no fixed wait.
     await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 2_000).unref())]);
     await route.fulfill({ response, body: await response.text() });
   });
