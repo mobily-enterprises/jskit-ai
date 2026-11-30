@@ -211,6 +211,8 @@ export function createConversationRuntime({ engine: defaultEngine = "api", defau
   return Object.freeze({
     projectStoredPersistentConversation,
     readPersistentConversation,
+    // A native read's input for the output after a record's cursor; it opens nothing, so it needs no open runtime.
+    persistentConversationReadAfter: scopedConversations.persistentConversationReadAfter,
     startPersistentConversationTurn,
     inspectPersistentConversationAdmission,
     preparePersistentConversationChangeover,

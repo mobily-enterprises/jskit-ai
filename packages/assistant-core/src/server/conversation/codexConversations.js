@@ -26,7 +26,73 @@ import {
   runDetachedCodexAppServerTurn
 } from "./codexDetachedConversation.js";
 import { createCodexConversationStops } from "./codexConversationStops.js";
+import { messagesFromCursor, nativeOutputKey } from "./nativeOutputCursor.js";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
+
+// A read after a record's cursor asks for this many of the newest turns at a time, back to the turn holding the
+// cursor's message: usually the newest turn or the one before it.
+const CURSOR_PAGE_TURNS = 5;
+
+/** A native turn's reasoning, commentary and answer, as a persistent conversation's messages, identified by `messageId`. */
+function codexTurnMessages(conversationId, turn, messageId) {
+  const messages = [];
+  const turnId = codexAppServerProviderTurnId(turn);
+  const complete = !codexAppServerConversationTurnIsActive(codexAppServerProviderTurnStatus(turn));
+  const items = codexAppServerProviderTurnItems(turn);
+  const finalIds = new Set(codexAppServerProviderThreadAssistantSegments({ turns: [turn] }, turnId).map(({ itemId }) => itemId));
+  for (const [index, item] of items.entries()) {
+    let role;
+    if (item.type === "reasoning") role = "thinking";
+    else if (item.type === "agentMessage") {
+      const progress = item.phase === "commentary" || (!item.phase && !finalIds.has(item.id) && (complete || index < items.length - 1));
+      role = progress ? "commentary" : "assistant";
+    }
+    else continue;
+    const text = role === "thinking"
+      ? normalizeText(codexAppServerContentText(item.summary)) || codexAppServerContentText(item.content)
+      : codexAppServerAssistantItemText(item);
+    if (text) messages.push({
+      id: messageId(conversationId, turnId, role, item.id || text),
+      ...(item.id && role !== "thinking" ? { outputId: messageId(conversationId, turnId, "assistant-item", item.id) } : {}),
+      role,
+      text,
+      complete
+    });
+  }
+  return messages;
+}
+
+/**
+ * A native conversation's turns, oldest first, and their messages. Given a record's cursor (`after`), it reads the
+ * newest turns back to the one holding the cursor's message and returns the messages from it on (`fromCursor`); a
+ * thread's turns only grow, so nothing before it changed. A cursor whose message Codex no longer holds reads every
+ * turn and returns every message.
+ */
+async function readCodexTurns(provider, conversationId, after, messageId) {
+  const turns = [];
+  const messages = [];
+  let cursor;
+  if (!after?.lastId) {
+    do {
+      const page = await provider.listThreadTurns(conversationId, {
+        limit: 100, itemsView: "full", sortDirection: "asc", ...(cursor ? { cursor } : {})
+      });
+      turns.push(...page.data);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return { turns, messages: turns.flatMap(turn => codexTurnMessages(conversationId, turn, messageId)) };
+  }
+  do {
+    const page = await provider.listThreadTurns(conversationId, {
+      limit: CURSOR_PAGE_TURNS, itemsView: "full", sortDirection: "desc", ...(cursor ? { cursor } : {})
+    });
+    const older = page.data.toReversed();
+    turns.unshift(...older);
+    messages.unshift(...older.flatMap(turn => codexTurnMessages(conversationId, turn, messageId)));
+    cursor = page.nextCursor;
+  } while (cursor && !messages.some(message => nativeOutputKey(message) === after.lastId));
+  return { turns, ...messagesFromCursor(messages, after, { anywhere: true }) };
+}
 
 /** @typedef {Map<string, Map<string, object>>} CodexConversationRegistry Each session's native conversations, by id. */
 /** @typedef {(sessionId?: string, conversationId?: string) => object | null} CodexConversationLookup */
@@ -303,15 +369,7 @@ export function createCodexConversationCommands({
         code: `${errorPrefix}codex_history_unsupported`, messageCode: "assistant.codex.historyFormatStartFresh", messageParams: {}
       });
     }
-    const turns = [];
-    let cursor;
-    do {
-      const page = await context.provider.listThreadTurns(conversationId, {
-        limit: 100, itemsView: "full", sortDirection: "asc", ...(cursor ? { cursor } : {})
-      });
-      turns.push(...page.data);
-      cursor = page.nextCursor;
-    } while (cursor);
+    const { turns, ...read } = await readCodexTurns(context.provider, conversationId, input.after, codexAppServerConversationMessageId);
     const latest = turns.at(-1);
     const runId = codexAppServerProviderTurnId(latest || {});
     let status = codexAppServerThreadStatus(thread);
@@ -341,32 +399,6 @@ export function createCodexConversationCommands({
     const shutdownStop = input.stoppedByShutdown;
     const endedAtShutdown = Boolean(runId) && shutdownStop?.runId === runId && !codexAppServerConversationTurnIsActive(status);
     if (endedAtShutdown) await shutdownStop.ended();
-    const messages = [];
-    for (const turn of turns) {
-      const turnId = codexAppServerProviderTurnId(turn);
-      const complete = !codexAppServerConversationTurnIsActive(codexAppServerProviderTurnStatus(turn));
-      const items = codexAppServerProviderTurnItems(turn);
-      const finalIds = new Set(codexAppServerProviderThreadAssistantSegments({ turns: [turn] }, turnId).map(({ itemId }) => itemId));
-      for (const [index, item] of items.entries()) {
-        let role;
-        if (item.type === "reasoning") role = "thinking";
-        else if (item.type === "agentMessage") {
-          const progress = item.phase === "commentary" || (!item.phase && !finalIds.has(item.id) && (complete || index < items.length - 1));
-          role = progress ? "commentary" : "assistant";
-        }
-        else continue;
-        const text = role === "thinking"
-          ? normalizeText(codexAppServerContentText(item.summary)) || codexAppServerContentText(item.content)
-          : codexAppServerAssistantItemText(item);
-        if (text) messages.push({
-          id: codexAppServerConversationMessageId(conversationId, turnId, role, item.id || text),
-          ...(item.id && role !== "thinking" ? { outputId: codexAppServerConversationMessageId(conversationId, turnId, "assistant-item", item.id) } : {}),
-          role,
-          text,
-          complete
-        });
-      }
-    }
     const latestText = latest ? codexAppServerProviderThreadAssistantSegments({ turns: [latest] }, runId)
       .map(({ text }) => text).join("\n\n") : "";
     return {
@@ -374,7 +406,7 @@ export function createCodexConversationCommands({
       ok: true,
       status,
       runId,
-      messages,
+      ...read,
       goal,
       admitted: Boolean(input.messageId && turns.some((turn) => codexAppServerProviderTurnClientIds(turn).includes(input.messageId))),
       rawText: latestText.trim(),

@@ -588,6 +588,9 @@ Exports
 - `type CodexConversationResult`
 - `type CodexProviderBorrow`
 - `type CodexConversationCommands`
+Local functions
+- `codexTurnMessages(conversationId, turn, messageId)`
+- `readCodexTurns(provider, conversationId, after, messageId)`
 
 ### `src/server/conversation/codexConversationStops.js`
 Exports
@@ -1460,6 +1463,11 @@ Exports
 - `createNativeHistoryExport(onRecord, { signal, maxBytes = 2 * 1024 ** 3 } = {})`
 - `retireNativeConversation({ binding, inspect, remove, beforeDelete, readConversation, exportConversation })`
 
+### `src/server/conversation/nativeOutputCursor.js`
+Exports
+- `nativeOutputKey(message)`
+- `messagesFromCursor(messages, after, { anywhere = false } = {})`
+
 ### `src/server/conversation/nativeStorage.js`
 Exports
 - `nativeConversationStoragePolicy(engineId)`
@@ -1721,6 +1729,7 @@ Exports
 - `scopedConversationInput(conversationId)`
 - `unsupportedScopedConversation()`
 - `createScopedConversationHandle({ conversationId, sendNative, readNative, waitNative, cancel, deleteConversation, disposeOpening })`
+- `persistentConversationReadAfter(record)`
 - `projectStoredPersistentConversation(options)`
 - `readPersistentConversation(options)`
 - `startPersistentConversationTurn(options)`
@@ -1738,8 +1747,16 @@ Local functions
 - `qualifyTranscript(turns, record, response, receipts)`
 - `publishTranscript({ sessionId, store, receipts, publish }, context, record, turns, response = {})`
 - `streamMessage({ sessionId, store, projection, publish }, context, record, event)`
-- `projectPersistentConversation(options, context, record, response, turns)`
-- `requestTurn(store, sessionId, messageId)`
+- `nativeOutputCursor(record)`
+- `indexedTurn(store, scope, messageId)`
+- `requestTurn(store, scope, messageId)`
+- `requestTurnsOf(turns)`
+- `holdsNativeMessage(turn, message)`
+- `readNativeOutput(options, context, record, cursor)`
+- `snapshotMessages(turns, record, response, { receipts, projection })`
+- `incompleteMessages(response, record, projection, shown)`
+- `windowedMessages(options, scope, record, response, { beforeMessageId = "", limit = 0 })`
+- `projectPersistentConversation(options, context, record, response)`
 
 ### `src/server/conversation/runtime.js`
 Exports
