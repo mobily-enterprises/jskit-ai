@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import http from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import Fastify from "fastify";
 import knex from "knex";
@@ -136,27 +137,30 @@ async function assistantServer(t, steps, { actions: applicationActions = [] } = 
   /**
    * One chat stream, read as it comes: `events` fills with its NDJSON events and `heartbeats()` counts its empty
    * lines; `ended` settles with the events once the stream ends (or with the events so far once `signal` aborts it).
+   * Each stream has a connection of its own, which `signal` closes, as a browser that leaves closes its connection.
    */
   function stream(body, { signal } = {}) {
     const events = [];
     let heartbeats = 0;
-    const ended = (async () => {
-      try {
-        const response = await fetch(`${origin}${BASE_PATH}/chat/stream`, { method: "POST", headers: HEADERS, body: JSON.stringify(body), signal });
-        const decoder = new TextDecoder();
+    const ended = new Promise((resolve, reject) => {
+      const settle = error => (error && !signal?.aborted ? reject(error) : resolve(events));
+      const request = http.request(`${origin}${BASE_PATH}/chat/stream`, { method: "POST", headers: HEADERS, agent: false, signal }, response => {
         let buffered = "";
-        for await (const chunk of response.body) {
-          buffered += decoder.decode(chunk, { stream: true });
+        response.setEncoding("utf8");
+        response.on("data", chunk => {
+          buffered += chunk;
           const lines = buffered.split("\n");
           buffered = lines.pop();
           heartbeats += lines.filter(line => !line.trim()).length;
           events.push(...lines.filter(line => line.trim()).map(line => JSON.parse(line)));
-        }
-      } catch (error) {
-        if (error?.name !== "AbortError") throw error;
-      }
-      return events;
-    })();
+        });
+        response.on("end", () => settle());
+        response.on("error", settle);
+        response.on("close", () => settle());
+      });
+      request.on("error", settle);
+      request.end(JSON.stringify(body));
+    });
     return { events, heartbeats: () => heartbeats, ended };
   }
   async function stop(conversationId) {
