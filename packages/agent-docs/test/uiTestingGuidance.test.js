@@ -198,6 +198,23 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   assert.equal(materialReference.match(/^- \*\*[^*]+\*\* Right: [\s\S]*?\sWrong:\s/gmu)?.length, 8);
   assert.match(materialReference, /Each inner page declares its parent once,\*\* as route meta `jskit\.parent`/u);
   assert.match(materialReference, /jskit check m3/u);
+  // Rules alone produced screens that broke none of them and were still text on one grey surface, with no icons and
+  // nothing to look at first, through round after round of review: the guide says what a finished screen has, with
+  // the colour roles, icons and type roles that carry its hierarchy, and an example of a record card before and after.
+  for (const phrase of [
+    "Colour roles carry hierarchy, identity and state.",
+    "## A finished screen",
+    "is unfinished, even when it breaks no rule on this page",
+    "a leading icon on each list and detail row that names a kind of thing",
+    "the key figure or name in a headline or display role, on its own tonal tile",
+    "One focal point in colour per screen",
+    "<v-avatar color=\"primary-container\" :text=\"client.initials\" />",
+    "<v-list-item prepend-icon=\"$mail\" :title=\"client.email\" subtitle=\"Email\" />",
+    "type=\"warning\" variant=\"tonal\"",
+    "<v-chip color=\"success-container\" variant=\"flat\" prepend-icon=\"$checkCircle\">"
+  ]) {
+    assert.match(materialReference, phrasePattern(phrase), phrase);
+  }
   assert.doesNotMatch(operationalSource, /previous page by default|traverse-history/u);
   const uiPassReference = references.find(({ file }) => file === "ui-pass.md").source;
   for (const scope of ["## 1. The changes", "## 2. A section", "## 3. The whole app"]) {
@@ -205,6 +222,7 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   }
   assert.match(uiPassReference, /390, 768 and 1280 wide, in\s+light and dark/u);
   assert.match(uiPassReference, /Navigation is must-fix at every scope/u);
+  assert.match(uiPassReference, phrasePattern("a screen that is still text on neutral surfaces"));
   assert.equal(uiPassReference.match(/^Example: /gmu)?.length, 3);
   const passReference = (file) => references.find((reference) => reference.file === file).source;
   const identityReference = passReference("visual-identity.md");
