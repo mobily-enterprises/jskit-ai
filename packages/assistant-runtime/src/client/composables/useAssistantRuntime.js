@@ -34,7 +34,7 @@ import {
 import { useWorkspaceWebScopeSupport } from "../support/workspaceScopeSupport.js";
 import { useJskitText } from "../i18n.js";
 import { failureMessage } from "../support/conversationFailures.js";
-import { UNCONFIRMED_TURN_CODE, endedWithoutOutcome, pauseBeforeReading } from "../support/turnRecovery.js";
+import { UNCONFIRMED_TURN_CODE, askServerToStop, endedWithoutOutcome, pauseBeforeReading } from "../support/turnRecovery.js";
 import { resolveTurnTimeoutMs } from "../../shared/assistantRuntimeConfig.js";
 
 const DEFAULT_HISTORY_PAGE_SIZE = 20;
@@ -173,8 +173,10 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   const isCanceling = ref(false);
   const delivery = createAssistantMessageDelivery();
   let restoreVersion = 0;
-  // The server's answer to the running stream's Stop, while Stop waits for it.
+  // Whether the server answered the running stream's Stop, while Stop waits for it, and when the turn's time limit
+  // ends it, in Date.now() time.
   let serverStop = null;
+  let turnEndsAt = 0;
   // The stream whose turn the server has named, with its conversation: Stop asks the server only for such a turn.
   let acceptedStream = null;
 
@@ -433,15 +435,15 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   watch(scopeKey, clearView, { flush: "sync" });
   onScopeDispose(clearView);
 
-  // Stop aborts the stream and asks the server to stop the conversation's turn too: a proxy can keep the stream's
-  // request open after the browser has aborted it, and the server would never hear. The turn counts as running
-  // until the server answers, so Send stays off and the next message never meets the turn still running there.
-  // Asks the server to stop the conversation's turn, which nothing else stops there (a stream that closes leaves it
-  // running), and ends the stream here. A failed or refused stop request still ends it here; the server's turn then
-  // runs to its end.
-  function stopTurn(controller) {
+  // Asks the server to stop the conversation's turn, which nothing else stops there but its time limit (a stream
+  // that closes leaves it running), and ends the stream here. Stop asks until the server answers, within the turn's
+  // time limit, and the turn counts as running (Stopping…, Send off) until then, so the next message never meets it;
+  // the time limit's own end asks once, as the server stops the turn then itself.
+  function stopTurn(controller, { untilAnswered = true } = {}) {
     const stoppedConversationId = normalizeRecordId(conversationId.value, { fallback: null });
-    if (stoppedConversationId) serverStop = (async () => runtimeApi.cancelConversation(stoppedConversationId))().catch(() => null);
+    if (stoppedConversationId) {
+      serverStop = askServerToStop(() => runtimeApi.cancelConversation(stoppedConversationId), untilAnswered ? turnEndsAt : 0);
+    }
     controller.abort();
   }
 
@@ -503,9 +505,11 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     const streamAbortController = new AbortController();
     abortController.value = streamAbortController;
 
-    // The turn's time limit stops it as Stop does, on the server too once the server has named it.
+    // The turn's time limit ends it here, and asks the server, which stops it then too, once the server has named it.
+    turnEndsAt = Date.now() + runtimePolicy.timeoutMs;
     const streamTimeout = setTimeout(() => {
-      if (accepted) stopTurn(streamAbortController);
+      if (streamAbortController.signal.aborted) return;
+      if (accepted) stopTurn(streamAbortController, { untilAnswered: false });
       else streamAbortController.abort();
     }, runtimePolicy.timeoutMs);
 
@@ -645,25 +649,25 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
       }
 
       if (streamAbortController.signal.aborted) streamDoneStatus = "aborted";
+      // A stopped turn ends here once the server has answered its stop.
+      const stopAnswered = serverStop ? await serverStop : true;
+      if (!ownsStream()) return;
       const assistantMessage = findMessage(assistantMessageId);
       const assistantMessageText = normalizeText(assistantMessage?.text);
       if (recovering && streamAbortController.signal.aborted && !isCanceling.value) {
         // The turn's time ran out while it was read again, and the server never gave its outcome.
         setRuntimeError(t("jskit.assistant.runtime.request.streamLost"), "assistant.runtime:stream-lost");
-        updateMessage(assistantMessageId, {
-          status: "error"
-        });
+        updateMessage(assistantMessageId, { status: "error" });
+      } else if (!stopAnswered && isCanceling.value) {
+        setRuntimeError(t("jskit.assistant.runtime.request.stopFailed"), "assistant.runtime:stop-failed");
+        updateMessage(assistantMessageId, { status: "error" });
       } else if (!assistantMessageText && streamDoneStatus !== "aborted") {
         if (!error.value) {
           setRuntimeError(t("jskit.assistant.runtime.request.noOutput"), "assistant.runtime:empty-output");
         }
-        updateMessage(assistantMessageId, {
-          status: "error"
-        });
+        updateMessage(assistantMessageId, { status: "error" });
       } else if (streamDoneStatus === "aborted") {
-        updateMessage(assistantMessageId, {
-          status: "canceled"
-        });
+        updateMessage(assistantMessageId, { status: "canceled" });
       } else {
         updateMessage(assistantMessageId, (message) => ({
           status: message.status === "streaming" ? "done" : message.status
@@ -673,9 +677,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
       if (!ownsStream()) return;
       if (!accepted) throw streamError;
       setRuntimeError(normalizeText(failureMessage(streamError)) || t("jskit.assistant.runtime.request.failed"));
-      updateMessage(assistantMessageId, {
-        status: "error"
-      });
+      updateMessage(assistantMessageId, { status: "error" });
     } finally {
       clearTimeout(streamTimeout);
       if (ownsStream() && serverStop) await serverStop;
@@ -689,9 +691,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
         abortController.value = null;
         isStreaming.value = false;
         isCanceling.value = false;
-        if (accepted) {
-          await invalidateConversations();
-        }
+        if (accepted) await invalidateConversations();
       }
     }
   }
