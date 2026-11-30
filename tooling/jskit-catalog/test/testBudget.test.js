@@ -482,10 +482,9 @@ test("each run's runner takes node --test's options as node:test's run() does an
     watch: true,
     reporters: [{ name: "spec", destination: "stdout" }, { name: "junit", destination: "out/junit.xml" }]
   });
-  // node --test passes these on to each file's process, and keeps its reporters, coverage and watch mode to itself.
-  assert.deepEqual(nodeOptions, ["--test-concurrency=4", "--test-name-pattern", "^a", "--test-name-pattern=b$", "--test-only",
-    "--test-timeout=5000", "--test-global-setup=tests/helpers/globalSetup.js", "--import", "./setup.mjs",
-    "--test-coverage-lines=80", "--test-update-snapshots"]);
+  // The runner's own node options hold none of node --test's: run() gives each file's process those it needs, and in the
+  // runner itself node:test would apply a name pattern or `only` to the files.
+  assert.deepEqual(nodeOptions, ["--import", "./setup.mjs", "--test-update-snapshots"]);
   // Reporters pair with destinations as node pairs them: spec on stdout when none is given, stdout for a lone one.
   assert.deepEqual(runnerInvocation([]).settings.reporters, [{ name: "spec", destination: "stdout" }]);
   assert.deepEqual(runnerInvocation(["--test-reporter=dot"]).settings.reporters, [{ name: "dot", destination: "stdout" }]);
@@ -496,7 +495,7 @@ test("each run's runner takes node --test's options as node:test's run() does an
   assert.throws(() => runnerInvocation(["--test-timeout"]), /^Error: jskit test: --test-timeout takes a value\.$/u);
 });
 
-test("jskit test runs its files with node --test's options: one global setup, node's own options in each file, a reporter's file", async () => {
+test("jskit test runs its files with node --test's options: one global setup, node's own options in each file, a reporter's file, name and skip patterns", async () => {
   const SEES = (name) => `import assert from "node:assert/strict";
 import test from "node:test";
 test("${name} sees the global setup and the node options", () => {
@@ -512,13 +511,20 @@ test("${name} sees the global setup and the node options", () => {
   }, async (root) => {
     const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
     delete env.NODE_TEST_CONTEXT;
-    const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "test", "--test-global-setup=tests/helpers/globalSetup.mjs",
-      "--expose-gc", "--test-reporter=junit", "--test-reporter-destination=junit.xml"], { cwd: root, env, timeout: 60_000 });
-    assert.doesNotMatch(stdout, /sees the global setup/u);
-    assert.equal(await readFile(path.join(root, "setup.log"), "utf8"), "setup\n");
-    const junit = await readFile(path.join(root, "junit.xml"), "utf8");
-    for (const name of ["a", "b"]) assert.match(junit, new RegExp(`<testcase name="${name} sees the global setup and the node options"`, "u"));
-    assert.doesNotMatch(junit, /<failure/u);
+    const run = async (...args) => {
+      await writeFile(path.join(root, "setup.log"), "");
+      const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "test", "--test-global-setup=tests/helpers/globalSetup.mjs",
+        "--expose-gc", "--test-reporter=junit", "--test-reporter-destination=junit.xml", ...args], { cwd: root, env, timeout: 60_000 });
+      assert.doesNotMatch(stdout, /sees the global setup/u);
+      assert.equal(await readFile(path.join(root, "setup.log"), "utf8"), "setup\n");
+      const junit = await readFile(path.join(root, "junit.xml"), "utf8");
+      assert.doesNotMatch(junit, /<failure/u);
+      return ["a", "b"].filter((name) => junit.includes(`<testcase name="${name} sees the global setup and the node options"`));
+    };
+    assert.deepEqual(await run(), ["a", "b"]);
+    // A name pattern picks tests in every file, as node --test's does, and never the files themselves.
+    assert.deepEqual(await run("--test-name-pattern=^b sees"), ["b"]);
+    assert.deepEqual(await run("--test-skip-pattern", "^b sees"), ["a"]);
   });
 });
 
