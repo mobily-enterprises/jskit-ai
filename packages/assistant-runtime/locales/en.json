@@ -49,7 +49,8 @@
           "failed": "Assistant request failed.",
           "cancelled": "Assistant request was cancelled.",
           "noOutput": "Assistant returned no output.",
-          "notConfirmed": "Assistant did not confirm this message."
+          "notConfirmed": "Assistant did not confirm this message.",
+          "streamLost": "The connection to the assistant dropped, and its answer did not arrive in time. Open this conversation again to see it."
         },
         "attachments": {
           "invalidIds": "Invalid attachment identifiers.",

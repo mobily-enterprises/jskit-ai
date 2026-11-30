@@ -877,7 +877,10 @@ processes before provider or tool execution. A reused ID with a different reques
 returns a conflict. An identical retry replays the recorded answer or failure
 without calling the provider or tools again, including after a process restart,
 and without asking an application's turn guard again (see Turn guard above for
-two simultaneous first sends).
+two simultaneous first sends). A completed turn's replay also names each tool it
+ran, as a `tool_call` and a `tool_result` event with its `toolCallId`, `name`
+and `ok`, never its arguments or result; a request recorded before tools were
+saved replays without them.
 Pre-stream `AppError` failures retain their public code and details in the same
 request receipt. `ACTION_PERMISSION_DENIED` details remain private, and arbitrary
 non-`AppError` diagnostics are not added to the receipt. Older failure receipts
@@ -891,7 +894,9 @@ stopped without recording completion, retry returns `assistant_request_unconfirm
 and directs the user to conversation history. The runtime never takes over such
 a request automatically: a tool may already have changed application data.
 This protects against duplicate execution; it cannot guarantee completion after
-a process crash. The browser does not automatically resubmit ambiguous work.
+a process crash. The browser never sends ambiguous work as a new message: after
+a dropped stream it sends the same request, with the same message ID, only to
+read the turn (see Database surface client behavior below).
 
 While a chat stream is open, its route sends an empty line every 15 seconds,
 which every NDJSON reader skips, so a proxy's idle timeout (60 seconds at an
@@ -952,6 +957,25 @@ After acceptance, the runtime displays provider progress and streamed answers.
 An execution failure before an answer restores the request as a draft only if the
 user has not already typed a new one. Enter sends, Shift/Alt+Enter inserts a newline, and Ctrl/Cmd+Enter sends.
 IME composition never submits. Only the shared composer handles these keys.
+
+A stream that ends without its turn's outcome (the network or a proxy dropped
+it before its `done` event, or the server answers that the turn still runs) is
+not a failure. The runtime sends the same request again, which the server never
+runs twice: at once, then after 1, 2 and 4 seconds and every 5 seconds after
+that. While the turn still runs, here or on another server, each answer is
+`assistant_request_unconfirmed` and the turn stays running in the view; once it
+has ended, its replay shows the stored answer, its saved messages' `storedId`s
+and the tools it ran. A failure the server reports, on the stream or in the
+replay, still shows as an error, and a refusal (a 4xx answer) ends the reads.
+Each read is one lookup of the turn's request by its message ID, the same in a
+long conversation as in a short one. When the turn's time limit
+(`assistant.timeoutMs`, 120 seconds from the send by default) passes before an
+outcome, the turn ends on "The connection to the assistant dropped, and its
+answer did not arrive in time. Open this conversation again to see it."
+(`jskit.assistant.runtime.request.streamLost`). Stop works throughout. A stream
+whose close the server sees still stops its turn there, so its replay shows
+that turn as cancelled; a dropped connection the server does not hear of
+leaves the turn running to its end.
 
 Stop aborts the browser's response request and asks the server to stop the
 conversation's turn (`POST .../conversations/:conversationId/cancel`), because a

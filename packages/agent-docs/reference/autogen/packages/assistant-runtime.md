@@ -156,6 +156,12 @@ Local functions
 - `ignoreConversationEvent()`
 - `ignoreSubscriptionError()`
 
+### `src/client/support/turnRecovery.js`
+Exports
+- `UNCONFIRMED_TURN_CODE`
+- `endedWithoutOutcome({ doneStatus, failed, error })`
+- `pauseBeforeReading(attempt, signal)`
+
 ### `src/client/support/workspaceScopeSupport.js`
 Exports
 - `useWorkspaceWebScopeSupport()`

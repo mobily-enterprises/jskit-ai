@@ -222,6 +222,11 @@ function createChatService({
       messageCode: response.failure.messageCode, messageParams: response.failure.messageParams
     });
     if (response.meta) writer.sendMeta(response.meta);
+    // A browser that lost the stream mid-turn holds the tools it saw start; each saved tool settles one.
+    for (const { toolCallId, name, ok } of response.tools || []) {
+      writer.sendToolCall({ type: ASSISTANT_STREAM_EVENT_TYPES.TOOL_CALL, toolCallId, name, arguments: "" });
+      writer.sendToolResult({ type: ASSISTANT_STREAM_EVENT_TYPES.TOOL_RESULT, toolCallId, name, ok });
+    }
     if (response.answer) writer.sendAssistantMessage(response.answer);
     if (response.error) writer.sendError(response.error);
     if (response.failure) writer.sendError({ type: ASSISTANT_STREAM_EVENT_TYPES.ERROR, ...response.failure });
@@ -339,7 +344,11 @@ function createChatService({
     const output = options.streamWriter;
     const streamWriter = {
       sendToolCall: event => output.sendToolCall(event),
-      sendToolResult: event => output.sendToolResult(event),
+      // Each tool's outcome, without its arguments or result, is saved for a replay.
+      sendToolResult(event) {
+        response.tools = [...(response.tools || []), { toolCallId: event.toolCallId, name: event.name, ok: event.ok }];
+        output.sendToolResult(event);
+      },
       sendMeta(event) { response.meta = event; output.sendMeta(event); },
       sendAssistantDelta(event) {
         response.answer = { type: ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_MESSAGE,
