@@ -173,11 +173,16 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
                   :aria-labelledby="`settings-section-${section.value}-title`"
                   :aria-describedby="section.summary ? `settings-section-${section.value}-summary` : undefined"
                 >
-                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section, the
-                       open section's too: its row's active indicator marks it, never a change to its tile. -->
+                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section. The
+                       open section's tile is filled primary on its row's secondary-container pill: primary-container
+                       shares the pill's tone and would vanish into it for some seeds, primary stands out for any. -->
                   <template #prepend>
-                    <v-avatar color="primary-container" rounded="lg" size="40">
-                      <v-icon :icon="section.icon" color="on-primary-container" size="24" />
+                    <v-avatar :color="isShown(section) ? 'primary' : 'primary-container'" rounded="lg" size="40">
+                      <v-icon
+                        :icon="section.icon"
+                        :color="isShown(section) ? 'on-primary' : 'on-primary-container'"
+                        size="24"
+                      />
                     </v-avatar>
                   </template>
                   <template #title>
@@ -306,9 +311,9 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
   margin: 0;
 }
 
-/* The selected section's row carries Material 3's active indicator, a pill in secondary-container behind its tile and
-   its label in on-secondary-container, as the shell's navigation draws it; its hover and pressed state layers take the
-   same pill. */
+/* The selected section's row carries Material 3's active indicator, a pill in secondary-container behind its primary
+   tile and its label in on-secondary-container, as the shell's navigation draws it; its hover and pressed state layers
+   take the same pill. */
 .settings-section-list__item {
   --v-activated-opacity: 0;
   border-radius: 9999px;

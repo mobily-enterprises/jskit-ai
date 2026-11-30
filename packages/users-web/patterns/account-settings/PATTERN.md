@@ -78,8 +78,10 @@ and a summary each), and a section that names none has the settings icon and
 its title alone. Where the list is alone (compact and medium windows) each entry
 ends in a chevron, as it opens a page. The open section's row carries Material
 3's active indicator, a `secondary-container` pill as tall as the row with its
-label bold and in `on-secondary-container`; its tile stays the one every row
-has, `primary-container` with its icon in `on-primary-container`. Beside the
+label bold and in `on-secondary-container`, and its tile is filled `primary`
+with its icon in `on-primary`: `primary-container`, which every other row's
+tile keeps, shares the pill's tone and would vanish into it for some seeds,
+while `primary` stands out of it at least 3:1 for any. Beside the
 list, the open section is headed by its tile and its title (an `h2`; the app
 bar's title, "Account settings", is the page's `h1`), its tile lined up with
 the account's, and its form keeps a readable width, at most 600px. A section
