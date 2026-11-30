@@ -10,7 +10,7 @@ import { mountComposable } from "./support/mountComposable.js";
 
 function mountHost(t, { top = 0, width = 1280 } = {}) {
   const heights = new Map();
-  // The open modal surfaces the page holds, by the selector the host looks them up with.
+  // The open modal surfaces the page holds: the selector the host looks each up with, or an element carrying it.
   const openSurfaces = [];
   globalThis.document = {
     documentElement: {
@@ -19,7 +19,7 @@ function mountHost(t, { top = 0, width = 1280 } = {}) {
         removeProperty: (name) => heights.delete(name)
       }
     },
-    querySelector: (selector) => openSurfaces.find((surface) => selector.split(", ").includes(surface)) || null
+    querySelector: (selector) => openSurfaces.find((surface) => selector.split(", ").includes(surface.selector ?? surface)) || null
   };
   const observers = [];
   globalThis.ResizeObserver = class {
@@ -86,7 +86,7 @@ test("snackbars show one at a time and the next opens after the last one leaves"
   app.unmount();
 });
 
-test("a message that shows over an open modal surface sits at the top of a compact window", async (t) => {
+test("a message that shows over an open dialog sits at the top of a compact window", async (t) => {
   const { app, host, openSurfaces, store, windowWidth } = mountHost(t, { width: 390 });
   store.present("snackbar", { message: "Shown over the page" });
   await nextTick();
@@ -95,7 +95,7 @@ test("a message that shows over an open modal surface sits at the top of a compa
   await nextTick();
   host.onSnackbarAfterLeave();
 
-  for (const surface of [".v-dialog.v-overlay--active", ".v-navigation-drawer--temporary.v-navigation-drawer--active"]) {
+  for (const surface of [".v-dialog.v-overlay--active"]) {
     openSurfaces.splice(0, openSurfaces.length, surface);
     store.present("snackbar", { message: "Shown over a modal surface" });
     await nextTick();
@@ -112,6 +112,41 @@ test("a message that shows over an open modal surface sits at the top of a compa
     await nextTick();
     host.onSnackbarAfterLeave();
   }
+  app.unmount();
+});
+
+// A side drawer, as an assistant's, keeps controls at both edges: Minimise and Close in its header, a composer at its
+// bottom. A message that shows while one is open sits just below the header's row of controls, at every width.
+test("a message that shows over an open side drawer sits just below the drawer's header, at every width", async (t) => {
+  const { app, host, openSurfaces, store, windowWidth } = mountHost(t, { width: 390 });
+  const rect = (top, bottom) => ({ top, bottom, left: 30, right: 390, width: 360, height: bottom - top });
+  const control = (top, bottom) => ({ getBoundingClientRect: () => rect(top, bottom) });
+  // Below a 64px app bar: Minimise and Close in the header row, Decline in the conversation, the composer at the bottom.
+  const drawer = {
+    selector: ".v-navigation-drawer--temporary.v-navigation-drawer--active",
+    getBoundingClientRect: () => rect(64, 844),
+    querySelectorAll: () => [control(72, 112), control(76, 116), control(140, 176), control(780, 830)]
+  };
+  openSurfaces.push(drawer);
+  store.present("snackbar", { message: "Declined." });
+  await nextTick();
+  assert.equal(host.snackbarLocation.value, "top");
+  assert.deepEqual(host.snackbarStyle.value, { "--v-layout-top": "116px" });
+  windowWidth.value = 1024;
+  assert.equal(host.snackbarLocation.value, "top");
+  // It keeps its place while it shows, though the drawer closes under it.
+  openSurfaces.length = 0;
+  await nextTick();
+  assert.deepEqual(host.snackbarStyle.value, { "--v-layout-top": "116px" });
+  host.onSnackbarModelValue(false);
+  await nextTick();
+  host.onSnackbarAfterLeave();
+
+  // With no surface open, the next message shows where messages do.
+  store.present("snackbar", { message: "Saved." });
+  await nextTick();
+  assert.equal(host.snackbarLocation.value, "bottom start");
+  assert.equal(host.snackbarStyle.value, null);
   app.unmount();
 });
 
