@@ -33,6 +33,29 @@ async function settled(runtime) {
   assert.equal(runtime.state.isStreaming.value, false, "The stopped turn ends on the client");
 }
 
+/** Lets every promise chain the last step started run out, without the test's clock. */
+function settle() {
+  return new Promise(resolve => setImmediate(resolve));
+}
+
+/** Waits, without the test's clock, until `check()` holds. */
+async function until(check, message) {
+  for (let turn = 0; turn < 2000; turn += 1) {
+    if (check()) return;
+    await settle();
+  }
+  assert.fail(message);
+}
+
+/** Sends one message to `api` through the mounted runtime, with the runtime's pauses and time on the test's clock. */
+async function sendsOnTheTestClock(t, api) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const runtime = mountAssistantRuntime(t, api);
+  runtime.state.input.value = "Plan my week";
+  assert.equal(await runtime.actions.sendMessage(), true);
+  return runtime;
+}
+
 test("Stop asks the server to stop the conversation's turn, and Send stays off until the server has stopped it", async t => {
   const stopped = Promise.withResolvers();
   const { api, cancels } = workingApi(() => stopped.promise);
@@ -57,15 +80,51 @@ test("Stop asks the server to stop the conversation's turn, and Send stays off u
   assert.equal(cancels.length, 1, "Stop with nothing running asks nothing");
 });
 
-test("a Stop the server cannot be asked for still ends the turn on the client", async t => {
-  const { api, cancels } = workingApi(() => Promise.reject(new TypeError("Failed to fetch")));
-  const runtime = mountAssistantRuntime(t, api);
-  runtime.state.input.value = "Plan my week";
-  assert.equal(await runtime.actions.sendMessage(), true);
+test("a stop request that fails is sent again until the server answers, and the turn shows Stopping… until then", async t => {
+  let failures = 2;
+  const { api, cancels } = workingApi(() => (failures-- > 0 ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve({ cancelled: true })));
+  const runtime = await sendsOnTheTestClock(t, api);
 
   runtime.actions.cancelStream();
-  await settled(runtime);
+  await settle();
   assert.deepEqual(cancels, ["5"]);
+  for (const pauseMs of [250, 500]) {
+    assert.equal(runtime.state.isCanceling.value, true, "Stopping… until the server answers");
+    assert.equal(runtime.state.messages.value.at(-1).status, "streaming", "Not stopped until the server answers");
+    t.mock.timers.tick(pauseMs);
+    await settle();
+  }
+  await until(() => !runtime.state.isStreaming.value, "The server's answer ends the turn");
+  assert.deepEqual(cancels, ["5", "5", "5"], "Sent again after a short pause, a little longer each time");
   assert.equal(runtime.state.messages.value.at(-1).status, "canceled");
   assert.equal(runtime.state.error.value, "");
+});
+
+test("a Stop that never reaches the server shows Stopping… until the turn's time limit, then says so", async t => {
+  const { api, cancels } = workingApi(() => Promise.reject(new TypeError("Failed to fetch")));
+  const runtime = await sendsOnTheTestClock(t, api);
+
+  runtime.actions.cancelStream();
+  for (let second = 0; second < 120 && runtime.state.isStreaming.value; second += 1) {
+    await settle();
+    assert.equal(runtime.state.isCanceling.value, runtime.state.isStreaming.value, "Stopping… while the turn lasts");
+    t.mock.timers.tick(1000);
+  }
+  await until(() => !runtime.state.isStreaming.value, "The turn's time limit ends it");
+  assert.ok(cancels.length > 3 && cancels.length < 70, `${cancels.length} stop requests in the turn's 120 s`);
+  assert.equal(runtime.state.messages.value.at(-1).status, "error");
+  assert.equal(runtime.state.error.value, "The assistant could not be stopped on the server, so it stops at its time limit.");
+});
+
+test("a stop request the server refuses is not sent again, and says so", async t => {
+  const refused = Object.assign(new Error("Authentication required."), { status: 401 });
+  const { api, cancels } = workingApi(() => Promise.reject(refused));
+  const runtime = await sendsOnTheTestClock(t, api);
+
+  runtime.actions.cancelStream();
+  await until(() => !runtime.state.isStreaming.value, "The refusal ends the turn on the client");
+  t.mock.timers.tick(10_000);
+  await settle();
+  assert.deepEqual(cancels, ["5"]);
+  assert.match(runtime.state.error.value, /could not be stopped on the server/u);
 });
