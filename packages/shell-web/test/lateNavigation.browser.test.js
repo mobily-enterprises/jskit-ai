@@ -270,21 +270,20 @@ test("the shell's typeface is asked for before the shell mounts, so it is usuall
 }, async (t) => {
   const { vite, browser } = await open(t);
   const page = await browser.newPage({ baseURL: vite.baseURL, viewport: EXPANDED });
-  const fontRequests = [];
-  page.on("request", (request) => {
-    if (/roboto-flex-[^/]*\.woff2/u.test(request.url())) {
-      fontRequests.push(request);
-    }
-  });
   await page.goto("/home");
   await expect(page.getByTestId("jskit-shell-drawer")).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => true));
-  assert.ok(fontRequests.length > 0, "the page never asked for Roboto Flex");
-  const askedAt = Math.min(...await Promise.all(fontRequests.map(async (request) => {
-    await request.response();
-    return request.timing().startTime;
-  })));
-  const mount = await page.evaluate(() => ({ ...window.__fixtureMount, at: performance.timeOrigin + window.__fixtureMount.at }));
+  // When the page asked for the font file (its resource timing entry) and when the shell mounted, both on the page's
+  // clock. The browser sends a font request some milliseconds after the page asks for it, just after the fixture's boot
+  // request here; that request's time, on the browser's own clock, came within the fixture server's 2-4 ms answer of the
+  // mount, too close to compare across the two clocks.
+  const { askedAt, ...mount } = await page.evaluate(() => {
+    const asked = performance.getEntriesByType("resource")
+      .filter((entry) => /roboto-flex-[^/]*\.woff2/u.test(entry.name))
+      .map((entry) => entry.startTime);
+    return { ...window.__fixtureMount, askedAt: asked.length > 0 ? Math.min(...asked) : null };
+  });
+  assert.ok(askedAt !== null, "the page never asked for Roboto Flex");
   t.diagnostic(`Roboto Flex first asked for ${Math.round(askedAt - mount.at)} ms from the shell's mount; its faces then: ${mount.robotoFlex.join(", ")}`);
 
   assert.ok(
