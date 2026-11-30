@@ -1821,6 +1821,7 @@ Exports
 - `createConversationTools({ catalog, toolSet: retainedToolSet, context, prepareContext, signal: turnSignal, previousCalls = [], authorize = authorizeTransientCall, save = saveTransientCalls, emit = announceTransientCall, maximumCalls = 32, discoveryOnly = false, offerUnsaved = false, unsavedRefusal = "", transient = false, propagateErrors = false, contextRefusalsAreResults = false })`
 Local functions
 - `outcomeUnknown(unsaved)`
+- `outcomeIsUnknown(result)`
 - `authorizeTransientCall()`
 - `saveTransientCalls()`
 - `announceTransientCall()`
@@ -2148,6 +2149,11 @@ Exports
 ### `src/server/lib/providers/openAiCompatibleClient.js`
 Exports
 - `createOpenAiCompatibleClient({ enabled = true, apiKey = "", baseUrl = "", model = "", defaultModel = "", provider = "openai", timeoutMs = 120_000, effort = "" } = {})`
+
+### `src/server/lib/readFailures.js`
+Exports
+- `readFailureFrom(cause)`
+- `readFailureResult(error)`
 
 ### `src/server/lib/resolveWorkspaceSlug.js`
 Exports

@@ -6,6 +6,7 @@ import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { normalizePositiveInteger, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { errorFieldErrors, validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
 import { cutLongTextFields } from "./longTextFields.js";
+import { readFailureFrom, readFailureResult } from "./readFailures.js";
 import { resolveWorkspaceSlug } from "./resolveWorkspaceSlug.js";
 import { AUTOMATION_CHANNEL, normalizePermissionSpec, resolveActionToolEntries } from "./serviceToolEntries.js";
 import { RESULT_READ_ACTION_ID, RESULT_READ_TOOL, createToolResultParts } from "./toolResultParts.js";
@@ -182,18 +183,6 @@ function normalizeNonNegativeInteger(value, fallback) {
 
 function createToolError(status, code, message) {
   return new AppError(status, message, { code });
-}
-
-// A read whose result the catalogue could not show (its transform or its output check failed): the read ran and
-// changed nothing, so the model is told that, and the call's outcome is known (changedNothing, which
-// createConversationTools reads), where any other server failure may have changed something.
-const READ_FAILED_MESSAGE = "The read failed and changed nothing.";
-const readFailures = new WeakSet();
-
-function readFailureFrom(cause) {
-  const error = new AppError(500, READ_FAILED_MESSAGE, { code: "assistant_read_failed", cause });
-  readFailures.add(error);
-  return error;
 }
 
 function ensureToolArgumentsSize(argumentsText, maxBytes) {
@@ -627,11 +616,9 @@ function createServiceToolCatalog(
       input: actionInput,
       context: executionContext
     });
-    try {
-      return await showActionResult(entry, rawResult, actionInput, executionContext);
-    } catch (error) {
-      throw entry.kind === "query" ? readFailureFrom(error) : error;
-    }
+    // A read changed nothing, so a result the catalogue cannot show is a read failure (see readFailureFrom).
+    try { return await showActionResult(entry, rawResult, actionInput, executionContext); }
+    catch (error) { throw entry.kind === "query" ? readFailureFrom(error) : error; }
   }
 
   // The action's result as the model reads it: its assistant transform's, checked against its output schema.
@@ -682,11 +669,8 @@ function createServiceToolCatalog(
   // refusal here too, not an internal failure. Its message is the application's refusal only (applicationRefusal).
   function resolveToolFailure(error) {
     const status = resolveApiErrorStatus(error);
-    if (readFailures.has(error)) {
-      return { ok: false, error: { code: error.code, message: error.message, status, changedNothing: true } };
-    }
     const refusal = status < 500 ? applicationRefusal(error) : null;
-    return {
+    return readFailureResult(error) ?? {
       ok: false,
       error: {
         code: String(error?.code || "assistant_tool_failed").trim() || "assistant_tool_failed",
