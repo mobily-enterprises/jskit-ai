@@ -243,6 +243,7 @@
         "toolObservationReceiptLost": "The native tool observation lost its exact admitted receipt.",
         "waitForNativeResponse": "Wait for the native response to finish.",
         "waitForAnswer": "Wait for this answer or use steer to send another instruction.",
+        "waitForAnswerOrStop": "Wait for this answer, or stop it, before sending another message.",
         "waitForTurnSaving": "Wait for the current turn to finish saving before starting the goal.",
         "waitForInstructionAdmission": "Wait for the pending instruction to be admitted before steering again.",
         "waitForGoalCommand": "Wait for the goal command to be admitted.",

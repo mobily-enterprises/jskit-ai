@@ -48,6 +48,19 @@ function streamErrorMessageFields(error, aborted) {
   return error?.message ? errorMessageFields(error) : { params: {}, messageCode: "assistant.runtime.request.failed", messageParams: {} };
 }
 
+/** Waits for `previous` unless `signal` aborts first, which throws its reason. */
+async function waitUnlessAborted(previous, signal) {
+  signal.throwIfAborted();
+  const aborted = Promise.withResolvers();
+  const abort = () => aborted.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    await Promise.race([previous, aborted.promise]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 function isAbortError(error) {
   if (!error) {
     return false;
@@ -244,24 +257,74 @@ function createChatService({
     await turns.releasing;
   }
 
-  /**
-   * Streams one chat turn through its writer, or replays the saved turn with the same message id.
-   * @param {object} payload The validated chat stream input.
-   * @param {{ context: object, streamWriter: import("../support/assistantStreamWriter.js").AssistantStreamWriter,
-   *   abortSignal?: AbortSignal }} options
-   */
-  async function streamChat(payload, options) {
+  // A conversation's turns in this process, in the order they came. The API engine cannot steer, so a turn waits
+  // for the one before it to end instead of being refused: a message sent while a turn runs (from another tab, or
+  // after a Stop the server has not finished) is answered next. Each entry's `turns` are its waiting and running
+  // turns, each with its person's scope and its stop; `tail` settles when the last of them has ended.
+  const conversationQueues = new Map();
+  function enterConversationQueue(conversationId, scope, stop) {
+    const queue = conversationQueues.get(conversationId) || { tail: Promise.resolve(), turns: new Set() };
+    conversationQueues.set(conversationId, queue);
+    const ended = Promise.withResolvers();
+    const turn = { scopeKey: JSON.stringify(scope), stop, running: false, ended: ended.promise };
+    const previous = queue.tail;
+    queue.tail = previous.then(() => ended.promise);
+    queue.turns.add(turn);
+    return {
+      previous,
+      run() { turn.running = true; },
+      leave() {
+        queue.turns.delete(turn);
+        ended.resolve();
+        if (!queue.turns.size && conversationQueues.get(conversationId) === queue) conversationQueues.delete(conversationId);
+      }
+    };
+  }
+
+  // The surface, action context, workspace and person of a request, and the scope its turns are recorded under.
+  function turnScope(payload, options) {
     const assistantSurface = requireAssistantSurface(appConfig, payload.targetSurfaceId);
     const context = normalizeObject(options.context);
     const assistantContext = buildAssistantActionContext(context, assistantSurface);
     const workspace = resolveRuntimeWorkspace(assistantSurface, assistantContext, payload);
-    const source = normalizeStreamInput(payload);
     const actor = resolveActor(context);
     const actorUserId = normalizeRecordId(actor?.id, { fallback: null });
     if (!actorUserId) throw new AppError(401, "Authentication required.", { code: "assistant.runtime.authenticationRequired" });
     const scope = { actorUserId, surfaceId: assistantSurface.targetSurfaceId,
       // readable-check: allow no-dual-shape - data: the workspace scope resolves the workspace from the action input or context, which may carry the record or its id
       workspaceId: normalizeRecordId(workspace?.id || workspace, { fallback: null }) };
+    return { assistantSurface, assistantContext, workspace, actor, scope };
+  }
+
+  /**
+   * Stops the person's running turn of a conversation in this process (their Stop), whether or not its stream is
+   * still open: a proxy can keep the stream's request open after the browser has gone. Answers once the turn has
+   * ended, so the next message never meets it; `cancelled` says whether a turn was running.
+   * @param {{ targetSurfaceId: string, conversationId: string }} payload
+   * @param {{ context: object }} options
+   */
+  async function cancelTurn(payload, options) {
+    const { scope } = turnScope(payload, options);
+    const conversationId = normalizeRecordId(payload.conversationId, { fallback: "" });
+    const scopeKey = JSON.stringify(scope);
+    const stopping = [...(conversationQueues.get(conversationId)?.turns || [])].filter(turn => turn.running && turn.scopeKey === scopeKey);
+    for (const turn of stopping) turn.stop.abort();
+    await Promise.all(stopping.map(turn => turn.ended));
+    return { conversationId: payload.conversationId, cancelled: stopping.length > 0 };
+  }
+
+  /**
+   * Streams one chat turn through its writer, or replays the saved turn with the same message id.
+   * @param {object} payload The validated chat stream input.
+   * @param {{ context: object, streamWriter: import("../support/assistantStreamWriter.js").AssistantStreamWriter,
+   *   abortSignal?: AbortSignal }} options `abortSignal` aborts when the stream's client leaves.
+   */
+  async function streamChat(payload, options) {
+    const { assistantSurface, assistantContext, workspace, actor, scope } = turnScope(payload, options);
+    const source = normalizeStreamInput(payload);
+    // The turn stops when its client leaves or its person's Stop reaches cancelTurn.
+    const stop = new AbortController();
+    const signal = options.abortSignal ? AbortSignal.any([options.abortSignal, stop.signal]) : stop.signal;
     const request = { ...source, integrationId: normalizeText(payload.integrationId) };
     const existing = await turnRequests.find(scope, source.messageId);
     if (existing) return replayRequest(existing, request, options.streamWriter);
@@ -287,23 +350,29 @@ function createChatService({
       sendError(event) { response.error = event; output.sendError(event); },
       sendDone(event) { response.done = event; }
     };
+    // The turn's place in its conversation's queue, which it leaves once its request is saved and its stream done.
+    let queued = null;
     let result;
     try {
-      result = fixedReply === null ? await executeTurn() : await executeFixedReply(fixedReply);
-    } catch (thrown) {
-      // A database error is saved, so replayed, only as its stand-in; the route answers and logs the error itself.
-      const error = hideDatabaseError(thrown);
-      response.failure = { message: String(error?.message || "Assistant request failed."),
-        status: errorStatus(error),
-        ...(error instanceof AppError ? { code: error.code,
-          ...(exposedAppErrorDetails(error) ? { details: error.details } : {}) } : {}),
-        ...savedMessageFields(error) };
-      await turnRequests.update(claim, response, "failed");
-      throw thrown;
+      try {
+        result = fixedReply === null ? await executeTurn() : await executeFixedReply(fixedReply);
+      } catch (thrown) {
+        // A database error is saved, so replayed, only as its stand-in; the route answers and logs the error itself.
+        const error = hideDatabaseError(thrown);
+        response.failure = { message: String(error?.message || "Assistant request failed."),
+          status: errorStatus(error),
+          ...(error instanceof AppError ? { code: error.code,
+            ...(exposedAppErrorDetails(error) ? { details: error.details } : {}) } : {}),
+          ...savedMessageFields(error) };
+        await turnRequests.update(claim, response, "failed");
+        throw thrown;
+      }
+      await turnRequests.update(claim, response, result.status);
+      if (response.done) output.sendDone(response.done);
+      return result;
+    } finally {
+      queued?.leave();
     }
-    await turnRequests.update(claim, response, result.status);
-    if (response.done) output.sendDone(response.done);
-    return result;
 
     async function resolveEnabledClient() {
       const client = await aiClientFactory.resolveClient(assistantSurface.targetSurfaceId, {
@@ -359,6 +428,14 @@ function createChatService({
 
     async function executeTurn() {
       const conversation = await openTurnConversation({ provider: aiClient.provider, model: aiClient.defaultModel });
+      const conversationId = conversation.id;
+      queued = enterConversationQueue(normalizeRecordId(conversationId, { fallback: "" }), scope, stop);
+      await waitUnlessAborted(queued.previous, signal);
+      queued.run();
+      return runTurn(conversation);
+    }
+
+    async function runTurn(conversation) {
       const conversationId = conversation.id;
 
       const resolvedAttachments = [];
@@ -441,8 +518,8 @@ function createChatService({
           await turnRequests.update(claim, { meta });
           streamWriter.sendMeta(meta);
           streamed = true;
-          options.abortSignal?.addEventListener("abort", cancel, { once: true });
-          options.abortSignal?.throwIfAborted();
+          signal.addEventListener("abort", cancel, { once: true });
+          signal.throwIfAborted();
           const receipt = await handle.send({ messageId: source.messageId, text: source.input,
             ...(source.attachmentIds !== undefined ? { attachmentIds: source.attachmentIds } : {}) });
           turnId = receipt.turnId;
@@ -463,7 +540,7 @@ function createChatService({
             { status: "completed", metadata: turn.metadata?.completion || {} }, { context: assistantContext, workspace });
           return await sendCompletedAnswer(conversationId, text);
         } catch (thrown) {
-          const aborted = isAbortError(thrown) || options.abortSignal?.aborted;
+          const aborted = isAbortError(thrown) || signal.aborted;
           const status = aborted ? "aborted" : "failed";
           if (!streamed) throw thrown;
           // A database error streams only as its stand-in (a generic 409 or 500), and its detail goes to the log.
@@ -478,7 +555,7 @@ function createChatService({
           streamWriter.sendDone({ type: ASSISTANT_STREAM_EVENT_TYPES.DONE, messageId: source.messageId, status });
           return { conversationId, messageId: source.messageId, status };
         } finally {
-          options.abortSignal?.removeEventListener("abort", cancel);
+          signal.removeEventListener("abort", cancel);
           release();
           await cancellation;
         }
@@ -522,6 +599,7 @@ function createChatService({
   return Object.freeze({
     close,
     streamChat,
+    cancelTurn,
     listConversations,
     getConversationMessages
   });

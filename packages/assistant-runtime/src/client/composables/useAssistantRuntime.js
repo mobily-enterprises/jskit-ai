@@ -172,6 +172,8 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   const isCanceling = ref(false);
   const delivery = createAssistantMessageDelivery();
   let restoreVersion = 0;
+  // The server's answer to the running stream's Stop, while Stop waits for it.
+  let serverStop = null;
 
   const placementSnapshot = computed(() => normalizeObject(placementContext.value));
   const assistantSurface = computed(() =>
@@ -428,9 +430,15 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   watch(scopeKey, clearView, { flush: "sync" });
   onScopeDispose(clearView);
 
+  // Stop aborts the stream and asks the server to stop the conversation's turn too: a proxy can keep the stream's
+  // request open after the browser has aborted it, and the server would never hear. The turn counts as running
+  // until the server answers, so Send stays off and the next message never meets the turn still running there.
   function cancelStream() {
     if (!abortController.value || isCanceling.value) return;
     isCanceling.value = true;
+    const stoppedConversationId = normalizeRecordId(conversationId.value, { fallback: null });
+    // A failed or refused stop request still ends the stream here; the server then stops the turn when it hears.
+    if (stoppedConversationId) serverStop = (async () => runtimeApi.cancelConversation(stoppedConversationId))().catch(() => null);
     abortController.value.abort();
   }
 
@@ -479,6 +487,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     let admissionError = "";
     setRuntimeError("");
     isStreaming.value = true;
+    serverStop = null;
 
     const streamAbortController = new AbortController();
     abortController.value = streamAbortController;
@@ -635,6 +644,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
       }
     } finally {
       clearTimeout(streamTimeout);
+      if (ownsStream() && serverStop) await serverStop;
       if (ownsStream()) {
         const answer = findMessage(assistantMessageId);
         if (answer?.status === "error") {

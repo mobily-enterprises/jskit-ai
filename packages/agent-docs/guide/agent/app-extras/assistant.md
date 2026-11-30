@@ -940,9 +940,16 @@ An execution failure before an answer restores the request as a draft only if th
 user has not already typed a new one. Enter sends, Shift/Alt+Enter inserts a newline, and Ctrl/Cmd+Enter sends.
 IME composition never submits. Only the shared composer handles these keys.
 
-Stop aborts the browser's response request. The pending cancellation ends when
-that local request settles. It does not prove that a tool already executing on
-the server has stopped; the UI states that limitation. Closing/unmounting a view
+Stop aborts the browser's response request and asks the server to stop the
+conversation's turn (`POST .../conversations/:conversationId/cancel`), because a
+proxy can keep the stream's request open after the browser has aborted it. The
+turn counts as running, with Send off and the draft kept, until the server
+answers, which it does once the turn has ended; a stop request that fails still
+ends the turn in the view. The server stops only a turn its own process runs for
+that person. It does not prove that a tool already executing has stopped; the UI
+states that limitation. A message sent while the conversation's turn still runs
+on the server (from another tab) waits for that turn to end and is then
+answered, never refused: the API engine cannot steer. Closing/unmounting a view
 also aborts its local request and releases its state. Reopening can restore the
 selected saved conversation. It does not reattach a stream or resume work.
 Switching the configured surface or workspace clears that view's draft and

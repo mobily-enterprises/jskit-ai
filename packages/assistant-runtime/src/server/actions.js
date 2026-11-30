@@ -360,6 +360,21 @@ function createAssistantActions({
         abortSignal: deps.abortSignal
       })
     }),
+    // Stop: the server stops the person's running turn itself, as a proxy may never tell it that the stream's
+    // browser has gone.
+    Object.freeze({
+      id: actionIds.conversationCancel,
+      version: 1,
+      kind: "command",
+      channels: ["api", "internal"],
+      surfaces: runtimeSurfaces,
+      permission: {
+        require: "authenticated"
+      },
+      input: conversationInputValidator,
+      output: null,
+      execute: (input, context) => chatService.cancelTurn(input, { context })
+    }),
     Object.freeze({
       id: actionIds.conversationsList,
       version: 1,

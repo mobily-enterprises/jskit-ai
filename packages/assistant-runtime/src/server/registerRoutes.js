@@ -108,6 +108,12 @@ function registerRuntimeRoutes(
   const params = requiresWorkspace === true
     ? requireWorkspaceAssistantRouteParams(workspaceScopeSupport)
     : assistantSurfaceRouteParamsValidator;
+  const conversationParams = composeSchemaDefinitions([params, assistantConversationIdInputValidator], {
+    mode: "patch",
+    context: requiresWorkspace === true
+      ? "assistant-runtime workspace conversation cancel route params"
+      : "assistant-runtime conversation cancel route params"
+  });
   const conversationMessagesParams = composeSchemaDefinitions(
     [params, assistantContract.operations.conversationMessagesList.params],
     {
@@ -140,8 +146,10 @@ function registerRuntimeRoutes(
       });
       const abortController = new AbortController();
       const requestBody = request?.input?.body && typeof request.input.body === "object" ? request.input.body : {};
+      // A browser that leaves before the turn's end stops it. The response tells: the request's own close has
+      // already fired once Fastify read its body, so it never reported a browser that left.
       const closeListener = () => {
-        abortController.abort();
+        if (!reply.raw.writableFinished) abortController.abort();
       };
 
       let streamStarted = false;
@@ -170,7 +178,7 @@ function registerRuntimeRoutes(
       );
 
       try {
-        request.raw.on("close", closeListener);
+        reply.raw.on("close", closeListener);
 
         await request.executeAction({
           actionId: actionIds.chatStream,
@@ -208,10 +216,30 @@ function registerRuntimeRoutes(
         });
         endNdjson(reply);
       } finally {
-        request.raw.off("close", closeListener);
+        reply.raw.off("close", closeListener);
       }
     }
   );
+
+  router.register("POST", `${surfaceRouteBase}/conversations/:conversationId/cancel`, {
+    auth: "required",
+    visibility,
+    params: conversationParams,
+    meta: { tags: ["assistant"], summary: "Stop the conversation's running assistant turn." }
+  }, async function assistantChatCancelRoute(request, reply) {
+    const routeState = resolveRouteRequestState(request, {
+      resolveCurrentAppConfig,
+      kind: "runtime",
+      requiresWorkspace,
+      workspaceScopeSupport
+    });
+    const response = await request.executeAction({
+      actionId: actionIds.conversationCancel,
+      surface: routeState.hostSurfaceId,
+      input: { ...routeState.actionInput, conversationId: request.input.params.conversationId }
+    });
+    reply.code(200).send(response);
+  });
 
   router.register(
     "GET",

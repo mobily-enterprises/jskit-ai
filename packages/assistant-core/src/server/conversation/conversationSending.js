@@ -205,7 +205,10 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
         (working || input.steer || nativeSteering)) {
       throw failure("Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.", "conversation_not_steerable", 409, { messageCode: "assistant.conversation.completedClaudeNotSteerable" });
     }
-    if (working && !input.steer && !goal && !entry.conversation) throw failure("Wait for this answer or use steer to send another instruction.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForAnswer" });
+    // Only an engine that steers is told it could.
+    if (working && !input.steer && !goal && !entry.conversation) throw entry.driver.capabilities.steering
+      ? failure("Wait for this answer or use steer to send another instruction.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForAnswer" })
+      : failure("Wait for this answer, or stop it, before sending another message.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForAnswerOrStop" });
     if (input.steer && (!working && !nativeSteering || working?.finishing) && !(nativePending?.attempted || nativePending?.inspectionOnly)) {
       const previousState = nativeState?.nativeTurn?.runState || nativeState?.nativeTurn?.state ||
         (await reads.lastTranscriptTurn(entry))?.metadata?.runtime?.status;
