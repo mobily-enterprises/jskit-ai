@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
@@ -154,6 +155,20 @@ for (const viewport of VIEWPORTS) {
             }
             await page.getByRole(compact ? "menuitem" : "button", { name: /^Delete/u }).first().click();
             await expect(page.locator(".v-overlay--active .crud-delete-action__headline")).toBeVisible();
+            // Its supporting text sits 16dp under the headline, as in a Material 3 dialog, measured by layout offsets
+            // within the card, which the dialog's opening scale does not change.
+            const textGap = await page.locator(".v-overlay--active .v-card").evaluate((card) => {
+              const title = card.querySelector(".crud-delete-action__headline");
+              const text = card.querySelector(".v-card-text p");
+              const titleStyle = window.getComputedStyle(title);
+              const titleBottom = title.offsetTop + title.offsetHeight - Number.parseFloat(titleStyle.paddingBottom);
+              let textTop = 0;
+              for (let node = text; node && node !== title.offsetParent; node = node.offsetParent) {
+                textTop += node.offsetTop;
+              }
+              return textTop - titleBottom;
+            });
+            assert.equal(textGap, 16, `the delete dialog's text is ${textGap}px under its headline`);
           }
           await expectMaterialBaseline(page, {
             directory: BASELINE_DIRECTORY,
