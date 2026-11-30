@@ -61,6 +61,9 @@ test("the mounted voice starter shares five standard cards and retains its origi
     page.on("response", response => {
       if (response.status() >= 400) diagnostics.push(`${response.status()} ${response.url()}`);
     });
+    // The first navigation meets a server that has compiled the app and optimized its dependencies already (the
+    // fixture's warm line): a cold one does both inside the navigation, past its limit on a loaded machine.
+    assert.match(vite.readOutput(), /jskit fixture server warm/u, "The starter's Vite server is warm before its first navigation");
     await page.goto(origin);
     const card = label => page.getByRole("region", { name: `${label} chat`, exact: true });
     const input = label => card(label).getByRole("textbox", { name: "Message AI assistant" });
