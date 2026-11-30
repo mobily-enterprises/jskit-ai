@@ -265,7 +265,8 @@ function createChatService({
   // A conversation's turns in this process, in the order they came. The API engine cannot steer, so a turn waits
   // for the one before it to end instead of being refused: a message sent while a turn runs (from another tab, or
   // after a Stop the server has not finished) is answered next. Each entry's `turns` are its waiting and running
-  // turns, each with its person's scope and its stop; `tail` settles when the last of them has ended.
+  // turns, each with its person's scope and its stop; `tail` settles when the last of them has ended. `waits` says
+  // whether an earlier turn has yet to end.
   const conversationQueues = new Map();
   function enterConversationQueue(conversationId, scope, stop) {
     const queue = conversationQueues.get(conversationId) || { tail: Promise.resolve(), turns: new Set() };
@@ -273,10 +274,12 @@ function createChatService({
     const ended = Promise.withResolvers();
     const turn = { scopeKey: JSON.stringify(scope), stop, running: false, ended: ended.promise };
     const previous = queue.tail;
+    const waits = queue.turns.size > 0;
     queue.tail = previous.then(() => ended.promise);
     queue.turns.add(turn);
     return {
       previous,
+      waits,
       run() { turn.running = true; },
       leave() {
         queue.turns.delete(turn);
@@ -435,16 +438,27 @@ function createChatService({
       return sendCompletedAnswer(conversationId, reply);
     }
 
+    // The turn's stream starts with its meta, saved first so that a replay names the turn's conversation.
+    async function startStream(meta) {
+      await turnRequests.update(claim, { meta });
+      streamWriter.sendMeta(meta);
+    }
+
     async function executeTurn() {
       const conversation = await openTurnConversation({ provider: aiClient.provider, model: aiClient.defaultModel });
       const conversationId = conversation.id;
+      const meta = { type: ASSISTANT_STREAM_EVENT_TYPES.META, messageId: source.messageId, conversationId,
+        provider: aiClient.provider, model: aiClient.defaultModel };
       queued = enterConversationQueue(normalizeRecordId(conversationId, { fallback: "" }), scope, stop);
+      // A message that waits for its conversation's running turn starts its stream now: its browser holds the turn
+      // at once, and the stream's heartbeat keeps a proxy from closing it during the wait.
+      if (queued.waits) await startStream(meta);
       await waitUnlessAborted(queued.previous, signal);
       queued.run();
-      return runTurn(conversation);
+      return runTurn(conversation, meta);
     }
 
-    async function runTurn(conversation) {
+    async function runTurn(conversation, meta) {
       const conversationId = conversation.id;
 
       const resolvedAttachments = [];
@@ -522,10 +536,7 @@ function createChatService({
         const cancel = () => { cancellation ||= handle.cancel(); cancellation.catch(() => {}); };
         let streamed = false;
         try {
-          const meta = { type: ASSISTANT_STREAM_EVENT_TYPES.META, messageId: source.messageId, conversationId,
-            provider: aiClient.provider, model: aiClient.defaultModel };
-          await turnRequests.update(claim, { meta });
-          streamWriter.sendMeta(meta);
+          if (!response.meta) await startStream(meta);
           streamed = true;
           signal.addEventListener("abort", cancel, { once: true });
           signal.throwIfAborted();

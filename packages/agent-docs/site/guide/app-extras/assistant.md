@@ -902,9 +902,9 @@ AWS load balancer and nginx's default `proxy_read_timeout`, 100 seconds at
 Cloudflare) never closes a turn whose tool or model works longer than that
 without a word. The heartbeat starts with the stream's first event and stops
 when the route ends the stream. A message that waits for the conversation's
-running turn (see Database surface client behavior below) sends nothing, not
-even its response headers, until that turn ends, so a wait longer than a
-proxy's idle timeout can still be cut there.
+running turn (see Database surface client behavior below) starts its stream at
+once with its `meta` event, so its heartbeat runs through the wait too, and a
+retry meanwhile answers `assistant_request_unconfirmed`.
 
 An application action whose outcome cannot be verified stops inference and
 keeps its durable reservation. Inspect the action's target before requesting a
