@@ -404,6 +404,7 @@ Local functions
 - `normalizeStreamInput(payload = {})`
 - `savedMessageFields(error)`
 - `streamErrorMessageFields(error, aborted)`
+- `waitUnlessAborted(previous, signal)`
 - `isAbortError(error)`
 - `toCompactJson(value, fallback = "{}")`
 - `buildToolContractLine(toolDescriptor = {})`

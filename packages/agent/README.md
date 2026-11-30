@@ -94,6 +94,11 @@ person's message
   bug and almost nothing on "hi" (`REASONING.on`). It is asked for in both formats: adaptive thinking
   at high effort in the Anthropic format, and `reasoning_effort: "high"` alone in the OpenAI style,
   which DeepSeek's API, Together and DeepInfra take for DeepSeek V4 (DeepInfra reasons only with it).
+  A model of any other provider handed to `runLoop` reasons at the same level (`REASONING_EFFORT`) through
+  the AI SDK's standard reasoning setting, which its adapter sends in its own field, and OpenRouter's own
+  option (`reasoningOn`, `reasoningAt`), except one of OpenAI's chat completions adapter, which would send
+  it to models that cannot reason. `runLoop({ effort })` asks every provider for that effort instead
+  (`"provider-default"`: no reasoning setting).
   One-shot side calls (rule matching, summaries, activity lines, the claims checker) don't reason
   (`REASONING.off`); a call that builds something may.
 - **Retries:** the AI SDK retries a failed call 6 times (`MODEL_RETRIES`), waiting 2, 4, 8… seconds

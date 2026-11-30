@@ -11,7 +11,9 @@ const DEFAULT_AI_PROVIDER = "openai";
 const DEFAULT_AI_TIMEOUT_MS = 120_000;
 // The reasoning efforts an API conversation accepts: the AI SDK's standard reasoning levels, which
 // each provider sends in its own format.
-const AI_REASONING_EFFORTS = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh"]);
+// The AI SDK's standard reasoning levels. "provider-default" sends no reasoning setting at all, for a model that
+// cannot reason; "none" asks the model not to.
+const AI_REASONING_EFFORTS = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh", "provider-default"]);
 
 function normalizeProvider(provider) {
   const normalizedProvider = normalizeText(provider).toLowerCase() || DEFAULT_AI_PROVIDER;

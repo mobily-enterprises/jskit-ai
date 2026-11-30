@@ -1,6 +1,6 @@
-import { defaultSettingsMiddleware, extractReasoningMiddleware, wrapLanguageModel } from "ai";
+import { APICallError, defaultSettingsMiddleware, extractReasoningMiddleware, wrapLanguageModel } from "ai";
 import {
-  LEAKED_MARKUP, REASONING, checkTexts, clipOldResult, compactMessages, createTool, remindOnRepeat, reportsActions, runLoop,
+  LEAKED_MARKUP, REASONING_EFFORT, checkTexts, clipOldResult, compactMessages, createTool, reasoningAt, remindOnRepeat, reportsActions, runLoop,
   stoppedShort, stripNotes, toolRecord, unsupportedClaims, windowLimits, withinBudget, withoutClosingWords, withoutMarkup
 } from "@jskit-ai/agent/server";
 import { AI_REASONING_EFFORTS } from "../../lib/providers/common.js";
@@ -28,6 +28,31 @@ const toolOutput = result => result.ok ? result.result ?? null : { error: result
 
 /** A turn whose caller follows no phase events. */
 function ignoreEvent() {}
+
+/**
+ * Whether a model call asks its model to reason: every call at the conversation's or connection's effort (other
+ * than "none"); without one, a reply's steps by default (REASONING.on's options, or the standard setting), never
+ * its one-shot calls.
+ */
+function asksToReason(params, effort) {
+  if (effort) return !["none", "provider-default"].includes(effort);
+  const options = params.providerOptions || {};
+  return (params.reasoning !== undefined && !["none", "provider-default"].includes(params.reasoning)) ||
+    Boolean(options.deepseek?.reasoningEffort) || options.anthropic?.thinking?.type === "adaptive";
+}
+
+/**
+ * A provider's refusal (400 or 422) of a call that asked its model to reason, as one that cannot refuses the
+ * setting, fails the reply saying so and naming the setting that turns it off; any other error stays as it is.
+ * Nothing is sent again without reasoning: whether a reply reasons is the application's choice.
+ */
+function refusedReasoning(error, { params, model, effort }) {
+  if (!APICallError.isInstance(error) || ![400, 422].includes(error.statusCode) || !asksToReason(params, effort)) return error;
+  const asked = effort ? `at the reasoning effort "${effort}" it is configured with` : `by default, at "${REASONING_EFFORT}" effort`;
+  return new Error(`${model.provider} refused a request to ${model.modelId}: ${error.message} The assistant asked the model to ` +
+    `reason ${asked}; if this model cannot reason, set its AI connection's reasoning effort to "provider-default", which ` +
+    "sends no reasoning setting (an AI integration's settings.effort, or the assistant surface's effort).", { cause: error });
+}
 
 // OpenAI's and xAI's Responses APIs keep each request and its answer on their servers unless told
 // not to. A reply that offers an unsaved tool asks them to keep nothing, so no copy of its calls outlives it.
@@ -159,9 +184,16 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       const unsavedTools = new Set((tools?.descriptors || []).filter(tool => tool.unsaved === true).map(tool => tool.name));
       const connected = await authorize();
       // The conversation's effort, else its connection's, reaches every call of the model, as a conversation's
-      // effort always has; without either, the reply's steps take REASONING.on and the one-shot calls REASONING.off.
+      // effort always has; without either, the reply's steps reason by default (runLoop) and the one-shot calls
+      // don't. A provider that refuses to reason fails the reply, saying how to turn it off.
       const effort = configuration.effort || connected.effort || "";
+      const refusals = { model: connected.model, effort };
       const model = wrapLanguageModel({ model: connected.model, middleware: [
+        { specificationVersion: "v4", async wrapGenerate({ doGenerate, params }) {
+          try { return await doGenerate(); } catch (error) { throw refusedReasoning(error, { ...refusals, params }); }
+        }, async wrapStream({ doStream, params }) {
+          try { return await doStream(); } catch (error) { throw refusedReasoning(error, { ...refusals, params }); }
+        } },
         { specificationVersion: "v4", async transformParams({ params }) {
           if (admitted) await authorize().catch(error => { throw fail(error); });
           admitted = true;
@@ -175,7 +207,7 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
           } })) };
         } },
         extractReasoningMiddleware({ tagName: "think" }),
-        ...(effort ? [defaultSettingsMiddleware({ settings: { reasoning: effort } })] : [])
+        ...(effort ? [defaultSettingsMiddleware({ settings: reasoningAt(effort) })] : [])
       ] });
       await accept();
 
@@ -326,8 +358,8 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
           turnLimits: window.turn,
           // With nothing done yet, a failed call is the reply's error, not an account.
           throwIf: (_error, steps) => !step && !steps.length,
-          // An effort reaches every provider the standard way.
-          reasoning: effort ? {} : REASONING.on,
+          // An effort reaches every provider (reasoningAt); without one, each step reasons by default.
+          ...(effort ? { effort } : {}),
           ...(limits.maxOutputTokens ? { maxOutputTokens: limits.maxOutputTokens } : {}) });
         stopped.throwIfAborted();
         return result;

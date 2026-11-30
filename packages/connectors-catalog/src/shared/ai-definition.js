@@ -35,8 +35,8 @@ const modelItems = Object.freeze(activeModels.map((model) => Object.freeze({
   value: model.key, title: `${model.name} (${model.providerId})`, props: { subtitle: aiAccessLabels[model.access] }
 })));
 // The reasoning efforts an AI integration may declare: the AI SDK's standard reasoning levels, which
-// each provider sends in its own format.
-const aiReasoningEfforts = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh"]);
+// each provider sends in its own format; "provider-default" sends none, for a model that cannot reason.
+const aiReasoningEfforts = Object.freeze(["none", "minimal", "low", "medium", "high", "xhigh", "provider-default"]);
 const aiDefinition = Object.freeze({
   id: "ai", name: "AI", description: "jskit.connectors.ai.description",
   accountModes: ["shared", "per-user"], authenticationMethods: ["api-key", "none"], scopes: [],

@@ -2192,8 +2192,9 @@ All engines accept the same configuration fields: required `systemPrompt`, plus
 optional `integrationId`, `model` and `effort`. API and OpenCode require an
 authorized integration; Claude and Codex can instead use their native login.
 With an integration, an explicit `model` must match its exact resolved model.
-Omit `effort` for the provider default. API passes standard effort levels
-(`none`, `minimal`, `low`, `medium`, `high`, `xhigh`) through its installed SDK;
+Omit `effort` for the engine's default. API passes standard effort levels
+(`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `provider-default`,
+which sends no reasoning setting) through its installed SDK;
 Claude validates its CLI levels (`low`, `medium`, `high`, `xhigh`, `max`), and
 OpenCode validates the chosen effort against that exact native model's variants.
 Codex validates its native levels and the selected external model's allowed
@@ -2591,12 +2592,24 @@ accounts) authorizes the same connection again and stops the reply when access i
 gone. A reply reasons at the conversation's `effort`, else the one its connection
 declares (an AI integration's `settings.effort`, or the client's `effort`), sent
 on every call (steps, checks, summaries, accounts) as the AI SDK's standard
-reasoning setting in each provider's own field. Without one, the reply's steps
-ask for reasoning at high effort: adaptive thinking for Anthropic-format models,
-and `reasoning_effort: "high"` alone for DeepSeek models in the OpenAI style,
-which some OpenAI-compatible hosts need before they reason; other providers keep
-their own default, and the checks, summaries and accounts do not reason. A
-connection's effort outside the engine's levels is refused before any model call.
+reasoning setting in each provider's own field, and as OpenRouter's own
+`reasoning` option, the one its adapter reads. Without one, the reply's steps ask
+for reasoning at high effort, whatever the provider is called: adaptive thinking
+for Anthropic-format models and `reasoning_effort: "high"` alone for DeepSeek
+models in the OpenAI style (`REASONING.on`), and the standard setting for every
+other model, which its SDK sends in its own field (`reasoning_effort` for
+OpenAI-compatible hosts, Groq, Mistral, Cerebras and Together, `reasoning.effort`
+for OpenAI's Responses, xAI and OpenRouter, `thinkingConfig` for Google). An SDK
+that knows its models (OpenAI's Responses, Anthropic, Google, xAI, Mistral) leaves
+it out for one that cannot reason; the others send it. OpenAI's chat completions
+adapter (an assistant's `provider: "openai"`) sends it to any model, and OpenAI
+refuses it for one that cannot reason, so its models reason only at an effort
+they are given. Perplexity's adapter takes no reasoning setting. The checks,
+summaries and accounts do not reason by default. A provider that refuses a call
+asking its model to reason (400 or 422) fails the reply, naming the setting that
+turns it off: the connection's effort set to `provider-default`. Nothing is sent
+again without reasoning. A connection's effort outside the engine's levels is
+refused before any model call.
 The system prompt is the configured
 instructions, then the summary. The engine's state note with the current UTC time
 follows the conversation as its last message, so the provider's prompt cache keeps

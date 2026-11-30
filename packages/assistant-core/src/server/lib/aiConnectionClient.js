@@ -1,4 +1,5 @@
 import { generateText, jsonSchema, NoSuchToolError, streamText } from "ai";
+import { reasoningAt } from "@jskit-ai/agent/server";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { createAnthropic } from "@ai-sdk/anthropic";
@@ -65,7 +66,9 @@ export function createAiConnectionClient(connection, { fetch, timeoutMs = 120_00
       tools: Object.fromEntries(tools.map(({ function: tool }) => [tool.name, {
         description: tool.description, inputSchema: jsonSchema(tool.parameters)
       }])),
-      abortSignal: signal, timeout: timeoutMs, maxRetries: 0, temperature, maxOutputTokens, reasoning: effort
+      abortSignal: signal, timeout: timeoutMs, maxRetries: 0, temperature, maxOutputTokens,
+      // The effort reaches every provider, OpenRouter's own option included.
+      ...(effort ? reasoningAt(effort) : {})
     };
   }
 

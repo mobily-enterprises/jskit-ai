@@ -1,6 +1,6 @@
 import { generateText, stepCountIs, streamText } from "ai";
 import { assertCallbacks } from "./callbacks.js";
-import { LOOP_OUTPUT_TOKENS, MODEL_RETRIES, REASONING, generateOnce } from "./model.js";
+import { LOOP_OUTPUT_TOKENS, MODEL_RETRIES, generateOnce, reasoningAt, reasoningOn } from "./model.js";
 import { TURN_LIMITS, summaryNote, trimOldResults } from "./context.js";
 import { sameGist, stripNotes } from "./text.js";
 import { modelTools } from "./tool.js";
@@ -24,13 +24,15 @@ export const REPLY_DEADLINE_MS = (Number(process.env.AGENT_REPLY_MINUTES) || 15)
  * come. `onStep(step)` hears each finished step. Aborting `signal` (the person pressed Stop, or a
  * tool's outcome is unknown) ends the run at once with the signal's reason, without an account.
  * When `throwIf(error, steps)` says so, a failed call ends the run with its error instead of an
- * account (an app that shows errors itself, when nothing was done yet). Each callback option is a
+ * account (an app that shows errors itself, when nothing was done yet). Each step reasons: at `effort` when it is
+ * given, for every provider (reasoningAt); else with `reasoning` as its provider options when they are given;
+ * else by default (reasoningOn: REASONING.on for the models it names, the standard setting for any other). Each callback option is a
  * function, or left out for its named default; anything else is refused with a TypeError naming it.
  */
 export async function runLoop({
   model, name, instructions, history, tools = {}, summary = "", state = "", maxSteps,
   onSteps = saveNoSteps, onStep = ignoreStep, onText = null, signal = null, carriesOn = false, quietIfEmpty = false, clean = stripNotes, throwIf = neverThrow,
-  reasoning = REASONING.on, maxOutputTokens = LOOP_OUTPUT_TOKENS, turnLimits = TURN_LIMITS, deadlineMs = REPLY_DEADLINE_MS
+  reasoning = null, effort = "", maxOutputTokens = LOOP_OUTPUT_TOKENS, turnLimits = TURN_LIMITS, deadlineMs = REPLY_DEADLINE_MS
 }) {
   assertCallbacks("runLoop", { onSteps, onStep, clean, throwIf });
   const messages = [...history];
@@ -58,7 +60,7 @@ export async function runLoop({
       messages: sent,
       tools: modelTools(tools),
       stopWhen: stepCountIs(maxSteps),
-      providerOptions: reasoning,
+      ...(effort ? reasoningAt(effort) : reasoning ? { providerOptions: reasoning } : reasoningOn(model)),
       maxOutputTokens,
       maxRetries: MODEL_RETRIES,
       abortSignal: signal ? AbortSignal.any([deadline.signal, signal]) : deadline.signal,

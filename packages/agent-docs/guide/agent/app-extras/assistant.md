@@ -274,10 +274,12 @@ assistantServer: {
 
 `aiIntegrationId` is the default. `aiIntegrationIds` is an optional allowlist for
 user selection. The integration may declare `settings.effort` (`none`,
-`minimal`, `low`, `medium`, `high` or `xhigh`) to set how hard its replies
-reason; without one the engine's default applies, which asks DeepSeek and
-Anthropic-format models to reason at high effort. Some OpenAI-compatible hosts
-reason only when asked: set an effort for a reasoning model served there. For a fixed agent, omit that list and hide its model control.
+`minimal`, `low`, `medium`, `high`, `xhigh`, or `provider-default`, which sends
+no reasoning setting) to set how hard its replies reason; without one the
+engine's default applies, which asks every model to reason at high effort,
+whatever its provider is called. A provider whose model cannot reason and
+refuses the request fails the reply, naming `provider-default` as the setting
+that turns it off. For a fixed agent, omit that list and hide its model control.
 For selection, pass allowed `{ id, label }` choices to the client. Client values
 never extend the server allowlist. Resolution runs for each request, so account
 isolation, key rotation and disconnect remain the existing resolver's job.
@@ -295,7 +297,8 @@ Its surface entry may set `effort` the same way, or `<PREFIX>_AI_EFFORT` in the
 environment, which wins. A model on an OpenAI-compatible host that reasons only
 when asked, such as DeepSeek V4.1 Flash on DeepInfra, is configured as
 `provider: "deepseek"` with the host's `baseUrl`: its replies send
-`reasoning_effort: "high"`, or the configured effort.
+`reasoning_effort: "high"`, or the configured effort. A `provider: "openai"`
+model (OpenAI's chat completions API) reasons only at a configured effort.
 
 The `assistant/assistant-surface` pattern includes a concrete AI capability and
 integration file. The published `assistant-core/examples/conversation` template

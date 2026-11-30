@@ -1649,6 +1649,8 @@ Exports
 Local functions
 - `toolOutput(result)`
 - `ignoreEvent()`
+- `asksToReason(params, effort)`
+- `refusedReasoning(error, { params, model, effort })`
 - `keepingNothing(params)`
 - `stateNote()`
 - `content(message)`
