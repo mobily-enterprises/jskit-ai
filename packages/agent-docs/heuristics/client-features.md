@@ -53,7 +53,7 @@ rule's intent, and report the case.
   - [Module state](../site/guide/framework/client-features.md#module-state)
 - a copied `isRecord` or `normalizeText` in client code, a client copy of a server helper (`jskit/no-duplicate-helper`)
   - [One helper per package](../site/guide/framework/client-features.md#one-helper-per-package)
-- a `.vue` file over 750 lines (`max-lines`)
+- a `.vue` file over 1,200 lines (`max-lines`)
   - [Size limits](../site/guide/framework/client-features.md#size-limits)
 - `clientFeaturesConfig`, which globs to list, an existing application's client tree
   - [Running the checks](../site/guide/framework/client-features.md#running-the-checks)

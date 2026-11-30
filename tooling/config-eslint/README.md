@@ -43,7 +43,7 @@ export default [
   as errors, for the server and shared code the globs select.
 - `clientFeaturesConfig(globs)`: the client rules, as errors, for the client
   code the globs select, Vue components included; list it after `vueConfig`.
-- `sizeLimitsConfig(globs)`: files under 750 lines and functions under 600, as
+- `sizeLimitsConfig(globs)`: files under 1,200 lines and functions under 600, as
   errors, for every hand-written file the globs select, client code and Vue
   components included.
 - `formatterConfig(globs)`: the formatter.

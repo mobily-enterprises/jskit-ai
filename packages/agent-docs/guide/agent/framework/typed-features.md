@@ -1284,7 +1284,7 @@ before(() => knex.migrate.latest());
 
 ### Size limits
 
-**Files stay under 750 lines and functions under 600, in all hand-written
+**Files stay under 1,200 lines and functions under 600, in all hand-written
 code: server, shared, client (`.vue` and `.js`) and scripts. One concern per
 factory.**
 
@@ -1481,7 +1481,7 @@ Every finding ends with a link to the section of this page that explains it.
 | `jskit/one-property-per-line` | two properties on one line in a returned `Object.freeze({ … })` or a `requires` / `optional` / `late` / `provides` map (`eslint --fix` splits them) | [Formatter](#formatter) |
 | `jskit/jsdoc-description-inside` | a `//` description directly above a `/** */` block | [Comments](#comments) |
 | `jskit/allow-comment-form` | a `readable-check: allow` reason without a prefix from the table below, or one that cites tests or the state of a project | [Exceptions](#exceptions) |
-| `max-lines`, `max-lines-per-function` | files over 750 lines, functions over 600 | [Size limits](#size-limits) |
+| `max-lines`, `max-lines-per-function` | files over 1,200 lines, functions over 600 | [Size limits](#size-limits) |
 
 ### Test-run rules
 

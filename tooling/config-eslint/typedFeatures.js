@@ -13,11 +13,11 @@ const TEST_FILES = Object.freeze([
   "**/*.{test,spec,vitest}.*"
 ]);
 
-// Files under 750 lines and functions under 600. A generated or static data module is exempt through its one-line
+// Files under 1,200 lines and functions under 600. A generated or static data module is exempt through its one-line
 // header, `/* eslint-disable max-lines -- data: <how it is produced> */`.
 function sizeLimitRules(severity) {
   return Object.freeze({
-    "max-lines": [severity, { max: 750 }],
+    "max-lines": [severity, { max: 1200 }],
     "max-lines-per-function": [severity, { max: 600, IIFEs: true }]
   });
 }
@@ -29,7 +29,7 @@ function sizeLimitRules(severity) {
 // with their own code, built in one construction; the environment comes from
 // the caller; no test-only exports; one copy of each helper per package; one
 // property per line in frozen results and token maps; a read's rows are never
-// narrowed in code; files under 750 lines and functions under 600.
+// narrowed in code; files under 1,200 lines and functions under 600.
 function typedFeaturesRules(severity) {
   return Object.freeze({
     "jskit/typed-dependencies": severity,

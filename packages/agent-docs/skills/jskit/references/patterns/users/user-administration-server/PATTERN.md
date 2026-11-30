@@ -101,7 +101,7 @@ joins the caller's transaction: inside `withTransaction(options, async
   receive directly, with no `typeof` probe, optional call, absent default,
   slot setter or module-level registry, and each action's `execute` is one
   call to one service method with the validated input. Keep one copy of each
-  helper per package, files under 750 lines and functions under 600.
+  helper per package, files under 1,200 lines and functions under 600.
 
 ## Example files
 

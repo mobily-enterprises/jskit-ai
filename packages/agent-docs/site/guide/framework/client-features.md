@@ -629,7 +629,7 @@ function isRecord(value) { return Boolean(value) && typeof value === "object" &&
 
 ### Size limits
 
-**Files stay under 750 lines and functions under 600; a `.vue` file counts
+**Files stay under 1,200 lines and functions under 600; a `.vue` file counts
 whole: template, script and style.** Split by concern
 ([presenting scripts](#presenting-scripts)), never into tiny modules
 ([simple to reason about](#simple-to-reason-about)).

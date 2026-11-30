@@ -80,7 +80,7 @@ questionnaire.
   exposes another factory's functions by name, never by spreading it.
 - A description sits inside its `/** */` block, never in a `//` line above it.
 - One copy of each pure helper per package, imported directly. Files stay under
-  750 lines and functions under 600, one concern per factory.
+  1,200 lines and functions under 600, one concern per factory.
 - The service orchestrates the feature and does not issue SQL directly.
 - A feature that owns a table lists its table resource in `owns`; setup
   receives the table's handle, and only its repository uses it. One table has

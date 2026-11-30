@@ -91,7 +91,7 @@ ends with the same link.
   - [Test files run in parallel](../site/guide/framework/typed-features.md#test-files-run-in-parallel)
 - `knex.migrate.latest()` in each test file, a template database rebuilt by migrating, test preparation slower than its tests
   - [Test databases are prepared once](../site/guide/framework/typed-features.md#test-databases-are-prepared-once)
-- a file over 750 lines, a function over 600 (`max-lines`, `max-lines-per-function`), a data module
+- a file over 1,200 lines, a function over 600 (`max-lines`, `max-lines-per-function`), a data module
   - [Size limits](../site/guide/framework/typed-features.md#size-limits), [Data modules](../site/guide/framework/typed-features.md#data-modules)
 - two properties on one line in `Object.freeze({ … })` or a token map (`jskit/one-property-per-line`)
   - [Formatter](../site/guide/framework/typed-features.md#formatter)

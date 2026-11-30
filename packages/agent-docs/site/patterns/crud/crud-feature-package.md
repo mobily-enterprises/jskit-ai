@@ -53,7 +53,7 @@ from a generator questionnaire or treat a live table as the sole contract.
   Each action's `execute` is one call to one service method with the
   validated input, and its argument is typed as crud-core's
   `CrudCustomActionInvocation`. Keep one copy of each helper per package, files
-  under 750 lines and functions under 600.
+  under 1,200 lines and functions under 600.
 
 ## Framework APIs
 
