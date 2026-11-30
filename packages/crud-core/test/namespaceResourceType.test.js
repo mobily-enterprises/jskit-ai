@@ -152,3 +152,37 @@ test("the assistant lists, views, creates, updates and deletes the records of a 
   const moved = await run("crud.checklist_templates.update", { recordId: "1", checklistTypeId: "2" });
   assert.equal(String(moved.checklistTypeId), "2");
 });
+
+test("a sparse fieldset named by the namespace narrows the records of a resource whose name the namespace does not spell", async (t) => {
+  const knex = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
+  t.after(() => knex.destroy());
+  const taskTypes = defineTableResource({
+    name: "taskTypes",
+    tableName: "taskTypes",
+    ownership: "public",
+    schema: { name: { type: "string", required: true }, code: { type: "string", nullable: true } }
+  });
+  const jobKinds = defineCrudContract(taskTypes, {
+    namespace: "job_kinds",
+    apiAccess: "public",
+    operations: ["list", "view"],
+    fields: { name: { output: "required" }, code: { output: { required: false } } }
+  });
+  const router = createRouter();
+  const started = await startTestFeatures({
+    knex,
+    features: [CrudContractsProvider, defineCrudFeature({ crud: jobKinds, surface: "home" })],
+    requires: { actions: "runtime.actions" },
+    inputs: { "runtime.http": { router } },
+    createTables: true
+  });
+  t.after(started.stop);
+  await knex("taskTypes").insert({ id: 1, name: "Inspection", code: "INS" });
+  const { actions } = started.capabilities;
+
+  for (const [actionId, input] of [["crud.job_kinds.list", {}], ["crud.job_kinds.view", { recordId: "1" }]]) {
+    const document = (await actions.execute({ actionId, input: { ...input, fields: { job_kinds: ["name"] } }, context: API })).value;
+    const [record] = Array.isArray(document.data) ? document.data : [document.data];
+    assert.deepEqual({ type: record.type, attributes: record.attributes }, { type: "job_kinds", attributes: { name: "Inspection" } }, actionId);
+  }
+});
