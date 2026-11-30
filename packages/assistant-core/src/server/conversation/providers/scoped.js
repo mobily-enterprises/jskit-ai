@@ -202,7 +202,8 @@ const REQUEST_WINDOW_TURNS = 20;
 // The most turns a message window reads at a time: a window of `limit` messages reads `limit + 1` turns at a time,
 // each holding at least one message, so one read usually fills it and says whether earlier messages exist.
 const WINDOW_PAGE_TURNS = 100;
-// The snapshot of a turn start's or an AI change's own read, which shows none of the chat's messages.
+// The snapshot of a turn start's or an AI change's own read, which shows none of the chat's messages. A failed
+// start's read still shows them as its caller reads them, for the answer it gives.
 const NO_MESSAGES = Object.freeze({ limit: 0 });
 
 /** The record's native output cursor, when it describes the native conversation the record is bound to. */
@@ -526,7 +527,8 @@ export async function startPersistentConversationTurn(options) {
       const { onPromptRejected = ignorePromptRejection } = input;
       await onPromptRejected();
     }
-    const observed = await readPersistentConversation({ ...options, context, record, messageWindow: NO_MESSAGES });
+    // A failure's answer shows the chat as the caller reads it.
+    const observed = await readPersistentConversation({ ...options, context, record });
     if (!notSent && observed.admitted) {
       if (receipts.afterAdmission(input)) await writeReceipt();
       return { ...observed, delivered: true, turnId: observed.runId };
