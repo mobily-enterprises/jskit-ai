@@ -969,9 +969,18 @@ and the tools it ran. A failure the server reports, on the stream or in the
 replay, still shows as an error, and a refusal (a 4xx answer) ends the reads.
 Each read is one lookup of the turn's request by its message ID, the same in a
 long conversation as in a short one. The turn's time limit
-(`assistant.timeoutMs`, 120 seconds from the send by default) asks the server
-to stop the turn, as Stop does, whether its stream is open or being read again;
-when it passes before an outcome, the turn ends on "The connection to the
+(`assistant.timeoutMs`, 120 seconds by default) is the server's: it stops a
+turn still running then, as Stop does, whether or not its browser is still
+there, counting from the turn's arrival, so a turn whose tab is gone stays
+bounded. Its replay ends on `assistant_turn_time_limit` ("The assistant's turn
+reached its time limit, so it was stopped.",
+`jskit.assistant.runtime.request.timeLimit`). A tool already running hears the
+limit on its `context.signal`; the turn ends once the tool answers, and the
+model never hears that result. The server and the browser read the value
+through `resolveTurnTimeoutMs(appConfig)`, so set it once, as `assistant:
+{ timeoutMs }` in `config/public.js`. The browser also ends the turn on screen
+at that time, counted from the send, and asks the server to stop it; when the
+time passes before an outcome, the turn ends on "The connection to the
 assistant dropped, and its answer did not arrive in time, so the assistant was
 asked to stop. Open this conversation again to see what it finished."
 (`jskit.assistant.runtime.request.streamLost`). Stop works throughout.
@@ -979,22 +988,29 @@ asked to stop. Open this conversation again to see what it finished."
 Stop aborts the browser's response request and asks the server to stop the
 conversation's turns (`POST .../conversations/:conversationId/cancel`): the one
 running and any message waiting for it, which then never runs and replays as
-stopped. That request is the only thing that stops a turn on the server, so a
-Stop pressed before the server has named the turn's conversation (its `meta`
-event) waits for that event, then asks: before it, the turn may not have
-started on the server, and the request could miss it. A
+stopped. That request and the turn's time limit are all that stop a turn on
+the server, so a Stop pressed before the server has named the turn's
+conversation (its `meta` event) waits for that event, then asks: before it, the
+turn may not have started on the server, and the request could miss it. A
 stream that closes, whether the browser left, the network dropped it or a proxy
 closed it, leaves its turn, and a message waiting behind it, running to its end
-with the outcome saved, so a browser that reads the turn again finds its answer.
-The turn counts as running, with Send off and the draft kept, until the server
-answers, which it does once the turn has ended; a stop request that fails still
-ends the turn in the view, and the server's turn then runs to its end. The
-server stops only the turns its own process runs for that person. It does not prove that a tool already executing has stopped; the UI
+or its time limit with the outcome saved, so a browser that reads the turn
+again finds its answer.
+The turn shows Stopping…, with Send off and the draft kept, until the server
+answers, which it does once the turn has ended; only then does the reply show
+as stopped. A stop request that fails without the server's answer (the network,
+a proxy, a server restarting) is sent again after 250 milliseconds, doubling to
+every 2 seconds, within the turn's time limit; one the server refuses (a 4xx)
+is not. When the server never answers, the reply ends on "The assistant could
+not be stopped on the server, so it stops at its time limit."
+(`jskit.assistant.runtime.request.stopFailed`). The server stops only the turns
+its own process runs for that person. It does not prove that a tool already executing has stopped; the UI
 states that limitation. A message sent while the conversation's turn still runs
 on the server (from another tab) waits for that turn to end and is then
 answered, never refused: the API engine cannot steer. Closing/unmounting a view
 also aborts its local request and releases its state; the server's turn runs to
-its end, and its answer is in the conversation when it is opened again. Reopening can restore the
+its end or its time limit, and its outcome is in the conversation when it is
+opened again. Reopening can restore the
 selected saved conversation. It does not reattach a stream or resume work.
 Switching the configured surface or workspace clears that view's draft and
 messages and rejects late responses from its previous scope. Applications must
