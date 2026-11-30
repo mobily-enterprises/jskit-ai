@@ -30,10 +30,14 @@ expanded and large windows an item shows its label, such as the account's name
 labelled item fit; otherwise, before any action folds, it is its round icon
 button. Compact and medium windows never show the labels.
 
-A page shows a few small status chips right after its title, on the title's line
-and outside its `h1`, inside `ShellPageTitleTrailing`; the page decides when,
-such as only on large windows (`useShellWindowSizeClass().isLarge`). The bar
-counts them, whole, with the title: the title truncates first, then page actions
+A page shows a few small status chips that describe it, such as a record's
+status, right after its title, on the title's line, inside
+`ShellPageTitleTrailing` (`@jskit-ai/shell-web/client/components/ShellPageTitleTrailing`).
+They stay outside the `h1`, so they are not part of the page's name, and the
+page's actions stay in `ShellPageActions`. The page decides when they show
+there, such as only on large windows (`useShellWindowSizeClass().isLarge`), and
+shows them in a row of its own in the content otherwise. The bar counts them,
+whole, with the title: the title truncates first, then page actions
 fold and items move into the menu as they do for the title, and the chips are
 clipped at the bar's end only when an empty title leaves them too little room.
 `ShellPageTitle` draws their place, so a layout with its own top app bar has it
