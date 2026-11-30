@@ -3,8 +3,8 @@ import { createAiConnectionClient } from "@jskit-ai/assistant-core/server";
 const encoder = new TextEncoder();
 
 /** An AI SDK model on an OpenAI-compatible endpoint that answers from a script. A streamed
- * request (a reply step) gets `stream(body)`: OpenAI stream chunks (an async iterable), passed on
- * as they come. The engine's other calls (checks, accounts, summaries) get `once(body)` as one
+ * request (a reply step) gets `stream(body, signal)`: OpenAI stream chunks (an async iterable), passed on
+ * as they come; `signal` is the request's abort signal. The engine's other calls (checks, accounts, summaries) get `once(body)` as one
  * message; by default an empty one, which a check reads as nothing to report.
  */
 export function createScriptedModel(stream, { once = () => "", model = "test-model" } = {}) {
@@ -15,7 +15,7 @@ export function createScriptedModel(stream, { once = () => "", model = "test-mod
         choices: [{ index: 0, message: { role: "assistant", content: await once(body) }, finish_reason: "stop" }],
         usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
     }
-    const chunks = (await stream(body))[Symbol.asyncIterator]();
+    const chunks = (await stream(body, request.signal))[Symbol.asyncIterator]();
     const frame = chunk => ({ id: "scripted", object: "chat.completion.chunk", created: 0, model, ...chunk });
     return new Response(new ReadableStream({
       async pull(controller) {

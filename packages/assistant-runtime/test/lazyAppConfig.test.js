@@ -138,6 +138,11 @@ test("registerRoutes forwards the resolved host surface through every direct act
       actionId: actionIds.conversationMessagesList,
       method: "GET",
       path: "/api/w/:workspaceSlug/assistant/:surfaceId/conversations/:conversationId/messages"
+    },
+    {
+      actionId: actionIds.conversationCancel,
+      method: "POST",
+      path: "/api/w/:workspaceSlug/assistant/:surfaceId/conversations/:conversationId/cancel"
     }
   ];
 
@@ -149,6 +154,8 @@ test("registerRoutes forwards the resolved host surface through every direct act
       raw: {
         end() {},
         flushHeaders() {},
+        off() {},
+        on() {},
         write() {}
       },
       code() {
@@ -282,6 +289,10 @@ test("registerRoutes returns clear AppError payload for pre-stream assistant fai
   const reply = {
     statusCode: 0,
     payload: null,
+    raw: {
+      on() {},
+      off() {}
+    },
     code(statusCode) {
       this.statusCode = statusCode;
       return this;

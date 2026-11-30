@@ -40,8 +40,9 @@ function findDefinition(definitions, id) {
 test("assistant actions use configured runtime and settings surfaces without surface discovery", () => {
   const definitions = createDefinitions();
 
-  assert.equal(definitions.length, 5);
+  assert.equal(definitions.length, 6);
   assert.deepEqual(findDefinition(definitions, actionIds.chatStream).surfaces, ["home", "admin"]);
+  assert.deepEqual(findDefinition(definitions, actionIds.conversationCancel).surfaces, ["home", "admin"]);
   assert.deepEqual(findDefinition(definitions, actionIds.conversationsList).surfaces, ["home", "admin"]);
   assert.deepEqual(findDefinition(definitions, actionIds.settingsRead).surfaces, ["console", "admin"]);
   assert.ok(definitions.every((definition) => !Object.hasOwn(definition, "dependencies")));

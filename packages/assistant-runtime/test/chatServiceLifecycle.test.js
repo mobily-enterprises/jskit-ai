@@ -1,6 +1,7 @@
 import { createMemoryTurnRequests } from "./support/memoryTurnRequests.js";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { createConversationRuntime, createMemoryConversationStorage } from "@jskit-ai/assistant-core/server/conversation";
 import { AppError } from "@jskit-ai/kernel/server/runtime";
 import { createChatService } from "../src/server/services/chatService.js";
@@ -123,13 +124,15 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
           supportsAttachments,
           provider: "test",
           defaultModel: "test-model",
-          model: createScriptedModel(body => {
+          model: createScriptedModel((body, signal) => {
             completionRequests.push({
               messages: structuredClone(body.messages),
               tools: structuredClone(body.tools)
             });
             const completion = pendingCompletions.shift();
             assert.ok(completion, "Expected a queued assistant completion.");
+            // A completion may be a function of the request's abort signal, for a step that runs until it is stopped.
+            if (typeof completion === "function") return completion(signal);
             return completion[Symbol.asyncIterator] ? completion : completionStream(completion);
           }, { once })
         };
@@ -232,6 +235,7 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
   }
 
   return {
+    chatService,
     completedConversations,
     completionRequests,
     executedTools,
@@ -545,7 +549,7 @@ test("each settled turn releases its conversation, and a later turn opens it aga
   assert.deepEqual(assistantMessages(harness.streamEvents), ["First answer.", "Second answer."]);
 });
 
-test("a conversation stays open until the last of its overlapping turns settles", async () => {
+test("a turn sent while its conversation's turn runs waits for that turn, then runs", async () => {
   const { counts, wrapRuntime } = countDisposals();
   const firstChunk = Promise.withResolvers();
   const continueResponse = Promise.withResolvers();
@@ -555,16 +559,60 @@ test("a conversation stays open until the last of its overlapping turns settles"
     await continueResponse.promise;
     yield { choices: [{ delta: {}, finish_reason: "stop" }] };
   }
-  const harness = createHarness([held()], { wrapRuntime });
+  const harness = createHarness([held(), textCompletion("Second answer.")], { wrapRuntime });
 
   const first = harness.run("First question", { messageId: "message_1" });
   await firstChunk.promise;
-  // A second tab sends while the first answer is still running; the runtime refuses it.
-  assert.equal((await harness.run("Second question", { messageId: "message_2" })).status, "failed");
-  assert.equal(counts.disposed, 0, "the refused turn must not close the conversation the first turn still uses");
+  // A second tab sends while the first answer is still running. The API engine cannot steer, so the second
+  // message waits for that answer instead of being refused.
+  let secondSettled = false;
+  const second = harness.run("Second question", { messageId: "message_2" }).finally(() => { secondSettled = true; });
+  await delay(20);
+  assert.equal(secondSettled, false, "the second turn waits while the first runs");
+  assert.equal(harness.completionRequests.length, 1, "the model hears nothing of the second turn yet");
+  assert.equal(counts.disposed, 0, "the waiting turn must not close the conversation the first turn still uses");
   continueResponse.resolve();
   assert.equal((await first).status, "completed");
-  assert.deepEqual(counts, { opened: 2, disposed: 1 });
+  assert.equal((await second).status, "completed");
+  assert.deepEqual(assistantMessages(harness.streamEvents), ["Held answer.", "Second answer."]);
+  assert.deepEqual(counts, { opened: 2, disposed: 2 }, "the second turn opens the conversation once the first has closed it");
+});
+
+// A step that streams a few words, then runs until the engine aborts its model request or `ending` (the test's end).
+function runsUntilStopped(started, ending) {
+  return async function* untilStopped(signal) {
+    started.resolve();
+    yield { choices: [{ delta: { content: "Working on it" } }] };
+    const ends = AbortSignal.any([signal, ending]);
+    await new Promise((_resolve, reject) => {
+      if (ends.aborted) reject(ends.reason);
+      else ends.addEventListener("abort", () => reject(ends.reason), { once: true });
+    });
+  };
+}
+
+test("Stop stops the person's own running turn on the server, without its stream closing, and only theirs", async t => {
+  const started = Promise.withResolvers();
+  const ending = new AbortController();
+  const harness = createHarness([runsUntilStopped(started, ending.signal)]);
+  t.after(() => {
+    ending.abort();
+    return harness.chatService.close();
+  });
+  let settled = false;
+  const turn = harness.run("Plan my week", { messageId: "message_1" }).finally(() => { settled = true; });
+  await started.promise;
+  const stop = actorId => harness.chatService.cancelTurn({ targetSurfaceId: "assistant", conversationId: "conversation_1" },
+    { context: { actor: { id: actorId } } });
+
+  assert.deepEqual(await stop("2"), { conversationId: "conversation_1", cancelled: false }, "another person's Stop changes nothing");
+  await delay(20);
+  assert.equal(settled, false, "the turn still runs");
+  assert.deepEqual(await stop("1"), { conversationId: "conversation_1", cancelled: true });
+  assert.equal(settled, true, "Stop answers once the turn has ended");
+  assert.equal((await turn).status, "aborted");
+  assert.deepEqual(harness.streamEvents.filter(event => event.method === "sendError").map(event => event.payload.code), ["assistant_stream_aborted"]);
+  assert.deepEqual(await stop("1"), { conversationId: "conversation_1", cancelled: false }, "Stop with nothing running stops nothing");
 });
 
 for (const failure of ["rejects", "throws"]) {

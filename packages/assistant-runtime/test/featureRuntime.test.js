@@ -71,6 +71,7 @@ test("AssistantFeature composes chat, transcripts, settings, routes, and action 
 
   assert.deepEqual(actions.listDefinitions().map((entry) => entry.id), [
     "assistant.chat.stream",
+    "assistant.conversation.cancel",
     "assistant.conversations.list",
     "assistant.conversation.messages.list",
     "assistant.settings.read",
@@ -78,7 +79,7 @@ test("AssistantFeature composes chat, transcripts, settings, routes, and action 
   ]);
   assert.equal(typeof assistant.services.chat.streamChat, "function");
   assert.equal(typeof assistant.toolCatalog.resolveToolSet, "function");
-  assert.equal(routes.length, 5);
+  assert.equal(routes.length, 6);
   assert.ok(actions.listDefinitions().every((entry) => !Object.hasOwn(entry, "dependencies")));
 
   await runtime.shutdown();

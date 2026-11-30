@@ -376,7 +376,13 @@ test("cancellation aborts inference and leaves another conversation usable", asy
   await started.promise;
   const other = await f.runtime.open({ id: "two", context, configuration });
   await other.send({ messageId: "other", text: "Other" });
-  await assert.rejects(f.conversation.send({ messageId: "next", text: "Busy" }), { code: "conversation_busy" });
+  // The API engine cannot steer, so its refusal names only waiting or stopping.
+  await assert.rejects(f.conversation.send({ messageId: "next", text: "Busy" }), error => {
+    assert.equal(error.code, "conversation_busy");
+    assert.equal(error.messageCode, "assistant.conversation.waitForAnswerOrStop");
+    assert.doesNotMatch(error.message, /steer/u);
+    return true;
+  });
   assert.equal((await f.conversation.cancel()).stopped, true);
   assert.equal(aborted, true);
   const result = await f.conversation.read();
