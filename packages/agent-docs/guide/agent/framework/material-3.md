@@ -280,12 +280,18 @@ dialog, chip or FAB.
   tooltip), and `primary`, `close` (a page's way out with no Up arrow), `to`,
   `replace`, `href` (with `download` for a file, such as a CSV export),
   `disabled`, `pending`, `loading` or `color` (`error` for a destructive one);
-  attributes such as `target` reach its button. Bars show the single `primary`
-  (a form's Save) and `close`; compact ones put the rest in "More actions",
-  where `overflow` actions always are; medium bars keep those that fit beside
-  the whole title, wider bars beside 200px of it (a longer title truncates);
-  the rest go there, last first, then top-right items that don't fit, after
-  wider bars hide the account's name. Put the most used first.
+  attributes such as `target` reach its button. Every bar shows the single
+  `primary` action (a form's Save) and the `close` action, which never fold.
+  On compact widths the bar puts the other actions in its "More actions" menu,
+  where `overflow` actions always are; medium bars show the actions that fit
+  beside the whole title, and expanded and large bars, which have room for
+  them, truncate the title first and show the actions that fit beside 200px of
+  it (or the whole title when narrower). Both put the rest in that menu, the
+  last first, so the menu button and the top-right items stay on screen.
+  Expanded and large bars hide their items' labels, such as the account's
+  name, before any action folds; top-right items that don't fit beside the
+  title follow the actions into the menu, farthest from the corner first, only
+  once the page actions have folded. Put a screen's most used actions first.
 - **After the title:** a few small status chips that describe the page, such
   as a record's status, may sit on the title's line right after it, inside
   `ShellPageTitleTrailing`
