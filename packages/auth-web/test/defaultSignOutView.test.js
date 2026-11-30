@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRenderer, defineComponent } from "vue";
+import { SHELL_WEB_ERROR_RUNTIME_KEY } from "@jskit-ai/shell-web/client/error";
 import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "@jskit-ai/shell-web/client/placement";
 import { useSignOutView } from "../src/client/composables/useSignOutView.js";
 import { AUTH_GUARD_RUNTIME_INJECTION_KEY } from "../src/client/runtime/inject.js";
@@ -102,4 +103,63 @@ test("a sign-out without a returnTo opens sign-in without one, so the sign-in's 
 
 test("a sign-out with a returnTo passes it on to sign-in", async (t) => {
   assert.deepEqual(await signOutAt(t, "?returnTo=%2Fhome"), ["/auth/login?returnTo=%2Fhome"]);
+});
+
+// The sign-out page shows its own failure, beside its Retry: reported to the shell too, it showed twice, once as the
+// shell's banner above the page and once in it.
+test("a failed sign-out is the page's own state, with its message, and reaches no shell banner", async (t) => {
+  const originalWindow = globalThis.window;
+  const destinations = [];
+  globalThis.window = {
+    location: {
+      href: "https://example.com/auth/signout",
+      origin: "https://example.com",
+      search: "",
+      replace: (path) => destinations.push(path),
+      assign: (path) => destinations.push(path)
+    }
+  };
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+    clearAuthCsrfTokenCache();
+  });
+  t.mock.method(globalThis, "fetch", async () => createJsonResponse({ ok: true, authenticated: false, csrfToken: "csrf" }));
+
+  const reports = [];
+  let view = null;
+  const app = renderer.createApp(
+    defineComponent({
+      setup() {
+        view = useSignOutView();
+        return () => null;
+      }
+    })
+  );
+  // The server answered, but the session is still signed in: the sign-out did not happen.
+  app.provide(AUTH_GUARD_RUNTIME_INJECTION_KEY, { refresh: async () => ({ authenticated: true }) });
+  app.provide(SHELL_WEB_PLACEMENT_RUNTIME_KEY, {
+    getContext: () => PLACEMENT_CONTEXT,
+    setContext: () => PLACEMENT_CONTEXT,
+    getPlacements: () => [],
+    getRevision: () => 0,
+    subscribe: () => () => {}
+  });
+  app.provide(SHELL_WEB_ERROR_RUNTIME_KEY, {
+    report: (event) => {
+      reports.push(event);
+      return { skipped: false };
+    },
+    dismiss: () => 0
+  });
+  app.mount(node("root"));
+  t.after(() => app.unmount());
+  for (let turn = 0; turn < 50 && view.status.value === "pending"; turn += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  assert.equal(view.status.value, "error");
+  assert.equal(view.errorMessage.value, "Sign out did not complete because the session is still authenticated.");
+  assert.deepEqual(reports, []);
+  assert.deepEqual(destinations, []);
 });

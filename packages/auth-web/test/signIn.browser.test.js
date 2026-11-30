@@ -4,6 +4,7 @@ import process from "node:process";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
+import { materialSymbols } from "@jskit-ai/material-web/client/symbols";
 import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
 
 const RUN = process.env.JSKIT_AUTH_WEB_BROWSER_INTEGRATION === "1";
@@ -99,6 +100,29 @@ function waitForHome(page) {
   return page.waitForURL((url) => url.pathname === "/home");
 }
 
+// A Material Symbols alias as the path its svg draws.
+function symbolPath(alias) {
+  return materialSymbols[alias].slice("svg:".length);
+}
+
+// The leading icon of the field labelled `label`, as the path its svg draws ("" when it has none).
+function fieldIcon(page, label) {
+  return page
+    .locator(".v-input", { has: page.getByLabel(label, { exact: true }) })
+    .evaluate((input) => input.querySelector(".v-field__prepend-inner .v-icon path")?.getAttribute("d") || "");
+}
+
+// A theme role's colour as the page computes it.
+function roleColor(page, name) {
+  return page.evaluate((role) => {
+    const probe = document.body.appendChild(document.createElement("span"));
+    probe.style.color = `rgb(var(--v-theme-${role}))`;
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  }, name);
+}
+
 async function signIn(page, email, password) {
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
@@ -185,6 +209,37 @@ test("an email error shown on blur appears in the field's own line, so the field
   await page.getByLabel("Email").blur();
   await expect(page.locator(".v-messages__message").first()).toBeVisible();
   assert.deepEqual(await password.boundingBox(), before);
+  await finish(api);
+});
+
+test("every field of sign in, register, forgot password and reset has its leading icon, and an app's own icon replaces one", options, async () => {
+  const api = await openApp({ routes: { "POST /api/password/recovery": { json: { ok: true } } } });
+  const { page } = api;
+  await page.goto("/auth/login");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  assert.equal(await fieldIcon(page, "Email"), symbolPath("mail"));
+  assert.equal(await fieldIcon(page, "Password"), symbolPath("lock"));
+
+  await page.getByRole("radio", { name: "Register" }).click();
+  await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
+  assert.equal(await fieldIcon(page, "Email"), symbolPath("mail"));
+  assert.equal(await fieldIcon(page, "Password"), symbolPath("lock"));
+  assert.equal(await fieldIcon(page, "Confirm password"), symbolPath("lock"));
+
+  await page.getByRole("radio", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Reset your password" })).toBeVisible();
+  assert.equal(await fieldIcon(page, "Email"), symbolPath("mail"));
+
+  await page.goto("/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery");
+  await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
+  assert.equal(await fieldIcon(page, "New password"), symbolPath("lock"));
+  assert.equal(await fieldIcon(page, "Confirm password"), symbolPath("lock"));
+
+  await page.goto("/auth/icons/login");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  assert.equal(await fieldIcon(page, "Email"), symbolPath("person"));
+  assert.equal(await fieldIcon(page, "Password"), symbolPath("lock"));
   await finish(api);
 });
 
@@ -649,7 +704,16 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   });
   const { page } = api;
   await page.goto("/auth/signout?returnTo=/home");
-  await expect(page.getByText("Sign-out service down.")).toBeVisible();
+  // The failure is the page's tonal error banner, with its icon, beside Retry; nothing else repeats it.
+  const failure = page.getByRole("alert");
+  await expect(failure).toHaveText("Sign-out service down.");
+  const look = await failure.evaluate((element) => ({
+    tonal: element.classList.contains("v-alert--variant-tonal") && element.classList.contains("text-error"),
+    icon: element.querySelectorAll(".v-alert__prepend .v-icon svg").length,
+    background: getComputedStyle(element).backgroundColor
+  }));
+  assert.deepEqual(look, { tonal: true, icon: 1, background: await roleColor(page, "error-container") });
+  assert.deepEqual(await reports(page), [], "the shell shows no banner of its own for it");
   await page.getByRole("button", { name: "Retry sign out" }).click();
   await page.waitForURL("**/auth/login?returnTo=%2Fhome");
   await expect(page.locator(".login-screen--mobile")).toHaveCount(1);

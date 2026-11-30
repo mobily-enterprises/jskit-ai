@@ -3,6 +3,7 @@ import process from "node:process";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { chromium, expect } from "@playwright/test";
+import { materialSymbols } from "@jskit-ai/material-web/client/symbols";
 import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
 
 const RUN = process.env.JSKIT_USERS_WEB_BROWSER_INTEGRATION === "1";
@@ -330,6 +331,46 @@ test("notifications save, and sign-in methods link through the provider and unli
 
 // Material 3 type and layout: the section list's labels and the buttons are label-large (14px/500), a switch sits
 // after its label at the row's end, and each field has the form's full width, so a long email shows whole.
+// Each section in the list is its title after a tonal icon tile, the placement's icon or users-web's for its own
+// sections, on every window: the list beside the open section on wide windows and the list alone on a phone.
+test("the section list heads each section with its icon on a tonal tile, at every width", options, async () => {
+  const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    const at = `${viewport.width}px`;
+    const api = await openApp({ viewport });
+    const { page } = api;
+    await page.goto("/account");
+    await expect(page.getByRole("link", { name: "Preferences" }), at).toBeVisible();
+    await page.evaluate(() => window.accountFixture.placeSection());
+    await expect(page.getByRole("link", { name: "Extra" }), at).toBeVisible();
+    const tiles = await page.locator(".settings-section-list__item").evaluateAll((items) => items.map((item) => {
+      const tile = item.querySelector(".v-list-item__prepend .v-avatar");
+      const probe = document.body.appendChild(document.createElement("span"));
+      probe.style.color = "rgb(var(--v-theme-primary-container))";
+      const container = getComputedStyle(probe).color;
+      probe.style.color = "rgb(var(--v-theme-on-primary-container))";
+      const onContainer = getComputedStyle(probe).color;
+      probe.remove();
+      return {
+        title: item.querySelector(".v-list-item-title").textContent.trim(),
+        icon: tile?.querySelector(".v-icon path")?.getAttribute("d") || "",
+        tonal: Boolean(tile) && getComputedStyle(tile).backgroundColor === container,
+        iconColor: Boolean(tile) && getComputedStyle(tile.querySelector(".v-icon")).color === onContainer
+      };
+    }));
+    assert.deepEqual(tiles, [
+      ["Profile", "person"],
+      ["Extra", "settings"],
+      ["Preferences", "tune"],
+      ["Notifications", "notifications"],
+      ["Sign-in methods", "key"]
+    ].map(([title, alias]) => ({ title, icon: symbolPath(alias), tonal: true, iconColor: true })), at);
+    // The tile is the item's decoration: each link's name is its title alone.
+    await expect(page.getByRole("link", { name: "Sign-in methods", exact: true }), at).toBeVisible();
+    await finish(api);
+  }
+});
+
 test("account settings use Material 3 label type, trailing switches and full-width fields", options, async () => {
   const email = "ada.lovelace.analytical.engine@difference-engine.example.com";
   const api = await openApp({

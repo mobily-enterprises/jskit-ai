@@ -135,6 +135,8 @@ const router = createRouter({
     { path: "/auth/branded/login", component: branded(DefaultLoginView) },
     { path: "/auth/branded/reset-password", component: branded(DefaultResetPasswordView) },
     { path: "/auth/branded/signout", component: branded(DefaultSignOutView) },
+    // An app that names its own icon for a field, and keeps JSKIT's for the others.
+    { path: "/auth/icons/login", component: { render: () => h(DefaultLoginView, { fieldIcons: { email: "$person" } }) } },
     // The auth-surface pattern's own pages, as an app copies them: its view wrappers show the app's brand.
     { path: "/auth/pattern/login", component: PatternLoginPage },
     { path: "/auth/pattern/reset-password", component: PatternResetPasswordPage },

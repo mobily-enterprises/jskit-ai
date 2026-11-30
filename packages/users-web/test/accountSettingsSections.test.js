@@ -116,3 +116,33 @@ test("normalizeAccountSettingsSectionEntry keeps a message-key title for the hos
     null
   );
 });
+
+test("each section has its icon: the placement's own, else users-web's for its own sections, else a settings icon", () => {
+  const section = (value, icon) => ({ component: {}, props: { value, title: value, ...(icon === undefined ? {} : { icon }) } });
+  const resolved = resolveAccountSettingsSections([
+    section("profile"),
+    section("preferences"),
+    section("notifications"),
+    section("sign-in-methods"),
+    section("billing"),
+    section("invites", "$mail"),
+    section("security", "  $lock  ")
+  ]);
+  assert.deepEqual(Object.fromEntries(resolved.map((entry) => [entry.value, entry.icon])), {
+    profile: "$person",
+    preferences: "$tune",
+    notifications: "$notifications",
+    "sign-in-methods": "$key",
+    billing: "$settings",
+    invites: "$mail",
+    security: "$lock"
+  });
+});
+
+test("a placement's own icon wins over users-web's for its own section", () => {
+  const entry = normalizeAccountSettingsSectionEntry({
+    component: {},
+    props: { value: "profile", title: "Profile", icon: "$accountCircle" }
+  });
+  assert.equal(entry.icon, "$accountCircle");
+});
