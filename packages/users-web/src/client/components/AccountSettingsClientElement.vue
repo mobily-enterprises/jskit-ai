@@ -1,6 +1,6 @@
 <script setup>
-import { computed } from "vue";
-import { useRoute } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, shallowRef, useId } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import ShellListDetail from "@jskit-ai/shell-web/client/components/ShellListDetail";
 import ShellPageAction from "@jskit-ai/shell-web/client/components/ShellPageAction";
 import ShellPageActions from "@jskit-ai/shell-web/client/components/ShellPageActions";
@@ -64,6 +64,52 @@ function sectionTarget(value) {
   const returnTo = route.query?.returnTo;
   return { path: paths.page(`/${value}`), query: returnTo ? { returnTo } : {} };
 }
+
+// Leaving a section's form with edits the person has not saved asks first: its close, Done, another section, the
+// browser's Back, and closing or reloading the tab (the browser's own question). Keep editing stays; Discard gives the
+// form back its saved values and goes on.
+const leaving = shallowRef(null);
+const discardTitleId = `${useId()}-discard-title`;
+const discardTextId = `${discardTitleId}-text`;
+
+// The open question's answer; with none open, nothing to answer.
+function answerLeaving(discard) {
+  const resolve = leaving.value;
+  if (!resolve) {
+    return;
+  }
+  leaving.value = null;
+  if (discard) {
+    runtime.discardEdits();
+  }
+  resolve(discard);
+}
+
+// A navigation started while the question is open (a second Back) ends the first one where it is.
+function askBeforeLeaving() {
+  if (!runtime.hasUnsavedEdits.value) {
+    return true;
+  }
+  answerLeaving(false);
+  return new Promise((resolve) => {
+    leaving.value = resolve;
+  });
+}
+
+onBeforeRouteLeave(askBeforeLeaving);
+onBeforeRouteUpdate((to, from) => (to.path === from.path ? true : askBeforeLeaving()));
+
+// The browser asks before the tab closes or reloads; returnValue is for browsers that ask only when it is set (Chrome
+// and Edge before 119), as MDN shows.
+function warnBeforeUnload(event) {
+  if (runtime.hasUnsavedEdits.value) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+}
+
+onMounted(() => window.addEventListener("beforeunload", warnBeforeUnload));
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnload));
 </script>
 
 <template>
@@ -174,12 +220,48 @@ function sectionTarget(value) {
         </template>
       </div>
     </div>
+    <v-dialog
+      :model-value="Boolean(leaving)"
+      max-width="560"
+      role="alertdialog"
+      aria-modal="true"
+      :aria-labelledby="discardTitleId"
+      :aria-describedby="discardTextId"
+      @update:model-value="(open) => open || answerLeaving(false)"
+    >
+      <v-card>
+        <v-card-title :id="discardTitleId" class="settings-discard__headline">
+          {{ t("jskit.users.accountSettings.discard.title") }}
+        </v-card-title>
+        <v-card-text>
+          <p :id="discardTextId" class="mb-0">{{ t("jskit.users.accountSettings.discard.text") }}</p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn autofocus variant="text" @click="answerLeaving(false)">
+            {{ t("jskit.users.accountSettings.discard.keepEditing") }}
+          </v-btn>
+          <v-btn variant="text" @click="answerLeaving(true)">
+            {{ t("jskit.users.accountSettings.discard.confirm") }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </section>
 </template>
 
 <style scoped>
 .settings-panel {
   overflow: hidden;
+}
+
+/* A dialog's headline is headline-small. */
+.settings-discard__headline {
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 2rem;
+  padding: 24px 24px 16px;
+  white-space: normal;
 }
 
 /* The list starts at the page's margin, under the bar's Up arrow: no padding of its own. */

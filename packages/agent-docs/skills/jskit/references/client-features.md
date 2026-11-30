@@ -578,6 +578,10 @@ editable while the record is read again, and it shows its `conflicts`, the
 fields whose server value changed under the person's change, with
 `EditConflictNotice` after its fields.**
 
+Its `hasUnsavedEdits` (`useAddEdit()`'s too) is true while a field differs from
+what the form last took, so Save can wait for a change and leaving can ask
+first; `discard()` (`useAddEdit()`'s `discardEdits()`) gives those values back.
+
 Why: a record is read again on a realtime event, when the window regains focus
 and on Retry; a write straight into the form replaced what the person had typed
 and not saved, without a word, and a field locked during the read dropped what

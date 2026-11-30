@@ -1,4 +1,4 @@
-import { ref, toRaw } from "vue";
+import { computed, ref, shallowRef, toRaw } from "vue";
 
 // A list or a plain record holds field values; any other object, such as a Date or a File, is one value.
 function isPlainRecord(value) {
@@ -52,13 +52,14 @@ function copyFields(fields) {
  * the form, and the form takes from it each field the person has not changed since it last took the server's
  * values. A field they changed keeps their value; when the server's value of it changed meanwhile, `conflicts` lists
  * the field with the server's value until the person takes it (`acceptServerValue`), keeps theirs
- * (`keepOwnValue`), saves it, or types the server's value.
+ * (`keepOwnValue`), saves it, or types the server's value. `hasUnsavedEdits` is true while a field differs from what
+ * the form last took, and `discard()` gives the form those values back.
  * @param {{ model: Record<string, unknown> }} options
  */
 function useUnsavedEdits({ model }) {
   const initial = copyFields(model);
   // The values the form last took from the server: at first its own initial values.
-  let taken = initial;
+  const taken = shallowRef(initial);
   /**
    * The record those values came from; a merge from another record starts the form over.
    * @type {string | undefined}
@@ -83,19 +84,36 @@ function useUnsavedEdits({ model }) {
     }
   }
 
-  // The form's initial values, as for a record never read: what a new record, or one with no data yet, starts from.
-  function reset() {
+  // Whether the person changed a field from what the form last took and has not saved it: a form's Save can wait for a
+  // change, and leaving the form can ask first.
+  const hasUnsavedEdits = computed(() => {
+    const keys = new Set([...Object.keys(model), ...Object.keys(taken.value)]);
+    return [...keys].some((key) => !sameValue(model[key], taken.value[key]));
+  });
+
+  // The form's fields become `values`, with no conflict left.
+  function restore(values) {
     for (const key of Object.keys(model)) {
-      if (!Object.hasOwn(initial, key)) {
+      if (!Object.hasOwn(values, key)) {
         delete model[key];
       }
     }
-    for (const [key, value] of Object.entries(initial)) {
+    for (const [key, value] of Object.entries(values)) {
       model[key] = copyValue(value);
     }
-    taken = initial;
-    takenRecord = undefined;
     conflicts.value = [];
+  }
+
+  // The form's initial values, as for a record never read: what a new record, or one with no data yet, starts from.
+  function reset() {
+    restore(initial);
+    taken.value = initial;
+    takenRecord = undefined;
+  }
+
+  /** The person gives up their unsaved edits: the form takes back the values it last took from the server. */
+  function discard() {
+    restore(taken.value);
   }
 
   // Gives the form what `writeLoaded` wrote of the server's values, for each field the person has not changed since
@@ -120,7 +138,7 @@ function useUnsavedEdits({ model }) {
         setConflict(key, value);
       }
     }
-    taken = loaded;
+    taken.value = loaded;
   }
 
   /**
@@ -133,7 +151,7 @@ function useUnsavedEdits({ model }) {
     if (takenRecord !== undefined && record !== takenRecord) {
       reset();
     }
-    mergeSince(writeLoaded, taken);
+    mergeSince(writeLoaded, taken.value);
     takenRecord = record;
   }
 
@@ -168,10 +186,12 @@ function useUnsavedEdits({ model }) {
 
   return {
     conflicts,
+    hasUnsavedEdits,
     captureFields,
     merge,
     mergeSaved,
     reset,
+    discard,
     acceptServerValue,
     keepOwnValue
   };

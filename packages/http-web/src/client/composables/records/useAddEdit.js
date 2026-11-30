@@ -235,6 +235,8 @@ function useAddEdit({
     conflicts: addEdit.conflicts,
     acceptServerValue: addEdit.acceptServerValue,
     keepOwnValue: addEdit.keepOwnValue,
+    hasUnsavedEdits: addEdit.hasUnsavedEdits,
+    discardEdits: addEdit.discardEdits,
     applyLoaded: addEdit.applyLoaded,
     refresh,
     resource: endpointResource,

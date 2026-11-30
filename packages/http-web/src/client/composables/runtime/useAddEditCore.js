@@ -179,6 +179,8 @@ function useAddEditCore({
     conflicts: edits.conflicts,
     acceptServerValue: edits.acceptServerValue,
     keepOwnValue: edits.keepOwnValue,
+    hasUnsavedEdits: edits.hasUnsavedEdits,
+    discardEdits: edits.discard,
     applyLoaded
   };
 }

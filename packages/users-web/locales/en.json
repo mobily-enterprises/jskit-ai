@@ -8,6 +8,12 @@
         "loadFailed": "Unable to load settings.",
         "retry": "Retry",
         "noSections": "No account settings sections are registered.",
+        "discard": {
+          "title": "Discard unsaved changes?",
+          "text": "Your changes haven't been saved.",
+          "keepEditing": "Keep editing",
+          "confirm": "Discard"
+        },
         "profile": {
           "title": "Profile",
           "previewSizePrefix": "Preview size:",

@@ -38,6 +38,9 @@ Exports
 Local functions
 - `isShown(section)`
 - `sectionTarget(value)`
+- `askBeforeLeaving()`
+- `answerLeaving(discard)`
+- `warnBeforeUnload(event)`
 
 ### `src/client/components/ProfileClientElement.vue`
 Exports

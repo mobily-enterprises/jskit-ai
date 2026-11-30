@@ -55,7 +55,8 @@ Sections are pages of the account surface, in Material 3's list-detail layout
 `/account/preferences`), both rendering `AccountSettingsClientElement`, which
 reads the section from the route's `section` param. The section page's parent
 is the list, the surface's `"/"`. A phone or medium window shows the list or one
-section, and Up returns from the section to the list; an expanded or large
+section, and the bar returns from the section to the list (a form's close, a
+section that is no form its Up arrow); an expanded or large
 window shows the list beside the open section, or beside the first section on
 the list's own page. A link to a section is its path, `/account/invites`, with
 `returnTo` in the query for Done.
@@ -83,10 +84,22 @@ windows) adds no heading: the app bar's title is the section's, under Up to the
 list. A section's content starts at the page's margin, with no side padding of
 its own.
 
-Each example section's Save is the app bar's primary action:
-`<ShellPageActions>` holds a `<ShellPageAction primary label="Save"
-type="submit" form="…">` that submits the section's form by its id, with
-`loading` and `pending` while it saves. The example profile section shows the
+A section's form is an edit form, as the guide's forms are. Its Save is the app
+bar's primary action: `<ShellPageActions>` holds a
+`<ShellPageAction primary label="Save profile" type="submit" form="…">` that
+submits the section's form by its id, with `loading` and `pending` while it
+saves. Save says what it saves and stays off until a field changes: each form
+in the runtime has `hasUnsavedEdits` (a ref), true while a field differs from
+what the form last took from the server. The section calls
+`useShellPageClose({ label: "Cancel", close: () => navigation.finish() })`, so
+the bar's Up arrow is its close (X), which leaves for the list; Sign-in methods,
+no form, keeps the arrow. Leaving a form with unsaved edits asks first: its
+close, Done, another section and the browser's Back open
+`AccountSettingsClientElement`'s "Discard unsaved changes?" dialog (Keep
+editing stays; Discard gives the form its saved values back and goes on), and
+closing or reloading the tab asks through the browser. The runtime's
+`hasUnsavedEdits` and `discardEdits()` cover its three forms; a section with a
+form of its own asks the same way only through its own guard. The example profile section shows the
 avatar in `primary-container` with **Change avatar** (**Add avatar** without
 one), a filled tonal button in `secondary-container`, beside it, Display name
 with its leading icon in Material 3's 56dp outlined field, and the email, which
@@ -114,10 +127,10 @@ provider offers provider linking (`providerLinking` in its capabilities).
 - The route and placement owner agree.
 - The account surface renders in its own layout, `src/pages/account.vue`
   (`ShellLayout` around `<RouterView />`, `meta.jskit.surface: "account"`), so
-  the settings page's title and Up arrow are in the top app bar. Up is the
-  page's only way out; `AccountSettingsClientElement` adds a Done action only
-  where Up can't go back (no parent, a section beside the list on a wide
-  window, or a returnTo on another origin).
+  the settings page's title and Up arrow are in the top app bar. Up (a form's
+  close) is the page's only way out; `AccountSettingsClientElement` adds a Done
+  action only where Up can't go back (no parent, a section beside the list on a
+  wide window, or a returnTo on another origin).
   With no navigation items, the surface shows no navigation bar, rail or drawer.
 - Each section has its own address, `/account/<section>`, served by
   `src/pages/account/[section].vue` with parent `"/"`; nothing selects a
@@ -140,8 +153,10 @@ notification vocabulary while keeping server-owned validation authoritative.
 Navigate away and back with warm cache, exercise browser back/forward, save and
 clear fields, verify toast errors, inspect skeleton geometry, and test keyboard
 operation at compact and expanded widths. At 390 px check that the list and a
-section show one at a time and Up returns from the section to the list; at
-1280 px that the list shows beside the open section, with no Up.
+section show one at a time and the bar's close (X) returns from a form section
+to the list; at 1280 px that the list shows beside the open section, with no Up.
+Check that Save stays off until a field changes, and that leaving a changed form
+by its close, another section, Back or closing the tab asks first.
 
 ## Avoid
 

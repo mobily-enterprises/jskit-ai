@@ -3,6 +3,8 @@ import { computed } from "vue";
 import EditConflictNotice from "@jskit-ai/http-web/client/components/EditConflictNotice";
 import ShellPageAction from "@jskit-ai/shell-web/client/components/ShellPageAction";
 import ShellPageActions from "@jskit-ai/shell-web/client/components/ShellPageActions";
+import { useShellPageClose } from "@jskit-ai/shell-web/client/composables/useShellPageClose";
+import { useShellNavigation } from "@jskit-ai/shell-web/client/navigation/useShellNavigation";
 
 const props = defineProps({
   runtime: {
@@ -12,6 +14,11 @@ const props = defineProps({
 });
 
 const notifications = props.runtime.notifications;
+
+// An edit form, as the guide's forms are: the app bar's Up arrow is its close (X), Cancel, which leaves for the list;
+// the settings ask first when the form has unsaved edits.
+const navigation = useShellNavigation();
+useShellPageClose({ label: "Cancel", close: () => navigation.finish() });
 
 // The settings read again (another session saved them) keep what the person switched; the notice names each switch
 // whose server value changed meanwhile.
@@ -24,15 +31,17 @@ const conflictItems = computed(() =>
 <template>
   <div class="account-settings-section">
     <div class="account-settings-section__body">
-      <!-- Save is the app bar's primary action, as Material 3 puts a form's Save; it submits this form by its id. -->
+      <!-- Save is the app bar's primary action, as Material 3 puts a form's Save; it submits this form by its id. It says
+           what it saves, and stays off until a field changes. -->
       <ShellPageActions>
         <ShellPageAction
           primary
-          label="Save"
+          label="Save notifications"
           type="submit"
           form="account-settings-notifications-form"
           :loading="notifications.isSaving.value"
           :pending="notifications.isSaving.value || notifications.isRefreshing.value"
+          :disabled="!notifications.hasUnsavedEdits.value"
         />
       </ShellPageActions>
       <v-form id="account-settings-notifications-form" @submit.prevent="notifications.submit" novalidate>

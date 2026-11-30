@@ -51,6 +51,10 @@ submissions remain blocked during both.
 - `applyLoaded(payload)`: gives the form a record another read loaded, as the
   account settings' one read of all its forms does, keeping unsaved edits the
   same way.
+- `hasUnsavedEdits`: true while a field differs from what the form last took
+  from the server (a read, or a save's answer), so a form's Save can wait for a
+  change and leaving can ask first; `discardEdits()` gives the form those
+  values back and ends its conflicts.
 
 For guidance beside a custom button, set `addEditOptions.validationFeedback`
 to `false` on `useCrudAddEditScreen()` or `useCrudAddEdit()`. With `useAddEdit()`,

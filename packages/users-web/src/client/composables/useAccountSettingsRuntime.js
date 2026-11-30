@@ -458,6 +458,8 @@ function useAccountSettingsRuntime() {
     conflicts: computed(() => profileAddEdit.conflicts),
     acceptServerValue: profileAddEdit.acceptServerValue,
     keepOwnValue: profileAddEdit.keepOwnValue,
+    // A field the person changed and has not saved: Save waits for one.
+    hasUnsavedEdits: computed(() => profileAddEdit.hasUnsavedEdits),
     isSaving: savingProfile,
     isDeletingAvatar: deletingAvatar,
     isRefreshing: refreshingSettings,
@@ -472,6 +474,7 @@ function useAccountSettingsRuntime() {
     conflicts: computed(() => preferencesAddEdit.conflicts),
     acceptServerValue: preferencesAddEdit.acceptServerValue,
     keepOwnValue: preferencesAddEdit.keepOwnValue,
+    hasUnsavedEdits: computed(() => preferencesAddEdit.hasUnsavedEdits),
     isSaving: savingPreferences,
     isRefreshing: refreshingSettings,
     // Plain arrays for v-select items; the getters follow the active language.
@@ -500,6 +503,7 @@ function useAccountSettingsRuntime() {
     conflicts: computed(() => notificationsAddEdit.conflicts),
     acceptServerValue: notificationsAddEdit.acceptServerValue,
     keepOwnValue: notificationsAddEdit.keepOwnValue,
+    hasUnsavedEdits: computed(() => notificationsAddEdit.hasUnsavedEdits),
     isSaving: savingNotifications,
     isRefreshing: refreshingSettings,
     submit: submitNotifications
@@ -513,9 +517,21 @@ function useAccountSettingsRuntime() {
     unlink: unlinkSignInMethod
   };
 
+  // The forms' unsaved edits, which only the open section's form can hold: leaving the settings asks first, and
+  // discarding gives every form back what it last took from the server.
+  const forms = [profileAddEdit, preferencesAddEdit, notificationsAddEdit];
+  const hasUnsavedEdits = computed(() => forms.some((form) => form.hasUnsavedEdits));
+  function discardEdits() {
+    for (const form of forms) {
+      form.discardEdits();
+    }
+  }
+
   return {
     backTarget,
     backNavigationTarget,
+    hasUnsavedEdits,
+    discardEdits,
     loadingSettings,
     refreshingSettings,
     settingsLoadError,
