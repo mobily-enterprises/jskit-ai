@@ -302,6 +302,15 @@ dialog, chip or FAB.
 
 ## Colour
 
+- **Colour roles carry hierarchy, identity and state.** `primary-container`,
+  `secondary-container` and `tertiary-container`, with their `on-*` text, mark
+  what draws the eye or tells kinds apart: a record's avatar (one container per
+  kind, or an app colour's, such as `soups-container`), a section's icon tile,
+  the screen's key figure on its own tonal tile, the selected or current item.
+  A figure, banner or chip whose meaning is a state takes a status container
+  (`error-container`, `warning-container`, `success-container`,
+  `info-container`). Primary records are `variant="elevated"` cards that lift
+  off a tinted panel (`surface-container`).
 - Use semantic roles through Vuetify props, classes and
   `rgb(var(--v-theme-<role>))`; never a raw colour value in a component.
 - Text in an `on-*` role uses its class or a `color` prop
@@ -317,6 +326,72 @@ dialog, chip or FAB.
   cards or sheets.
 - Keep WCAG AA contrast in both schemes. Use elevation `0` through `5` and
   component variants instead of arbitrary shadows.
+
+## A finished screen
+
+A screen of text on neutral surfaces, with no icons, no colour role carrying
+meaning and no focal point, is unfinished, even when it breaks no rule on this
+page. A finished screen has:
+
+- **Icons:** a leading icon on each list and detail row that names a kind of
+  thing (person, company, email, address, date, amount, document); an avatar
+  (initials or an icon) in a container colour heading each record, and a tonal
+  icon tile heading each section; icons on status chips, and on buttons where
+  they help scanning; an icon in every banner and every empty, error and
+  blocked state.
+- **Hierarchy:** the key figure or name in a headline or display role, on its
+  own tonal tile: `primary-container`, `surface-container-highest` at zero,
+  `error-container` with an icon when owing. Labels sit in a quieter role than
+  their values: a detail row's value is its title, its label the subtitle.
+- **State in its own container:** a warning is a full-width tonal banner with
+  its icon, never a line of small text; a done status is a chip in
+  `success-container`.
+- **One focal point in colour per screen;** the rest stays calm on surface
+  tones. Colour and icons add to a label, never replace it.
+
+Before, text on one grey surface:
+
+```vue
+<v-card>
+  <v-card-title>{{ client.name }}</v-card-title>
+  <v-card-text>
+    <div class="text-headline-small">{{ client.balance }}</div><div>Balance</div>
+    <div>{{ client.email }}</div><div>Email</div>
+    <div>No contact: choose one in Edit.</div>
+  </v-card-text>
+  <v-card-actions>Quote sent · No invoice yet</v-card-actions>
+</v-card>
+```
+
+After (`tileColor` is `error-container` when owing, `surface-container-highest`
+at zero, else `primary-container`):
+
+```vue
+<v-card variant="elevated">
+  <v-card-item :title="client.name" :subtitle="client.kind">
+    <template #prepend><v-avatar color="primary-container" :text="client.initials" /></template>
+  </v-card-item>
+  <v-card-text>
+    <v-card :color="tileColor" class="pa-4">
+      <div class="text-label-large">
+        <v-icon v-if="client.owing" icon="$error" size="small" />
+        {{ client.owing ? "Balance outstanding" : "Balance" }}
+      </div>
+      <div class="text-headline-medium">{{ client.balance }}</div>
+    </v-card>
+    <v-list>
+      <v-list-item prepend-icon="$person" :title="client.contact" subtitle="Contact" />
+      <v-list-item prepend-icon="$mail" :title="client.email" subtitle="Email" />
+      <v-list-item prepend-icon="$receiptLong" :title="client.billingAddress" subtitle="Billing address" />
+    </v-list>
+    <v-alert v-if="!client.contact" type="warning" variant="tonal" text="No contact: choose one in Edit." />
+  </v-card-text>
+  <v-card-actions>
+    <v-chip color="success-container" variant="flat" prepend-icon="$checkCircle">Quote sent</v-chip>
+    <v-chip prepend-icon="$schedule">No invoice yet</v-chip>
+  </v-card-actions>
+</v-card>
+```
 
 ## Lists, records and forms
 
@@ -488,7 +563,8 @@ Run this behavior-preserving audit over every affected screen:
    every rule in Navigation and Up holds.
 3. Find parallel components, duplicated state chrome, page-local themes, raw
    visual constants, CSS against Vuetify internals, nested generic cards,
-   borders instead of tones, Material 2 typography, and desktop-only layout;
+   borders instead of tones, Material 2 typography, desktop-only layout, and
+   screens of text with no icons, colour roles or focal point;
    check states, focus, labels, targets, contrast and reduced motion against
    the rules above.
 4. Correct issues at the narrowest established owner. Consolidate only truly

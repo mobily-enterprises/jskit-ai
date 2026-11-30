@@ -198,6 +198,23 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   assert.equal(materialReference.match(/^- \*\*[^*]+\*\* Right: [\s\S]*?\sWrong:\s/gmu)?.length, 8);
   assert.match(materialReference, /Each inner page declares its parent once,\*\* as route meta `jskit\.parent`/u);
   assert.match(materialReference, /jskit check m3/u);
+  // Rules alone produced screens that broke none of them and were still text on one grey surface, with no icons and
+  // nothing to look at first, through round after round of review: the guide says what a finished screen has, with
+  // the colour roles, icons and type roles that carry its hierarchy, and an example of a record card before and after.
+  for (const phrase of [
+    "Colour roles carry hierarchy, identity and state.",
+    "## A finished screen",
+    "is unfinished, even when it breaks no rule on this page",
+    "a leading icon on each list and detail row that names a kind of thing",
+    "the key figure or name in a headline or display role, on its own tonal tile",
+    "One focal point in colour per screen",
+    "<v-avatar color=\"primary-container\" :text=\"client.initials\" />",
+    "<v-list-item prepend-icon=\"$mail\" :title=\"client.email\" subtitle=\"Email\" />",
+    "type=\"warning\" variant=\"tonal\"",
+    "<v-chip color=\"success-container\" variant=\"flat\" prepend-icon=\"$checkCircle\">"
+  ]) {
+    assert.match(materialReference, phrasePattern(phrase), phrase);
+  }
   assert.doesNotMatch(operationalSource, /previous page by default|traverse-history/u);
   const uiPassReference = references.find(({ file }) => file === "ui-pass.md").source;
   for (const scope of ["## 1. The changes", "## 2. A section", "## 3. The whole app"]) {
@@ -205,6 +222,7 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   }
   assert.match(uiPassReference, /390, 768 and 1280 wide, in\s+light and dark/u);
   assert.match(uiPassReference, /Navigation is must-fix at every scope/u);
+  assert.match(uiPassReference, phrasePattern("a screen that is still text on neutral surfaces"));
   assert.equal(uiPassReference.match(/^Example: /gmu)?.length, 3);
   const passReference = (file) => references.find((reference) => reference.file === file).source;
   const identityReference = passReference("visual-identity.md");
@@ -347,9 +365,12 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   // browser run names its declared test target, with the target's declaration, keeps specs that write off the
   // development target, and Application operations keeps verification output small; 71 KiB since the Material 3
   // audit covers screen sizes once each: the journeys at desktop, at phone where their steps differ, and layout checks
-  // at compact, medium and expanded widths, reloading a page that decides its layout at first load).
-  assert.ok(Buffer.byteLength(operationalSource) <= 71 * 1024);
-  assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 46 * 1024);
+  // at compact, medium and expanded widths, reloading a page that decides its layout at first load; 82 and 55 KiB,
+  // which the owner approved on 30 Nov for richer guidance rather than squeezing it, since the Material 3 rules say
+  // what a finished screen has, with the colour roles, icons and type roles that carry its hierarchy and a record card
+  // before and after: 73.8 and 49.5 KiB then, with about 10% to spare).
+  assert.ok(Buffer.byteLength(operationalSource) <= 82 * 1024);
+  assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 55 * 1024);
 });
 
 test("the published JSKIT skill remains self-contained after relocation", async (t) => {
