@@ -169,11 +169,15 @@ async function assistantServer(t, steps, { actions: applicationActions = [] } = 
     await eventually(() => opened.events.some(event => event.type === "meta"), "The stream names its conversation first");
     return opened.events.find(event => event.type === "meta").conversationId;
   }
+  // The server's open connections: a stream's closes there once the server has seen its browser leave.
+  function connections() {
+    return new Promise((resolve, reject) => app.server.getConnections((error, count) => (error ? reject(error) : resolve(count))));
+  }
   // The name the model calls an application action by, as the assistant's surface offers it.
   function toolName(actionId) {
     return toolCatalog.resolveToolSet({ actor: { id: "1" }, surface: "assistant" }).tools.find(tool => tool.actionId === actionId).name;
   }
-  return { model, stream, stop, conversationOf, toolName, turnRequests: () => db("assistant_turn_requests").orderBy("id") };
+  return { model, stream, stop, conversationOf, connections, toolName, turnRequests: () => db("assistant_turn_requests").orderBy("id") };
 }
 
 export { answer, assistantServer, callsTool, eventually, slowDraftTool };

@@ -32,11 +32,11 @@ test("a turn's request sent again says while the turn runs that it still runs, t
   assert.deepEqual([f.model.requests.length, tool.calls], [2, 1], "Neither the model nor the tool runs again");
 });
 
-test("a message whose browser leaves while it waits for the running turn ends as stopped, and its replay says so", async t => {
+test("a message whose browser leaves while it waits for the running turn still runs once that turn has ended, and its replay shows its answer", async t => {
   const tool = slowDraftTool(t);
   let draftTool = "";
-  const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Draft 143 is saved.")],
-    { actions: [tool.action] });
+  const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Draft 143 is saved."),
+    () => answer("Sent to the agent.")], { actions: [tool.action] });
   draftTool = f.toolName("drafts.write");
   const first = f.stream({ messageId: "draft", input: "Draft a reply to the vessel's agent" });
   await tool.started.promise;
@@ -46,14 +46,16 @@ test("a message whose browser leaves while it waits for the running turn ends as
   const leaving = new AbortController();
   const waiting = f.stream(request, { signal: leaving.signal });
   await eventually(() => waiting.events.length > 0, "The waiting message's stream starts at once");
+  const open = await f.connections();
   leaving.abort();
-  await eventually(async () => (await f.turnRequests())[1]?.status === "aborted", "The waiting message is saved as stopped");
+  await waiting.ended;
+  await eventually(async () => (await f.connections()) < open, "The server sees the browser leave");
 
   tool.finish.resolve();
   assert.equal((await first.ended).at(-1).status, "completed", "The running turn goes on");
+  await eventually(async () => (await f.turnRequests())[1]?.status === "completed", "The waiting message runs once that turn has ended");
   const replayed = await f.stream(request).ended;
-  assert.deepEqual(replayed.map(event => event.type), ["meta", "error", "done"], JSON.stringify(replayed));
-  assert.deepEqual([replayed[1].code, replayed[1].messageCode, replayed[2].status],
-    ["assistant_stream_aborted", "assistant.runtime.request.cancelled", "aborted"]);
-  assert.equal(f.model.requests.length, 2, "The model never hears the message that left");
+  assert.deepEqual(replayed.map(event => event.type), ["meta", "assistant_message", "done"], JSON.stringify(replayed));
+  assert.deepEqual([replayed[1].text, replayed[2].status], ["Sent to the agent.", "completed"]);
+  assert.equal(f.model.requests.length, 3);
 });
