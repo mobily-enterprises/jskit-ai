@@ -55,6 +55,10 @@ useShellPageTitle(() =>
   !twoPane.value && shownSection.value ? text(shownSection.value.title) : t("jskit.users.accountSettings.title")
 );
 
+// The detail pane is open on a section's page, and on a wide window on the list's own page too, where the first section
+// shows beside the list: both draw the same bar, with no Up to the list beside them (Done is the way out).
+const detailOpen = computed(() => Boolean(openSection.value || (twoPane.value && shownSection.value)));
+
 function isShown(section) {
   return shownSection.value?.value === section.value;
 }
@@ -144,17 +148,17 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
         </template>
         <template v-else>
           <v-progress-linear v-if="runtime.refreshingSettings.value" indeterminate class="mb-4" />
-          <ShellListDetail :detail-open="Boolean(openSection)">
+          <ShellListDetail :detail-open="detailOpen">
             <template #list>
               <!-- Whose account this is: its avatar in a container colour, its name and its email. -->
               <div class="settings-account" data-testid="account-settings-account">
                 <v-avatar color="primary-container" size="40">
                   <v-img v-if="runtime.profile.avatar.effectiveUrl" :src="runtime.profile.avatar.effectiveUrl" cover />
-                  <span v-else class="text-title-medium">{{ runtime.profile.initials.value }}</span>
+                  <span v-else class="text-title-medium">{{ runtime.account.initials.value }}</span>
                 </v-avatar>
                 <div class="settings-account__names">
-                  <p class="settings-account__name text-headline-small">{{ runtime.profile.form.displayName }}</p>
-                  <p class="settings-account__email text-body-medium on-surface-variant">{{ runtime.profile.form.email }}</p>
+                  <p class="settings-account__name text-headline-small">{{ runtime.account.saved.displayName }}</p>
+                  <p class="settings-account__email text-body-medium on-surface-variant">{{ runtime.account.saved.email }}</p>
                 </div>
               </div>
               <v-list nav class="settings-section-list">
@@ -233,8 +237,10 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
         <v-card-title :id="discardTitleId" class="settings-discard__headline">
           {{ t("jskit.users.accountSettings.discard.title") }}
         </v-card-title>
-        <v-card-text>
-          <p :id="discardTextId" class="mb-0">{{ t("jskit.users.accountSettings.discard.text") }}</p>
+        <v-card-text class="settings-discard__text">
+          <p :id="discardTextId" class="mb-0">
+            {{ t("jskit.users.accountSettings.discard.text", { section: shownSection ? text(shownSection.title) : "" }) }}
+          </p>
         </v-card-text>
         <v-card-actions>
           <v-spacer />
@@ -255,13 +261,17 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
   overflow: hidden;
 }
 
-/* A dialog's headline is headline-small. */
+/* A dialog's headline is headline-small, its supporting text 16dp under it. */
 .settings-discard__headline {
   font-size: 1.5rem;
   font-weight: 400;
   line-height: 2rem;
   padding: 24px 24px 16px;
   white-space: normal;
+}
+
+.settings-discard__text {
+  padding-top: 0;
 }
 
 /* The list starts at the page's margin, under the bar's Up arrow: no padding of its own. */

@@ -137,6 +137,12 @@ function useAccountSettingsRuntime() {
   const profileInitials = computed(
     () => personInitials(profileForm.displayName || profileForm.email) || t("jskit.users.accountSettings.profile.initialsFallback")
   );
+  // The account as the server has it, which the settings page's header shows; the profile form holds what the person
+  // types and has not saved.
+  const savedAccount = reactive({ displayName: "", email: "" });
+  const savedAccountInitials = computed(
+    () => personInitials(savedAccount.displayName || savedAccount.email) || t("jskit.users.accountSettings.profile.initialsFallback")
+  );
 
   const themeOptions = computed(() => translateOptions(THEME_OPTIONS));
   const localeOptions = computed(() => resolveLocaleOptions(savedLocale.value));
@@ -343,6 +349,8 @@ function useAccountSettingsRuntime() {
   // what the person changed and has not saved, and the rest of the page shows what the server holds.
   function applySettingsData(payload) {
     const data = normalizeSettingsPayload(payload);
+    savedAccount.displayName = String(data.profile?.displayName || "");
+    savedAccount.email = String(data.profile?.email || "");
     profileAddEdit.applyLoaded(data);
     preferencesAddEdit.applyLoaded(data);
     notificationsAddEdit.applyLoaded(data);
@@ -532,6 +540,7 @@ function useAccountSettingsRuntime() {
     backNavigationTarget,
     hasUnsavedEdits,
     discardEdits,
+    account: { saved: savedAccount, initials: savedAccountInitials },
     loadingSettings,
     refreshingSettings,
     settingsLoadError,

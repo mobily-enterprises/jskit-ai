@@ -10,7 +10,7 @@
         "noSections": "No account settings sections are registered.",
         "discard": {
           "title": "Discard unsaved changes?",
-          "text": "Your changes haven't been saved.",
+          "text": "Your changes to {section} will be lost.",
           "keepEditing": "Keep editing",
           "confirm": "Discard"
         },

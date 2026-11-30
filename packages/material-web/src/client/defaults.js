@@ -125,23 +125,30 @@ const materialDefaults = Object.freeze({
   },
   // Outlined fields keep Vuetify's line for their supporting text, as a Material 3 text field does, so an error or
   // hint appears in place without moving what is below it. A field outside a form (a search box, a filter, a
-  // composer) sets `hide-details` itself.
+  // composer) sets `hide-details` itself. A focused field draws its outline and label in primary, as a Material 3 text
+  // field does (Vuetify uses `color` only while the field is focused; without it the focus was on-surface).
   VAutocomplete: {
+    color: "primary",
     variant: "outlined"
   },
   VCombobox: {
+    color: "primary",
     variant: "outlined"
   },
   VFileInput: {
+    color: "primary",
     variant: "outlined"
   },
   VSelect: {
+    color: "primary",
     variant: "outlined"
   },
   VTextarea: {
+    color: "primary",
     variant: "outlined"
   },
   VTextField: {
+    color: "primary",
     variant: "outlined"
   },
   VCheckbox: {
