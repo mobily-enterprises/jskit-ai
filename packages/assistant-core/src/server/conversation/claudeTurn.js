@@ -11,6 +11,7 @@ import { createClaudePromptDelivery } from "./claudePromptDelivery.js";
 import { createClaudeConversationGoals } from "./claudeConversationGoals.js";
 import { createClaudeSessionCleanup } from "./claudeSessionCleanup.js";
 import { normalizeNullableText } from "./normalize.js";
+import { messagesFromCursor } from "./nativeOutputCursor.js";
 
 // Claude records an admitted prompt in its history, and only a send in
 // progress writes prompts to a live process. With neither left, a prompt
@@ -498,8 +499,10 @@ export function createClaudeConversationOwner({
     const requestIds = new Map((input.requestMessageIds || [input.messageId]).filter(id => typeof id === "string" && id)
       .map(id => [claudeNativeMessageId(id), id]));
     const admitted = history.userIds.includes(claudeNativeMessageId(input.messageId || ""));
-    return { ...entry.nativeTurn.readResult(), ok: true,
-      messages: [...messages.values()].map(message => ({ ...message,
+    // Given a record's cursor (`after`), only the messages from the cursor's on, when it is still at its settled place.
+    const { messages: shown, fromCursor } = messagesFromCursor([...messages.values()], input.after);
+    return { ...entry.nativeTurn.readResult(), ok: true, ...(fromCursor ? { fromCursor } : {}),
+      messages: shown.map(message => ({ ...message,
         ...(message.userId ? { requestMessageId: requestIds.get(message.userId) || "" } : {}) })), text: current.text || history.text,
       admitted, notAdmitted: !admitted && Boolean(input.messageId) && !promptCanStillArrive(entry, claudeNativeMessageId(input.messageId)) };
   }

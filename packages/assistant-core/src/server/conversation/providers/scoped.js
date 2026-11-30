@@ -273,7 +273,7 @@ async function readNativeOutput(options, context, record, cursor) {
     requestTurns = requestTurnsOf(turns);
     savedIds = new Set(turns.flatMap(turn => turn.messages.flatMap(message => [message.messageId, message.outputId].filter(Boolean))));
   }
-  const response = requireSuccess(await operations.readConversation(sessionId, records.input(record, {
+  const { fromCursor, ...response } = requireSuccess(await operations.readConversation(sessionId, records.input(record, {
     requestMessageIds: [...new Set([...requestTurns.keys(), record.messageId].filter(Boolean))],
     ...(cursor ? persistentConversationReadAfter(record) : {})
   }), context));
@@ -282,7 +282,7 @@ async function readNativeOutput(options, context, record, cursor) {
   let base = 0;
   let start = 0;
   if (cursor?.lastId) {
-    if (response.fromCursor === true && nativeOutputKey(messages[0]) === cursor.lastId) [base, start] = [cursor.settled - 1, 1];
+    if (fromCursor === true && nativeOutputKey(messages[0]) === cursor.lastId) [base, start] = [cursor.settled - 1, 1];
     else if (nativeOutputKey(messages[cursor.settled - 1]) === cursor.lastId) start = cursor.settled;
     else return null;
   }

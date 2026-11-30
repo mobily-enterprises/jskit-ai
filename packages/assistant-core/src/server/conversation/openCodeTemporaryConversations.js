@@ -7,6 +7,7 @@ import {
 import { openCodeServerForDirectory } from "./openCodeNativeSession.js";
 import { observePreparedEvents } from "./openCodeTurnMonitor.js";
 import { normalizeNullableText } from "./normalize.js";
+import { messagesFromCursor, nativeOutputKey } from "./nativeOutputCursor.js";
 
 /** The target, with its server bound to a prepared conversation's own directory when it has one. */
 function scopedTarget(target, prepared) {
@@ -63,7 +64,7 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
     if (!target) throw prepared.readUnavailable();
     if (!input.persistent) return prepared.projectResult(
       await readConversation(target, conversationId, tracked, {}, prepared.readError), tracked?.executionProfile);
-    return readPersistentConversation(target, conversationId, tracked, prepared.messages).catch(prepared.failure);
+    return readPersistentConversation(target, conversationId, tracked, prepared.messages, input.after).catch(prepared.failure);
   }
 
   async function waitPreparedConversationTurn(prepared, input) {
@@ -162,16 +163,27 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
     };
   }
 
-  async function readPersistentConversation(target, conversationId, tracked, projection) {
+  /**
+   * A persistent conversation's native rows. Given a record's cursor (`after`), only the newest pages back to the one
+   * holding the cursor's message and a request; a session's rows only grow, so nothing before them changed. A cursor
+   * whose message OpenCode no longer holds reads every row.
+   */
+  async function readPersistentRows(client, conversationId, projection, after) {
+    if (!after?.lastId) return openCodeMessageRows(await client.messages(conversationId));
+    return openCodeMessageRows(await readOpenCodeMessagesUntil(client, conversationId, rows => rows.some(row => row.type === "user") &&
+      openCodePersistentConversationMessages(rows, projection.messageId).some(message => nativeOutputKey(message) === after.lastId)));
+  }
+
+  async function readPersistentConversation(target, conversationId, tracked, projection, after) {
     const { readError } = projection;
     let status = await target.server.client.sessionStatus(conversationId);
     if (!tracked && status.type !== "idle") {
       await processOwner.stopUnobservedSession(target, conversationId);
       status = { type: "idle" };
     }
-    const rows = openCodeMessageRows(await target.server.client.messages(conversationId));
+    const rows = await readPersistentRows(target.server.client, conversationId, projection, after);
     const result = openCodeLastAssistantResult(rows, { readError });
-    const messages = openCodePersistentConversationMessages(rows, projection.messageId);
+    const read = messagesFromCursor(openCodePersistentConversationMessages(rows, projection.messageId), after, { anywhere: true });
     const runId = tracked?.inputMessageId || [...rows].reverse().find((row) => row.type === "user")?.id || "";
     // The application marks the run a previous server's shutdown left: that
     // run's native abort is the shutdown's interruption, not its failure, and
@@ -188,7 +200,7 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
     return {
       conversationId,
       ok: true,
-      messages,
+      ...read,
       text: result.text,
       admitted: Boolean(projection.inputMessageId && rows.some((row) => row.id === projection.inputMessageId)),
       error: stoppedByShutdown ? "" : normalizeNullableText(tracked?.error?.message) || result.error,

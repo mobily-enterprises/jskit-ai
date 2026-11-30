@@ -588,6 +588,9 @@ Exports
 - `type CodexConversationResult`
 - `type CodexProviderBorrow`
 - `type CodexConversationCommands`
+Local functions
+- `codexTurnMessages(conversationId, turn, messageId)`
+- `readCodexTurns(provider, conversationId, after, messageId)`
 
 ### `src/server/conversation/codexConversationStops.js`
 Exports
