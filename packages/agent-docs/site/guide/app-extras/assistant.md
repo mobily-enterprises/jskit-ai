@@ -891,6 +891,16 @@ a request automatically: a tool may already have changed application data.
 This protects against duplicate execution; it cannot guarantee completion after
 a process crash. The browser does not automatically resubmit ambiguous work.
 
+While a chat stream is open, its route sends an empty line every 15 seconds,
+which every NDJSON reader skips, so a proxy's idle timeout (60 seconds at an
+AWS load balancer and nginx's default `proxy_read_timeout`, 100 seconds at
+Cloudflare) never closes a turn whose tool or model works longer than that
+without a word. The heartbeat starts with the stream's first event and stops
+when the route ends the stream. A message that waits for the conversation's
+running turn (see Database surface client behavior below) sends nothing, not
+even its response headers, until that turn ends, so a wait longer than a
+proxy's idle timeout can still be cut there.
+
 An application action whose outcome cannot be verified stops inference and
 keeps its durable reservation. Inspect the action's target before requesting a
 new execution; ordinary model retry and failure recovery cannot turn an unknown

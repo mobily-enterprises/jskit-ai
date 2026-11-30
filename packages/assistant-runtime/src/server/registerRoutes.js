@@ -31,6 +31,11 @@ import { errorMessageFields, errorStatus, exposedAppErrorDetails } from "./suppo
 import { ASSISTANT_STREAM_WRITER_METHODS } from "./support/assistantStreamWriter.js";
 import { requireWorkspaceAssistantRouteParams, resolveRouteRequestState } from "./support/assistantRouteContext.js";
 
+// A proxy closes a response that sends nothing for its idle timeout (60 s at an AWS load balancer and nginx, 100 s at
+// Cloudflare), and a tool or the model can work longer than that without a word. An open chat stream sends an empty
+// line this often, which every NDJSON reader skips.
+const STREAM_HEARTBEAT_INTERVAL_MS = 15_000;
+
 function sendPreStreamErrorResponse(reply, error) {
   const statusCode = errorStatus(error);
   const safeStatusCode = Number.isInteger(statusCode) && statusCode >= 400 && statusCode <= 599 ? statusCode : 500;
@@ -153,6 +158,8 @@ function registerRuntimeRoutes(
       };
 
       let streamStarted = false;
+      // The stream's heartbeat, from its first event until the route ends it.
+      let heartbeat;
 
       function ensureStreamStarted() {
         if (streamStarted) {
@@ -167,6 +174,7 @@ function registerRuntimeRoutes(
           reply.raw.flushHeaders();
         }
         streamStarted = true;
+        heartbeat = setInterval(() => reply.raw.write("\n"), STREAM_HEARTBEAT_INTERVAL_MS);
       }
 
       function sendStreamEvent(payload = {}) {
@@ -216,6 +224,7 @@ function registerRuntimeRoutes(
         });
         endNdjson(reply);
       } finally {
+        clearInterval(heartbeat);
         reply.raw.off("close", closeListener);
       }
     }
