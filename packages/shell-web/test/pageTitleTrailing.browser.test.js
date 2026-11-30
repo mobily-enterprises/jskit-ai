@@ -121,8 +121,9 @@ test("a job page's status chips sit right after its title in a 1280px top app ba
     { chips: [], titleClipped: false, overflows: false }, `390px: ${JSON.stringify(phone)}`);
 });
 
-test("the title gives up its width first: beside the chips and two actions in a 1280px bar, a long title ends in an ellipsis, keeps its floor while an action folds, and the chips stay whole", options, async (t) => {
-  const page = await openPage(t, `/home/job?actions=2&title=${encodeURIComponent(LONG_TITLE)}`, { width: 1280, height: 900 });
+test("the title gives up its width first: beside the chips, two actions and whs2's six items in a 1280px bar, a long title ends in an ellipsis and keeps its floor while the actions fold, and the chips stay whole", options, async (t) => {
+  // Without the chips counted, the bar kept both actions and left the title 91px, under its floor.
+  const page = await openPage(t, `/home/job?actions=2&topRight=6&title=${encodeURIComponent(LONG_TITLE)}`, { width: 1280, height: 900 });
   await expect(page.getByTestId("jskit-shell-page-title")).toHaveText(LONG_TITLE);
   await expect(page.getByTestId("jskit-shell-page-title")).toHaveCSS("text-overflow", "ellipsis");
 
@@ -146,8 +147,9 @@ test("the title gives up its width first: beside the chips and two actions in a 
     actionsClipped: 0
   }, at);
   assert.ok(bar.titleWidth >= Math.min(bar.wholeTitle, WIDE_TITLE_FLOOR) - 1, `${at}: the title keeps its floor beside the chips`);
-  // Every action is in the bar or, folded to make that room, in More actions.
+  // The last actions fold into More actions to make that room; every action is in the bar or there.
   const folded = ["Edit job", "Duplicate job"].slice(bar.actionsInBar.length);
+  assert.ok(folded.length > 0, `${at}: an action folds to keep the chips whole beside the title's floor`);
   assert.deepEqual(bar.actionsInBar, ["Edit job", "Duplicate job"].slice(0, bar.actionsInBar.length), at);
   assert.equal(bar.menuButton, folded.length > 0, `${at}: More actions holds the folded actions`);
   if (folded.length > 0) {
