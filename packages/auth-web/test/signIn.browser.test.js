@@ -729,6 +729,11 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   // title, then the reason and what to do. No line of small text outside it repeats or carries it.
   const failure = page.getByRole("alert");
   await expect(failure.locator(".v-alert-title")).toHaveText("This device may still be signed in");
+  // The banner's title is title-medium, a line under the page's headline rather than a second one.
+  assert.deepEqual(
+    await failure.locator(".v-alert-title").evaluate((title) => [getComputedStyle(title).fontSize, getComputedStyle(title).fontWeight]),
+    ["16px", "500"]
+  );
   await expect(failure).toContainText("Sign-out service down.");
   await expect(failure).toContainText("Try again before you leave this device.");
   await expect(page.getByRole("heading", { level: 1, name: "Sign-out didn't finish" })).toBeVisible();
@@ -1377,12 +1382,25 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
   await page.goto("/auth/login");
   const remember = page.getByRole("checkbox", { name: "Remember this account on this device" });
   await expect(remember).toHaveAccessibleDescription("Shows your account here next time. It doesn't keep you signed in.");
+  // Its hint starts where its label does, as a checkbox's supporting text does, and Sign in keeps 16px from it.
   const target = await remember.evaluate((input) => {
     const control = input.closest(".v-selection-control");
     const layer = control.querySelector(".v-selection-control__input").getBoundingClientRect();
-    return { layer: [Math.round(layer.width), Math.round(layer.height)], row: Math.round(control.getBoundingClientRect().height) >= 48 };
+    const textBox = (element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+    const hint = textBox(input.closest(".v-input").querySelector(".v-messages__message"));
+    const submit = document.querySelector("[data-testid='auth-submit']").getBoundingClientRect();
+    return {
+      layer: [Math.round(layer.width), Math.round(layer.height)],
+      row: Math.round(control.getBoundingClientRect().height) >= 48,
+      hintLined: Math.round(hint.left) === Math.round(textBox(control.querySelector(".v-label")).left),
+      submitGap: Math.round(submit.top - hint.bottom) >= 16
+    };
   });
-  assert.deepEqual(target, { layer: [40, 40], row: true });
+  assert.deepEqual(target, { layer: [40, 40], row: true, hintLined: true, submitGap: true });
 
   for (const colorScheme of ["light", "dark"]) {
     // Loaded in the scheme, as the file's other light and dark checks are, so no read meets the theme mid-switch.
