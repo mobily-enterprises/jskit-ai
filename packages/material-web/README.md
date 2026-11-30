@@ -76,7 +76,8 @@ export const theme = {
   which read them as `--v-font-heading` and `--v-font-body`.
 - **Components.** The md3 blueprint plus JSKIT's defaults: full-shape filled
   buttons (with `to`, active only on exactly their route), cards that rest
-  flat on `surface-container-low` (`variant="elevated"` for level 1), flat expansion panels, outlined fields, 8dp chips that close with
+  flat on `surface-container-low` (`variant="elevated"` for level 1), flat expansion panels, outlined fields
+  whose focus is `primary`, 8dp chips that close with
   `$close`, the inverse-surface snackbar, the Material switch, Material 3's
   slider and range slider (Vuetify's pill variant: a 16dp track, a 4x44dp
   handle bar set apart from it and a stop indicator) in `primary` with a
