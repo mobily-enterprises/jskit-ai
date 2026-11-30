@@ -34,8 +34,9 @@ import {
 import { useWorkspaceWebScopeSupport } from "../support/workspaceScopeSupport.js";
 import { useJskitText } from "../i18n.js";
 import { failureMessage } from "../support/conversationFailures.js";
+import { UNCONFIRMED_TURN_CODE, askServerToStop, endedWithoutOutcome, pauseBeforeReading } from "../support/turnRecovery.js";
+import { resolveTurnTimeoutMs } from "../../shared/assistantRuntimeConfig.js";
 
-const DEFAULT_STREAM_TIMEOUT_MS = 120_000;
 const DEFAULT_HISTORY_PAGE_SIZE = 20;
 const DEFAULT_HISTORY_STALE_TIME_MS = 60_000;
 
@@ -129,7 +130,7 @@ function resolveRuntimePolicy() {
   });
 
   return Object.freeze({
-    timeoutMs: toPositiveInteger(assistantConfig.timeoutMs, DEFAULT_STREAM_TIMEOUT_MS),
+    timeoutMs: resolveTurnTimeoutMs(appConfig),
     historyPageSize: toPositiveInteger(assistantConfig.historyPageSize, DEFAULT_HISTORY_PAGE_SIZE),
     restoreMessagesPageSize: conversationRestorePolicy.pageSize,
     restoreMessagesMaxEntries: conversationRestorePolicy.maxEntries,
@@ -172,8 +173,12 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   const isCanceling = ref(false);
   const delivery = createAssistantMessageDelivery();
   let restoreVersion = 0;
-  // The server's answer to the running stream's Stop, while Stop waits for it.
+  // Whether the server answered the running stream's Stop, while Stop waits for it, and when the turn's time limit
+  // ends it, in Date.now() time.
   let serverStop = null;
+  let turnEndsAt = 0;
+  // The stream whose turn the server has named, with its conversation: Stop asks the server only for such a turn.
+  let acceptedStream = null;
 
   const placementSnapshot = computed(() => normalizeObject(placementContext.value));
   const assistantSurface = computed(() =>
@@ -430,16 +435,24 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   watch(scopeKey, clearView, { flush: "sync" });
   onScopeDispose(clearView);
 
-  // Stop aborts the stream and asks the server to stop the conversation's turn too: a proxy can keep the stream's
-  // request open after the browser has aborted it, and the server would never hear. The turn counts as running
-  // until the server answers, so Send stays off and the next message never meets the turn still running there.
+  // Asks the server to stop the conversation's turn, which nothing else stops there but its time limit (a stream
+  // that closes leaves it running), and ends the stream here. Stop asks until the server answers, within the turn's
+  // time limit, and the turn counts as running (Stopping…, Send off) until then, so the next message never meets it;
+  // the time limit's own end asks once, as the server stops the turn then itself.
+  function stopTurn(controller, { untilAnswered = true } = {}) {
+    const stoppedConversationId = normalizeRecordId(conversationId.value, { fallback: null });
+    if (stoppedConversationId) {
+      serverStop = askServerToStop(() => runtimeApi.cancelConversation(stoppedConversationId), untilAnswered ? turnEndsAt : 0);
+    }
+    controller.abort();
+  }
+
   function cancelStream() {
     if (!abortController.value || isCanceling.value) return;
     isCanceling.value = true;
-    const stoppedConversationId = normalizeRecordId(conversationId.value, { fallback: null });
-    // A failed or refused stop request still ends the stream here; the server then stops the turn when it hears.
-    if (stoppedConversationId) serverStop = (async () => runtimeApi.cancelConversation(stoppedConversationId))().catch(() => null);
-    abortController.value.abort();
+    // Until the server names the turn's conversation the turn may not have started there, and a stop request could
+    // miss it: Stop then waits for that first event.
+    if (acceptedStream === abortController.value) stopTurn(abortController.value);
   }
 
   async function sendMessage({ attachments = [], onAccepted = ignoreAcceptance, retryMessageId = "" } = {}) {
@@ -492,138 +505,169 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     const streamAbortController = new AbortController();
     abortController.value = streamAbortController;
 
+    // The turn's time limit ends it here, and asks the server, which stops it then too, once the server has named it.
+    turnEndsAt = Date.now() + runtimePolicy.timeoutMs;
     const streamTimeout = setTimeout(() => {
-      streamAbortController.abort();
+      if (streamAbortController.signal.aborted) return;
+      if (accepted) stopTurn(streamAbortController, { untilAnswered: false });
+      else streamAbortController.abort();
     }, runtimePolicy.timeoutMs);
 
     let streamDoneStatus = "";
+    // Whether the server reported the turn's failure, and whether a stream of the turn ended without its outcome.
+    let turnFailed = false;
+    let recovering = false;
     const ownsStream = () => abortController.value === streamAbortController;
 
-    try {
-      await runtimeApi.streamChat(
-        { ...request, messageId },
-        {
-          signal: streamAbortController.signal,
-          onEvent(event) {
-            if (!ownsStream() || streamAbortController.signal.aborted) return;
-            const eventType = normalizeAssistantStreamEventType(event?.type, "");
+    function onEvent(event) {
+      if (!ownsStream() || streamAbortController.signal.aborted) return;
+      const eventType = normalizeAssistantStreamEventType(event?.type, "");
 
-            if (eventType === ASSISTANT_STREAM_EVENT_TYPES.META && Object.hasOwn(event || {}, "conversationId")) {
-              if (!accepted) {
-                accepted = true;
-                // A message's storedId, its saved row's id, arrives with the turn's end.
-                appendMessage({ id: messageId, storedId: null, role: "user", kind: "chat", text: normalizedInput, attachments, status: "done" });
-                appendMessage({ id: assistantMessageId, storedId: null, role: "assistant", kind: "chat", text: "", status: "streaming" });
-                delivery.reconcile([{ user: { messageId } }]);
-                onAccepted();
-                admission.resolve(true);
-              }
-              conversationId.value = normalizeRecordId(event?.conversationId, { fallback: null });
-              writeStoredActiveConversationId(runtimeScope.value, conversationId.value);
-              return;
-            }
+      if (eventType === ASSISTANT_STREAM_EVENT_TYPES.META && Object.hasOwn(event || {}, "conversationId")) {
+        if (!accepted) {
+          accepted = true;
+          // A message's storedId, its saved row's id, arrives with the turn's end.
+          appendMessage({ id: messageId, storedId: null, role: "user", kind: "chat", text: normalizedInput, attachments, status: "done" });
+          appendMessage({ id: assistantMessageId, storedId: null, role: "assistant", kind: "chat", text: "", status: "streaming" });
+          delivery.reconcile([{ user: { messageId } }]);
+          onAccepted();
+          admission.resolve(true);
+        }
+        conversationId.value = normalizeRecordId(event?.conversationId, { fallback: null });
+        writeStoredActiveConversationId(runtimeScope.value, conversationId.value);
+        acceptedStream = streamAbortController;
+        // A Stop pressed before the server named the turn asks the server now.
+        if (isCanceling.value) stopTurn(streamAbortController);
+        return;
+      }
 
-            if (eventType === ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_DELTA) {
-              const delta = String(event?.delta || "");
-              if (!delta) {
-                return;
-              }
+      if (eventType === ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_DELTA) {
+        const delta = String(event?.delta || "");
+        if (!delta) {
+          return;
+        }
 
-              updateMessage(assistantMessageId, (message) => ({
-                text: `${String(message?.text || "")}${delta}`,
-                status: "streaming"
-              }));
-              return;
-            }
+        updateMessage(assistantMessageId, (message) => ({
+          text: `${String(message?.text || "")}${delta}`,
+          status: "streaming"
+        }));
+        return;
+      }
 
-            if (eventType === ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_MESSAGE) {
-              const text = String(event?.text || "");
-              updateMessage(assistantMessageId, {
-                text,
-                status: event.status === "streaming" ? "streaming" : "done"
-              });
-              return;
-            }
+      if (eventType === ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_MESSAGE) {
+        const text = String(event?.text || "");
+        updateMessage(assistantMessageId, {
+          text,
+          status: event.status === "streaming" ? "streaming" : "done"
+        });
+        return;
+      }
 
-            if (eventType === ASSISTANT_STREAM_EVENT_TYPES.TOOL_CALL) {
-              const toolCallId = normalizeText(event?.toolCallId) || buildId("tool_call");
-              pendingToolEvents.value = [
-                ...pendingToolEvents.value,
-                {
-                  id: toolCallId,
-                  messageId: assistantMessageId,
-                  name: normalizeToolName(event?.name),
-                  arguments: String(event?.arguments || ""),
-                  status: "pending",
-                  result: null,
-                  error: null
-                }
-              ];
-              return;
-            }
-
-            if (eventType === ASSISTANT_STREAM_EVENT_TYPES.TOOL_RESULT) {
-              const toolCallId = normalizeText(event?.toolCallId);
-              if (toolCallId) {
-                pendingToolEvents.value = pendingToolEvents.value.map((toolEvent) => {
-                  if (toolEvent.id !== toolCallId) {
-                    return toolEvent;
-                  }
-
-                  const failed = event?.ok === false;
-                  return {
-                    ...toolEvent,
-                    status: failed ? "failed" : "done",
-                    result: failed ? null : event?.result,
-                    error: failed ? event?.error || null : null
-                  };
-                });
-              }
-              return;
-            }
-
-            if (eventType === ASSISTANT_STREAM_EVENT_TYPES.ERROR) {
-              if (!accepted) {
-                admissionError = normalizeText(failureMessage(event)) || t("jskit.assistant.runtime.request.failed");
-                return;
-              }
-              setRuntimeError(
-                normalizeText(failureMessage(event)) || t("jskit.assistant.runtime.request.failed"),
-                "assistant.runtime:stream-event-error"
-              );
-              updateMessage(assistantMessageId, {
-                status: "error"
-              });
-              return;
-            }
-
-            if (eventType === ASSISTANT_STREAM_EVENT_TYPES.DONE) {
-              streamDoneStatus = normalizeText(event?.status).toLowerCase();
-              // A completed turn names its two saved messages.
-              const storedMessageIds = normalizeObject(event?.storedMessageIds);
-              if (storedMessageIds.user) updateMessage(messageId, { storedId: String(storedMessageIds.user) });
-              if (storedMessageIds.assistant) updateMessage(assistantMessageId, { storedId: String(storedMessageIds.assistant) });
-            }
+      if (eventType === ASSISTANT_STREAM_EVENT_TYPES.TOOL_CALL) {
+        const toolCallId = normalizeText(event?.toolCallId) || buildId("tool_call");
+        // A replay of the turn names again the tools this stream already showed.
+        if (pendingToolEvents.value.some(toolEvent => toolEvent.id === toolCallId)) return;
+        pendingToolEvents.value = [
+          ...pendingToolEvents.value,
+          {
+            id: toolCallId,
+            messageId: assistantMessageId,
+            name: normalizeToolName(event?.name),
+            arguments: String(event?.arguments || ""),
+            status: "pending",
+            result: null,
+            error: null
           }
-        }
-      );
+        ];
+        return;
+      }
 
-      if (!ownsStream()) return;
-      if (!accepted) throw new Error(admissionError || t("jskit.assistant.runtime.request.notConfirmed"));
-      if (streamAbortController.signal.aborted) streamDoneStatus = "aborted";
-      const assistantMessage = findMessage(assistantMessageId);
-      const assistantMessageText = normalizeText(assistantMessage?.text);
-      if (!assistantMessageText && streamDoneStatus !== "aborted") {
-        if (!error.value) {
-          setRuntimeError(t("jskit.assistant.runtime.request.noOutput"), "assistant.runtime:empty-output");
+      if (eventType === ASSISTANT_STREAM_EVENT_TYPES.TOOL_RESULT) {
+        const toolCallId = normalizeText(event?.toolCallId);
+        if (toolCallId) {
+          pendingToolEvents.value = pendingToolEvents.value.map((toolEvent) => {
+            if (toolEvent.id !== toolCallId) {
+              return toolEvent;
+            }
+
+            const failed = event?.ok === false;
+            return {
+              ...toolEvent,
+              status: failed ? "failed" : "done",
+              result: failed ? null : event?.result,
+              error: failed ? event?.error || null : null
+            };
+          });
         }
+        return;
+      }
+
+      if (eventType === ASSISTANT_STREAM_EVENT_TYPES.ERROR) {
+        // A turn still running when its request is sent again: the reads below ask again.
+        if (event?.code === UNCONFIRMED_TURN_CODE) return;
+        if (!accepted) {
+          admissionError = normalizeText(failureMessage(event)) || t("jskit.assistant.runtime.request.failed");
+          return;
+        }
+        turnFailed = true;
+        setRuntimeError(
+          normalizeText(failureMessage(event)) || t("jskit.assistant.runtime.request.failed"),
+          "assistant.runtime:stream-event-error"
+        );
         updateMessage(assistantMessageId, {
           status: "error"
         });
+        return;
+      }
+
+      if (eventType === ASSISTANT_STREAM_EVENT_TYPES.DONE) {
+        streamDoneStatus = normalizeText(event?.status).toLowerCase();
+        // A completed turn names its two saved messages.
+        const storedMessageIds = normalizeObject(event?.storedMessageIds);
+        if (storedMessageIds.user) updateMessage(messageId, { storedId: String(storedMessageIds.user) });
+        if (storedMessageIds.assistant) updateMessage(assistantMessageId, { storedId: String(storedMessageIds.assistant) });
+      }
+    }
+
+    try {
+      // A stream that ends without the turn's outcome (a proxy or the network dropped it, or the server says the turn
+      // still runs) sends the same request again: the server never runs a message id twice, so it answers with the
+      // turn's saved outcome, or that it still runs, and the next read follows after a pause.
+      for (let attempt = 0; ; attempt += 1) {
+        streamDoneStatus = "";
+        const streamError = await runtimeApi.streamChat({ ...request, messageId }, { signal: streamAbortController.signal, onEvent })
+          .then(() => null, (thrown) => thrown);
+        if (!ownsStream()) return;
+        if (!accepted) throw streamError || new Error(admissionError || t("jskit.assistant.runtime.request.notConfirmed"));
+        if (streamAbortController.signal.aborted) break;
+        if (!endedWithoutOutcome({ doneStatus: streamDoneStatus, failed: turnFailed, error: streamError })) {
+          if (streamError) throw streamError;
+          break;
+        }
+        recovering = true;
+        await pauseBeforeReading(attempt, streamAbortController.signal);
+      }
+
+      if (streamAbortController.signal.aborted) streamDoneStatus = "aborted";
+      // A stopped turn ends here once the server has answered its stop.
+      const stopAnswered = serverStop ? await serverStop : true;
+      if (!ownsStream()) return;
+      const assistantMessage = findMessage(assistantMessageId);
+      const assistantMessageText = normalizeText(assistantMessage?.text);
+      if (recovering && streamAbortController.signal.aborted && !isCanceling.value) {
+        // The turn's time ran out while it was read again, and the server never gave its outcome.
+        setRuntimeError(t("jskit.assistant.runtime.request.streamLost"), "assistant.runtime:stream-lost");
+        updateMessage(assistantMessageId, { status: "error" });
+      } else if (!stopAnswered && isCanceling.value) {
+        setRuntimeError(t("jskit.assistant.runtime.request.stopFailed"), "assistant.runtime:stop-failed");
+        updateMessage(assistantMessageId, { status: "error" });
+      } else if (!assistantMessageText && streamDoneStatus !== "aborted") {
+        if (!error.value) {
+          setRuntimeError(t("jskit.assistant.runtime.request.noOutput"), "assistant.runtime:empty-output");
+        }
+        updateMessage(assistantMessageId, { status: "error" });
       } else if (streamDoneStatus === "aborted") {
-        updateMessage(assistantMessageId, {
-          status: "canceled"
-        });
+        updateMessage(assistantMessageId, { status: "canceled" });
       } else {
         updateMessage(assistantMessageId, (message) => ({
           status: message.status === "streaming" ? "done" : message.status
@@ -632,16 +676,8 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     } catch (streamError) {
       if (!ownsStream()) return;
       if (!accepted) throw streamError;
-      if (String(streamError?.name || "") === "AbortError") {
-        updateMessage(assistantMessageId, {
-          status: "canceled"
-        });
-      } else {
-        setRuntimeError(normalizeText(failureMessage(streamError)) || t("jskit.assistant.runtime.request.failed"));
-        updateMessage(assistantMessageId, {
-          status: "error"
-        });
-      }
+      setRuntimeError(normalizeText(failureMessage(streamError)) || t("jskit.assistant.runtime.request.failed"));
+      updateMessage(assistantMessageId, { status: "error" });
     } finally {
       clearTimeout(streamTimeout);
       if (ownsStream() && serverStop) await serverStop;
@@ -655,9 +691,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
         abortController.value = null;
         isStreaming.value = false;
         isCanceling.value = false;
-        if (accepted) {
-          await invalidateConversations();
-        }
+        if (accepted) await invalidateConversations();
       }
     }
   }

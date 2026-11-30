@@ -31,6 +31,11 @@ import { errorMessageFields, errorStatus, exposedAppErrorDetails } from "./suppo
 import { ASSISTANT_STREAM_WRITER_METHODS } from "./support/assistantStreamWriter.js";
 import { requireWorkspaceAssistantRouteParams, resolveRouteRequestState } from "./support/assistantRouteContext.js";
 
+// A proxy closes a response that sends nothing for its idle timeout (60 s at an AWS load balancer and nginx, 100 s at
+// Cloudflare), and a tool or the model can work longer than that without a word. An open chat stream sends an empty
+// line this often, which every NDJSON reader skips.
+const STREAM_HEARTBEAT_INTERVAL_MS = 15_000;
+
 function sendPreStreamErrorResponse(reply, error) {
   const statusCode = errorStatus(error);
   const safeStatusCode = Number.isInteger(statusCode) && statusCode >= 400 && statusCode <= 599 ? statusCode : 500;
@@ -144,15 +149,12 @@ function registerRuntimeRoutes(
         requiresWorkspace,
         workspaceScopeSupport
       });
-      const abortController = new AbortController();
       const requestBody = request?.input?.body && typeof request.input.body === "object" ? request.input.body : {};
-      // A browser that leaves before the turn's end stops it. The response tells: the request's own close has
-      // already fired once Fastify read its body, so it never reported a browser that left.
-      const closeListener = () => {
-        if (!reply.raw.writableFinished) abortController.abort();
-      };
-
+      // A stream that closes before its turn's end leaves the turn running to its end, its outcome saved for the
+      // browser to read again with the same message id: only Stop (the cancel route) or its time limit stops a turn.
       let streamStarted = false;
+      // The stream's heartbeat, from its first event until the route ends it.
+      let heartbeat;
 
       function ensureStreamStarted() {
         if (streamStarted) {
@@ -167,6 +169,7 @@ function registerRuntimeRoutes(
           reply.raw.flushHeaders();
         }
         streamStarted = true;
+        heartbeat = setInterval(() => reply.raw.write("\n"), STREAM_HEARTBEAT_INTERVAL_MS);
       }
 
       function sendStreamEvent(payload = {}) {
@@ -178,15 +181,12 @@ function registerRuntimeRoutes(
       );
 
       try {
-        reply.raw.on("close", closeListener);
-
         await request.executeAction({
           actionId: actionIds.chatStream,
           surface: routeState.hostSurfaceId,
           input: buildChatStreamActionInput(routeState.actionInput, requestBody),
           deps: {
-            streamWriter,
-            abortSignal: abortController.signal
+            streamWriter
           }
         });
 
@@ -216,7 +216,7 @@ function registerRuntimeRoutes(
         });
         endNdjson(reply);
       } finally {
-        reply.raw.off("close", closeListener);
+        clearInterval(heartbeat);
       }
     }
   );

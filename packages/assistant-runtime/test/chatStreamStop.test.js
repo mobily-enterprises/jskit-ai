@@ -1,37 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
-import Fastify from "fastify";
-import knex from "knex";
-import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
-import { createRouter } from "../../kernel/server/http/lib/router.js";
-import { registerRoutes as registerFastifyRoutes } from "../../kernel/server/http/lib/routeRegistration.js";
-import { registerApiErrorHandler } from "../../kernel/server/http/errorHandling.js";
-import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
-import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
-import claimsMigration from "../migrations/assistant_turn_requests.cjs";
-import { createAssistantActions } from "../src/server/actions.js";
-import { registerRoutes } from "../src/server/registerRoutes.js";
-import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
-import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
-import { createChatService } from "../src/server/services/chatService.js";
-import { createTranscriptService } from "../src/server/services/transcriptService.js";
-import { createSurfaceAwareToolCatalog } from "../src/server/support/createSurfaceAwareToolCatalog.js";
-import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../src/server/support/personContext.js";
-import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGuard.js";
-import { createScriptedModel } from "./support/scriptedModel.js";
-import { createTestAssistantStore } from "./support/assistantStore.js";
-
-const config = Object.freeze({
-  surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
-  assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "global" } }
-});
-const BASE_PATH = "/api/assistant/assistant";
-const HEADERS = Object.freeze({ "x-jskit-surface": "assistant", "content-type": "application/json" });
-
-async function* answer(text) {
-  yield { choices: [{ delta: { content: text }, finish_reason: "stop" }] };
-}
+import { answer, assistantServer, callsTool, eventually, slowDraftTool } from "./support/chatStreamServer.js";
 
 // A step that streams a few words, then runs until the engine aborts its model request, as a long turn does, or
 // the test ends. The server's model hears when it starts and when its request is aborted.
@@ -46,115 +15,129 @@ async function* runsUntilStopped(_body, signal, model) {
   });
 }
 
-async function eventually(check, message, timeoutMs = 3000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if (await check()) return;
-    await delay(5);
-  }
-  assert.fail(message);
-}
-
-// The database-backed assistant as an application serves it: its SQL rows on SQLite, the conversation runtime over
-// them with a scripted model, and its routes on a listening Fastify server with the signed-in user "1", reached over
-// real HTTP, so a browser that aborts its request closes a real connection. Each model step answers from `steps`.
-async function assistantServer(t, steps) {
-  const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
-  const store = await createTestAssistantStore(db);
-  const app = Fastify();
-  const logger = { debug() {}, info() {}, warn() {}, error() {} };
-  const model = { requests: [], started: Promise.withResolvers(), stopped: Promise.withResolvers(), ending: new AbortController() };
-  const repositories = { conversationsRepository: store.conversations, messagesRepository: store.messages };
-  const aiClientFactory = { resolveClient() {
-    return { enabled: true, provider: "test", defaultModel: "fixture-model", model: createScriptedModel((body, signal) => {
-      model.requests.push(body);
-      const step = steps.shift();
-      assert.ok(step, "Expected a scripted model step.");
-      return step(body, signal, model);
-    }, { model: "fixture-model" }) };
-  } };
-  const actions = createActionCatalogue();
-  const toolCatalog = createSurfaceAwareToolCatalog(actions, { appConfig: config });
-  const conversationStorage = createSqlConversationStorage(repositories);
-  const conversationRuntime = createAssistantConversationRuntime({ storage: conversationStorage,
-    conversationsRepository: store.conversations, aiClientFactory, toolCatalog });
-  // A turn a failed test left running ends with the test.
-  t.after(async () => {
-    model.ending.abort();
-    await conversationRuntime.close();
-    await app.close();
-    await store.close();
-    await db.destroy();
-  });
-  await db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await db("users").insert([{ id: 1 }]);
-  await transcriptsMigration.up(db);
-  await summaryMigration.up(db);
-  await claimsMigration.up(db);
-
-  const chatService = createChatService({
-    conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,
-    transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests,
-    assistantConfigService: { resolveSystemPrompt: async () => "Plan the person's training." },
-    personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger }),
-    turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig: config, logger
-  });
-  actions.register({ contributorId: "test.assistant", domain: "assistant", actions: createAssistantActions({ config, chatService, assistantConfigService: {} }) });
-  actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "1" } }) });
-  const router = createRouter();
-  registerRoutes(router, { config });
-  registerApiErrorHandler(app);
-  registerFastifyRoutes(app, { routes: router.list(), actions });
-  const origin = await app.listen({ host: "127.0.0.1", port: 0 });
-
-  /**
-   * One chat stream, read as it comes: `events` fills with its NDJSON events, `ended` settles with them once the
-   * stream ends (or with the events so far once `signal` aborts it).
-   */
-  function stream(body, { signal } = {}) {
-    const events = [];
-    const ended = (async () => {
-      try {
-        const response = await fetch(`${origin}${BASE_PATH}/chat/stream`, { method: "POST", headers: HEADERS, body: JSON.stringify(body), signal });
-        const decoder = new TextDecoder();
-        let buffered = "";
-        for await (const chunk of response.body) {
-          buffered += decoder.decode(chunk, { stream: true });
-          const lines = buffered.split("\n");
-          buffered = lines.pop();
-          events.push(...lines.filter(line => line.trim()).map(line => JSON.parse(line)));
-        }
-      } catch (error) {
-        if (error?.name !== "AbortError") throw error;
-      }
-      return events;
-    })();
-    return { events, ended };
-  }
-  async function stop(conversationId) {
-    const response = await fetch(`${origin}${BASE_PATH}/conversations/${encodeURIComponent(conversationId)}/cancel`,
-      { method: "POST", headers: { "x-jskit-surface": "assistant" } });
-    return { status: response.status, body: await response.json() };
-  }
-  // The conversation a stream names in its first event.
-  async function conversationOf(opened) {
-    await eventually(() => opened.events.some(event => event.type === "meta"), "The stream names its conversation first");
-    return opened.events.find(event => event.type === "meta").conversationId;
-  }
-  return { model, stream, stop, conversationOf, turnRequests: () => db("assistant_turn_requests").orderBy("id") };
-}
-
-test("a browser that leaves a chat stream stops its turn on the server", async t => {
-  const f = await assistantServer(t, [runsUntilStopped]);
-  const leaving = new AbortController();
-  const first = f.stream({ messageId: "first", input: "Plan my week" }, { signal: leaving.signal });
-  await f.model.started.promise;
-  await f.conversationOf(first);
+// Closes a stream's request in its browser, as a closed tab or a dropped connection does, and waits until the
+// server has seen it close.
+async function leaves(f, leaving, opened) {
+  const open = await f.connections();
   leaving.abort();
+  await opened.ended;
+  await eventually(async () => (await f.connections()) < open, "The server sees the browser leave");
+}
+
+test("a browser that leaves a chat stream leaves its turn running to its end, and its answer is saved for its replay", async t => {
+  const tool = slowDraftTool(t);
+  let draftTool = "";
+  const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Draft 143 is saved.")],
+    { actions: [tool.action] });
+  draftTool = f.toolName("drafts.write");
+  const request = { messageId: "draft", input: "Draft a reply to the vessel's agent" };
+  const leaving = new AbortController();
+  const first = f.stream(request, { signal: leaving.signal });
+  await tool.started.promise;
+  await leaves(f, leaving, first);
+
+  tool.finish.resolve();
+  await eventually(async () => (await f.turnRequests())[0]?.status === "completed", "The turn runs to its end and is saved");
+  const replayed = await f.stream(request).ended;
+  assert.deepEqual(replayed.map(event => event.type), ["meta", "tool_call", "tool_result", "assistant_message", "done"],
+    JSON.stringify(replayed));
+  assert.deepEqual([replayed[3].text, replayed[4].status], ["Draft 143 is saved.", "completed"]);
+  assert.deepEqual([f.model.requests.length, tool.calls], [2, 1]);
+});
+
+test("Stop after its stream has closed still stops the server's turn, and its replay says it was stopped", async t => {
+  const f = await assistantServer(t, [runsUntilStopped]);
+  const request = { messageId: "first", input: "Plan my week" };
+  const leaving = new AbortController();
+  const first = f.stream(request, { signal: leaving.signal });
+  await f.model.started.promise;
+  const conversationId = await f.conversationOf(first);
+  await leaves(f, leaving, first);
+
+  assert.equal((await f.stop(conversationId)).body.cancelled, true, "The closed stream's turn still runs until Stop");
+  await f.model.stopped.promise;
+  assert.deepEqual((await f.turnRequests()).map(row => row.status), ["aborted"]);
+  const replayed = await f.stream(request).ended;
+  assert.deepEqual([replayed.at(-2).code, replayed.at(-1).status], ["assistant_stream_aborted", "aborted"], JSON.stringify(replayed));
+});
+
+test("Stop also stops a message waiting for its conversation's running turn: it never runs, and its replay says it was stopped", async t => {
+  const f = await assistantServer(t, [runsUntilStopped, () => answer("Rest on Sunday.")]);
+  const first = f.stream({ messageId: "first", input: "Plan my week" });
+  await f.model.started.promise;
+  const conversationId = await f.conversationOf(first);
+  const request = { messageId: "second", conversationId, input: "And Sunday?" };
+  const second = f.stream(request);
+  await eventually(() => second.events.length > 0, "The second message's stream starts while it waits");
+
+  assert.equal((await f.stop(conversationId)).body.cancelled, true);
   await first.ended;
-  const stopped = await Promise.race([f.model.stopped.promise.then(() => true), delay(2000).then(() => false)]);
-  assert.equal(stopped, true, "The connection closing stops the turn's model request");
+  const events = await second.ended;
+  assert.deepEqual(events.map(event => event.type), ["meta", "error", "done"], JSON.stringify(events));
+  assert.deepEqual([events[1].code, events[2].status], ["assistant_stream_aborted", "aborted"]);
+  assert.deepEqual((await f.turnRequests()).map(row => row.status), ["aborted", "aborted"]);
+  const replayed = await f.stream(request).ended;
+  assert.deepEqual(replayed.map(event => event.type), ["meta", "error", "done"], JSON.stringify(replayed));
+  assert.equal(replayed[2].status, "aborted");
+  assert.equal(f.model.requests.length, 1, "The model never hears the stopped message");
+});
+
+// A step that answers `text` once `released` settles, as a long turn does when it ends on its own, or the test ends.
+function answersOnceReleased(released, text) {
+  return async function* (_body, _signal, model) {
+    model.started.resolve();
+    await Promise.race([released, new Promise(resolve => model.ending.signal.addEventListener("abort", resolve, { once: true }))]);
+    yield* answer(text);
+  };
+}
+
+test("a turn whose stream closed during a slow tool is stopped at its time limit, and its replay says so", async t => {
+  const tool = slowDraftTool(t);
+  let draftTool = "";
+  const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Draft 143 is saved.")],
+    { actions: [tool.action], turnTimeoutMs: 2000 });
+  draftTool = f.toolName("drafts.write");
+  const request = { messageId: "draft", input: "Draft a reply to the vessel's agent" };
+  const leaving = new AbortController();
+  const first = f.stream(request, { signal: leaving.signal });
+  await tool.started.promise;
+  await leaves(f, leaving, first);
+
+  await eventually(() => tool.heardStop, "The turn's time limit stops it, its browser gone", 6000);
+  tool.finish.resolve();
   await eventually(async () => (await f.turnRequests())[0]?.status === "aborted", "The turn is saved as stopped");
+  const replayed = await f.stream(request).ended;
+  assert.deepEqual(replayed.slice(-2).map(event => event.type), ["error", "done"], JSON.stringify(replayed));
+  assert.deepEqual([replayed.at(-2).code, replayed.at(-2).messageCode, replayed.at(-1).status],
+    ["assistant_turn_time_limit", "assistant.runtime.request.timeLimit", "aborted"]);
+  assert.equal(f.model.requests.length, 1, "The model never hears the stopped tool's result");
+});
+
+test("a message sent once Stop has reached the server is answered when the stopped turn ends", async t => {
+  const tool = slowDraftTool(t);
+  let draftTool = "";
+  const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Rest on Sunday.")],
+    { actions: [tool.action] });
+  draftTool = f.toolName("drafts.write");
+  const first = f.stream({ messageId: "first", input: "Draft a reply to the vessel's agent" });
+  await tool.started.promise;
+  const conversationId = await f.conversationOf(first);
+
+  // Stop has reached the server once the running tool hears it; the tool holds the turn until it answers.
+  const stopped = f.stop(conversationId);
+  await eventually(() => tool.heardStop, "Stop reaches the turn's tool");
+  const second = f.stream({ messageId: "second", conversationId, input: "And Sunday?" });
+  await eventually(() => second.events.length > 0, "The second message's stream starts while it waits");
+  assert.deepEqual(second.events.map(event => event.type), ["meta"]);
+  assert.equal(f.model.requests.length, 1);
+
+  tool.finish.resolve();
+  assert.equal((await stopped).body.cancelled, true);
+  assert.equal((await first.ended).at(-1).status, "aborted");
+  const events = await second.ended;
+  assert.equal(events.at(-1).status, "completed", JSON.stringify(events));
+  assert.equal(events.filter(event => event.type === "assistant_message").at(-1).text, "Rest on Sunday.");
+  assert.deepEqual((await f.turnRequests()).map(row => row.status), ["aborted", "completed"]);
 });
 
 test("Stop asks the server to stop the turn while its stream stays open, and the stream ends as stopped", async t => {
@@ -173,19 +156,21 @@ test("Stop asks the server to stop the turn while its stream stays open, and the
 });
 
 test("a message sent while its conversation's turn runs waits for that turn to end, then is answered", async t => {
-  const f = await assistantServer(t, [runsUntilStopped, () => answer("Rest on Sunday.")]);
+  const release = Promise.withResolvers();
+  const f = await assistantServer(t, [answersOnceReleased(release.promise, "Your week is planned."), () => answer("Rest on Sunday.")]);
   const first = f.stream({ messageId: "first", input: "Plan my week" });
   await f.model.started.promise;
   const conversationId = await f.conversationOf(first);
 
-  // Another tab, or a Stop the server has not finished, sends the next message while the turn still runs.
+  // Another tab sends the next message while the turn still runs.
   const second = f.stream({ messageId: "second", conversationId, input: "And Sunday?" });
-  await delay(100);
-  assert.deepEqual(second.events, [], "The second message waits for the running turn, unrefused");
+  await eventually(() => second.events.length > 0, "The second message's stream starts while it waits");
+  assert.deepEqual(second.events.map(event => [event.type, event.conversationId]), [["meta", conversationId]],
+    "The second message waits for the running turn, unrefused");
   assert.equal(f.model.requests.length, 1, "The model hears nothing of it yet");
 
-  assert.equal((await f.stop(conversationId)).body.cancelled, true);
-  await first.ended;
+  release.resolve();
+  assert.equal((await first.ended).at(-1).status, "completed");
   const events = await second.ended;
   assert.equal(events.at(-1).type, "done");
   assert.equal(events.at(-1).status, "completed", JSON.stringify(events));

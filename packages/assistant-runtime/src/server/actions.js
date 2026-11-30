@@ -356,12 +356,10 @@ function createAssistantActions({
       input: runtimeChatStreamInputValidator,
       execute: (input, context, deps) => chatService.streamChat(input, {
         context,
-        streamWriter: deps.streamWriter,
-        abortSignal: deps.abortSignal
+        streamWriter: deps.streamWriter
       })
     }),
-    // Stop: the server stops the person's running turn itself, as a proxy may never tell it that the stream's
-    // browser has gone.
+    // Stop: with the turn's time limit, all that stops a turn on the server; a stream that closes leaves it running.
     Object.freeze({
       id: actionIds.conversationCancel,
       version: 1,

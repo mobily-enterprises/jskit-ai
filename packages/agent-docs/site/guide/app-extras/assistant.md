@@ -875,7 +875,10 @@ processes before provider or tool execution. A reused ID with a different reques
 returns a conflict. An identical retry replays the recorded answer or failure
 without calling the provider or tools again, including after a process restart,
 and without asking an application's turn guard again (see Turn guard above for
-two simultaneous first sends).
+two simultaneous first sends). A completed turn's replay also names each tool it
+ran, as a `tool_call` and a `tool_result` event with its `toolCallId`, `name`
+and `ok`, never its arguments or result; a request recorded before tools were
+saved replays without them.
 Pre-stream `AppError` failures retain their public code and details in the same
 request receipt. `ACTION_PERMISSION_DENIED` details remain private, and arbitrary
 non-`AppError` diagnostics are not added to the receipt. Older failure receipts
@@ -889,7 +892,19 @@ stopped without recording completion, retry returns `assistant_request_unconfirm
 and directs the user to conversation history. The runtime never takes over such
 a request automatically: a tool may already have changed application data.
 This protects against duplicate execution; it cannot guarantee completion after
-a process crash. The browser does not automatically resubmit ambiguous work.
+a process crash. The browser never sends ambiguous work as a new message: after
+a dropped stream it sends the same request, with the same message ID, only to
+read the turn (see Database surface client behavior below).
+
+While a chat stream is open, its route sends an empty line every 15 seconds,
+which every NDJSON reader skips, so a proxy's idle timeout (60 seconds at an
+AWS load balancer and nginx's default `proxy_read_timeout`, 100 seconds at
+Cloudflare) never closes a turn whose tool or model works longer than that
+without a word. The heartbeat starts with the stream's first event and stops
+when the route ends the stream. A message that waits for the conversation's
+running turn (see Database surface client behavior below) starts its stream at
+once with its `meta` event, so its heartbeat runs through the wait too, and a
+retry meanwhile answers `assistant_request_unconfirmed`.
 
 An application action whose outcome cannot be verified stops inference and
 keeps its durable reservation. Inspect the action's target before requesting a
@@ -941,17 +956,59 @@ An execution failure before an answer restores the request as a draft only if th
 user has not already typed a new one. Enter sends, Shift/Alt+Enter inserts a newline, and Ctrl/Cmd+Enter sends.
 IME composition never submits. Only the shared composer handles these keys.
 
+A stream that ends without its turn's outcome (the network or a proxy dropped
+it before its `done` event, or the server answers that the turn still runs) is
+not a failure. The runtime sends the same request again, which the server never
+runs twice: at once, then after 1, 2 and 4 seconds and every 5 seconds after
+that. While the turn still runs, here or on another server, each answer is
+`assistant_request_unconfirmed` and the turn stays running in the view; once it
+has ended, its replay shows the stored answer, its saved messages' `storedId`s
+and the tools it ran. A failure the server reports, on the stream or in the
+replay, still shows as an error, and a refusal (a 4xx answer) ends the reads.
+Each read is one lookup of the turn's request by its message ID, the same in a
+long conversation as in a short one. The turn's time limit
+(`assistant.timeoutMs`, 120 seconds by default) is the server's: it stops a
+turn still running then, as Stop does, whether or not its browser is still
+there, counting from the turn's arrival, so a turn whose tab is gone stays
+bounded. Its replay ends on `assistant_turn_time_limit` ("The assistant's turn
+reached its time limit, so it was stopped.",
+`jskit.assistant.runtime.request.timeLimit`). A tool already running hears the
+limit on its `context.signal`; the turn ends once the tool answers, and the
+model never hears that result. The server and the browser read the value
+through `resolveTurnTimeoutMs(appConfig)`, so set it once, as `assistant:
+{ timeoutMs }` in `config/public.js`. The browser also ends the turn on screen
+at that time, counted from the send, and asks the server to stop it; when the
+time passes before an outcome, the turn ends on "The connection to the
+assistant dropped, and its answer did not arrive in time, so the assistant was
+asked to stop. Open this conversation again to see what it finished."
+(`jskit.assistant.runtime.request.streamLost`). Stop works throughout.
+
 Stop aborts the browser's response request and asks the server to stop the
-conversation's turn (`POST .../conversations/:conversationId/cancel`), because a
-proxy can keep the stream's request open after the browser has aborted it. The
-turn counts as running, with Send off and the draft kept, until the server
-answers, which it does once the turn has ended; a stop request that fails still
-ends the turn in the view. The server stops only a turn its own process runs for
-that person. It does not prove that a tool already executing has stopped; the UI
+conversation's turns (`POST .../conversations/:conversationId/cancel`): the one
+running and any message waiting for it, which then never runs and replays as
+stopped. That request and the turn's time limit are all that stop a turn on
+the server, so a Stop pressed before the server has named the turn's
+conversation (its `meta` event) waits for that event, then asks: before it, the
+turn may not have started on the server, and the request could miss it. A
+stream that closes, whether the browser left, the network dropped it or a proxy
+closed it, leaves its turn, and a message waiting behind it, running to its end
+or its time limit with the outcome saved, so a browser that reads the turn
+again finds its answer.
+The turn shows Stopping…, with Send off and the draft kept, until the server
+answers, which it does once the turn has ended; only then does the reply show
+as stopped. A stop request that fails without the server's answer (the network,
+a proxy, a server restarting) is sent again after 250 milliseconds, doubling to
+every 2 seconds, within the turn's time limit; one the server refuses (a 4xx)
+is not. When the server never answers, the reply ends on "The assistant could
+not be stopped on the server, so it stops at its time limit."
+(`jskit.assistant.runtime.request.stopFailed`). The server stops only the turns
+its own process runs for that person. It does not prove that a tool already executing has stopped; the UI
 states that limitation. A message sent while the conversation's turn still runs
 on the server (from another tab) waits for that turn to end and is then
 answered, never refused: the API engine cannot steer. Closing/unmounting a view
-also aborts its local request and releases its state. Reopening can restore the
+also aborts its local request and releases its state; the server's turn runs to
+its end or its time limit, and its outcome is in the conversation when it is
+opened again. Reopening can restore the
 selected saved conversation. It does not reattach a stream or resume work.
 Switching the configured surface or workspace clears that view's draft and
 messages and rejects late responses from its previous scope. Applications must

@@ -156,6 +156,13 @@ Local functions
 - `ignoreConversationEvent()`
 - `ignoreSubscriptionError()`
 
+### `src/client/support/turnRecovery.js`
+Exports
+- `UNCONFIRMED_TURN_CODE`
+- `askServerToStop(sendStop, endsAt)`
+- `endedWithoutOutcome({ doneStatus, failed, error })`
+- `pauseBeforeReading(attempt, signal)`
+
 ### `src/client/support/workspaceScopeSupport.js`
 Exports
 - `useWorkspaceWebScopeSupport()`
@@ -403,7 +410,7 @@ Exports
 Local functions
 - `normalizeStreamInput(payload = {})`
 - `savedMessageFields(error)`
-- `streamErrorMessageFields(error, aborted)`
+- `streamErrorMessageFields(error)`
 - `waitUnlessAborted(previous, signal)`
 - `isAbortError(error)`
 - `toCompactJson(value, fallback = "{}")`
@@ -529,6 +536,7 @@ Exports
 Exports
 - `DEFAULT_CONVERSATION_TITLE`
 - `assistantRuntimeConfig`
+- `resolveTurnTimeoutMs(appConfig)`
 
 ### `src/shared/assistantSurfaces.js`
 Exports
