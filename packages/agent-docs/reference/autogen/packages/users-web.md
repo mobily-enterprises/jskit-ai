@@ -24,6 +24,7 @@ Exports
 - `useAccountSettingsSections()`
 Local functions
 - `normalizeSectionTitle(value)`
+- `resolveSectionIcon(value, icon)`
 - `stopListening()`
 
 ### `src/client/bootstrap/user-bootstrap-handler.js`

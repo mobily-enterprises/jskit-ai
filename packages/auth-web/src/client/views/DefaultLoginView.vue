@@ -74,6 +74,7 @@
               variant="outlined"
               density="comfortable"
               autocomplete="current-password"
+              :prepend-inner-icon="icons.password || undefined"
               :error-messages="passwordErrorMessages"
               :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
               @click:append-inner="togglePasswordVisibility"
@@ -121,6 +122,7 @@
                 variant="outlined"
                 density="comfortable"
                 autocomplete="off"
+                :prepend-inner-icon="icons.confirmationCode || undefined"
                 hide-details="auto"
               />
               <UiButton
@@ -184,6 +186,7 @@
                 variant="outlined"
                 density="comfortable"
                 autocomplete="off"
+                :prepend-inner-icon="icons.setupCode || undefined"
                 spellcheck="false"
                 hide-details="auto"
               />
@@ -197,6 +200,7 @@
               density="comfortable"
               type="email"
               autocomplete="email"
+              :prepend-inner-icon="icons.email || undefined"
               :error-messages="emailErrorMessages"
               @blur="emailTouched = true"
             />
@@ -209,6 +213,7 @@
               variant="outlined"
               density="comfortable"
               :autocomplete="isRegister ? 'new-password' : 'current-password'"
+              :prepend-inner-icon="icons.password || undefined"
               :error-messages="passwordErrorMessages"
               :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
               @click:append-inner="togglePasswordVisibility"
@@ -223,6 +228,7 @@
               variant="outlined"
               density="comfortable"
               autocomplete="new-password"
+              :prepend-inner-icon="icons.confirmPassword || undefined"
               :error-messages="confirmPasswordErrorMessages"
               :append-inner-icon="showConfirmPassword ? '$visibilityOff' : '$visibility'"
               @click:append-inner="toggleConfirmPasswordVisibility"
@@ -236,6 +242,7 @@
               variant="outlined"
               density="comfortable"
               autocomplete="one-time-code"
+              :prepend-inner-icon="icons.otpCode || undefined"
               :error-messages="otpCodeErrorMessages"
               @blur="otpCodeTouched = true"
             />
@@ -359,17 +366,27 @@
 </template>
 
 <script setup>
+import { computed } from "vue";
 import { useDisplay } from "vuetify";
 import { useShellUi } from "@jskit-ai/shell-web/client/ui";
 import AuthScreen from "./AuthScreen.vue";
 import { useLoginView } from "../composables/useLoginView.js";
+import { namesAuthFields, resolveAuthFieldIcons } from "../lib/authFieldIcons.js";
 import { useJskitText } from "../i18n.js";
 
 const props = defineProps({
   // Where a sign-in lands when the address names no returnTo, or one refused as foreign or as a sign-in loop; by
   // default the root of the app's default surface (config.surfaceDefaultId), not a website at "/".
-  fallbackReturnTo: { type: String, default: "" }
+  fallbackReturnTo: { type: String, default: "" },
+  // Each field's leading icon, by field (email, password, confirmPassword, otpCode, confirmationCode, setupCode), as an
+  // icon alias: a field left out keeps JSKIT's, and "" draws none.
+  fieldIcons: {
+    type: /** @type {import("vue").PropType<import("../types.js").AuthFieldIcons>} */ (Object),
+    default: () => ({}),
+    validator: namesAuthFields
+  }
 });
+const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
 
 const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 960 });
 const { t } = useJskitText();

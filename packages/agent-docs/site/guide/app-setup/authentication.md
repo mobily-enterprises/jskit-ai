@@ -1067,6 +1067,18 @@ and each fills the slot with `src/components/AppBrand.vue`, the app's name as
 An app with a logo or a line about the product puts them in `AppBrand.vue`
 too, keeping the name.
 
+Each field has a leading icon: the mail glyph for the email address, the lock
+for a password and the key for a code. `DefaultLoginView` and
+`DefaultResetPasswordView` take `fieldIcons`, naming the fields whose icon the
+app changes (`email`, `password`, `confirmPassword`, `otpCode`,
+`confirmationCode`, `setupCode`) as an icon alias, or `""` for none; the others
+keep JSKIT's (`<DefaultLoginView :field-icons="{ email: '$person' }">`, in
+the app's `LoginView.vue` wrapper).
+
+A failed sign-out is `DefaultSignOutView`'s own tonal error alert, beside
+**Retry sign out**; `useSignOutView()` gives the shell's error runtime nothing,
+so an own sign-out view shows its `errorMessage` there too.
+
 A sign-in lands on the page its `returnTo` names. Without one, or with one
 refused as on another origin or as a sign-in or sign-out page, it lands on
 `DefaultLoginView`'s `fallbackReturnTo` prop, by default the root of the app's

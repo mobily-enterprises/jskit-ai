@@ -60,6 +60,12 @@ window shows the list beside the open section, or beside the first section on
 the list's own page. A link to a section is its path, `/account/invites`, with
 `returnTo` in the query for Done.
 
+Each entry of the section list is headed by its icon on a tonal tile. A
+section's placement names it in `props.icon`, an icon alias such as `"$mail"`,
+beside `value` and `title`; the four example sections have users-web's
+(`$person`, `$tune`, `$notifications`, `$key`), and a section that names none
+has the settings icon.
+
 `runtime.signInMethods.methods` lists the auth provider's OAuth sign-in
 methods as `{ provider, label, linked, canLink, canUnlink }`, read from the
 settings security status. `link(provider)` leaves for the provider through

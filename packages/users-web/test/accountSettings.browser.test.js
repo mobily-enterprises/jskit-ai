@@ -345,12 +345,17 @@ test("the section list heads each section with its icon on a tonal tile, at ever
     await expect(page.getByRole("link", { name: "Extra" }), at).toBeVisible();
     const tiles = await page.locator(".settings-section-list__item").evaluateAll((items) => items.map((item) => {
       const tile = item.querySelector(".v-list-item__prepend .v-avatar");
-      const probe = document.body.appendChild(document.createElement("span"));
-      probe.style.color = "rgb(var(--v-theme-primary-container))";
-      const container = getComputedStyle(probe).color;
-      probe.style.color = "rgb(var(--v-theme-on-primary-container))";
-      const onContainer = getComputedStyle(probe).color;
-      probe.remove();
+      // A role as the item's theme draws it (these settings choose the dark theme), read from a new element each time:
+      // recolouring one element would read its colour transition's start.
+      const role = (name) => {
+        const probe = item.appendChild(document.createElement("span"));
+        probe.style.color = `rgb(var(--v-theme-${name}))`;
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      };
+      const container = role("primary-container");
+      const onContainer = role("on-primary-container");
       return {
         title: item.querySelector(".v-list-item-title").textContent.trim(),
         icon: tile?.querySelector(".v-icon path")?.getAttribute("d") || "",

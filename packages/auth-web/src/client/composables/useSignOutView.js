@@ -1,5 +1,4 @@
 import { computed, onMounted, ref } from "vue";
-import { useShellWebErrorRuntime } from "@jskit-ai/shell-web/client/error";
 import {
   useWebPlacementContext,
   resolveAllowedOriginsFromPlacementContext,
@@ -27,15 +26,15 @@ function navigateToPath(path, { replace = true } = {}) {
 
 /**
  * The sign-out page without its look: it signs out on mount (`status` "pending", then "success", which opens sign-in
- * with the page's returnTo, or "error" with `errorMessage`, also reported to the shell's error runtime), and offers
- * `retrySignOut` and `goToLogin`. `DefaultSignOutView` renders it in Material 3; an app with its own design system
- * renders it in its own (`@jskit-ai/auth-web/client/composables/useSignOutView`).
+ * with the page's returnTo, or "error" with `errorMessage`), and offers `retrySignOut` and `goToLogin`. A failure is the
+ * page's own state, shown beside its Retry: the shell's error runtime is not told, so no banner repeats it.
+ * `DefaultSignOutView` renders it in Material 3; an app with its own design system renders it in its own
+ * (`@jskit-ai/auth-web/client/composables/useSignOutView`).
  */
 export function useSignOutView() {
   const { serverMessage, t } = useJskitText();
   const authGuardRuntime = useRequiredAuthGuardRuntime();
   const { context: placementContext } = useWebPlacementContext();
-  const errorRuntime = useShellWebErrorRuntime();
   const status = ref("pending");
   const errorMessage = ref("");
   // "" sends the browser to sign-in without a returnTo, where the sign-in's own landing applies.
@@ -43,23 +42,6 @@ export function useSignOutView() {
   const allowedReturnToOrigins = computed(() =>
     resolveAllowedOriginsFromPlacementContext(placementContext.value)
   );
-
-  function setErrorMessage(message, dedupeKey = "") {
-    const normalizedMessage = String(message || "").trim();
-    errorMessage.value = normalizedMessage;
-    if (!normalizedMessage) {
-      return;
-    }
-
-    errorRuntime.report({
-      source: "auth-web.default-signout-view",
-      message: normalizedMessage,
-      severity: "error",
-      channel: "banner",
-      dedupeKey: dedupeKey || `auth-web.default-signout-view:error:${normalizedMessage}`,
-      dedupeWindowMs: 3000
-    });
-  }
 
   const loginRoute = computed(() => {
     const loginTarget = resolveSurfaceNavigationTargetFromPlacementContext(placementContext.value, {
@@ -81,7 +63,7 @@ export function useSignOutView() {
 
   async function executeSignOut() {
     status.value = "pending";
-    setErrorMessage("");
+    errorMessage.value = "";
 
     try {
       await performSignOutRequest({
@@ -91,7 +73,7 @@ export function useSignOutView() {
       navigateToPath(loginRoute.value, { replace: true });
     } catch (error) {
       status.value = "error";
-      setErrorMessage(serverMessage(error, t("jskit.auth.signOut.failed")));
+      errorMessage.value = serverMessage(error, t("jskit.auth.signOut.failed")).trim();
     }
   }
 

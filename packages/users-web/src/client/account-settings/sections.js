@@ -12,6 +12,15 @@ import {
 
 const ACCOUNT_SETTINGS_SECTION_TARGET = "account-settings:sections";
 const EMPTY_ACCOUNT_SETTINGS_SECTIONS = Object.freeze([]);
+// The icon of each section the account-settings pattern places, for a placement that names none. Any other section
+// without one takes the settings icon, so every entry of the list has its tile.
+const ACCOUNT_SETTINGS_SECTION_ICONS = Object.freeze({
+  profile: "$person",
+  preferences: "$tune",
+  notifications: "$notifications",
+  "sign-in-methods": "$key"
+});
+const ACCOUNT_SETTINGS_SECTION_ICON = "$settings";
 
 // A section title is plain text, a message key or { key, fallback, params };
 // the settings host renders it with useJskitText().text().
@@ -20,6 +29,16 @@ function normalizeSectionTitle(value) {
     return value.key || value.fallback ? Object.freeze({ ...value }) : "";
   }
   return String(value || "").trim();
+}
+
+// A section's icon: its placement's (an icon alias such as "$person"), else users-web's for its own sections, else the
+// settings icon.
+function resolveSectionIcon(value, icon) {
+  const named = String(icon || "").trim();
+  if (named) {
+    return named;
+  }
+  return Object.hasOwn(ACCOUNT_SETTINGS_SECTION_ICONS, value) ? ACCOUNT_SETTINGS_SECTION_ICONS[value] : ACCOUNT_SETTINGS_SECTION_ICON;
 }
 
 function normalizeAccountSettingsSectionEntry(entry = null) {
@@ -40,6 +59,7 @@ function normalizeAccountSettingsSectionEntry(entry = null) {
   return Object.freeze({
     value,
     title,
+    icon: resolveSectionIcon(value, props.icon || entry.icon),
     component,
     order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 500,
     usesSharedRuntime: props.usesSharedRuntime === true || entry.usesSharedRuntime === true

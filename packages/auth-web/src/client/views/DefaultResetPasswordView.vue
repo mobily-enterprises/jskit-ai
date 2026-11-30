@@ -32,6 +32,7 @@
             variant="outlined"
             density="comfortable"
             autocomplete="new-password"
+            :prepend-inner-icon="icons.password || undefined"
             :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
             :error-messages="passwordError"
             @click:append-inner="showPassword = !showPassword"
@@ -43,6 +44,7 @@
             variant="outlined"
             density="comfortable"
             autocomplete="new-password"
+            :prepend-inner-icon="icons.confirmPassword || undefined"
             :append-inner-icon="showConfirmPassword ? '$visibilityOff' : '$visibility'"
             :error-messages="confirmPasswordError"
             @click:append-inner="showConfirmPassword = !showConfirmPassword"
@@ -63,11 +65,24 @@
 </template>
 
 <script setup>
+import { computed } from "vue";
 import { useDisplay } from "vuetify";
 import { useShellUi } from "@jskit-ai/shell-web/client/ui";
 import AuthScreen from "./AuthScreen.vue";
 import { useResetPasswordView } from "../composables/useResetPasswordView.js";
+import { namesAuthFields, resolveAuthFieldIcons } from "../lib/authFieldIcons.js";
 import { useJskitText } from "../i18n.js";
+
+const props = defineProps({
+  // Each field's leading icon, by field (password, confirmPassword), as an icon alias: a field left out keeps JSKIT's,
+  // and "" draws none.
+  fieldIcons: {
+    type: /** @type {import("vue").PropType<import("../types.js").AuthFieldIcons>} */ (Object),
+    default: () => ({}),
+    validator: namesAuthFields
+  }
+});
+const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
 
 const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 960 });
 const { t } = useJskitText();

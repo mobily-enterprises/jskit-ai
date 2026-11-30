@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Each field of `DefaultLoginView` (sign in, register, forgot password, one-time code, setup code and the email confirmation's password and code) and of `DefaultResetPasswordView` has a leading icon: the mail glyph for the email address, the lock for a password and the key for a code. Both views take `fieldIcons`, an object naming the fields whose icon the app changes (`email`, `password`, `confirmPassword`, `otpCode`, `confirmationCode`, `setupCode`) as an icon alias, `""` for none; a field it leaves out keeps JSKIT's, and a name no field has is refused by the prop's validator. An app that passes nothing gets the icons (#504).
+- A failed sign-out is `DefaultSignOutView`'s own tonal error alert, with its icon, above **Retry sign out** and **Go to login**, instead of a line of text; signing out shows Material's progress line instead of a spinner. `useSignOutView()` no longer reports the failure to the shell's error runtime, so no banner repeats what the page says: an own sign-out view shows `errorMessage` beside its Retry, as the reset view does (#504).
+
 - `AuthProfileWidget` shows the account's name beside its avatar only where the top app bar has room for it, as shell-web's `useShellTopRightLabels()` answers, and otherwise its round avatar button named by its aria-label. It showed the name on every expanded and large window, so beside the open drawer in a 900 px window it took 216 px of the bar and clipped the page's title and actions. An app that replaced the `auth.profile.widget` placement to hide the name can return to this one. Compact and medium windows show the button, as before.
 
 - The second factor and email change routes name the action they run (`actionId`), so each signed-in route's action is checked before the route validates its body (#497).

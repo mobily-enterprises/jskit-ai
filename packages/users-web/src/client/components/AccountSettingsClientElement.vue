@@ -102,7 +102,14 @@ function sectionTarget(value) {
                   :title="text(section.title)"
                   :to="sectionTarget(section.value)"
                   :active="shownSection?.value === section.value"
-                />
+                >
+                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section. -->
+                  <template #prepend>
+                    <v-avatar color="primary-container" rounded="lg" size="40">
+                      <v-icon :icon="section.icon" color="on-primary-container" size="24" />
+                    </v-avatar>
+                  </template>
+                </v-list-item>
               </v-list>
             </template>
             <template #detail>

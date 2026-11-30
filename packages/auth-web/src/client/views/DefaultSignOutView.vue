@@ -12,33 +12,28 @@
       <v-card-text class="signout-content" :class="{ 'signout-content--mobile': isMobileViewport }">
         <h1 class="signout-title mb-3" :class="text.title">{{ t("jskit.auth.signOut.title") }}</h1>
 
-        <p v-if="status === 'pending'" class="on-surface-variant mb-4">
-          {{ t("jskit.auth.signOut.pending") }}
-        </p>
+        <template v-if="status === 'pending'">
+          <p class="on-surface-variant mb-4">{{ t("jskit.auth.signOut.pending") }}</p>
+          <v-progress-linear indeterminate color="primary" :aria-label="t('jskit.auth.signOut.pending')" />
+        </template>
 
-        <p v-if="status === 'error'" class="on-surface-variant mb-4" :class="text.lead">
-          {{ errorMessage || t("jskit.auth.signOut.failedTryAgain") }}
-        </p>
+        <!-- A sign-out that failed is this page's own state, beside its Retry: a tonal error banner with its icon. -->
+        <v-alert
+          v-if="status === 'error'"
+          type="error"
+          variant="tonal"
+          class="mb-4"
+          data-testid="auth-signout-error"
+          :text="errorMessage || t('jskit.auth.signOut.failedTryAgain')"
+        />
 
-        <div class="d-flex ga-3">
-          <UiButton
-            v-if="status === 'error'"
-            emphasis="high"
-            class="text-none"
-            @click="retrySignOut"
-          >
+        <div v-if="status === 'error'" class="d-flex flex-wrap ga-3">
+          <UiButton emphasis="high" class="text-none" @click="retrySignOut">
             {{ t("jskit.auth.signOut.retry") }}
           </UiButton>
-          <UiButton
-            v-if="status === 'error'"
-            emphasis="low"
-            tone="neutral"
-            class="text-none"
-            @click="goToLogin"
-          >
+          <UiButton emphasis="low" tone="neutral" class="text-none" @click="goToLogin">
             {{ t("jskit.auth.signOut.goToLogin") }}
           </UiButton>
-          <v-progress-circular v-if="status === 'pending'" indeterminate color="primary" size="22" />
         </div>
       </v-card-text>
     </v-card>

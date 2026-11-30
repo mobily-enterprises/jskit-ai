@@ -156,6 +156,11 @@ Exports
 - `readOAuthCallbackParamsFromUrl`
 - `routeComponents`
 
+### `src/client/lib/authFieldIcons.js`
+Exports
+- `namesAuthFields(icons)`
+- `resolveAuthFieldIcons(icons)`
+
 ### `src/client/lib/profileMenuLinkTarget.js`
 Exports
 - `appendAccountReturnToIfNeeded(target = "", { placementContext = null, currentFullPath = "", currentPath = "", currentHref = "" } = {})`
@@ -315,6 +320,7 @@ Local functions
 Exports
 - `type AuthGuardState`
 - `type AuthGuardRuntime`
+- `type AuthFieldIcons`
 - `type AuthPlacementRuntime`
 - `type AuthRealtimeSocket`
 - `type AuthRealtime`

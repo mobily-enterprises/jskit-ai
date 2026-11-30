@@ -25,6 +25,18 @@
  */
 
 /**
+ * The leading icons an app gives `DefaultLoginView` and `DefaultResetPasswordView` (`fieldIcons`), each an icon alias
+ * such as "$person", or "" for none; a field left out keeps JSKIT's.
+ * @typedef {object} AuthFieldIcons
+ * @property {string} [email] The email address (JSKIT's: "$mail").
+ * @property {string} [password] The password, the new password and the registration's password ("$lock").
+ * @property {string} [confirmPassword] The password typed again ("$lock").
+ * @property {string} [otpCode] The one-time code ("$key").
+ * @property {string} [confirmationCode] The email confirmation's link or code ("$key").
+ * @property {string} [setupCode] The first account's setup code ("$key").
+ */
+
+/**
  * The part of shell-web's placement runtime the guard writes the session into.
  * @typedef {object} AuthPlacementRuntime
  * @property {() => Record<string, any>} getContext
