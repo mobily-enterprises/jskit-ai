@@ -43,11 +43,12 @@ const cli = (args) => execFileAsync(process.execPath, [CLI_PATH, ...args]).then(
 );
 const agentsFile = (root) => readFile(path.join(root, "AGENTS.md"), "utf8");
 
-// Every app's agents read this block first: a slow or failing suite is fixed from one whole run of it, read through
-// the test pass guide, which says how (each file's and test's time kept, and a check that passed on the exact tree
-// not run again): the block links it among the guide's pages to read, within its 3,000 characters. When the whole
-// suite runs is the project's own rule where it has one (Vibe64 Online's whole run waits for the person's OK): the
-// block's test rules defer to it.
+// Every app's agents read this block first: a slow or failing suite is fixed from one whole run of it, keeping each
+// file's and test's time and reading that run, and a check that passed on the exact tree is never run again. The
+// block says so itself and links the test pass guide, which says how, among the guide's pages to read. 0736ae597 cut
+// the paragraph to the link alone to fit 3,000 characters; it came back when the owner approved, on 30 Nov, richer
+// guidance rather than squeezing it. When the whole suite runs is the project's own rule where it has one (a host
+// whose whole run waits for the person's OK): the paragraph and the block's test rules defer to it.
 test("the block has a slow or failing suite run whole first, as the test pass guide says, unless the project says when", async () => {
   const { block } = await catalogBlock();
   const flat = block.replace(/\s+/gu, " ");
@@ -55,6 +56,11 @@ test("the block has a slow or failing suite run whole first, as the test pass gu
   assert.ok(flat.includes(
     "and a slow or failing suite, run whole first: `https://mobily-enterprises.github.io/jskit-ai/guide/framework/test-pass`"
   ), "the block links the test pass guide for a slow or failing suite, run whole first");
+  assert.ok(flat.includes(
+    "To fix a slow or failing suite, first run it whole, keeping each file's and test's time, and read that run, as the test pass guide above says, unless this project's own rules say when the whole suite runs: then follow them."
+  ), "the block says how to fix a slow or failing suite, unless the project says when the whole suite runs");
+  assert.ok(flat.includes("A check that passed on the exact tree is never run again."),
+    "the block never runs again a check that passed on the exact tree");
   assert.ok(flat.includes(
     "unless this project's own rules say how its tests run and when the whole suite does: then follow them"
   ), "the block defers to the project's own rules on when the whole suite runs");
