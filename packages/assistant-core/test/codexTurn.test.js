@@ -3433,6 +3433,36 @@ test("native changeover retries retain original application data including its a
   }
 });
 
+test("native replacement over a history reader with no saved delivery record reads that history once and replaces the binding", async () => {
+  // conversationReplacement passes a bound transcript that reads changes as { history }, never { messages }.
+  const { createConversationChangeover } = await import("../src/server/conversation/continuity.js");
+  const message = { id: "turn-1/user/", messageId: "m-1", role: "user", text: "Hello", version: "v1", engineId: "codex", addedSequence: 1 };
+  const reads = [];
+  const history = {
+    async readChangesAfter(after) { reads.push(after); return { sequence: 1, messages: [structuredClone(message)], removed: [] }; },
+    async readRecentMessages() { assert.fail("A replacement reads no recent window"); },
+    async readMessage() { return null; }
+  };
+  let value;
+  const writes = [];
+  const released = [];
+  const save = async next => { value = structuredClone(next); writes.push(structuredClone(next)); };
+  const changeover = createConversationChangeover({
+    state: { async read() { return value && structuredClone(value); }, write: save,
+      async transaction(callback) { await callback({ write: save, async releaseBinding(replacement) { released.push(replacement.operationId); } }); } },
+    identity: { async inspect(expectedId) {
+      return { bindingNames: ["codex_conversation_id", "agent_identity_conversation_id"], previous: { conversationId: expectedId, workdir: "/work" } };
+    } },
+    agent: { async closeSession() { return { ok: true }; } }
+  });
+  const result = await changeover.replace({ engineId: "codex", history, operationId: "renew", expectedId: "thread-1", handover: "Continue." });
+  assert.equal(result.replacement.status, "ready");
+  assert.deepEqual(reads, [-1], "The history is read once, whole, as a binding without a record is");
+  assert.deepEqual(writes[0].engines.codex.seen, { "turn-1/user/": "v1" }, "The prepared record keeps what the predecessor has");
+  assert.deepEqual(released, ["renew"]);
+  assert.deepEqual(value.engines.codex, { seen: {} });
+});
+
 test("native changeover treats a proven not-admitted attempt as not sent", async () => {
   const { createConversationChangeover } = await import("../src/server/conversation/continuity.js");
   const original = { messageId: "lost-request", message: "Prepared prompt", displayMessage: "Original words.",
