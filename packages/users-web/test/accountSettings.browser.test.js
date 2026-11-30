@@ -464,7 +464,10 @@ test("notifications save, and sign-in methods link through the provider and unli
 // after its label at the row's end, and each field has the form's full width, so a long email shows whole.
 // Each section in the list is its title after a tonal icon tile, the placement's icon or users-web's for its own
 // sections, on every window: the list beside the open section on wide windows and the list alone on a phone. The open
-// section is told by more than its pill's colour: its label is bold and its tile turns secondary.
+// section's row carries Material 3's active indicator, a secondary-container pill as tall as the row with its label in
+// on-secondary-container, and no other row has one; its label is bold too, so the pill's colour is not its only mark.
+// Every tile keeps its one container colour, the open section's too: selection changes the row's container, never its
+// leading tile.
 test("the section list heads each section with its icon on a tonal tile, at every width", options, async () => {
   const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
@@ -487,16 +490,25 @@ test("the section list heads each section with its icon on a tonal tile, at ever
         return color;
       };
       const active = item.classList.contains("v-list-item--active");
-      const container = active ? "rgba(0, 0, 0, 0)" : role("primary-container");
-      const onContainer = role(active ? "on-secondary-container" : "on-primary-container");
+      // The row's own container: Material 3's active indicator is a secondary-container pill, its corners half the
+      // row's height, behind a label in on-secondary-container; a row at rest has no container.
+      const row = getComputedStyle(item);
+      const title = item.querySelector(".v-list-item-title");
+      let indicator = row.backgroundColor === "rgba(0, 0, 0, 0)" ? "none" : row.backgroundColor;
+      if (row.backgroundColor === role("secondary-container")) {
+        const pill = Number.parseFloat(row.borderTopLeftRadius) >= item.getBoundingClientRect().height / 2;
+        const label = getComputedStyle(title).color === role("on-secondary-container");
+        indicator = `secondary-container${pill ? " pill" : ""}${label ? ", on-secondary-container label" : ""}`;
+      }
       return {
-        title: item.querySelector(".v-list-item-title").textContent.trim(),
+        title: title.textContent.trim(),
         summary: item.querySelector(".v-list-item-subtitle")?.textContent.trim() || "",
         chevron: item.querySelectorAll(".v-list-item__append .v-icon").length,
         icon: tile?.querySelector(".v-icon path")?.getAttribute("d") || "",
-        tonal: Boolean(tile) && getComputedStyle(tile).backgroundColor === container,
-        iconColor: Boolean(tile) && getComputedStyle(tile.querySelector(".v-icon")).color === onContainer,
-        weight: getComputedStyle(item.querySelector(".v-list-item-title")).fontWeight,
+        tonal: Boolean(tile) && getComputedStyle(tile).backgroundColor === role("primary-container"),
+        iconColor: Boolean(tile) && getComputedStyle(tile.querySelector(".v-icon")).color === role("on-primary-container"),
+        weight: getComputedStyle(title).fontWeight,
+        indicator,
         active
       };
     }));
@@ -510,7 +522,17 @@ test("the section list heads each section with its icon on a tonal tile, at ever
       // A wide window opens the first section beside the list; a phone shows the list alone, each row opening a page.
       const active = viewport.width >= 840 && title === "Profile";
       const chevron = viewport.width >= 840 ? 0 : 1;
-      return { title, summary, chevron, icon: symbolPath(alias), tonal: true, iconColor: true, weight: active ? "700" : "400", active };
+      return {
+        title,
+        summary,
+        chevron,
+        icon: symbolPath(alias),
+        tonal: true,
+        iconColor: true,
+        weight: active ? "700" : "400",
+        indicator: active ? "secondary-container pill, on-secondary-container label" : "none",
+        active
+      };
     }), at);
     // Material 3's list item: the title in body-large, the summary under it in body-medium, a two-line row 72dp tall.
     const rows = await page.locator(".settings-section-list__item").evaluateAll((items) => items.map((item) => {
