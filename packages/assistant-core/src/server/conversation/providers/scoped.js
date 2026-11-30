@@ -384,8 +384,27 @@ export async function preparePersistentConversationChangeover(options) {
     requireSuccess(await operations.stopConversation(sessionId, records.input(record, { runId: record.runId }), context));
     record = await records.bind(changeoverContext, record, {}, record);
   }
-  const { engineId, messages, ...continuity } = await prepare.continuity(sessionId, changeoverContext, { remember: true });
-  await createConversationChangeover(continuity).remember({ engineId, messages });
+  const { engineId, messages, history, ...continuity } = await prepare.continuity(sessionId, changeoverContext, { remember: true });
+  await createConversationChangeover(continuity).remember({ engineId, messages, history });
+}
+
+/**
+ * The turn a request message started: through the transcript's message index where its storage keeps one, else from
+ * its whole log.
+ * @param {object} store
+ * @param {string} sessionId
+ * @param {string} messageId
+ */
+async function requestTurn(store, sessionId, messageId) {
+  const indexed = await store.conversationStorage?.read(sessionId, async (transaction) => {
+    // readable-check: allow method-probe - optional operation: a storage transaction may find a message's turn directly
+    if (typeof transaction.findMessageTurnId !== "function") return undefined;
+    const turnId = await transaction.findMessageTurnId(messageId);
+    const turn = turnId ? await transaction.readTurn(turnId) : null;
+    return turn?.messages?.length && turn.user?.messageId === messageId ? turn : null;
+  });
+  if (indexed !== undefined) return indexed;
+  return (await store.readConversationLog(sessionId)).find(turn => turn.user?.messageId === messageId);
 }
 
 // The receipt of a message proven never to have reached its conversation.
@@ -396,27 +415,25 @@ export function notSentDeliveryReceipt(messageId) {
 
 export async function inspectPersistentConversationDelivery(options) {
   const { sessionId, input, context, store, operations, prepare, receipts } = options;
-  let turns = await store.readConversationLog(sessionId);
-  let row = turns.find(turn => turn.user?.messageId === input.messageId);
   let accepted = options.delivered === true;
   const pending = receipts.pending(context);
   if (pending?.messageId === input.messageId && pending.attempted) {
     const inspectMessageAdmission = operations.inspectMessageAdmission;
-    const { engineId, messages, turnMetadata, ...continuity } = await prepare.continuity(sessionId, context);
+    const { engineId, messages, history, turnMetadata, ...continuity } = await prepare.continuity(sessionId, context);
     const result = await createConversationChangeover({ ...continuity, agent: {
       inspectMessageAdmission: request => inspectMessageAdmission(sessionId, request, context),
       sendMessage() { throw new Error("Receipt inspection cannot submit another native prompt."); }
-    } }).send({ engineId, messages, input: { messageId: input.messageId }, turnMetadata, inspectOnly: true });
+    } }).send({ engineId, messages, history, input: { messageId: input.messageId }, turnMetadata, inspectOnly: true });
     if (result?.notSent) return notSentDeliveryReceipt(input.messageId);
     accepted = result?.delivered === true;
   } else if (!accepted) {
+    const row = await requestTurn(store, sessionId, input.messageId);
     if (row && row.user?.receipt !== false) return { status: "accepted", messageId: input.messageId, turnId: row.turnId, duplicate: true };
     const receipt = await operations.inspectMessageAdmission(sessionId, { messageId: input.messageId }, context).catch(() => null);
     accepted = receipt?.admission === "accepted";
   }
   if (!accepted) return { status: "unknown", messageId: input.messageId };
-  turns = await store.readConversationLog(sessionId);
-  row = turns.find(turn => turn.user?.messageId === input.messageId);
+  const row = await requestTurn(store, sessionId, input.messageId);
   return { status: "accepted", messageId: input.messageId, ...(row ? { turnId: row.turnId } : {}), duplicate: true };
 }
 
