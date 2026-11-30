@@ -7,11 +7,13 @@ const READ_FAILED_MESSAGE = "The read failed and changed nothing.";
 const readFailures = new WeakSet();
 
 /**
- * The failure a read answers when the catalogue cannot show its result, with what failed as its cause.
+ * The failure a read answers when the catalogue cannot show its result, with what failed as its cause and its code
+ * (assistant_tool_output_invalid for a result its output schema refuses), or assistant_read_failed when it has none.
  * @param {unknown} cause
  */
 function readFailureFrom(cause) {
-  const error = new AppError(500, READ_FAILED_MESSAGE, { code: "assistant_read_failed", cause });
+  const code = String(cause?.code || "").trim() || "assistant_read_failed";
+  const error = new AppError(500, READ_FAILED_MESSAGE, { code, cause });
   readFailures.add(error);
   return error;
 }
