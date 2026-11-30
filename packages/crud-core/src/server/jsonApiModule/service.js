@@ -188,6 +188,11 @@ function contractShapes(crud) {
  */
 function createCrudService({ repository, crud }) {
   const resourceName = crud.resource.name;
+  // The JSON:API type of the contract's own records: its namespace, the API's public name, which its routes answer and
+  // every reader of its documents expects. json-rest-api types a record by its table resource's name, which a contract
+  // may serve under another namespace (checklistTypes as checklist_types). A link and the included record it reaches
+  // keep that name, so a reader still pairs them.
+  const recordType = crud.namespace;
   const { own, linked: shapes } = contractShapes(crud);
 
   /**
@@ -226,7 +231,8 @@ function createCrudService({ repository, crud }) {
     if (!document?.data) {
       return returnJsonApiDocument(document);
     }
-    const records = (Array.isArray(document.data) ? document.data : [document.data]).map((record) => shownRecord(record, own));
+    const records = (Array.isArray(document.data) ? document.data : [document.data])
+      .map((record) => ({ ...shownRecord(record, own), type: recordType }));
     const shown = { ...document, data: Array.isArray(document.data) ? records : records[0] };
     if (document.included) {
       const included = new Map(document.included.map((record) => [`${record.type}:${record.id}`, record]));

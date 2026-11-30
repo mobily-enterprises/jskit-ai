@@ -13,6 +13,15 @@ function outcomeUnknown(unsaved) {
     : Object.assign(new Error(unknownOutcome), { code: "conversation_tool_outcome_unknown" });
 }
 
+/**
+ * Whether a call's result leaves its outcome unknown: a server failure, which may have changed something. A read that
+ * failed says it changed nothing (changedNothing), so its outcome is known.
+ * @param {{ ok: boolean, error?: { status?: number, changedNothing?: boolean } }} result
+ */
+function outcomeIsUnknown(result) {
+  return !result.ok && result.error?.status >= 500 && result.error?.changedNothing !== true;
+}
+
 /** A transient tool set's admission check: it has no admission to recheck. */
 function authorizeTransientCall() {}
 
@@ -189,7 +198,7 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
     let failure;
     call.result = await catalog.executeToolCall({ toolName: name, argumentsText, toolSet, context: { ...executionContext, signal },
       ...(propagateErrors ? { onFailure(error) { failed = true; failure = error; } } : {}) });
-    call.status = !call.result.ok && call.result.error?.status >= 500 ? "unknown" : "complete";
+    call.status = outcomeIsUnknown(call.result) ? "unknown" : "complete";
     if (!unsaved) {
       // Keep the result in memory as well: retrySave can persist it after a failed
       // write without executing the action again or repeating model inference.
@@ -197,7 +206,7 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
       await emit({ type: "tool", call: structuredClone(call) });
     }
     if (failed) throw failure;
-    if (!call.result.ok && call.result.error?.status >= 500) throw outcomeUnknown(unsaved);
+    if (outcomeIsUnknown(call.result)) throw outcomeUnknown(unsaved);
     return structuredClone(call.result);
   }
 

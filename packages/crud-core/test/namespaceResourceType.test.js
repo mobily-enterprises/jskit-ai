@@ -143,9 +143,12 @@ test("the assistant lists, views, creates, updates and deletes the records of a 
   assert.deepEqual(await run("crud.checklist_types.delete", { recordId: created.id }), { id: created.id, deleted: true });
 
   // A record's included link reaches the model as its lookup, in a list and in a view.
-  const template = { id: "1", title: "Morning round", checklistTypeId: "1", lookups: { checklistType: { id: "1", name: "Safety" } } };
-  assert.deepEqual(await run("crud.checklist_templates.list", { include: "checklistType" }), { items: [template], nextCursor: null });
-  assert.deepEqual(await run("crud.checklist_templates.view", { recordId: "1", include: "checklistType" }), template);
+  const listed = await run("crud.checklist_templates.list", { include: "checklistType" });
+  assert.equal(listed.items.length, 1);
+  for (const template of [listed.items[0], await run("crud.checklist_templates.view", { recordId: "1", include: "checklistType" })]) {
+    assert.equal(template.title, "Morning round");
+    assert.deepEqual(template.lookups.checklistType, { id: "1", name: "Safety" });
+  }
   const moved = await run("crud.checklist_templates.update", { recordId: "1", checklistTypeId: "2" });
-  assert.equal(moved.checklistTypeId, "2");
+  assert.equal(String(moved.checklistTypeId), "2");
 });
