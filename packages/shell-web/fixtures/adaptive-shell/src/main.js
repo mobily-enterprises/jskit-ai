@@ -26,6 +26,7 @@ import LongActionsPage from "./LongActionsPage.vue";
 import NotesPage from "./NotesPage.vue";
 import PendingActionsPage from "./PendingActionsPage.vue";
 import DialogFeedbackPage from "./DialogFeedbackPage.vue";
+import DrawerFeedbackPage from "./DrawerFeedbackPage.vue";
 import ReportsPage from "./ReportsPage.vue";
 import ReviewPage from "./ReviewPage.vue";
 import ScreenPage from "./ScreenPage.vue";
@@ -456,6 +457,7 @@ const routes = [
   { path: "/home/reports", redirect: "/home/reports/overview" },
   { path: "/home/reports/:section", component: ReportsPage, meta: { jskit: { title: "Reports" } } },
   { path: "/home/feedback", component: FeedbackPage, meta: { jskit: { title: "Integration" } } },
+  { path: "/home/assistant", component: DrawerFeedbackPage, meta: { jskit: { title: "Assistant" } } },
   {
     path: "/account",
     component: ScreenPage,

@@ -815,6 +815,58 @@ test("a snackbar over a phone's dialog sits clear of its actions, and Escape and
   await expect(snackbar).toBeVisible();
 });
 
+// A side drawer keeps its own controls at both edges, as an assistant's does: Minimise and Close in its header at the
+// top, its composer at the bottom. A message reported from inside it (Declined., after an approval) covers neither,
+// on a phone or wider. A snackbar at the top of a phone's window lay over the header's Close: a press there took the
+// snackbar instead, and with the pointer over it Vuetify held its timeout, so the press waited for nothing. Close is
+// pressed in every round, at a short timeout, so the drawer closing every time is what passes.
+test("a snackbar over an open side drawer covers neither its header's actions nor its composer, so Close closes it every time", {
+  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
+  timeout: 240_000
+}, async (t) => {
+  const { vite, browser } = await startFixture(t);
+  const ROUNDS = 10;
+  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
+    // Closed with the browser, which the fixture's after hook closes however the test ends.
+    const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
+    const box = (locator) => locator.evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+    });
+    // The surface's own transitions, which end: an endless animation elsewhere (a progress bar) never would.
+    const settled = (locator, surface) => locator.evaluate((element, selector) => Promise.all(element.closest(selector)
+      .getAnimations({ subtree: true })
+      .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime ?? Infinity))
+      .map((animation) => animation.finished.catch(() => null))), surface);
+    const drawer = page.getByTestId("fixture-side-drawer");
+    const snackbar = page.locator(".shell-error-host__snackbar .v-snackbar__wrapper");
+    const controls = {
+      Minimise: drawer.getByRole("button", { name: "Minimise", exact: true }),
+      Close: drawer.getByRole("button", { name: "Close", exact: true }),
+      composer: page.getByTestId("fixture-drawer-composer")
+    };
+    await page.goto("/home/assistant");
+    for (let round = 1; round <= ROUNDS; round += 1) {
+      await page.getByTestId("fixture-open-drawer").click();
+      await expect(drawer).toBeInViewport({ ratio: 1 });
+      await settled(drawer, ".v-navigation-drawer");
+      await drawer.getByRole("button", { name: "Decline", exact: true }).click();
+      await expect(snackbar).toBeVisible();
+      await settled(snackbar, ".v-snackbar");
+      const shown = await box(snackbar);
+      for (const [name, control] of Object.entries(controls)) {
+        assert.equal(overlaps(shown, await box(control)), false,
+          `${viewport.width}px, round ${round}: the snackbar covers the drawer's ${name}: ${JSON.stringify(shown)}`);
+      }
+      await controls.Close.click({ timeout: 2_000 });
+      await expect(page.getByTestId("fixture-drawer-closes")).toHaveText(String(round));
+      await expect(drawer).not.toBeInViewport();
+      await snackbar.getByRole("button", { name: "Dismiss", exact: true }).click();
+      await expect(snackbar).toBeHidden();
+    }
+  }
+});
+
 // The drawer fits a long name in its identity (a workspace switcher, say) as well as its labels.
 test("the drawer is wide enough for its identity's name", {
   skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
