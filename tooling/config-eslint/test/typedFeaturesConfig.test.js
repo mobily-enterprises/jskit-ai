@@ -3,7 +3,7 @@ import test from "node:test";
 import { ESLint } from "eslint";
 import { baseConfig } from "../base.js";
 import { jskitPlugin } from "../plugin/index.js";
-import { typedFeaturesConfig } from "../typedFeatures.js";
+import { sizeLimitsConfig, typedFeaturesConfig } from "../typedFeatures.js";
 
 const PROBE = "export function createReader({ store } = {}) {\n  return () => store.read?.();\n}\n";
 
@@ -52,9 +52,25 @@ test("typedFeaturesConfig checks the shared modules an application lists", async
 
 test("typedFeaturesConfig sets the file and function size limits", () => {
   const [entry] = typedFeaturesConfig(["src/server/**"]);
-  assert.deepEqual(entry.rules["max-lines"], ["error", { max: 750 }]);
+  assert.deepEqual(entry.rules["max-lines"], ["error", { max: 1200 }]);
   assert.deepEqual(entry.rules["max-lines-per-function"], ["error", { max: 600, IIFEs: true }]);
   assert.throws(() => typedFeaturesConfig([]), TypeError);
+});
+
+async function sizeFindings(source) {
+  const eslint = new ESLint({ overrideConfigFile: true, overrideConfig: sizeLimitsConfig(["src/**"]) });
+  const [result] = await eslint.lintText(source, { filePath: "src/components/LongTable.js" });
+  return result.messages.map((message) => `${message.severity === 2 ? "error" : "warn"} ${message.ruleId}`);
+}
+
+const fileOfLines = (count) => `${Array.from({ length: count }, (_, index) => `export const value${index} = ${index};`).join("\n")}\n`;
+const functionOfLines = (count) => `export function fill(rows) {\n${"  rows.push(1);\n".repeat(count - 2)}}\n`;
+
+test("the size limits allow a file of 1,200 lines and a function of 600, and refuse one line more", async () => {
+  assert.deepEqual(await sizeFindings(fileOfLines(1200)), []);
+  assert.deepEqual(await sizeFindings(fileOfLines(1201)), ["error max-lines"]);
+  assert.deepEqual(await sizeFindings(functionOfLines(600)), []);
+  assert.deepEqual(await sizeFindings(functionOfLines(601)), ["error max-lines-per-function"]);
 });
 
 // The rules that read only client code, which clientFeaturesConfig turns on.

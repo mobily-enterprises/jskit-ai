@@ -85,7 +85,8 @@ test("clientFeaturesConfig turns on every jskit rule but the server's action and
   assert.deepEqual(notClient.filter((rule) => entry.rules[`jskit/${rule}`]), []);
   assert.deepEqual(entry.settings, { jskit: { client: true } });
   assert.equal(entry.rules["jskit/request-recovery-label"], "error");
-  assert.deepEqual(entry.rules["max-lines"], ["error", { max: 750 }]);
+  assert.deepEqual(entry.rules["max-lines"], ["error", { max: 1200 }]);
+  assert.deepEqual(entry.rules["max-lines-per-function"], ["error", { max: 600, IIFEs: true }]);
   assert.deepEqual(Object.keys(components.rules), COMPONENT_RULES);
   assert.equal(clientFeaturesConfig(["src/client/**"], "warn")[0].rules["jskit/typed-inject"], "warn");
   assert.throws(() => clientFeaturesConfig([]), TypeError);

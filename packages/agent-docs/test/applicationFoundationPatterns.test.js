@@ -477,7 +477,7 @@ test("foundation lint configurations hold server code to typed features, client 
       assert.ok(result.messages.every((message) => message.severity === 2), `${patternName} only warns on ${relativePath}.`);
     }
 
-    const longModule = Array.from({ length: 751 }, (_, index) => `export const value${index} = ${index};`).join("\n");
+    const longModule = Array.from({ length: 1201 }, (_, index) => `export const value${index} = ${index};`).join("\n");
     for (const relativePath of ["src/components/LongTable.js", "packages/main/src/client/longTable.js", "bin/long.js"]) {
       const [result] = await eslint.lintText(`${longModule}\n`, { filePath: path.join(exampleRoot, relativePath) });
       assert.ok(result.messages.some((message) => message.ruleId === "max-lines" && message.severity === 2), `${patternName} lets ${relativePath} grow.`);
