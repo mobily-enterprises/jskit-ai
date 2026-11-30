@@ -621,12 +621,18 @@ test("the time report fails a file that outlived its last test, naming what held
     lingered: [{ file: "test/linger.test.js", ms: 10_003, resources: ["Timeout", "TCPServerWrap"] }],
     exited: [{ file: "test/a.test.js", ms: 40 }, { file: "test/b.test.js", ms: 310 }]
   });
-  assert.deepEqual(overruns, ["test/linger.test.js outlived its last test by 10.0 s and was stopped, held open by: Timeout, " +
+  assert.deepEqual(overruns, ["test/linger.test.js outlived its last test and after hooks by 10.0 s and was stopped, held open by: Timeout, " +
     "TCPServerWrap. Close what its tests leave open (an interval, a server, a socket, a child process) in the test or an after hook."]);
-  assert.match(report, /^jskit test: the longest a file's process lived after its last test, time \/ bound: 0\.3 s \/ 10\.0 s {2}test\/b\.test\.js$/mu);
+  assert.match(report, /^jskit test: the longest a file's process lived after its last test and after hooks, time \/ bound: 0\.3 s \/ 10\.0 s {2}test\/b\.test\.js$/mu);
   const unnamed = checkTestTimes({ bounds, files: {}, tests: [], wallMs: 1, lingered: [{ file: "test/x.test.js", ms: 10_000, resources: [] }] });
   assert.match(unnamed.overruns[0], /was stopped, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\. Find the work it still does after its last test/u);
   assert.doesNotMatch(unnamed.report, /lived after its last test/u);
+  // One stopped while its after hooks still ran is told to end what they wait on.
+  const inHooks = checkTestTimes({ bounds, files: {}, tests: [], wallMs: 1,
+    lingered: [{ file: "test/x.test.js", ms: 10_000, resources: ["PipeWrap"], afterHooks: true }] });
+  assert.deepEqual(inHooks.overruns, ["test/x.test.js's after hooks still ran 10.0 s after its last test, and it was stopped, held " +
+    "open by: PipeWrap. Find what its after hooks wait on that never ends (a server's open connections, a child process, a " +
+    "promise nothing settles) and end it."]);
 });
 
 test("jskit test stops a file that never finishes, fails it by name and still runs and reports the other files", async () => {
@@ -684,8 +690,8 @@ test("jskit test stops a file still running past the linger bound after its last
     for (const file of lingering) {
       const name = file.replaceAll(".", "\\.");
       // Said in the file's own process when it is stopped, then in the run's report, which fails the run by name.
-      assert.match(failure.stdout, new RegExp(`^jskit test: stopped ${name} [\\d.]+ s after its last test, held open by: Timeout\\.$`, "mu"), said);
-      assert.match(failure.stderr, new RegExp(`^ {2}${name} outlived its last test by [\\d.]+ s and was stopped, held open by: Timeout\\. ` +
+      assert.match(failure.stdout, new RegExp(`^jskit test: stopped ${name} [\\d.]+ s after its last test and after hooks, held open by: Timeout\\.$`, "mu"), said);
+      assert.match(failure.stderr, new RegExp(`^ {2}${name} outlived its last test and after hooks by [\\d.]+ s and was stopped, held open by: Timeout\\. ` +
         "Close what its tests leave open \\(an interval, a server, a socket, a child process\\) in the test or an after hook\\.$", "mu"), said);
       assert.match(failure.stdout, new RegExp(`^✖ ${name} \\(`, "mu"), said);
     }
@@ -696,7 +702,7 @@ test("jskit test stops a file still running past the linger bound after its last
     assert.equal(failure.stdout.match(/^✔ in a CommonJS file \(/gmu)?.length, 1, said);
     assert.match(failure.stderr, /^ {2}[\d.]+ s \/ 10\.0 min {2}test\/quick\.test\.js$/mu, said);
     // How long the other files' processes lived after their last test, against the bound.
-    assert.match(failure.stderr, /^jskit test: the longest a file's process lived after its last test, time \/ bound: [\d.]+ s \/ 1\.5 s {2}test\/(?:quick\.test\.js|declared-late\.test\.js|common\.test\.cjs)$/mu, said);
+    assert.match(failure.stderr, /^jskit test: the longest a file's process lived after its last test and after hooks, time \/ bound: [\d.]+ s \/ 1\.5 s {2}test\/(?:quick\.test\.js|declared-late\.test\.js|common\.test\.cjs)$/mu, said);
     const recorded = JSON.parse(await readFile(path.join(root, FILE_TIMES), "utf8"));
     assert.deepEqual(Object.keys(recorded).sort(), ["test/common.test.cjs", "test/declared-late.test.js", "test/quick.test.js"]);
   });
@@ -725,12 +731,12 @@ test("jskit test fails a file still busy past the linger bound after its last te
     assert.match(outcome.stdout, /^✔ passes, then its after hook starts work \(/mu, said);
     // The run's report fails the file that ended by itself, by how long its process lived on.
     assert.doesNotMatch(outcome.stdout, /jskit test: stopped test\/busy-ends/u, said);
-    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-ends\\.test\\.js ended [\\d.]+ s after its last test, past its 1\\.0 s linger " +
-      "bound: busy, not held open\\. Find the work it still does after its last test \\(an after hook, or work a test started " +
-      "without waiting for it\\) and finish it within the tests\\.$", "mu"), said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-ends\\.test\\.js ended [\\d.]+ s after its last test and after hooks, past its 1\\.0 s linger " +
+      "bound: busy, not held open\\. Find the work it still does after its last test and after hooks \\(work a test or an after hook " +
+      "started without waiting for it\\) and finish it within them\\.$", "mu"), said);
     // The stopped one is said to be busy, where nothing held it open.
-    assert.match(outcome.stdout, /^jskit test: stopped test\/busy-stopped\.test\.js [\d.]+ s after its last test, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\.$/mu, said);
-    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-stopped\\.test\\.js outlived its last test by [\\d.]+ s and was stopped, busy, " +
+    assert.match(outcome.stdout, /^jskit test: stopped test\/busy-stopped\.test\.js [\d.]+ s after its last test and after hooks, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\.$/mu, said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-stopped\\.test\\.js outlived its last test and after hooks by [\\d.]+ s and was stopped, busy, " +
       "not held open: process\\.getActiveResourcesInfo\\(\\) lists nothing\\. Find the work it still does after its last test", "mu"), said);
   });
 });

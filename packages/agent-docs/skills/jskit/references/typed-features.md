@@ -1212,9 +1212,10 @@ the last run's largest app server reached.**
   files still finish and report: look for what it leaves open (a server, child
   process, timer or socket) or a test without a timeout. A file with its own
   bound is stopped at twice that bound.
-- A file whose tests have all ended but whose process is still running 10
-  seconds later (the linger bound, `lingerMs`; its `after` hooks run within
-  it) is stopped too, and fails the run by name with what its process still
+- A file whose tests and top-level `after` hooks have all ended but whose
+  process is still running 10 seconds later (the linger bound, `lingerMs`)
+  is stopped too, and so is one whose `after` hooks still run 10 seconds
+  after its last test; each fails the run by name with what its process still
   holds open, from `process.getActiveResourcesInfo()` read inside it, less
   its own stdout and stderr, and stdin unless something reads it: `Timeout`
   for an interval or timer, `TCPServerWrap` for a listening server,
@@ -1223,8 +1224,10 @@ the last run's largest app server reached.**
   it in the test or an `after` hook. A file still busy past the bound with
   nothing open fails the run as `busy, not held open`, with how long it
   lived on, whether its stop met it late or it ended by itself first: finish
-  the work it does after its last test within the tests. A file's process
-  normally ends within moments of its last test, and the report says the
+  the work it does after its last test and `after` hooks within them. One
+  stopped while its `after` hooks still ran waits on something that never
+  ends, such as a server's open connections: end it. A file's process
+  normally ends within moments of its `after` hooks, and the report says the
   longest any took against the bound. Files marked `alone` or `network` get
   the same bound. A suite whose measured cleanup needs longer sets `lingerMs` in
   `test-time-bounds.json`, with the measurement in the commit that raises it.

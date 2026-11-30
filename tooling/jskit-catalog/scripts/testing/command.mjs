@@ -36,7 +36,7 @@ import {
 // fails a file it takes that declares no tests.
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
-// after its last test, naming what its process still has open. Marked files get the same. With --databases, a run whose
+// after its last test and after hooks, naming what its process still has open. Marked files get the same. With --databases, a run whose
 // test databases let fewer files run at once than the budget asked for (no usable TEST_DB_NAME, or copies the database
 // user may not create) says so, and why, at its start and its end, and fails once its tests have run: a machine that
 // should run files in parallel never silently runs them one at a time. A budget set to what the databases allow

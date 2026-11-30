@@ -12,8 +12,9 @@ import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeHold } from "./
 // bounds in test-time-bounds.json, `{ "runMs": ..., "fileMs": ..., "lingerMs": ..., "files": { "<path>": ... } }`, with
 // the measurement. A file that has not finished by a generous multiple of its time is stopped while it runs
 // (file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
-// own ceiling ends it; so is a file still running `lingerMs` after its last test, naming what keeps it running, and a
-// file still busy then that ends by itself before its stop gets a turn fails the run too. So does a file the run took
+// own ceiling ends it; so is a file still running `lingerMs` after its last test and after hooks, or whose after hooks
+// still run `lingerMs` after its last test, naming what keeps it running, and a file still busy then that ends by itself
+// before its stop gets a turn fails the run too. So does a file the run took
 // as a test file that declares no tests, a helper or fixture outside the folders `jskit test` sets apart.
 const SHOWN = 10;
 // Stops a file at twice its bound (at least two seconds, well past any file's start-up), or at ten times its recorded
@@ -31,10 +32,13 @@ const BOUNDS_FILE = "test-time-bounds.json";
 // running), then 1.0 s (realtime's providerRuntime.test.js, a 1 s one), 0.2 s in six suites and 0.1 s or less in the
 // other 42.
 const LINGER_MS = 10_000;
-// What a file past the linger bound is told to do: close what its tests left open, or finish the work it still does.
+// What a file past the linger bound is told to do: close what its tests left open, finish the work it still does, or
+// end what its after hooks wait on.
 const CLOSE_WHAT_IS_OPEN = "Close what its tests leave open (an interval, a server, a socket, a child process) in the test or an after hook.";
-const FINISH_THE_WORK = "Find the work it still does after its last test (an after hook, or work a test started without waiting for " +
-  "it) and finish it within the tests.";
+const FINISH_THE_WORK = "Find the work it still does after its last test and after hooks (work a test or an after hook started " +
+  "without waiting for it) and finish it within them.";
+const END_THE_WAIT = "Find what its after hooks wait on that never ends (a server's open connections, a child process, a promise " +
+  "nothing settles) and end it.";
 const DEFAULT_BOUNDS = Object.freeze({ runMs: 45 * 60_000, fileMs: 10 * 60_000, lingerMs: LINGER_MS, files: Object.freeze({}) });
 const FILE_TIMES = path.join("node_modules", ".cache", "jskit-test", "file-times.json");
 
@@ -107,8 +111,9 @@ function fileStop({ bound, recorded }) {
 }
 
 /**
- * Writes when each of the run's files is stopped, keyed by its absolute path, for file-stop.mjs, and how long
- * after its last test (`lingerMs`, the same for every file); returns the file.
+ * Writes when each of the run's files is stopped, keyed by its absolute path, for file-stop.mjs, and how long after its
+ * last test and after hooks, and its after hooks after its last test (`lingerMs`, the same for every file); returns
+ * the file.
  * @param {{ cwd: string, files: string[], directory: string }} options `files`: the run's test files, relative to cwd
  */
 function writeFileStops({ cwd, files, directory }) {
@@ -134,11 +139,12 @@ function writeFileStops({ cwd, files, directory }) {
  * @param {{ bounds: { runMs: number, fileMs: number, lingerMs?: number, files: Record<string, number> },
  *   files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
  *   stopped?: Array<{ file: string, ms: number, reason: string }>,
- *   lingered?: Array<{ file: string, ms: number, resources: string[] }>,
+ *   lingered?: Array<{ file: string, ms: number, resources: string[], afterHooks?: boolean }>,
  *   exited?: Array<{ file: string, ms: number }>, empty?: string[] }} times `stopped`: the files stopped while running;
- *   `lingered`: those stopped after their last test, with what was still open; `exited`: how long after its last test
- *   each other file's process ended, failing one past `lingerMs`, which was still busy then with nothing holding it
- *   open; `empty`: the files that passed declaring no tests, which fail too
+ *   `lingered`: those stopped after their last test and after hooks, or while their after hooks still ran
+ *   (`afterHooks`), with what was still open; `exited`: how long after its last test and after hooks each other file's
+ *   process ended, failing one past `lingerMs`, which was still busy then with nothing holding it open; `empty`: the
+ *   files that passed declaring no tests, which fail too
  */
 function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], empty = [] }) {
   const rows = Object.entries(files).map(([name, ms]) => ({ name, ms, bound: bounds.files[name] ?? bounds.fileMs }));
@@ -146,11 +152,14 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
   const lingerMs = bounds.lingerMs ?? LINGER_MS;
   const overruns = [
     ...stopped.map((stop) => `${stop.file} was stopped after ${seconds(stop.ms)}, ${stop.reason}: it did not finish.`),
-    ...lingered.map((stop) => `${stop.file} outlived its last test by ${seconds(stop.ms)} and was stopped, ` +
-      `${describeHold(stop.resources)}. ${stop.resources.length > 0 ? CLOSE_WHAT_IS_OPEN : FINISH_THE_WORK}`),
+    ...lingered.map((stop) => (stop.afterHooks
+      ? `${stop.file}'s after hooks still ran ${seconds(stop.ms)} after its last test, and it was stopped, ` +
+        `${describeHold(stop.resources)}. ${END_THE_WAIT}`
+      : `${stop.file} outlived its last test and after hooks by ${seconds(stop.ms)} and was stopped, ` +
+        `${describeHold(stop.resources)}. ${stop.resources.length > 0 ? CLOSE_WHAT_IS_OPEN : FINISH_THE_WORK}`)),
     // Its stop never got a turn: the process was still working when the bound passed, then ended with nothing open.
     ...exited.filter((exit) => exit.ms > lingerMs).map((exit) => `${exit.file} ended ${seconds(exit.ms)} after its last ` +
-      `test, past its ${seconds(lingerMs)} linger bound: busy, not held open. ${FINISH_THE_WORK}`),
+      `test and after hooks, past its ${seconds(lingerMs)} linger bound: busy, not held open. ${FINISH_THE_WORK}`),
     ...rows.filter((row) => row.ms > row.bound && !ended.has(row.name))
       .map((row) => `${row.name} took ${seconds(row.ms)}, past its ${seconds(row.bound)} bound.`)
   ];
@@ -164,7 +173,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
   ];
   const longest = [...exited].sort((a, b) => b.ms - a.ms)[0];
   if (longest) {
-    lines.push(`jskit test: the longest a file's process lived after its last test, time / bound: ` +
+    lines.push(`jskit test: the longest a file's process lived after its last test and after hooks, time / bound: ` +
       `${seconds(longest.ms)} / ${seconds(lingerMs)}  ${longest.file}`);
   }
   if (empty.length > 0) {
@@ -185,8 +194,8 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
 }
 
 /**
- * Reads what the runs' reporters wrote, which files file-stop.mjs stopped and how long after its last test each
- * other file's process ended, and records each finished file's time for the next command (a stopped file, one that
+ * Reads what the runs' reporters wrote, which files file-stop.mjs stopped and how long after its last test and after
+ * hooks each other file's process ended, and records each finished file's time for the next command (a stopped file, one that
  * skipped a test, and every file of a run filtered to some of its tests keep the time they last finished all their
  * tests in, since the next stop is reckoned from it). A run whose reporters were replaced (inside another node --test
  * run) wrote nothing, and has no times unless a file was stopped.
@@ -195,7 +204,8 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
  *   ran only the tests a name pattern or `only` picked, so a file whose tests it left out declares none it ran
  * @returns {{ files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>,
  *   stopped: Array<{ file: string, ms: number, reason: string }>,
- *   lingered: Array<{ file: string, ms: number, resources: string[] }>, exited: Array<{ file: string, ms: number }>,
+ *   lingered: Array<{ file: string, ms: number, resources: string[], afterHooks?: boolean }>,
+ *   exited: Array<{ file: string, ms: number }>,
  *   empty: string[] } | null} `empty`: the files that passed declaring no test
  */
 function recordTestTimes({ cwd, collected, directory, filtered = false }) {
