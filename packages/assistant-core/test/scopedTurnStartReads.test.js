@@ -107,7 +107,8 @@ function scopedChat(size, record = {}) {
       messageScope: (_context, scope) => scope,
       message: (message) => message,
       messageMetadata: () => ({}),
-      snapshot: (value) => value
+      // A host's snapshot: its record, the native response and the messages shown, as Vibe64's.
+      snapshot: ({ record, response, messages }) => ({ ...record, ...response, messages })
     },
     publish: async () => {},
     prepare: {
@@ -246,4 +247,22 @@ test("a snapshot's message window reads only the turns its messages come from, t
   }
   assert.ok(costs[LARGE].every(cost => cost.reads < SMALL), `The windows read ${JSON.stringify(costs[LARGE])} at ${LARGE} turns.`);
   assert.deepEqual(costs[LARGE], costs[SMALL], `The windows cost ${JSON.stringify(costs[SMALL])} at ${SMALL} turns and ${JSON.stringify(costs[LARGE])} at ${LARGE}.`);
+});
+
+test("a turn start whose delivery is uncertain still answers with the chat's messages, its request among them", async () => {
+  const chat = scopedChat(SMALL);
+  await chat.read();
+  const whole = (await projectStoredPersistentConversation({ ...chat.host, record: chat.record() })).messages.length;
+  const native = chat.natives.native;
+  const read = native.read;
+  chat.host.operations.startConversationTurn = async () => {
+    native.read = () => { throw new Error("Native history unavailable"); };
+    throw new Error("Native acknowledgement lost");
+  };
+  const result = await startPersistentConversationTurn({ ...chat.host, record: chat.record(),
+    input: { messageId: "next", message: "And the next check?" } });
+  native.read = read;
+  assert.deepEqual([result.ok, result.delivered, result.status, result.readError], [false, false, "uncertain", true]);
+  assert.equal(result.messages.length, whole + 1, "Its answer shows the chat as a read without a window does.");
+  assert.equal(result.messages.at(-1).id, "next");
 });
