@@ -73,6 +73,8 @@ test("ready-made assistant preserves streaming, drafts, scope and compact conver
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
     await input.fill("Preserve this after cancellation");
     await page.getByRole("button", { name: "Stop", exact: true }).click();
+    // Stop asks the server to stop the turn (POST …/conversations/:id/cancel), once, as it answers.
+    await expect.poll(async () => (await requestState()).cancels?.length ?? 0).toBe(1);
     await expect(page.getByText("Response canceled. A tool already running may still finish.")).toBeVisible();
     await expect(input).toHaveValue("Preserve this after cancellation");
     await expect.poll(async () => (await requestState()).streams.at(-1).closed).toBe(true);
