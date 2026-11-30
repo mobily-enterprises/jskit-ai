@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createClaudeConversationOwner, runClaudeRenewalTurn, waitForClaudeConversationTurn } from "../src/server/conversation/claudeTurn.js";
 import { createClaudeConversationTurn } from "../src/server/conversation/claudeNativeTurn.js";
 import { claudeNativeMessageId, readClaudeHistory } from "../src/server/conversation/claudeHistory.js";
+import { nativeOutputKey } from "../src/server/conversation/nativeOutputCursor.js";
 import { exploreHostWaits } from "./fixtures/hostWaits.js";
 import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 import { mkdtemp, mkdir, rm, readFile, writeFile, appendFile } from "node:fs/promises";
@@ -545,6 +546,93 @@ test("Claude output before a queued follow-up keeps its input identity after the
   const restored = await f.owner.read(f.entry, { messageId: "second", requestMessageIds: ["first", "second"] });
   assert.deepEqual(restored.messages.map(message => [message.text, message.requestMessageId]),
     [["FIRST-PARTIAL", "first"], ["SECOND-OK", "second"]]);
+});
+
+// A Temporary chat's Claude read after the record's native output cursor returns the messages from the cursor's on,
+// naming each one's request among the read's request ids: the same messages at 50 turns as at 5,000. A cursor whose
+// message is not at its settled place returns every message, so the scoped conversation reconciles in full.
+
+/** Claude's saved history of `size` answered requests, `request-1` to `request-<size>`, as a cold read finds it. */
+async function writeClaudeHistory(f, size) {
+  const directory = path.join(f.context.workdir, "projects", f.context.workdir.replace(/[^a-zA-Z0-9]/gu, "-"));
+  await mkdir(directory, { recursive: true });
+  const file = path.join(directory, `${f.conversationId}.jsonl`);
+  const turn = index => [
+    { type: "user", uuid: claudeNativeMessageId(`request-${index}`), message: { content: `Question ${index}` } },
+    { type: "assistant", uuid: `answer-${index}`, message: { id: `api-${index}`, content: [{ type: "text", text: `Answer ${index}` }] } }
+  ];
+  await writeFile(file, Array.from({ length: size }, (_, index) => turn(index + 1)).flat().map(JSON.stringify).join("\n") + "\n");
+  return { append: index => appendFile(file, turn(index).map(JSON.stringify).join("\n") + "\n") };
+}
+
+const claudeCursorAt = (messages, settled) => ({ settled, lastId: nativeOutputKey(messages[settled - 1]) });
+
+test("a Claude read after the cursor returns the same messages at 50 turns as at 5,000, naming their requests", async t => {
+  const returned = {};
+  for (const size of [50, 5_000]) {
+    const f = await publishedClaudeFixture(t);
+    const history = await writeClaudeHistory(f, size);
+    const whole = (await f.owner.read(f.entry, { messageId: `request-${size}` })).messages;
+    assert.equal(whole.length, size);
+    await history.append(size + 1);
+    const read = await f.owner.read(f.entry, { messageId: `request-${size + 1}`, after: claudeCursorAt(whole, whole.length),
+      requestMessageIds: [`request-${size}`, `request-${size + 1}`] });
+    returned[size] = read.messages.length;
+    assert.equal(read.fromCursor, true);
+    assert.deepEqual(read.messages.map(message => [message.text, message.requestMessageId]),
+      [[`Answer ${size}`, `request-${size}`], [`Answer ${size + 1}`, `request-${size + 1}`]]);
+    assert.equal(read.admitted, true);
+  }
+  assert.deepEqual(returned[5_000], returned[50]);
+});
+
+test("a Claude reply after the cursor to a request the read does not name names none, so every request is read for it", async t => {
+  const f = await publishedClaudeFixture(t);
+  await writeClaudeHistory(f, 30);
+  const whole = (await f.owner.read(f.entry, {})).messages;
+  const read = await f.owner.read(f.entry, { after: claudeCursorAt(whole, 28), requestMessageIds: ["request-30"] });
+  assert.deepEqual(read.messages.map(message => [message.text, message.requestMessageId]),
+    [["Answer 28", ""], ["Answer 29", ""], ["Answer 30", "request-30"]]);
+});
+
+test("a Claude cursor whose message moved from its settled place, or a new conversation's empty one, returns every message", async t => {
+  const f = await publishedClaudeFixture(t);
+  await writeClaudeHistory(f, 30);
+  const whole = (await f.owner.read(f.entry, {})).messages;
+  // A message the cursor did not see came before its own: the cursor's message is one place later.
+  const moved = await f.owner.read(f.entry, { after: { settled: 29, lastId: nativeOutputKey(whole[29]) } });
+  assert.equal(moved.fromCursor, undefined);
+  assert.equal(moved.messages.length, 30);
+  const fresh = await f.owner.read(f.entry, { after: { settled: 0, lastId: "" } });
+  assert.equal(fresh.fromCursor, undefined);
+  assert.equal(fresh.messages.length, 30);
+});
+
+test("a Claude steer's tail after the cursor stays incomplete while it streams, names the steer, and keeps its identity once complete", async t => {
+  const f = await publishedClaudeFixture(t);
+  await writeClaudeHistory(f, 30);
+  const whole = (await f.owner.read(f.entry, {})).messages;
+  const after = claudeCursorAt(whole, whole.length);
+  const reading = { messageId: "steer", after, requestMessageIds: ["next", "steer"] };
+  await f.owner.startTurn(f.entry, { message: "Check the logs", messageId: "next", persistent: true });
+  const native = f.entry.process;
+  await native.options.onEvent({ type: "assistant", uuid: "looking", message: { id: "looking-api", stop_reason: "tool_use",
+    content: [{ type: "text", text: "Looking at the logs." }] } });
+  await f.owner.startTurn(f.entry, { message: "Only today's", messageId: "steer", steer: true });
+  await native.options.onEvent({ type: "stream_event", event: { type: "message_start", message: { id: "steered-api" } } });
+  await native.options.onEvent({ type: "stream_event", event: { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } } });
+  await native.options.onEvent({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { text: "Today's logs are clean." } } });
+  const during = await f.owner.read(f.entry, reading);
+  assert.equal(during.fromCursor, true);
+  assert.deepEqual(during.messages.slice(1).map(message => [message.text, message.complete, message.requestMessageId]),
+    [["Looking at the logs.", true, "next"], ["Today's logs are clean.", false, "steer"]]);
+  await native.options.onEvent({ type: "assistant", uuid: "steered", message: { id: "steered-api", stop_reason: "end_turn",
+    content: [{ type: "text", text: "Today's logs are clean." }] } });
+  await native.options.onEvent({ type: "result", subtype: "success", result: "Today's logs are clean." });
+  const ended = await f.owner.read(f.entry, reading);
+  assert.deepEqual(ended.messages.slice(1).map(message => [message.text, message.complete, message.requestMessageId]),
+    [["Looking at the logs.", true, "next"], ["Today's logs are clean.", true, "steer"]]);
+  assert.equal(nativeOutputKey(ended.messages[2]), nativeOutputKey(during.messages[2]), "the completed block keeps the identity the cursor compares");
 });
 
 // A person's Stop ends the turn as Esc does in Claude Code (owner, 2026-11-23).
