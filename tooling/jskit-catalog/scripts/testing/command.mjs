@@ -91,10 +91,12 @@ const VALUE_OPTIONS = new Set([
 // node's test runner options (Node 22 to 26), and --watch, which runs it in watch mode.
 const TEST_OPTION = /^--(?:experimental-test|test|watch)(?:-|$)/u;
 // What node --test's own process reads of them (parseCommandLine() in node's internal/test_runner/utils.js), as the
-// run() option each is. The runner keeps them among its node options, which node passes on to each file's process as
-// node --test does, except those node --test never passes on (`runner`), and --watch, which would watch the runner itself.
+// run() option each is. They go to run() alone, never among the runner's own node options: run() gives each file's
+// process those it reads (the name, skip and tag patterns, only, timeout, force exit, rerun failures, randomize and
+// seed), as node --test does, and node:test in the runner would apply a name pattern or `only` to its own entry for each
+// file, named as the file, and leave every file out; --watch would watch the runner itself.
 const RUN_OPTIONS = Object.freeze({
-  "--test": { flag: true, runner: true },
+  "--test": { flag: true },
   "--test-concurrency": { key: "concurrency", number: true },
   "--test-timeout": { key: "timeout", number: true },
   "--test-name-pattern": { key: "testNamePatterns", list: true },
@@ -110,13 +112,13 @@ const RUN_OPTIONS = Object.freeze({
   "--test-coverage-functions": { key: "functionCoverage", number: true },
   "--test-coverage-lines": { key: "lineCoverage", number: true },
   "--test-rerun-failures": { key: "rerunFailuresFilePath" },
-  [REPORTER]: { key: "reporters", list: true, runner: true },
-  [DESTINATION]: { key: "destinations", list: true, runner: true },
-  "--experimental-test-coverage": { key: "coverage", flag: true, runner: true },
-  "--test-randomize": { key: "randomize", flag: true, runner: true },
-  "--test-random-seed": { key: "randomSeed", number: true, runner: true },
-  "--experimental-test-tag-filter": { key: "testTagFilters", list: true, runner: true },
-  "--watch": { key: "watch", flag: true, runner: true }
+  [REPORTER]: { key: "reporters", list: true },
+  [DESTINATION]: { key: "destinations", list: true },
+  "--experimental-test-coverage": { key: "coverage", flag: true },
+  "--test-randomize": { key: "randomize", flag: true },
+  "--test-random-seed": { key: "randomSeed", number: true },
+  "--experimental-test-tag-filter": { key: "testTagFilters", list: true },
+  "--watch": { key: "watch", flag: true }
 });
 // The test options each file's process reads itself, which reach it from the runner's own options.
 const FILE_OPTIONS = new Set(["--test-update-snapshots", "--experimental-test-module-mocks", "--experimental-test-snapshots"]);
@@ -299,9 +301,10 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
 }
 
 /**
- * How run-files.mjs runs a run: its node options, and the settings of its run() (node --test's options as run() takes
- * them, and its reporters paired with their destinations as node pairs them, by position, spec on stdout when none is
- * given and stdout for a lone reporter). A test option node knows that jskit test does not is refused, never dropped.
+ * How run-files.mjs runs a run: its node options, the run's options that are not node --test's, and the settings of its
+ * run() (node --test's options as run() takes them, and its reporters paired with their destinations as node pairs
+ * them, by position, spec on stdout when none is given and stdout for a lone reporter). A test option node knows that
+ * jskit test does not is refused, never dropped.
  * @param {string[]} options a run's options, without its files
  * @returns {{ nodeOptions: string[], settings: Record<string, unknown> }}
  */
@@ -320,11 +323,12 @@ function runnerInvocation(options) {
       nodeOptions.push(option);
       continue;
     }
-    const given = known.flag || equals > 0 ? [option] : [option, options[index + 1]];
-    if (given.length > 1) index += 1;
-    const text = known.flag ? true : equals > 0 ? option.slice(equals + 1) : given[1];
+    let text = true;
+    if (!known.flag) {
+      text = equals > 0 ? option.slice(equals + 1) : options[index + 1];
+      if (equals < 0) index += 1;
+    }
     if (text === undefined) throw new Error(`jskit test: ${name} takes a value.`);
-    if (!known.runner) nodeOptions.push(...given);
     if (!known.key) continue;
     const value = known.number ? Number(text) : text;
     if (known.list) (settings[known.key] ??= []).push(value);
