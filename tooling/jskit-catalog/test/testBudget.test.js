@@ -263,6 +263,51 @@ test("jskit test runs test files in parallel within V64_TEST_CONCURRENCY, then t
   });
 });
 
+// A stand-in test file that takes `ms` and writes when it started and ended to runs.log.
+const TAKES = (name, ms) => `import { appendFileSync } from "node:fs";
+import test from "node:test";
+appendFileSync("runs.log", "start ${name} " + Date.now() + "\\n");
+test("${name} takes ${ms} ms", async () => {
+  await new Promise((resolve) => setTimeout(resolve, ${ms}));
+  appendFileSync("runs.log", "end ${name} " + Date.now() + "\\n");
+});
+`;
+
+test("jskit test starts the files whose last run took longest first, a file with no time before them, so its run ends near the ideal", async () => {
+  // Their times in the last run; new.test.js has none yet. In name order, z.test.js would start last and run on alone.
+  // The short files leave the slot they share time for the 0.4 to 0.7 s a file's process takes to end and the next to
+  // start on a loaded test host (office, 30 Nov 2026).
+  const recorded = { "test/a.test.js": 600, "test/b.test.js": 600, "test/c.test.js": 600, "test/z.test.js": 6000 };
+  const takes = { ...recorded, "test/new.test.js": 600 };
+  await withProject({
+    ...Object.fromEntries(Object.entries(takes).map(([file, ms]) => [file, TAKES(path.basename(file, ".test.js"), ms)])),
+    [FILE_TIMES]: recorded
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 });
+    const log = (await readFile(path.join(root, "runs.log"), "utf8")).trim().split("\n").map((line) => line.split(" "));
+    const times = (kind) => log.filter(([event]) => event === kind).map(([, name, at]) => ({ name, at: Number(at) }));
+    const starts = times("start");
+    // The two slots start the file with no time and the longest; the others follow in the slot new.test.js frees.
+    assert.deepEqual(starts.slice(0, 2).map(({ name }) => name).sort(), ["new", "z"], JSON.stringify(log));
+    assert.deepEqual(starts.slice(2).map(({ name }) => name), ["a", "b", "c"], JSON.stringify(log));
+    // The ideal is the files' time over the two slots, and never less than the longest file: 6 s. In name order
+    // z.test.js starts after the four others, two at a time, and the run takes at least 7.2 s.
+    const ideal = Math.max(Object.values(takes).reduce((sum, ms) => sum + ms, 0) / 2, Math.max(...Object.values(takes)));
+    const wall = Math.max(...times("end").map(({ at }) => at)) - Math.min(...starts.map(({ at }) => at));
+    assert.ok(wall < ideal * 1.1, `the files ran in ${wall} ms, where the ideal is ${ideal} ms: ${JSON.stringify(log)}`);
+
+    // The plan names them in that order, the files equal in time by name, given no files or a glob. (The run above
+    // recorded its own times; the plan reads the ones before it.)
+    await writeFile(path.join(root, FILE_TIMES), JSON.stringify(recorded));
+    const longestFirst = ["test/new.test.js", "test/z.test.js", "test/a.test.js", "test/b.test.js", "test/c.test.js"];
+    for (const args of [[], ["test/*.test.js"]]) {
+      assert.deepEqual(planTestRuns(args, { cwd: root, concurrency: 2 }).runs, [["--test", "--test-concurrency=2", ...longestFirst]]);
+    }
+  });
+});
+
 // A test file that leaves a mark when it runs.
 const MARKS = (name) => `import { writeFileSync } from "node:fs";
 import test from "node:test";
