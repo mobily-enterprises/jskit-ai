@@ -109,6 +109,11 @@ async function idleSecond(page) {
   return { updates: end.updates - start.updates, busy: end.cpu - start.cpu };
 }
 
+// A section's Save: the app bar's primary action, as Material 3 puts a form's Save.
+function barSave(page) {
+  return page.getByTestId("jskit-shell-page-actions").getByRole("button", { name: "Save", exact: true });
+}
+
 function lastReport(page) {
   return page.evaluate(() => window.accountFixture.reports.at(-1)?.message);
 }
@@ -136,14 +141,15 @@ test("the profile section loads, saves, shows a refused field and removes the av
   await page.goto("/account/profile?returnTo=/home");
   const name = page.getByLabel("Display name");
   await expect(name).toHaveValue("Ada");
-  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("ada@example.com");
+  await expect(page.getByTestId("account-email")).toContainText("ada@example.com");
+  await expect(page.getByRole("textbox", { name: "Email" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Done" })).toHaveAttribute("href", "/home");
   await expect(page.getByTestId("jskit-shell-back")).toHaveCount(0);
   // The app bar's title is the page's one h1.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Account settings");
 
   await name.fill("  Ada Lovelace ");
-  await page.getByRole("button", { name: "Save profile" }).click();
+  await barSave(page).click();
   await expect.poll(() => lastReport(page)).toBe("Profile updated.");
   await expect(name).toHaveValue("Ada Lovelace");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/profile");
@@ -151,7 +157,7 @@ test("the profile section loads, saves, shows a refused field and removes the av
   assert.equal(saved.body.data.type, "user-profiles");
 
   await name.fill("Taken");
-  await page.getByRole("button", { name: "Save profile" }).click();
+  await barSave(page).click();
   await expect(page.getByText("Name is taken.")).toBeVisible();
   // A new error array on every render keeps Vuetify's form updating past Vue's limit, which shows here as a page error.
   assert.deepEqual(api.errors, []);
@@ -202,7 +208,7 @@ test("settings read again keep an unsaved display name, take the rest, and say w
   await expect(notice.getByRole("button")).toHaveCount(0);
   await expect(name).toHaveValue("Ada Lovelace");
 
-  await page.getByRole("button", { name: "Save profile" }).click();
+  await barSave(page).click();
   await expect.poll(() => lastReport(page)).toBe("Profile updated.");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/profile");
   assert.deepEqual(saved.body.data.attributes, { displayName: "Ada Lovelace" });
@@ -224,18 +230,18 @@ test("a phone shows the section list and one section at a time, and Up returns t
 
   await page.getByRole("link", { name: "Preferences" }).click();
   await page.waitForURL("**/account/preferences");
-  await expect(page.getByRole("button", { name: /Save preferences/u })).toBeVisible();
+  await expect(barSave(page)).toBeVisible();
   await expect(sectionLinks.first()).toBeHidden();
   await expect(page.getByRole("link", { name: "Done" })).toHaveCount(0);
 
   await up.click();
   await page.waitForURL((url) => url.pathname === "/account");
   await expect(sectionLinks.first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /Save preferences/u })).toHaveCount(0);
+  await expect(barSave(page)).toHaveCount(0);
 
   // A section opened from a pasted link has the list as its parent too.
   await page.goto("/account/notifications");
-  await expect(page.getByRole("button", { name: /Save notification settings/u })).toBeVisible();
+  await expect(barSave(page)).toBeVisible();
   await up.click();
   await page.waitForURL((url) => url.pathname === "/account");
   await up.click();
@@ -250,7 +256,7 @@ test("a phone shows the section list and one section at a time, and Up returns t
   await wide.page.getByRole("link", { name: "Preferences" }).click();
   await wide.page.waitForURL("**/account/preferences");
   await expect(wide.page.getByRole("link", { name: "Profile" })).toBeVisible();
-  await expect(wide.page.getByRole("button", { name: /Save preferences/u })).toBeVisible();
+  await expect(barSave(wide.page)).toBeVisible();
   await expect(wide.page.getByTestId("jskit-shell-back")).toHaveCount(0);
   await finish(wide);
 });
@@ -271,7 +277,7 @@ test("saved preferences follow into the theme, the stored preference and the acc
 
   await page.getByRole("link", { name: "Preferences" }).click();
   await page.waitForURL("**/account/preferences");
-  await page.getByRole("button", { name: /Save preferences/u }).click();
+  await barSave(page).click();
   await expect.poll(() => lastReport(page)).toBe("Preferences updated.");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/preferences");
   assert.equal(saved.body.data.type, "user-preferences");
@@ -293,7 +299,7 @@ test("a refused preference shows its message", options, async () => {
   });
   const { page } = api;
   await page.goto("/account/preferences");
-  await page.getByRole("button", { name: /Save preferences/u }).click();
+  await barSave(page).click();
   await expect(page.getByText("Theme is not allowed.")).toBeVisible();
   // The old error array looped here for seconds before Vue gave up, so the page must also stay idle.
   const idle = await idleSecond(page);
@@ -314,7 +320,7 @@ test("notifications save, and sign-in methods link through the provider and unli
   });
   const { page } = api;
   await page.goto("/account/notifications");
-  await page.getByRole("button", { name: /Save notification settings/u }).click();
+  await barSave(page).click();
   await expect.poll(() => lastReport(page)).toBe("Notification settings updated.");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/notifications");
   assert.deepEqual(saved.body.data.attributes, { productUpdates: true, accountActivity: false, securityAlerts: true });
@@ -356,10 +362,12 @@ test("the section list heads each section with its icon on a tonal tile, at ever
         return color;
       };
       const active = item.classList.contains("v-list-item--active");
-      const container = role(active ? "secondary" : "primary-container");
-      const onContainer = role(active ? "on-secondary" : "on-primary-container");
+      const container = active ? "rgba(0, 0, 0, 0)" : role("primary-container");
+      const onContainer = role(active ? "on-secondary-container" : "on-primary-container");
       return {
         title: item.querySelector(".v-list-item-title").textContent.trim(),
+        summary: item.querySelector(".v-list-item-subtitle")?.textContent.trim() || "",
+        chevron: item.querySelectorAll(".v-list-item__append .v-icon").length,
         icon: tile?.querySelector(".v-icon path")?.getAttribute("d") || "",
         tonal: Boolean(tile) && getComputedStyle(tile).backgroundColor === container,
         iconColor: Boolean(tile) && getComputedStyle(tile.querySelector(".v-icon")).color === onContainer,
@@ -368,18 +376,21 @@ test("the section list heads each section with its icon on a tonal tile, at ever
       };
     }));
     assert.deepEqual(tiles, [
-      ["Profile", "person"],
-      ["Extra", "settings"],
-      ["Preferences", "tune"],
-      ["Notifications", "notifications"],
-      ["Sign-in methods", "key"]
-    ].map(([title, alias]) => {
-      // A wide window opens the first section beside the list; a phone shows the list alone.
+      ["Profile", "person", "Name, avatar and email"],
+      ["Extra", "settings", ""],
+      ["Preferences", "tune", "Theme, language and formats"],
+      ["Notifications", "notifications", "Updates and alerts we send you"],
+      ["Sign-in methods", "key", "Accounts you sign in with"]
+    ].map(([title, alias, summary]) => {
+      // A wide window opens the first section beside the list; a phone shows the list alone, each row opening a page.
       const active = viewport.width >= 840 && title === "Profile";
-      return { title, icon: symbolPath(alias), tonal: true, iconColor: true, weight: active ? "700" : "500", active };
+      const chevron = viewport.width >= 840 ? 0 : 1;
+      return { title, summary, chevron, icon: symbolPath(alias), tonal: true, iconColor: true, weight: active ? "700" : "500", active };
     }), at);
-    // The tile is the item's decoration: each link's name is its title alone.
-    await expect(page.getByRole("link", { name: "Sign-in methods", exact: true }), at).toBeVisible();
+    // The tile and the summary are the item's decoration and description: each link's name is its title alone.
+    const signInMethods = page.getByRole("link", { name: "Sign-in methods", exact: true });
+    await expect(signInMethods, at).toBeVisible();
+    await expect(signInMethods, at).toHaveAccessibleDescription("Accounts you sign in with");
     await finish(api);
   }
 });
@@ -406,46 +417,76 @@ test("the section list is headed by the account, and the profile section's avata
         return color;
       };
       const list = document.querySelector(".settings-section-list").getBoundingClientRect();
+      const tile = document.querySelector(".settings-section-list__item .v-list-item__prepend .v-avatar").getBoundingClientRect();
       return {
         avatar: getComputedStyle(element.querySelector(".v-avatar")).backgroundColor === role("primary-container"),
         initials: element.querySelector(".v-avatar").textContent.trim(),
-        above: element.getBoundingClientRect().bottom <= list.top + 1
+        above: element.getBoundingClientRect().bottom <= list.top + 1,
+        nameSize: getComputedStyle(element.querySelector(".settings-account__name")).fontSize,
+        lined: Math.round(element.querySelector(".v-avatar").getBoundingClientRect().left) === Math.round(tile.left),
+        tileLeft: Math.round(tile.left)
       };
     });
-    assert.deepEqual(header, { avatar: true, initials: "AD", above: true }, at);
+    assert.deepEqual(header, {
+      avatar: true,
+      initials: "A",
+      above: true,
+      nameSize: "24px",
+      lined: true,
+      tileLeft: viewport.width < 600 ? 16 : header.tileLeft
+    }, at);
     await expect(page.getByText("Global profile, preferences, notifications, and account controls."), at).toHaveCount(0);
     await finish(api);
   }
 
-  const api = await openApp();
-  const { page } = api;
-  await page.goto("/account/profile");
-  await expect(page.getByLabel("Display name", { exact: true })).toHaveValue("Ada");
-  const profile = await page.locator(".settings-section-detail").evaluate((section) => {
-    const probe = section.appendChild(document.createElement("span"));
-    probe.style.color = "rgb(var(--v-theme-primary-container))";
-    const container = getComputedStyle(probe).color;
-    probe.remove();
-    const icon = (label, slot) => {
-      const named = (input) => input.querySelector("label")?.textContent.trim() === label;
-      const field = [...section.querySelectorAll(".v-input")].find(named);
-      return field?.querySelector(`.v-field__${slot} .v-icon path`)?.getAttribute("d") || "";
-    };
-    return {
-      avatar: getComputedStyle(section.querySelector(".v-avatar")).backgroundColor === container,
-      displayName: icon("Display name", "prepend-inner"),
-      email: icon("Email", "prepend-inner"),
-      emailLock: icon("Email", "append-inner")
-    };
-  });
-  assert.deepEqual(profile, {
-    avatar: true,
-    displayName: symbolPath("person"),
-    email: symbolPath("mail"),
-    emailLock: symbolPath("lock")
-  });
-  await expect(page.getByText(/Preview size/u)).toHaveCount(0);
-  await finish(api);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    const at = `${viewport.width}px`;
+    const api = await openApp({ viewport });
+    const { page } = api;
+    await page.goto("/account/profile");
+    await expect(page.getByLabel("Display name", { exact: true }), at).toHaveValue("Ada");
+    const detail = page.locator(".settings-section-detail");
+    await expect(detail.getByRole("heading", { level: 2, name: "Profile" }), at).toBeVisible();
+    const profile = await detail.evaluate((section) => {
+      const role = (name) => {
+        const probe = section.appendChild(document.createElement("span"));
+        probe.style.color = `rgb(var(--v-theme-${name}))`;
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      };
+      const heading = section.querySelector("[data-testid='account-settings-section-heading']");
+      const field = [...section.querySelectorAll(".v-input")]
+        .find((input) => input.querySelector("label")?.textContent.trim() === "Display name");
+      const email = section.querySelector("[data-testid='account-email']");
+      const avatarButton = [...section.querySelectorAll("button")].find((button) => button.textContent.trim() === "Change avatar");
+      return {
+        headingTile: getComputedStyle(heading.querySelector(".v-avatar")).backgroundColor === role("primary-container"),
+        avatar:
+          getComputedStyle(section.querySelector(".account-settings-section .v-avatar")).backgroundColor === role("primary-container"),
+        avatarButton: Boolean(avatarButton) && getComputedStyle(avatarButton).backgroundColor === role("secondary-container"),
+        displayName: field?.querySelector(".v-field__prepend-inner .v-icon path")?.getAttribute("d") || "",
+        email: email?.querySelector(".v-icon path")?.getAttribute("d") || "",
+        emailManaged: email?.textContent.includes("Managed by your sign-in account") || false,
+        fieldGap: Math.round(email.getBoundingClientRect().top - field.getBoundingClientRect().bottom)
+      };
+    });
+    assert.ok(profile.fieldGap >= 0 && profile.fieldGap <= 8, `${at}: only the message line under Display name: ${profile.fieldGap}px`);
+    delete profile.fieldGap;
+    assert.deepEqual(profile, {
+      headingTile: true,
+      avatar: true,
+      avatarButton: true,
+      displayName: symbolPath("person"),
+      email: symbolPath("mail"),
+      emailManaged: true
+    }, at);
+    await expect(page.getByRole("textbox", { name: "Email" }), at).toHaveCount(0);
+    await expect(page.getByText(/Preview size/u), at).toHaveCount(0);
+    await expect(barSave(page), at).toBeVisible();
+    await expect(detail.getByRole("button", { name: /Save/u }), at).toHaveCount(0);
+    await finish(api);
+  }
 });
 
 test("account settings use Material 3 label type, trailing switches and full-width fields", options, async () => {
@@ -455,14 +496,16 @@ test("account settings use Material 3 label type, trailing switches and full-wid
   });
   const { page } = api;
   await page.goto("/account");
-  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(email);
+  const shownEmail = page.getByTestId("account-email").getByText(email);
+  await expect(shownEmail).toBeVisible();
+  assert.equal(await shownEmail.evaluate((element) => element.scrollWidth <= element.clientWidth), true, "the email shows whole");
   const type = (locator) => locator.evaluate((element) => {
     const style = window.getComputedStyle(element);
     return [style.fontSize, style.fontWeight];
   });
   const label = page.locator(".settings-section-list__item:not(.v-list-item--active) .v-list-item-title").first();
   assert.deepEqual(await type(label), ["14px", "500"]);
-  assert.deepEqual(await type(page.getByRole("button", { name: "Save profile" })), ["14px", "500"]);
+  assert.deepEqual(await type(barSave(page)), ["14px", "500"]);
   const fields = await page.evaluate(() => {
     const form = document.querySelector(".settings-section-detail form");
     const width = (element) => Math.round(element.getBoundingClientRect().width);
@@ -471,7 +514,7 @@ test("account settings use Material 3 label type, trailing switches and full-wid
       return { width: width(field), form: width(form), whole: input.scrollWidth <= input.clientWidth };
     });
   });
-  assert.ok(fields.length >= 2, "the profile form has its fields");
+  assert.ok(fields.length >= 1, "the profile form has its fields");
   for (const field of fields) {
     assert.ok(field.width >= field.form - 48, `a field has the form's width: ${JSON.stringify(field)}`);
     assert.equal(field.whole, true, `a field shows its value whole: ${JSON.stringify(field)}`);
@@ -509,7 +552,7 @@ test("each section stays busy until its save or removal answers", options, async
 
   await page.goto("/account");
   const name = page.getByLabel("Display name");
-  const saveProfile = page.getByRole("button", { name: "Save profile" });
+  const saveProfile = barSave(page);
   const removeAvatar = page.getByRole("button", { name: "Remove avatar" });
   await expect(name).toHaveValue("Ada");
   await saveProfile.click();
@@ -528,7 +571,7 @@ test("each section stays busy until its save or removal answers", options, async
   await expect(saveProfile).toBeEnabled();
 
   await page.getByRole("link", { name: "Preferences" }).click();
-  const savePreferences = page.getByRole("button", { name: /Save preferences/u });
+  const savePreferences = barSave(page);
   const disabledFields = page.locator(".v-input--disabled");
   await savePreferences.click();
   await expect(savePreferences).toHaveClass(loading);
@@ -538,7 +581,7 @@ test("each section stays busy until its save or removal answers", options, async
   await expect(disabledFields).toHaveCount(0);
 
   await page.getByRole("link", { name: "Notifications" }).click();
-  const saveNotifications = page.getByRole("button", { name: /Save notification settings/u });
+  const saveNotifications = barSave(page);
   const productUpdates = page.getByLabel("Product updates");
   await saveNotifications.click();
   await expect(saveNotifications).toHaveClass(loading);

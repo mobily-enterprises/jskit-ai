@@ -201,6 +201,8 @@ test("auth-web package exports its views, the composables behind them, and minim
   );
   assert.equal(exportsMap["./client/runtime/useSignOut"], "./src/client/runtime/useSignOut.js");
   assert.equal(exportsMap["./client/runtime/secondFactorRequests"], "./src/client/runtime/secondFactorRequests.js");
+  // A person's initials, one rule for the account control and users-web's account settings.
+  assert.equal(exportsMap["./client/lib/personInitials"], "./src/client/lib/personInitials.js");
   // Each public composable is src/client/composables/<name>.js, exported as ./client/composables/<name>.
   for (const name of PUBLIC_COMPOSABLES) {
     assert.equal(exportsMap[`./client/composables/${name}`], `./src/client/composables/${name}.js`, name);

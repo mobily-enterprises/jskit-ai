@@ -115,7 +115,8 @@ test("sign-in and registration draw the app's buttons and type through the kit, 
   assert.deepEqual(await kitButton(page, "Continue with Google"), {
     kit: true, emphasis: "subtle", tone: "neutral", size: "default", block: true, icon: ""
   });
-  assert.deepEqual(await kitButton(page, "Forgot password?"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
+  // A text button's label is in primary: the kit's accent tone.
+  assert.deepEqual(await kitButton(page, "Forgot password?"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "" });
   assert.deepEqual(await materialLeftovers(page, ".auth-card"), []);
 
   // A refused sign-in is the same refusal through the app's button.
@@ -127,23 +128,23 @@ test("sign-in and registration draw the app's buttons and type through the kit, 
 
   // Registering, end to end: the mode, a field error on blur, the request with the invitation-free body, and the
   // confirm-your-email step with its own actions.
-  await page.getByRole("radio", { name: "Register" }).click();
+  await page.getByRole("radio", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
   await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).fill("Different-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).blur();
   await expect(page.getByText("Passwords do not match.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Register", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeDisabled();
   await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
-  assert.deepEqual(await kitButton(page, "Register"), { kit: true, emphasis: "high", tone: "accent", size: "large", block: true, icon: "" });
-  await page.getByRole("button", { name: "Register", exact: true }).click();
+  assert.deepEqual(await kitButton(page, "Create account"), { kit: true, emphasis: "high", tone: "accent", size: "large", block: true, icon: "" });
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Confirm your email" })).toBeVisible();
   assert.deepEqual(bodiesOf(api, "POST /api/register"), [{ email: "ada@example.com", password: "Correct-horse-1" }]);
   assert.deepEqual(await kitButton(page, "Go to main screen"), { kit: true, emphasis: "medium", tone: "accent", size: "default", block: false, icon: "" });
   assert.deepEqual(await kitButton(page, "Resend confirmation email"), {
     kit: true, emphasis: "subtle", tone: "neutral", size: "default", block: false, icon: ""
   });
-  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
+  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "" });
   assert.deepEqual(await materialLeftovers(page, ".auth-card"), []);
   await page.getByRole("button", { name: "Resend confirmation email" }).click();
   await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/resend")).toEqual([{ email: "ada@example.com" }]);
@@ -156,13 +157,13 @@ test("reset password, email change and sign-out draw the app's title and buttons
 
   await page.goto("/auth/email-change");
   await expect(page.getByRole("heading", { level: 1, name: "Confirm your new email" })).toHaveClass(KIT_TEXT);
-  assert.deepEqual(await kitButton(page, "Continue", "link"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
+  assert.deepEqual(await kitButton(page, "Continue", "link"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "" });
   assert.deepEqual(await materialLeftovers(page, ".email-change-card"), []);
 
   await page.goto("/auth/signout");
   await expect(page.getByRole("heading", { level: 1, name: "Sign-out didn't finish" })).toHaveClass(KIT_TEXT);
-  assert.deepEqual(await kitButton(page, "Retry sign out"), { kit: true, emphasis: "high", tone: "accent", size: "default", block: false, icon: "" });
-  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
+  assert.deepEqual(await kitButton(page, "Retry sign out"), { kit: true, emphasis: "high", tone: "accent", size: "large", block: true, icon: "" });
+  assert.deepEqual(await kitButton(page, "Back to the app"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "" });
   assert.deepEqual(await materialLeftovers(page, ".signout-card"), []);
   await page.getByRole("button", { name: "Retry sign out" }).click();
   await expect.poll(() => bodiesOf(api, "POST /api/logout").length).toBe(2);

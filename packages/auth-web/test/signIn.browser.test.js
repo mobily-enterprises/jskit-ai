@@ -220,7 +220,7 @@ test("every field of sign in, register, forgot password and reset has its leadin
   assert.equal(await fieldIcon(page, "Email"), symbolPath("mail"));
   assert.equal(await fieldIcon(page, "Password"), symbolPath("lock"));
 
-  await page.getByRole("radio", { name: "Register" }).click();
+  await page.getByRole("radio", { name: "Create account" }).click();
   await expect(page.getByLabel("Confirm password", { exact: true })).toBeVisible();
   assert.equal(await fieldIcon(page, "Email"), symbolPath("mail"));
   assert.equal(await fieldIcon(page, "Password"), symbolPath("lock"));
@@ -435,7 +435,7 @@ test("register waits for email confirmation, and the other modes reach their req
   await expect.poll(async () => (await reports(page)).at(-1)?.message).toBe("Password reset instructions sent.");
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("button", { name: "Use one-time code" }).click();
+  await page.getByRole("button", { name: "Email me a sign-in code" }).click();
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByRole("button", { name: "Send one-time code" }).click();
   await expect.poll(() => api.requests.at(-1).key).toBe("POST /api/login/otp/request");
@@ -730,7 +730,15 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   await expect(failure).toHaveText("Sign-out service down.");
   await expect(page.getByRole("heading", { level: 1, name: "Sign-out didn't finish" })).toBeVisible();
   await expect(page.getByText("This device may still be signed in to your account. Try again before you leave it.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  // The way on names where it goes: the app, which a device still signed in reaches, never "Sign in".
+  await expect(page.getByRole("button", { name: "Back to the app" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+  // Retry is the page's main action, as wide as the card's content like every auth screen's.
+  const widths = await page.evaluate(() => [
+    document.querySelector("[data-testid='auth-signout-error']").getBoundingClientRect().width,
+    [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Retry sign out").getBoundingClientRect().width
+  ].map(Math.round));
+  assert.equal(widths[1], widths[0], "Retry spans the card's content");
   const look = await failure.evaluate((element) => ({
     tonal: element.classList.contains("v-alert--variant-tonal") && element.classList.contains("text-error"),
     icon: element.querySelectorAll(".v-alert__prepend .v-icon svg").length,
@@ -741,6 +749,69 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   await page.getByRole("button", { name: "Retry sign out" }).click();
   await page.waitForURL("**/auth/login?returnTo=%2Fhome");
   await expect(page.locator(".login-screen--mobile")).toHaveCount(1);
+  await finish(api);
+});
+
+// Each auth screen's title starts the same distance into its card, so moving between them nothing jumps: a title never
+// keeps the browser's own margin above it.
+test("every auth screen's title sits at the same place in its card", options, async () => {
+  const api = await openApp({
+    viewport: { width: 390, height: 844 },
+    routes: {
+      "POST /api/password/recovery": deny(400, "Recovery link expired."),
+      "POST /api/logout": deny(503, "Sign-out service down.")
+    }
+  });
+  const { page } = api;
+  const offsets = {};
+  for (const [path, title] of [
+    ["/auth/login", "Sign in"],
+    ["/auth/login?mode=forgot", "Reset your password"],
+    ["/auth/reset-password?token=stale", "Choose a new password"],
+    ["/auth/signout", "Sign-out didn't finish"],
+    ["/auth/email-change", "Confirm your new email"]
+  ]) {
+    await page.goto(path);
+    const heading = page.getByRole("heading", { level: 1, name: title });
+    await expect(heading, path).toBeVisible();
+    offsets[path] = await heading.evaluate((h1) =>
+      Math.round(h1.getBoundingClientRect().top - h1.closest(".v-card").getBoundingClientRect().top)
+    );
+  }
+  assert.equal(new Set(Object.values(offsets)).size, 1, `one offset: ${JSON.stringify(offsets)}`);
+  await finish(api);
+});
+
+// A text button's label is in the primary role, as Material 3 draws it: a way back, a recovery path or a way on reads
+// as an action beside the words around it, in light and dark.
+test("the auth screens' text buttons have their labels in primary, in light and dark", options, async () => {
+  const api = await openApp({
+    routes: {
+      "POST /api/password/recovery": { json: { ok: true } },
+      "POST /api/logout": deny(503, "Sign-out service down.")
+    }
+  });
+  const { page } = api;
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    const colors = {};
+    const read = async (key, locator) => {
+      await expect(locator, key).toBeVisible();
+      colors[key] = await locator.evaluate((element) => getComputedStyle(element).color);
+    };
+    await page.goto("/auth/login");
+    await read("Forgot password?", page.getByRole("button", { name: "Forgot password?" }));
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await read("forgot: Sign in", page.locator(".switch-row").getByRole("button", { name: "Sign in", exact: true }));
+    await page.goto("/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery");
+    await read("reset: Sign in", page.getByRole("link", { name: "Sign in", exact: true }));
+    await page.goto("/auth/signout");
+    await read("sign-out: Back to the app", page.getByRole("button", { name: "Back to the app" }));
+    await page.goto("/auth/email-change");
+    await read("email change: Continue", page.getByRole("link", { name: "Continue" }));
+    const primary = await roleColor(page, "primary");
+    assert.deepEqual(colors, Object.fromEntries(Object.keys(colors).map((key) => [key, primary])), colorScheme);
+  }
   await finish(api);
 });
 
@@ -771,8 +842,8 @@ test("the account control is the avatar alone up to medium width and truncates a
 
 // WCAG 2.5.3 Label in Name: a control's name holds the text it shows, the words a person using speech input says to
 // press it. Up to medium width the account control is a round button named by its aria-label, and without a picture
-// its avatar shows the initials, "AN" for ana.ferreira. axe's label-content-name-mismatch counts every word drawn on
-// the screen, aria-hidden or not, so the name begins with the initials: "AN ana.ferreira".
+// its avatar shows the initials, "A" for the one-word ana.ferreira. axe's label-content-name-mismatch counts every word
+// drawn on the screen, aria-hidden or not, so the name begins with the initials: "A ana.ferreira".
 test("the account control's name holds the initials it shows on a phone and a tablet: WCAG 2.5.3 (axe label-content-name-mismatch)", options, async () => {
   const name = "ana.ferreira";
   for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
@@ -781,7 +852,7 @@ test("the account control's name holds the initials it shows on a phone and a ta
     const { page } = api;
     await page.goto("/home");
     const control = page.getByRole("button", { name: /ana\.ferreira/u });
-    await expect(control, `${at}: it shows the initials`).toHaveText("AN");
+    await expect(control, `${at}: it shows the initials`).toHaveText("A");
     await page.addScriptTag({ path: AXE_PATH });
     const audit = await control.evaluate(async (button) => {
       const results = await window.axe.run(button, { runOnly: { type: "rule", values: ["label-content-name-mismatch"] } });
@@ -790,14 +861,15 @@ test("the account control's name holds the initials it shows on a phone and a ta
     });
     assert.deepEqual({ violations: audit.violations, incomplete: audit.incomplete }, { violations: [], incomplete: [] }, at);
     assert.equal(audit.passed, 1, `${at}: axe checked the control's name against what it shows`);
-    await expect(control, at).toHaveAccessibleName(`AN ${name}`);
+    await expect(control, at).toHaveAccessibleName(`A ${name}`);
     await finish(api);
   }
 });
 
 // Material 3's segmented button: one outline, equal segments, the selected one on secondary-container with a check.
-// Register has no "Sign in" link of its own: the Sign in segment is the way back.
-test("Sign in and Register are a segmented button, and Register has no way back but its segment", options, async () => {
+// Create account has no "Sign in" link of its own: the Sign in segment is the way back. Both modes say "Create
+// account" for it, and neither adds a line under its title, so the segments stay where the pointer left them.
+test("Sign in and Create account are a segmented button that stays put between them, and Create account has no way back but its segment", options, async () => {
   const api = await openApp();
   const { page } = api;
   await page.goto("/auth/login");
@@ -829,7 +901,7 @@ test("Sign in and Register are a segmented button, and Register has no way back 
     };
   });
   const expected = (selected) => {
-    const segments = ["Sign in", "Register"].map((name) => ({
+    const segments = ["Sign in", "Create account"].map((name) => ({
       name,
       checked: String(name === selected),
       check: name === selected ? 1 : 0,
@@ -843,11 +915,16 @@ test("Sign in and Register are a segmented button, and Register has no way back 
   const layout = await read();
   assert.deepEqual(withoutWidths(layout), expected("Sign in"));
   assert.equal(layout.segments[0].width, layout.segments[1].width, "the segments are equal");
+  const groupTop = () => group.evaluate((element) => Math.round(element.getBoundingClientRect().top));
+  const signInTop = await groupTop();
 
-  await page.getByRole("radio", { name: "Register" }).click();
+  await page.getByRole("radio", { name: "Create account" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
   // The segments' fill changes through Vuetify's background transition.
-  await expect.poll(async () => withoutWidths(await read())).toEqual(expected("Register"));
+  await expect.poll(async () => withoutWidths(await read())).toEqual(expected("Create account"));
+  assert.equal(await groupTop(), signInTop, "the segmented button stays where it was");
+  await expect(page.getByText("Create an account to get started.")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Create account", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await expect(page.getByText("Already have an account?")).toHaveCount(0);
 
@@ -982,7 +1059,7 @@ test("every auth screen's text, its field labels and hints included, reads at WC
     await expect(page.getByRole("heading", { level: 1, name: "Reset your password" })).toBeVisible();
     await readable(`${colorScheme} reset`);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await page.getByRole("button", { name: "Use one-time code" }).click();
+    await page.getByRole("button", { name: "Email me a sign-in code" }).click();
     await readable(`${colorScheme} one-time code`);
     await page.goto("/auth/reset-password");
     await expect(page.getByRole("heading", { level: 1, name: "Choose a new password" })).toBeVisible();
@@ -1030,6 +1107,10 @@ test("an app's brand shows in a pane beside the card on wide windows and in a ro
             return { shadow: style.boxShadow, border: style.borderTopWidth, background: style.backgroundColor };
           })(),
           screenBackground: window.getComputedStyle(screen).backgroundColor,
+          paneBackground: (() => {
+            const pane = document.querySelector("[data-testid='auth-brand-pane']");
+            return pane ? window.getComputedStyle(pane).backgroundColor : null;
+          })(),
           h1s: document.querySelectorAll("h1").length,
           overflow: screen.scrollWidth - screen.clientWidth
         };
@@ -1046,6 +1127,8 @@ test("an app's brand shows in a pane beside the card on wide windows and in a ro
         assert.equal(Math.round(layout.pane.left), 0, `${at} ${path}: the pane starts at the window's edge`);
         assert.equal(Math.round(layout.pane.height), viewport.height, `${at} ${path}: the pane fills the height`);
         assert.ok(layout.card.left >= layout.pane.right, `${at} ${path}: the card is beside the pane`);
+        // A calm surface tone: the screen's one focal point in colour stays its main action.
+        assert.equal(layout.paneBackground, await roleColor(page, "surface-container"), `${at} ${path}: the pane is a surface`);
         assert.notEqual(layout.treatment.background, layout.screenBackground, `${at} ${path}: the card's tone sets it off the screen`);
       } else {
         assert.equal(layout.pane, null, `${at} ${path}: no pane`);
@@ -1109,10 +1192,13 @@ test("the card keeps its width on a tablet, sits on the surface in light and dar
 
 // The submit follows the fields it sends; the providers are the other way in, after an "or", each button with its
 // provider's own mark as the provider publishes it (Google's in its four colours), not an icon in the label's colour.
-test("sign in and register put their submit right after the fields, then the providers after an or, with Google's own mark", options, async () => {
+test("sign in and create account put their submit right after the fields, then the other ways in after an or, with Google's own mark", options, async () => {
   const api = await openApp();
   const { page } = api;
-  for (const [path, submit, provider] of [["/auth/login", "Sign in", "Continue with Google"], ["/auth/login?mode=register", "Register", "Register with Google"]]) {
+  for (const [path, submit, provider] of [
+    ["/auth/login", "Sign in", "Continue with Google"],
+    ["/auth/login?mode=register", "Create account", "Continue with Google"]
+  ]) {
     await page.goto(path);
     const google = page.getByRole("button", { name: provider });
     await expect(google).toBeVisible();
@@ -1127,7 +1213,32 @@ test("sign in and register put their submit right after the fields, then the pro
     assert.ok(order.submit < order.divider && order.divider < order.providers, `${path}: ${submit}, then "or", then the providers`);
     const fills = await google.evaluate((button) => [...button.querySelectorAll("svg path")].map((path) => path.getAttribute("fill")));
     assert.deepEqual(new Set(fills), new Set(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]), `${path}: Google's own mark`);
+    await expect(page.getByRole("button", { name: submit, exact: true }), path).toBeVisible();
   }
+
+  // Sign in's emailed code is another way in: after the "or", named by where the code comes from.
+  await page.goto("/auth/login");
+  await expect(page.getByRole("button", { name: "Email me a sign-in code" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use one-time code" })).toHaveCount(0);
+  const below = await page.evaluate(() => {
+    const divider = document.querySelector("[data-testid='auth-oauth-divider']").getBoundingClientRect().bottom;
+    const button = [...document.querySelectorAll("button")].find((element) => element.textContent.trim() === "Email me a sign-in code");
+    return button.getBoundingClientRect().top >= divider;
+  });
+  assert.equal(below, true, "the emailed code comes after the or");
+  await expect(page.getByRole("checkbox", { name: "Remember my email on this device" })).toBeVisible();
+
+  // A new password's rule belongs to its own field: the next field starts clearly after it.
+  await page.goto("/auth/login?mode=register");
+  await expect(page.getByText("Use at least 8 characters.")).toBeVisible();
+  const gap = await page.evaluate(() => {
+    const messages = [...document.querySelectorAll(".v-messages__message")];
+    const hint = messages.find((element) => element.textContent.trim() === "Use at least 8 characters.");
+    const inputs = [...document.querySelectorAll(".v-input")];
+    const confirm = inputs.find((input) => input.querySelector("label")?.textContent.trim() === "Confirm password");
+    return Math.round(confirm.querySelector(".v-field").getBoundingClientRect().top - hint.getBoundingClientRect().bottom);
+  });
+  assert.ok(gap >= 8, `the rule sits with Password, ${gap}px above Confirm password`);
   await finish(api);
 });
 

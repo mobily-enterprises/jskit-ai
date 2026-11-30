@@ -106,7 +106,7 @@ test("an app's own sign-in screen without Vuetify signs in with a password, show
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
   await expect(page.getByTestId("app-brand")).toHaveText("Reading Room");
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Register" })).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByRole("radio", { name: "Create account" })).toHaveAttribute("aria-checked", "false");
   const submit = page.getByRole("button", { name: "Sign in", exact: true });
   assert.equal(await submit.evaluate((button) => getComputedStyle(button).backgroundColor), "rgb(164, 56, 15)");
   assert.deepEqual(await vuetifyElements(page), []);
@@ -205,10 +205,10 @@ test("an app's own sign-in screen without Vuetify registers: a field error on bl
   const { page } = api;
   await page.goto("/auth/login?returnTo=%2Fconsole");
 
-  await page.getByRole("radio", { name: "Register" }).click();
-  await expect(page.getByRole("radio", { name: "Register" })).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Create account" }).click();
+  await expect(page.getByRole("radio", { name: "Create account" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
-  const submit = page.getByRole("button", { name: "Register", exact: true });
+  const submit = page.getByRole("button", { name: "Create account", exact: true });
   await page.getByLabel("Email").fill("Ada@Example.com");
   await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).fill("Different-horse-1");

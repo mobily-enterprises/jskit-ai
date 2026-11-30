@@ -146,3 +146,30 @@ test("a placement's own icon wins over users-web's for its own section", () => {
   });
   assert.equal(entry.icon, "$accountCircle");
 });
+
+// A section's line under its title in the list says what it holds: the placement's own (plain text, a message key or
+// { key, fallback }), else users-web's for its own sections, else none.
+test("each section has its one-line summary: the placement's own, else users-web's for its own sections, else none", () => {
+  const section = (value, summary) => ({
+    component: {},
+    props: { value, title: value, ...(summary === undefined ? {} : { summary }) }
+  });
+  const resolved = resolveAccountSettingsSections([
+    section("profile"),
+    section("preferences"),
+    section("notifications"),
+    section("sign-in-methods"),
+    section("billing"),
+    section("invites", "  People you invited  "),
+    section("security", { key: "app.settings.security.summary", fallback: "Two-step sign-in" })
+  ]);
+  assert.deepEqual(Object.fromEntries(resolved.map((entry) => [entry.value, entry.summary])), {
+    profile: "jskit.users.accountSettings.summary.profile",
+    preferences: "jskit.users.accountSettings.summary.preferences",
+    notifications: "jskit.users.accountSettings.summary.notifications",
+    "sign-in-methods": "jskit.users.accountSettings.summary.signInMethods",
+    billing: "",
+    invites: "People you invited",
+    security: { key: "app.settings.security.summary", fallback: "Two-step sign-in" }
+  });
+});

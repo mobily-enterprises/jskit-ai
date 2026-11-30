@@ -11,6 +11,7 @@ import * as directives from "vuetify/directives";
 import { SHELL_WEB_ERROR_RUNTIME_KEY } from "@jskit-ai/shell-web/client/error";
 import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "@jskit-ai/shell-web/client/placement";
 import AuthProfileWidget from "../../src/client/views/AuthProfileWidget.vue";
+import DefaultEmailChangeView from "../../src/client/views/DefaultEmailChangeView.vue";
 import DefaultLoginView from "../../src/client/views/DefaultLoginView.vue";
 import DefaultResetPasswordView from "../../src/client/views/DefaultResetPasswordView.vue";
 import DefaultSignOutView from "../../src/client/views/DefaultSignOutView.vue";
@@ -130,6 +131,7 @@ const router = createRouter({
     { path: "/auth/login", component: DefaultLoginView },
     { path: "/auth/reset-password", component: DefaultResetPasswordView },
     { path: "/auth/signout", component: DefaultSignOutView },
+    { path: "/auth/email-change", component: DefaultEmailChangeView },
     // An app whose "/" is not its app names where a sign-in lands.
     { path: "/auth/landing/login", component: { render: () => h(DefaultLoginView, { fallbackReturnTo: "/home?landed=app" }) } },
     { path: "/auth/branded/login", component: branded(DefaultLoginView) },
