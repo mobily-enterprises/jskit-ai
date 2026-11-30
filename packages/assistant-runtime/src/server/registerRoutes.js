@@ -149,14 +149,9 @@ function registerRuntimeRoutes(
         requiresWorkspace,
         workspaceScopeSupport
       });
-      const abortController = new AbortController();
       const requestBody = request?.input?.body && typeof request.input.body === "object" ? request.input.body : {};
-      // A browser that leaves before the turn's end stops it. The response tells: the request's own close has
-      // already fired once Fastify read its body, so it never reported a browser that left.
-      const closeListener = () => {
-        if (!reply.raw.writableFinished) abortController.abort();
-      };
-
+      // A stream that closes before its turn's end leaves the turn running to its end, its outcome saved for the
+      // browser to read again with the same message id: only Stop (the cancel route) stops a turn.
       let streamStarted = false;
       // The stream's heartbeat, from its first event until the route ends it.
       let heartbeat;
@@ -186,15 +181,12 @@ function registerRuntimeRoutes(
       );
 
       try {
-        reply.raw.on("close", closeListener);
-
         await request.executeAction({
           actionId: actionIds.chatStream,
           surface: routeState.hostSurfaceId,
           input: buildChatStreamActionInput(routeState.actionInput, requestBody),
           deps: {
-            streamWriter,
-            abortSignal: abortController.signal
+            streamWriter
           }
         });
 
@@ -225,7 +217,6 @@ function registerRuntimeRoutes(
         endNdjson(reply);
       } finally {
         clearInterval(heartbeat);
-        reply.raw.off("close", closeListener);
       }
     }
   );

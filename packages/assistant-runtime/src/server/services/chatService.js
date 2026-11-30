@@ -272,7 +272,7 @@ function createChatService({
     const queue = conversationQueues.get(conversationId) || { tail: Promise.resolve(), turns: new Set() };
     conversationQueues.set(conversationId, queue);
     const ended = Promise.withResolvers();
-    const turn = { scopeKey: JSON.stringify(scope), stop, running: false, ended: ended.promise };
+    const turn = { scopeKey: JSON.stringify(scope), stop, ended: ended.promise };
     const previous = queue.tail;
     const waits = queue.turns.size > 0;
     queue.tail = previous.then(() => ended.promise);
@@ -280,7 +280,6 @@ function createChatService({
     return {
       previous,
       waits,
-      run() { turn.running = true; },
       leave() {
         queue.turns.delete(turn);
         ended.resolve();
@@ -305,9 +304,9 @@ function createChatService({
   }
 
   /**
-   * Stops the person's running turn of a conversation in this process (their Stop), whether or not its stream is
-   * still open: a proxy can keep the stream's request open after the browser has gone. Answers once the turn has
-   * ended, so the next message never meets it; `cancelled` says whether a turn was running.
+   * Stops the person's turns of a conversation in this process (their Stop), the one running and any waiting for
+   * it, whether or not their streams are still open: a stream that closes never stops its turn. Answers once they
+   * have ended, so the next message never meets them; `cancelled` says whether there was one.
    * @param {{ targetSurfaceId: string, conversationId: string }} payload
    * @param {{ context: object }} options
    */
@@ -315,7 +314,7 @@ function createChatService({
     const { scope } = turnScope(payload, options);
     const conversationId = normalizeRecordId(payload.conversationId, { fallback: "" });
     const scopeKey = JSON.stringify(scope);
-    const stopping = [...(conversationQueues.get(conversationId)?.turns || [])].filter(turn => turn.running && turn.scopeKey === scopeKey);
+    const stopping = [...(conversationQueues.get(conversationId)?.turns || [])].filter(turn => turn.scopeKey === scopeKey);
     for (const turn of stopping) turn.stop.abort();
     await Promise.all(stopping.map(turn => turn.ended));
     return { conversationId: payload.conversationId, cancelled: stopping.length > 0 };
@@ -324,15 +323,14 @@ function createChatService({
   /**
    * Streams one chat turn through its writer, or replays the saved turn with the same message id.
    * @param {object} payload The validated chat stream input.
-   * @param {{ context: object, streamWriter: import("../support/assistantStreamWriter.js").AssistantStreamWriter,
-   *   abortSignal?: AbortSignal }} options `abortSignal` aborts when the stream's client leaves.
+   * @param {{ context: object, streamWriter: import("../support/assistantStreamWriter.js").AssistantStreamWriter }} options
    */
   async function streamChat(payload, options) {
     const { assistantSurface, assistantContext, workspace, actor, scope } = turnScope(payload, options);
     const source = normalizeStreamInput(payload);
-    // The turn stops when its client leaves or its person's Stop reaches cancelTurn.
+    // The turn stops only when its person's Stop reaches cancelTurn: its stream closing leaves it running to its end.
     const stop = new AbortController();
-    const signal = options.abortSignal ? AbortSignal.any([options.abortSignal, stop.signal]) : stop.signal;
+    const signal = stop.signal;
     const request = { ...source, integrationId: normalizeText(payload.integrationId) };
     const existing = await turnRequests.find(scope, source.messageId);
     if (existing) return replayRequest(existing, request, options.streamWriter);
@@ -468,11 +466,10 @@ function createChatService({
       try {
         await waitUnlessAborted(queued.previous, signal);
       } catch (error) {
-        if (!response.meta) throw error;
-        // Its browser left before it ran: it ends as stopped, and the running turn, its conversation's, goes on.
+        // Stopped before it ran: it ends as stopped, and leaves its conversation to the turn before it.
+        if (!response.meta) await startStream(meta);
         return endStream(conversationId, error, "aborted");
       }
-      queued.run();
       return runTurn(conversation, meta);
     }
 

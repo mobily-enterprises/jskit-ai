@@ -906,9 +906,7 @@ without a word. The heartbeat starts with the stream's first event and stops
 when the route ends the stream. A message that waits for the conversation's
 running turn (see Database surface client behavior below) starts its stream at
 once with its `meta` event, so its heartbeat runs through the wait too, and a
-retry meanwhile answers `assistant_request_unconfirmed`. One whose stream the
-server sees close ends as `aborted` before it runs, and the running turn goes
-on.
+retry meanwhile answers `assistant_request_unconfirmed`.
 
 An application action whose outcome cannot be verified stops inference and
 keeps its durable reservation. Inspect the action's target before requesting a
@@ -974,22 +972,24 @@ long conversation as in a short one. When the turn's time limit
 (`assistant.timeoutMs`, 120 seconds from the send by default) passes before an
 outcome, the turn ends on "The connection to the assistant dropped, and its
 answer did not arrive in time. Open this conversation again to see it."
-(`jskit.assistant.runtime.request.streamLost`). Stop works throughout. A stream
-whose close the server sees still stops its turn there, so its replay shows
-that turn as cancelled; a dropped connection the server does not hear of
-leaves the turn running to its end.
+(`jskit.assistant.runtime.request.streamLost`). Stop works throughout.
 
 Stop aborts the browser's response request and asks the server to stop the
-conversation's turn (`POST .../conversations/:conversationId/cancel`), because a
-proxy can keep the stream's request open after the browser has aborted it. The
-turn counts as running, with Send off and the draft kept, until the server
+conversation's turns (`POST .../conversations/:conversationId/cancel`): the one
+running and any message waiting for it, which then never runs and replays as
+stopped. That request is the only thing that stops a turn on the server. A
+stream that closes, whether the browser left, the network dropped it or a proxy
+closed it, leaves its turn, and a message waiting behind it, running to its end
+with the outcome saved, so a browser that reads the turn again finds its answer.
+The turn counts as running, with Send off and the draft kept, until the server
 answers, which it does once the turn has ended; a stop request that fails still
-ends the turn in the view. The server stops only a turn its own process runs for
-that person. It does not prove that a tool already executing has stopped; the UI
+ends the turn in the view, and the server's turn then runs to its end. The
+server stops only the turns its own process runs for that person. It does not prove that a tool already executing has stopped; the UI
 states that limitation. A message sent while the conversation's turn still runs
 on the server (from another tab) waits for that turn to end and is then
 answered, never refused: the API engine cannot steer. Closing/unmounting a view
-also aborts its local request and releases its state. Reopening can restore the
+also aborts its local request and releases its state; the server's turn runs to
+its end, and its answer is in the conversation when it is opened again. Reopening can restore the
 selected saved conversation. It does not reattach a stream or resume work.
 Switching the configured surface or workspace clears that view's draft and
 messages and rejects late responses from its previous scope. Applications must
