@@ -109,9 +109,22 @@ async function idleSecond(page) {
   return { updates: end.updates - start.updates, busy: end.cpu - start.cpu };
 }
 
-// A section's Save: the app bar's primary action, as Material 3 puts a form's Save.
-function barSave(page) {
-  return page.getByTestId("jskit-shell-page-actions").getByRole("button", { name: "Save", exact: true });
+// A section's Save: the app bar's primary action, as Material 3 puts a form's Save, named for what it saves.
+function barSave(page, name) {
+  return page.getByTestId("jskit-shell-page-actions").getByRole("button", { name, exact: true });
+}
+
+// The question leaving a form with unsaved edits asks.
+function discardQuestion(page) {
+  return page.getByRole("alertdialog", { name: "Discard unsaved changes?" });
+}
+
+// Picks an option of a select field, as a person does: open its menu, then choose.
+async function choose(page, label, option) {
+  await page.locator(".v-select").filter({ has: page.getByLabel(label, { exact: true }) }).locator(".v-field").click();
+  const menu = page.getByRole("listbox");
+  await menu.getByRole("option", { name: option, exact: true }).click();
+  await expect(menu).toBeHidden();
 }
 
 function lastReport(page) {
@@ -149,7 +162,7 @@ test("the profile section loads, saves, shows a refused field and removes the av
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Account settings");
 
   await name.fill("  Ada Lovelace ");
-  await barSave(page).click();
+  await barSave(page, "Save profile").click();
   await expect.poll(() => lastReport(page)).toBe("Profile updated.");
   await expect(name).toHaveValue("Ada Lovelace");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/profile");
@@ -157,7 +170,7 @@ test("the profile section loads, saves, shows a refused field and removes the av
   assert.equal(saved.body.data.type, "user-profiles");
 
   await name.fill("Taken");
-  await barSave(page).click();
+  await barSave(page, "Save profile").click();
   await expect(page.getByText("Name is taken.")).toBeVisible();
   // A new error array on every render keeps Vuetify's form updating past Vue's limit, which shows here as a page error.
   assert.deepEqual(api.errors, []);
@@ -166,10 +179,13 @@ test("the profile section loads, saves, shows a refused field and removes the av
   await expect(page.getByRole("button", { name: "Remove avatar" })).toHaveCount(0);
   await expect.poll(() => lastReport(page)).toBe("Avatar removed.");
 
+  // Done with the refused name still unsaved asks first; discarding it leaves.
   await page.getByRole("link", { name: "Done" }).click();
+  await discardQuestion(page).getByRole("button", { name: "Discard" }).click();
   await expect(page.getByTestId("home")).toBeVisible();
 
-  // The list's own page is an inner page of home: Up is its only way out, with no Done beside it.
+  // The list's own page is an inner page of home: the bar's leading button (here the open Profile form's close) is its
+  // only way out, with no Done beside it.
   await page.goto("/account?returnTo=/home");
   await expect(page.getByLabel("Display name")).toHaveValue("Ada");
   await expect(page.getByTestId("jskit-shell-back")).toBeVisible();
@@ -209,7 +225,7 @@ test("settings read again keep an unsaved display name, take the rest, and say w
   await expect(notice.getByRole("button")).toHaveCount(0);
   await expect(name).toHaveValue("Ada Lovelace");
 
-  await barSave(page).click();
+  await barSave(page, "Save profile").click();
   await expect.poll(() => lastReport(page)).toBe("Profile updated.");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/profile");
   assert.deepEqual(saved.body.data.attributes, { displayName: "Ada Lovelace" });
@@ -217,9 +233,10 @@ test("settings read again keep an unsaved display name, take the rest, and say w
   await finish(api);
 });
 
-// Material 3's list-detail layout: a phone shows the section list or one section, and Up returns from the section to
-// the list and from the list to home; a wide window shows the list beside the open section, with no Up to the list.
-test("a phone shows the section list and one section at a time, and Up returns to the list", options, async () => {
+// Material 3's list-detail layout: a phone shows the section list or one section, and the bar's leading button (a
+// form section's close, X) returns from the section to the list and Up from the list to home; a wide window shows the
+// list beside the open section, with no way back to the list in the bar.
+test("a phone shows the section list and one section at a time, and the bar returns to the list", options, async () => {
   const api = await openApp({ viewport: { width: 390, height: 844 } });
   const { page } = api;
   const up = page.getByTestId("jskit-shell-back");
@@ -231,18 +248,18 @@ test("a phone shows the section list and one section at a time, and Up returns t
 
   await page.getByRole("link", { name: "Preferences" }).click();
   await page.waitForURL("**/account/preferences");
-  await expect(barSave(page)).toBeVisible();
+  await expect(barSave(page, "Save preferences")).toBeVisible();
   await expect(sectionLinks.first()).toBeHidden();
   await expect(page.getByRole("link", { name: "Done" })).toHaveCount(0);
 
   await up.click();
   await page.waitForURL((url) => url.pathname === "/account");
   await expect(sectionLinks.first()).toBeVisible();
-  await expect(barSave(page)).toHaveCount(0);
+  await expect(barSave(page, "Save preferences")).toHaveCount(0);
 
   // A section opened from a pasted link has the list as its parent too.
   await page.goto("/account/notifications");
-  await expect(barSave(page)).toBeVisible();
+  await expect(barSave(page, "Save notifications")).toBeVisible();
   await up.click();
   await page.waitForURL((url) => url.pathname === "/account");
   await up.click();
@@ -258,8 +275,90 @@ test("a phone shows the section list and one section at a time, and Up returns t
   await wide.page.getByRole("link", { name: "Preferences" }).click();
   await wide.page.waitForURL("**/account/preferences");
   await expect(wide.page.getByRole("link", { name: "Profile" })).toBeVisible();
-  await expect(barSave(wide.page)).toBeVisible();
+  await expect(barSave(wide.page, "Save preferences")).toBeVisible();
   await expect(wide.page.getByTestId("jskit-shell-back")).toHaveCount(0);
+  await finish(wide);
+});
+
+// A section's form is an edit form: the app bar's Up arrow is its close (X), Cancel, as the guide's forms have; Save
+// says what it saves and stays off until something changes; and leaving unsaved edits (the close, the browser's Back,
+// another section, closing the tab) asks first. A section that is no form keeps the Up arrow.
+test("a section's form closes with the bar's X, saves only a change, and asks before unsaved edits are left", options, async () => {
+  const api = await openApp({ viewport: { width: 390, height: 844 } });
+  const { page } = api;
+  const close = page.getByTestId("jskit-shell-back");
+  const question = discardQuestion(page);
+  await page.goto("/account");
+  await page.getByRole("link", { name: "Profile" }).click();
+  await page.waitForURL("**/account/profile");
+  const name = page.getByLabel("Display name");
+  const save = barSave(page, "Save profile");
+  await expect(name).toHaveValue("Ada");
+  await expect(close).toHaveAttribute("data-action", "close");
+  await expect(close).toHaveAccessibleName("Cancel");
+  await expect(save).toBeDisabled();
+  await name.fill("Ada L");
+  await expect(save).toBeEnabled();
+  await name.fill("Ada");
+  await expect(save).toBeDisabled();
+
+  // The close with an edit asks; keeping on editing stays, with the edit.
+  await name.fill("Ada L");
+  await close.click();
+  await expect(question).toBeVisible();
+  await expect(question).toContainText("Your changes haven't been saved.");
+  await question.getByRole("button", { name: "Keep editing" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(page).toHaveURL(/\/account\/profile$/u);
+  await expect(name).toHaveValue("Ada L");
+
+  // The browser's Back asks too; discarding leaves for the list, and the form has the saved name again.
+  await page.goBack();
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Discard" }).click();
+  await page.waitForURL((url) => url.pathname === "/account");
+  await expect(page.locator(".settings-account__name")).toHaveText("Ada");
+  await page.getByRole("link", { name: "Profile" }).click();
+  await expect(name).toHaveValue("Ada");
+
+  // With nothing changed the close leaves at once.
+  await close.click();
+  await page.waitForURL((url) => url.pathname === "/account");
+  await expect(question).toHaveCount(0);
+
+  // Sign-in methods is no form: its way back is the Up arrow.
+  await page.getByRole("link", { name: "Sign-in methods" }).click();
+  await page.waitForURL("**/account/sign-in-methods");
+  await expect(close).toHaveAttribute("data-action", "up");
+  await finish(api);
+
+  // Beside the list, choosing another section asks too, and so does closing the tab.
+  const wide = await openApp();
+  await wide.page.goto("/account/notifications");
+  const saveNotifications = barSave(wide.page, "Save notifications");
+  const accountActivity = wide.page.getByLabel("Account activity alerts");
+  await expect(saveNotifications).toBeDisabled();
+  await accountActivity.click();
+  await expect(saveNotifications).toBeEnabled();
+  await wide.page.getByRole("link", { name: "Preferences" }).click();
+  const wideQuestion = discardQuestion(wide.page);
+  await expect(wideQuestion).toBeVisible();
+  await wideQuestion.getByRole("button", { name: "Keep editing" }).click();
+  await expect(wide.page).toHaveURL(/\/account\/notifications$/u);
+  await expect(accountActivity).toBeChecked();
+
+  // Closing or reloading the tab: the page has the browser ask (it cancels beforeunload) while a form has unsaved
+  // edits, and lets it go once none has. The browser's own question can't show here: headless Chromium 149 closes a
+  // page without it, even a bare page whose handler asks as Playwright's own test page does (probed 1 Dec).
+  const unloadAsks = () => wide.page.evaluate(() => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  assert.equal(await unloadAsks(), true);
+  await accountActivity.click();
+  await expect(saveNotifications).toBeDisabled();
+  assert.equal(await unloadAsks(), false);
   await finish(wide);
 });
 
@@ -279,7 +378,8 @@ test("saved preferences follow into the theme, the stored preference and the acc
 
   await page.getByRole("link", { name: "Preferences" }).click();
   await page.waitForURL("**/account/preferences");
-  await barSave(page).click();
+  await choose(page, "Theme", "Light");
+  await barSave(page, "Save preferences").click();
   await expect.poll(() => lastReport(page)).toBe("Preferences updated.");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/preferences");
   assert.equal(saved.body.data.type, "user-preferences");
@@ -301,7 +401,8 @@ test("a refused preference shows its message", options, async () => {
   });
   const { page } = api;
   await page.goto("/account/preferences");
-  await barSave(page).click();
+  await choose(page, "Theme", "Light");
+  await barSave(page, "Save preferences").click();
   await expect(page.getByText("Theme is not allowed.")).toBeVisible();
   // The old error array looped here for seconds before Vue gave up, so the page must also stay idle.
   const idle = await idleSecond(page);
@@ -322,10 +423,11 @@ test("notifications save, and sign-in methods link through the provider and unli
   });
   const { page } = api;
   await page.goto("/account/notifications");
-  await barSave(page).click();
+  await page.getByLabel("Account activity alerts").click();
+  await barSave(page, "Save notifications").click();
   await expect.poll(() => lastReport(page)).toBe("Notification settings updated.");
   const saved = api.requests.find((request) => request.key === "PATCH /api/settings/notifications");
-  assert.deepEqual(saved.body.data.attributes, { productUpdates: true, accountActivity: false, securityAlerts: true });
+  assert.deepEqual(saved.body.data.attributes, { productUpdates: true, accountActivity: true, securityAlerts: true });
 
   await page.getByRole("link", { name: "Sign-in methods" }).click();
   await page.getByRole("button", { name: "Unlink" }).click();
@@ -534,7 +636,7 @@ test("the section list is headed by the account, and the profile section's avata
     }, at);
     await expect(page.getByRole("textbox", { name: "Email" }), at).toHaveCount(0);
     await expect(page.getByText(/Preview size/u), at).toHaveCount(0);
-    await expect(barSave(page), at).toBeVisible();
+    await expect(barSave(page, "Save profile"), at).toBeVisible();
     await expect(detail.getByRole("button", { name: /Save/u }), at).toHaveCount(0);
     await finish(api);
   }
@@ -557,7 +659,7 @@ test("account settings use Material 3 label type, trailing switches and full-wid
   const label = page.locator(".settings-section-list__item:not(.v-list-item--active) .v-list-item-title").first();
   // A row's title is a list item's body-large (its summary body-medium); the bar's Save is a button's label-large.
   assert.deepEqual(await type(label), ["16px", "400"]);
-  assert.deepEqual(await type(barSave(page)), ["14px", "500"]);
+  assert.deepEqual(await type(barSave(page, "Save profile")), ["14px", "500"]);
   const fields = await page.evaluate(() => {
     const form = document.querySelector(".settings-section-detail form");
     const width = (element) => Math.round(element.getBoundingClientRect().width);
@@ -604,9 +706,10 @@ test("each section stays busy until its save or removal answers", options, async
 
   await page.goto("/account");
   const name = page.getByLabel("Display name");
-  const saveProfile = barSave(page);
+  const saveProfile = barSave(page, "Save profile");
   const removeAvatar = page.getByRole("button", { name: "Remove avatar" });
   await expect(name).toHaveValue("Ada");
+  await name.fill("Ada L");
   await saveProfile.click();
   await expect(saveProfile).toHaveClass(loading);
   await expect(name).not.toBeEditable();
@@ -615,16 +718,20 @@ test("each section stays busy until its save or removal answers", options, async
   await expect(saveProfile).not.toHaveClass(loading);
   await expect(name).toBeEditable();
 
+  // An unsaved name waits for the avatar's removal to save.
+  await name.fill("Ada L");
   await removeAvatar.click();
   await expect(removeAvatar).toHaveClass(loading);
   await expect(saveProfile).toBeDisabled();
   answers.avatar.resolve(document(settings()));
   await expect(removeAvatar).not.toHaveClass(loading);
   await expect(saveProfile).toBeEnabled();
+  await name.fill("Ada");
 
   await page.getByRole("link", { name: "Preferences" }).click();
-  const savePreferences = barSave(page);
+  const savePreferences = barSave(page, "Save preferences");
   const disabledFields = page.locator(".v-input--disabled");
+  await choose(page, "Theme", "Light");
   await savePreferences.click();
   await expect(savePreferences).toHaveClass(loading);
   await expect(disabledFields).not.toHaveCount(0);
@@ -633,8 +740,9 @@ test("each section stays busy until its save or removal answers", options, async
   await expect(disabledFields).toHaveCount(0);
 
   await page.getByRole("link", { name: "Notifications" }).click();
-  const saveNotifications = barSave(page);
+  const saveNotifications = barSave(page, "Save notifications");
   const productUpdates = page.getByLabel("Product updates");
+  await page.getByLabel("Account activity alerts").click();
   await saveNotifications.click();
   await expect(saveNotifications).toHaveClass(loading);
   await expect(productUpdates).toBeDisabled();

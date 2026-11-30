@@ -172,6 +172,65 @@ test("a server value that reaches what the person typed ends their conflict", as
   assert.deepEqual(fixture.form.conflicts.value, []);
 });
 
+// A form has unsaved edits while a field differs from what it last took from the server, a read or a save's answer:
+// a Save can stay off until then, and leaving can ask first.
+test("a form has unsaved edits from a change until it is saved, changed back, or the server's value is accepted", async (t) => {
+  const fixture = editForm(t, { records: { 1: DUNE } });
+  await settle();
+  assert.equal(fixture.form.hasUnsavedEdits.value, false, "a form just read has none");
+
+  fixture.model.title = "Dune (draft)";
+  assert.equal(fixture.form.hasUnsavedEdits.value, true);
+  fixture.model.title = "Dune";
+  assert.equal(fixture.form.hasUnsavedEdits.value, false, "changed back to what it took");
+
+  // A read again that changes only a field the person left: the form takes it, and still has nothing unsaved.
+  fixture.server[1].author = "Frank Herbert";
+  await fixture.readAgain();
+  assert.equal(fixture.form.hasUnsavedEdits.value, false);
+
+  // A save: its answer, the server's trimmed value, is what the form now holds.
+  fixture.model.title = "  Dune Messiah ";
+  assert.equal(fixture.form.hasUnsavedEdits.value, true);
+  await fixture.form.submit();
+  await settle();
+  assert.equal(fixture.model.title, "Dune Messiah");
+  assert.equal(fixture.form.hasUnsavedEdits.value, false, "saved");
+
+  // A field in conflict: keeping one's own value is an unsaved edit; accepting the server's is not.
+  fixture.model.title = "Mine";
+  fixture.server[1].title = "Theirs";
+  await fixture.readAgain();
+  fixture.form.keepOwnValue("title");
+  assert.equal(fixture.form.hasUnsavedEdits.value, true);
+  fixture.server[1].title = "Theirs, again";
+  await fixture.readAgain();
+  fixture.form.acceptServerValue("title");
+  assert.equal(fixture.model.title, "Theirs, again");
+  assert.equal(fixture.form.hasUnsavedEdits.value, false);
+});
+
+test("discarding a form's edits gives it back the server's values it last took, and ends its conflicts", async (t) => {
+  const fixture = editForm(t, { records: { 1: DUNE } });
+  await settle();
+
+  fixture.model.title = "Mine";
+  fixture.model.author = "Me";
+  fixture.server[1].title = "Theirs";
+  await fixture.readAgain();
+  assert.deepEqual(fixture.form.conflicts.value, [{ key: "title", value: "Theirs" }]);
+
+  fixture.form.discardEdits();
+  assert.deepEqual({ ...fixture.model }, { title: "Theirs", author: "Herbert" });
+  assert.deepEqual(fixture.form.conflicts.value, []);
+  assert.equal(fixture.form.hasUnsavedEdits.value, false);
+
+  // The form goes on taking the server's changes, as one the person never edited.
+  fixture.server[1].author = "Frank Herbert";
+  await fixture.readAgain();
+  assert.equal(fixture.model.author, "Frank Herbert");
+});
+
 test("a save takes its response for the fields it sent and keeps a field changed while it ran", async (t) => {
   const fixture = editForm(t, { records: { 1: DUNE } });
   await settle();
