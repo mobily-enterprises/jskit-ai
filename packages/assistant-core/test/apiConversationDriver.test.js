@@ -185,7 +185,7 @@ test("a claim no action supports carries on once with what was claimed", async (
 const onScreen = messages => [...new Map(messages.map(({ id, role, text }) => [id, [role, text]]))]
   .map(([id, [role, text]]) => [id, role, text]);
 
-// CompAS (28 Nov): the claims check sent back a complete answer, and the person saw it beside its redo,
+// An app (28 Nov): the claims check sent back a complete answer, and the person saw it beside its redo,
 // two answers a little different. Each check's redo takes the place of the answer it sent back.
 test("a reply a check sends back is replaced on screen by its redo, never left beside it", async () => {
   const claimed = body => body.messages[0].content.startsWith("You check an assistant's reply") ? JSON.stringify({ unsupported: ["I've created the booking"] }) : "";
@@ -207,7 +207,7 @@ test("a reply a check sends back is replaced on screen by its redo, never left b
   }
 });
 
-// The claim CompAS's Colleague was sent back for: an email it read said the documents were forwarded,
+// The claim that app's Colleague was sent back for: an email it read said the documents were forwarded,
 // and the reply passed that on in its own words. The flagged claim is judged again on the passages of
 // the reply's own action results that match it, and the reply is not sent back.
 test("a claim the reply's own action results report, even in other words, is not sent back", async () => {

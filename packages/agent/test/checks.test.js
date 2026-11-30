@@ -89,7 +89,7 @@ const CLAIMS_CHECKER = [
   "Reply with JSON only: {\"unsupported\": [\"short quote of each unsupported claim\"]}, with [] when every claim is supported."
 ].join("\n");
 
-// CompAS (28 Nov): its Colleague read the agency's email, which said the documents were forwarded to
+// An app (28 Nov): its Colleague read the agency's email, which said the documents were forwarded to
 // the vessel, and passed that on in its own words; the checker, which sees each tool result only
 // briefly, named it as the reply's own claim and the reply was sent back. A flagged claim goes to a
 // second call with the passages of the reply's tool results that match it, read in full.

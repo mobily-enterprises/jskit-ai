@@ -279,7 +279,7 @@ const mysql = {
   /**
    * Samples `names` again for the planner, in one ANALYZE TABLE. InnoDB keeps the statistics it took when a table was
    * created, so a table created and then filled reads as empty until the server samples it again, seconds later at
-   * best: the planner would read a whole table where an index serves (whs2: 356 s, 34 s once sampled).
+   * best: the planner would read a whole table where an index serves (an app's suite: 356 s, 34 s once sampled).
    */
   async analyze(knex, names) {
     if (names.length < 1) return;

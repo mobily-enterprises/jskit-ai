@@ -495,7 +495,7 @@ test("API progress preceding a tool is commentary, separate from the final answe
   assert.ok(f.observed.events.some(event => event.type === "message" && event.role === "commentary" && event.status === "complete" && event.text === progress));
 });
 
-// CompAS (28 Nov): the claims check sent a complete answer back, the runtime kept it as progress when
+// An app (28 Nov): the claims check sent a complete answer back, the runtime kept it as progress when
 // the redo answered under another id, and the person saw two answers. The redo now takes its place.
 test("a reply a check sends back is replaced by its redo, on screen and in the saved turn, never kept beside it", async t => {
   const rejected = "I've added the numbers: the total is five.";

@@ -49,7 +49,7 @@ const CLOCK = `exports.up = async (knex) => {
 exports.down = () => {};
 `;
 // A settings row a migration seeds with knex.fn.now() (SQL's CURRENT_TIMESTAMP) beside JavaScript's Date, as
-// BeePollen's console_settings, allowed_login_email_settings and driers migrations do.
+// an app's console_settings, allowed_login_email_settings and driers migrations do.
 const SETTINGS = `exports.up = async (knex) => {
   await knex.schema.createTable("console_settings", (table) => {
     table.increments("id");

@@ -7,7 +7,7 @@ import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../.
 
 const RUN_BROWSER_TEST = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1";
 const options = { skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1", timeout: 90_000 };
-// CompAS Next's job page (fixtures/adaptive-shell/src/JobPage.vue): the ship's name, then the job's status chips.
+// An app's job page (fixtures/adaptive-shell/src/JobPage.vue): the ship's name, then the job's status chips.
 const TITLE = "MINERAL HELLAS";
 const STATUSES = ["Enroute", "Prefunding not received", "Archived", "3 notes to review"];
 const LONG_TITLE = "MINERAL HELLAS, voyage 118 from Piraeus to Rotterdam by way of Gibraltar";
@@ -121,7 +121,7 @@ test("a job page's status chips sit right after its title in a 1280px top app ba
     { chips: [], titleClipped: false, overflows: false }, `390px: ${JSON.stringify(phone)}`);
 });
 
-test("the title gives up its width first: beside the chips, two actions and whs2's six items in a 1280px bar, a long title ends in an ellipsis and keeps its floor while the actions fold, and the chips stay whole", options, async (t) => {
+test("the title gives up its width first: beside the chips, two actions and an app's six items in a 1280px bar, a long title ends in an ellipsis and keeps its floor while the actions fold, and the chips stay whole", options, async (t) => {
   // Without the chips counted, the bar kept both actions and left the title 91px, under its floor.
   const page = await openPage(t, `/home/job?actions=2&topRight=6&title=${encodeURIComponent(LONG_TITLE)}`, { width: 1280, height: 900 });
   await expect(page.getByTestId("jskit-shell-page-title")).toHaveText(LONG_TITLE);

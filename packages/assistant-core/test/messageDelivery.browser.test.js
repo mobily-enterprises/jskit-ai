@@ -123,7 +123,7 @@ test("chronological messages and Cancel during a delivery check work on phone an
         await expect(rows.nth(index)).toContainText(text);
       }
       await expect(page.getByRole("button", { name: "Retry delivery check" })).toBeVisible();
-      await page.screenshot({ path: `/tmp/sas-chat-recovery-${width}.png` });
+      await page.screenshot({ path: `/tmp/chat-recovery-${width}.png` });
       // Cancel stays enabled while Checking… runs. The message stays, shown as
       // Cancelling…, until the server agrees, and stays when it is unreachable.
       await page.getByRole("button", { name: "Start delivery check" }).click();

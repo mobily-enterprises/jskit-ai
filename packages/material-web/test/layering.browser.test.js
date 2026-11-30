@@ -13,7 +13,7 @@ const open = sharedBrowserFixture({
 const CONTROLS = Object.freeze(["button", "chip", "list-item", "card", "avatar"]);
 
 // material.css draws a control's state layers under its content, and the content parts it lifts above them must not
-// become what an absolutely placed child is placed in: an attention dot at a 144px button's top right (Vibe64 Online's
+// become what an absolutely placed child is placed in: an attention dot at a 144px button's top right (a host app's
 // resource indicator) moved onto the 120px content inside it, over the readings it marks.
 test("a mark placed absolutely in a button's, chip's, list item's, card's or avatar's content sits at the control's corner", {
   skip: SKIP,

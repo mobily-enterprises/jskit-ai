@@ -430,7 +430,7 @@ test("a PostgreSQL snapshot built by the application's own schema build carries 
   assert.equal(await matchesSnapshot(knexConfig, name, prepared.snapshot), true);
 });
 
-// The contract a managed host gives on PostgreSQL (Vibe64 Online's project roles): a role that may create databases,
+// The contract a managed host gives on PostgreSQL (a host app's project roles): a role that may create databases,
 // and nothing more, runs 16 files at once, each on a copy it makes, and their package tests.
 test("a jskit test --databases run on PostgreSQL makes its spare and restores a database a file left in the background, so the next file finds both ready", {
   skip: SKIP

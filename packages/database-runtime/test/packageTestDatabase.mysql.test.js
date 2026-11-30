@@ -276,7 +276,7 @@ test("a jskit test --databases run whose database user may not create TEST_DB_NA
     `the run's snapshot; grant it all privileges on ${base}_0 by name, as on ${base} and its copies`);
 });
 
-// The contract a managed host grants by (Vibe64 Online grants exactly these names, and checks them by replaying what
+// The contract a managed host grants by (a host app grants exactly these names, and checks them by replaying what
 // JSKIT does): a run of N files at once needs TEST_DB_NAME, its snapshot database _0 and its copies _1 to _(N-1), and its
 // package tests the lettered copies, each granted by name, with no grant on a prefix.
 test("a jskit test --databases run of 16 files at once on MySQL or MariaDB needs exactly TEST_DB_NAME, its snapshot database _0, its copies _1 to _15 and the lettered copies, each granted by name", async (context) => {

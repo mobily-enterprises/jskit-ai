@@ -346,7 +346,7 @@ test("JSKIT's app guidance block links the guide and keeps only the rules no che
   // copy of it to read, and an installed runtime package's own patterns/ folder holds its patterns at the app's version.
   assert.match(flat, /`@jskit-ai\/agent-docs` is not an app dependency, so the guide has no copy under `node_modules`/u);
   // Who moves the app's JSKIT versions, and how its tests run, are the project's own rules where it has them (public
-  // Vibe64's development never moves its pins; Vibe64 Online's `npm test` alone is refused): the block defers to them.
+  // Vibe64's development never moves its pins; a host app's `npm test` alone is refused): the block defers to them.
   assert.match(flat, /`npm run jskit:update` moves the app to the current release, so the two agree, unless this project's own rules say who moves its JSKIT versions: then follow them/u);
   assert.match(flat, /that package's `patterns\/` folder, at the app's version/u);
   assert.match(flat, /Never install a runtime package only to read its documentation/u);

@@ -1666,7 +1666,7 @@ test("a layout's own top app bar folds the page actions it has no room for the s
 });
 
 // An expanded or large bar has room for its page actions: a long title truncates before any of them folds, and they
-// fold, the last first, only when the title would have less than its floor beside them. Control's support case page
+// fold, the last first, only when the title would have less than its floor beside them. An app's support case page
 // (28 Nov) folded its one action, Close the case, at 1280 px beside a 1356 px subject that was truncated anyway.
 test("an expanded or large window's bar keeps its page actions beside a long title, which truncates, and folds them, the last first, only to leave the title its floor", {
   skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",

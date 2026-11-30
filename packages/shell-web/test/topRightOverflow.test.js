@@ -30,10 +30,10 @@ test("the overflow button the items need takes room, and a primary action lets e
   assert.equal(resolveTopRightItemsInMenu({ ...PHONE, items: [], title: 400 }), 0);
 });
 
-// whs2's record page in a 900px window beside the open drawer: a 596px bar, 572px of it for the title (200px before it
+// An app's record page in a 900px window beside the open drawer: a 596px bar, 572px of it for the title (200px before it
 // truncates), Submit (the primary action, 90px), Close (67px) and the bar's own items: three icons and the account,
 // 216px with its name and 48px without. Chromium drew the name and clipped the title to 8px, Submit cut off.
-const WHS2 = Object.freeze({
+const RECORD_PAGE = Object.freeze({
   room: 572,
   title: 200,
   primary: 90,
@@ -45,18 +45,18 @@ const WHS2 = Object.freeze({
 });
 
 test("a wider bar shows its items' labels only beside the title, every page action and every item", () => {
-  assert.deepEqual(resolveWideBarItems({ ...WHS2, room: 733 }), { labels: true, inMenu: 0 }, "everything fits to the pixel");
-  assert.deepEqual(resolveWideBarItems({ ...WHS2, room: 733, menuShown: true }), { labels: false, inMenu: 0 },
+  assert.deepEqual(resolveWideBarItems({ ...RECORD_PAGE, room: 733 }), { labels: true, inMenu: 0 }, "everything fits to the pixel");
+  assert.deepEqual(resolveWideBarItems({ ...RECORD_PAGE, room: 733, menuShown: true }), { labels: false, inMenu: 0 },
     "an action marked overflow needs the menu button beside them");
-  assert.deepEqual(resolveWideBarItems(WHS2), { labels: false, inMenu: 0 },
+  assert.deepEqual(resolveWideBarItems(RECORD_PAGE), { labels: false, inMenu: 0 },
     "the account's name gives way, and Close and every item stay beside the title");
-  assert.deepEqual(resolveWideBarItems({ ...WHS2, room: 700 }), { labels: false, inMenu: 0 },
+  assert.deepEqual(resolveWideBarItems({ ...RECORD_PAGE, room: 700 }), { labels: false, inMenu: 0 },
     "the name gives way before an action folds, though it fits beside the title and Submit");
 });
 
 test("a wider bar moves its items into the menu, farthest from the corner first, only once its page actions have folded", () => {
   // A medium bar keeps its whole title: 300px here, with Close folded, so the menu button shows.
-  const medium = { ...WHS2, title: 300 };
+  const medium = { ...RECORD_PAGE, title: 300 };
   assert.deepEqual(resolveWideBarItems({ ...medium, room: 665 }), { labels: false, inMenu: 0 }, "everything fits without the name");
   assert.deepEqual(resolveWideBarItems({ ...medium, room: 646 }), { labels: false, inMenu: 0 },
     "Close folds, and the items fit beside the menu button");

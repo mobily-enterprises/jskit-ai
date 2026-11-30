@@ -110,7 +110,7 @@ test("test/fixed-sleep names each fixed wait in an app's test files, and a fixed
 // waits: a wait that re-reads its condition each round, or bounds a wait for something else, waits for that condition.
 const POLLS = [
   "import { setTimeout as sleep } from \"node:timers/promises\";",
-  "// Vibe64 Online's projectActionDispatch: the timer bounds the wait for another start.",
+  "// a host app's projectActionDispatch: the timer bounds the wait for another start.",
   "await Promise.race([started, new Promise((resolve) => setTimeout(resolve, 500))]);",
   "// public Vibe64's serverShutdown: the handler's stop, at most 3.5 s.",
   "await Promise.race([",
@@ -409,7 +409,7 @@ test("test/generated-into-src names a Vite config that writes a generated file i
   }, async (root) => assert.deepEqual(await findings(root), []));
 });
 
-// vibe64-control's test script was `jskit test --databases tests/*.test.js`: `npm test -- tests/x.test.js` then ran every
+// An app's test script was `jskit test --databases tests/*.test.js`: `npm test -- tests/x.test.js` then ran every
 // file and x again, where the guidance says it runs exactly that file.
 test("test/script-files names a script that gives jskit test its files, so npm test -- <file> would run every file and that one", async () => {
   await withProject({
@@ -436,7 +436,7 @@ test("test/script-files names a script that gives jskit test its files, so npm t
   });
 });
 
-// Vibe64 Online's test:full and test:composition each run one folder's files, its test:deploy-smoke two named files,
+// A host app's test:full and test:composition each run one folder's files, its test:deploy-smoke two named files,
 // and Mercbot's test:database and bench files node's default pattern leaves out (x.integration.js, x.bench.js): none of
 // those runs is node's default one, so each names its files for a reason.
 test("test/script-files names only a script whose files are the ones node's default pattern selects anyway", async () => {
@@ -517,7 +517,7 @@ test("test/script-files names the test files to rename, not just the list to dro
   });
 });
 
-// CompAS Next keeps an unmodified, read-only mirror of its legacy app under V1/, which its ESLint config ignores and the
+// An app keeps an unmodified, read-only mirror of its legacy app under V1/, which its ESLint config ignores and the
 // data rules already skip; the test-source rules read it and failed `jskit check` on a fixed wait the app may not change
 // (jskit-ai#496).
 test("the test-source rules skip what the app's ESLint config ignores outside server code, and list it; what it lints, or has no config for, is read", async () => {

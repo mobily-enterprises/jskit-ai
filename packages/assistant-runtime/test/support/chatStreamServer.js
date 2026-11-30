@@ -42,7 +42,7 @@ async function* callsTool(name, input) {
 }
 
 /**
- * An application action the assistant calls as a tool that takes as long as the test says, as CompAS's AI drafting
+ * An application action the assistant calls as a tool that takes as long as the test says, as an app's AI drafting
  * call took 71 s: it reports when it starts and answers once `finish` resolves, or the test ends. `heardStop` says
  * whether its turn's stop has reached it, which it ignores, as a call already under way may: its turn ends only once
  * it answers. Make it before the server, so a failed test's turn can end before the server closes.

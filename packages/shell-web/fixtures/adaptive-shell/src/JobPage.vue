@@ -7,7 +7,7 @@ import ShellPageTitleTrailing from "../../../src/client/components/ShellPageTitl
 import { useShellPageTitle } from "../../../src/client/composables/useShellPageTitle.js";
 import { useShellWindowSizeClass } from "../../../src/client/composables/useShellWindowSizeClass.js";
 
-// CompAS Next's job page: the ship's name is the title, and the job's status chips sit right after it in the top app
+// An app's job page: the ship's name is the title, and the job's status chips sit right after it in the top app
 // bar on large windows, or in a row of their own above the content on smaller ones. `?title=` sets the title,
 // `?trailing=always` shows the chips after the title at every width, and `?actions=2` adds two labelled actions.
 const STATUSES = Object.freeze(["Enroute", "Prefunding not received", "Archived", "3 notes to review"]);

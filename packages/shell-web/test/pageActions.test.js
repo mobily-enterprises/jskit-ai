@@ -80,7 +80,7 @@ test("a wider bar folds its last actions that don't fit into the menu, in bar or
   assert.deepEqual(menuLabels(registry), ["Edit", "Share", "Duplicate", "Archive"], "a compact bar keeps its own rule");
 });
 
-test("a page's way out (`close`), such as whs2's Close beside its register, never folds, at any width", () => {
+test("a page's way out (`close`), such as an app's Close beside its register, never folds, at any width", () => {
   const isCompact = ref(false);
   const registry = createShellPageActionsRegistry({ isCompact });
   const [close, edit, submit] = [

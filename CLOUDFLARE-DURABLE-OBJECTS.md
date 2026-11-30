@@ -149,7 +149,7 @@ Conclusion: the realistic risk is losing *part of the server side*, not the UI
 work. If JSKIT's server runs inside `workerd` with Node compatibility (unverified),
 much of the server survives too.
 
-## json-rest-api (evidence from `/home/merc/Development/current/json-rest-api`)
+## json-rest-api (evidence from a json-rest-api checkout)
 
 Findings, at commit `f4a23a9`:
 

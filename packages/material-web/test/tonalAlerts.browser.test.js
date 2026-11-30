@@ -47,7 +47,7 @@ async function judgedAlertTexts(page) {
 
 // Vuetify draws a tonal alert's texts in its colour over a tint of that colour, at the activated opacity, over
 // whatever surface the alert lies on: a tonal error alert's text read 4.48:1 in a light dialog (surface-container-high),
-// under WCAG's 4.5:1, on control's refused dialogs. Material 3's tonal surface is a colour's container, with its text
+// under WCAG's 4.5:1, on an app's refused dialogs. Material 3's tonal surface is a colour's container, with its text
 // in the colour's on-container role, whatever lies under it: every tonal alert in a colour with a container role is
 // drawn so, on the page, in a card and in a dialog, in light and dark, and axe judges each text so.
 test("a tonal alert in each colour with a container role is its container with on-container text, at 4.5:1 or more on the page, in a card and in a dialog, in light and dark: WCAG 1.4.3 (axe color-contrast)", {

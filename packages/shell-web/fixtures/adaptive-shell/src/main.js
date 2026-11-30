@@ -269,7 +269,7 @@ if (barLabel === "short" || barLabel === "long") {
 }
 
 // `?topRight=3` gives the top app bar three items of its own, as an app's tools, status and avatar; the status draws a
-// surface of its own on the page too. `?topRight=6` gives it whs2's six: its assistant, notifications, invites, admin
+// surface of its own on the page too. `?topRight=6` gives it an app's six: its assistant, notifications, invites, admin
 // cog, live updates and avatar.
 const topRightCount = Number(new URLSearchParams(window.location.search).get("topRight")) || 0;
 const topRightItems = topRightCount === 6
@@ -422,9 +422,9 @@ const routes = [
   { path: "/home/actions/new", component: ActionsFormPage, meta: { jskit: { title: "New entry", parent: "/actions" } } },
   // Labelled actions wider than a medium window's bar holds beside the title.
   { path: "/home/long-actions", component: LongActionsPage, meta: { jskit: { title: "Hosted service" } } },
-  // whs2's record page: Close and the primary Submit.
+  // An app's record page: Close and the primary Submit.
   { path: "/home/review", component: ReviewPage, meta: { jskit: { title: "Module record" } } },
-  // CompAS Next's job page: status chips right after the title on large windows.
+  // An app's job page: status chips right after the title on large windows.
   { path: "/home/job", component: JobPage, meta: { jskit: { title: "Job" } } },
   // Actions whose work the test holds, to check they keep keyboard focus while it runs.
   { path: "/home/pending", component: PendingActionsPage, meta: { jskit: { title: "Pending actions" } } },

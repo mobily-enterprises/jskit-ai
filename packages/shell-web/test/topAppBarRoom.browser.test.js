@@ -11,16 +11,16 @@ const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/adaptive-shell");
 const RUN_BROWSER_TEST = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1";
 // The room an expanded or large bar leaves its title before a page action folds (appBarWidths.js).
 const WIDE_TITLE_FLOOR = 200;
-// whs2's record page beside Material 3's 360dp drawer, with tools, a status and an account with a long name.
+// An app's record page beside Material 3's 360dp drawer, with tools, a status and an account with a long name.
 const REVIEW = "/home/review?topRight=3&drawerWidth=material&account=Ana%20Ferreira%20Lopes%20da%20Silva";
 const NAME = "Ana Ferreira Lopes da Silva";
 // A title a medium bar keeps whole only once two of its three items have moved into More actions.
 const LONG_TITLE = "Quarterly statements for every supplier by site";
-// whs2's New Record page beside its register (28 Nov, 900x700): the standard drawer, open at 304px, leaves the bar
-// 596px, with no Up arrow, "Close new Document" as the page's way out, the primary "Submit Record" and whs2's six items
+// The same app's New Record page beside its register (28 Nov, 900x700): the standard drawer, open at 304px, leaves the bar
+// 596px, with no Up arrow, "Close new Document" as the page's way out, the primary "Submit Record" and the app's six items
 // (its assistant, notifications, invites, admin cog, live updates and the account).
 const NEW_RECORD = `/home/review?new=Document&title=New%20Document&topRight=6&drawerWidth=304&account=${encodeURIComponent(NAME)}`;
-const WHS2_ITEMS = ["Assistant", "Notifications", "Invites", "Admin", "Live updates", "Account"];
+const APP_ITEMS = ["Assistant", "Notifications", "Invites", "Admin", "Live updates", "Account"];
 
 async function startFixture(t) {
   const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
@@ -87,7 +87,7 @@ test("beside an open drawer in a 900px window, the bar gives up the account's na
   await expect(page.getByTestId("jskit-shell-drawer")).toHaveAttribute("data-presentation", "drawer");
   await expect(page.getByTestId("fixture-review-submit")).toBeVisible();
 
-  // whs2's record page (28 Nov): with the name, the bar clipped its title to 8px, cut Submit off and folded Close.
+  // The app's record page (28 Nov): with the name, the bar clipped its title to 8px, cut Submit off and folded Close.
   // Without it, Close, a whole Submit and every item fit beside the title's floor.
   const narrow = await settledBar(page, "900px");
   const expected = {
@@ -151,7 +151,7 @@ test("a page's way out never folds: beside its register in a 596px bar, Close st
   }, at);
   await expect(page.getByTestId("fixture-review-close")).toBeInViewport({ ratio: 1 });
   assert.ok(bar.itemsInMenu.length > 0, `${at}: an item of the bar's own gives way to Close`);
-  assert.deepEqual([...bar.itemsInMenu, ...bar.itemsInBar], WHS2_ITEMS, `${at}: the items farthest from the corner move first`);
+  assert.deepEqual([...bar.itemsInMenu, ...bar.itemsInBar], APP_ITEMS, `${at}: the items farthest from the corner move first`);
   // The title gives up room beside what never folds (Close, Submit Record and More actions) only once every item that
   // can move has moved.
   assert.ok(bar.titleBox >= Math.min(bar.wholeTitle, WIDE_TITLE_FLOOR) - 1 || bar.itemsInBar.length === 0,
