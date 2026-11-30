@@ -55,7 +55,9 @@ for (const scheme of ["light", "dark"]) {
 - **Look at every screenshot** before reporting. They are the only proof of
   what the checks cannot see: layout, spacing, contrast, overflow, clipped
   labels, borders where tones belong, colour that only works in one scheme, an
-  Up arrow where it should not be or missing where it should.
+  Up arrow where it should not be or missing where it should, and a screen that
+  is still text on neutral surfaces, with no icons, no colour role carrying
+  meaning and no focal point ([A finished screen](./material-3.md#a-finished-screen)).
 - **Prove Up** on the screens in scope, with `shellBackButton(page)` and
   `pressShellBack(page)` from `@jskit-ai/shell-web/test/shellNavigation`:
   contact → supplier → Up shows the contact; a supplier opened from a pasted

@@ -365,9 +365,12 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   // browser run names its declared test target, with the target's declaration, keeps specs that write off the
   // development target, and Application operations keeps verification output small; 71 KiB since the Material 3
   // audit covers screen sizes once each: the journeys at desktop, at phone where their steps differ, and layout checks
-  // at compact, medium and expanded widths, reloading a page that decides its layout at first load).
-  assert.ok(Buffer.byteLength(operationalSource) <= 71 * 1024);
-  assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 46 * 1024);
+  // at compact, medium and expanded widths, reloading a page that decides its layout at first load; 82 and 55 KiB,
+  // which the owner approved on 30 Nov for richer guidance rather than squeezing it, since the Material 3 rules say
+  // what a finished screen has, with the colour roles, icons and type roles that carry its hierarchy and a record card
+  // before and after: 73.8 and 49.5 KiB then, with about 10% to spare).
+  assert.ok(Buffer.byteLength(operationalSource) <= 82 * 1024);
+  assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 55 * 1024);
 });
 
 test("the published JSKIT skill remains self-contained after relocation", async (t) => {
