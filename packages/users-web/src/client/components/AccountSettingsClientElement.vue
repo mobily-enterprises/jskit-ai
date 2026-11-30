@@ -173,20 +173,11 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
                   :aria-labelledby="`settings-section-${section.value}-title`"
                   :aria-describedby="section.summary ? `settings-section-${section.value}-summary` : undefined"
                 >
-                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section; the
-                       open section's tile joins its pill, the selected item's indicator, its icon in on-secondary-container. -->
+                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section, the
+                       open section's too: its row's active indicator marks it, never a change to its tile. -->
                   <template #prepend>
-                    <v-avatar
-                      :color="isShown(section) ? undefined : 'primary-container'"
-                      :class="{ 'settings-section-list__tile--open': isShown(section) }"
-                      rounded="lg"
-                      size="40"
-                    >
-                      <v-icon
-                        :icon="section.icon"
-                        :color="isShown(section) ? 'on-secondary-container' : 'on-primary-container'"
-                        size="24"
-                      />
+                    <v-avatar color="primary-container" rounded="lg" size="40">
+                      <v-icon :icon="section.icon" color="on-primary-container" size="24" />
                     </v-avatar>
                   </template>
                   <template #title>
@@ -295,11 +286,6 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
   --settings-item-inset: 12px;
 }
 
-/* The open section's tile is its pill's: no fill of its own. */
-.settings-section-list__tile--open {
-  background: transparent;
-}
-
 /* Beside the list, the open section's heading is the account row's height at its top, so the two panes' tiles line
    up; it starts at the pane's edge, as the section's fields do. */
 .settings-section-heading {
@@ -320,8 +306,9 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
   margin: 0;
 }
 
-/* The selected section is Material 3's pill indicator in secondary-container, as the shell's navigation draws it, and
-   its hover and pressed state layers take the same pill. */
+/* The selected section's row carries Material 3's active indicator, a pill in secondary-container behind its tile and
+   its label in on-secondary-container, as the shell's navigation draws it; its hover and pressed state layers take the
+   same pill. */
 .settings-section-list__item {
   --v-activated-opacity: 0;
   border-radius: 9999px;

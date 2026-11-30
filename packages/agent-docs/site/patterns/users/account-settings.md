@@ -75,15 +75,16 @@ a message key or `{ key, fallback }`, beside `value` and `title`; the four
 example sections have users-web's (`$person`, `$tune`, `$notifications`, `$key`,
 and a summary each), and a section that names none has the settings icon and
 its title alone. Where the list is alone (compact and medium windows) each entry
-ends in a chevron, as it opens a page. The open section's label is bold, and
-its tile joins its `secondary-container` pill, its icon in
-`on-secondary-container`. Beside the list, the open section is headed by its
-tile and its title (an `h2`; the app bar's title, "Account settings", is the
-page's `h1`), its tile lined up with the account's, and its form keeps a
-readable width, at most 600px. A section open alone (compact and medium
-windows) adds no heading: the app bar's title is the section's, under Up to the
-list. A section's content starts at the page's margin, with no side padding of
-its own.
+ends in a chevron, as it opens a page. The open section's row carries Material
+3's active indicator, a `secondary-container` pill as tall as the row with its
+label bold and in `on-secondary-container`; its tile stays the one every row
+has, `primary-container` with its icon in `on-primary-container`. Beside the
+list, the open section is headed by its tile and its title (an `h2`; the app
+bar's title, "Account settings", is the page's `h1`), its tile lined up with
+the account's, and its form keeps a readable width, at most 600px. A section
+open alone (compact and medium windows) adds no heading: the app bar's title is
+the section's, under Up to the list. A section's content starts at the page's
+margin, with no side padding of its own.
 
 A section's form is an edit form, as the guide's forms are. Its Save is the app
 bar's primary action: `<ShellPageActions>` holds a
