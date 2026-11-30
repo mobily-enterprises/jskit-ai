@@ -725,14 +725,26 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   });
   const { page } = api;
   await page.goto("/auth/signout?returnTo=/home");
-  // The failure is the page's tonal error banner, with its icon, beside Retry; nothing else repeats it.
+  // The failure is the page's tonal error banner, with its icon, above Retry: what it means for this device is its
+  // title, then the reason and what to do. No line of small text outside it repeats or carries it.
   const failure = page.getByRole("alert");
-  await expect(failure).toHaveText("Sign-out service down.");
+  await expect(failure.locator(".v-alert-title")).toHaveText("This device may still be signed in");
+  await expect(failure).toContainText("Sign-out service down.");
+  await expect(failure).toContainText("Try again before you leave this device.");
   await expect(page.getByRole("heading", { level: 1, name: "Sign-out didn't finish" })).toBeVisible();
-  await expect(page.getByText("This device may still be signed in to your account. Try again before you leave it.")).toBeVisible();
-  // The way on names where it goes: the app, which a device still signed in reaches, never "Sign in".
-  await expect(page.getByRole("button", { name: "Back to the app" })).toBeVisible();
+  assert.deepEqual(
+    await page.locator(".signout-content").evaluate((content) =>
+      [...content.querySelectorAll("p")].filter((paragraph) => !paragraph.closest(".v-alert")).map((paragraph) => paragraph.textContent.trim())),
+    [],
+    "no line outside the banner"
+  );
+  // The way on names where it goes, with that place's icon: the app, which a device still signed in reaches. Never
+  // "Sign in", and never "Back" (Material 3's guide: in-page navigation names its destination).
+  const wayOn = page.getByRole("button", { name: "Go to the app" });
+  await expect(wayOn).toBeVisible();
+  assert.equal(await wayOn.locator(".v-icon path").getAttribute("d"), symbolPath("home"), "the app's home icon");
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /back/iu })).toHaveCount(0);
   // Retry is the page's main action, as wide as the card's content like every auth screen's.
   const widths = await page.evaluate(() => [
     document.querySelector("[data-testid='auth-signout-error']").getBoundingClientRect().width,
@@ -751,7 +763,7 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   await expect(page.locator(".login-screen--mobile")).toHaveCount(1);
   await finish(api);
 
-  // Back to the app keeps its word: a device the failure left signed in reaches the page it came from, as sign-in
+  // Go to the app keeps its word: a device the failure left signed in reaches the page it came from, as sign-in
   // sends a signed-in session on.
   const stillSignedIn = await openApp({
     session: SIGNED_IN,
@@ -759,7 +771,7 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
     routes: { "POST /api/logout": deny(503, "Sign-out service down.") }
   });
   await stillSignedIn.page.goto("/auth/signout?returnTo=/home");
-  await stillSignedIn.page.getByRole("button", { name: "Back to the app" }).click();
+  await stillSignedIn.page.getByRole("button", { name: "Go to the app" }).click();
   await waitForHome(stillSignedIn.page);
   await finish(stillSignedIn);
 });
@@ -794,6 +806,64 @@ test("every auth screen's title sits at the same place in its card", options, as
   await finish(api);
 });
 
+// On a phone every auth screen keeps Material 3's compact window margin, 16px on each side, with the brand row lined
+// up with the card's text; and a title's supporting line has one type role and one distance under the title.
+test("the auth screens keep the 16px compact margin, and every title's supporting line sits the same under it", options, async () => {
+  const api = await openApp({
+    viewport: { width: 390, height: 844 },
+    routes: {
+      "POST /api/password/recovery": { json: { ok: true } },
+      "POST /api/logout": deny(503, "Sign-out service down.")
+    }
+  });
+  const { page } = api;
+  for (const path of [
+    "/auth/login",
+    "/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery",
+    "/auth/signout",
+    "/auth/email-change",
+    "/auth/pattern/login"
+  ]) {
+    await page.goto(path);
+    const heading = page.getByRole("heading", { level: 1 });
+    await expect(heading, path).toBeVisible();
+    const margins = await heading.evaluate((h1) => {
+      const content = h1.closest(".v-card-text");
+      const style = getComputedStyle(content);
+      const box = content.getBoundingClientRect();
+      const brand = document.querySelector("[data-testid='auth-brand-row'] .app-brand");
+      return {
+        start: Math.round(box.left + Number.parseFloat(style.paddingLeft)),
+        end: Math.round(window.innerWidth - box.right + Number.parseFloat(style.paddingRight)),
+        ...(brand ? { brand: Math.round(brand.getBoundingClientRect().left) } : {})
+      };
+    });
+    assert.deepEqual(margins, path === "/auth/pattern/login" ? { start: 16, end: 16, brand: 16 } : { start: 16, end: 16 }, path);
+  }
+
+  const supporting = {};
+  for (const [path, line] of [
+    ["/auth/login?mode=forgot", "We will send password reset instructions to your email."],
+    ["/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery", "You'll sign in with this password from now on."]
+  ]) {
+    await page.goto(path);
+    const text = page.getByText(line, { exact: true });
+    await expect(text, path).toBeVisible();
+    supporting[path] = await text.evaluate((element) => {
+      const h1 = document.querySelector("h1");
+      const style = getComputedStyle(element);
+      return {
+        gap: Math.round(element.getBoundingClientRect().top - h1.getBoundingClientRect().bottom),
+        fontSize: style.fontSize,
+        lineHeight: style.lineHeight
+      };
+    });
+  }
+  const [forgot, reset] = Object.values(supporting);
+  assert.deepEqual(reset, forgot, JSON.stringify(supporting));
+  await finish(api);
+});
+
 // A text button's label is in the primary role, as Material 3 draws it: a way back, a recovery path or a way on reads
 // as an action beside the words around it, in light and dark.
 test("the auth screens' text buttons have their labels in primary, in light and dark", options, async () => {
@@ -818,7 +888,7 @@ test("the auth screens' text buttons have their labels in primary, in light and 
     await page.goto("/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery");
     await read("reset: Sign in", page.getByRole("link", { name: "Sign in", exact: true }));
     await page.goto("/auth/signout");
-    await read("sign-out: Back to the app", page.getByRole("button", { name: "Back to the app" }));
+    await read("sign-out: Go to the app", page.getByRole("button", { name: "Go to the app" }));
     await page.goto("/auth/email-change");
     await read("email change: Continue", page.getByRole("link", { name: "Continue" }));
     const primary = await roleColor(page, "primary");
@@ -1271,6 +1341,59 @@ test("sign in and create account put their submit right after the fields, then t
   await finish(api);
 });
 
+// Material 3's exact sizes: every button 40dp tall (the guide's Exact sizes; a full-width submit too) and every
+// outlined text field 56dp. The remember choice has Material 3's 40dp state layer in a row at least 48px tall, and
+// says what it keeps and what it doesn't. An outlined button's outline is the outline role, as the fields' and the
+// segmented button's, never its label's colour, in light and dark.
+test("the auth screens' buttons are 40dp and fields 56dp, the remember choice explains itself, and outlines are the outline role", options, async () => {
+  const api = await openApp({
+    routes: {
+      "POST /api/password/recovery": { json: { ok: true } },
+      "POST /api/logout": deny(503, "Sign-out service down.")
+    }
+  });
+  const { page } = api;
+  for (const [path, fields] of [
+    ["/auth/login", [56]],
+    ["/auth/login?mode=register", [56]],
+    ["/auth/login?mode=forgot", [56]],
+    ["/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery", [56]],
+    ["/auth/signout", []]
+  ]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { level: 1 }), path).toBeVisible();
+    await expect(page.locator(".v-card .v-btn").first(), path).toBeVisible();
+    const sizes = await page.evaluate(() => {
+      const heights = (selector) => [...new Set([...document.querySelectorAll(selector)].map((element) => Math.round(element.getBoundingClientRect().height)))];
+      // The segmented button is one 40dp control: its segments sit inside its outline.
+      return { buttons: heights(".v-card .v-btn:not(.v-btn--icon, .v-btn-group .v-btn), .v-card .v-btn-group"), fields: heights(".v-card .v-field") };
+    });
+    assert.deepEqual(sizes, { buttons: [40], fields }, path);
+  }
+
+  await page.goto("/auth/login");
+  const remember = page.getByRole("checkbox", { name: "Remember this account on this device" });
+  await expect(remember).toHaveAccessibleDescription("Shows your account here next time. It doesn't keep you signed in.");
+  const target = await remember.evaluate((input) => {
+    const control = input.closest(".v-selection-control");
+    const layer = control.querySelector(".v-selection-control__input").getBoundingClientRect();
+    return { layer: [Math.round(layer.width), Math.round(layer.height)], row: Math.round(control.getBoundingClientRect().height) >= 48 };
+  });
+  assert.deepEqual(target, { layer: [40, 40], row: true });
+
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    const outline = await roleColor(page, "outline");
+    const borders = {};
+    for (const name of ["Continue with Google", "Email me a sign-in code"]) {
+      borders[name] = await page.getByRole("button", { name }).evaluate((button) => getComputedStyle(button).borderTopColor);
+    }
+    borders.switch = await page.getByTestId("auth-mode-switch").evaluate((element) => getComputedStyle(element).borderTopColor);
+    assert.deepEqual(borders, { "Continue with Google": outline, "Email me a sign-in code": outline, switch: outline }, colorScheme);
+  }
+  await finish(api);
+});
+
 // The auth-surface pattern's own pages, as an app copies them: each renders the app's view wrapper, which puts the
 // app's name (AppBrand.vue, "Reading Room") in the brand slot, so every screen says which app it signs in to.
 test("the auth-surface pattern's sign-in, reset and sign-out pages show the app's name", options, async () => {
@@ -1291,6 +1414,15 @@ test("the auth-surface pattern's sign-in, reset and sign-out pages show the app'
       await expect(holder.getByTestId("app-brand"), `${at} ${path}`).toHaveText("Reading Room");
       await expect(page.getByTestId("app-brand"), `${at} ${path}: one brand`).toHaveCount(1);
       await expect(page.getByRole("heading", { level: 1 }), `${at} ${path}: the brand adds no heading`).toHaveCount(1);
+      if (viewport.width >= 960) {
+        // The line about the app is a quiet supporting line, well under the card's title, so the screen's message
+        // (a failed sign-out's above all) keeps the eye.
+        const tagline = await page.locator(".app-brand__tagline").evaluate((line) => {
+          const style = getComputedStyle(line);
+          return { fontSize: style.fontSize, color: style.color, belowTitle: Number.parseFloat(style.fontSize) < Number.parseFloat(getComputedStyle(document.querySelector("h1")).fontSize) };
+        });
+        assert.deepEqual(tagline, { fontSize: "16px", color: await roleColor(page, "on-surface-variant"), belowTitle: true }, `${at} ${path}`);
+      }
     }
     await finish(api);
   }

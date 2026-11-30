@@ -382,24 +382,34 @@ test("the section list heads each section with its icon on a tonal tile, at ever
       ["Extra", "settings", ""],
       ["Preferences", "tune", "Theme, language and formats"],
       ["Notifications", "notifications", "Updates and alerts we send you"],
-      ["Sign-in methods", "key", "Accounts you sign in with"]
+      ["Sign-in methods", "key", "Password and linked accounts"]
     ].map(([title, alias, summary]) => {
       // A wide window opens the first section beside the list; a phone shows the list alone, each row opening a page.
       const active = viewport.width >= 840 && title === "Profile";
       const chevron = viewport.width >= 840 ? 0 : 1;
-      return { title, summary, chevron, icon: symbolPath(alias), tonal: true, iconColor: true, weight: active ? "700" : "500", active };
+      return { title, summary, chevron, icon: symbolPath(alias), tonal: true, iconColor: true, weight: active ? "700" : "400", active };
     }), at);
+    // Material 3's list item: the title in body-large, the summary under it in body-medium, a two-line row 72dp tall.
+    const rows = await page.locator(".settings-section-list__item").evaluateAll((items) => items.map((item) => {
+      const subtitle = item.querySelector(".v-list-item-subtitle");
+      return {
+        title: getComputedStyle(item.querySelector(".v-list-item-title")).fontSize,
+        summary: subtitle ? getComputedStyle(subtitle).fontSize : "",
+        tall: Math.round(item.getBoundingClientRect().height) >= (subtitle ? 72 : 56)
+      };
+    }));
+    assert.deepEqual(rows, tiles.map((tile) => ({ title: "16px", summary: tile.summary ? "14px" : "", tall: true })), at);
     // The tile and the summary are the item's decoration and description: each link's name is its title alone.
     const signInMethods = page.getByRole("link", { name: "Sign-in methods", exact: true });
     await expect(signInMethods, at).toBeVisible();
-    await expect(signInMethods, at).toHaveAccessibleDescription("Accounts you sign in with");
+    await expect(signInMethods, at).toHaveAccessibleDescription("Password and linked accounts");
     await finish(api);
   }
 });
 
 // The page says whose account it is: the list is headed by the account's avatar, in a container colour, its name and
 // its email, with no line of copy above it. The profile section's avatar takes the same colour, its fields their
-// leading icons, and the email, which the sign-in account manages, shows a lock; no developer caption is shown.
+// leading icons, and the email, which the sign-in account manages, is a detail row to read; no developer caption shows.
 test("the section list is headed by the account, and the profile section's avatar and fields carry their colour and icons", options, async () => {
   const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
@@ -420,12 +430,17 @@ test("the section list is headed by the account, and the profile section's avata
       };
       const list = document.querySelector(".settings-section-list").getBoundingClientRect();
       const tile = document.querySelector(".settings-section-list__item .v-list-item__prepend .v-avatar").getBoundingClientRect();
+      const rowTitle = document.querySelector(".settings-section-list__item .v-list-item-title").getBoundingClientRect();
+      const avatar = element.querySelector(".v-avatar").getBoundingClientRect();
       return {
         avatar: getComputedStyle(element.querySelector(".v-avatar")).backgroundColor === role("primary-container"),
         initials: element.querySelector(".v-avatar").textContent.trim(),
         above: element.getBoundingClientRect().bottom <= list.top + 1,
         nameSize: getComputedStyle(element.querySelector(".settings-account__name")).fontSize,
-        lined: Math.round(element.querySelector(".v-avatar").getBoundingClientRect().left) === Math.round(tile.left),
+        // The avatar is a tile's size, and the name and email start where the rows' titles do.
+        avatarSize: Math.round(avatar.width),
+        lined: Math.round(avatar.left) === Math.round(tile.left),
+        textLined: Math.round(element.querySelector(".settings-account__name").getBoundingClientRect().left) === Math.round(rowTitle.left),
         tileLeft: Math.round(tile.left)
       };
     });
@@ -434,22 +449,29 @@ test("the section list is headed by the account, and the profile section's avata
       initials: "A",
       above: true,
       nameSize: "24px",
+      avatarSize: 40,
       lined: true,
+      textLined: true,
       tileLeft: viewport.width < 600 ? 16 : header.tileLeft
     }, at);
     await expect(page.getByText("Global profile, preferences, notifications, and account controls."), at).toHaveCount(0);
     await finish(api);
   }
 
-  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1280, height: 900 }]) {
     const at = `${viewport.width}px`;
     const api = await openApp({ viewport });
     const { page } = api;
     await page.goto("/account/profile");
     await expect(page.getByLabel("Display name", { exact: true }), at).toHaveValue("Ada");
     const detail = page.locator(".settings-section-detail");
-    await expect(detail.getByRole("heading", { level: 2, name: "Profile" }), at).toBeVisible();
-    const profile = await detail.evaluate((section) => {
+    // One pane (a phone or a tablet): the bar's title says where the person is, "Profile", with Up to the list, and
+    // the section adds no heading of its own. Beside the list, the bar says "Account settings" and the open section is
+    // headed by its tile and title.
+    const twoPane = viewport.width >= 840;
+    await expect(page.getByRole("heading", { level: 1 }), at).toHaveText(twoPane ? "Account settings" : "Profile");
+    await expect(detail.getByRole("heading", { level: 2, name: "Profile" }), at).toHaveCount(twoPane ? 1 : 0);
+    const profile = await detail.evaluate((section, twoPane) => {
       const role = (name) => {
         const probe = section.appendChild(document.createElement("span"));
         probe.style.color = `rgb(var(--v-theme-${name}))`;
@@ -462,26 +484,53 @@ test("the section list is headed by the account, and the profile section's avata
         .find((input) => input.querySelector("label")?.textContent.trim() === "Display name");
       const email = section.querySelector("[data-testid='account-email']");
       const avatarButton = [...section.querySelectorAll("button")].find((button) => button.textContent.trim() === "Change avatar");
+      const fieldBox = field.querySelector(".v-field").getBoundingClientRect();
+      const fieldIcon = field.querySelector(".v-field__prepend-inner .v-icon").getBoundingClientRect();
+      const input = field.querySelector("input");
+      const inputText = input.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(input).paddingInlineStart);
+      const lines = [...email.querySelectorAll(".account-email__text > *")];
+      const accountAvatar = document.querySelector("[data-testid='account-settings-account'] .v-avatar")?.getBoundingClientRect();
+      const listLeft = document.querySelector(".settings-section-list")?.getBoundingClientRect().left;
       return {
-        headingTile: getComputedStyle(heading.querySelector(".v-avatar")).backgroundColor === role("primary-container"),
+        headingTile: heading ? getComputedStyle(heading.querySelector(".v-avatar")).backgroundColor === role("primary-container") : null,
         avatar:
           getComputedStyle(section.querySelector(".account-settings-section .v-avatar")).backgroundColor === role("primary-container"),
         avatarButton: Boolean(avatarButton) && getComputedStyle(avatarButton).backgroundColor === role("secondary-container"),
         displayName: field?.querySelector(".v-field__prepend-inner .v-icon path")?.getAttribute("d") || "",
+        fieldHeight: Math.round(fieldBox.height),
         email: email?.querySelector(".v-icon path")?.getAttribute("d") || "",
-        emailManaged: email?.textContent.includes("Managed by your sign-in account") || false,
-        fieldGap: Math.round(email.getBoundingClientRect().top - field.getBoundingClientRect().bottom)
+        // A detail row: its value is its title, in body-large; "Email" and who manages it are its quieter lines.
+        emailLines: lines.map((line) => [line.textContent.trim(), getComputedStyle(line).fontSize]),
+        // The row's icon and text on the field's keylines above it.
+        emailLined: [
+          Math.round(email.querySelector(".v-icon").getBoundingClientRect().left - fieldIcon.left),
+          Math.round(lines[0].getBoundingClientRect().left - inputText)
+        ],
+        fieldGap: Math.round(email.getBoundingClientRect().top - field.getBoundingClientRect().bottom),
+        // One pane: the form starts at the window's margin, no padding of its own on top of it. Beside the list: the
+        // open section's top lines up with the account's, its right margin is the list's left one, and its form keeps a
+        // readable width.
+        start: twoPane ? null : Math.round(fieldBox.left),
+        topsLined: heading && accountAvatar ? Math.round(heading.querySelector(".v-avatar").getBoundingClientRect().top) === Math.round(accountAvatar.top) : null,
+        margins: heading ? Math.round(window.innerWidth - section.getBoundingClientRect().right) === Math.round(listLeft) : null,
+        formWidth: heading ? Math.round(fieldBox.width) <= 600 : null
       };
-    });
+    }, twoPane);
     assert.ok(profile.fieldGap >= 0 && profile.fieldGap <= 8, `${at}: only the message line under Display name: ${profile.fieldGap}px`);
     delete profile.fieldGap;
     assert.deepEqual(profile, {
-      headingTile: true,
+      headingTile: twoPane ? true : null,
       avatar: true,
       avatarButton: true,
       displayName: symbolPath("person"),
+      fieldHeight: 56,
       email: symbolPath("mail"),
-      emailManaged: true
+      emailLines: [["ada@example.com", "16px"], ["Email", "14px"], ["Managed by your sign-in account", "14px"]],
+      emailLined: [0, 0],
+      start: twoPane ? null : viewport.width < 600 ? 16 : 24,
+      topsLined: twoPane ? true : null,
+      margins: twoPane ? true : null,
+      formWidth: twoPane ? true : null
     }, at);
     await expect(page.getByRole("textbox", { name: "Email" }), at).toHaveCount(0);
     await expect(page.getByText(/Preview size/u), at).toHaveCount(0);
@@ -506,7 +555,8 @@ test("account settings use Material 3 label type, trailing switches and full-wid
     return [style.fontSize, style.fontWeight];
   });
   const label = page.locator(".settings-section-list__item:not(.v-list-item--active) .v-list-item-title").first();
-  assert.deepEqual(await type(label), ["14px", "500"]);
+  // A row's title is a list item's body-large (its summary body-medium); the bar's Save is a button's label-large.
+  assert.deepEqual(await type(label), ["16px", "400"]);
   assert.deepEqual(await type(barSave(page)), ["14px", "500"]);
   const fields = await page.evaluate(() => {
     const form = document.querySelector(".settings-section-detail form");

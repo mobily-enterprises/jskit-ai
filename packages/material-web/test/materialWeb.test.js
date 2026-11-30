@@ -484,6 +484,20 @@ test("material.css draws a menu's own list as its container and leaves other lis
   assert.doesNotMatch(css, /\.v-menu > \.v-overlay__content > \.v-(?:card|sheet)/u);
 });
 
+// Material 3's outlined button: its outline is the outline role whatever its label's colour, so a UI kit's neutral
+// (secondary) outlined button has the fields' outline, not a bright one in its label's colour.
+test("an outlined button draws the outline role around it in any colour, and its label in primary unless it names one", async () => {
+  const css = await readFile(path.join(PACKAGE_ROOT, "src/client/material.css"), "utf8");
+  const block = (selector) => {
+    const escaped = selector.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+    return css.match(new RegExp(`\\n\\s*${escaped}\\s*\\{([^}]*)\\}`, "u"))?.[1] || "";
+  };
+  assert.match(block(".v-btn--variant-outlined"), /border-color: rgb\(var\(--v-theme-outline\)\);/u);
+  const unnamed = block('.v-btn--variant-outlined:not([class*=" text-"])');
+  assert.match(unnamed, /color: rgb\(var\(--v-theme-primary\)\);/u);
+  assert.doesNotMatch(unnamed, /border-color/u);
+});
+
 test("material.css draws segmented buttons, filter chips, fixed tabs and dialog actions as Material 3 does", async () => {
   const css = await readFile(path.join(PACKAGE_ROOT, "src/client/material.css"), "utf8");
   const rule = (selector) => {
