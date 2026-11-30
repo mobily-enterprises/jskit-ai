@@ -332,7 +332,8 @@ test("notifications save, and sign-in methods link through the provider and unli
 // Material 3 type and layout: the section list's labels and the buttons are label-large (14px/500), a switch sits
 // after its label at the row's end, and each field has the form's full width, so a long email shows whole.
 // Each section in the list is its title after a tonal icon tile, the placement's icon or users-web's for its own
-// sections, on every window: the list beside the open section on wide windows and the list alone on a phone.
+// sections, on every window: the list beside the open section on wide windows and the list alone on a phone. The open
+// section is told by more than its pill's colour: its label is bold and its tile turns secondary.
 test("the section list heads each section with its icon on a tonal tile, at every width", options, async () => {
   const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
@@ -354,13 +355,16 @@ test("the section list heads each section with its icon on a tonal tile, at ever
         probe.remove();
         return color;
       };
-      const container = role("primary-container");
-      const onContainer = role("on-primary-container");
+      const active = item.classList.contains("v-list-item--active");
+      const container = role(active ? "secondary" : "primary-container");
+      const onContainer = role(active ? "on-secondary" : "on-primary-container");
       return {
         title: item.querySelector(".v-list-item-title").textContent.trim(),
         icon: tile?.querySelector(".v-icon path")?.getAttribute("d") || "",
         tonal: Boolean(tile) && getComputedStyle(tile).backgroundColor === container,
-        iconColor: Boolean(tile) && getComputedStyle(tile.querySelector(".v-icon")).color === onContainer
+        iconColor: Boolean(tile) && getComputedStyle(tile.querySelector(".v-icon")).color === onContainer,
+        weight: getComputedStyle(item.querySelector(".v-list-item-title")).fontWeight,
+        active
       };
     }));
     assert.deepEqual(tiles, [
@@ -369,11 +373,79 @@ test("the section list heads each section with its icon on a tonal tile, at ever
       ["Preferences", "tune"],
       ["Notifications", "notifications"],
       ["Sign-in methods", "key"]
-    ].map(([title, alias]) => ({ title, icon: symbolPath(alias), tonal: true, iconColor: true })), at);
+    ].map(([title, alias]) => {
+      // A wide window opens the first section beside the list; a phone shows the list alone.
+      const active = viewport.width >= 840 && title === "Profile";
+      return { title, icon: symbolPath(alias), tonal: true, iconColor: true, weight: active ? "700" : "500", active };
+    }), at);
     // The tile is the item's decoration: each link's name is its title alone.
     await expect(page.getByRole("link", { name: "Sign-in methods", exact: true }), at).toBeVisible();
     await finish(api);
   }
+});
+
+// The page says whose account it is: the list is headed by the account's avatar, in a container colour, its name and
+// its email, with no line of copy above it. The profile section's avatar takes the same colour, its fields their
+// leading icons, and the email, which the sign-in account manages, shows a lock; no developer caption is shown.
+test("the section list is headed by the account, and the profile section's avatar and fields carry their colour and icons", options, async () => {
+  const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    const at = `${viewport.width}px`;
+    const api = await openApp({ viewport });
+    const { page } = api;
+    await page.goto("/account");
+    const account = page.getByTestId("account-settings-account");
+    await expect(account, at).toContainText("Ada");
+    await expect(account, at).toContainText("ada@example.com");
+    const header = await account.evaluate((element) => {
+      const role = (name) => {
+        const probe = element.appendChild(document.createElement("span"));
+        probe.style.color = `rgb(var(--v-theme-${name}))`;
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      };
+      const list = document.querySelector(".settings-section-list").getBoundingClientRect();
+      return {
+        avatar: getComputedStyle(element.querySelector(".v-avatar")).backgroundColor === role("primary-container"),
+        initials: element.querySelector(".v-avatar").textContent.trim(),
+        above: element.getBoundingClientRect().bottom <= list.top + 1
+      };
+    });
+    assert.deepEqual(header, { avatar: true, initials: "AD", above: true }, at);
+    await expect(page.getByText("Global profile, preferences, notifications, and account controls."), at).toHaveCount(0);
+    await finish(api);
+  }
+
+  const api = await openApp();
+  const { page } = api;
+  await page.goto("/account/profile");
+  await expect(page.getByLabel("Display name", { exact: true })).toHaveValue("Ada");
+  const profile = await page.locator(".settings-section-detail").evaluate((section) => {
+    const probe = section.appendChild(document.createElement("span"));
+    probe.style.color = "rgb(var(--v-theme-primary-container))";
+    const container = getComputedStyle(probe).color;
+    probe.remove();
+    const icon = (label, slot) => {
+      const named = (input) => input.querySelector("label")?.textContent.trim() === label;
+      const field = [...section.querySelectorAll(".v-input")].find(named);
+      return field?.querySelector(`.v-field__${slot} .v-icon path`)?.getAttribute("d") || "";
+    };
+    return {
+      avatar: getComputedStyle(section.querySelector(".v-avatar")).backgroundColor === container,
+      displayName: icon("Display name", "prepend-inner"),
+      email: icon("Email", "prepend-inner"),
+      emailLock: icon("Email", "append-inner")
+    };
+  });
+  assert.deepEqual(profile, {
+    avatar: true,
+    displayName: symbolPath("person"),
+    email: symbolPath("mail"),
+    emailLock: symbolPath("lock")
+  });
+  await expect(page.getByText(/Preview size/u)).toHaveCount(0);
+  await finish(api);
 });
 
 test("account settings use Material 3 label type, trailing switches and full-width fields", options, async () => {
@@ -388,7 +460,8 @@ test("account settings use Material 3 label type, trailing switches and full-wid
     const style = window.getComputedStyle(element);
     return [style.fontSize, style.fontWeight];
   });
-  assert.deepEqual(await type(page.locator(".settings-section-list__item .v-list-item-title").first()), ["14px", "500"]);
+  const label = page.locator(".settings-section-list__item:not(.v-list-item--active) .v-list-item-title").first();
+  assert.deepEqual(await type(label), ["14px", "500"]);
   assert.deepEqual(await type(page.getByRole("button", { name: "Save profile" })), ["14px", "500"]);
   const fields = await page.evaluate(() => {
     const form = document.querySelector(".settings-section-detail form");

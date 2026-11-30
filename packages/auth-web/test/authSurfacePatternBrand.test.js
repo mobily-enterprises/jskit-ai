@@ -26,9 +26,12 @@ test("the auth-surface pages render the app's view wrappers, which fill the bran
   }
 });
 
-test("AppBrand shows the app's name and no heading", async () => {
+test("AppBrand shows the app's mark and name, a line about the app on the pane, and no heading", async () => {
   const source = await read("components/AppBrand.vue");
   assert.match(source, /const APP_NAME = "Reading Room";/u);
+  assert.match(source, /const APP_TAGLINE = "[^"]+";/u);
+  assert.match(source, /<span class="app-brand__mark" aria-hidden="true">/u);
   assert.match(source, /compact \? 'text-title-medium' : 'text-title-large'/u);
+  assert.match(source, /<p v-if="!compact" class="app-brand__tagline[^"]*">\{\{ APP_TAGLINE \}\}<\/p>/u);
   assert.doesNotMatch(source, /<h[1-6]\b/u);
 });

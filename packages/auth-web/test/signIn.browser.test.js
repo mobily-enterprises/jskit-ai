@@ -400,6 +400,8 @@ test("register waits for email confirmation, and the other modes reach their req
   const { page } = api;
   await page.goto("/auth/login?returnTo=/home&mode=register&invitationToken=invite-1");
   await expect(page.getByText("Create your account")).toBeVisible();
+  // The password's rule shows before anything is typed, in the field's own line.
+  await expect(page.getByText("Use at least 8 characters.")).toBeVisible();
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).fill("Different-horse-1");
@@ -419,14 +421,20 @@ test("register waits for email confirmation, and the other modes reach their req
   await expect.poll(() => api.requests.at(-1).key).toBe("POST /api/register/confirmation/resend");
   assert.deepEqual(api.requests.at(-1).body, { email: "ada@example.com" });
 
-  await page.getByRole("button", { name: "Back to sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await expect(page.getByText("Reset your password")).toBeVisible();
+  // The way back is named for where it goes, beside the question it answers.
+  const gap = await page.locator(".switch-row").evaluate((row) => {
+    const [prompt, link] = [row.querySelector("span"), row.querySelector(".v-btn")];
+    return link.getBoundingClientRect().left - prompt.getBoundingClientRect().right;
+  });
+  assert.ok(gap >= 0 && gap <= 24, `"Sign in" sits beside "Remembered your password?" (${gap}px)`);
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByTestId("auth-submit").click();
   await expect.poll(async () => (await reports(page)).at(-1)?.message).toBe("Password reset instructions sent.");
 
-  await page.getByRole("button", { name: "Back to sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Use one-time code" }).click();
   await page.getByLabel("Email").fill("ada@example.com");
   await page.getByRole("button", { name: "Send one-time code" }).click();
@@ -459,7 +467,7 @@ test("on a phone, Confirm your email's three actions wrap inside the card, none 
       ...button.getBoundingClientRect().toJSON()
     }))
   }));
-  assert.deepEqual(layout.buttons.map(({ text }) => text), ["Go to main screen", "Resend confirmation email", "Back to sign in"]);
+  assert.deepEqual(layout.buttons.map(({ text }) => text), ["Go to main screen", "Resend confirmation email", "Sign in"]);
   assert.equal(layout.overflows, false, "the row does not overflow");
   for (const button of layout.buttons) {
     assert.ok(button.left >= layout.row.left - 0.5 && button.right <= layout.row.right + 0.5, `${button.text} lies inside the row`);
@@ -666,23 +674,34 @@ test("password recovery exchanges the link, clears it from the address, and upda
   await expect(page.getByLabel("New password", { exact: true })).toBeVisible();
   assert.equal(new URL(page.url()).hash, "");
   assert.deepEqual(api.requests[0].body, { accessToken: "token-a", refreshToken: "token-r", type: "recovery" });
+  await expect(page.getByRole("heading", { level: 1, name: "Choose a new password" })).toBeVisible();
+  await expect(page.getByText("You'll sign in with this password from now on.")).toBeVisible();
+  await expect(page.getByText("Use at least 8 characters.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/auth/login");
 
+  // Update password is always offered: pressed too early, it says why beside each field and sends nothing.
+  const sent = api.requests.length;
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByText("Password must be at least 8 characters.")).toBeVisible();
   await page.getByLabel("New password", { exact: true }).fill("Correct-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).fill("Different-horse-1");
   await expect(page.getByText("Passwords must match.")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Update password" })).toBeDisabled();
+  await page.getByRole("button", { name: "Update password" }).click();
+  assert.equal(api.requests.length, sent, "a refused reset sends nothing");
   await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
   await page.getByRole("button", { name: "Update password" }).click();
   await expect(page.getByText("Password updated. Sign in with your new password.")).toBeVisible();
   assert.deepEqual(api.requests.at(-1).body, { password: "Correct-horse-1" });
-  await expect(page.getByRole("link", { name: "Back to sign in" })).toHaveAttribute("href", "/auth/login");
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute("href", "/auth/login");
   await finish(api);
 
+  // An expired link offers a new one, and sign-in.
   const invalid = await openApp({ routes: { "POST /api/password/recovery": deny(400, "Recovery link expired.") } });
   await invalid.page.goto("/auth/reset-password?token=stale");
   await expect(invalid.page.getByText("Recovery link expired.")).toBeVisible();
   await expect(invalid.page.getByLabel("New password", { exact: true })).toHaveCount(0);
-  await expect(invalid.page.getByRole("link", { name: "Back to sign in" })).toBeVisible();
+  await expect(invalid.page.getByRole("link", { name: "Send a new link" })).toHaveAttribute("href", "/auth/login?mode=forgot");
+  await expect(invalid.page.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
   await finish(invalid);
 });
 
@@ -707,6 +726,9 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   // The failure is the page's tonal error banner, with its icon, beside Retry; nothing else repeats it.
   const failure = page.getByRole("alert");
   await expect(failure).toHaveText("Sign-out service down.");
+  await expect(page.getByRole("heading", { level: 1, name: "Sign-out didn't finish" })).toBeVisible();
+  await expect(page.getByText("This device may still be signed in to your account. Try again before you leave it.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   const look = await failure.evaluate((element) => ({
     tonal: element.classList.contains("v-alert--variant-tonal") && element.classList.contains("text-error"),
     icon: element.querySelectorAll(".v-alert__prepend .v-icon svg").length,
@@ -772,7 +794,7 @@ test("the account control's name holds the initials it shows on a phone and a ta
 });
 
 // Material 3's segmented button: one outline, equal segments, the selected one on secondary-container with a check.
-// Register has no "Back to sign in": the Sign in segment is the way back.
+// Register has no "Sign in" link of its own: the Sign in segment is the way back.
 test("Sign in and Register are a segmented button, and Register has no way back but its segment", options, async () => {
   const api = await openApp();
   const { page } = api;
@@ -824,7 +846,7 @@ test("Sign in and Register are a segmented button, and Register has no way back 
   await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
   // The segments' fill changes through Vuetify's background transition.
   await expect.poll(async () => withoutWidths(await read())).toEqual(expected("Register"));
-  await expect(page.getByRole("button", { name: "Back to sign in" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toHaveCount(0);
   await expect(page.getByText("Already have an account?")).toHaveCount(0);
 
   await page.getByRole("radio", { name: "Sign in" }).click();
@@ -852,9 +874,9 @@ test("every auth screen has its one h1, sign-in's included", options, async () =
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await heading("Reset your password");
   await page.goto("/auth/reset-password?token=stale");
-  await heading("Reset password");
+  await heading("Choose a new password");
   await page.goto("/auth/signout");
-  await heading("Signing you out");
+  await heading("Sign-out didn't finish");
   await finish(api);
 });
 
@@ -932,7 +954,10 @@ function unreadableText(page) {
 
 test("every auth screen's text, its field labels and hints included, reads at WCAG contrast in light and dark", options, async () => {
   const api = await openApp({
-    routes: { "POST /api/register": { json: { requiresEmailConfirmation: true, username: "Ada" } } }
+    routes: {
+      "POST /api/register": { json: { requiresEmailConfirmation: true, username: "Ada" } },
+      "POST /api/logout": deny(503, "Sign-out service down.")
+    }
   });
   const { page } = api;
   const failures = [];
@@ -954,9 +979,15 @@ test("every auth screen's text, its field labels and hints included, reads at WC
     await page.getByRole("button", { name: "Forgot password?" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Reset your password" })).toBeVisible();
     await readable(`${colorScheme} reset`);
-    await page.getByRole("button", { name: "Back to sign in" }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("button", { name: "Use one-time code" }).click();
     await readable(`${colorScheme} one-time code`);
+    await page.goto("/auth/reset-password");
+    await expect(page.getByRole("heading", { level: 1, name: "Choose a new password" })).toBeVisible();
+    await readable(`${colorScheme} new password`);
+    await page.goto("/auth/signout");
+    await expect(page.getByRole("heading", { level: 1, name: "Sign-out didn't finish" })).toBeVisible();
+    await readable(`${colorScheme} failed sign-out`);
     await page.goto("/auth/login?mode=register");
     await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
     await readable(`${colorScheme} register`);
@@ -982,7 +1013,7 @@ test("an app's brand shows in a pane beside the card on wide windows and in a ro
       }
     });
     const { page } = api;
-    for (const [path, title] of [["/auth/branded/login", "Sign in"], ["/auth/branded/reset-password?token=stale", "Reset password"], ["/auth/branded/signout", "Signing you out"]]) {
+    for (const [path, title] of [["/auth/branded/login", "Sign in"], ["/auth/branded/reset-password?token=stale", "Choose a new password"], ["/auth/branded/signout", "Sign-out didn't finish"]]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: title }), `${at} ${path}`).toBeVisible();
       const layout = await page.evaluate(() => {
@@ -1031,6 +1062,73 @@ test("an app's brand shows in a pane beside the card on wide windows and in a ro
   }
 });
 
+// A medium window is not a stretched phone: the card keeps its width, centred under the brand row and lined up with it.
+// On every window the card is a container on the screen's surface, lighter than it in dark and darker in light, and it
+// keeps its top as the mode changes, so nothing moves under the pointer that changed it.
+test("the card keeps its width on a tablet, sits on the surface in light and dark, and keeps its top across modes", options, async () => {
+  const card = (page) => page.evaluate(() => {
+    const box = (selector) => document.querySelector(selector)?.getBoundingClientRect().toJSON() || null;
+    const screen = document.querySelector("[data-testid='auth-screen']");
+    return {
+      card: box("[data-testid='auth-screen'] .v-card"),
+      row: box("[data-testid='auth-brand-row']"),
+      cardBackground: getComputedStyle(document.querySelector("[data-testid='auth-screen'] .v-card")).backgroundColor,
+      screenBackground: getComputedStyle(screen).backgroundColor
+    };
+  });
+  const tablet = await openApp({ viewport: { width: 768, height: 1024 } });
+  await tablet.page.goto("/auth/branded/login");
+  await expect(tablet.page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  const medium = await card(tablet.page);
+  assert.equal(Math.round(medium.card.width), 520, "the card keeps its width");
+  assert.ok(Math.abs(medium.card.left - (768 - medium.card.right)) <= 1, "the card is centred");
+  assert.ok(medium.row.bottom <= medium.card.top + 1, "the brand row is above the card");
+  assert.ok(Math.abs(medium.row.left - medium.card.left) <= 1, "the brand row lines up with the card");
+  await finish(tablet);
+
+  const wide = await openApp();
+  const { page } = wide;
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/auth/login");
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+    const signIn = await card(page);
+    assert.deepEqual(
+      [signIn.screenBackground, signIn.cardBackground],
+      [await roleColor(page, "surface"), await roleColor(page, "surface-container-low")],
+      `${colorScheme}: the card is a container on the surface`
+    );
+    await page.getByRole("button", { name: "Forgot password?" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Reset your password" })).toBeVisible();
+    assert.equal(Math.round((await card(page)).card.top), Math.round(signIn.card.top), `${colorScheme}: the card keeps its top`);
+  }
+  await finish(wide);
+});
+
+// The submit follows the fields it sends; the providers are the other way in, after an "or", each button with its
+// provider's own mark as the provider publishes it (Google's in its four colours), not an icon in the label's colour.
+test("sign in and register put their submit right after the fields, then the providers after an or, with Google's own mark", options, async () => {
+  const api = await openApp();
+  const { page } = api;
+  for (const [path, submit, provider] of [["/auth/login", "Sign in", "Continue with Google"], ["/auth/login?mode=register", "Register", "Register with Google"]]) {
+    await page.goto(path);
+    const google = page.getByRole("button", { name: provider });
+    await expect(google).toBeVisible();
+    const order = await page.evaluate(() => {
+      const top = (element) => element?.getBoundingClientRect().top ?? null;
+      const submit = document.querySelector("[data-testid='auth-submit']");
+      const divider = document.querySelector("[data-testid='auth-oauth-divider']");
+      const providers = document.querySelector(".oauth-actions");
+      return { submit: top(submit), divider: top(divider), providers: top(providers), or: divider?.textContent.trim() };
+    });
+    assert.equal(order.or, "or", `${path}: an "or" sets the providers apart`);
+    assert.ok(order.submit < order.divider && order.divider < order.providers, `${path}: ${submit}, then "or", then the providers`);
+    const fills = await google.evaluate((button) => [...button.querySelectorAll("svg path")].map((path) => path.getAttribute("fill")));
+    assert.deepEqual(new Set(fills), new Set(["#4285F4", "#34A853", "#FBBC05", "#EA4335"]), `${path}: Google's own mark`);
+  }
+  await finish(api);
+});
+
 // The auth-surface pattern's own pages, as an app copies them: each renders the app's view wrapper, which puts the
 // app's name (AppBrand.vue, "Reading Room") in the brand slot, so every screen says which app it signs in to.
 test("the auth-surface pattern's sign-in, reset and sign-out pages show the app's name", options, async () => {
@@ -1044,7 +1142,7 @@ test("the auth-surface pattern's sign-in, reset and sign-out pages show the app'
       }
     });
     const { page } = api;
-    for (const [path, title] of [["/auth/pattern/login", "Sign in"], ["/auth/pattern/reset-password?token=stale", "Reset password"], ["/auth/pattern/signout", "Signing you out"]]) {
+    for (const [path, title] of [["/auth/pattern/login", "Sign in"], ["/auth/pattern/reset-password?token=stale", "Choose a new password"], ["/auth/pattern/signout", "Sign-out didn't finish"]]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1, name: title }), `${at} ${path}`).toBeVisible();
       const holder = page.getByTestId(viewport.width >= 960 ? "auth-brand-pane" : "auth-brand-row");

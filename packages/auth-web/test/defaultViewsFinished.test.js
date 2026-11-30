@@ -162,6 +162,9 @@ test("a failed sign-out is a tonal error alert with its icon, never a line of te
   assert.match(html, /<alert type="error" variant="tonal" icon(?:="[^"]*")?>Sign-out service down\.<\/alert>/u);
   assert.doesNotMatch(html, /<alert[^>]*icon="false"/u, "the alert keeps its icon");
   assert.doesNotMatch(html, /<p[^>]*>\s*Sign-out service down\./u, "no plain line repeats it");
+  // The title says the sign-out failed, and a line says what that means for this device.
+  assert.match(html, /<h1[^>]*>jskit\.auth\.signOut\.failedTitle<\/h1>/u);
+  assert.match(html, /<p[^>]*>jskit\.auth\.signOut\.failedExplain<\/p>/u);
 
   const withoutMessage = await render(DefaultSignOutView, { ...failed, errorMessage: "" });
   assert.match(withoutMessage, /<alert type="error" variant="tonal" icon(?:="[^"]*")?>jskit\.auth\.signOut\.failedTryAgain<\/alert>/u);
@@ -171,6 +174,7 @@ test("signing out shows Material's progress line, not a spinner", async () => {
   const DefaultSignOutView = await importView("DefaultSignOutView");
   const html = await render(DefaultSignOutView, { status: "pending", errorMessage: "", retrySignOut() {}, goToLogin() {} });
   assert.match(html, /<progress-linear>/u);
+  assert.match(html, /<h1[^>]*>jskit\.auth\.signOut\.title<\/h1>/u);
   assert.doesNotMatch(html, /<progress-circular>/u);
   assert.doesNotMatch(html, /<alert/u);
 });
