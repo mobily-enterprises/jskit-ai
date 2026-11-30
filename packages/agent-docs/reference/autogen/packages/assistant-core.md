@@ -1739,6 +1739,7 @@ Local functions
 - `publishTranscript({ sessionId, store, receipts, publish }, context, record, turns, response = {})`
 - `streamMessage({ sessionId, store, projection, publish }, context, record, event)`
 - `projectPersistentConversation(options, context, record, response, turns)`
+- `requestTurn(store, sessionId, messageId)`
 
 ### `src/server/conversation/runtime.js`
 Exports
