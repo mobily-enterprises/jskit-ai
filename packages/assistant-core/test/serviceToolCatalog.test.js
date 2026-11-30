@@ -196,6 +196,7 @@ test("assistant-specific result transforms are validated against their explicit 
     }
   })]));
   const invalidToolSet = invalidCatalog.resolveToolSet(context);
+  // The action is a read: a result its contract refuses changed nothing, and the model is told so.
   assert.deepEqual(await invalidCatalog.executeToolCall({
     toolName: invalidToolSet.tools[0].name,
     context,
@@ -203,11 +204,62 @@ test("assistant-specific result transforms are validated against their explicit 
   }), {
     ok: false,
     error: {
-      code: "assistant_tool_output_invalid",
-      message: "Tool call failed.",
-      status: 500
+      code: "assistant_read_failed",
+      message: "The read failed and changed nothing.",
+      status: 500,
+      changedNothing: true
     }
   });
+});
+
+test("a read whose result cannot be shown says it failed and changed nothing, directly and through discovery; a change's stays a generic failure", async () => {
+  const decodeFailure = new Error("Expected JSON:API resource type checklist_types, received checklistTypes.");
+  const assistant = {
+    output: schema({ title: { type: "string", required: true } }, "replace"),
+    transformResult() {
+      throw decodeFailure;
+    }
+  };
+  const actions = createActions([
+    action({ id: "demo.books.list", kind: "query", output: null, extensions: { assistant } }),
+    action({ id: "demo.books.create", kind: "command", output: null, extensions: { assistant } })
+  ]);
+  const context = { actor: { id: "7" }, surface: "admin" };
+  const failures = [];
+  const readFailed = {
+    ok: false,
+    error: { code: "assistant_read_failed", message: "The read failed and changed nothing.", status: 500, changedNothing: true }
+  };
+
+  const direct = createServiceToolCatalog(actions);
+  const directToolSet = direct.resolveToolSet(context);
+  const call = (toolName) => direct.executeToolCall({
+    toolName,
+    argumentsText: "{}",
+    context,
+    toolSet: directToolSet,
+    onFailure: (error) => failures.push(error)
+  });
+  const read = await call("demo_books_list");
+  assert.deepEqual(read, readFailed);
+  assert.equal(JSON.stringify(read).includes("checklistTypes"), false, "Never the developer text");
+  assert.equal(failures[0].cause, decodeFailure, "The failure observer still reaches what failed");
+  assert.deepEqual(await call("demo_books_create"), {
+    ok: false,
+    error: { code: "assistant_tool_failed", message: "Tool call failed.", status: 500 }
+  });
+  assert.equal(failures[1], decodeFailure);
+
+  const discovery = createServiceToolCatalog(actions, { maxDirectTools: 0 });
+  const discoveryToolSet = discovery.resolveToolSet(context);
+  const discover = (toolName, payload) => discovery.executeToolCall({
+    toolName,
+    argumentsText: JSON.stringify(payload),
+    context,
+    toolSet: discoveryToolSet
+  });
+  assert.equal((await discover("assistant_action_contract", { actionId: "demo.books.list", version: 1 })).ok, true);
+  assert.deepEqual(await discover("assistant_action_execute", { actionId: "demo.books.list", version: 1, input: {} }), readFailed);
 });
 
 test("assistant tools hide workspaceSlug and overwrite model values with trusted workspace context", async () => {

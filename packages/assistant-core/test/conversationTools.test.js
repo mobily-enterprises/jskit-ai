@@ -575,6 +575,34 @@ test("strict application calls settle safe receipts before rethrowing the exact 
   }
 });
 
+test("a read whose result cannot be shown comes back to the model as a failure that changed nothing, and a change's outcome stays unknown", async () => {
+  for (const kind of ["query", "command"]) {
+    const actions = createActionCatalogue();
+    actions.register({ contributorId: "test.tools", domain: "test", actions: [{
+      id: "numbers.read", version: 1, kind, channels: ["automation"], surfaces: ["app"], permission: { require: "authenticated" },
+      input: { schema: createSchema({}), mode: "replace" }, output: null,
+      extensions: { assistant: {
+        output: { schema: createSchema({ total: { type: "number", required: true } }), mode: "replace" },
+        transformResult() { throw new Error("Expected JSON:API resource type totals, received sums."); }
+      } },
+      execute: async () => ({ total: 5 })
+    }] });
+    const catalog = createServiceToolCatalog(actions);
+    const tools = createConversationTools({ catalog, context, signal: new AbortController().signal, transient: true });
+    const input = { id: `call_${kind}`, name: catalog.resolveToolSet(context).tools[0].name, arguments: "{}" };
+    if (kind === "query") {
+      assert.deepEqual(await tools.execute(input), {
+        ok: false,
+        error: { code: "assistant_read_failed", message: "The read failed and changed nothing.", status: 500, changedNothing: true }
+      });
+      assert.equal(tools.records()[0].status, "complete");
+    } else {
+      await assert.rejects(tools.execute(input), { code: "conversation_tool_outcome_unknown" });
+      assert.equal(tools.records()[0].status, "unknown");
+    }
+  }
+});
+
 // Bound-host contract coverage: the original Claude driver carries its run
 // command, while the host owns admission/output. Native tool dispatch is not
 // supplied by this fixture and remains a separate integration prerequisite.
