@@ -172,6 +172,9 @@ app.provide(SHELL_WEB_ERROR_RUNTIME_KEY, errorRuntime);
 app.use(createPinia());
 app.use(router);
 app.use(VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queries: { retry: false } } }) });
-app.use(createVuetify({ components, directives, ...createMaterialVuetifyOptions() }));
+// The app's seed colour, as an app's theme names it; `?seed=` on the first address gives another, so a test can see
+// the colour schemes any seed generates. Without one, material-web's default seed.
+const seed = new URLSearchParams(window.location.search).get("seed");
+app.use(createVuetify({ components, directives, ...createMaterialVuetifyOptions(seed ? { seed } : {}) }));
 await router.isReady();
 app.mount("#app");

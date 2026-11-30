@@ -466,8 +466,8 @@ test("notifications save, and sign-in methods link through the provider and unli
 // sections, on every window: the list beside the open section on wide windows and the list alone on a phone. The open
 // section's row carries Material 3's active indicator, a secondary-container pill as tall as the row with its label in
 // on-secondary-container, and no other row has one; its label is bold too, so the pill's colour is not its only mark.
-// Every tile keeps its one container colour, the open section's too: selection changes the row's container, never its
-// leading tile.
+// Every other row's tile is primary-container with its icon in on-primary-container; the open section's tile is filled
+// primary with its icon in on-primary, so it stands out of its pill (the next test measures how far).
 test("the section list heads each section with its icon on a tonal tile, at every width", options, async () => {
   const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
@@ -505,8 +505,10 @@ test("the section list heads each section with its icon on a tonal tile, at ever
         summary: item.querySelector(".v-list-item-subtitle")?.textContent.trim() || "",
         chevron: item.querySelectorAll(".v-list-item__append .v-icon").length,
         icon: tile?.querySelector(".v-icon path")?.getAttribute("d") || "",
-        tonal: Boolean(tile) && getComputedStyle(tile).backgroundColor === role("primary-container"),
-        iconColor: Boolean(tile) && getComputedStyle(tile.querySelector(".v-icon")).color === role("on-primary-container"),
+        // The roles the tile and its icon are drawn in, of the two each may take.
+        tile: ["primary", "primary-container"].find((name) => tile && getComputedStyle(tile).backgroundColor === role(name)) || "",
+        iconColor: ["on-primary", "on-primary-container"]
+          .find((name) => tile && getComputedStyle(tile.querySelector(".v-icon")).color === role(name)) || "",
         weight: getComputedStyle(title).fontWeight,
         indicator,
         active
@@ -527,8 +529,8 @@ test("the section list heads each section with its icon on a tonal tile, at ever
         summary,
         chevron,
         icon: symbolPath(alias),
-        tonal: true,
-        iconColor: true,
+        tile: active ? "primary" : "primary-container",
+        iconColor: active ? "on-primary" : "on-primary-container",
         weight: active ? "700" : "400",
         indicator: active ? "secondary-container pill, on-secondary-container label" : "none",
         active
@@ -549,6 +551,73 @@ test("the section list heads each section with its icon on a tonal tile, at ever
     await expect(signInMethods, at).toBeVisible();
     await expect(signInMethods, at).toHaveAccessibleDescription("Password and linked accounts");
     await finish(api);
+  }
+});
+
+// primary-container and secondary-container share a tone (90 in light, 30 in dark), so a tile in one on the other shows
+// only where a seed's hues happen to differ. The open section's tile is primary (tone 40, 80 in dark) on its row's
+// secondary-container pill: at least 3:1 against the pill, as a graphic object needs, and its icon, on-primary, at
+// least 3:1 against the tile, for material-web's default seed and another, in light and dark.
+test("the open section's tile stands out of its row's active indicator for any seed, in light and dark", options, async (t) => {
+  for (const seed of ["", "#006A6A"]) {
+    for (const theme of ["light", "dark"]) {
+      const at = `${seed || "default seed"}, ${theme}`;
+      const api = await openApp({
+        routes: { "GET /api/settings": document(settings({ preferences: { ...settings().preferences, theme } })) }
+      });
+      const { page } = api;
+      await page.goto(seed ? `/account?seed=${encodeURIComponent(seed)}` : "/account");
+      // The account's saved theme preference decides the scheme.
+      await expect(page.locator(`.v-application.v-theme--${theme}`), at).toHaveCount(1);
+      const open = page.locator(".settings-section-list__item.v-list-item--active");
+      await expect(open, at).toHaveAccessibleName("Profile");
+      const measure = () => open.evaluate((item) => {
+        const role = (name) => {
+          const probe = item.appendChild(document.createElement("span"));
+          probe.style.color = `rgb(var(--v-theme-${name}))`;
+          const color = getComputedStyle(probe).color;
+          probe.remove();
+          return color;
+        };
+        // WCAG's relative luminance and contrast ratio of two opaque colours.
+        const luminance = (color) => {
+          const [red, green, blue] = color.match(/[\d.]+/gu).slice(0, 3).map((channel) => {
+            const value = Number(channel) / 255;
+            return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+        };
+        const contrast = (one, two) => {
+          const [light, dark] = [luminance(one), luminance(two)].sort((a, b) => b - a);
+          return (light + 0.05) / (dark + 0.05);
+        };
+        const tile = item.querySelector(".v-list-item__prepend .v-avatar");
+        const pill = getComputedStyle(item).backgroundColor;
+        const fill = getComputedStyle(tile).backgroundColor;
+        const icon = getComputedStyle(tile.querySelector(".v-icon")).color;
+        const tileOnPill = contrast(fill, pill);
+        const iconOnTile = contrast(icon, fill);
+        return {
+          pill: pill === role("secondary-container"),
+          tile: fill === role("primary"),
+          icon: icon === role("on-primary"),
+          tileStandsOut: tileOnPill >= 3,
+          iconStandsOut: iconOnTile >= 3,
+          // The ratios themselves, which a failure shows.
+          ratios: `tile ${tileOnPill.toFixed(2)}:1 on its pill, icon ${iconOnTile.toFixed(2)}:1 on its tile`
+        };
+      });
+      // Read until the scheme has settled (a tile's colour moves with the theme), then judge.
+      await expect.poll(measure, { message: at }).toMatchObject({
+        pill: true,
+        tile: true,
+        icon: true,
+        tileStandsOut: true,
+        iconStandsOut: true
+      });
+      t.diagnostic(`${at}: ${(await measure()).ratios}`);
+      await finish(api);
+    }
   }
 });
 
