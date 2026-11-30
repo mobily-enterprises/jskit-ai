@@ -82,6 +82,28 @@ async function finish(api) {
 const barSave = (page) => page.locator(".v-app-bar").getByRole("button", { name: "Save", exact: true });
 const prompt = (page) => page.getByLabel("System prompt");
 
+// A page load fetches the built app, its document and the build's files, never each module of its source as the dev
+// server serves it: those ~320 requests cost Chromium and Playwright ~3 s of CPU a page load, which made page loads
+// 4.5 s with six browser files at once and past the 15 s limit on a loaded machine.
+test("a page load fetches the built app, never each module of its source", options, async (t) => {
+  const fixture = await startFixture(t);
+  const api = await openPage(fixture, {
+    viewport: { width: 1280, height: 900 },
+    routes: { "GET /api/assistant/console/settings": settingsDocument("console", "Answer briefly.") }
+  });
+  const { page } = api;
+  const origin = new URL(fixture.vite.baseURL).origin;
+  const fetched = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.origin === origin && !url.pathname.startsWith("/api/")) fetched.push(url.pathname);
+  });
+  await page.goto("/settings/console");
+  await expect(prompt(page)).toHaveValue("Answer briefly.");
+  assert.deepEqual(fetched.filter((pathname) => pathname !== "/settings/console" && !pathname.startsWith("/assets/")), []);
+  await finish(api);
+});
+
 test("the app bar's Save submits the assistant settings, on phones and wide windows", options, async (t) => {
   const fixture = await startFixture(t);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
