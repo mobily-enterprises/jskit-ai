@@ -355,9 +355,13 @@ test("the Vuetify options follow the system scheme on the md3 blueprint with Mat
   // A button with `to` is active only on exactly its route.
   assert.equal(options.defaults.VBtn.exact, true);
   // Fields keep their supporting-text line, so an error or hint appears without moving the form below it, and a
-  // focused field draws its outline and label in primary, as a Material 3 text field does.
-  for (const field of ["VAutocomplete", "VCombobox", "VFileInput", "VSelect", "VTextarea", "VTextField"]) {
+  // focused field draws its outline and label in primary, as a Material 3 text field does. A field's menu keeps its
+  // chosen item in on-surface, as before: Vuetify colours the menu's items with the field's colour unless itemColor says.
+  for (const field of ["VFileInput", "VTextarea", "VTextField"]) {
     assert.deepEqual(options.defaults[field], { color: "primary", variant: "outlined" }, field);
+  }
+  for (const field of ["VAutocomplete", "VCombobox", "VSelect"]) {
+    assert.deepEqual(options.defaults[field], { color: "primary", itemColor: "on-surface", variant: "outlined" }, field);
   }
   assert.throws(() => createMaterialVuetifyOptions({ icons: { "my-leaf": "M0 0" } }), /camelCase/u);
 });
