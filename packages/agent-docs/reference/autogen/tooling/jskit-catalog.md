@@ -455,17 +455,20 @@ Exports
 - `planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency() } = {})`
 - `runTestPool(groups)`
 - `runTests(args)`
+- `runnerInvocation(options)`
 - `withTimeReporter(run, destination)`
 Local functions
 - `readMarkedFiles(files, cwd)`
 - `markedDestination(destination, kind)`
 - `markedRunOptions(options, kind)`
-- `markedShard(files, options)`
+- `splitArguments(args, cwd)`
+- `takeShard(options)`
+- `longestFirst(first, second)`
+- `startOrder(files, recorded, shard)`
 - `databaseShortfall(databases, asked)`
 - `runNode(args, env)`
 - `listTestFiles(args)`
 - `pooledName({ group, file })`
-- `longestFirst(first, second)`
 - `reportPoolTimes(groups, wallMs)`
 - `textOf(stream)`
 
@@ -514,6 +517,14 @@ Local functions
 - `databaseHosts(env)`
 - `refusal(command, host, port)`
 - `connectTarget(args)`
+
+### `scripts/testing/run-files.mjs`
+Exports
+- None
+Local functions
+- `reporterSpecifier(name)`
+- `loadReporter(name)`
+- `interrupt()`
 
 ### `scripts/testing/runs.mjs`
 Exports

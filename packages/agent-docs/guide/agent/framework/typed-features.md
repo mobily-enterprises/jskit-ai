@@ -1100,10 +1100,16 @@ the last run's largest app server reached.**
   one file at a time, an 8-thread machine four, and a container or slice whose
   cgroup `cpu.max` quota gives it 3 CPUs of a 16-thread machine one
   (`availableCpus()`).
-- `jskit test` (from `@jskit-ai/jskit-catalog`) passes its arguments to
-  `node --test` and sets `--test-concurrency` to the budget.
+- `jskit test` (from `@jskit-ai/jskit-catalog`) takes `node --test`'s
+  arguments and sets `--test-concurrency` to the budget.
   `testConcurrency()` from `@jskit-ai/jskit-catalog/test-budget` returns the
   same number for a config.
+- `jskit test` starts the files whose last run took longest first, from the
+  times it records, and a file with no recorded time before them all, so a
+  long file never starts last and runs on alone; `node --test` itself starts
+  them by name. With `--test-shard=<index>/<total>` it picks each shard's
+  files by name, as `node --test` does, so a shard is the same files on every
+  machine.
 - A Node test file is named `<name>.test.js`, and a database test
   `<name>.integration.test.js`: given no files, `jskit test` runs node's
   default pattern, less the files under a `support/` or `fixtures/` folder or

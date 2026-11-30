@@ -12,7 +12,7 @@ import { discoverProjectManifests } from "../scripts/project-manifests.mjs";
 import * as testBudget from "../scripts/testing/budget.mjs";
 import { testConcurrency } from "../scripts/testing/budget.mjs";
 import { browserTestWorkers } from "../scripts/browser-tests.mjs";
-import { planTestRuns, withTimeReporter } from "../scripts/testing/command.mjs";
+import { planTestRuns, runnerInvocation, withTimeReporter } from "../scripts/testing/command.mjs";
 import { checkTestTimes, FILE_TIMES, fileStop, writeFileStops } from "../scripts/testing/time-report.mjs";
 import { checkTestRuns, formatTestRunsReport } from "../scripts/testing/runs.mjs";
 import { useTestAppEnvironment } from "../scripts/testing/environment.mjs";
@@ -132,24 +132,31 @@ test("a file that states why it must run alone runs after the others, and a malf
       ["--test", "--test-concurrency=1", "test/shared.test.js"]
     ]);
 
-    // The alone run writes a reporter's file beside the parallel run's instead of over it, and a shard runs only its
-    // own alone files, picked as node --test picks the shard's other files.
+    // The alone run writes a reporter's file beside the parallel run's instead of over it, and each run takes only its
+    // shard's files, picked by name as node --test picks a shard's files, whatever times were recorded.
     const reporters = ["--test-reporter=spec", "--test-reporter-destination=out/spec.log", "--test-reporter", "junit",
       "--test-reporter-destination", "out/junit.xml", "--test-reporter=dot", "--test-reporter-destination=stdout"];
+    await mkdir(path.join(root, path.dirname(FILE_TIMES)), { recursive: true });
+    await writeFile(path.join(root, FILE_TIMES), JSON.stringify({ "test/a.test.js": 10, "test/b.test.js": 9000 }));
     const sharded = (shard) => planTestRuns([...reporters, "--test-shard", shard], { cwd: root, concurrency: 4 }).runs;
     assert.deepEqual(sharded("1/2"), [
-      ["--test", "--test-concurrency=4", ...reporters, "--test-shard", "1/2", "test/a.test.js", "test/b.test.js"],
+      ["--test", "--test-concurrency=4", ...reporters, "test/a.test.js"],
       ["--test", "--test-concurrency=1", "--test-reporter=spec", "--test-reporter-destination=out/spec.alone.log",
         "--test-reporter", "junit", "--test-reporter-destination", "out/junit.alone.xml", "--test-reporter=dot",
         "--test-reporter-destination=stdout", "scripts/tool.test.mjs"]
     ]);
-    assert.deepEqual(sharded("2/2")[1].slice(-2), ["--test-reporter-destination=stdout", "test/shared.test.js"]);
+    assert.deepEqual(sharded("2/2").map((run) => run.at(-1)), ["test/b.test.js", "test/shared.test.js"]);
     // Option values given apart (`--test-reporter junit`) name no files, so the run is still node's default files.
     assert.deepEqual(planTestRuns(["--test-reporter", "junit"], { cwd: root, concurrency: 4 }).runs[1].slice(-2),
       ["scripts/tool.test.mjs", "test/shared.test.js"]);
-    assert.deepEqual(planTestRuns(["--test-shard=3/3"], { cwd: root, concurrency: 4 }).runs, [
-      ["--test", "--test-concurrency=4", "--test-shard=3/3", "test/a.test.js", "test/b.test.js"]
-    ]);
+    assert.deepEqual(planTestRuns(["--test-shard=3/3"], { cwd: root, concurrency: 4 }).runs, []);
+    for (const shard of ["0/2", "3/2", "1", "a/b"]) {
+      assert.throws(() => planTestRuns([`--test-shard=${shard}`], { cwd: root }), /^Error: jskit test: --test-shard is <index>\/<total>/u);
+    }
+    // An option's value is never a file, even one a file matches; another option takes the next argument only when it
+    // matches no file.
+    assert.deepEqual(planTestRuns(["--test-reporter-destination", "test/a.test.js", "--test-reporter", "dot", "--expose-gc",
+      "test/b.test.js"], { cwd: root, concurrency: 4 }).runFiles[0], ["test/b.test.js"]);
   });
   await withProject({ "test/a.test.js": "// jskit-test: alone\n", "test/b.test.js": `import "node:test";\n${ALONE_LINE}\n` }, async (root) => {
     assert.throws(() => planTestRuns([], { cwd: root }), (error) => {
@@ -456,6 +463,63 @@ test("every run reports its times beside its own reporters, which node pairs wit
     "--test-reporter-destination=stdout", "--test-reporter", "dot", "test/a.test.js"]);
   assert.deepEqual(run("--test-reporter=junit", "--test-reporter-destination=out/junit.xml"), ["--test", "--test-concurrency=2",
     ...added, "--test-reporter=junit", "--test-reporter-destination=out/junit.xml", "test/a.test.js"]);
+});
+
+test("each run's runner takes node --test's options as node:test's run() does and keeps the others as its own node options", () => {
+  const { nodeOptions, settings } = runnerInvocation(["--test", "--test-concurrency=4", "--test-reporter=spec",
+    "--test-reporter-destination=stdout", "--test-reporter", "junit", "--test-reporter-destination", "out/junit.xml",
+    "--test-name-pattern", "^a", "--test-name-pattern=b$", "--test-only", "--test-timeout=5000",
+    "--test-global-setup=tests/helpers/globalSetup.js", "--import", "./setup.mjs", "--experimental-test-coverage",
+    "--test-coverage-lines=80", "--test-update-snapshots", "--watch"]);
+  assert.deepEqual(settings, {
+    concurrency: 4,
+    testNamePatterns: ["^a", "b$"],
+    only: true,
+    timeout: 5000,
+    globalSetupPath: "tests/helpers/globalSetup.js",
+    coverage: true,
+    lineCoverage: 80,
+    watch: true,
+    reporters: [{ name: "spec", destination: "stdout" }, { name: "junit", destination: "out/junit.xml" }]
+  });
+  // node --test passes these on to each file's process, and keeps its reporters, coverage and watch mode to itself.
+  assert.deepEqual(nodeOptions, ["--test-concurrency=4", "--test-name-pattern", "^a", "--test-name-pattern=b$", "--test-only",
+    "--test-timeout=5000", "--test-global-setup=tests/helpers/globalSetup.js", "--import", "./setup.mjs",
+    "--test-coverage-lines=80", "--test-update-snapshots"]);
+  // Reporters pair with destinations as node pairs them: spec on stdout when none is given, stdout for a lone one.
+  assert.deepEqual(runnerInvocation([]).settings.reporters, [{ name: "spec", destination: "stdout" }]);
+  assert.deepEqual(runnerInvocation(["--test-reporter=dot"]).settings.reporters, [{ name: "dot", destination: "stdout" }]);
+  assert.throws(() => runnerInvocation(["--test-reporter=dot", "--test-reporter=tap"]),
+    /^Error: jskit test: 2 --test-reporter and 0 --test-reporter-destination: node pairs them by position/u);
+  // A test option it does not take is refused, never dropped.
+  assert.throws(() => runnerInvocation(["--watch-path=src"]), /^Error: jskit test does not take node's --watch-path; run node --test for it\.$/u);
+  assert.throws(() => runnerInvocation(["--test-timeout"]), /^Error: jskit test: --test-timeout takes a value\.$/u);
+});
+
+test("jskit test runs its files with node --test's options: one global setup, node's own options in each file, a reporter's file", async () => {
+  const SEES = (name) => `import assert from "node:assert/strict";
+import test from "node:test";
+test("${name} sees the global setup and the node options", () => {
+  assert.equal(process.env.FROM_GLOBAL_SETUP, "set once");
+  assert.equal(typeof globalThis.gc, "function");
+});
+`;
+  await withProject({
+    "test/a.test.js": SEES("a"),
+    "test/b.test.js": SEES("b"),
+    "tests/helpers/globalSetup.mjs": "import { appendFileSync } from \"node:fs\";\nexport async function globalSetup() {\n" +
+      "  appendFileSync(\"setup.log\", \"setup\\n\");\n  process.env.FROM_GLOBAL_SETUP = \"set once\";\n}\n"
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "test", "--test-global-setup=tests/helpers/globalSetup.mjs",
+      "--expose-gc", "--test-reporter=junit", "--test-reporter-destination=junit.xml"], { cwd: root, env, timeout: 60_000 });
+    assert.doesNotMatch(stdout, /sees the global setup/u);
+    assert.equal(await readFile(path.join(root, "setup.log"), "utf8"), "setup\n");
+    const junit = await readFile(path.join(root, "junit.xml"), "utf8");
+    for (const name of ["a", "b"]) assert.match(junit, new RegExp(`<testcase name="${name} sees the global setup and the node options"`, "u"));
+    assert.doesNotMatch(junit, /<failure/u);
+  });
 });
 
 test("the time report lists the slowest files and tests and names each coarse bound a file or the run went past", () => {
