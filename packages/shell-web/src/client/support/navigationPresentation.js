@@ -9,6 +9,12 @@ const SHELL_PAGE_ACTIONS_ID = "jskit-shell-page-actions";
 /** A page outside a ShellLayout has no app bar, so its page actions render in place. */
 const NO_SHELL_PAGE_ACTIONS_TARGET = "";
 
+/** The place right after the page title in the shell's app bar (ShellPageTitle draws it), which ShellPageTitleTrailing renders into. */
+const SHELL_PAGE_TITLE_TRAILING_TARGET_KEY = "jskit.shell-web.layout.page-title-trailing-target";
+const SHELL_PAGE_TITLE_TRAILING_ID = "jskit-shell-page-title-trailing";
+/** A page outside a layout that owns the app bar has no title there, so what it shows after the title renders in place. */
+const NO_SHELL_PAGE_TITLE_TRAILING_TARGET = "";
+
 /** Vuetify's icon options, which hold the theme's aliases (Vuetify provides them under this global symbol). */
 const VUETIFY_ICONS_KEY = Symbol.for("vuetify:icons");
 const NO_VUETIFY_ICONS = Object.freeze({ aliases: Object.freeze({}) });
@@ -37,11 +43,14 @@ function filledIconAlias(icon, aliases) {
 export {
   NO_SHELL_NAVIGATION_PRESENTATION,
   NO_SHELL_PAGE_ACTIONS_TARGET,
+  NO_SHELL_PAGE_TITLE_TRAILING_TARGET,
   NO_VUETIFY_ICONS,
   NO_VUETIFY_LIST,
   SHELL_NAVIGATION_PRESENTATION_KEY,
   SHELL_PAGE_ACTIONS_ID,
   SHELL_PAGE_ACTIONS_TARGET_KEY,
+  SHELL_PAGE_TITLE_TRAILING_ID,
+  SHELL_PAGE_TITLE_TRAILING_TARGET_KEY,
   VUETIFY_ICONS_KEY,
   VUETIFY_LIST_KEY,
   filledIconAlias

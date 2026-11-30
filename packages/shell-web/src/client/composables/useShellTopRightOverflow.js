@@ -1,13 +1,6 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { PAGE_TITLE_ID } from "../navigation/shellNavigationRuntime.js";
-import {
-  ICON_BUTTON_WIDTH,
-  WIDE_BAR_TITLE_FLOOR,
-  contentWidth,
-  wholeTitleWidth,
-  widthInRow,
-  widthOfChildren
-} from "../support/appBarWidths.js";
+import { ICON_BUTTON_WIDTH, contentWidth, titleRowWidth, widthInRow, widthOfChildren } from "../support/appBarWidths.js";
 import { SHELL_PAGE_ACTIONS_ID } from "../support/navigationPresentation.js";
 import { resolveTopRightItemsInMenu, resolveWideBarItems } from "../support/topRightOverflow.js";
 
@@ -102,11 +95,10 @@ function useShellTopRightOverflow({ enabled, compact, wholeTitle, placements, pa
     if (!actions) {
       return;
     }
-    const whole = wholeTitleWidth(title);
     const foldable = pageActions.foldable.value;
     const choice = resolveWideBarItems({
       room: sharedRoom(rowElement, headlineElement, actionsBox, menuButton),
-      title: wholeTitle.value ? whole : Math.min(whole, WIDE_BAR_TITLE_FLOOR),
+      title: titleRowWidth(title, wholeTitle.value),
       primary: actions.primary,
       actions: actions.foldable,
       items: placements.value.map((entry) => {
@@ -162,7 +154,7 @@ function useShellTopRightOverflow({ enabled, compact, wholeTitle, placements, pa
     }
     measured.value = resolveTopRightItemsInMenu({
       room: contentWidth(headlineElement) + inBar + (menuButton ? menuButtonWidth : 0),
-      title: wholeTitleWidth(title),
+      title: titleRowWidth(title, true),
       items: placements.value.map((entry) => bareWidths.get(entry.id) ?? ICON_BUTTON_WIDTH),
       menuButton: menuButtonWidth,
       menuShown: pageActions.menuEntries.value.length > 0,

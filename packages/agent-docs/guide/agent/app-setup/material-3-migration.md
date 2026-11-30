@@ -202,7 +202,8 @@ const { pageActions } = useShellAppBar();
 
 Delete the bar's own back button and the pages' own `h1`s: `ShellPageTitle` is
 the page's one `h1`, and `jskit check` now counts the layout as a shell layout,
-so its inner pages need parents.
+so its inner pages need parents. `ShellPageTitle` also draws the place right
+after the `h1` where a page's `ShellPageTitleTrailing` (its status chips) shows.
 
 ## 7. CRUD screens
 

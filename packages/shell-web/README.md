@@ -30,6 +30,21 @@ expanded and large windows an item shows its label, such as the account's name
 labelled item fit; otherwise, before any action folds, it is its round icon
 button. Compact and medium windows never show the labels.
 
+A page shows a few small status chips right after its title, on the title's line
+and outside its `h1`, inside `ShellPageTitleTrailing`; the page decides when,
+such as only on large windows (`useShellWindowSizeClass().isLarge`). The bar
+counts them, whole, with the title: the title truncates first, then page actions
+fold and items move into the menu as they do for the title, and the chips are
+clipped at the bar's end only when an empty title leaves them too little room.
+`ShellPageTitle` draws their place, so a layout with its own top app bar has it
+too; outside a layout that owns the bar they render where they are written.
+
+```vue
+<ShellPageTitleTrailing v-if="isLarge">
+  <v-chip v-for="status in statuses" :key="status">{{ status }}</v-chip>
+</ShellPageTitleTrailing>
+```
+
 `ShellErrorHost` centres its snackbar above the navigation bar on compact
 windows and starts it at the content's start edge, at most half the content's
 width, on wider ones, so it never covers the FAB or the actions it reports on.

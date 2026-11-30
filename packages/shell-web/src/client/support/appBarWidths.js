@@ -1,3 +1,5 @@
+import { SHELL_PAGE_TITLE_TRAILING_ID } from "./navigationPresentation.js";
+
 // Material 3's icon button: the width of an item, or of the overflow button, that the bar has not drawn yet.
 const ICON_BUTTON_WIDTH = 48;
 // The least room an expanded or large top app bar leaves its page title before a page action folds, or the whole
@@ -17,6 +19,25 @@ function wholeTitleWidth(title) {
   const range = document.createRange();
   range.selectNodeContents(title);
   return Math.ceil(range.getBoundingClientRect().width);
+}
+
+/**
+ * The width the title's row needs beside the bar's items: the title's, whole when `wholeTitle`, else that up to
+ * WIDE_BAR_TITLE_FLOOR, past which it truncates; then what the page shows right after it (ShellPageTitleTrailing),
+ * whole: its place's padding and its content as wide as it draws with the room, or nothing when it shows none.
+ * @param {HTMLElement} title
+ * @param {boolean} wholeTitle
+ */
+function titleRowWidth(title, wholeTitle) {
+  const whole = wholeTitleWidth(title);
+  const place = document.getElementById(SHELL_PAGE_TITLE_TRAILING_ID);
+  let trailing = 0;
+  if (place && place.childElementCount > 0) {
+    const style = window.getComputedStyle(place);
+    trailing = Number.parseFloat(style.paddingInlineStart) + Number.parseFloat(style.paddingInlineEnd) +
+      widthOfChildren(place);
+  }
+  return (wholeTitle ? whole : Math.min(whole, WIDE_BAR_TITLE_FLOOR)) + trailing;
 }
 
 /**
@@ -47,4 +68,4 @@ function contentWidth(element) {
   return element.clientWidth - Number.parseFloat(style.paddingInlineStart) - Number.parseFloat(style.paddingInlineEnd);
 }
 
-export { ICON_BUTTON_WIDTH, WIDE_BAR_TITLE_FLOOR, contentWidth, wholeTitleWidth, widthInRow, widthOfChildren };
+export { ICON_BUTTON_WIDTH, WIDE_BAR_TITLE_FLOOR, contentWidth, titleRowWidth, wholeTitleWidth, widthInRow, widthOfChildren };
