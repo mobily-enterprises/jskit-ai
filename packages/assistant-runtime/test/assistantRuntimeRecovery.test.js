@@ -55,6 +55,21 @@ async function finished(onEvent) {
   onEvent({ type: "done", messageId: "m", status: "completed", storedMessageIds: { user: "41", assistant: "44" } });
 }
 
+/** Settles once `signal` aborts, rejecting with its reason, as a stream's read does. */
+function untilAborted(signal) {
+  return new Promise((_resolve, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
+
+// A turn that streams its first words, then works on until its stream is aborted.
+async function streamsUntilAborted(onEvent, signal) {
+  onEvent({ type: "meta", messageId: "m", conversationId: "5" });
+  onEvent({ type: "assistant_delta", delta: "Drafting the reply" });
+  await untilAborted(signal);
+}
+
 /** Lets every promise chain the last step started run out, without the test's clock. */
 function settle() {
   return new Promise(resolve => setImmediate(resolve));
@@ -124,8 +139,8 @@ test("a failure the server reports after the stream dropped shows as an error", 
   assert.deepEqual([reply.status, reply.error], ["error", "The drafting service is unavailable."]);
 });
 
-test("a dropped turn the server never settles ends at the turn's time limit, saying its answer did not arrive", async t => {
-  const { runtime, requests } = await sendsMessage(t, [dropsDuringTheTool]);
+test("a dropped turn the server never settles ends at the turn's time limit, which asks the server to stop it", async t => {
+  const { runtime, requests, cancels } = await sendsMessage(t, [dropsDuringTheTool]);
   for (let second = 0; second < 120 && runtime.state.isStreaming.value; second += 1) {
     await settle();
     t.mock.timers.tick(1000);
@@ -134,6 +149,42 @@ test("a dropped turn the server never settles ends at the turn's time limit, say
   assert.ok(requests.length > 2 && requests.length < 40, `${requests.length} reads in the turn's 120 s`);
   assert.match(runtime.state.error.value, /connection to the assistant dropped/u);
   assert.equal(runtime.state.messages.value.at(-1).status, "error");
+  assert.equal(cancels.length, 1, "A closed stream no longer stops the server's turn: the time limit asks for it");
+  assert.match(cancels[0], /\/conversations\/5\/cancel$/u);
+});
+
+test("a turn still streaming at its time limit asks the server to stop it, and ends as canceled", async t => {
+  const { runtime, cancels } = await sendsMessage(t, [streamsUntilAborted]);
+  await settle();
+  t.mock.timers.tick(120_000);
+  await until(() => !runtime.state.isStreaming.value, "The turn's time limit ends it");
+  assert.equal(cancels.length, 1, "The time limit stops the server's turn as Stop does");
+  assert.match(cancels[0], /\/conversations\/5\/cancel$/u);
+  assert.equal(runtime.state.messages.value.at(-1).status, "canceled");
+});
+
+test("Stop before the server names the turn's conversation waits for it, then asks the server to stop the turn", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const accepts = Promise.withResolvers();
+  const scripted = scriptedApi([async (onEvent, signal) => {
+    await Promise.race([accepts.promise, untilAborted(signal)]);
+    await streamsUntilAborted(onEvent, signal);
+  }]);
+  const runtime = mountAssistantRuntime(t, scripted.api);
+  runtime.state.input.value = "Draft a reply to the vessel's agent";
+  const sending = runtime.actions.sendMessage();
+  await until(() => scripted.requests.length === 1, "The message is sent");
+  runtime.actions.cancelStream();
+  await settle();
+  assert.equal(scripted.cancels.length, 0, "Until the server names the turn, a stop request could reach it before the turn");
+
+  accepts.resolve();
+  assert.equal(await sending, true, "The server accepted the message");
+  await until(() => !runtime.state.isStreaming.value, "Stop ends the turn");
+  assert.equal(scripted.cancels.length, 1, "Stop reaches the server once it has named the turn's conversation");
+  assert.match(scripted.cancels[0], /\/conversations\/5\/cancel$/u);
+  assert.equal(runtime.state.messages.value.at(-1).status, "canceled");
+  assert.equal(runtime.state.error.value, "");
 });
 
 test("Stop while a dropped turn is read again stops it, and reads nothing more", async t => {
