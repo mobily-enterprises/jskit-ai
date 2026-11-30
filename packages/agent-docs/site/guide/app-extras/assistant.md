@@ -904,7 +904,9 @@ without a word. The heartbeat starts with the stream's first event and stops
 when the route ends the stream. A message that waits for the conversation's
 running turn (see Database surface client behavior below) starts its stream at
 once with its `meta` event, so its heartbeat runs through the wait too, and a
-retry meanwhile answers `assistant_request_unconfirmed`.
+retry meanwhile answers `assistant_request_unconfirmed`. One whose stream the
+server sees close ends as `aborted` before it runs, and the running turn goes
+on.
 
 An application action whose outcome cannot be verified stops inference and
 keeps its durable reservation. Inspect the action's target before requesting a

@@ -444,6 +444,18 @@ function createChatService({
       streamWriter.sendMeta(meta);
     }
 
+    // A started stream's last events: the turn's failure or stop, then its end.
+    function endStream(conversationId, error, status) {
+      const aborted = status === "aborted";
+      streamWriter.sendError({ type: ASSISTANT_STREAM_EVENT_TYPES.ERROR, messageId: source.messageId,
+        code: aborted ? "assistant_stream_aborted" : String(error?.code || "assistant_stream_failed"),
+        message: aborted ? "Assistant request was cancelled." : String(error?.message || "Assistant request failed."),
+        ...streamErrorMessageFields(error, aborted),
+        status: aborted ? 499 : errorStatus(error) });
+      streamWriter.sendDone({ type: ASSISTANT_STREAM_EVENT_TYPES.DONE, messageId: source.messageId, status });
+      return { conversationId, messageId: source.messageId, status };
+    }
+
     async function executeTurn() {
       const conversation = await openTurnConversation({ provider: aiClient.provider, model: aiClient.defaultModel });
       const conversationId = conversation.id;
@@ -453,7 +465,13 @@ function createChatService({
       // A message that waits for its conversation's running turn starts its stream now: its browser holds the turn
       // at once, and the stream's heartbeat keeps a proxy from closing it during the wait.
       if (queued.waits) await startStream(meta);
-      await waitUnlessAborted(queued.previous, signal);
+      try {
+        await waitUnlessAborted(queued.previous, signal);
+      } catch (error) {
+        if (!response.meta) throw error;
+        // Its browser left before it ran: it ends as stopped, and the running turn, its conversation's, goes on.
+        return endStream(conversationId, error, "aborted");
+      }
       queued.run();
       return runTurn(conversation, meta);
     }
@@ -567,13 +585,7 @@ function createChatService({
           const error = hideDatabaseError(thrown);
           if (error !== thrown) logger.error({ err: thrown }, "Assistant turn failed on a database error.");
           await transcriptService.completeConversation(assistantSurface, conversationId, { status }, { context: assistantContext, workspace });
-          streamWriter.sendError({ type: ASSISTANT_STREAM_EVENT_TYPES.ERROR, messageId: source.messageId,
-            code: aborted ? "assistant_stream_aborted" : String(error?.code || "assistant_stream_failed"),
-            message: aborted ? "Assistant request was cancelled." : String(error?.message || "Assistant request failed."),
-            ...streamErrorMessageFields(error, aborted),
-            status: aborted ? 499 : errorStatus(error) });
-          streamWriter.sendDone({ type: ASSISTANT_STREAM_EVENT_TYPES.DONE, messageId: source.messageId, status });
-          return { conversationId, messageId: source.messageId, status };
+          return endStream(conversationId, error, status);
         } finally {
           signal.removeEventListener("abort", cancel);
           release();
