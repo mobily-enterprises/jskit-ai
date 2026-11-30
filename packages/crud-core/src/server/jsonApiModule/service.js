@@ -258,6 +258,21 @@ function createCrudService({ repository, crud }) {
   }
 
   /**
+   * The json-rest-api query params of an HTTP query. Its sparse fieldset for the contract's own records is named by their
+   * type, the namespace, and json-rest-api names them by the table resource, which a namespace need not spell
+   * (taskTypes as job_kinds).
+   * @param {Record<string, unknown>} query
+   */
+  function queryParams(query) {
+    const fields = query?.fields;
+    if (recordType === resourceName || !isRecord(fields) || !Object.hasOwn(fields, recordType)) {
+      return buildJsonRestQueryParams(resourceName, query);
+    }
+    const { [recordType]: ownFields, ...linkedFields } = fields;
+    return buildJsonRestQueryParams(resourceName, { ...query, fields: { ...linkedFields, [resourceName]: ownFields } });
+  }
+
+  /**
    * What the repository, or a decorator over it, receives: the caller's context and transaction, and the one setting
    * the service names, JSON:API documents. A decorator passes only `{ context, trx }` on to another table.
    * @param {{ context?: object | null, trx?: object | null }} options
@@ -273,7 +288,7 @@ function createCrudService({ repository, crud }) {
    * @param {{ context?: object | null, trx?: object | null }} options
    */
   async function list(query, options) {
-    return answer(await repository.query(buildJsonRestQueryParams(resourceName, query), documentOptions(options)));
+    return answer(await repository.query(queryParams(query), documentOptions(options)));
   }
 
   /**
@@ -289,7 +304,7 @@ function createCrudService({ repository, crud }) {
       );
     }
     try {
-      return answer(requireDocument(await repository.get(recordId, buildJsonRestQueryParams(resourceName, query), documentOptions(options))));
+      return answer(requireDocument(await repository.get(recordId, queryParams(query), documentOptions(options))));
     } catch (error) {
       throw isNotFound(error, resourceName) ? documentNotFound() : error;
     }
