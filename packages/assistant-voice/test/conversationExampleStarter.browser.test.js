@@ -2,28 +2,34 @@ import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after, beforeEach } from "node:test";
+import { fileURLToPath } from "node:url";
 import { fixture } from "./support/conversationExample.js";
 
-// Mount the shipped application, not the canonical binding fixture: the example's own Vite config, which proxies to
-// the API port VOICE_EXAMPLE_API_PORT names (3042 unless set), served from a copy of the example. Both servers take
-// free ports, so the test runs beside any other.
-test("the mounted voice starter shares five standard cards and retains its original text target", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1", timeout: 120_000
-}, async t => {
-  const { chromium, expect } = await import("@playwright/test");
-  const { fileURLToPath } = await import("node:url");
-  const { createChromiumLaunchOptions, reservePort, startCapturedProcess, stopProcess } =
-    await import("../../../tooling/testUtils/browserFixture.mjs");
+// Mount the shipped application, not the canonical binding fixture: a copy of the example with its own Vite config,
+// which proxies to the API port VOICE_EXAMPLE_API_PORT names (3042 unless set). Both servers take free ports, so the
+// test runs beside any other. The copy's Vite server is a warm fixture server of its own (startViteFixture): it compiles
+// the app and optimizes its dependencies into its own cache before the page loads, never inside the page's first
+// navigation, and never in the repository's node_modules/.vite. A beforeEach hook mounts it, so that work stays outside
+// the test's own time limit (node:test starts a test's clock after its hooks, and runs none for a skipped test).
+let mounted = null;
+beforeEach(async () => {
+  mounted ??= mountStarter();
+  await mounted;
+});
+after(async () => {
+  const starter = await mounted?.catch(() => null);
+  if (!starter) return;
+  const { stopProcess } = await import("../../../tooling/testUtils/browserFixture.mjs");
+  try { await stopProcess(starter.vite); }
+  finally { await rm(starter.appDirectory, { recursive: true, force: true }); }
+});
+
+async function mountStarter() {
+  const { reservePort, startViteFixture } = await import("../../../tooling/testUtils/browserFixture.mjs");
   const [apiPort, vitePort] = [await reservePort(), await reservePort()];
-  const origin = `http://127.0.0.1:${vitePort}`;
-  const f = await fixture(t, { port: apiPort, origin });
   const exampleRoot = fileURLToPath(new URL("../examples/conversation/", import.meta.url));
   const appDirectory = await mkdtemp(join(tmpdir(), "voice-mounted-starter-"));
-  let vite, browser, page;
-  const errors = [];
-  const diagnostics = [];
-  const requests = [];
   try {
     // Package discovery reads direct installed dependencies from the app root.
     // The nested source example otherwise has only Vite cache files there, even
@@ -39,17 +45,35 @@ test("the mounted voice starter shares five standard cards and retains its origi
     await symlink(join(repository, "node_modules"), join(appDirectory, "node_modules"), "dir");
     // The shipped config, serving the repository too, as Vite does for the example in place (its workspace root): the
     // copy's node_modules links there, and Vite refused the files it found through the link (the app's font) without it.
+    // It listens on 127.0.0.1 and its own port only, where startViteFixture looks for it.
     await writeFile(join(appDirectory, "vite.mounted.config.js"), [
       "import { mergeConfig } from \"vite\";",
       "import shipped from \"./vite.config.js\";",
-      `export default mergeConfig(shipped, { server: { fs: { allow: ${JSON.stringify([appDirectory, repository])} } } });`,
+      `export default mergeConfig(shipped, { server: { host: "127.0.0.1", strictPort: true, fs: { allow: ${JSON.stringify([appDirectory, repository])} } } });`,
       ""
     ].join("\n"));
-    vite = startCapturedProcess(process.execPath, [
-      fileURLToPath(new URL("../../../node_modules/vite/bin/vite.js", import.meta.url)),
-      "--config", "vite.mounted.config.js", "--host=127.0.0.1", `--port=${vitePort}`, "--strictPort", "--clearScreen=false"
-    ], { cwd: appDirectory, env: { VOICE_EXAMPLE_API_PORT: String(apiPort) } });
-    await vite.waitFor(new RegExp(`http://127\\.0\\.0\\.1:${vitePort}/`, "u"));
+    const vite = await startViteFixture({ fixtureRoot: appDirectory, configFile: "vite.mounted.config.js", port: vitePort,
+      env: { VOICE_EXAMPLE_API_PORT: String(apiPort) } });
+    return { apiPort, vitePort, appDirectory, vite };
+  } catch (error) {
+    await rm(appDirectory, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+test("the mounted voice starter shares five standard cards and retains its original text target", {
+  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1", timeout: 120_000
+}, async t => {
+  const { chromium, expect } = await import("@playwright/test");
+  const { createChromiumLaunchOptions } = await import("../../../tooling/testUtils/browserFixture.mjs");
+  const { apiPort, vitePort, vite } = await mounted;
+  const origin = `http://127.0.0.1:${vitePort}`;
+  const f = await fixture(t, { port: apiPort, origin });
+  let browser, page;
+  const errors = [];
+  const diagnostics = [];
+  const requests = [];
+  try {
     browser = await chromium.launch(createChromiumLaunchOptions());
     page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.on("pageerror", error => errors.push(error.message));
@@ -601,10 +625,6 @@ test("the mounted voice starter shares five standard cards and retains its origi
       socketConnections: f.socketConnections(), vite: vite?.readOutput() }));
     throw error;
   } finally {
-    try { await browser?.close(); }
-    finally {
-      try { await stopProcess(vite); }
-      finally { await rm(appDirectory, { recursive: true, force: true }); }
-    }
+    await browser?.close();
   }
 });
