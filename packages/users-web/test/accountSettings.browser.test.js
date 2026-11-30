@@ -307,14 +307,19 @@ test("a section's form closes with the bar's X, saves only a change, and asks be
   await close.click();
   await expect(question).toBeVisible();
   await expect(question).toContainText("Your changes to Profile will be lost.");
-  // The supporting text sits 16dp under the headline, as in a Material 3 dialog.
+  // The supporting text sits 16dp under the headline, as in a Material 3 dialog. Measured by layout offsets within the
+  // card, which the dialog's opening scale does not change, as it does the boxes on screen.
   const textGap = await question.evaluate((dialog) => {
     const title = dialog.querySelector(".v-card-title");
     const text = dialog.querySelector(".v-card-text p");
-    const titleText = title.getBoundingClientRect().bottom - Number.parseFloat(window.getComputedStyle(title).paddingBottom);
-    return Math.round(text.getBoundingClientRect().top - titleText);
+    const titleBottom = title.offsetTop + title.offsetHeight - Number.parseFloat(window.getComputedStyle(title).paddingBottom);
+    let textTop = 0;
+    for (let node = text; node && node !== title.offsetParent; node = node.offsetParent) {
+      textTop += node.offsetTop;
+    }
+    return textTop - titleBottom;
   });
-  assert.equal(textGap, 16);
+  assert.equal(textGap, 16, `the question's text is ${textGap}px under its headline`);
   await question.getByRole("button", { name: "Keep editing" }).click();
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(/\/account\/profile$/u);
