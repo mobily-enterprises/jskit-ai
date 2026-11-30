@@ -44,6 +44,10 @@ function countRenders(parts) {
     if (String(instance.type.__file || "").includes("/patterns/")) {
       return `${name} (pattern)`;
     }
+    // Each outlet by what it draws: a page's section tabs, the navigation, the bar's items.
+    if (name === "ShellOutlet") {
+      return `${name}:${instance.props.target}`;
+    }
     const testId = instance.attrs?.["data-testid"];
     return testId ? `${name}#${testId}` : name;
   }
@@ -115,6 +119,15 @@ function partsDrawn(counts, names) {
   return Object.fromEntries(names.map((name) => [name, counts[PARTS[name]] ?? 0]).filter(([, count]) => count > 0));
 }
 
+// The fixture's /home/reports page draws two rows of section tabs, each a ShellOutlet of page.section-nav placements.
+const SECTION_OUTLETS = Object.freeze(["ShellOutlet:reports:section-nav", "ShellOutlet:reports-views:section-nav"]);
+const SECTION_TABS = Object.freeze(["ShellSectionTabLinkItem", "ShellTabLinkItem"]);
+
+// How often each section row and its tabs drew in `counts`, zeros included.
+function sectionsDrawn(counts) {
+  return Object.fromEntries([...SECTION_OUTLETS, ...SECTION_TABS].map((name) => [name, counts[name] ?? 0]));
+}
+
 test("a pull redraws its indicator alone: neither the layout, nor its app bar, drawer, main area or navigation bar, nor the page", {
   skip: SKIP,
   timeout: 90_000
@@ -172,4 +185,43 @@ test("through the application-shell pattern's wrapper, the layout redraws neithe
     main: opened[`${PARTS.main} from its parent`] ?? 0,
     page: opened[PARTS.page] ?? 0
   }, { appBar: 0, main: 0, page: 0 }, "opening the drawer made the layout redraw these, or ran the page again");
+});
+
+test("a page's sections draw again only when the window crosses into another size class: never in a resize within one, once on crossing", {
+  skip: SKIP,
+  timeout: 90_000
+}, async (t) => {
+  const page = await openSettled(t, "/home/reports/overview");
+  // A drag of the window's edge across the compact size class, 20px at a time.
+  for (let width = 400; width <= 580; width += 20) {
+    await page.setViewportSize({ ...COMPACT, width });
+    await settle(page);
+  }
+  const within = await renders(page);
+  t.diagnostic(`resize within the compact size class: ${JSON.stringify(within)}`);
+  await page.setViewportSize(MEDIUM);
+  await settle(page);
+  const across = await renders(page);
+  t.diagnostic(`compact to medium: ${JSON.stringify(across)}`);
+
+  assert.deepEqual(sectionsDrawn(within), {
+    "ShellOutlet:reports:section-nav": 0,
+    "ShellOutlet:reports-views:section-nav": 0,
+    ShellSectionTabLinkItem: 0,
+    ShellTabLinkItem: 0
+  }, "a resize within the compact size class drew the page's sections again");
+  // Nor any other outlet (the navigation, the bar's items), nor the bar's actions, which the bar's outlets redrew.
+  assert.deepEqual(
+    Object.keys(within).filter((name) => name.startsWith("ShellOutlet:") || name === "ShellPageActionsTarget"),
+    [],
+    "a resize within the compact size class drew these again"
+  );
+  // Into the medium size class each row of sections draws once, for the placements of its new layout class; the tabs
+  // they hold are the same, so they do not.
+  assert.deepEqual(sectionsDrawn(across), {
+    "ShellOutlet:reports:section-nav": 1,
+    "ShellOutlet:reports-views:section-nav": 1,
+    ShellSectionTabLinkItem: 0,
+    ShellTabLinkItem: 0
+  }, "crossing into the medium size class drew the page's sections other than once each");
 });

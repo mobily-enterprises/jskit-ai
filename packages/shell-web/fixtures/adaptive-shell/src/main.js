@@ -34,6 +34,7 @@ import WrappedSurface from "./WrappedSurface.vue";
 import StudioPage from "./StudioPage.vue";
 import SettingsPage from "./SettingsPage.vue";
 import StatusButton from "./StatusButton.vue";
+import StyledPiecesPage from "./StyledPiecesPage.vue";
 import ShellMenuLinkItem from "@jskit-ai/shell-web/client/components/ShellMenuLinkItem";
 import ShellSurfaceAwareMenuLinkItem from "@jskit-ai/shell-web/client/components/ShellSurfaceAwareMenuLinkItem";
 import ShellTabLinkItem from "@jskit-ai/shell-web/client/components/ShellTabLinkItem";
@@ -465,7 +466,9 @@ const routes = [
   },
   { path: "/sign-in", component: ScreenPage, meta: { title: "Sign in", bare: true } },
   // The job page with no layout that owns a top app bar: what it shows after the title renders in place.
-  { path: "/bare-job", component: JobPage, meta: { bare: true } }
+  { path: "/bare-job", component: JobPage, meta: { bare: true } },
+  // A page with its own bar and list, whose scoped styles style the shell pieces it gives a class.
+  { path: "/styled", component: StyledPiecesPage, meta: { bare: true, jskit: { title: "Styled pieces" } } }
 ];
 const router = createRouter({ history: createWebHistory(), routes, scrollBehavior: shellScrollBehavior });
 const navigationRuntime = createShellNavigationRuntime({ router });

@@ -947,6 +947,14 @@ Local functions
 Exports
 - None
 
+### `fixtures/adaptive-shell/src/StyledPiecesPage.vue`
+Exports
+- None
+
+### `fixtures/adaptive-shell/src/StyledTitle.vue`
+Exports
+- None
+
 ### `fixtures/adaptive-shell/src/theme/index.js`
 Exports
 - `theme`
