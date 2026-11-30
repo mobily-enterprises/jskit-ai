@@ -21,6 +21,7 @@ import { adminTheme, theme } from "./theme/index.js";
 import RecordListPage from "./RecordListPage.vue";
 import RecordPage from "./RecordPage.vue";
 import FeedbackPage from "./FeedbackPage.vue";
+import JobPage from "./JobPage.vue";
 import LongActionsPage from "./LongActionsPage.vue";
 import NotesPage from "./NotesPage.vue";
 import PendingActionsPage from "./PendingActionsPage.vue";
@@ -421,6 +422,8 @@ const routes = [
   { path: "/home/long-actions", component: LongActionsPage, meta: { jskit: { title: "Hosted service" } } },
   // whs2's record page: Close and the primary Submit.
   { path: "/home/review", component: ReviewPage, meta: { jskit: { title: "Module record" } } },
+  // CompAS Next's job page: status chips right after the title on large windows.
+  { path: "/home/job", component: JobPage, meta: { jskit: { title: "Job" } } },
   // Actions whose work the test holds, to check they keep keyboard focus while it runs.
   { path: "/home/pending", component: PendingActionsPage, meta: { jskit: { title: "Pending actions" } } },
   { path: "/home/pending-dialog", component: () => import("./PendingDialogPage.vue"), meta: { jskit: { title: "Invites" } } },
@@ -429,6 +432,7 @@ const routes = [
   { path: "/home/studio", component: StudioPage, meta: { ownBar: true, jskit: { title: "Studio" } } },
   { path: "/home/studio/:id", component: StudioPage, meta: { ownBar: true, jskit: { parent: "/studio" } } },
   { path: "/home/studio-actions", component: LongActionsPage, meta: { ownBar: true, jskit: { title: "Hosted service" } } },
+  { path: "/home/studio-job", component: JobPage, meta: { ownBar: true, jskit: { title: "Job" } } },
   // A surface whose page draws the shell through the application-shell pattern's wrapper, as an app's surface does.
   {
     path: "/home/wrapped",
@@ -457,7 +461,9 @@ const routes = [
     component: ScreenPage,
     meta: { title: "Account", jskit: { title: "Account", parent: { surface: "home", path: "/" } } }
   },
-  { path: "/sign-in", component: ScreenPage, meta: { title: "Sign in", bare: true } }
+  { path: "/sign-in", component: ScreenPage, meta: { title: "Sign in", bare: true } },
+  // The job page with no layout that owns a top app bar: what it shows after the title renders in place.
+  { path: "/bare-job", component: JobPage, meta: { bare: true } }
 ];
 const router = createRouter({ history: createWebHistory(), routes, scrollBehavior: shellScrollBehavior });
 const navigationRuntime = createShellNavigationRuntime({ router });

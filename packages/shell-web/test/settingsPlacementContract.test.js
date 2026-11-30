@@ -92,7 +92,7 @@ test("shell-web shell layout registers navigation at the app layout level", asyn
     layoutSource,
     /<Teleport\s+v-for="\(entry, index\) in topRight"[\s\S]*?:to="`#\$\{TOP_RIGHT_MENU_ID\}`"\s+:disabled="index >= topRightInMenu"\s*>[\s\S]*?<ShellOutlet target="shell-layout:top-right" :start="index" :end="index \+ 1" \/>/u
   );
-  assert.doesNotMatch(layoutSource, /\$arrowBack|PAGE_TITLE_ID|SHELL_PAGE_ACTIONS_ID|attachShell/u);
+  assert.doesNotMatch(layoutSource, /\$arrowBack|PAGE_TITLE_ID|SHELL_PAGE_ACTIONS_ID|SHELL_PAGE_TITLE_TRAILING_ID|attachShell/u);
 
   assert.doesNotMatch(source, /<v-layout\b/);
   assert.doesNotMatch(source, /overflow-hidden/);
@@ -107,6 +107,9 @@ test("shell-web shell layout registers navigation at the app layout level", asyn
   assert.match(barPieces, /:id="PAGE_TITLE_ID"/u);
   assert.match(barPieces, /:id="SHELL_PAGE_ACTIONS_ID"/u);
   assert.match(barPieces, /provide\(SHELL_PAGE_ACTIONS_TARGET_KEY, `#\$\{SHELL_PAGE_ACTIONS_ID\}`\)/u);
+  // The place right after the title is ShellPageTitle's, outside its h1, and the bar's owner points pages at it.
+  assert.match(barPieces, /<\/h1>\s*<div :id="SHELL_PAGE_TITLE_TRAILING_ID"/u);
+  assert.match(barPieces, /provide\(SHELL_PAGE_TITLE_TRAILING_TARGET_KEY, `#\$\{SHELL_PAGE_TITLE_TRAILING_ID\}`\)/u);
   assert.match(barPieces, /release = navigationRuntime\.attachShell\(\);/u);
   // The drawer's menu control stands alone, its tooltip its label; nothing beside it reads as its label.
   assert.doesNotMatch(source, /shell-layout__surface-label/);
