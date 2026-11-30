@@ -20,27 +20,27 @@
           <v-progress-linear indeterminate color="primary" :aria-label="t('jskit.auth.signOut.pending')" />
         </template>
 
-        <!-- A sign-out that failed is this page's own state, beside its Retry: what it means for this device, and the
-             reason as a tonal error banner with its icon. -->
-        <p v-if="status === 'error'" class="on-surface-variant mb-4" :class="text.body">{{ t("jskit.auth.signOut.failedExplain") }}</p>
+        <!-- A sign-out that failed is this page's own state, above its Retry, in one tonal error banner with its icon:
+             what it means for this device is its title, then the reason and what to do. -->
         <v-alert
           v-if="status === 'error'"
           type="error"
           variant="tonal"
           class="mb-4"
           data-testid="auth-signout-error"
-          :text="errorMessage || t('jskit.auth.signOut.failedTryAgain')"
+          :title="t('jskit.auth.signOut.stillSignedIn')"
+          :text="`${errorMessage || t('jskit.auth.signOut.failed')} ${t('jskit.auth.signOut.tryAgainBeforeLeaving')}`"
         />
 
-        <!-- Retry is the page's main action, as wide as the card like every auth screen's. The way on is the app: a
-             device still signed in reaches it, and one signed out meets sign-in on the way. -->
+        <!-- Retry is the page's main action, as wide as the card like every auth screen's. The way on is the app, named
+             with its home icon: a device still signed in reaches it, and one signed out meets sign-in on the way. -->
         <template v-if="status === 'error'">
-          <UiButton block emphasis="high" size="large" class="text-none" @click="retrySignOut">
+          <UiButton block emphasis="high" class="text-none" @click="retrySignOut">
             {{ t("jskit.auth.signOut.retry") }}
           </UiButton>
           <div class="mt-4 d-flex justify-center">
-            <UiButton emphasis="low" class="text-none" @click="goToLogin">
-              {{ t("jskit.auth.signOut.backToApp") }}
+            <UiButton emphasis="low" icon="$home" class="text-none" @click="goToLogin">
+              {{ t("jskit.auth.signOut.goToApp") }}
             </UiButton>
           </div>
         </template>
@@ -84,7 +84,8 @@ const { status, errorMessage, retrySignOut, goToLogin } = useSignOutView();
   margin-top: 0;
 }
 
+/* Material 3's compact window margin, 16px on each side. */
 .signout-content--mobile {
-  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 20px calc(32px + env(safe-area-inset-bottom, 0px));
+  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px));
 }
 </style>

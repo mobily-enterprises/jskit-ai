@@ -11,7 +11,7 @@ const signInMethods = props.runtime.signInMethods;
 
 <template>
   <div class="account-settings-section">
-    <v-list lines="two" class="py-0">
+    <v-list lines="two" class="account-settings-section__methods py-0">
       <v-list-item
         v-for="method in signInMethods.methods.value"
         :key="method.provider"
@@ -55,7 +55,12 @@ const signInMethods = props.runtime.signInMethods;
   overflow: hidden;
 }
 
+/* The methods and the hint start at the page's margin, as every section's content does. */
+.account-settings-section__methods .v-list-item {
+  padding-inline: 0;
+}
+
 .account-settings-section__hint {
-  padding: 0 1rem 1rem;
+  padding: 0 0 1rem;
 }
 </style>

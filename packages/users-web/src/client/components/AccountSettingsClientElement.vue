@@ -17,11 +17,9 @@ const runtime = useAccountSettingsRuntime();
 const route = useRoute();
 const paths = usePaths();
 const sections = useAccountSettingsSections();
-// The app bar carries the page's title. Its Up arrow, on a page that declares a parent, is the way out; a Done action
-// beside it would be a second back control. Done shows only where Up can't take the person back: a page without a
-// parent, an open section beside the list on a wide window (the list is the parent, already in view), or a returnTo
-// on another of the app's origins.
-useShellPageTitle(() => t("jskit.users.accountSettings.title"));
+// The app bar's Up arrow, on a page that declares a parent, is the way out; a Done action beside it would be a second
+// back control. Done shows only where Up can't take the person back: a page without a parent, an open section beside
+// the list on a wide window (the list is the parent, already in view), or a returnTo on another of the app's origins.
 const { canGoUp } = useShellNavigation();
 const doneTarget = computed(() => runtime.backNavigationTarget.value);
 const showsDone = computed(() => !canGoUp.value || !doneTarget.value.sameOrigin);
@@ -50,6 +48,12 @@ const shownSection = computed(() => {
   const value = openSection.value || (twoPane.value ? defaultSection.value : "");
   return sections.value.find((section) => section.value === value) || null;
 });
+
+// The app bar's title says where the person is: a section open alone (a phone or a tablet) is the section's page,
+// under Up to the list; the list, alone or beside the open section, is Account settings.
+useShellPageTitle(() =>
+  !twoPane.value && shownSection.value ? text(shownSection.value.title) : t("jskit.users.accountSettings.title")
+);
 
 function isShown(section) {
   return shownSection.value?.value === section.value;
@@ -98,7 +102,7 @@ function sectionTarget(value) {
             <template #list>
               <!-- Whose account this is: its avatar in a container colour, its name and its email. -->
               <div class="settings-account" data-testid="account-settings-account">
-                <v-avatar color="primary-container" size="48">
+                <v-avatar color="primary-container" size="40">
                   <v-img v-if="runtime.profile.avatar.effectiveUrl" :src="runtime.profile.avatar.effectiveUrl" cover />
                   <span v-else class="text-title-medium">{{ runtime.profile.initials.value }}</span>
                 </v-avatar>
@@ -113,6 +117,7 @@ function sectionTarget(value) {
                   v-for="section in sections"
                   :key="section.value"
                   class="settings-section-list__item"
+                  :class="{ 'settings-section-list__item--two-line': section.summary }"
                   :to="sectionTarget(section.value)"
                   :active="isShown(section)"
                   :aria-labelledby="`settings-section-${section.value}-title`"
@@ -149,17 +154,20 @@ function sectionTarget(value) {
             </template>
             <template #detail>
               <div v-if="shownSection" :key="shownSection.value" class="settings-section-detail">
-                <!-- The open section is headed by its tile and its title, as its row in the list is. -->
-                <div class="settings-section-heading" data-testid="account-settings-section-heading">
+                <!-- Beside the list, the open section is headed by its tile and its title, as its row in the list is.
+                     Alone, the app bar's title names it. -->
+                <div v-if="twoPane" class="settings-section-heading" data-testid="account-settings-section-heading">
                   <v-avatar color="primary-container" rounded="lg" size="40">
                     <v-icon :icon="shownSection.icon" color="on-primary-container" size="24" />
                   </v-avatar>
                   <h2 class="settings-section-heading__title text-title-large">{{ text(shownSection.title) }}</h2>
                 </div>
-                <component
-                  :is="shownSection.component"
-                  v-bind="shownSection.usesSharedRuntime ? { runtime } : undefined"
-                />
+                <div class="settings-section-detail__body">
+                  <component
+                    :is="shownSection.component"
+                    v-bind="shownSection.usesSharedRuntime ? { runtime } : undefined"
+                  />
+                </div>
               </div>
             </template>
           </ShellListDetail>
@@ -199,11 +207,20 @@ function sectionTarget(value) {
   background: transparent;
 }
 
+/* Beside the list, the open section's heading is the account row's height at its top, so the two panes' tiles line
+   up; it starts at the pane's edge, as the section's fields do. */
 .settings-section-heading {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 1rem 1rem 0;
+  box-sizing: content-box;
+  min-height: 56px;
+  padding: 8px 0 0;
+}
+
+/* A form beside the list keeps a readable width. */
+.settings-view--two-pane .settings-section-detail__body {
+  max-width: 600px;
 }
 
 .settings-section-heading__title {
@@ -219,6 +236,11 @@ function sectionTarget(value) {
   color: rgb(var(--v-theme-on-surface-variant));
 }
 
+/* Material 3's two-line list item is 72dp. */
+.settings-section-list__item--two-line {
+  min-height: 72px;
+}
+
 .settings-section-list__item.v-list-item--active {
   background: rgb(var(--v-theme-secondary-container));
   color: rgb(var(--v-theme-on-secondary-container));
@@ -229,12 +251,15 @@ function sectionTarget(value) {
   font-weight: 700;
 }
 
-/* The account, above the list and lined up with its items' tiles. */
+/* The account, above the list: its avatar lined up with the items' tiles and its name with their titles, in a row the
+   open section's heading matches beside it. */
 .settings-account {
   --settings-item-inset: 0px;
   display: flex;
   align-items: center;
   gap: 16px;
+  box-sizing: content-box;
+  min-height: 56px;
   padding: 8px var(--settings-item-inset) 16px;
 }
 
@@ -250,11 +275,17 @@ function sectionTarget(value) {
   white-space: nowrap;
 }
 
-/* Material 3's navigation item label (label-large), not Vuetify's 13px nav list title. */
+/* Material 3's list item: its title in body-large and its summary in body-medium, not Vuetify's 13px nav list type. */
 .settings-section-list__item :deep(.v-list-item-title) {
+  font-size: 1rem;
+  font-weight: 400;
+  letter-spacing: 0.03125rem;
+  line-height: 1.5rem;
+}
+
+.settings-section-list__item :deep(.v-list-item-subtitle) {
   font-size: 0.875rem;
-  font-weight: 500;
-  letter-spacing: 0.00625rem;
+  letter-spacing: 0.015625rem;
   line-height: 1.25rem;
 }
 

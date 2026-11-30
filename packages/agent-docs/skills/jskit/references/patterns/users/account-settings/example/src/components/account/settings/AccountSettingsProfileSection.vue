@@ -76,20 +76,20 @@ const conflictItems = computed(() =>
           v-model="profile.form.displayName"
           label="Display name"
           variant="outlined"
-          density="comfortable"
           autocomplete="nickname"
           prepend-inner-icon="$person"
           :readonly="profile.isSaving.value"
           :error-messages="profile.fieldErrors.displayName"
         />
 
-        <!-- The sign-in account manages the email: a value to read, not a field to type in. -->
+        <!-- The sign-in account manages the email: a detail row to read, not a field to type in. The address is its
+             title, what it is and who manages it the lines under it, on the field's icon and text keylines above. -->
         <div class="account-email" data-testid="account-email">
           <v-icon icon="$mail" color="on-surface-variant" />
           <div class="account-email__text">
-            <div class="text-body-small on-surface-variant">Email</div>
             <div class="account-email__value text-body-large">{{ profile.form.email }}</div>
-            <div class="text-body-small on-surface-variant">Managed by your sign-in account</div>
+            <div class="text-body-medium on-surface-variant">Email</div>
+            <div class="text-body-medium on-surface-variant">Managed by your sign-in account</div>
           </div>
         </div>
         <EditConflictNotice :items="conflictItems" @accept="profile.acceptServerValue" @keep="profile.keepOwnValue" />
@@ -103,14 +103,15 @@ const conflictItems = computed(() =>
   overflow: hidden;
 }
 
+/* The section starts at the page's margin, under the bar's Up arrow: no side padding of its own. */
 .account-settings-section__body {
-  padding: 1rem;
+  padding: 1rem 0;
 }
 
 .account-email {
   display: flex;
   align-items: flex-start;
-  gap: 16px;
+  gap: 6px;
   padding-inline: 12px;
 }
 

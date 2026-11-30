@@ -32,8 +32,9 @@ email change and sign-out screens show the app's identity: the pages render the 
 wrappers (`src/views/auth/`), and each wrapper fills the default view's `brand`
 slot (given `{ compact }`) with `src/components/AppBrand.vue`: the app's mark
 (its initial on a `primary` tile, until the app has a logo), its name as
-`index.html`'s `<title>` spells it, and on the pane one line about the app
-(`APP_TAGLINE`). JSKIT lays the slot out as a pane beside the card on wide
+`index.html`'s `<title>` spells it, and on the pane one quiet line about the app
+(`APP_TAGLINE`, in body-large and `on-surface-variant`, so the card's title and
+message keep the eye). JSKIT lays the slot out as a pane beside the card on wide
 windows and a row above it, lined up with the card, on phones and tablets;
 never restyle the views' own classes. Use auth policies from `@jskit-ai/auth-core` for server
 authorization.

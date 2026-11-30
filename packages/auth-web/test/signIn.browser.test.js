@@ -1365,8 +1365,11 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
     await expect(page.locator(".v-card .v-btn").first(), path).toBeVisible();
     const sizes = await page.evaluate(() => {
       const heights = (selector) => [...new Set([...document.querySelectorAll(selector)].map((element) => Math.round(element.getBoundingClientRect().height)))];
-      // The segmented button is one 40dp control: its segments sit inside its outline.
-      return { buttons: heights(".v-card .v-btn:not(.v-btn--icon, .v-btn-group .v-btn), .v-card .v-btn-group"), fields: heights(".v-card .v-field") };
+      // The Sign in and Create account switch is one 40dp segmented button: its segments sit inside its outline.
+      return {
+        buttons: heights(".v-card .v-btn:not(.v-btn--icon, [role='radio']), .v-card [data-testid='auth-mode-switch']"),
+        fields: heights(".v-card .v-field")
+      };
     });
     assert.deepEqual(sizes, { buttons: [40], fields }, path);
   }
@@ -1382,7 +1385,10 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
   assert.deepEqual(target, { layer: [40, 40], row: true });
 
   for (const colorScheme of ["light", "dark"]) {
+    // Loaded in the scheme, as the file's other light and dark checks are, so no read meets the theme mid-switch.
     await page.emulateMedia({ colorScheme });
+    await page.goto("/auth/login");
+    await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
     const outline = await roleColor(page, "outline");
     const borders = {};
     for (const name of ["Continue with Google", "Email me a sign-in code"]) {

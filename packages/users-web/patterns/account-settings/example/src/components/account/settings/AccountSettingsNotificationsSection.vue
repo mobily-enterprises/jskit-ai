@@ -74,7 +74,8 @@ const conflictItems = computed(() =>
   overflow: hidden;
 }
 
+/* The section starts at the page's margin, under the bar's Up arrow: no side padding of its own. */
 .account-settings-section__body {
-  padding: 1rem;
+  padding: 1rem 0;
 }
 </style>

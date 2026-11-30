@@ -95,7 +95,8 @@ const hasBrand = computed(() => Boolean(slots.brand));
   padding: 0;
 }
 
-/* Above the card, lined up with it: the card's width on a medium window, the screen's on a phone. */
+/* Above the card, lined up with it: the card's width on a medium window, the screen's on a phone, where it keeps
+   Material 3's compact window margin, 16px, as the card's text does. */
 .auth-screen__brand-row {
   display: flex;
   align-items: center;
@@ -107,7 +108,7 @@ const hasBrand = computed(() => Boolean(slots.brand));
 
 .auth-screen--full-bleed .auth-screen__brand-row {
   width: auto;
-  padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 0;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 0;
 }
 
 @media (min-width: 1280px) {

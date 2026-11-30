@@ -5,7 +5,6 @@
     v-model="recoveryCode"
     :label="t('jskit.auth.secondFactor.form.recoveryCode')"
     variant="outlined"
-    density="comfortable"
     autocomplete="off"
     autocapitalize="off"
     spellcheck="false"
@@ -18,7 +17,6 @@
     v-model="code"
     :label="t('jskit.auth.secondFactor.form.code')"
     variant="outlined"
-    density="comfortable"
     inputmode="numeric"
     autocomplete="one-time-code"
     autofocus

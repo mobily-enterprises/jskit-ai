@@ -15,7 +15,7 @@
         <div v-if="authTitle || authSubtitle" class="auth-header mb-5">
           <div>
             <h1 v-if="authTitle" class="auth-title" :class="text.title">{{ authTitle }}</h1>
-            <p v-if="authSubtitle" class="on-surface-variant mb-0">{{ authSubtitle }}</p>
+            <p v-if="authSubtitle" class="on-surface-variant my-0" :class="text.body">{{ authSubtitle }}</p>
           </div>
         </div>
 
@@ -72,7 +72,6 @@
               persistent-hint
               :type="showPassword ? 'text' : 'password'"
               variant="outlined"
-              density="comfortable"
               autocomplete="current-password"
               :prepend-inner-icon="icons.password || undefined"
               :error-messages="passwordErrorMessages"
@@ -86,7 +85,6 @@
               <UiButton
                 class="text-none"
                 emphasis="high"
-                size="large"
                 type="submit"
                 data-testid="auth-confirmation-link-submit"
                 :disabled="!password"
@@ -120,7 +118,6 @@
                 data-testid="auth-confirmation-code"
                 :label="t('jskit.auth.login.field.confirmationCode')"
                 variant="outlined"
-                density="comfortable"
                 autocomplete="off"
                 :prepend-inner-icon="icons.confirmationCode || undefined"
                 hide-details="auto"
@@ -128,7 +125,6 @@
               <UiButton
                 class="text-none mt-1"
                 emphasis="medium"
-                size="large"
                 type="submit"
                 data-testid="auth-confirmation-submit"
                 :disabled="!confirmationCode.trim() || !password"
@@ -184,7 +180,6 @@
                 v-model="setupCode"
                 :label="t('jskit.auth.login.field.setupCode')"
                 variant="outlined"
-                density="comfortable"
                 autocomplete="off"
                 :prepend-inner-icon="icons.setupCode || undefined"
                 spellcheck="false"
@@ -197,7 +192,6 @@
               v-model="email"
               :label="t('jskit.auth.login.field.email')"
               variant="outlined"
-              density="comfortable"
               type="email"
               autocomplete="email"
               :prepend-inner-icon="icons.email || undefined"
@@ -211,7 +205,6 @@
               :label="t('jskit.auth.login.field.password')"
               :type="showPassword ? 'text' : 'password'"
               variant="outlined"
-              density="comfortable"
               :autocomplete="isRegister ? 'new-password' : 'current-password'"
               :prepend-inner-icon="icons.password || undefined"
               :hint="isRegister ? passwordRule : undefined"
@@ -229,7 +222,6 @@
               :label="t('jskit.auth.login.field.confirmPassword')"
               :type="showConfirmPassword ? 'text' : 'password'"
               variant="outlined"
-              density="comfortable"
               autocomplete="new-password"
               :prepend-inner-icon="icons.confirmPassword || undefined"
               :error-messages="confirmPasswordErrorMessages"
@@ -243,7 +235,6 @@
               v-model="otpCode"
               :label="t('jskit.auth.login.field.otpCode')"
               variant="outlined"
-              density="comfortable"
               autocomplete="one-time-code"
               :prepend-inner-icon="icons.otpCode || undefined"
               :error-messages="otpCodeErrorMessages"
@@ -260,9 +251,9 @@
               v-if="(isLogin && canUsePasswordLogin) || isOtp"
               v-model="rememberAccountOnDevice"
               :label="t('jskit.auth.login.rememberedAccount.rememberDevice')"
-              density="compact"
-              hide-details
-              class="mb-4"
+              :hint="t('jskit.auth.login.rememberedAccount.rememberDeviceHint')"
+              persistent-hint
+              class="mb-2"
             />
 
             <div v-if="isOtp" class="aux-links d-flex justify-end mb-4">
@@ -304,7 +295,6 @@
               data-testid="auth-submit"
               block
               emphasis="high"
-              size="large"
               :pending="loading"
               :disabled="!canSubmit"
               type="submit"
@@ -542,7 +532,7 @@ function toggleConfirmPasswordVisibility() {
 }
 
 .auth-content--mobile {
-  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 20px calc(32px + env(safe-area-inset-bottom, 0px));
+  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px));
 }
 
 .auth-title {

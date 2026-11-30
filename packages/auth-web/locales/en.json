@@ -60,7 +60,8 @@
           "fallbackName": "your account",
           "defaultName": "User",
           "switch": "Use another account",
-          "rememberDevice": "Remember this account on this device"
+          "rememberDevice": "Remember this account on this device",
+          "rememberDeviceHint": "Shows your account here next time. It doesn't keep you signed in."
         },
         "oauth": {
           "register": "Continue with {provider}",
@@ -133,14 +134,14 @@
       "signOut": {
         "title": "Signing you out",
         "pending": "Please wait while we end your session.",
-        "failedTryAgain": "Sign out failed. Please try again.",
         "failed": "Sign out failed.",
         "retry": "Retry sign out",
         "sessionStillActive": "Sign out did not complete because the session is still authenticated.",
         "serverSessionActive": "Logout did not terminate the server session.",
         "failedTitle": "Sign-out didn't finish",
-        "failedExplain": "This device may still be signed in to your account. Try again before you leave it.",
-        "backToApp": "Back to the app"
+        "stillSignedIn": "This device may still be signed in",
+        "tryAgainBeforeLeaving": "Try again before you leave this device.",
+        "goToApp": "Go to the app"
       },
       "profile": {
         "guest": "Guest"

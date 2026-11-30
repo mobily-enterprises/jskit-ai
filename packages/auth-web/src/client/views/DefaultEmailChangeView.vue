@@ -56,7 +56,7 @@ const { status, message } = useEmailChangeView();
 }
 
 .email-change-content--mobile {
-  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 20px calc(32px + env(safe-area-inset-bottom, 0px));
+  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px));
 }
 
 /* The title starts where every auth screen's does: no browser margin above it. */

@@ -60,12 +60,14 @@ window shows the list beside the open section, or beside the first section on
 the list's own page. A link to a section is its path, `/account/invites`, with
 `returnTo` in the query for Done.
 
-The section list is headed by the account: its avatar in `primary-container`
-with the account control's initials (one letter for a one-word name), its name
-in a headline role and its email, lined up with the list's tiles and, on a
-phone, with the page's margin. Each entry of the list is headed by its icon on a
-tonal tile, with a line under its title saying what the section holds (the
-link's description; its name is the title). A section's placement names them in
+The section list is headed by the account: its avatar in `primary-container`,
+a tile's size, with the account control's initials (one letter for a one-word
+name), its name in a headline role and its email, the avatar lined up with the
+list's tiles and the name with their titles and, on a phone, with the page's
+margin. Each entry of the list is a Material 3 list item headed by its icon on a
+tonal tile: its title in body-large, with a line under it in body-medium saying
+what the section holds (the link's description; its name is the title), 72dp
+tall. A section's placement names them in
 `props.icon`, an icon alias such as `"$mail"`, and `props.summary`, plain text,
 a message key or `{ key, fallback }`, beside `value` and `title`; the four
 example sections have users-web's (`$person`, `$tune`, `$notifications`, `$key`,
@@ -73,8 +75,13 @@ and a summary each), and a section that names none has the settings icon and
 its title alone. Where the list is alone (compact and medium windows) each entry
 ends in a chevron, as it opens a page. The open section's label is bold, and
 its tile joins its `secondary-container` pill, its icon in
-`on-secondary-container`. The open section is headed by its tile and its title
-(an `h2`; the app bar's title is the page's `h1`).
+`on-secondary-container`. Beside the list, the open section is headed by its
+tile and its title (an `h2`; the app bar's title, "Account settings", is the
+page's `h1`), its tile lined up with the account's, and its form keeps a
+readable width, at most 600px. A section open alone (compact and medium
+windows) adds no heading: the app bar's title is the section's, under Up to the
+list. A section's content starts at the page's margin, with no side padding of
+its own.
 
 Each example section's Save is the app bar's primary action:
 `<ShellPageActions>` holds a `<ShellPageAction primary label="Save"
@@ -82,8 +89,9 @@ type="submit" form="…">` that submits the section's form by its id, with
 `loading` and `pending` while it saves. The example profile section shows the
 avatar in `primary-container` with **Change avatar** (**Add avatar** without
 one), a filled tonal button in `secondary-container`, beside it, Display name
-with its leading icon, and the email as a value to read with its icon, which the
-sign-in account manages.
+with its leading icon in Material 3's 56dp outlined field, and the email, which
+the sign-in account manages, as a detail row to read: the address first, then
+"Email" and who manages it, its icon and text on the field's keylines.
 
 `runtime.signInMethods.methods` lists the auth provider's OAuth sign-in
 methods as `{ provider, label, linked, canLink, canUnlink }`, read from the

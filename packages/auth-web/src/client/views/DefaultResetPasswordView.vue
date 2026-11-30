@@ -33,7 +33,6 @@
             :label="t('jskit.auth.resetPassword.newPassword')"
             :type="showPassword ? 'text' : 'password'"
             variant="outlined"
-            density="comfortable"
             autocomplete="new-password"
             :prepend-inner-icon="icons.password || undefined"
             :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
@@ -48,7 +47,6 @@
             :label="t('jskit.auth.resetPassword.confirmPassword')"
             :type="showConfirmPassword ? 'text' : 'password'"
             variant="outlined"
-            density="comfortable"
             autocomplete="new-password"
             :prepend-inner-icon="icons.confirmPassword || undefined"
             :append-inner-icon="showConfirmPassword ? '$visibilityOff' : '$visibility'"
@@ -56,7 +54,7 @@
             @click:append-inner="showConfirmPassword = !showConfirmPassword"
           />
           <!-- Always offered: pressed too early, it says why beside each field and sends nothing. -->
-          <UiButton block emphasis="high" size="large" type="submit" :pending="loading">
+          <UiButton block emphasis="high" type="submit" :pending="loading">
             {{ t("jskit.auth.resetPassword.submit") }}
           </UiButton>
           <div class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
@@ -68,7 +66,7 @@
         </v-form>
 
         <!-- Updated: signing in is the next step. -->
-        <UiButton v-if="status === 'done'" block emphasis="high" size="large" href="/auth/login">
+        <UiButton v-if="status === 'done'" block emphasis="high" href="/auth/login">
           {{ t("jskit.auth.resetPassword.backToSignIn") }}
         </UiButton>
 
@@ -149,7 +147,7 @@ const passwordRule = computed(() => t("jskit.auth.password.minLengthHint", { min
 }
 
 .reset-content--mobile {
-  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 20px calc(32px + env(safe-area-inset-bottom, 0px));
+  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 16px calc(32px + env(safe-area-inset-bottom, 0px));
 }
 
 .reset-title {

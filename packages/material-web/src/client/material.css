@@ -383,9 +383,14 @@
     text-overflow: ellipsis;
   }
 
-  /* Outlined buttons and outlined chips draw the outline role. */
-  .v-btn--variant-outlined:not([class*=" text-"]) {
+  /* Outlined buttons and outlined chips draw the outline role. A button's outline is the outline role whatever its
+     label's colour (a neutral, secondary-toned one included), as Material 3 draws it; its label is primary unless a
+     colour names another. */
+  .v-btn--variant-outlined {
     border-color: rgb(var(--v-theme-outline));
+  }
+
+  .v-btn--variant-outlined:not([class*=" text-"]) {
     color: rgb(var(--v-theme-primary));
   }
 

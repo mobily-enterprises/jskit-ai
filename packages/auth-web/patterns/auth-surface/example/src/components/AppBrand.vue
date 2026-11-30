@@ -21,7 +21,7 @@ const APP_TAGLINE = "Every book you are reading, and every note you took, in one
       <span class="app-brand__mark" aria-hidden="true">{{ APP_NAME.charAt(0) }}</span>
       <span :class="compact ? 'text-title-medium' : 'text-title-large'" data-testid="app-brand">{{ APP_NAME }}</span>
     </div>
-    <p v-if="!compact" class="app-brand__tagline text-headline-medium">{{ APP_TAGLINE }}</p>
+    <p v-if="!compact" class="app-brand__tagline text-body-large">{{ APP_TAGLINE }}</p>
   </div>
 </template>
 
@@ -63,8 +63,10 @@ const APP_TAGLINE = "Every book you are reading, and every note you took, in one
   font-size: 1rem;
 }
 
+/* A quiet line about the app, under the screen's own title, so the card's message keeps the eye. */
 .app-brand__tagline {
-  max-width: 16em;
+  max-width: 24em;
   margin: 0;
+  color: rgb(var(--v-theme-on-surface-variant));
 }
 </style>

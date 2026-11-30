@@ -1080,19 +1080,24 @@ follows its fields, and the other ways in come after it, set apart by an "or":
 the providers, Google's button with Google's own four-colour mark, and on sign
 in **Email me a sign-in code**. Creating an account is "Create account" on its
 tab and its submit. A way back to sign-in is named "Sign in", beside the
-question it answers, and every text button's label is in `primary`. Each
-screen's title starts at the same place in its card. `DefaultLoginView` and
+question it answers, and every text button's label is in `primary`. Buttons
+are Material 3's 40dp and fields its 56dp outlined fields; on a phone the card's
+content and the brand row keep the 16px compact margin. The remember checkbox
+says what it keeps: "Shows your account here next time. It doesn't keep you
+signed in." Each screen's title starts at the same place in its card. `DefaultLoginView` and
 `DefaultResetPasswordView` take `fieldIcons`, naming the fields whose icon the
 app changes (`email`, `password`, `confirmPassword`, `otpCode`,
 `confirmationCode`, `setupCode`) as an icon alias, or `""` for none; the others
 keep JSKIT's (`<DefaultLoginView :field-icons="{ email: '$person' }">`, in
 the app's `LoginView.vue` wrapper).
 
-A failed sign-out is titled "Sign-out didn't finish", says the device may still
-be signed in, and shows the reason as `DefaultSignOutView`'s own tonal error
-alert, above **Retry sign out** and **Back to the app** (`goToLogin`, which
-takes a device still signed in back to its page); `useSignOutView()` gives the shell's error
-runtime nothing, so an own sign-out view shows its `errorMessage` there too.
+A failed sign-out is titled "Sign-out didn't finish" and is one tonal error
+alert, `DefaultSignOutView`'s own: "This device may still be signed in" is its
+title, and the reason and "Try again before you leave this device." its text.
+Below it are **Retry sign out** and **Go to the app**, with the home icon
+(`goToLogin`, which takes a device still signed in back to its page);
+`useSignOutView()` gives the shell's error runtime nothing, so an own sign-out
+view shows its `errorMessage` there too.
 The new password page offers **Update password** always: pressed too early, it
 names what is missing beside each field and sends nothing. An expired link
 offers **Send a new link**.

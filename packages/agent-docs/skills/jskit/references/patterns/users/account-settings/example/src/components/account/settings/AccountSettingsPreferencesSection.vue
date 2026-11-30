@@ -58,7 +58,6 @@ const conflictItems = computed(() =>
               item-title="title"
               item-value="value"
               variant="outlined"
-              density="comfortable"
               :disabled="preferences.isSaving.value"
               :error-messages="preferences.fieldErrors.theme"
             />
@@ -73,7 +72,6 @@ const conflictItems = computed(() =>
               item-title="title"
               item-value="value"
               variant="outlined"
-              density="comfortable"
               :disabled="preferences.isSaving.value"
               :error-messages="preferences.fieldErrors.locale"
             />
@@ -86,7 +84,6 @@ const conflictItems = computed(() =>
               label="Time zone"
               :items="preferences.options.timeZone"
               variant="outlined"
-              density="comfortable"
               :disabled="preferences.isSaving.value"
               :error-messages="preferences.fieldErrors.timeZone"
             />
@@ -101,7 +98,6 @@ const conflictItems = computed(() =>
               item-title="title"
               item-value="value"
               variant="outlined"
-              density="comfortable"
               :disabled="preferences.isSaving.value"
               :error-messages="preferences.fieldErrors.dateFormat"
             />
@@ -116,7 +112,6 @@ const conflictItems = computed(() =>
               item-title="title"
               item-value="value"
               variant="outlined"
-              density="comfortable"
               :disabled="preferences.isSaving.value"
               :error-messages="preferences.fieldErrors.numberFormat"
             />
@@ -129,7 +124,6 @@ const conflictItems = computed(() =>
               label="Currency"
               :items="preferences.options.currency"
               variant="outlined"
-              density="comfortable"
               :disabled="preferences.isSaving.value"
               :error-messages="preferences.fieldErrors.currencyCode"
             />
@@ -142,7 +136,6 @@ const conflictItems = computed(() =>
               label="Avatar size"
               :items="preferences.options.avatarSize"
               variant="outlined"
-              density="comfortable"
               :disabled="preferences.isSaving.value"
               :error-messages="preferences.fieldErrors.avatarSize"
             />
@@ -164,7 +157,8 @@ const conflictItems = computed(() =>
   overflow: hidden;
 }
 
+/* The section starts at the page's margin, under the bar's Up arrow: no side padding of its own. */
 .account-settings-section__body {
-  padding: 1rem;
+  padding: 1rem 0;
 }
 </style>
