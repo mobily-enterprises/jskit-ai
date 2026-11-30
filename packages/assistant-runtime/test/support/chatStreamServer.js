@@ -43,20 +43,22 @@ async function* callsTool(name, input) {
 
 /**
  * An application action the assistant calls as a tool that takes as long as the test says, as CompAS's AI drafting
- * call took 71 s: it reports when it starts and answers once `finish` resolves, or the test ends. Make it before the
- * server, so a failed test's turn can end before the server closes.
+ * call took 71 s: it reports when it starts and answers once `finish` resolves, or the test ends. `heardStop` says
+ * whether its turn's stop has reached it, which it ignores, as a call already under way may: its turn ends only once
+ * it answers. Make it before the server, so a failed test's turn can end before the server closes.
  * @param {import("node:test").TestContext} t
  */
 function slowDraftTool(t) {
-  const tool = { started: Promise.withResolvers(), finish: Promise.withResolvers(), calls: 0 };
+  const tool = { started: Promise.withResolvers(), finish: Promise.withResolvers(), calls: 0, heardStop: false };
   t.after(() => tool.finish.resolve());
   tool.action = {
     version: 1, kind: "command", channels: ["automation"], surfaces: ["assistant"], permission: { require: "authenticated" },
     id: "drafts.write",
     input: { schema: createSchema({ text: { type: "string", required: true } }), mode: "replace" },
     output: { schema: createSchema({ draftId: { type: "string", required: true } }), mode: "replace" },
-    async execute() {
+    async execute(_input, context) {
       tool.calls += 1;
+      context.signal.addEventListener("abort", () => { tool.heardStop = true; }, { once: true });
       tool.started.resolve();
       await tool.finish.promise;
       return { draftId: "143" };

@@ -91,6 +91,33 @@ function answersOnceReleased(released, text) {
   };
 }
 
+test("a message sent once Stop has reached the server is answered when the stopped turn ends", async t => {
+  const tool = slowDraftTool(t);
+  let draftTool = "";
+  const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Rest on Sunday.")],
+    { actions: [tool.action] });
+  draftTool = f.toolName("drafts.write");
+  const first = f.stream({ messageId: "first", input: "Draft a reply to the vessel's agent" });
+  await tool.started.promise;
+  const conversationId = await f.conversationOf(first);
+
+  // Stop has reached the server once the running tool hears it; the tool holds the turn until it answers.
+  const stopped = f.stop(conversationId);
+  await eventually(() => tool.heardStop, "Stop reaches the turn's tool");
+  const second = f.stream({ messageId: "second", conversationId, input: "And Sunday?" });
+  await eventually(() => second.events.length > 0, "The second message's stream starts while it waits");
+  assert.deepEqual(second.events.map(event => event.type), ["meta"]);
+  assert.equal(f.model.requests.length, 1);
+
+  tool.finish.resolve();
+  assert.equal((await stopped).body.cancelled, true);
+  assert.equal((await first.ended).at(-1).status, "aborted");
+  const events = await second.ended;
+  assert.equal(events.at(-1).status, "completed", JSON.stringify(events));
+  assert.equal(events.filter(event => event.type === "assistant_message").at(-1).text, "Rest on Sunday.");
+  assert.deepEqual((await f.turnRequests()).map(row => row.status), ["aborted", "completed"]);
+});
+
 test("Stop asks the server to stop the turn while its stream stays open, and the stream ends as stopped", async t => {
   const f = await assistantServer(t, [runsUntilStopped]);
   const first = f.stream({ messageId: "first", input: "Plan my week" });
