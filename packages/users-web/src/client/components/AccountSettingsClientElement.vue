@@ -238,7 +238,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
           {{ t("jskit.users.accountSettings.discard.title") }}
         </v-card-title>
         <v-card-text class="settings-discard__text">
-          <p :id="discardTextId" class="mb-0">
+          <p :id="discardTextId" class="my-0">
             {{ t("jskit.users.accountSettings.discard.text", { section: shownSection ? text(shownSection.title) : "" }) }}
           </p>
         </v-card-text>
@@ -261,7 +261,8 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
   overflow: hidden;
 }
 
-/* A dialog's headline is headline-small, its supporting text 16dp under it. */
+/* A dialog's headline is headline-small, its supporting text 16dp under it: the headline's own padding, with no top
+   padding on the text, whose paragraph has no top margin either (my-0: Vuetify 4 leaves the browser's 1em). */
 .settings-discard__headline {
   font-size: 1.5rem;
   font-weight: 400;

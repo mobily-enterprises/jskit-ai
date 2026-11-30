@@ -188,7 +188,7 @@
   "field": null,
   "fieldLabel": null,
   "dialog": {
-    "height": 216,
+    "height": 184,
     "width": 560,
     "backgroundColor": "rgb(43, 41, 47)",
     "color": "rgb(230, 224, 233)",

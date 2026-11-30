@@ -59,8 +59,8 @@ function handleDialogModelUpdate(isOpen) {
       <v-card-title :id="titleId" class="crud-delete-action__headline">
         {{ t("jskit.http.crud.delete.title", { resource: resourceLabel }) }}
       </v-card-title>
-      <v-card-text>
-        <p :id="descriptionId" class="mb-0">
+      <v-card-text class="crud-delete-action__text">
+        <p :id="descriptionId" class="my-0">
           {{ t("jskit.http.crud.delete.description", { resource: resourceLabel.toLowerCase() }) }}
         </p>
         <v-alert
@@ -105,5 +105,11 @@ function handleDialogModelUpdate(isOpen) {
   line-height: 2rem;
   padding: 24px 24px 16px;
   white-space: normal;
+}
+
+/* The supporting text sits 16dp under the headline, the headline's own padding: no top padding here, and no top
+   margin on the paragraph (my-0: Vuetify 4 leaves the browser's 1em). */
+.crud-delete-action__text {
+  padding-top: 0;
 }
 </style>
