@@ -2,8 +2,10 @@
 // (node --test starts one per file, with NODE_TEST_CONTEXT set), it stops the file at the time `jskit test` gave it
 // (fileStop in time-report.mjs): a file that never finishes, because a test has no timeout or a server, child
 // process, timer or socket was left open, then fails by name and the rest of the run still finishes and reports. It
-// also stops a file whose tests have all ended but whose process is still running `lingerMs` after its last test (the
-// linger bound): something its tests left open, an interval, a server, a socket or a child process, keeps it alive.
+// also stops a file whose tests and top-level after() hooks have all ended but whose process is still running
+// `lingerMs` later (the linger bound): something its tests left open, an interval, a server, a socket or a child
+// process, keeps it alive. Its after hooks, its teardown, get a bound of their own of the same length from its last
+// test, so one that never ends is stopped too.
 // Before it stops one, it says what is still open, from process.getActiveResourcesInfo() read in that process, or
 // that nothing is: then the process was still busy when its stop got a turn. The runner's own process, worker threads
 // and the processes a test starts do nothing.
@@ -68,21 +70,26 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
     const record = (prefix, value) =>
       writeFileSync(path.join(path.dirname(stopsFile), `${prefix}${process.pid}.json`), JSON.stringify(value));
     const started = performance.now();
-    // node:test has run the root's after() hooks; then the file's module had finished loading too.
+    // node:test has started the root's after() hooks, and has run them all; then the file's module had finished
+    // loading too.
     let testsEnded = false;
+    let hooksEnded = false;
     let loaded = false;
     // Tests running that started after the root's after() hooks: those a file declares after a top-level await.
     let late = 0;
-    // When the linger bound last started, and its timer.
+    // When the linger bound last started, and its timer: at the file's last test while its after hooks run, then at
+    // their end.
     let ended = null;
     let lingering;
     let stopping = false;
     const lingered = () => {
       stopping = true;
-      const value = { file: hang.file, ms: Math.round(performance.now() - ended), resources: heldOpen() };
+      const value = {
+        file: hang.file, ms: Math.round(performance.now() - ended), resources: heldOpen(), afterHooks: !hooksEnded
+      };
       record(LINGERED_PREFIX, value);
-      writeFileSync(2, `\njskit test: stopped ${value.file} ${(value.ms / 1000).toFixed(1)} s after its last test, ` +
-        `${describeHold(value.resources)}.\n`);
+      writeFileSync(2, `\njskit test: stopped ${value.file} ${(value.ms / 1000).toFixed(1)} s after its last test` +
+        `${value.afterHooks ? ", its after hooks still running" : " and after hooks"}, ${describeHold(value.resources)}.\n`);
       exit.call(process, 1);
     };
     const settle = () => {
@@ -106,14 +113,21 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
     const nodeTest = await import("node:test");
     // node:test runs the root's after() hooks, this one first, as soon as the file's last test so far has ended. A
     // test declared after a top-level await comes later still, so the bound starts once the file's module has also
-    // finished loading, when its import settles; a test that starts after that holds the bound until it ends.
-    nodeTest.after(() => {
+    // finished loading, when its import settles; a test that starts after that holds the bound until it ends. The
+    // after() hook this one adds runs after the file's own, as node:test runs the root's hooks as they are added, and
+    // starts the bound again at their end. One that throws ends node:test's run of them, and the bound runs on from the
+    // file's last test.
+    nodeTest.after((context) => {
       testsEnded = true;
       const loading = () => {
         loaded = true;
         settle();
       };
       import(pathToFileURL(entry).href).then(loading, loading);
+      context.after(() => {
+        hooksEnded = true;
+        settle();
+      });
     });
     nodeTest.beforeEach(() => {
       if (!testsEnded) return;
@@ -125,7 +139,7 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
       late = Math.max(0, late - 1);
       settle();
     });
-    // How long after its last test the file's process ended, for the run's report.
+    // How long after its last test and after hooks the file's process ended, for the run's report.
     process.once("exit", () => {
       if (ended !== null && !stopping) record(EXITED_PREFIX, { file: hang.file, ms: Math.round(performance.now() - ended) });
     });

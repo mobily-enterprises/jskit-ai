@@ -12,7 +12,7 @@ import { discoverProjectManifests } from "../scripts/project-manifests.mjs";
 import * as testBudget from "../scripts/testing/budget.mjs";
 import { testConcurrency } from "../scripts/testing/budget.mjs";
 import { browserTestWorkers } from "../scripts/browser-tests.mjs";
-import { planTestRuns, withTimeReporter } from "../scripts/testing/command.mjs";
+import { planTestRuns, runnerInvocation, withTimeReporter } from "../scripts/testing/command.mjs";
 import { checkTestTimes, FILE_TIMES, fileStop, writeFileStops } from "../scripts/testing/time-report.mjs";
 import { checkTestRuns, formatTestRunsReport } from "../scripts/testing/runs.mjs";
 import { useTestAppEnvironment } from "../scripts/testing/environment.mjs";
@@ -132,24 +132,31 @@ test("a file that states why it must run alone runs after the others, and a malf
       ["--test", "--test-concurrency=1", "test/shared.test.js"]
     ]);
 
-    // The alone run writes a reporter's file beside the parallel run's instead of over it, and a shard runs only its
-    // own alone files, picked as node --test picks the shard's other files.
+    // The alone run writes a reporter's file beside the parallel run's instead of over it, and each run takes only its
+    // shard's files, picked by name as node --test picks a shard's files, whatever times were recorded.
     const reporters = ["--test-reporter=spec", "--test-reporter-destination=out/spec.log", "--test-reporter", "junit",
       "--test-reporter-destination", "out/junit.xml", "--test-reporter=dot", "--test-reporter-destination=stdout"];
+    await mkdir(path.join(root, path.dirname(FILE_TIMES)), { recursive: true });
+    await writeFile(path.join(root, FILE_TIMES), JSON.stringify({ "test/a.test.js": 10, "test/b.test.js": 9000 }));
     const sharded = (shard) => planTestRuns([...reporters, "--test-shard", shard], { cwd: root, concurrency: 4 }).runs;
     assert.deepEqual(sharded("1/2"), [
-      ["--test", "--test-concurrency=4", ...reporters, "--test-shard", "1/2", "test/a.test.js", "test/b.test.js"],
+      ["--test", "--test-concurrency=4", ...reporters, "test/a.test.js"],
       ["--test", "--test-concurrency=1", "--test-reporter=spec", "--test-reporter-destination=out/spec.alone.log",
         "--test-reporter", "junit", "--test-reporter-destination", "out/junit.alone.xml", "--test-reporter=dot",
         "--test-reporter-destination=stdout", "scripts/tool.test.mjs"]
     ]);
-    assert.deepEqual(sharded("2/2")[1].slice(-2), ["--test-reporter-destination=stdout", "test/shared.test.js"]);
+    assert.deepEqual(sharded("2/2").map((run) => run.at(-1)), ["test/b.test.js", "test/shared.test.js"]);
     // Option values given apart (`--test-reporter junit`) name no files, so the run is still node's default files.
     assert.deepEqual(planTestRuns(["--test-reporter", "junit"], { cwd: root, concurrency: 4 }).runs[1].slice(-2),
       ["scripts/tool.test.mjs", "test/shared.test.js"]);
-    assert.deepEqual(planTestRuns(["--test-shard=3/3"], { cwd: root, concurrency: 4 }).runs, [
-      ["--test", "--test-concurrency=4", "--test-shard=3/3", "test/a.test.js", "test/b.test.js"]
-    ]);
+    assert.deepEqual(planTestRuns(["--test-shard=3/3"], { cwd: root, concurrency: 4 }).runs, []);
+    for (const shard of ["0/2", "3/2", "1", "a/b"]) {
+      assert.throws(() => planTestRuns([`--test-shard=${shard}`], { cwd: root }), /^Error: jskit test: --test-shard is <index>\/<total>/u);
+    }
+    // An option's value is never a file, even one a file matches; another option takes the next argument only when it
+    // matches no file.
+    assert.deepEqual(planTestRuns(["--test-reporter-destination", "test/a.test.js", "--test-reporter", "dot", "--expose-gc",
+      "test/b.test.js"], { cwd: root, concurrency: 4 }).runFiles[0], ["test/b.test.js"]);
   });
   await withProject({ "test/a.test.js": "// jskit-test: alone\n", "test/b.test.js": `import "node:test";\n${ALONE_LINE}\n` }, async (root) => {
     assert.throws(() => planTestRuns([], { cwd: root }), (error) => {
@@ -260,6 +267,51 @@ test("jskit test runs test files in parallel within V64_TEST_CONCURRENCY, then t
     const failure = await execFileAsync(process.execPath, [CLI_PATH, "test", "test/failing.test.js"], { cwd: root, env })
       .then(() => null, (error) => error);
     assert.equal(failure?.code, 1);
+  });
+});
+
+// A stand-in test file that takes `ms` and writes when it started and ended to runs.log.
+const TAKES = (name, ms) => `import { appendFileSync } from "node:fs";
+import test from "node:test";
+appendFileSync("runs.log", "start ${name} " + Date.now() + "\\n");
+test("${name} takes ${ms} ms", async () => {
+  await new Promise((resolve) => setTimeout(resolve, ${ms}));
+  appendFileSync("runs.log", "end ${name} " + Date.now() + "\\n");
+});
+`;
+
+test("jskit test starts the files whose last run took longest first, a file with no time before them, so its run ends near the ideal", async () => {
+  // Their times in the last run; new.test.js has none yet. In name order, z.test.js would start last and run on alone.
+  // The short files leave the slot they share time for the 0.4 to 0.7 s a file's process takes to end and the next to
+  // start on a loaded test host (office, 30 Nov 2026).
+  const recorded = { "test/a.test.js": 600, "test/b.test.js": 600, "test/c.test.js": 600, "test/z.test.js": 6000 };
+  const takes = { ...recorded, "test/new.test.js": 600 };
+  await withProject({
+    ...Object.fromEntries(Object.entries(takes).map(([file, ms]) => [file, TAKES(path.basename(file, ".test.js"), ms)])),
+    [FILE_TIMES]: recorded
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 });
+    const log = (await readFile(path.join(root, "runs.log"), "utf8")).trim().split("\n").map((line) => line.split(" "));
+    const times = (kind) => log.filter(([event]) => event === kind).map(([, name, at]) => ({ name, at: Number(at) }));
+    const starts = times("start");
+    // The two slots start the file with no time and the longest; the others follow in the slot new.test.js frees.
+    assert.deepEqual(starts.slice(0, 2).map(({ name }) => name).sort(), ["new", "z"], JSON.stringify(log));
+    assert.deepEqual(starts.slice(2).map(({ name }) => name), ["a", "b", "c"], JSON.stringify(log));
+    // The ideal is the files' time over the two slots, and never less than the longest file: 6 s. In name order
+    // z.test.js starts after the four others, two at a time, and the run takes at least 7.2 s.
+    const ideal = Math.max(Object.values(takes).reduce((sum, ms) => sum + ms, 0) / 2, Math.max(...Object.values(takes)));
+    const wall = Math.max(...times("end").map(({ at }) => at)) - Math.min(...starts.map(({ at }) => at));
+    assert.ok(wall < ideal * 1.1, `the files ran in ${wall} ms, where the ideal is ${ideal} ms: ${JSON.stringify(log)}`);
+
+    // The plan names them in that order, the files equal in time by name, given no files or a glob. (The run above
+    // recorded its own times; the plan reads the ones before it.)
+    await writeFile(path.join(root, FILE_TIMES), JSON.stringify(recorded));
+    const longestFirst = ["test/new.test.js", "test/z.test.js", "test/a.test.js", "test/b.test.js", "test/c.test.js"];
+    for (const args of [[], ["test/*.test.js"]]) {
+      assert.deepEqual(planTestRuns(args, { cwd: root, concurrency: 2 }).runs, [["--test", "--test-concurrency=2", ...longestFirst]]);
+    }
   });
 });
 
@@ -413,6 +465,69 @@ test("every run reports its times beside its own reporters, which node pairs wit
     ...added, "--test-reporter=junit", "--test-reporter-destination=out/junit.xml", "test/a.test.js"]);
 });
 
+test("each run's runner takes node --test's options as node:test's run() does and keeps the others as its own node options", () => {
+  const { nodeOptions, settings } = runnerInvocation(["--test", "--test-concurrency=4", "--test-reporter=spec",
+    "--test-reporter-destination=stdout", "--test-reporter", "junit", "--test-reporter-destination", "out/junit.xml",
+    "--test-name-pattern", "^a", "--test-name-pattern=b$", "--test-only", "--test-timeout=5000",
+    "--test-global-setup=tests/helpers/globalSetup.js", "--import", "./setup.mjs", "--experimental-test-coverage",
+    "--test-coverage-lines=80", "--test-update-snapshots", "--watch"]);
+  assert.deepEqual(settings, {
+    concurrency: 4,
+    testNamePatterns: ["^a", "b$"],
+    only: true,
+    timeout: 5000,
+    globalSetupPath: "tests/helpers/globalSetup.js",
+    coverage: true,
+    lineCoverage: 80,
+    watch: true,
+    reporters: [{ name: "spec", destination: "stdout" }, { name: "junit", destination: "out/junit.xml" }]
+  });
+  // The runner's own node options hold none of node --test's: run() gives each file's process those it needs, and in the
+  // runner itself node:test would apply a name pattern or `only` to the files.
+  assert.deepEqual(nodeOptions, ["--import", "./setup.mjs", "--test-update-snapshots"]);
+  // Reporters pair with destinations as node pairs them: spec on stdout when none is given, stdout for a lone one.
+  assert.deepEqual(runnerInvocation([]).settings.reporters, [{ name: "spec", destination: "stdout" }]);
+  assert.deepEqual(runnerInvocation(["--test-reporter=dot"]).settings.reporters, [{ name: "dot", destination: "stdout" }]);
+  assert.throws(() => runnerInvocation(["--test-reporter=dot", "--test-reporter=tap"]),
+    /^Error: jskit test: 2 --test-reporter and 0 --test-reporter-destination: node pairs them by position/u);
+  // A test option it does not take is refused, never dropped.
+  assert.throws(() => runnerInvocation(["--watch-path=src"]), /^Error: jskit test does not take node's --watch-path; run node --test for it\.$/u);
+  assert.throws(() => runnerInvocation(["--test-timeout"]), /^Error: jskit test: --test-timeout takes a value\.$/u);
+});
+
+test("jskit test runs its files with node --test's options: one global setup, node's own options in each file, a reporter's file, name and skip patterns", async () => {
+  const SEES = (name) => `import assert from "node:assert/strict";
+import test from "node:test";
+test("${name} sees the global setup and the node options", () => {
+  assert.equal(process.env.FROM_GLOBAL_SETUP, "set once");
+  assert.equal(typeof globalThis.gc, "function");
+});
+`;
+  await withProject({
+    "test/a.test.js": SEES("a"),
+    "test/b.test.js": SEES("b"),
+    "tests/helpers/globalSetup.mjs": "import { appendFileSync } from \"node:fs\";\nexport async function globalSetup() {\n" +
+      "  appendFileSync(\"setup.log\", \"setup\\n\");\n  process.env.FROM_GLOBAL_SETUP = \"set once\";\n}\n"
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const run = async (...args) => {
+      await writeFile(path.join(root, "setup.log"), "");
+      const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "test", "--test-global-setup=tests/helpers/globalSetup.mjs",
+        "--expose-gc", "--test-reporter=junit", "--test-reporter-destination=junit.xml", ...args], { cwd: root, env, timeout: 60_000 });
+      assert.doesNotMatch(stdout, /sees the global setup/u);
+      assert.equal(await readFile(path.join(root, "setup.log"), "utf8"), "setup\n");
+      const junit = await readFile(path.join(root, "junit.xml"), "utf8");
+      assert.doesNotMatch(junit, /<failure/u);
+      return ["a", "b"].filter((name) => junit.includes(`<testcase name="${name} sees the global setup and the node options"`));
+    };
+    assert.deepEqual(await run(), ["a", "b"]);
+    // A name pattern picks tests in every file, as node --test's does, and never the files themselves.
+    assert.deepEqual(await run("--test-name-pattern=^b sees"), ["b"]);
+    assert.deepEqual(await run("--test-skip-pattern", "^b sees"), ["a"]);
+  });
+});
+
 test("the time report lists the slowest files and tests and names each coarse bound a file or the run went past", () => {
   const bounds = { runMs: 45 * 60_000, fileMs: 10 * 60_000, files: { "test/import.test.js": 20 * 60_000 } };
   const files = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`test/f${index}.test.js`, (index + 1) * 1000]));
@@ -506,12 +621,18 @@ test("the time report fails a file that outlived its last test, naming what held
     lingered: [{ file: "test/linger.test.js", ms: 10_003, resources: ["Timeout", "TCPServerWrap"] }],
     exited: [{ file: "test/a.test.js", ms: 40 }, { file: "test/b.test.js", ms: 310 }]
   });
-  assert.deepEqual(overruns, ["test/linger.test.js outlived its last test by 10.0 s and was stopped, held open by: Timeout, " +
+  assert.deepEqual(overruns, ["test/linger.test.js outlived its last test and after hooks by 10.0 s and was stopped, held open by: Timeout, " +
     "TCPServerWrap. Close what its tests leave open (an interval, a server, a socket, a child process) in the test or an after hook."]);
-  assert.match(report, /^jskit test: the longest a file's process lived after its last test, time \/ bound: 0\.3 s \/ 10\.0 s {2}test\/b\.test\.js$/mu);
+  assert.match(report, /^jskit test: the longest a file's process lived after its last test and after hooks, time \/ bound: 0\.3 s \/ 10\.0 s {2}test\/b\.test\.js$/mu);
   const unnamed = checkTestTimes({ bounds, files: {}, tests: [], wallMs: 1, lingered: [{ file: "test/x.test.js", ms: 10_000, resources: [] }] });
   assert.match(unnamed.overruns[0], /was stopped, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\. Find the work it still does after its last test/u);
   assert.doesNotMatch(unnamed.report, /lived after its last test/u);
+  // One stopped while its after hooks still ran is told to end what they wait on.
+  const inHooks = checkTestTimes({ bounds, files: {}, tests: [], wallMs: 1,
+    lingered: [{ file: "test/x.test.js", ms: 10_000, resources: ["PipeWrap"], afterHooks: true }] });
+  assert.deepEqual(inHooks.overruns, ["test/x.test.js's after hooks still ran 10.0 s after its last test, and it was stopped, held " +
+    "open by: PipeWrap. Find what its after hooks wait on that never ends (a server's open connections, a child process, a " +
+    "promise nothing settles) and end it."]);
 });
 
 test("jskit test stops a file that never finishes, fails it by name and still runs and reports the other files", async () => {
@@ -569,8 +690,8 @@ test("jskit test stops a file still running past the linger bound after its last
     for (const file of lingering) {
       const name = file.replaceAll(".", "\\.");
       // Said in the file's own process when it is stopped, then in the run's report, which fails the run by name.
-      assert.match(failure.stdout, new RegExp(`^jskit test: stopped ${name} [\\d.]+ s after its last test, held open by: Timeout\\.$`, "mu"), said);
-      assert.match(failure.stderr, new RegExp(`^ {2}${name} outlived its last test by [\\d.]+ s and was stopped, held open by: Timeout\\. ` +
+      assert.match(failure.stdout, new RegExp(`^jskit test: stopped ${name} [\\d.]+ s after its last test and after hooks, held open by: Timeout\\.$`, "mu"), said);
+      assert.match(failure.stderr, new RegExp(`^ {2}${name} outlived its last test and after hooks by [\\d.]+ s and was stopped, held open by: Timeout\\. ` +
         "Close what its tests leave open \\(an interval, a server, a socket, a child process\\) in the test or an after hook\\.$", "mu"), said);
       assert.match(failure.stdout, new RegExp(`^✖ ${name} \\(`, "mu"), said);
     }
@@ -581,7 +702,7 @@ test("jskit test stops a file still running past the linger bound after its last
     assert.equal(failure.stdout.match(/^✔ in a CommonJS file \(/gmu)?.length, 1, said);
     assert.match(failure.stderr, /^ {2}[\d.]+ s \/ 10\.0 min {2}test\/quick\.test\.js$/mu, said);
     // How long the other files' processes lived after their last test, against the bound.
-    assert.match(failure.stderr, /^jskit test: the longest a file's process lived after its last test, time \/ bound: [\d.]+ s \/ 1\.5 s {2}test\/(?:quick\.test\.js|declared-late\.test\.js|common\.test\.cjs)$/mu, said);
+    assert.match(failure.stderr, /^jskit test: the longest a file's process lived after its last test and after hooks, time \/ bound: [\d.]+ s \/ 1\.5 s {2}test\/(?:quick\.test\.js|declared-late\.test\.js|common\.test\.cjs)$/mu, said);
     const recorded = JSON.parse(await readFile(path.join(root, FILE_TIMES), "utf8"));
     assert.deepEqual(Object.keys(recorded).sort(), ["test/common.test.cjs", "test/declared-late.test.js", "test/quick.test.js"]);
   });
@@ -610,13 +731,45 @@ test("jskit test fails a file still busy past the linger bound after its last te
     assert.match(outcome.stdout, /^✔ passes, then its after hook starts work \(/mu, said);
     // The run's report fails the file that ended by itself, by how long its process lived on.
     assert.doesNotMatch(outcome.stdout, /jskit test: stopped test\/busy-ends/u, said);
-    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-ends\\.test\\.js ended [\\d.]+ s after its last test, past its 1\\.0 s linger " +
-      "bound: busy, not held open\\. Find the work it still does after its last test \\(an after hook, or work a test started " +
-      "without waiting for it\\) and finish it within the tests\\.$", "mu"), said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-ends\\.test\\.js ended [\\d.]+ s after its last test and after hooks, past its 1\\.0 s linger " +
+      "bound: busy, not held open\\. Find the work it still does after its last test and after hooks \\(work a test or an after hook " +
+      "started without waiting for it\\) and finish it within them\\.$", "mu"), said);
     // The stopped one is said to be busy, where nothing held it open.
-    assert.match(outcome.stdout, /^jskit test: stopped test\/busy-stopped\.test\.js [\d.]+ s after its last test, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\.$/mu, said);
-    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-stopped\\.test\\.js outlived its last test by [\\d.]+ s and was stopped, busy, " +
+    assert.match(outcome.stdout, /^jskit test: stopped test\/busy-stopped\.test\.js [\d.]+ s after its last test and after hooks, busy, not held open: process\.getActiveResourcesInfo\(\) lists nothing\.$/mu, said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/busy-stopped\\.test\\.js outlived its last test and after hooks by [\\d.]+ s and was stopped, busy, " +
       "not held open: process\\.getActiveResourcesInfo\\(\\) lists nothing\\. Find the work it still does after its last test", "mu"), said);
+  });
+});
+
+test("jskit test starts the linger bound once a file's after hooks end, and stops a file whose after hooks still run at the bound", async () => {
+  await withProject({
+    // Its after hook takes 1.2 s, then its process lives 1.2 s more: each within the 2 s bound, together past it.
+    "test/teardown.test.js": "import { after, test } from \"node:test\";\ntest(\"passes, then tears down\", () => {});\n" +
+      "after(async () => {\n  await new Promise((resolve) => setTimeout(resolve, 1200));\n  setTimeout(() => {}, 1200);\n});\n",
+    // Its after hook never ends, waiting while its interval holds the process open.
+    "test/hung-teardown.test.js": "import { after, test } from \"node:test\";\ntest(\"passes, then its after hook hangs\", () => {});\n" +
+      "after(() => new Promise(() => setInterval(() => {}, 60_000)));\n",
+    // The hung file's own bound would stop it as a hang only at a minute.
+    "test-time-bounds.json": { lingerMs: 2000, files: { "test/hung-teardown.test.js": 30_000 } }
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+    assert.equal(outcome.code, 1, said);
+    // The file whose after hook took most of the bound is not stopped, and its process lived on from that hook's end.
+    assert.match(outcome.stdout, /^✔ passes, then tears down \(/mu, said);
+    assert.doesNotMatch(outcome.stdout, /^✖ test\/teardown\.test\.js/mu, said);
+    assert.doesNotMatch(`${outcome.stdout}${outcome.stderr}`, /test\/teardown\.test\.js (?:[\d.]+ s after|outlived|ended)/u, said);
+    assert.match(outcome.stderr, /^jskit test: the longest a file's process lived after its last test and after hooks, time \/ bound: 1\.\d s \/ 2\.0 s {2}test\/teardown\.test\.js$/mu, said);
+    // The file whose after hook never ends is stopped at the bound, saying so and what holds it open.
+    const stopped = /^jskit test: stopped test\/hung-teardown\.test\.js ([\d.]+) s after its last test, its after hooks still running, held open by: Timeout\.$/mu
+      .exec(outcome.stdout);
+    assert.ok(stopped && Number(stopped[1]) >= 2 && Number(stopped[1]) < 10, said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/hung-teardown\\.test\\.js's after hooks still ran [\\d.]+ s after its last test, " +
+      "and it was stopped, held open by: Timeout\\. Find what its after hooks wait on that never ends \\(a server's open " +
+      "connections, a child process, a promise nothing settles\\) and end it\\.$", "mu"), said);
   });
 });
 

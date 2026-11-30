@@ -195,8 +195,9 @@ The rules it applies are in [Typed features](typed-features.md),
 - A file imports what it needs at its top level, so loading counts against the
   file, not a test's time limit.
 - The bounds stay: `jskit test`'s 10 minutes a file and 45 a run, its 10
-  seconds a file's process may live on after its last test (the linger
-  bound, which names what a test left open, or says the file was busy), and
+  seconds a file's process may live on after its last test and `after`
+  hooks, and its `after` hooks after its last test (the linger bound, which
+  names what a test left open, or says the file was busy), and
   `browserTestConfig()`'s `actionTimeout`, `navigationTimeout` and
   `globalTimeout`. A bound in
   `test-time-bounds.json` rises only with a measurement of the work's real

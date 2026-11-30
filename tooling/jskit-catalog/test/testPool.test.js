@@ -160,6 +160,6 @@ test("runTestPool fails a file that declares no tests, and one still running pas
     const { code, stdout, stderr } = await runPool(root, groups, 3);
     assert.equal(code, 1, `${stdout}\n${stderr}`);
     assert.match(stderr, /^jskit test: 1 file\(s\) it takes as test files declare no tests: .*\n {2}a: test\/helper\.test\.js$/mu);
-    assert.match(stderr, /^ {2}b: test\/lingers\.test\.js outlived its last test by [\d.]+ s and was stopped, held open by: .*Timeout/mu);
+    assert.match(stderr, /^ {2}b: test\/lingers\.test\.js outlived its last test and after hooks by [\d.]+ s and was stopped, held open by: .*Timeout/mu);
   });
 });

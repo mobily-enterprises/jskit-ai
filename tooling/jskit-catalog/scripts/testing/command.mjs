@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { Readable } from "node:stream";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { toPosixPath } from "../files.mjs";
 import { BUDGET_VARIABLE, testConcurrency } from "./budget.mjs";
 import { DATABASES_OPTION, testDatabaseRunFor } from "./databases.mjs";
@@ -22,17 +22,21 @@ import {
 } from "./time-report.mjs";
 
 // `jskit test [node options] [files or globs]`: node --test, running test files in parallel within the machine's test
-// budget (budget.mjs). Its arguments go to node --test unchanged. A file that truly must run alone says why on its
-// first line, `// jskit-test: alone - <reason>`, and runs after the others, one such file at a time. That second run
-// writes a reporter's file destination beside the first run's (`<name>.alone<ext>`) instead of over it, and with
-// --test-shard=<index>/<total> it runs only its shard's alone files, picked the way node --test picks a shard's files.
+// budget (budget.mjs), the files whose last run took longest first and a file with no recorded time before them all, so
+// a long file never starts last and runs on alone. Each run's process is run-files.mjs, node:test's run() of the files
+// in that order, since node --test sorts the files it is given by name; it takes node --test's options as node --test
+// does, and its other node options reach every test file's process as from node --test. A file that truly must run
+// alone says why on its first line, `// jskit-test: alone - <reason>`, and runs after the others, one such file at a
+// time. That second run writes a reporter's file destination beside the first run's (`<name>.alone<ext>`) instead of
+// over it. With --test-shard=<index>/<total> each run takes only its shard's files, picked by name as node --test picks
+// a shard's files, so a shard is the same files on every machine, whatever times each recorded.
 // Given no files, it takes node's default files less the helpers and fixtures under a support/ or fixtures/ folder or
 // src/test/, names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
 // node's default misses, or when it finds no test file at all, before preparing any test database; the run's report
 // fails a file it takes that declares no tests.
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
-// after its last test, naming what its process still has open. Marked files get the same. With --databases, a run whose
+// after its last test and after hooks, naming what its process still has open. Marked files get the same. With --databases, a run whose
 // test databases let fewer files run at once than the budget asked for (no usable TEST_DB_NAME, or copies the database
 // user may not create) says so, and why, at its start and its end, and fails once its tests have run: a machine that
 // should run files in parallel never silently runs them one at a time. A budget set to what the databases allow
@@ -73,6 +77,51 @@ const REPORTER = "--test-reporter";
 const DESTINATION = "--test-reporter-destination";
 const TIME_REPORTER = new URL("./time-report.mjs", import.meta.url).href;
 const FILE_STOP = new URL("./file-stop.mjs", import.meta.url).href;
+const RUN_FILES = fileURLToPath(new URL("./run-files.mjs", import.meta.url));
+// node's own options, node --test's and the others a test command passes, that take a value, which may follow as the
+// next argument (`--test-reporter spec`): that argument is the value, never a file.
+const VALUE_OPTIONS = new Set([
+  "--test-concurrency", "--test-coverage-branches", "--test-coverage-exclude", "--test-coverage-functions",
+  "--test-coverage-include", "--test-coverage-lines", "--test-global-setup", "--test-isolation", "--experimental-test-isolation",
+  "--test-name-pattern", "--test-random-seed", "--test-reporter", "--test-reporter-destination", "--test-rerun-failures",
+  SHARD, "--test-skip-pattern", "--test-timeout", "--experimental-test-tag-filter", "--conditions", "-C",
+  "--disable-warning", "--env-file", "--env-file-if-exists", "--experimental-loader", "--import", "--input-type", "--loader",
+  "--require", "-r"
+]);
+// node's test runner options (Node 22 to 26), and --watch, which runs it in watch mode.
+const TEST_OPTION = /^--(?:experimental-test|test|watch)(?:-|$)/u;
+// What node --test's own process reads of them (parseCommandLine() in node's internal/test_runner/utils.js), as the
+// run() option each is. They go to run() alone, never among the runner's own node options: run() gives each file's
+// process those it reads (the name, skip and tag patterns, only, timeout, force exit, rerun failures, randomize and
+// seed), as node --test does, and node:test in the runner would apply a name pattern or `only` to its own entry for each
+// file, named as the file, and leave every file out; --watch would watch the runner itself.
+const RUN_OPTIONS = Object.freeze({
+  "--test": { flag: true },
+  "--test-concurrency": { key: "concurrency", number: true },
+  "--test-timeout": { key: "timeout", number: true },
+  "--test-name-pattern": { key: "testNamePatterns", list: true },
+  "--test-skip-pattern": { key: "testSkipPatterns", list: true },
+  "--test-only": { key: "only", flag: true },
+  "--test-force-exit": { key: "forceExit", flag: true },
+  "--test-global-setup": { key: "globalSetupPath" },
+  "--test-isolation": { key: "isolation" },
+  "--experimental-test-isolation": { key: "isolation" },
+  "--test-coverage-include": { key: "coverageIncludeGlobs", list: true },
+  "--test-coverage-exclude": { key: "coverageExcludeGlobs", list: true },
+  "--test-coverage-branches": { key: "branchCoverage", number: true },
+  "--test-coverage-functions": { key: "functionCoverage", number: true },
+  "--test-coverage-lines": { key: "lineCoverage", number: true },
+  "--test-rerun-failures": { key: "rerunFailuresFilePath" },
+  [REPORTER]: { key: "reporters", list: true },
+  [DESTINATION]: { key: "destinations", list: true },
+  "--experimental-test-coverage": { key: "coverage", flag: true },
+  "--test-randomize": { key: "randomize", flag: true },
+  "--test-random-seed": { key: "randomSeed", number: true },
+  "--experimental-test-tag-filter": { key: "testTagFilters", list: true },
+  "--watch": { key: "watch", flag: true }
+});
+// The test options each file's process reads itself, which reach it from the runner's own options.
+const FILE_OPTIONS = new Set(["--test-update-snapshots", "--experimental-test-module-mocks", "--experimental-test-snapshots"]);
 // Every test file's process compiles the same modules; Node's compile cache keeps them for the next process and run.
 // A cache the environment names, or NODE_DISABLE_COMPILE_CACHE=1, wins.
 const COMPILE_CACHE = path.join("node_modules", ".cache", "jskit-node-compile-cache");
@@ -131,19 +180,12 @@ function markedDestination(destination, kind) {
   return path.join(dir, `${name}.${kind}${ext}`);
 }
 
-/**
- * A run of marked files' options: the parallel run's, with each file destination moved beside it and without the
- * shard, which `markedShard` has already applied to those files.
- * @param {string[]} options
- * @param {"alone" | "network"} kind
- */
+/** A run of marked files' options: the parallel run's, with each file destination moved beside it. */
 function markedRunOptions(options, kind) {
   const result = [];
   for (let index = 0; index < options.length; index += 1) {
     const option = options[index];
-    if (option === SHARD) index += 1;
-    else if (option.startsWith(`${SHARD}=`)) continue;
-    else if (option === DESTINATION && index + 1 < options.length) {
+    if (option === DESTINATION && index + 1 < options.length) {
       result.push(option, markedDestination(options[index + 1], kind));
       index += 1;
     } else if (option.startsWith(`${DESTINATION}=`)) result.push(`${DESTINATION}=${markedDestination(option.slice(DESTINATION.length + 1), kind)}`);
@@ -153,20 +195,68 @@ function markedRunOptions(options, kind) {
 }
 
 /**
- * The marked files (alone or network) of this run's shard (`--test-shard=<index>/<total>`), as node --test picks a
- * shard's files.
+ * The arguments after `jskit test` as node's options, each with its value, and the files and globs. An option takes the
+ * next argument as its value when it is one of VALUE_OPTIONS, or an option jskit does not know and that argument
+ * matches no file; any other argument names files.
  */
-function markedShard(files, options) {
+function splitArguments(args, cwd) {
+  const options = [];
+  const candidates = [];
+  for (let index = 0; index < args.length; index += 1) {
+    const argument = args[index];
+    if (!argument.startsWith("-")) {
+      candidates.push(argument);
+      continue;
+    }
+    options.push(argument);
+    const next = args[index + 1];
+    if (argument.includes("=") || next === undefined || next.startsWith("-")) continue;
+    if (VALUE_OPTIONS.has(argument) || (!TEST_OPTION.test(argument) && findTestFiles([next], cwd).length < 1)) {
+      options.push(next);
+      index += 1;
+    }
+  }
+  return { options, candidates };
+}
+
+/**
+ * The shard `--test-shard=<index>/<total>` names, or null, and the options without it: jskit test picks a shard's files
+ * itself, by name as node --test picks them, so a shard takes the same files on every machine, whatever times each one
+ * recorded.
+ */
+function takeShard(options) {
   const at = options.findIndex((option) => option === SHARD || option.startsWith(`${SHARD}=`));
-  if (at < 0) return files;
-  const [index, total] = (options[at] === SHARD ? options[at + 1] : options[at].slice(SHARD.length + 1)).split("/").map(Number);
-  return files.filter((_, position) => position % total === index - 1);
+  if (at < 0) return { shard: null, options };
+  const spaced = options[at] === SHARD;
+  const value = spaced ? options[at + 1] : options[at].slice(SHARD.length + 1);
+  const [index, total] = String(value).split("/").map(Number);
+  if (!(Number.isInteger(total) && total >= 1 && Number.isInteger(index) && index >= 1 && index <= total)) {
+    throw new Error(`jskit test: ${SHARD} is <index>/<total>, whole numbers with the index from 1 to the total, not ${value}.`);
+  }
+  return { shard: { index, total }, options: options.filter((_, position) => position !== at && !(spaced && position === at + 1)) };
+}
+
+// The longest recorded time first, a file with none (Infinity) before them all; equal times keep their order.
+const longestFirst = (first, second) => (first.ms === second.ms ? 0 : first.ms < second.ms ? 1 : -1);
+
+/**
+ * A run's files of its shard, picked by name as node --test picks them, in the order the run starts them: the longest
+ * time recorded in the last run first (file-times.json, recordTestTimes()), a file with none before them all, as it may
+ * be the longest; equal times by name.
+ * @param {string[]} files by name
+ * @param {Record<string, number>} recorded
+ * @param {{ index: number, total: number } | null} shard
+ */
+function startOrder(files, recorded, shard) {
+  return files.filter((_, position) => !shard || position % shard.total === shard.index - 1)
+    .map((file) => ({ file, ms: recorded[file] ?? Infinity })).sort(longestFirst).map(({ file }) => file);
 }
 
 /**
  * The node --test runs for these arguments: one in parallel within the budget, then the files that must reach an
- * outside service, in parallel too, then the files that must run alone. `guarded` says, for each run, whether its
- * processes get the network guard: all but the run of network files.
+ * outside service, in parallel too, then the files that must run alone, each run's files last, in the order it starts
+ * them (`runFiles`, startOrder()). `guarded` says, for each run, whether its processes get the network guard: all but
+ * the run of network files.
  * @param {string[]} args the arguments after `jskit test`
  * @param {{ cwd?: string, concurrency?: number }} [options]
  */
@@ -174,11 +264,10 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
   if (args.some((argument) => /^--test-concurrency(?:=|$)/u.test(argument))) {
     throw new Error("jskit test takes the test concurrency from the machine's budget; remove --test-concurrency.");
   }
-  const candidates = args.filter((argument) => !argument.startsWith("-"));
-  // An argument that matches no file is an option's value (--test-reporter spec) or a typo node reports itself; with
-  // none that matches, the run is the default files (defaultTestFiles).
-  const matched = new Map(candidates.map((candidate) => [candidate, findTestFiles([candidate], cwd)]));
-  const named = [...new Set([...matched.values()].flat())].sort();
+  const split = splitArguments(args, cwd);
+  // An argument that matches no file is a typo, which the run leaves out, as node --test does; with none that matches,
+  // the run is the default files (defaultTestFiles).
+  const named = [...new Set(split.candidates.flatMap((candidate) => findTestFiles([candidate], cwd)))].sort();
   const files = named.length > 0 ? named : defaultTestFiles(cwd);
   const missed = named.length > 0 ? [] : missedTestFiles(files, cwd);
   if (missed.length > 0) {
@@ -188,25 +277,16 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
   }
   const { alone, network, problems } = readMarkedFiles(files, cwd);
   if (problems.length > 0) throw new Error(`jskit test:\n- ${problems.join("\n- ")}`);
+  const { shard, options } = takeShard(split.options);
+  const recorded = readRecordedTimes(cwd);
   const parallel = ["--test", `--test-concurrency=${concurrency}`];
-  if (alone.length < 1 && network.length < 1) {
-    // Given no files, node --test is given this run's, since its own default takes the helpers this one leaves out.
-    const runs = named.length > 0 ? [[...parallel, ...args]] : files.length > 0 ? [[...parallel, ...args, ...files]] : [];
-    return { concurrency, files: files.length, paths: files, alone, network, runs, guarded: runs.map(() => true) };
-  }
-
-  const options = args.filter((argument) => !(matched.get(argument)?.length > 0));
   const marked = new Set([...alone, ...network].map((entry) => entry.file));
   const others = files.filter((file) => !marked.has(file));
-  const shardNetwork = markedShard(network.map((entry) => entry.file), options);
-  const shardAlone = markedShard(alone.map((entry) => entry.file), options);
   const runs = [
-    ...(others.length > 0 ? [{ run: [...parallel, ...options, ...others], guarded: true }] : []),
-    ...(shardNetwork.length > 0 ? [{ run: [...parallel, ...markedRunOptions(options, "network"), ...shardNetwork], guarded: false }] : []),
-    ...(shardAlone.length > 0
-      ? [{ run: ["--test", "--test-concurrency=1", ...markedRunOptions(options, "alone"), ...shardAlone], guarded: true }]
-      : [])
-  ];
+    { prefix: parallel, options, files: startOrder(others, recorded, shard), guarded: true },
+    { prefix: parallel, options: markedRunOptions(options, "network"), files: startOrder(network.map(({ file }) => file), recorded, shard), guarded: false },
+    { prefix: ["--test", "--test-concurrency=1"], options: markedRunOptions(options, "alone"), files: startOrder(alone.map(({ file }) => file), recorded, shard), guarded: true }
+  ].filter((run) => run.files.length > 0);
   return {
     concurrency,
     // The most files running at once: the guarded ones, then the network ones, each run in parallel.
@@ -214,9 +294,56 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
     paths: files,
     alone,
     network,
-    runs: runs.map(({ run }) => run),
-    guarded: runs.map(({ guarded }) => guarded)
+    runs: runs.map((run) => [...run.prefix, ...run.options, ...run.files]),
+    runFiles: runs.map((run) => run.files),
+    guarded: runs.map((run) => run.guarded)
   };
+}
+
+/**
+ * How run-files.mjs runs a run: its node options, the run's options that are not node --test's, and the settings of its
+ * run() (node --test's options as run() takes them, and its reporters paired with their destinations as node pairs
+ * them, by position, spec on stdout when none is given and stdout for a lone reporter). A test option node knows that
+ * jskit test does not is refused, never dropped.
+ * @param {string[]} options a run's options, without its files
+ * @returns {{ nodeOptions: string[], settings: Record<string, unknown> }}
+ */
+function runnerInvocation(options) {
+  const nodeOptions = [];
+  const settings = {};
+  for (let index = 0; index < options.length; index += 1) {
+    const option = options[index];
+    const equals = option.startsWith("--") ? option.indexOf("=") : -1;
+    const name = equals > 0 ? option.slice(0, equals) : option;
+    const known = RUN_OPTIONS[name];
+    if (!known) {
+      if (TEST_OPTION.test(name) && !FILE_OPTIONS.has(name)) {
+        throw new Error(`jskit test does not take node's ${name}; run node --test for it.`);
+      }
+      nodeOptions.push(option);
+      continue;
+    }
+    let text = true;
+    if (!known.flag) {
+      text = equals > 0 ? option.slice(equals + 1) : options[index + 1];
+      if (equals < 0) index += 1;
+    }
+    if (text === undefined) throw new Error(`jskit test: ${name} takes a value.`);
+    if (!known.key) continue;
+    const value = known.number ? Number(text) : text;
+    if (known.list) (settings[known.key] ??= []).push(value);
+    else settings[known.key] = value;
+  }
+  const { reporters = [], destinations = [] } = settings;
+  delete settings.destinations;
+  if (reporters.length === 0 && destinations.length === 0) reporters.push("spec");
+  if (reporters.length === 1 && destinations.length === 0) destinations.push("stdout");
+  if (reporters.length !== destinations.length) {
+    throw new Error(`jskit test: ${reporters.length} ${REPORTER} and ${destinations.length} ${DESTINATION}: node pairs them ` +
+      "by position, so give each reporter its destination.");
+  }
+  settings.reporters = reporters.map((reporter, index) => ({ name: reporter, destination: destinations[index] }));
+  return { nodeOptions, settings };
 }
 
 /**
@@ -331,7 +458,13 @@ async function runTests(args) {
           ? networkGuardEnvironment(process.env, "jskit test")
           : { NODE_OPTIONS: withoutNetworkGuard(process.env.NODE_OPTIONS) })
       };
-      const { code, signal } = await runNode([...preload, ...withTimeReporter(run, collected[index])], env);
+      // run-files.mjs runs the files in their start order, with the run's node options as its own.
+      const files = plan.runFiles[index];
+      const timed = withTimeReporter(run, collected[index]);
+      const { nodeOptions, settings } = runnerInvocation(timed.slice(0, timed.length - files.length));
+      const settingsFile = path.join(timesDirectory, `run-${index}.settings.json`);
+      writeFileSync(settingsFile, JSON.stringify({ ...settings, files }));
+      const { code, signal } = await runNode([...preload, ...nodeOptions, RUN_FILES, settingsFile], env);
       if (exitCode === 0) exitCode = code;
       // An interrupted run ends the whole command.
       interrupted = Boolean(signal);
@@ -363,9 +496,6 @@ async function runTests(args) {
 
 /** A pooled file's name in the pool's output: its group's name, then its path in the group's directory. */
 const pooledName = ({ group, file }) => `${group.name}: ${file}`;
-
-// The longest recorded time first, a file with none (Infinity) before them all; equal times keep their order.
-const longestFirst = (first, second) => (first.ms === second.ms ? 0 : first.ms < second.ms ? 1 : -1);
 
 /**
  * The files of a pool's groups (runTestPool), each with its group, why it runs alone or reaches the network (or
@@ -555,4 +685,4 @@ async function runTestPool(groups) {
   return exitCode;
 }
 
-export { defaultTestFiles, findTestFiles, missedTestFiles, planTestPool, planTestRuns, runTestPool, runTests, withTimeReporter };
+export { defaultTestFiles, findTestFiles, missedTestFiles, planTestPool, planTestRuns, runTestPool, runTests, runnerInvocation, withTimeReporter };

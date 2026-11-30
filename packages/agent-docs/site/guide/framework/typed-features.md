@@ -1098,10 +1098,16 @@ the last run's largest app server reached.**
   one file at a time, an 8-thread machine four, and a container or slice whose
   cgroup `cpu.max` quota gives it 3 CPUs of a 16-thread machine one
   (`availableCpus()`).
-- `jskit test` (from `@jskit-ai/jskit-catalog`) passes its arguments to
-  `node --test` and sets `--test-concurrency` to the budget.
+- `jskit test` (from `@jskit-ai/jskit-catalog`) takes `node --test`'s
+  arguments and sets `--test-concurrency` to the budget.
   `testConcurrency()` from `@jskit-ai/jskit-catalog/test-budget` returns the
   same number for a config.
+- `jskit test` starts the files whose last run took longest first, from the
+  times it records, and a file with no recorded time before them all, so a
+  long file never starts last and runs on alone; `node --test` itself starts
+  them by name. With `--test-shard=<index>/<total>` it picks each shard's
+  files by name, as `node --test` does, so a shard is the same files on every
+  machine.
 - A Node test file is named `<name>.test.js`, and a database test
   `<name>.integration.test.js`: given no files, `jskit test` runs node's
   default pattern, less the files under a `support/` or `fixtures/` folder or
@@ -1209,9 +1215,10 @@ the last run's largest app server reached.**
   files still finish and report: look for what it leaves open (a server, child
   process, timer or socket) or a test without a timeout. A file with its own
   bound is stopped at twice that bound.
-- A file whose tests have all ended but whose process is still running 10
-  seconds later (the linger bound, `lingerMs`; its `after` hooks run within
-  it) is stopped too, and fails the run by name with what its process still
+- A file whose tests and top-level `after` hooks have all ended but whose
+  process is still running 10 seconds later (the linger bound, `lingerMs`)
+  is stopped too, and so is one whose `after` hooks still run 10 seconds
+  after its last test; each fails the run by name with what its process still
   holds open, from `process.getActiveResourcesInfo()` read inside it, less
   its own stdout and stderr, and stdin unless something reads it: `Timeout`
   for an interval or timer, `TCPServerWrap` for a listening server,
@@ -1220,8 +1227,10 @@ the last run's largest app server reached.**
   it in the test or an `after` hook. A file still busy past the bound with
   nothing open fails the run as `busy, not held open`, with how long it
   lived on, whether its stop met it late or it ended by itself first: finish
-  the work it does after its last test within the tests. A file's process
-  normally ends within moments of its last test, and the report says the
+  the work it does after its last test and `after` hooks within them. One
+  stopped while its `after` hooks still ran waits on something that never
+  ends, such as a server's open connections: end it. A file's process
+  normally ends within moments of its `after` hooks, and the report says the
   longest any took against the bound. Files marked `alone` or `network` get
   the same bound. A suite whose measured cleanup needs longer sets `lingerMs` in
   `test-time-bounds.json`, with the measurement in the commit that raises it.
