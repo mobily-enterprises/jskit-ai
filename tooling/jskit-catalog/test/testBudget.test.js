@@ -735,6 +735,38 @@ test("jskit test fails a file still busy past the linger bound after its last te
   });
 });
 
+test("jskit test starts the linger bound once a file's after hooks end, and stops a file whose after hooks still run at the bound", async () => {
+  await withProject({
+    // Its after hook takes 1.2 s, then its process lives 1.2 s more: each within the 2 s bound, together past it.
+    "test/teardown.test.js": "import { after, test } from \"node:test\";\ntest(\"passes, then tears down\", () => {});\n" +
+      "after(async () => {\n  await new Promise((resolve) => setTimeout(resolve, 1200));\n  setTimeout(() => {}, 1200);\n});\n",
+    // Its after hook never ends, waiting while its interval holds the process open.
+    "test/hung-teardown.test.js": "import { after, test } from \"node:test\";\ntest(\"passes, then its after hook hangs\", () => {});\n" +
+      "after(() => new Promise(() => setInterval(() => {}, 60_000)));\n",
+    // The hung file's own bound would stop it as a hang only at a minute.
+    "test-time-bounds.json": { lingerMs: 2000, files: { "test/hung-teardown.test.js": 30_000 } }
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+    assert.equal(outcome.code, 1, said);
+    // The file whose after hook took most of the bound is not stopped, and its process lived on from that hook's end.
+    assert.match(outcome.stdout, /^✔ passes, then tears down \(/mu, said);
+    assert.doesNotMatch(outcome.stdout, /^✖ test\/teardown\.test\.js/mu, said);
+    assert.doesNotMatch(`${outcome.stdout}${outcome.stderr}`, /test\/teardown\.test\.js (?:[\d.]+ s after|outlived|ended)/u, said);
+    assert.match(outcome.stderr, /^jskit test: the longest a file's process lived after its last test and after hooks, time \/ bound: 1\.\d s \/ 2\.0 s {2}test\/teardown\.test\.js$/mu, said);
+    // The file whose after hook never ends is stopped at the bound, saying so and what holds it open.
+    const stopped = /^jskit test: stopped test\/hung-teardown\.test\.js ([\d.]+) s after its last test, its after hooks still running, held open by: Timeout\.$/mu
+      .exec(outcome.stdout);
+    assert.ok(stopped && Number(stopped[1]) >= 2 && Number(stopped[1]) < 10, said);
+    assert.match(outcome.stderr, new RegExp("^ {2}test/hung-teardown\\.test\\.js's after hooks still ran [\\d.]+ s after its last test, " +
+      "and it was stopped, held open by: Timeout\\. Find what its after hooks wait on that never ends \\(a server's open " +
+      "connections, a child process, a promise nothing settles\\) and end it\\.$", "mu"), said);
+  });
+});
+
 test("jskit test --databases takes the application's knexfile.js and its installed database runtime", async () => {
   await withProject({ "test/a.test.js": "" }, async (root) => {
     const env = { ...process.env };
