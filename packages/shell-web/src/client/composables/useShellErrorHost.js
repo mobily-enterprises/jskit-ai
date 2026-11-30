@@ -14,15 +14,30 @@ const BANNER_LAYOUT_ITEM_NAME = "shell-error-host-banners";
 const BANNER_LAYOUT_ITEM_ORDER = 1;
 // Above Vuetify's overlays (2400), as the banners always were.
 const BANNER_Z_INDEX = 2600;
-// The modal surfaces that keep their actions at their bottom edge on a compact window, where the snackbar shows: an
-// open dialog (a bottom sheet is one) and an open temporary navigation drawer.
-const MODAL_SURFACE_SELECTOR = [
-  ".v-dialog.v-overlay--active",
-  ".v-navigation-drawer--temporary.v-navigation-drawer--active"
-].join(", ");
+// An open dialog (a bottom sheet is one), which keeps its actions at its bottom edge, where a compact window's snackbar
+// shows.
+const OPEN_DIALOG_SELECTOR = ".v-dialog.v-overlay--active";
+// An open side drawer (a temporary navigation drawer, such as an assistant's), which keeps controls at both edges: its
+// header's actions at the top and its composer at the bottom.
+const OPEN_SIDE_DRAWER_SELECTOR = ".v-navigation-drawer--temporary.v-navigation-drawer--active";
+// What a press reaches in a drawer's header: its buttons, links and fields.
+const CONTROL_SELECTOR = "button, a[href], input, select, textarea, [role='button'], [tabindex]:not([tabindex='-1'])";
 
-function isModalSurfaceOpen() {
-  return document.querySelector(MODAL_SURFACE_SELECTOR) !== null;
+/**
+ * Where a message shows over an open side drawer: just below the drawer's header, the row its topmost controls share
+ * (an assistant's Minimise and Close), as the top of the area the snackbar lays itself out in. It is measured from
+ * the controls, so a header in the drawer's prepend slot, a toolbar or a plain row all count, and it covers neither
+ * those controls nor the composer at the drawer's bottom edge.
+ * @param {Element} drawer
+ */
+function belowDrawerHeader(drawer) {
+  const controls = [...drawer.querySelectorAll(CONTROL_SELECTOR)]
+    .map((control) => control.getBoundingClientRect())
+    .filter((box) => box.height > 0);
+  const topmost = controls.reduce((first, box) => (first && first.top <= box.top ? first : box), null);
+  const header = topmost ? controls.filter((box) => box.top < topmost.bottom) : [];
+  const top = Math.max(drawer.getBoundingClientRect().top, ...header.map((box) => box.bottom));
+  return { "--v-layout-top": `${Math.ceil(top)}px` };
 }
 
 function isSameSnackbarEntry(left = null, right = null) {
@@ -106,11 +121,17 @@ function useShellErrorHost() {
 
   onBeforeUnmount(stopObservingBanners);
   const snackbarOpen = ref(false);
-  // Material 3 keeps a snackbar clear of the actions it reports on. A message that shows while a modal surface is
-  // open sits at the top of a compact window, clear of the surface's actions, and keeps that place until it leaves.
+  // Material 3 keeps a snackbar clear of the actions it reports on, and a message keeps the place it showed in until
+  // it leaves. One that shows while a dialog is open sits at the top of a compact window, clear of the dialog's actions
+  // at the bottom. One that shows while a side drawer is open sits just below the drawer's header at every width, clear
+  // of its header's actions and of its composer.
   const { isCompact } = useShellWindowSizeClass();
-  const snackbarOverModalSurface = ref(false);
-  const snackbarLocation = computed(() => (isCompact.value && snackbarOverModalSurface.value ? "top" : "bottom start"));
+  const snackbarOverDialog = ref(false);
+  // The area a message over a side drawer lays itself out in (belowDrawerHeader), or null.
+  const snackbarStyle = ref(null);
+  const snackbarLocation = computed(() => (snackbarStyle.value || (isCompact.value && snackbarOverDialog.value)
+    ? "top"
+    : "bottom start"));
 
   function hasSnackbarEntry(entry = null) {
     if (!entry?.id) {
@@ -128,7 +149,10 @@ function useShellErrorHost() {
       return;
     }
 
-    snackbarOverModalSurface.value = isModalSurfaceOpen();
+    // A dialog open over a drawer is the surface in use: the drawer behind it takes no presses.
+    snackbarOverDialog.value = document.querySelector(OPEN_DIALOG_SELECTOR) !== null;
+    const drawer = snackbarOverDialog.value ? null : document.querySelector(OPEN_SIDE_DRAWER_SELECTOR);
+    snackbarStyle.value = drawer ? belowDrawerHeader(drawer) : null;
     displayedSnackbarEntry.value = nextEntry;
     snackbarOpen.value = true;
   }
@@ -218,7 +242,8 @@ function useShellErrorHost() {
     onSnackbarModelValue,
     runAction,
     snackbarLocation,
-    snackbarOpen
+    snackbarOpen,
+    snackbarStyle
   };
 }
 

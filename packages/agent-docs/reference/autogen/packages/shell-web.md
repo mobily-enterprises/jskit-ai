@@ -198,7 +198,7 @@ Local functions
 Exports
 - `useShellErrorHost()`
 Local functions
-- `isModalSurfaceOpen()`
+- `belowDrawerHeader(drawer)`
 - `isSameSnackbarEntry(left = null, right = null)`
 - `publishInlineBannerHeight(height = 0)`
 
@@ -857,6 +857,13 @@ Exports
 - None
 Local functions
 - `save()`
+
+### `fixtures/adaptive-shell/src/DrawerFeedbackPage.vue`
+Exports
+- None
+Local functions
+- `decline()`
+- `close()`
 
 ### `fixtures/adaptive-shell/src/FeedbackPage.vue`
 Exports

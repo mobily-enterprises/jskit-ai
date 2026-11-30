@@ -25,7 +25,8 @@ const {
   onSnackbarModelValue,
   runAction,
   snackbarLocation,
-  snackbarOpen
+  snackbarOpen,
+  snackbarStyle
 } = useShellErrorHost();
 </script>
 
@@ -86,8 +87,10 @@ const {
          navigation bar and a FAB that takes layout room (`<v-fab app layout>`). On a phone it is centred there; on
          wider windows it starts at the content's start edge and takes at most half its width, clear of end-aligned
          FABs and form actions (Save), so a person can press Save again while it shows. On a phone a message that
-         shows while a dialog, a bottom sheet or a temporary drawer is open goes to the top, clear of that surface's
-         actions at its bottom.
+         shows while a dialog or a bottom sheet is open goes to the top, clear of that surface's actions at its bottom.
+         One that shows while a side drawer is open goes just below the drawer's header at every width, clear of the
+         header's actions (an assistant's Minimise and Close) and of the composer at its bottom: `snackbarStyle` starts
+         the area it lays itself out in there.
          `_disable-global-stack` keeps the snackbar out of Vuetify's overlay stack, as VTooltip keeps itself: on the
          stack, a message took the top from the dialog under it, so Escape and the browser's Back no longer closed that
          dialog. It is a private Vuetify prop, kept until Vuetify leaves snackbars off the stack itself; then it goes.
@@ -97,6 +100,7 @@ const {
       :model-value="snackbarOpen"
       class="shell-error-host__snackbar"
       :location="snackbarLocation"
+      :style="snackbarStyle"
       :_disable-global-stack="true"
       :timeout="resolveTimeout(displayedSnackbarEntry)"
       :vertical="actionsFor(displayedSnackbarEntry).length > 1"
@@ -209,8 +213,8 @@ const {
 }
 
 /* The snackbar is teleported out of this component, so its rules are written for its own classes. Compact windows
-   (below 600dp) centre it, at the bottom or, over a modal surface, at the top; wider ones keep it at the start, at
-   most half the content's width. */
+   (below 600dp) centre it, at the bottom or, over a dialog, at the top; wider ones keep it at the start, at most half
+   the content's width. Over a side drawer it is centred below the drawer's header. */
 @media (max-width: 599.98px) {
   :global(.shell-error-host__snackbar.v-snackbar--start) {
     justify-content: center;

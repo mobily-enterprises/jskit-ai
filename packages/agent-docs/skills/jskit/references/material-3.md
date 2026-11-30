@@ -424,6 +424,11 @@ at zero, else `primary-container`):
   and its confirm action in a top bar, never at the bottom where a snackbar
   covers them. While one is open, `ShellLayout` makes the page behind it
   inert: run axe on the whole page.
+- **Side drawers:** a panel kept open beside the work (an assistant) is a
+  temporary `v-navigation-drawer` with its actions in one header row at its
+  top (Minimise, Close) and its composer at its bottom. A message reported
+  while it is open shows just below that header row, at every width, so
+  neither the header's actions nor the composer is ever under a snackbar.
 - **Menus and badges:** a menu's list has `role="menu"` and its items
   `role="menuitem"`, with `aria-disabled` on unavailable ones; a badge has a
   `label` such as "3 batches". JSKIT draws a menu's list and a dialog's card;
