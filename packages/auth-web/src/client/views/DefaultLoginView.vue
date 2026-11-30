@@ -152,7 +152,7 @@
               >
                 {{ t("jskit.auth.login.confirmEmail.resend") }}
               </UiButton>
-              <UiButton emphasis="low" tone="neutral" @click="switchMode('login')">
+              <UiButton emphasis="low" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
               </UiButton>
             </div>
@@ -169,7 +169,7 @@
                 </p>
                 <p class="remembered-email" :class="text.caption">{{ rememberedAccountMaskedEmail }}</p>
               </div>
-              <UiButton emphasis="low" tone="neutral" class="text-none" @click="switchAccount">
+              <UiButton emphasis="low" class="text-none" @click="switchAccount">
                 {{ rememberedAccountSwitchLabel }}
               </UiButton>
             </div>
@@ -216,6 +216,7 @@
               :prepend-inner-icon="icons.password || undefined"
               :hint="isRegister ? passwordRule : undefined"
               :persistent-hint="isRegister"
+              :class="{ 'auth-field--rule': isRegister }"
               :error-messages="passwordErrorMessages"
               :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
               @click:append-inner="togglePasswordVisibility"
@@ -249,17 +250,9 @@
               @blur="otpCodeTouched = true"
             />
 
-            <div v-if="isLogin && (canRequestPasswordRecovery || canUseOtp)" class="aux-links d-flex flex-wrap justify-end mb-4">
-              <UiButton
-                v-if="canRequestPasswordRecovery"
-                emphasis="low"
-                tone="neutral"
-                @click="switchMode('forgot')"
-              >
+            <div v-if="isLogin && canRequestPasswordRecovery" class="aux-links d-flex flex-wrap justify-end mb-4">
+              <UiButton emphasis="low" @click="switchMode('forgot')">
                 {{ t("jskit.auth.login.forgotPassword") }}
-              </UiButton>
-              <UiButton v-if="canUseOtp" emphasis="low" tone="neutral" @click="switchMode('otp')">
-                {{ t("jskit.auth.login.useOtp") }}
               </UiButton>
             </div>
 
@@ -319,8 +312,9 @@
               {{ submitLabel }}
             </UiButton>
 
-            <!-- The other ways in come after the form's own submit, set apart by an "or". -->
-            <template v-if="(isLogin || isRegister) && (canUseOAuth || oauthRetryProvider)">
+            <!-- The other ways in come after the form's own submit, set apart by an "or": the providers, and on sign in the
+                 code by email. -->
+            <template v-if="((isLogin || isRegister) && (canUseOAuth || oauthRetryProvider)) || (isLogin && canUseOtp)">
               <div v-if="!isLogin || canUsePasswordLogin" class="oauth-divider my-4" data-testid="auth-oauth-divider" :class="text.caption">
                 <span>{{ t("jskit.auth.login.oauth.divider") }}</span>
               </div>
@@ -363,18 +357,30 @@
                   {{ oauthProviderButtonLabel(provider) }}
                 </UiButton>
               </div>
+
+              <UiButton
+                v-if="isLogin && canUseOtp"
+                block
+                emphasis="subtle"
+                tone="neutral"
+                icon="$mail"
+                class="text-none mt-2"
+                @click="switchMode('otp')"
+              >
+                {{ t("jskit.auth.login.useOtp") }}
+              </UiButton>
             </template>
 
             <div v-if="isForgot" class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
               <span class="on-surface-variant">{{ t("jskit.auth.login.rememberedPassword") }}</span>
-              <UiButton emphasis="low" tone="neutral" @click="switchMode('login')">
+              <UiButton emphasis="low" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
               </UiButton>
             </div>
 
             <div v-else-if="isOtp" class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
               <span class="on-surface-variant">{{ t("jskit.auth.login.otherMethod") }}</span>
-              <UiButton emphasis="low" tone="neutral" @click="switchMode('login')">
+              <UiButton emphasis="low" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
               </UiButton>
             </div>
@@ -629,6 +635,11 @@ function toggleConfirmPasswordVisibility() {
   width: 18px;
   height: 18px;
   margin-inline-end: 8px;
+}
+
+/* A field that states a rule under it keeps that rule apart from the next field. */
+.auth-field--rule :deep(.v-input__details) {
+  padding-bottom: 8px;
 }
 
 /* "or" between two rules in outline-variant. */

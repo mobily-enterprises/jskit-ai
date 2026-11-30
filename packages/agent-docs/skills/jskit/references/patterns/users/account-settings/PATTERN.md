@@ -44,8 +44,8 @@ section keeps what the person changed and has not saved, and takes every other
 field; its fields stay editable while the read runs. A section's `conflicts`
 (a ref) lists the fields whose server value changed under the person's change,
 as `{ key, value }` with the server's value; `acceptServerValue(key)` takes it
-and `keepOwnValue(key)` keeps theirs. The example sections show them after
-their Save button with `EditConflictNotice` from
+and `keepOwnValue(key)` keeps theirs. The example sections show them at the
+end of their form with `EditConflictNotice` from
 `@jskit-ai/http-web/client/components/EditConflictNotice`, which takes
 `{ key, label, value }` items, `value` the server's value as the field shows it.
 
@@ -61,16 +61,30 @@ window shows the list beside the open section, or beside the first section on
 the list's own page. A link to a section is its path, `/account/invites`, with
 `returnTo` in the query for Done.
 
-The section list is headed by the account: its avatar in `primary-container`,
-its name and its email. Each entry of the list is headed by its icon on a tonal
-tile. A section's placement names it in `props.icon`, an icon alias such as
-`"$mail"`, beside `value` and `title`; the four example sections have
-users-web's (`$person`, `$tune`, `$notifications`, `$key`), and a section that
-names none has the settings icon. The open section's label is bold and its tile
-`secondary`, so its pill's colour is not its only mark. The example profile
-section shows the avatar in `primary-container` with its actions beside it, and
-its fields' leading icons; the email, which the sign-in account manages, also
-shows a lock.
+The section list is headed by the account: its avatar in `primary-container`
+with the account control's initials (one letter for a one-word name), its name
+in a headline role and its email, lined up with the list's tiles and, on a
+phone, with the page's margin. Each entry of the list is headed by its icon on a
+tonal tile, with a line under its title saying what the section holds (the
+link's description; its name is the title). A section's placement names them in
+`props.icon`, an icon alias such as `"$mail"`, and `props.summary`, plain text,
+a message key or `{ key, fallback }`, beside `value` and `title`; the four
+example sections have users-web's (`$person`, `$tune`, `$notifications`, `$key`,
+and a summary each), and a section that names none has the settings icon and
+its title alone. Where the list is alone (compact and medium windows) each entry
+ends in a chevron, as it opens a page. The open section's label is bold, and
+its tile joins its `secondary-container` pill, its icon in
+`on-secondary-container`. The open section is headed by its tile and its title
+(an `h2`; the app bar's title is the page's `h1`).
+
+Each example section's Save is the app bar's primary action:
+`<ShellPageActions>` holds a `<ShellPageAction primary label="Save"
+type="submit" form="…">` that submits the section's form by its id, with
+`loading` and `pending` while it saves. The example profile section shows the
+avatar in `primary-container` with **Change avatar** (**Add avatar** without
+one), a filled tonal button in `secondary-container`, beside it, Display name
+with its leading icon, and the email as a value to read with its icon, which the
+sign-in account manages.
 
 `runtime.signInMethods.methods` lists the auth provider's OAuth sign-in
 methods as `{ provider, label, linked, canLink, canUnlink }`, read from the

@@ -21,6 +21,14 @@ const ACCOUNT_SETTINGS_SECTION_ICONS = Object.freeze({
   "sign-in-methods": "$key"
 });
 const ACCOUNT_SETTINGS_SECTION_ICON = "$settings";
+// The line under the title of each section the account-settings pattern places, for a placement that names none, as a
+// message key. Any other section without one shows its title alone.
+const ACCOUNT_SETTINGS_SECTION_SUMMARIES = Object.freeze({
+  profile: "jskit.users.accountSettings.summary.profile",
+  preferences: "jskit.users.accountSettings.summary.preferences",
+  notifications: "jskit.users.accountSettings.summary.notifications",
+  "sign-in-methods": "jskit.users.accountSettings.summary.signInMethods"
+});
 
 // A section title is plain text, a message key or { key, fallback, params };
 // the settings host renders it with useJskitText().text().
@@ -39,6 +47,16 @@ function resolveSectionIcon(value, icon) {
     return named;
   }
   return Object.hasOwn(ACCOUNT_SETTINGS_SECTION_ICONS, value) ? ACCOUNT_SETTINGS_SECTION_ICONS[value] : ACCOUNT_SETTINGS_SECTION_ICON;
+}
+
+// A section's summary: its placement's (plain text, a message key or { key, fallback, params }), else users-web's for its
+// own sections, else "".
+function resolveSectionSummary(value, summary) {
+  const named = normalizeSectionTitle(summary);
+  if (named) {
+    return named;
+  }
+  return Object.hasOwn(ACCOUNT_SETTINGS_SECTION_SUMMARIES, value) ? ACCOUNT_SETTINGS_SECTION_SUMMARIES[value] : "";
 }
 
 function normalizeAccountSettingsSectionEntry(entry = null) {
@@ -60,6 +78,7 @@ function normalizeAccountSettingsSectionEntry(entry = null) {
     value,
     title,
     icon: resolveSectionIcon(value, props.icon || entry.icon),
+    summary: resolveSectionSummary(value, props.summary || entry.summary),
     component,
     order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 500,
     usesSharedRuntime: props.usesSharedRuntime === true || entry.usesSharedRuntime === true

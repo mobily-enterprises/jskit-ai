@@ -4,9 +4,9 @@ import { useDisplay } from "vuetify";
 
 // The screen every auth view fills: the whole window below the shell's banners. On a phone (under 600px) the card is
 // the screen; wider, it is a card on the surface, centred, its top fixed so nothing moves as a view changes its mode.
-// The app's brand, when it gives one, is a pane beside the card on expanded windows (960px and wider) and a compact row
-// above it below that, lined up with the card; the slot gets { compact } to tell them apart. The page's one h1 is the
-// card's.
+// The app's brand, when it gives one, is a pane beside the card on expanded windows (960px and wider), on
+// surface-container so the screen's one focal point in colour stays its main action, and a compact row above it below
+// that, lined up with the card; the slot gets { compact } to tell them apart. The page's one h1 is the card's.
 const slots = useSlots();
 const { width } = useDisplay();
 const compact = computed(() => width.value < 960);
@@ -69,8 +69,8 @@ const hasBrand = computed(() => Boolean(slots.brand));
   min-width: 18rem;
   min-height: var(--auth-screen-height);
   padding: 48px;
-  background-color: rgb(var(--v-theme-primary-container));
-  color: rgb(var(--v-theme-on-primary-container));
+  background-color: rgb(var(--v-theme-surface-container));
+  color: rgb(var(--v-theme-on-surface));
 }
 
 /* The card's top is fixed, not centred: a mode with fewer fields keeps it where it was. */

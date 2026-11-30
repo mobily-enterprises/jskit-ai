@@ -352,8 +352,10 @@ test("OAuth buttons name their provider in the sign-in sentence", () => {
   state.showRememberedAccount.value = true;
   state.rememberedAccountDisplayName.value = "Ada";
   assert.equal(actions.oauthProviderButtonLabel(github), "Continue with GitHub as Ada");
+  // Create account says its own sentence (jskit.auth.login.oauth.register, "Continue with {provider}" in English), for
+  // a new account rather than the remembered one.
   state.isRegister.value = true;
-  assert.equal(actions.oauthProviderButtonLabel(github), "Register with GitHub");
+  assert.equal(actions.oauthProviderButtonLabel(github), "Continue with GitHub");
 });
 
 for (const refusal of [

@@ -44,8 +44,10 @@ const openSection = computed(() => {
   return sectionValues.value.includes(section) ? section : "";
 });
 const { isExpanded, isLarge } = useShellWindowSizeClass();
+// The list beside the open section (expanded and large windows), or alone, each row opening its section's page.
+const twoPane = computed(() => isExpanded.value || isLarge.value);
 const shownSection = computed(() => {
-  const value = openSection.value || (isExpanded.value || isLarge.value ? defaultSection.value : "");
+  const value = openSection.value || (twoPane.value ? defaultSection.value : "");
   return sections.value.find((section) => section.value === value) || null;
 });
 
@@ -61,7 +63,7 @@ function sectionTarget(value) {
 </script>
 
 <template>
-  <section class="settings-view py-2 py-md-4">
+  <section class="settings-view py-2 py-md-4" :class="{ 'settings-view--two-pane': twoPane }">
     <ShellPageActions v-if="showsDone">
       <ShellPageAction
         :label="t('jskit.users.accountSettings.done')"
@@ -101,31 +103,59 @@ function sectionTarget(value) {
                   <span v-else class="text-title-medium">{{ runtime.profile.initials.value }}</span>
                 </v-avatar>
                 <div class="settings-account__names">
-                  <p class="settings-account__name text-title-medium">{{ runtime.profile.form.displayName }}</p>
+                  <p class="settings-account__name text-headline-small">{{ runtime.profile.form.displayName }}</p>
                   <p class="settings-account__email text-body-medium on-surface-variant">{{ runtime.profile.form.email }}</p>
                 </div>
               </div>
               <v-list nav class="settings-section-list">
+                <!-- A row's name is its section's title; its summary, the line under it, is the row's description. -->
                 <v-list-item
                   v-for="section in sections"
                   :key="section.value"
                   class="settings-section-list__item"
-                  :title="text(section.title)"
                   :to="sectionTarget(section.value)"
                   :active="isShown(section)"
+                  :aria-labelledby="`settings-section-${section.value}-title`"
+                  :aria-describedby="section.summary ? `settings-section-${section.value}-summary` : undefined"
                 >
                   <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section; the
-                       open section's tile turns secondary, so it stands out of its pill as well as its bold label. -->
+                       open section's tile joins its pill, the selected item's indicator, its icon in on-secondary-container. -->
                   <template #prepend>
-                    <v-avatar :color="isShown(section) ? 'secondary' : 'primary-container'" rounded="lg" size="40">
-                      <v-icon :icon="section.icon" :color="isShown(section) ? 'on-secondary' : 'on-primary-container'" size="24" />
+                    <v-avatar
+                      :color="isShown(section) ? undefined : 'primary-container'"
+                      :class="{ 'settings-section-list__tile--open': isShown(section) }"
+                      rounded="lg"
+                      size="40"
+                    >
+                      <v-icon
+                        :icon="section.icon"
+                        :color="isShown(section) ? 'on-secondary-container' : 'on-primary-container'"
+                        size="24"
+                      />
                     </v-avatar>
+                  </template>
+                  <template #title>
+                    <span :id="`settings-section-${section.value}-title`">{{ text(section.title) }}</span>
+                  </template>
+                  <template v-if="section.summary" #subtitle>
+                    <span :id="`settings-section-${section.value}-summary`">{{ text(section.summary) }}</span>
+                  </template>
+                  <!-- A row that opens its section's page ends in a chevron; beside the open section it selects in place. -->
+                  <template v-if="!twoPane" #append>
+                    <v-icon icon="$chevronRight" color="on-surface-variant" />
                   </template>
                 </v-list-item>
               </v-list>
             </template>
             <template #detail>
               <div v-if="shownSection" :key="shownSection.value" class="settings-section-detail">
+                <!-- The open section is headed by its tile and its title, as its row in the list is. -->
+                <div class="settings-section-heading" data-testid="account-settings-section-heading">
+                  <v-avatar color="primary-container" rounded="lg" size="40">
+                    <v-icon :icon="shownSection.icon" color="on-primary-container" size="24" />
+                  </v-avatar>
+                  <h2 class="settings-section-heading__title text-title-large">{{ text(shownSection.title) }}</h2>
+                </div>
                 <component
                   :is="shownSection.component"
                   v-bind="shownSection.usesSharedRuntime ? { runtime } : undefined"
@@ -144,8 +174,40 @@ function sectionTarget(value) {
   overflow: hidden;
 }
 
+/* The list starts at the page's margin, under the bar's Up arrow: no padding of its own. */
 .settings-panel__body {
-  padding: 1rem;
+  padding: 0;
+}
+
+.settings-section-list.v-list {
+  padding-inline: 0;
+}
+
+/* Alone, a row starts at the page's margin; beside the open section, its pill leaves room around the tile. */
+.settings-section-list .settings-section-list__item {
+  --settings-item-inset: 0px;
+  padding-inline: var(--settings-item-inset);
+}
+
+.settings-view--two-pane .settings-section-list .settings-section-list__item,
+.settings-view--two-pane .settings-account {
+  --settings-item-inset: 12px;
+}
+
+/* The open section's tile is its pill's: no fill of its own. */
+.settings-section-list__tile--open {
+  background: transparent;
+}
+
+.settings-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 1rem 1rem 0;
+}
+
+.settings-section-heading__title {
+  margin: 0;
 }
 
 /* The selected section is Material 3's pill indicator in secondary-container, as the shell's navigation draws it, and
@@ -169,10 +231,11 @@ function sectionTarget(value) {
 
 /* The account, above the list and lined up with its items' tiles. */
 .settings-account {
+  --settings-item-inset: 0px;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 8px 8px 16px;
+  padding: 8px var(--settings-item-inset) 16px;
 }
 
 .settings-account__names {

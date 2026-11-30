@@ -161,6 +161,10 @@ Exports
 - `namesAuthFields(icons)`
 - `resolveAuthFieldIcons(icons)`
 
+### `src/client/lib/personInitials.js`
+Exports
+- `personInitials(name)`
+
 ### `src/client/lib/profileMenuLinkTarget.js`
 Exports
 - `appendAccountReturnToIfNeeded(target = "", { placementContext = null, currentFullPath = "", currentPath = "", currentHref = "" } = {})`

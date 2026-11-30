@@ -25,6 +25,7 @@ Exports
 Local functions
 - `normalizeSectionTitle(value)`
 - `resolveSectionIcon(value, icon)`
+- `resolveSectionSummary(value, summary)`
 - `stopListening()`
 
 ### `src/client/bootstrap/user-bootstrap-handler.js`

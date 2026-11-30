@@ -14,7 +14,6 @@
           "confirmEmail": "Confirm your email"
         },
         "subtitle": {
-          "register": "Create an account to get started.",
           "forgot": "We will send password reset instructions to your email.",
           "otp": "Request a one-time login code and verify it below.",
           "confirmEmailSentTo": "Open the confirmation link sent to {email} to finish signing in.",
@@ -23,15 +22,15 @@
         },
         "submit": {
           "login": "Sign in",
-          "register": "Register",
+          "register": "Create account",
           "forgot": "Send reset instructions",
           "otp": "Verify code",
           "confirmEmail": "Continue"
         },
         "mode": {
-          "label": "Sign in or register",
+          "label": "Sign in or create an account",
           "signIn": "Sign in",
-          "register": "Register"
+          "register": "Create account"
         },
         "field": {
           "email": "Email",
@@ -64,7 +63,7 @@
           "rememberDevice": "Remember this account on this device"
         },
         "oauth": {
-          "register": "Register with {provider}",
+          "register": "Continue with {provider}",
           "continue": "Continue with {provider}",
           "continueAs": "Continue with {provider} as {name}",
           "providerFallback": "OAuth provider",
@@ -72,7 +71,7 @@
           "divider": "or"
         },
         "forgotPassword": "Forgot password?",
-        "useOtp": "Use one-time code",
+        "useOtp": "Email me a sign-in code",
         "sendOtp": "Send one-time code",
         "backToSignIn": "Sign in",
         "rememberedPassword": "Remembered your password?",
@@ -137,11 +136,11 @@
         "failedTryAgain": "Sign out failed. Please try again.",
         "failed": "Sign out failed.",
         "retry": "Retry sign out",
-        "goToLogin": "Sign in",
         "sessionStillActive": "Sign out did not complete because the session is still authenticated.",
         "serverSessionActive": "Logout did not terminate the server session.",
         "failedTitle": "Sign-out didn't finish",
-        "failedExplain": "This device may still be signed in to your account. Try again before you leave it."
+        "failedExplain": "This device may still be signed in to your account. Try again before you leave it.",
+        "backToApp": "Back to the app"
       },
       "profile": {
         "guest": "Guest"

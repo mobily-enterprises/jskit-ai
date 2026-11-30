@@ -15,7 +15,7 @@ const AUTH_TITLE_BY_MODE = Object.freeze({
 
 const AUTH_SUBTITLE_BY_MODE = Object.freeze({
   [LOGIN_MODE]: "",
-  [REGISTER_MODE]: "jskit.auth.login.subtitle.register",
+  [REGISTER_MODE]: "",
   [FORGOT_MODE]: "jskit.auth.login.subtitle.forgot",
   [OTP_MODE]: "jskit.auth.login.subtitle.otp"
 });

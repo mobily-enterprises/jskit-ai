@@ -3,6 +3,7 @@ import { computed } from "vue";
 import ShellOutlet from "@jskit-ai/shell-web/client/components/ShellOutlet";
 import { useShellTopRightLabels } from "@jskit-ai/shell-web/client/composables/useShellTopRightLabels";
 import { useWebPlacementContext } from "@jskit-ai/shell-web/client/placement";
+import { personInitials } from "../lib/personInitials.js";
 import { useAuthStore } from "../stores/useAuthStore.js";
 import { useJskitText } from "../i18n.js";
 
@@ -44,23 +45,8 @@ const avatarUrl = computed(() => {
   return value;
 });
 
-const initials = computed(() => {
-  const text = String(displayName.value || "").trim();
-  if (!text) {
-    return "G";
-  }
-
-  const words = text
-    .split(/\s+/)
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-
-  if (words.length > 1) {
-    return `${words[0][0]}${words[1][0]}`.toUpperCase();
-  }
-
-  return text.slice(0, 2).toUpperCase();
-});
+// "G" (a guest) for no name.
+const initials = computed(() => personInitials(displayName.value) || "G");
 
 const compactName = computed(() => (avatarUrl.value ? displayName.value : `${initials.value} ${displayName.value}`));
 

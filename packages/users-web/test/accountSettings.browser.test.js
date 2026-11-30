@@ -193,14 +193,15 @@ test("settings read again keep an unsaved display name, take the rest, and say w
   const { page } = api;
   await page.goto("/account/profile");
   const name = page.getByLabel("Display name");
-  const email = page.getByLabel("Email", { exact: true });
+  // The email is a value to read, which the sign-in account manages: the read shows the server's.
+  const email = page.getByTestId("account-email");
   await expect(name).toHaveValue("Ada");
 
   await name.fill("Ada Lovelace");
   current = settings({ profile: { ...current.profile, displayName: "Countess Ada", email: "countess@example.com" } });
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
 
-  await expect(email).toHaveValue("countess@example.com");
+  await expect(email).toContainText("countess@example.com");
   await expect(name).toHaveValue("Ada Lovelace");
   const notice = page.locator(".account-settings-section").getByRole("status");
   await expect(notice).toContainText("Display name changed to “Countess Ada” while you were editing.");
@@ -252,7 +253,8 @@ test("a phone shows the section list and one section at a time, and Up returns t
   await wide.page.goto("/account");
   await expect(wide.page.getByRole("link", { name: "Preferences" })).toBeVisible();
   await expect(wide.page.getByLabel("Display name")).toBeVisible();
-  await expect(wide.page.locator(".settings-section-list__item.v-list-item--active")).toHaveText("Profile");
+  // The open row is Profile's: its name is its title, and the line under it its description.
+  await expect(wide.page.locator(".settings-section-list__item.v-list-item--active")).toHaveAccessibleName("Profile");
   await wide.page.getByRole("link", { name: "Preferences" }).click();
   await wide.page.waitForURL("**/account/preferences");
   await expect(wide.page.getByRole("link", { name: "Profile" })).toBeVisible();

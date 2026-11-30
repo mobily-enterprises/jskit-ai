@@ -9,6 +9,7 @@ import {
   resolveSurfacePathFromPlacementContext
 } from "@jskit-ai/shell-web/client/placement";
 import { useShellWebErrorRuntime } from "@jskit-ai/shell-web/client/error";
+import { personInitials } from "@jskit-ai/auth-web/client/lib/personInitials";
 import { ROUTE_VISIBILITY_PUBLIC } from "@jskit-ai/kernel/shared/support/visibility";
 import { userProfileContract } from "@jskit-ai/users-core/shared/resources/userProfileResource";
 import { userSettingsContract } from "@jskit-ai/users-core/shared/resources/userSettingsResource";
@@ -132,11 +133,10 @@ function useAccountSettingsRuntime() {
   });
   const savedLocale = ref("");
 
-  const profileInitials = computed(() => {
-    const fallback = t("jskit.users.accountSettings.profile.initialsFallback");
-    const source = String(profileForm.displayName || profileForm.email || fallback).trim();
-    return source.slice(0, 2).toUpperCase() || fallback;
-  });
+  // The account control's initials for the same person (auth-web's rule).
+  const profileInitials = computed(
+    () => personInitials(profileForm.displayName || profileForm.email) || t("jskit.users.accountSettings.profile.initialsFallback")
+  );
 
   const themeOptions = computed(() => translateOptions(THEME_OPTIONS));
   const localeOptions = computed(() => resolveLocaleOptions(savedLocale.value));

@@ -9,14 +9,14 @@
       variant="flat"
       :rounded="isMobileViewport ? false : undefined"
     >
-      <v-card-text class="email-change-content">
-        <h1 class="mb-5" :class="text.title">{{ t("jskit.auth.emailChange.title") }}</h1>
+      <v-card-text class="email-change-content" :class="{ 'email-change-content--mobile': isMobileViewport }">
+        <h1 class="email-change-title mb-5" :class="text.title">{{ t("jskit.auth.emailChange.title") }}</h1>
         <v-progress-linear v-if="status === 'checking'" indeterminate color="primary" />
         <v-alert v-else :type="status === 'done' ? 'success' : 'error'" variant="tonal">
           {{ message }}
         </v-alert>
         <div v-if="status !== 'checking'" class="mt-4 d-flex justify-end">
-          <UiButton emphasis="low" tone="neutral" href="/">
+          <UiButton emphasis="low" href="/">
             {{ t("jskit.auth.emailChange.continue") }}
           </UiButton>
         </div>
@@ -53,5 +53,14 @@ const { status, message } = useEmailChangeView();
 
 .email-change-content {
   padding: 28px;
+}
+
+.email-change-content--mobile {
+  padding: calc(24px + var(--auth-screen-top-inset, 0px)) 20px calc(32px + env(safe-area-inset-bottom, 0px));
+}
+
+/* The title starts where every auth screen's does: no browser margin above it. */
+.email-change-title {
+  margin-top: 0;
 }
 </style>

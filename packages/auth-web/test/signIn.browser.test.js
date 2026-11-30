@@ -750,6 +750,18 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
   await page.waitForURL("**/auth/login?returnTo=%2Fhome");
   await expect(page.locator(".login-screen--mobile")).toHaveCount(1);
   await finish(api);
+
+  // Back to the app keeps its word: a device the failure left signed in reaches the page it came from, as sign-in
+  // sends a signed-in session on.
+  const stillSignedIn = await openApp({
+    session: SIGNED_IN,
+    viewport: { width: 390, height: 844 },
+    routes: { "POST /api/logout": deny(503, "Sign-out service down.") }
+  });
+  await stillSignedIn.page.goto("/auth/signout?returnTo=/home");
+  await stillSignedIn.page.getByRole("button", { name: "Back to the app" }).click();
+  await waitForHome(stillSignedIn.page);
+  await finish(stillSignedIn);
 });
 
 // Each auth screen's title starts the same distance into its card, so moving between them nothing jumps: a title never
@@ -842,27 +854,36 @@ test("the account control is the avatar alone up to medium width and truncates a
 
 // WCAG 2.5.3 Label in Name: a control's name holds the text it shows, the words a person using speech input says to
 // press it. Up to medium width the account control is a round button named by its aria-label, and without a picture
-// its avatar shows the initials, "A" for the one-word ana.ferreira. axe's label-content-name-mismatch counts every word
-// drawn on the screen, aria-hidden or not, so the name begins with the initials: "A ana.ferreira".
+// its avatar shows the initials, "AF" for Ana Ferreira and "A" for the one-word ana.ferreira. axe's
+// label-content-name-mismatch counts every word drawn on the screen, aria-hidden or not, so the name begins with the
+// initials: "AF Ana Ferreira", "A ana.ferreira". axe judges a shown text of two letters or more; a single letter it
+// leaves to a person (incomplete, axe-core's isHumanInterpretable), so for "A" the name itself is the check.
 test("the account control's name holds the initials it shows on a phone and a tablet: WCAG 2.5.3 (axe label-content-name-mismatch)", options, async () => {
-  const name = "ana.ferreira";
-  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
-    const at = `${viewport.width}px`;
-    const api = await openApp({ session: { ...SIGNED_IN, username: name }, viewport });
-    const { page } = api;
-    await page.goto("/home");
-    const control = page.getByRole("button", { name: /ana\.ferreira/u });
-    await expect(control, `${at}: it shows the initials`).toHaveText("A");
-    await page.addScriptTag({ path: AXE_PATH });
-    const audit = await control.evaluate(async (button) => {
-      const results = await window.axe.run(button, { runOnly: { type: "rule", values: ["label-content-name-mismatch"] } });
-      const nodes = (outcome) => outcome.flatMap((rule) => rule.nodes.map((node) => node.failureSummary ?? node.html));
-      return { violations: nodes(results.violations), incomplete: nodes(results.incomplete), passed: nodes(results.passes).length };
-    });
-    assert.deepEqual({ violations: audit.violations, incomplete: audit.incomplete }, { violations: [], incomplete: [] }, at);
-    assert.equal(audit.passed, 1, `${at}: axe checked the control's name against what it shows`);
-    await expect(control, at).toHaveAccessibleName(`A ${name}`);
-    await finish(api);
+  for (const { name, shows, axeJudges } of [
+    { name: "Ana Ferreira", shows: "AF", axeJudges: true },
+    { name: "ana.ferreira", shows: "A", axeJudges: false }
+  ]) {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
+      const at = `${name} at ${viewport.width}px`;
+      const api = await openApp({ session: { ...SIGNED_IN, username: name }, viewport });
+      const { page } = api;
+      await page.goto("/home");
+      const control = page.getByRole("button", { name });
+      await expect(control, `${at}: it shows the initials`).toHaveText(shows);
+      await page.addScriptTag({ path: AXE_PATH });
+      const audit = await control.evaluate(async (button) => {
+        const results = await window.axe.run(button, { runOnly: { type: "rule", values: ["label-content-name-mismatch"] } });
+        const nodes = (outcome) => outcome.flatMap((rule) => rule.nodes.map((node) => node.failureSummary ?? node.html));
+        return { violations: nodes(results.violations), incomplete: nodes(results.incomplete), passed: nodes(results.passes).length };
+      });
+      assert.deepEqual(audit.violations, [], at);
+      if (axeJudges) {
+        assert.deepEqual(audit.incomplete, [], at);
+        assert.equal(audit.passed, 1, `${at}: axe checked the control's name against what it shows`);
+      }
+      await expect(control, at).toHaveAccessibleName(`${shows} ${name}`);
+      await finish(api);
+    }
   }
 });
 
@@ -873,7 +894,7 @@ test("Sign in and Create account are a segmented button that stays put between t
   const api = await openApp();
   const { page } = api;
   await page.goto("/auth/login");
-  const group = page.getByRole("radiogroup", { name: "Sign in or register" });
+  const group = page.getByRole("radiogroup", { name: "Sign in or create an account" });
   await expect(group).toBeVisible();
   const read = () => group.evaluate((element) => {
     const role = (name) => {
@@ -1226,7 +1247,15 @@ test("sign in and create account put their submit right after the fields, then t
     return button.getBoundingClientRect().top >= divider;
   });
   assert.equal(below, true, "the emailed code comes after the or");
-  await expect(page.getByRole("checkbox", { name: "Remember my email on this device" })).toBeVisible();
+  // The remember choice names what it keeps, the account the next visit welcomes back, and no control but the Email
+  // field has "Email" in its name: an app's browser test finds that field with Playwright's inexact
+  // getByLabel("Email"), as shell-web's environment banner leaves it to the field alone.
+  await expect(page.getByRole("checkbox", { name: "Remember this account on this device" })).toBeVisible();
+  for (const path of ["/auth/login", "/auth/login?mode=register", "/auth/login?mode=forgot"]) {
+    await page.goto(path);
+    await expect(page.getByLabel("Email"), path).toHaveCount(1);
+    await expect(page.getByLabel("Email"), path).toHaveAttribute("type", "email");
+  }
 
   // A new password's rule belongs to its own field: the next field starts clearly after it.
   await page.goto("/auth/login?mode=register");

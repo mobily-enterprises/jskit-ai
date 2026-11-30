@@ -68,6 +68,12 @@
         "signInMethods": {
           "unlinked": "Sign-in method removed.",
           "unlinkFailed": "Unable to remove the sign-in method."
+        },
+        "summary": {
+          "profile": "Name, avatar and email",
+          "preferences": "Theme, language and formats",
+          "notifications": "Updates and alerts we send you",
+          "signInMethods": "Accounts you sign in with"
         }
       },
       "homeTools": {

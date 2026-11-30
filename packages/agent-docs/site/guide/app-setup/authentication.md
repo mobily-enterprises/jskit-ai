@@ -560,8 +560,8 @@ email, and the first account is admitted by its setup code. Those
 registrations sign in at once, with or without a sender, except an invitation
 whose resolver names no email, which confirms when a sender is installed. An
 app that refused the register routes itself, with a 404 hook,
-can drop the hook for this setting. The sign-in page then shows its Register
-tab only to an invited person (an `invitationToken` in its address) and, while
+can drop the hook for this setting. The sign-in page then shows its Create
+account tab only to an invited person (an `invitationToken` in its address) and, while
 the app has no account, to the first one: local auth reports
 `features.password.selfRegister: false` otherwise, and a provider that doesn't
 report it offers registering whenever it supports it.
@@ -1047,8 +1047,9 @@ screen on phones; and each screen's one `h1` ("Sign in", "Create your account",
 "Choose a new password", ...).
 Every app shows its identity there, so a person always sees which app they are
 signing in to. It goes in their `brand` slot, which JSKIT lays out: a pane
-beside the card on wide windows (`primary-container`, its children from top to
-bottom) and a compact row above the card, lined up with it, below 960px. The slot gets `{ compact }`
+beside the card on wide windows (`surface-container`, so the screen's one
+focal point in colour stays its main action; its children from top to bottom)
+and a compact row above the card, lined up with it, below 960px. The slot gets `{ compact }`
 to choose what to show, and holds no heading. The `auth/auth-surface` pattern
 does this already: its pages render the app's view wrappers
 (`src/views/auth/LoginView.vue`, `ResetPasswordView.vue`, `EmailChangeView.vue`,
@@ -1073,9 +1074,12 @@ keeping the name, and its own line about the product in `APP_TAGLINE`.
 Each field has a leading icon: the mail glyph for the email address, the lock
 for a password and the key for a code. A new password's field states its rule
 ("Use at least 8 characters.") before anything is typed. The form's submit
-follows its fields, and the providers come after it, set apart by an "or",
-Google's button with Google's own four-colour mark. A way back to sign-in is
-named "Sign in", beside the question it answers. `DefaultLoginView` and
+follows its fields, and the other ways in come after it, set apart by an "or":
+the providers, Google's button with Google's own four-colour mark, and on sign
+in **Email me a sign-in code**. Creating an account is "Create account" on its
+tab and its submit. A way back to sign-in is named "Sign in", beside the
+question it answers, and every text button's label is in `primary`. Each
+screen's title starts at the same place in its card. `DefaultLoginView` and
 `DefaultResetPasswordView` take `fieldIcons`, naming the fields whose icon the
 app changes (`email`, `password`, `confirmPassword`, `otpCode`,
 `confirmationCode`, `setupCode`) as an icon alias, or `""` for none; the others
@@ -1084,7 +1088,8 @@ the app's `LoginView.vue` wrapper).
 
 A failed sign-out is titled "Sign-out didn't finish", says the device may still
 be signed in, and shows the reason as `DefaultSignOutView`'s own tonal error
-alert, beside **Retry sign out**; `useSignOutView()` gives the shell's error
+alert, above **Retry sign out** and **Back to the app** (`goToLogin`, which
+takes a device still signed in back to its page); `useSignOutView()` gives the shell's error
 runtime nothing, so an own sign-out view shows its `errorMessage` there too.
 The new password page offers **Update password** always: pressed too early, it
 names what is missing beside each field and sends nothing. An expired link
@@ -1257,7 +1262,7 @@ Cancel and then Confirm, in its `actions` slot. A native `<dialog>` opened with
 `text-title-small`, `text-body-large`, `text-body-medium` and
 `text-body-small`.
 
-The fields, the Sign in and Register switch, the remember-me checkbox, the
+The fields, the Sign in and Create account switch, the remember-me checkbox, the
 screen's card and its alerts stay Vuetify components drawn by the app's
 Vuetify theme, so this app still runs Vuetify; an app with no Vuetify writes
 its own screens on the composables above.

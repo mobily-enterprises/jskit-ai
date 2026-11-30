@@ -1,7 +1,8 @@
 <script setup>
 import { computed } from "vue";
 import EditConflictNotice from "@jskit-ai/http-web/client/components/EditConflictNotice";
-import { vPending } from "@jskit-ai/shell-web/client/directives/vPending";
+import ShellPageAction from "@jskit-ai/shell-web/client/components/ShellPageAction";
+import ShellPageActions from "@jskit-ai/shell-web/client/components/ShellPageActions";
 
 const props = defineProps({
   runtime: {
@@ -35,7 +36,18 @@ const conflictItems = computed(() =>
 <template>
   <div class="account-settings-section">
     <div class="account-settings-section__body">
-      <v-form @submit.prevent="preferences.submit" novalidate>
+      <!-- Save is the app bar's primary action, as Material 3 puts a form's Save; it submits this form by its id. -->
+      <ShellPageActions>
+        <ShellPageAction
+          primary
+          label="Save"
+          type="submit"
+          form="account-settings-preferences-form"
+          :loading="preferences.isSaving.value"
+          :pending="preferences.isSaving.value || preferences.isRefreshing.value"
+        />
+      </ShellPageActions>
+      <v-form id="account-settings-preferences-form" @submit.prevent="preferences.submit" novalidate>
         <v-row>
           <v-col cols="12" md="4">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
@@ -137,15 +149,6 @@ const conflictItems = computed(() =>
           </v-col>
         </v-row>
 
-        <v-btn
-          type="submit"
-          color="primary"
-          class="mt-4"
-          :loading="preferences.isSaving.value"
-          v-pending="preferences.isSaving.value || preferences.isRefreshing.value"
-        >
-          Save preferences
-        </v-btn>
         <EditConflictNotice
           :items="conflictItems"
           @accept="preferences.acceptServerValue"

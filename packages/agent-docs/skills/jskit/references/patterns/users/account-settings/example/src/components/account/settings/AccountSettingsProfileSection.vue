@@ -1,7 +1,8 @@
 <script setup>
 import { computed } from "vue";
 import EditConflictNotice from "@jskit-ai/http-web/client/components/EditConflictNotice";
-import { vPending } from "@jskit-ai/shell-web/client/directives/vPending";
+import ShellPageAction from "@jskit-ai/shell-web/client/components/ShellPageAction";
+import ShellPageActions from "@jskit-ai/shell-web/client/components/ShellPageActions";
 
 const props = defineProps({
   runtime: {
@@ -23,7 +24,19 @@ const conflictItems = computed(() =>
 <template>
   <div class="account-settings-section">
     <div class="account-settings-section__body">
-      <v-form @submit.prevent="profile.submit" novalidate>
+      <!-- Save is the app bar's primary action, as Material 3 puts a form's Save; it submits this form by its id. -->
+      <ShellPageActions>
+        <ShellPageAction
+          primary
+          label="Save"
+          type="submit"
+          form="account-settings-profile-form"
+          :loading="profile.isSaving.value"
+          :pending="profile.isSaving.value || profile.isRefreshing.value"
+          :disabled="profile.isDeletingAvatar.value"
+        />
+      </ShellPageActions>
+      <v-form id="account-settings-profile-form" @submit.prevent="profile.submit" novalidate>
         <!-- The avatar in a container colour, at the size the person chose, with its actions beside it. -->
         <div class="d-flex flex-wrap align-center ga-4 mb-6">
           <v-avatar :size="profile.avatar.size" color="primary-container" rounded="circle">
@@ -34,12 +47,12 @@ const conflictItems = computed(() =>
           <div>
             <div class="d-flex flex-wrap ga-2">
               <v-btn
-                variant="tonal"
-                color="secondary"
+                variant="flat"
+                color="secondary-container"
                 :disabled="profile.isSaving.value || profile.isDeletingAvatar.value || profile.isRefreshing.value"
                 @click="profile.openAvatarEditor"
               >
-                Replace avatar
+                {{ profile.avatar.hasUploadedAvatar ? "Change avatar" : "Add avatar" }}
               </v-btn>
               <v-btn
                 v-if="profile.avatar.hasUploadedAvatar"
@@ -59,45 +72,26 @@ const conflictItems = computed(() =>
           </div>
         </div>
 
-        <v-row>
-          <v-col cols="12">
-            <v-text-field
-              v-model="profile.form.displayName"
-              label="Display name"
-              variant="outlined"
-              density="comfortable"
-              autocomplete="nickname"
-              prepend-inner-icon="$person"
-              :readonly="profile.isSaving.value"
-              :error-messages="profile.fieldErrors.displayName"
-            />
-          </v-col>
+        <v-text-field
+          v-model="profile.form.displayName"
+          label="Display name"
+          variant="outlined"
+          density="comfortable"
+          autocomplete="nickname"
+          prepend-inner-icon="$person"
+          :readonly="profile.isSaving.value"
+          :error-messages="profile.fieldErrors.displayName"
+        />
 
-          <v-col cols="12">
-            <v-text-field
-              v-model="profile.form.email"
-              label="Email"
-              variant="outlined"
-              density="comfortable"
-              prepend-inner-icon="$mail"
-              append-inner-icon="$lock"
-              readonly
-              hint="Managed by your sign-in account"
-              persistent-hint
-            />
-          </v-col>
-        </v-row>
-
-        <v-btn
-          type="submit"
-          color="primary"
-          class="mt-4"
-          :loading="profile.isSaving.value"
-          v-pending="profile.isSaving.value || profile.isRefreshing.value"
-          :disabled="profile.isDeletingAvatar.value"
-        >
-          Save profile
-        </v-btn>
+        <!-- The sign-in account manages the email: a value to read, not a field to type in. -->
+        <div class="account-email" data-testid="account-email">
+          <v-icon icon="$mail" color="on-surface-variant" />
+          <div class="account-email__text">
+            <div class="text-body-small on-surface-variant">Email</div>
+            <div class="account-email__value text-body-large">{{ profile.form.email }}</div>
+            <div class="text-body-small on-surface-variant">Managed by your sign-in account</div>
+          </div>
+        </div>
         <EditConflictNotice :items="conflictItems" @accept="profile.acceptServerValue" @keep="profile.keepOwnValue" />
       </v-form>
     </div>
@@ -111,5 +105,21 @@ const conflictItems = computed(() =>
 
 .account-settings-section__body {
   padding: 1rem;
+}
+
+.account-email {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding-inline: 12px;
+}
+
+.account-email__text {
+  min-width: 0;
+}
+
+/* A long address wraps rather than hiding its end. */
+.account-email__value {
+  overflow-wrap: anywhere;
 }
 </style>

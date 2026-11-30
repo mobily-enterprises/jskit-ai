@@ -39,6 +39,7 @@
             :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
             :hint="passwordRule"
             persistent-hint
+            class="reset-field--rule"
             :error-messages="passwordError"
             @click:append-inner="showPassword = !showPassword"
           />
@@ -60,7 +61,7 @@
           </UiButton>
           <div class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
             <span class="on-surface-variant">{{ t("jskit.auth.login.rememberedPassword") }}</span>
-            <UiButton emphasis="low" tone="neutral" href="/auth/login">
+            <UiButton emphasis="low" href="/auth/login">
               {{ t("jskit.auth.resetPassword.backToSignIn") }}
             </UiButton>
           </div>
@@ -76,7 +77,7 @@
           <UiButton emphasis="high" href="/auth/login?mode=forgot">
             {{ t("jskit.auth.resetPassword.requestNewLink") }}
           </UiButton>
-          <UiButton emphasis="low" tone="neutral" href="/auth/login">
+          <UiButton emphasis="low" href="/auth/login">
             {{ t("jskit.auth.resetPassword.backToSignIn") }}
           </UiButton>
         </div>
@@ -130,6 +131,11 @@ const passwordRule = computed(() => t("jskit.auth.password.minLengthHint", { min
 <style scoped>
 .reset-card {
   width: min(520px, 100%);
+}
+
+/* A field that states a rule under it keeps that rule apart from the next field. */
+.reset-field--rule :deep(.v-input__details) {
+  padding-bottom: 8px;
 }
 
 /* On a phone the card is the screen below the brand row, if any. */

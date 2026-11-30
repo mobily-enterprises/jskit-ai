@@ -32,14 +32,18 @@
           :text="errorMessage || t('jskit.auth.signOut.failedTryAgain')"
         />
 
-        <div v-if="status === 'error'" class="d-flex flex-wrap ga-3">
-          <UiButton emphasis="high" class="text-none" @click="retrySignOut">
+        <!-- Retry is the page's main action, as wide as the card like every auth screen's. The way on is the app: a
+             device still signed in reaches it, and one signed out meets sign-in on the way. -->
+        <template v-if="status === 'error'">
+          <UiButton block emphasis="high" size="large" class="text-none" @click="retrySignOut">
             {{ t("jskit.auth.signOut.retry") }}
           </UiButton>
-          <UiButton emphasis="low" tone="neutral" class="text-none" @click="goToLogin">
-            {{ t("jskit.auth.signOut.goToLogin") }}
-          </UiButton>
-        </div>
+          <div class="mt-4 d-flex justify-center">
+            <UiButton emphasis="low" class="text-none" @click="goToLogin">
+              {{ t("jskit.auth.signOut.backToApp") }}
+            </UiButton>
+          </div>
+        </template>
       </v-card-text>
     </v-card>
   </AuthScreen>
@@ -73,6 +77,11 @@ const { status, errorMessage, retrySignOut, goToLogin } = useSignOutView();
 
 .signout-content {
   padding: 28px;
+}
+
+/* The title starts where every auth screen's does: no browser margin above it. */
+.signout-title {
+  margin-top: 0;
 }
 
 .signout-content--mobile {
