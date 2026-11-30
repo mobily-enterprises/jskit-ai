@@ -52,8 +52,9 @@ test("a message sent while its conversation's turn runs waits for that turn to e
 
   // Another tab, or a Stop the server has not finished, sends the next message while the turn still runs.
   const second = f.stream({ messageId: "second", conversationId, input: "And Sunday?" });
-  await delay(100);
-  assert.deepEqual(second.events, [], "The second message waits for the running turn, unrefused");
+  await eventually(() => second.events.length > 0, "The second message's stream starts while it waits");
+  assert.deepEqual(second.events.map(event => [event.type, event.conversationId]), [["meta", conversationId]],
+    "The second message waits for the running turn, unrefused");
   assert.equal(f.model.requests.length, 1, "The model hears nothing of it yet");
 
   assert.equal((await f.stop(conversationId)).body.cancelled, true);
