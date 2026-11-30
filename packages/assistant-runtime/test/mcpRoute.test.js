@@ -65,7 +65,8 @@ test("the MCP endpoint answers JSON-RPC over HTTP POST with the signed-in person
   assert.deepEqual(initialized.json().result.serverInfo, { name: "Books", version: "1" });
 
   const listed = await post(app, { jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.deepEqual(listed.json().result.tools.map((tool) => tool.name), ["demo_books_list"], "the endpoint's own action is no tool");
+  assert.deepEqual(listed.json().result.tools.map((tool) => tool.name), ["demo_books_list", "assistant_result_read"],
+    "the endpoint's own action is no tool");
 
   const called = await post(app, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "demo_books_list", arguments: {} } });
   assert.deepEqual(called.json().result, { content: [{ type: "text", text: "{\"count\":3}" }], isError: false });
@@ -147,7 +148,7 @@ test("the endpoint never offers the actions that change how a person signs in, w
     ]
   });
   const listed = await post(app, { jsonrpc: "2.0", id: 1, method: "tools/list" });
-  assert.deepEqual(listed.json().result.tools.map((tool) => tool.name).sort(), ["demo_books_list", "settings_preferences_update"],
+  assert.deepEqual(listed.json().result.tools.map((tool) => tool.name).sort(), ["assistant_result_read", "demo_books_list", "settings_preferences_update"],
     "the person's other settings stay tools");
   const called = await post(app, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "settings_security_sessions_logout_others", arguments: {} } });
   assert.match(called.json().error.message, /Unknown tool/u);

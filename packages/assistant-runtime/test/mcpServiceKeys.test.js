@@ -119,7 +119,7 @@ test("a service key's call acts as the user it names with that user's rights, ne
   assert.equal(initialized.headers["acting-as-user"], anna.providerUserId, "an email names its user, whose id the caller learns");
 
   const annasTools = await rpc(2, "tools/list", null, as(anna.providerUserId));
-  assert.deepEqual(toolNames(annasTools), ["demo_books_list"], "Anna may not delete, though the key's service user may");
+  assert.deepEqual(toolNames(annasTools), ["assistant_result_read", "demo_books_list"], "Anna may not delete, though the key's service user may");
   const refused = await rpc(3, "tools/call", { name: "demo_books_delete", arguments: {} }, as(anna.providerUserId));
   assert.equal(refused.statusCode, 200, refused.body);
   assert.match(refused.json().error.message, /Unknown tool: demo_books_delete/u);
@@ -130,7 +130,7 @@ test("a service key's call acts as the user it names with that user's rights, ne
   assert.deepEqual(calls.at(-1), { id: "demo.books.list", actor: String(anna.id), via: robot.displayName });
 
   const bobsTools = await rpc(5, "tools/list", null, as("bob@example.com"));
-  assert.deepEqual(toolNames(bobsTools), ["demo_books_delete", "demo_books_list"]);
+  assert.deepEqual(toolNames(bobsTools), ["assistant_result_read", "demo_books_delete", "demo_books_list"]);
   const annotations = Object.fromEntries(bobsTools.json().result.tools.map((tool) => [tool.name, tool.annotations]));
   assert.equal(annotations.demo_books_delete.destructiveHint, true);
   assert.equal(annotations.demo_books_list.readOnlyHint, true);

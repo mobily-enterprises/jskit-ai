@@ -76,7 +76,8 @@ test("an unsaved call runs once from the turn's memory, is never saved, announce
   assert.equal(executions, 2, "A lost outcome is never run again");
   assert.deepEqual(tools.records().map(call => call.id), [SAVED_ID]);
 
-  assert.deepEqual(createConversationTools(hooks).descriptors.map(tool => tool.name), ["numbers_add"], "Not offered unless the caller keeps it");
+  assert.deepEqual(createConversationTools(hooks).descriptors.map(tool => tool.name), ["numbers_add", "assistant_result_read"],
+    "Not offered unless the caller keeps it");
   assert.throws(() => createConversationTools({ ...hooks, toolSet: catalog.resolveToolSet(context, { offerUnsaved: true }) }),
     /offers unsaved tools, whose calls these application tools would save/);
   assert.throws(() => createConversationTools({ ...hooks, offerUnsaved: "yes" }), /explicit server-side boolean/);

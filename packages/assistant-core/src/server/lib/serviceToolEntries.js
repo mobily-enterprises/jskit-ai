@@ -1,6 +1,8 @@
 import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { resolveSchemaTransportSchemaDefinition } from "@jskit-ai/kernel/shared/validators";
+import { longTextNote, normalizeLongTextDeclarations } from "./longTextFields.js";
+import { RESULT_READ_TOOL } from "./toolResultParts.js";
 
 // Which application actions become assistant tools: an action on the automation channel with
 // input and output schemas, minus the barred and excluded ones, each under one unique tool name.
@@ -168,7 +170,12 @@ const DECLARED_HINTS = Object.freeze(["unsaved", "destructive", "sendsOutside"])
 
 function resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput = false } = {}) {
   const entriesByActionId = new Map();
-  for (const action of actions.listDefinitions()) {
+  const definitions = actions.listDefinitions();
+  // What a long-text declaration may name to read on: a query on the automation channel.
+  const readActionIds = new Set(definitions
+    .filter((action) => action && hasAutomationChannel(action) && normalizeText(action.kind).toLowerCase() === "query")
+    .map((action) => normalizeText(action.id).toLowerCase()));
+  for (const action of definitions) {
     if (!action || typeof action !== "object") {
       continue;
     }
@@ -188,6 +195,8 @@ function resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput =
         throw new TypeError(`Action "${actionId}" sets extensions.assistant.${hint} to ${shown}: it must be true or false.`);
       }
     }
+    const longText = normalizeLongTextDeclarations(actionId, action.extensions?.assistant?.longText,
+      (readActionId) => readActionIds.has(normalizeText(readActionId).toLowerCase()));
 
     let assistantExtension = null;
     try {
@@ -215,13 +224,15 @@ function resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput =
     }
 
     const actionVersion = Number(action.version) || 1;
+    const description = assistantExtension.description || `Run ${actionId}.`;
     const actionKey = actionId.toLowerCase();
     const nextEntry = Object.freeze({
       actionId,
       actionVersion,
       kind,
       toolBaseName: actionId,
-      description: assistantExtension.description || `Run ${actionId}.`,
+      // The model learns from the tool itself how its long text comes and how to read on.
+      description: longText.length ? `${description} ${longTextNote(longText)}` : description,
       alwaysAvailable: assistantExtension.alwaysAvailable,
       unsaved: assistantExtension.unsaved,
       hints: Object.freeze({
@@ -233,6 +244,7 @@ function resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput =
       outputDefinition: outputSchema ? outputDefinition : null,
       outputSchema,
       transformResult: assistantExtension.transformResult,
+      longText,
       permission: normalizePermissionSpec(action.permission),
       surfaces: normalizeSurfaceList(action.surfaces)
     });
@@ -251,7 +263,8 @@ function resolveActionToolEntries(
 ) {
   const actionBackedEntries = resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput });
   const barredRules = normalizeBarredActionSet(barredActionIds);
-  const usedToolNames = new Set();
+  // The catalogue's own reading tool keeps its name in every tool set.
+  const usedToolNames = new Set([RESULT_READ_TOOL.name]);
   const entries = [];
 
   for (const actionEntry of actionBackedEntries.values()) {
@@ -290,6 +303,7 @@ function resolveActionToolEntries(
         acceptsWorkspaceSlug: Object.hasOwn(actionEntry.inputSchema.properties || {}, "workspaceSlug"),
         outputDefinition: actionEntry.outputDefinition,
         transformResult: actionEntry.transformResult,
+        longText: actionEntry.longText,
         permission: actionEntry.permission,
         surfaces: actionEntry.surfaces
       })

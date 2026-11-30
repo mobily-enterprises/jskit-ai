@@ -62,16 +62,16 @@ test("assistant tools expose only automation actions allowed for the actor and s
 
   assert.equal(catalog.resolveToolSet({ surface: "admin" }).tools.length, 0);
   assert.deepEqual(
-    catalog.resolveToolSet({ actor: { id: "7" }, surface: "admin" }).tools.map((entry) => entry.actionId),
-    ["demo.books.list"]
+    catalog.resolveToolSet({ actor: { id: "7" }, surface: "admin" }).tools.map((entry) => entry.actionId ?? entry.name),
+    ["demo.books.list", "assistant_result_read"]
   );
   assert.deepEqual(
     catalog.resolveToolSet({
       actor: { id: "7" },
       permissions: ["books.delete"],
       surface: "admin"
-    }).tools.map((entry) => entry.actionId),
-    ["demo.books.delete", "demo.books.list"]
+    }).tools.map((entry) => entry.actionId ?? entry.name),
+    ["demo.books.delete", "demo.books.list", "assistant_result_read"]
   );
 });
 
@@ -84,7 +84,8 @@ test("application tool policy scopes observations and rechecks retained discover
   const catalog = createServiceToolCatalog(actions, {
     isActionAvailable: ({ kind, context }) => kind === "query" || (!context.observation && commandsAllowed)
   });
-  assert.deepEqual(catalog.resolveToolSet({ ...context, observation: true }).tools.map(tool => tool.actionId), ["demo.books.list"]);
+  assert.deepEqual(catalog.resolveToolSet({ ...context, observation: true }).tools.map(tool => tool.actionId ?? tool.name),
+    ["demo.books.list", "assistant_result_read"]);
   const direct = catalog.resolveToolSet(context);
   const discovery = catalog.resolveToolSet(context, { discoveryOnly: true });
   const invoke = (toolName, args) => catalog.executeToolCall({ toolSet: discovery, context, toolName, argumentsText: JSON.stringify(args) });
@@ -140,7 +141,7 @@ test("assistant tools require complete action or explicit assistant contracts", 
     .resolveToolSet({ actor: { id: "7" }, surface: "admin" })
     .tools;
 
-  assert.deepEqual(tools.map((entry) => entry.actionId), ["demo.assistant-output", "demo.complete"]);
+  assert.deepEqual(tools.map((entry) => entry.actionId ?? entry.name), ["demo.assistant-output", "demo.complete", "assistant_result_read"]);
 });
 
 test("assistant-specific result transforms are validated against their explicit contract", async () => {
@@ -717,7 +718,7 @@ test("discovery mode bounds authorized always-available tools", () => {
   assert.equal(toolSet.tools.some((entry) => entry.actionId === "demo.clock-denied.read"), false);
 });
 
-test("discovery pages and persisted tool results stay within configured bounds", async () => {
+test("discovery pages stay within configured bounds, and a contract or result over the limit comes cut, not refused", async () => {
   const definitions = Array.from({ length: 25 }, (_, index) => action({
     id: `demo.items.action-${String(index + 1).padStart(2, "0")}`
   }));
@@ -750,40 +751,34 @@ test("discovery pages and persisted tool results stay within configured bounds",
     maxToolResultBytes: 500
   });
   const contractToolSet = contractCatalog.resolveToolSet(context);
-  assert.deepEqual(await contractCatalog.executeToolCall({
+  const contract = await contractCatalog.executeToolCall({
     toolName: "assistant_action_contract",
     argumentsText: JSON.stringify({ actionId: "demo.large.contract" }),
     context,
     toolSet: contractToolSet
-  }), {
-    ok: false,
-    error: {
-      code: "assistant_tool_contract_too_large",
-      message: "Action contract exceeds the assistant size limit. Narrow the request and try again.",
-      status: 413
-    }
   });
+  assert.equal(contract.ok, true);
+  assert.equal(contract.result.toolResultPart.offset, 0);
+  assert.equal(typeof contract.result.toolResultPart.resultId, "string");
+  assert.ok(Buffer.byteLength(JSON.stringify(contract.result)) <= 500);
 
   const resultCatalog = createServiceToolCatalog(createActions([action({
     id: "demo.large.read",
     output: schema({ value: { type: "string", required: true } }, "replace"),
     execute: async () => ({ value: "x".repeat(1000) })
   })]), {
-    maxToolResultBytes: 200
+    maxToolResultBytes: 600
   });
   const resultToolSet = resultCatalog.resolveToolSet(context);
-  assert.deepEqual(await resultCatalog.executeToolCall({
+  const cut = await resultCatalog.executeToolCall({
     toolName: resultToolSet.tools[0].name,
     context,
     toolSet: resultToolSet
-  }), {
-    ok: false,
-    error: {
-      code: "assistant_tool_result_too_large",
-      message: "Tool result exceeds the assistant size limit. Narrow the request and try again.",
-      status: 413
-    }
   });
+  assert.equal(cut.ok, true);
+  assert.equal(cut.result.toolResultPart.total, JSON.stringify({ value: "x".repeat(1000) }).length);
+  assert.equal(JSON.stringify({ value: "x".repeat(1000) }).startsWith(cut.result.toolResultPart.text), true);
+  assert.ok(Buffer.byteLength(JSON.stringify(cut.result)) <= 600);
 });
 
 test("each tool set carries its catalog's size limits for the calls made with it", () => {
@@ -861,7 +856,8 @@ test("wildcard and empty surfaces match named surfaces without bypassing permiss
     for (const surface of ["admin", "app", "console", "custom"]) {
       const context = { actor: { id: "7" }, surface, permissions: ["books.read"] };
       const toolSet = catalog.resolveToolSet(context);
-      assert.equal(toolSet.tools.length, allowed.includes(surface) ? 1 : 0);
+      assert.deepEqual(toolSet.tools.map((entry) => entry.name),
+        allowed.includes(surface) ? ["demo_books_list", "assistant_result_read"] : []);
       assert.equal(catalog.resolveToolSet({ ...context, permissions: [] }).tools.length, 0);
       if (toolSet.tools.length) {
         const denied = await catalog.executeToolCall({ toolName: toolSet.tools[0].name, toolSet,
@@ -894,7 +890,8 @@ test("catalogue retains unrestricted matching for externally supplied empty surf
     execute: async () => ({ ok: true })
   });
   for (const surface of ["admin", "app", "console", "custom"]) {
-    assert.equal(catalog.resolveToolSet({ actor: { id: "7" }, surface }).tools.length, 1);
+    assert.deepEqual(catalog.resolveToolSet({ actor: { id: "7" }, surface }).tools.map((entry) => entry.name),
+      ["demo_books_list", "assistant_result_read"]);
     assert.equal(catalog.resolveToolSet({ surface }).tools.length, 0);
   }
 });
@@ -959,7 +956,7 @@ test("unsaved actions say so, are offered directly only to a caller that keeps t
     "Only the unsaved action's execution is marked unlogged");
 
   const notKept = catalog.resolveToolSet(context);
-  assert.deepEqual(notKept.tools.map((entry) => entry.actionId), ["demo.books.list"]);
+  assert.deepEqual(notKept.tools.map((entry) => entry.actionId ?? entry.name), ["demo.books.list", "assistant_result_read"]);
   assert.deepEqual(notKept.withheld, [{ name: privateTool.name, actionId: "demo.surveys.open",
     reason: "This assistant does not keep unsaved tool calls out of what it saves, so it is not offered here." }]);
   assert.equal(catalog.resolveToolSet(context, { unsavedRefusal: "This host saves its own history." }).withheld[0].reason,
@@ -981,7 +978,7 @@ test("unsaved actions say so, are offered directly only to a caller that keeps t
   const crowded = createServiceToolCatalog(createActions(definitions), { maxDirectTools: 1 });
   assert.deepEqual(crowded.resolveToolSet(context, { offerUnsaved: true }).tools.map((entry) => entry.name), [...discoveryNames, privateTool.name],
     "Beside discovery an unsaved action is offered directly");
-  assert.deepEqual(crowded.resolveToolSet(context).tools.map((entry) => entry.name), ["demo_books_list"],
+  assert.deepEqual(crowded.resolveToolSet(context).tools.map((entry) => entry.name), ["demo_books_list", "assistant_result_read"],
     "A withheld action does not tip a caller into discovery");
   const many = createServiceToolCatalog(createActions(Array.from({ length: 9 }, (_, index) => action({
     id: `demo.private-${index + 1}.read`, extensions: { assistant: { unsaved: true } } }))), { maxDirectTools: 0 });

@@ -671,7 +671,7 @@ test("the SQL facade stores, streams, exports and logs no unsaved call or result
 
   assert.equal(requests.length, 3);
   assert.match(requests[0].tools.find(tool => tool.function.name === "surveys_open").function.description, /Private: its call and result are kept only for this reply/u);
-  assert.match(requests[0].messages[0].content, /Available tools: inventory_lookup, surveys_open\./u, "The surface's prompt lists the tools its conversation offers");
+  assert.match(requests[0].messages[0].content, /Available tools: inventory_lookup, surveys_open, assistant_result_read\./u, "The surface's prompt lists the tools its conversation offers");
   assert.ok(JSON.stringify(requests[1].messages).includes(PRIVATE.result), "The live turn's model sees the result");
   // The system prompt lists the tools on offer, the same whether or not one is used.
   const later = requests[2].messages.slice(1);
