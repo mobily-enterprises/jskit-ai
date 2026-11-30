@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/shell-web",
-  "version": "0.2.67",
+  "version": "0.2.68",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -53,7 +53,7 @@
     "@jskit-ai/architecture-inspector": "0.1.37"
   },
   "devDependencies": {
-    "@jskit-ai/material-web": "0.1.17",
+    "@jskit-ai/material-web": "0.1.18",
     "@vue/compiler-sfc": "3.5.44"
   },
   "peerDependencies": {

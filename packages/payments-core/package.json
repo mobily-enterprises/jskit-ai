@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/payments-core",
-  "version": "0.2.54",
+  "version": "0.2.55",
   "type": "module",
   "description": "Application-owned payment configuration, subscription access, prepaid top-ups and transactional usage credits.",
   "exports": {
@@ -73,9 +73,9 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.295",
+    "@jskit-ai/database-runtime": "0.1.296",
     "@jskit-ai/kernel": "0.2.38",
-    "@jskit-ai/resource-runtime": "0.2.62"
+    "@jskit-ai/resource-runtime": "0.2.63"
   },
   "peerDependenciesMeta": {
     "@jskit-ai/database-runtime": {
