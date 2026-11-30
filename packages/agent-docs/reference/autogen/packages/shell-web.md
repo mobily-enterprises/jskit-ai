@@ -144,6 +144,10 @@ Local functions
 Exports
 - None
 
+### `src/client/components/ShellPageTitleTrailing.vue`
+Exports
+- None
+
 ### `src/client/components/ShellPrimaryAction.vue`
 Exports
 - None
@@ -371,6 +375,7 @@ Exports
 - `ShellListDetail`
 - `ShellUpButton`
 - `ShellPageTitle`
+- `ShellPageTitleTrailing`
 - `ShellPageActionsTarget`
 - `useShellAppBar`
 - `useShellLayoutState`
@@ -628,6 +633,7 @@ Exports
 - `ICON_BUTTON_WIDTH`
 - `WIDE_BAR_TITLE_FLOOR`
 - `contentWidth(element)`
+- `titleRowWidth(title, wholeTitle)`
 - `wholeTitleWidth(title)`
 - `widthInRow(element)`
 - `widthOfChildren(element)`
@@ -684,11 +690,14 @@ Exports
 Exports
 - `NO_SHELL_NAVIGATION_PRESENTATION`
 - `NO_SHELL_PAGE_ACTIONS_TARGET`
+- `NO_SHELL_PAGE_TITLE_TRAILING_TARGET`
 - `NO_VUETIFY_ICONS`
 - `NO_VUETIFY_LIST`
 - `SHELL_NAVIGATION_PRESENTATION_KEY`
 - `SHELL_PAGE_ACTIONS_ID`
 - `SHELL_PAGE_ACTIONS_TARGET_KEY`
+- `SHELL_PAGE_TITLE_TRAILING_ID`
+- `SHELL_PAGE_TITLE_TRAILING_TARGET_KEY`
 - `VUETIFY_ICONS_KEY`
 - `VUETIFY_LIST_KEY`
 - `filledIconAlias(icon, aliases)`
@@ -854,6 +863,10 @@ Exports
 - None
 Local functions
 - `press(name)`
+
+### `fixtures/adaptive-shell/src/JobPage.vue`
+Exports
+- None
 
 ### `fixtures/adaptive-shell/src/LongActionsPage.vue`
 Exports

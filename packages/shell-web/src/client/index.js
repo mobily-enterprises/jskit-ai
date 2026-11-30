@@ -17,6 +17,7 @@ export { default as ShellPrimaryAction } from "./components/ShellPrimaryAction.v
 export { default as ShellListDetail } from "./components/ShellListDetail.vue";
 export { default as ShellUpButton } from "./components/ShellUpButton.vue";
 export { default as ShellPageTitle } from "./components/ShellPageTitle.vue";
+export { default as ShellPageTitleTrailing } from "./components/ShellPageTitleTrailing.vue";
 export { default as ShellPageActionsTarget } from "./components/ShellPageActionsTarget.vue";
 export { useShellAppBar } from "./composables/useShellAppBar.js";
 export { useShellLayoutState } from "./composables/useShellLayoutState.js";

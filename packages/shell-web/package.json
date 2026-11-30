@@ -32,6 +32,7 @@
     "./client/components/ShellListDetail": "./src/client/components/ShellListDetail.vue",
     "./client/components/ShellUpButton": "./src/client/components/ShellUpButton.vue",
     "./client/components/ShellPageTitle": "./src/client/components/ShellPageTitle.vue",
+    "./client/components/ShellPageTitleTrailing": "./src/client/components/ShellPageTitleTrailing.vue",
     "./client/components/ShellPageActionsTarget": "./src/client/components/ShellPageActionsTarget.vue",
     "./client/composables/useShellAppBar": "./src/client/composables/useShellAppBar.js",
     "./client/composables/useShellLayoutState": "./src/client/composables/useShellLayoutState.js",

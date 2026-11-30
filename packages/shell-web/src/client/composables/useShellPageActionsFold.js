@@ -1,20 +1,13 @@
 import { nextTick, onBeforeUnmount, onMounted, watch } from "vue";
 import { PAGE_TITLE_ID } from "../navigation/shellNavigationRuntime.js";
-import {
-  ICON_BUTTON_WIDTH,
-  WIDE_BAR_TITLE_FLOOR,
-  contentWidth,
-  wholeTitleWidth,
-  widthInRow,
-  widthOfChildren
-} from "../support/appBarWidths.js";
+import { ICON_BUTTON_WIDTH, contentWidth, titleRowWidth, widthInRow, widthOfChildren } from "../support/appBarWidths.js";
 import { resolveFoldedPageActions } from "../support/pageActions.js";
 
 /**
  * The width a top app bar's row leaves its page actions and overflow button beside the title: the row's width less each
- * of its other items, where an item that grows (the title's box, a spacer) needs only the title, or nothing when it is
- * empty. The title needs its whole width when `wholeTitle`, else that up to WIDE_BAR_TITLE_FLOOR, past which it
- * truncates.
+ * of its other items, where an item that grows (the title's box, a spacer) needs only the title's row, or nothing when
+ * it is empty. The title needs its whole width when `wholeTitle`, else that up to WIDE_BAR_TITLE_FLOOR, past which it
+ * truncates, and what the page shows right after it needs its whole width (titleRowWidth).
  * @param {HTMLElement} row
  * @param {HTMLElement} target The actions' box.
  * @param {Element | null} menuButton
@@ -30,8 +23,7 @@ function actionsRoom(row, target, menuButton, wholeTitle) {
     room -= widthInRow(child);
     if (Number.parseFloat(window.getComputedStyle(child).flexGrow) > 0) {
       if (title && child.contains(title)) {
-        const whole = wholeTitleWidth(title);
-        room += contentWidth(child) - (wholeTitle ? whole : Math.min(whole, WIDE_BAR_TITLE_FLOOR));
+        room += contentWidth(child) - titleRowWidth(title, wholeTitle);
       } else if (child.childElementCount === 0 && !child.textContent.trim()) {
         room += child.getBoundingClientRect().width;
       }
@@ -45,7 +37,8 @@ function actionsRoom(row, target, menuButton, wholeTitle) {
  * menu, the last first (resolveFoldedPageActions), never the primary one nor the page's way out (`close`), measured on
  * the bar as drawn, so the overflow button and the bar's own items after the actions always stay on screen. A medium
  * bar keeps its whole title (`wholeTitle`); a wider one has room for its actions, so its title truncates first, down to
- * WIDE_BAR_TITLE_FLOOR. It measures again when the bar's
+ * WIDE_BAR_TITLE_FLOOR. What the page shows right after the title (ShellPageTitleTrailing) counts with the title, at
+ * its whole width (titleRowWidth). It measures again when the bar's
  * content changes (a new title, an action's label, a page's actions), when the bar is resized and when fonts load. A
  * folded action keeps the width it had in the bar (the registry's `widths`); a compact bar folds by its own rule
  * (`enabled`).

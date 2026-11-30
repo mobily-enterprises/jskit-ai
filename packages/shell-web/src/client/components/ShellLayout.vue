@@ -439,7 +439,9 @@ onBeforeUnmount(() => {
   flex: 0 0 auto;
 }
 
-/* The title's box takes the room the bar's items leave, and gives it up before the page actions are clipped. */
+/* The title's box takes the room the bar's items leave, and gives it up before the page actions are clipped. The
+   title's row inside it (ShellPageTitle) holds the title, as wide as its text up to the room it has, then what the
+   page shows after it. */
 .shell-layout__headline {
   flex: 1 1 0;
   min-width: 0;
@@ -448,12 +450,6 @@ onBeforeUnmount(() => {
 
 .shell-layout__headline--leading {
   padding-inline-start: 4px;
-}
-
-/* The title's box is its text, up to the room it has, so the bar can tell how wide the whole title is. */
-.shell-layout__headline :deep(.shell-page-title) {
-  inline-size: fit-content;
-  max-inline-size: 100%;
 }
 
 .shell-layout__page-subtitle {
