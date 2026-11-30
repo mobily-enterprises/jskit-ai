@@ -184,12 +184,12 @@ test("the profile section loads, saves, shows a refused field and removes the av
   await discardQuestion(page).getByRole("button", { name: "Discard" }).click();
   await expect(page.getByTestId("home")).toBeVisible();
 
-  // The list's own page is an inner page of home: the bar's leading button (here the open Profile form's close) is its
-  // only way out, with no Done beside it.
+  // On a wide window the list's own page shows the first section beside the list, as that section's page does, and
+  // its bar is the same: no Up, and Done returns to returnTo.
   await page.goto("/account?returnTo=/home");
   await expect(page.getByLabel("Display name")).toHaveValue("Ada");
-  await expect(page.getByTestId("jskit-shell-back")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Done" })).toHaveCount(0);
+  await expect(page.getByTestId("jskit-shell-back")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Done" })).toHaveAttribute("href", "/home");
   await finish(api);
 });
 
@@ -306,7 +306,15 @@ test("a section's form closes with the bar's X, saves only a change, and asks be
   await name.fill("Ada L");
   await close.click();
   await expect(question).toBeVisible();
-  await expect(question).toContainText("Your changes haven't been saved.");
+  await expect(question).toContainText("Your changes to Profile will be lost.");
+  // The supporting text sits 16dp under the headline, as in a Material 3 dialog.
+  const textGap = await question.evaluate((dialog) => {
+    const title = dialog.querySelector(".v-card-title");
+    const text = dialog.querySelector(".v-card-text p");
+    const titleText = title.getBoundingClientRect().bottom - Number.parseFloat(window.getComputedStyle(title).paddingBottom);
+    return Math.round(text.getBoundingClientRect().top - titleText);
+  });
+  assert.equal(textGap, 16);
   await question.getByRole("button", { name: "Keep editing" }).click();
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(/\/account\/profile$/u);
@@ -332,8 +340,16 @@ test("a section's form closes with the bar's X, saves only a change, and asks be
   await expect(close).toHaveAttribute("data-action", "up");
   await finish(api);
 
-  // Beside the list, choosing another section asks too, and so does closing the tab.
+  // Beside the list, the account's header shows the saved name while the form holds an unsaved one.
   const wide = await openApp();
+  await wide.page.goto("/account/profile");
+  const account = wide.page.getByTestId("account-settings-account");
+  await wide.page.getByLabel("Display name").fill("Grace Hopper");
+  await expect(account.locator(".settings-account__name")).toHaveText("Ada");
+  await expect(account.locator(".v-avatar")).toHaveText("A");
+  await wide.page.getByLabel("Display name").fill("Ada");
+
+  // Choosing another section asks too, and so does closing the tab.
   await wide.page.goto("/account/notifications");
   const saveNotifications = barSave(wide.page, "Save notifications");
   const accountActivity = wide.page.getByLabel("Account activity alerts");
