@@ -59,14 +59,14 @@
           </UiButton>
           <div class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
             <span class="on-surface-variant">{{ t("jskit.auth.login.rememberedPassword") }}</span>
-            <UiButton emphasis="low" href="/auth/login">
+            <UiButton emphasis="low" icon="$login" href="/auth/login">
               {{ t("jskit.auth.resetPassword.backToSignIn") }}
             </UiButton>
           </div>
         </v-form>
 
         <!-- Updated: signing in is the next step. -->
-        <UiButton v-if="status === 'done'" block emphasis="high" href="/auth/login">
+        <UiButton v-if="status === 'done'" block emphasis="high" icon="$login" href="/auth/login">
           {{ t("jskit.auth.resetPassword.backToSignIn") }}
         </UiButton>
 
@@ -75,7 +75,7 @@
           <UiButton emphasis="high" href="/auth/login?mode=forgot">
             {{ t("jskit.auth.resetPassword.requestNewLink") }}
           </UiButton>
-          <UiButton emphasis="low" href="/auth/login">
+          <UiButton emphasis="low" icon="$login" href="/auth/login">
             {{ t("jskit.auth.resetPassword.backToSignIn") }}
           </UiButton>
         </div>

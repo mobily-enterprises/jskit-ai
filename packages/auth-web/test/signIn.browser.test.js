@@ -1410,7 +1410,8 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
       hintLined: Math.round(hint.left) === Math.round(textBox(control.querySelector(".v-label")).left),
       // Nearer its label than Sign in, as a field's message line is to its field; Sign in a group's 24px away.
       nearLabel: (hint.top - textBox(control.querySelector(".v-label")).bottom) * 2 <= submit.top - hint.bottom,
-      submitGap: Math.round(submit.top - hint.bottom) >= 24
+      // Measured box to box, as Material 3 spaces components: a glyph may overhang its line by a pixel.
+      submitGap: Math.round(submit.top - input.closest(".v-input").querySelector(".v-messages").getBoundingClientRect().bottom) >= 24
     };
   });
   assert.deepEqual(target, { layer: [40, 40], row: true, hintLined: true, nearLabel: true, submitGap: true });

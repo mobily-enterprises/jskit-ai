@@ -1050,7 +1050,8 @@ screen on phones; and each screen's one `h1` ("Sign in", "Create your account",
 Every app shows its identity there, so a person always sees which app they are
 signing in to. It goes in their `brand` slot, which JSKIT lays out: a pane
 beside the card on wide windows (`surface-container`, so the screen's one
-focal point in colour stays its main action; its children from top to bottom)
+focal point in colour stays its main action; its children from top to bottom,
+the card's top lined up with the pane's first)
 and a compact row above the card, lined up with it, below 960px. The slot gets `{ compact }`
 to choose what to show, and holds no heading. The `auth/auth-surface` pattern
 does this already: its pages render the app's view wrappers
@@ -1079,8 +1080,8 @@ for a password and the key for a code. A new password's field states its rule
 follows its fields, and the other ways in come after it, set apart by an "or":
 the providers, Google's button with Google's own four-colour mark, and on sign
 in **Email me a sign-in code**. Creating an account is "Create account" on its
-tab and its submit. A way back to sign-in is named "Sign in", beside the
-question it answers, and every text button's label is in `primary`. Buttons
+tab and its submit. A way back to sign-in is named "Sign in", with the sign-in
+icon (`$login`), beside the question it answers, and every text button's label is in `primary`. Buttons
 are Material 3's 40dp and fields its 56dp outlined fields; on a phone the card's
 content and the brand row keep the 16px compact margin. The remember checkbox
 says what it keeps: "Shows your account here next time. It doesn't keep you

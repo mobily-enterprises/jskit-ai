@@ -37,6 +37,8 @@ const hasBrand = computed(() => Boolean(slots.brand));
   /* Start below shell banners shown on a surface without an app bar. */
   --auth-screen-height: calc(100dvh - var(--shell-error-banners-inline-height, 0px));
   --auth-screen-top-inset: env(safe-area-inset-top, 0px);
+  /* The brand pane's padding, which the card's top lines up with beside it. */
+  --auth-brand-pane-padding: 48px;
   position: fixed;
   inset: var(--shell-error-banners-inline-height, 0px) 0 0;
   z-index: 1;
@@ -68,7 +70,7 @@ const hasBrand = computed(() => Boolean(slots.brand));
   gap: 32px;
   min-width: 18rem;
   min-height: var(--auth-screen-height);
-  padding: 48px;
+  padding: var(--auth-brand-pane-padding);
   background-color: rgb(var(--v-theme-surface-container));
   color: rgb(var(--v-theme-on-surface));
 }
@@ -83,6 +85,11 @@ const hasBrand = computed(() => Boolean(slots.brand));
   min-width: 0;
   min-height: var(--auth-screen-height);
   padding: max(32px, 12vh) 24px 32px;
+}
+
+/* Beside the brand pane, the card's top lines up with the app's identity at the pane's top. */
+.auth-screen--branded:not(.auth-screen--compact) .auth-screen__main {
+  padding-top: var(--auth-brand-pane-padding);
 }
 
 .auth-screen--compact .auth-screen__main {
@@ -112,8 +119,8 @@ const hasBrand = computed(() => Boolean(slots.brand));
 }
 
 @media (min-width: 1280px) {
-  .auth-screen__brand-pane {
-    padding: 64px;
+  .auth-screen {
+    --auth-brand-pane-padding: 64px;
   }
 }
 </style>

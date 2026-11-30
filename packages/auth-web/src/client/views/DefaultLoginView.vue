@@ -148,7 +148,7 @@
               >
                 {{ t("jskit.auth.login.confirmEmail.resend") }}
               </UiButton>
-              <UiButton emphasis="low" @click="switchMode('login')">
+              <UiButton emphasis="low" icon="$login" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
               </UiButton>
             </div>
@@ -253,7 +253,7 @@
               :label="t('jskit.auth.login.rememberedAccount.rememberDevice')"
               :hint="t('jskit.auth.login.rememberedAccount.rememberDeviceHint')"
               persistent-hint
-              class="remember-device mb-4"
+              class="remember-device mb-6"
             />
 
             <div v-if="isOtp" class="aux-links d-flex justify-end mb-4">
@@ -363,14 +363,14 @@
 
             <div v-if="isForgot" class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
               <span class="on-surface-variant">{{ t("jskit.auth.login.rememberedPassword") }}</span>
-              <UiButton emphasis="low" @click="switchMode('login')">
+              <UiButton emphasis="low" icon="$login" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
               </UiButton>
             </div>
 
             <div v-else-if="isOtp" class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
               <span class="on-surface-variant">{{ t("jskit.auth.login.otherMethod") }}</span>
-              <UiButton emphasis="low" @click="switchMode('login')">
+              <UiButton emphasis="low" icon="$login" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
               </UiButton>
             </div>
@@ -531,10 +531,16 @@ function toggleConfirmPasswordVisibility() {
   padding: 28px;
 }
 
-/* The remember checkbox's hint starts under its label's text, past the 40dp control, as a checkbox's supporting
-   text does. */
+/* The remember checkbox's row is Material 3's 48dp target, and its hint is its supporting text: under the label's
+   text, past the 40dp control, and drawn up into the row's foot so it sits with the label, not with Sign in below. */
+.remember-device :deep(.v-selection-control) {
+  min-height: 48px;
+}
+
 .remember-device :deep(.v-input__details) {
-  padding-inline: 40px 0;
+  min-height: 0;
+  margin-top: -8px;
+  padding: 0 0 0 40px;
 }
 
 .auth-content--mobile {
