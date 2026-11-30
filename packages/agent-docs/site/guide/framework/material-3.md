@@ -267,7 +267,8 @@ dialog, chip or FAB.
   own pieces, from `@jskit-ai/shell-web/client`. It calls `useShellAppBar()`
   once, so its pages enter the trail and their `ShellPageActions` show in its
   bar, and renders `ShellUpButton` first, then `ShellPageTitle` (the page's one
-  `h1`) and `ShellPageActionsTarget`. A title that is also a switcher, such as a
+  `h1`, with the place right after it where a page's `ShellPageTitleTrailing`
+  shows) and `ShellPageActionsTarget`. A title that is also a switcher, such as a
   project menu, goes in `ShellPageTitle`'s default slot (given `{ title }`) as
   the menu's activator, so it stays the one `h1`. `jskit check` counts it as a
   shell layout, so its inner pages need parents.
@@ -283,8 +284,18 @@ dialog, chip or FAB.
   the whole title, wider bars beside 200px of it (a longer title truncates);
   the rest go there, last first, then top-right items that don't fit, after
   wider bars hide the account's name. Put the most used first.
-- **After the title:** status chips go in `ShellPageTitleTrailing` on large
-  windows, else in the content.
+- **After the title:** a few small status chips that describe the page, such
+  as a record's status, may sit on the title's line right after it, inside
+  `ShellPageTitleTrailing`
+  (`@jskit-ai/shell-web/client/components/ShellPageTitleTrailing`). They stay
+  outside the `h1`, so they are not part of the page's name. The page decides
+  when they show there, from `useShellWindowSizeClass()` (on large windows,
+  `isLarge`), and shows them in a row of its own in the content otherwise. The
+  title truncates first; the bar folds page actions and moves its own items
+  into "More actions" to keep the chips whole, and clips them at its end only
+  when an empty title leaves them too little room. Actions stay in
+  `ShellPageActions`. Outside a layout that owns the bar, the chips render
+  where they are written.
 - **Window size classes:** compact under 600 (navigation bar), medium 600–839
   (navigation rail), expanded 840–1199 and large from 1200 (drawer), read from
   `useShellWindowSizeClass()`
