@@ -360,6 +360,7 @@ Exports
 Exports
 - None
 Local functions
+- `isGoogle(provider)`
 - `oauthProviderName(providerId)`
 - `togglePasswordVisibility()`
 - `toggleConfirmPasswordVisibility()`

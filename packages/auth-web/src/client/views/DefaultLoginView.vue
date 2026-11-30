@@ -214,6 +214,8 @@
               density="comfortable"
               :autocomplete="isRegister ? 'new-password' : 'current-password'"
               :prepend-inner-icon="icons.password || undefined"
+              :hint="isRegister ? passwordRule : undefined"
+              :persistent-hint="isRegister"
               :error-messages="passwordErrorMessages"
               :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
               @click:append-inner="togglePasswordVisibility"
@@ -304,34 +306,6 @@
               </template>
             </div>
 
-            <!-- A provider sign-in that took too long: start it again, to the same page. -->
-            <UiButton
-              v-if="oauthRetryProvider && (isLogin || isRegister)"
-              block
-              emphasis="medium"
-              class="text-none mb-4"
-              data-testid="auth-oauth-retry"
-              :disabled="loading"
-              @click="startOAuthSignIn(oauthRetryProvider)"
-            >
-              {{ t("jskit.auth.login.oauth.tryAgain", { provider: oauthProviderName(oauthRetryProvider) }) }}
-            </UiButton>
-
-            <div v-if="canUseOAuth && (isLogin || isRegister)" class="oauth-actions d-flex flex-column ga-2 mb-4">
-              <UiButton
-                v-for="provider in oauthProviders"
-                :key="provider.id"
-                block
-                emphasis="subtle"
-                tone="neutral"
-                :disabled="loading"
-                :icon="oauthProviderIcon(provider)"
-                class="text-none oauth-provider-button"
-                @click="startOAuthSignIn(provider.id)"
-              >
-                {{ oauthProviderButtonLabel(provider) }}
-              </UiButton>
-            </div>
             <UiButton
               v-if="!isLogin || canUsePasswordLogin"
               data-testid="auth-submit"
@@ -345,14 +319,60 @@
               {{ submitLabel }}
             </UiButton>
 
-            <div v-if="isForgot" class="switch-row mt-4 d-flex flex-wrap align-center justify-space-between ga-3">
+            <!-- The other ways in come after the form's own submit, set apart by an "or". -->
+            <template v-if="(isLogin || isRegister) && (canUseOAuth || oauthRetryProvider)">
+              <div v-if="!isLogin || canUsePasswordLogin" class="oauth-divider my-4" data-testid="auth-oauth-divider" :class="text.caption">
+                <span>{{ t("jskit.auth.login.oauth.divider") }}</span>
+              </div>
+
+              <!-- A provider sign-in that took too long: start it again, to the same page. -->
+              <UiButton
+                v-if="oauthRetryProvider"
+                block
+                emphasis="medium"
+                class="text-none mb-2"
+                data-testid="auth-oauth-retry"
+                :disabled="loading"
+                @click="startOAuthSignIn(oauthRetryProvider)"
+              >
+                {{ t("jskit.auth.login.oauth.tryAgain", { provider: oauthProviderName(oauthRetryProvider) }) }}
+              </UiButton>
+
+              <div v-if="canUseOAuth" class="oauth-actions d-flex flex-column ga-2">
+                <UiButton
+                  v-for="provider in oauthProviders"
+                  :key="provider.id"
+                  block
+                  emphasis="subtle"
+                  tone="neutral"
+                  :disabled="loading"
+                  class="text-none oauth-provider-button"
+                  @click="startOAuthSignIn(provider.id)"
+                >
+                  <!-- Google's "G" in its four colours, as Google's sign-in branding publishes it: a brand's mark is its own
+                       artwork, not an icon in the label's colour. -->
+                  <svg
+                    v-if="isGoogle(provider)"
+                    class="oauth-provider-mark"
+                    viewBox="0 0 48 48"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path v-for="part in GOOGLE_MARK" :key="part.fill" :fill="part.fill" :d="part.d" />
+                  </svg>
+                  {{ oauthProviderButtonLabel(provider) }}
+                </UiButton>
+              </div>
+            </template>
+
+            <div v-if="isForgot" class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
               <span class="on-surface-variant">{{ t("jskit.auth.login.rememberedPassword") }}</span>
               <UiButton emphasis="low" tone="neutral" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
               </UiButton>
             </div>
 
-            <div v-else-if="isOtp" class="switch-row mt-4 d-flex flex-wrap align-center justify-space-between ga-3">
+            <div v-else-if="isOtp" class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
               <span class="on-surface-variant">{{ t("jskit.auth.login.otherMethod") }}</span>
               <UiButton emphasis="low" tone="neutral" @click="switchMode('login')">
                 {{ t("jskit.auth.login.backToSignIn") }}
@@ -368,6 +388,7 @@
 <script setup>
 import { computed } from "vue";
 import { useDisplay } from "vuetify";
+import { AUTH_PASSWORD_MIN_LENGTH } from "@jskit-ai/auth-core/shared/authConstraints";
 import { useShellUi } from "@jskit-ai/shell-web/client/ui";
 import AuthScreen from "./AuthScreen.vue";
 import { useLoginView } from "../composables/useLoginView.js";
@@ -388,7 +409,8 @@ const props = defineProps({
 });
 const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
 
-const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 960 });
+// Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
+const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });
 const { t } = useJskitText();
 // The application's button and type classes, or Material 3's (shell-web's UI kit).
 const { Button: UiButton, text } = useShellUi();
@@ -448,12 +470,42 @@ const {
   submitAuth,
   requestOtpCode,
   resendRegisterConfirmationEmail,
-  oauthProviderIcon,
   startOAuthSignIn,
   oauthProviderButtonLabel,
   signInPausedMinutes,
   oauthRetryProvider
 } = useLoginView({ fallbackReturnTo: props.fallbackReturnTo });
+
+// Google's "G", its four parts in Google's colours (viewBox 0 0 48 48).
+const GOOGLE_MARK = Object.freeze([
+  {
+    fill: "#EA4335",
+    d: "M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19" +
+      "C12.43 13.72 17.74 9.5 24 9.5z"
+  },
+  {
+    fill: "#4285F4",
+    d: "M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6" +
+      "c4.51-4.18 7.09-10.36 7.09-17.65z"
+  },
+  {
+    fill: "#FBBC05",
+    d: "M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24" +
+      "c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+  },
+  {
+    fill: "#34A853",
+    d: "M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91" +
+      "l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+  }
+]);
+
+// A new password's rule, shown under the field before anything is typed.
+const passwordRule = computed(() => t("jskit.auth.password.minLengthHint", { min: AUTH_PASSWORD_MIN_LENGTH }));
+
+function isGoogle(provider) {
+  return String(provider?.id || "").toLowerCase() === "google";
+}
 
 function oauthProviderName(providerId) {
   return oauthProviders.value.find((provider) => provider.id === providerId)?.label || providerId;
@@ -570,6 +622,28 @@ function toggleConfirmPasswordVisibility() {
 
 .oauth-provider-button {
   justify-content: center;
+}
+
+.oauth-provider-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-inline-end: 8px;
+}
+
+/* "or" between two rules in outline-variant. */
+.oauth-divider {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  color: rgb(var(--v-theme-on-surface-variant));
+}
+
+.oauth-divider::before,
+.oauth-divider::after {
+  flex: 1;
+  border-top: 1px solid rgb(var(--v-theme-outline-variant));
+  content: "";
 }
 
 .sign-in-paused {

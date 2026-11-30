@@ -1040,19 +1040,22 @@ the `auth_local_identities` and `auth_local_oauth_attempts` tables.
 
 `@jskit-ai/auth-web` owns the normal auth views, guard runtime, sign-out flow,
 and auth-aware HTTP integration. `DefaultLoginView`, `DefaultResetPasswordView`,
-`DefaultEmailChangeView` and `DefaultSignOutView` fill the window themselves: a card on
-`surface-container` on wide windows, the whole screen on phones, and each
-screen's one `h1` ("Sign in", "Create your account", "Reset password", ...).
+`DefaultEmailChangeView` and `DefaultSignOutView` fill the window themselves: a
+520px card in `surface-container-low` on the `surface`, centred and with its top
+fixed so it stays put as the view changes mode, from 600px wide; the whole
+screen on phones; and each screen's one `h1` ("Sign in", "Create your account",
+"Choose a new password", ...).
 Every app shows its identity there, so a person always sees which app they are
 signing in to. It goes in their `brand` slot, which JSKIT lays out: a pane
 beside the card on wide windows (`primary-container`, its children from top to
-bottom) and a compact row above the card on phones. The slot gets `{ compact }`
+bottom) and a compact row above the card, lined up with it, below 960px. The slot gets `{ compact }`
 to choose what to show, and holds no heading. The `auth/auth-surface` pattern
 does this already: its pages render the app's view wrappers
 (`src/views/auth/LoginView.vue`, `ResetPasswordView.vue`, `EmailChangeView.vue`,
 `SignOutView.vue`),
-and each fills the slot with `src/components/AppBrand.vue`, the app's name as
-`index.html`'s `<title>` spells it. Renaming the app renames both:
+and each fills the slot with `src/components/AppBrand.vue`: the app's mark, its
+name as `index.html`'s `<title>` spells it, and on the pane one line about the
+app. Renaming the app renames both:
 
 ```vue
 <template>
@@ -1064,20 +1067,28 @@ and each fills the slot with `src/components/AppBrand.vue`, the app's name as
 </template>
 ```
 
-An app with a logo or a line about the product puts them in `AppBrand.vue`
-too, keeping the name.
+An app with a logo puts it in `AppBrand.vue` in place of the mark's initial,
+keeping the name, and its own line about the product in `APP_TAGLINE`.
 
 Each field has a leading icon: the mail glyph for the email address, the lock
-for a password and the key for a code. `DefaultLoginView` and
+for a password and the key for a code. A new password's field states its rule
+("Use at least 8 characters.") before anything is typed. The form's submit
+follows its fields, and the providers come after it, set apart by an "or",
+Google's button with Google's own four-colour mark. A way back to sign-in is
+named "Sign in", beside the question it answers. `DefaultLoginView` and
 `DefaultResetPasswordView` take `fieldIcons`, naming the fields whose icon the
 app changes (`email`, `password`, `confirmPassword`, `otpCode`,
 `confirmationCode`, `setupCode`) as an icon alias, or `""` for none; the others
 keep JSKIT's (`<DefaultLoginView :field-icons="{ email: '$person' }">`, in
 the app's `LoginView.vue` wrapper).
 
-A failed sign-out is `DefaultSignOutView`'s own tonal error alert, beside
-**Retry sign out**; `useSignOutView()` gives the shell's error runtime nothing,
-so an own sign-out view shows its `errorMessage` there too.
+A failed sign-out is titled "Sign-out didn't finish", says the device may still
+be signed in, and shows the reason as `DefaultSignOutView`'s own tonal error
+alert, beside **Retry sign out**; `useSignOutView()` gives the shell's error
+runtime nothing, so an own sign-out view shows its `errorMessage` there too.
+The new password page offers **Update password** always: pressed too early, it
+names what is missing beside each field and sends nothing. An expired link
+offers **Send a new link**.
 
 A sign-in lands on the page its `returnTo` names. Without one, or with one
 refused as on another origin or as a sign-in or sign-out page, it lands on

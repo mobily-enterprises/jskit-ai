@@ -10,14 +10,19 @@
       :rounded="isMobileViewport ? false : undefined"
     >
       <v-card-text class="signout-content" :class="{ 'signout-content--mobile': isMobileViewport }">
-        <h1 class="signout-title mb-3" :class="text.title">{{ t("jskit.auth.signOut.title") }}</h1>
+        <!-- The title is the page's state: signing out, or a sign-out that did not finish. -->
+        <h1 class="signout-title mb-3" :class="text.title">
+          {{ status === "error" ? t("jskit.auth.signOut.failedTitle") : t("jskit.auth.signOut.title") }}
+        </h1>
 
         <template v-if="status === 'pending'">
           <p class="on-surface-variant mb-4">{{ t("jskit.auth.signOut.pending") }}</p>
           <v-progress-linear indeterminate color="primary" :aria-label="t('jskit.auth.signOut.pending')" />
         </template>
 
-        <!-- A sign-out that failed is this page's own state, beside its Retry: a tonal error banner with its icon. -->
+        <!-- A sign-out that failed is this page's own state, beside its Retry: what it means for this device, and the
+             reason as a tonal error banner with its icon. -->
+        <p v-if="status === 'error'" class="on-surface-variant mb-4" :class="text.body">{{ t("jskit.auth.signOut.failedExplain") }}</p>
         <v-alert
           v-if="status === 'error'"
           type="error"
@@ -47,7 +52,8 @@ import AuthScreen from "./AuthScreen.vue";
 import { useSignOutView } from "../composables/useSignOutView.js";
 import { useJskitText } from "../i18n.js";
 
-const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 960 });
+// Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
+const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });
 const { t } = useJskitText();
 // The application's button and type classes, or Material 3's (shell-web's UI kit).
 const { Button: UiButton, text } = useShellUi();

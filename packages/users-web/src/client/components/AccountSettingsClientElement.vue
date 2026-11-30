@@ -49,6 +49,10 @@ const shownSection = computed(() => {
   return sections.value.find((section) => section.value === value) || null;
 });
 
+function isShown(section) {
+  return shownSection.value?.value === section.value;
+}
+
 // A section's page keeps the address's returnTo, where Done leads.
 function sectionTarget(value) {
   const returnTo = route.query?.returnTo;
@@ -66,10 +70,6 @@ function sectionTarget(value) {
       />
     </ShellPageActions>
     <div class="settings-panel">
-      <p class="settings-panel__intro text-body-medium on-surface-variant">
-        {{ t("jskit.users.accountSettings.subtitle") }}
-      </p>
-
       <div class="settings-panel__body">
         <template v-if="runtime.loadingSettings.value">
           <v-skeleton-loader type="text@2, list-item-two-line@4" class="mb-4" />
@@ -94,6 +94,17 @@ function sectionTarget(value) {
           <v-progress-linear v-if="runtime.refreshingSettings.value" indeterminate class="mb-4" />
           <ShellListDetail :detail-open="Boolean(openSection)">
             <template #list>
+              <!-- Whose account this is: its avatar in a container colour, its name and its email. -->
+              <div class="settings-account" data-testid="account-settings-account">
+                <v-avatar color="primary-container" size="48">
+                  <v-img v-if="runtime.profile.avatar.effectiveUrl" :src="runtime.profile.avatar.effectiveUrl" cover />
+                  <span v-else class="text-title-medium">{{ runtime.profile.initials.value }}</span>
+                </v-avatar>
+                <div class="settings-account__names">
+                  <p class="settings-account__name text-title-medium">{{ runtime.profile.form.displayName }}</p>
+                  <p class="settings-account__email text-body-medium on-surface-variant">{{ runtime.profile.form.email }}</p>
+                </div>
+              </div>
               <v-list nav class="settings-section-list">
                 <v-list-item
                   v-for="section in sections"
@@ -101,12 +112,13 @@ function sectionTarget(value) {
                   class="settings-section-list__item"
                   :title="text(section.title)"
                   :to="sectionTarget(section.value)"
-                  :active="shownSection?.value === section.value"
+                  :active="isShown(section)"
                 >
-                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section. -->
+                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section; the
+                       open section's tile turns secondary, so it stands out of its pill as well as its bold label. -->
                   <template #prepend>
-                    <v-avatar color="primary-container" rounded="lg" size="40">
-                      <v-icon :icon="section.icon" color="on-primary-container" size="24" />
+                    <v-avatar :color="isShown(section) ? 'secondary' : 'primary-container'" rounded="lg" size="40">
+                      <v-icon :icon="section.icon" :color="isShown(section) ? 'on-secondary' : 'on-primary-container'" size="24" />
                     </v-avatar>
                   </template>
                 </v-list-item>
@@ -132,11 +144,6 @@ function sectionTarget(value) {
   overflow: hidden;
 }
 
-.settings-panel__intro {
-  margin: 0;
-  padding: 1rem 1rem 0;
-}
-
 .settings-panel__body {
   padding: 1rem;
 }
@@ -153,6 +160,31 @@ function sectionTarget(value) {
 .settings-section-list__item.v-list-item--active {
   background: rgb(var(--v-theme-secondary-container));
   color: rgb(var(--v-theme-on-secondary-container));
+}
+
+/* The open section's label is bold as well as on its pill, so the pill's colour is not its only mark. */
+.settings-section-list__item.v-list-item--active :deep(.v-list-item-title) {
+  font-weight: 700;
+}
+
+/* The account, above the list and lined up with its items' tiles. */
+.settings-account {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 8px 16px;
+}
+
+.settings-account__names {
+  min-width: 0;
+}
+
+.settings-account__name,
+.settings-account__email {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Material 3's navigation item label (label-large), not Vuetify's 13px nav list title. */

@@ -2,18 +2,22 @@
 import { computed, useSlots } from "vue";
 import { useDisplay } from "vuetify";
 
-// The screen every auth view fills: the whole window below the shell's banners, its card centred on wide windows
-// and full-bleed on phones. The app's brand, when it gives one, is a pane beside the card on wide windows and a
-// compact row above it on phones; the slot gets { compact } to tell them apart. The page's one h1 is the card's.
+// The screen every auth view fills: the whole window below the shell's banners. On a phone (under 600px) the card is
+// the screen; wider, it is a card on the surface, centred, its top fixed so nothing moves as a view changes its mode.
+// The app's brand, when it gives one, is a pane beside the card on expanded windows (960px and wider) and a compact row
+// above it below that, lined up with the card; the slot gets { compact } to tell them apart. The page's one h1 is the
+// card's.
 const slots = useSlots();
-const { mobile: compact } = useDisplay({ mobileBreakpoint: 960 });
+const { width } = useDisplay();
+const compact = computed(() => width.value < 960);
+const fullBleed = computed(() => width.value < 600);
 const hasBrand = computed(() => Boolean(slots.brand));
 </script>
 
 <template>
   <div
     class="auth-screen"
-    :class="{ 'auth-screen--compact': compact, 'auth-screen--branded': hasBrand }"
+    :class="{ 'auth-screen--compact': compact, 'auth-screen--full-bleed': fullBleed, 'auth-screen--branded': hasBrand }"
     data-testid="auth-screen"
   >
     <aside v-if="hasBrand && !compact" class="auth-screen__brand-pane" data-testid="auth-brand-pane">
@@ -38,16 +42,21 @@ const hasBrand = computed(() => Boolean(slots.brand));
   z-index: 1;
   display: flex;
   overflow-y: auto;
-  background-color: rgb(var(--v-theme-surface-container));
+  /* The card is a container on the surface: darker than it in light, lighter in dark. */
+  background-color: rgb(var(--v-theme-surface));
+}
+
+/* Medium windows: the brand row, then the card, in one column. */
+.auth-screen--compact {
+  flex-direction: column;
 }
 
 /* Phones: the card is the screen, on the card's own surface, with the brand row above it. */
-.auth-screen--compact {
-  flex-direction: column;
+.auth-screen--full-bleed {
   background-color: rgb(var(--v-theme-surface-container-low));
 }
 
-.auth-screen--compact.auth-screen--branded {
+.auth-screen--full-bleed.auth-screen--branded {
   --auth-screen-top-inset: 0px;
 }
 
@@ -64,29 +73,40 @@ const hasBrand = computed(() => Boolean(slots.brand));
   color: rgb(var(--v-theme-on-primary-container));
 }
 
+/* The card's top is fixed, not centred: a mode with fewer fields keeps it where it was. */
 .auth-screen__main {
   display: flex;
   flex: 1.15 1 0;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   min-width: 0;
   min-height: var(--auth-screen-height);
-  padding: 32px 24px;
+  padding: max(32px, 12vh) 24px 32px;
 }
 
 .auth-screen--compact .auth-screen__main {
   flex: 1 0 auto;
+  padding: 24px 24px 32px;
+}
+
+.auth-screen--full-bleed .auth-screen__main {
   align-items: stretch;
-  justify-content: flex-start;
   padding: 0;
 }
 
+/* Above the card, lined up with it: the card's width on a medium window, the screen's on a phone. */
 .auth-screen__brand-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  width: min(520px, 100%);
   min-width: 0;
+  padding: 0 0 16px;
+}
+
+.auth-screen--full-bleed .auth-screen__brand-row {
+  width: auto;
   padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 0;
 }
 

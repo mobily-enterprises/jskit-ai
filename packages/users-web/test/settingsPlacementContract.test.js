@@ -90,10 +90,12 @@ test("package-owned account settings host is placement-backed rather than scaffo
   );
 
   assert.match(source, /useAccountSettingsSections/);
-  // The app bar carries the title, and Done only where Up can't go back; the page keeps only its intro.
+  // The app bar carries the title, and Done only where Up can't go back; the list is headed by the account, with no
+  // line of copy above it.
   assert.match(source, /<ShellPageActions v-if="showsDone">/u);
   assert.match(source, /const showsDone = computed\(\(\) => !canGoUp\.value \|\| !doneTarget\.value\.sameOrigin\);/u);
-  assert.match(source, /settings-panel__intro/);
+  assert.match(source, /data-testid="account-settings-account"/);
+  assert.doesNotMatch(source, /settings-panel__intro/);
   assert.match(source, /useShellPageTitle/);
   assert.doesNotMatch(source, /<h1/u);
   assert.doesNotMatch(source, /AccountSettingsProfileSection|AccountSettingsPreferencesSection|AccountSettingsNotificationsSection/);

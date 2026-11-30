@@ -99,7 +99,9 @@ test("auth profile activator keeps Material 3's 48dp touch target without a fixe
 test("the auth views fill the viewport through AuthScreen: a card on wide windows, the whole screen on phones", () => {
   const read = (name) => readFileSync(fileURLToPath(new URL(`../src/client/views/${name}.vue`, import.meta.url)), "utf8");
   const screen = read("AuthScreen");
-  assert.match(screen, /useDisplay\(\{\s*mobileBreakpoint:\s*960\s*\}\)/);
+  // A brand row instead of a pane below 960px; the card is the whole screen below 600px, a card from there on.
+  assert.match(screen, /const compact = computed\(\(\) => width\.value < 960\);/);
+  assert.match(screen, /const fullBleed = computed\(\(\) => width\.value < 600\);/);
   assert.match(screen, /\.auth-screen\s*\{[\s\S]*position:\s*fixed;/);
   // The full-viewport screen starts below shell banners shown on this bar-less surface.
   assert.match(screen, /\.auth-screen\s*\{[\s\S]*inset:\s*var\(--shell-error-banners-inline-height, 0px\) 0 0;/);
@@ -116,6 +118,7 @@ test("the auth views fill the viewport through AuthScreen: a card on wide window
     assert.match(view, /<template v-if="\$slots\.brand" #brand="brand">\s*<slot name="brand" v-bind="brand" \/>/, name);
     assert.doesNotMatch(view, /<v-main\b|position:\s*fixed/, name);
     assert.match(view, new RegExp(`${card}--mobile`), name);
+    assert.match(view, /useDisplay\(\{\s*mobileBreakpoint:\s*600\s*\}\)/, name);
     // One container treatment: the card's tone against the screen, with no shadow or outline over it.
     assert.match(view, /<v-card\b[^>]*\svariant="flat"/, name);
     assert.doesNotMatch(view, /:?elevation=/, name);

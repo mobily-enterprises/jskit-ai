@@ -111,8 +111,9 @@ test("sign-in and registration draw the app's buttons and type through the kit, 
   await expect(title).toHaveClass(/\bauth-title\b/u);
   await expect(title).toHaveClass(KIT_TEXT);
   assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "high", tone: "accent", size: "large", block: true, icon: "" });
+  // Google's own four-colour mark is drawn in the label, so the kit's button gets no icon alias for it.
   assert.deepEqual(await kitButton(page, "Continue with Google"), {
-    kit: true, emphasis: "subtle", tone: "neutral", size: "default", block: true, icon: "$google"
+    kit: true, emphasis: "subtle", tone: "neutral", size: "default", block: true, icon: ""
   });
   assert.deepEqual(await kitButton(page, "Forgot password?"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
   assert.deepEqual(await materialLeftovers(page, ".auth-card"), []);
@@ -142,7 +143,7 @@ test("sign-in and registration draw the app's buttons and type through the kit, 
   assert.deepEqual(await kitButton(page, "Resend confirmation email"), {
     kit: true, emphasis: "subtle", tone: "neutral", size: "default", block: false, icon: ""
   });
-  assert.deepEqual(await kitButton(page, "Back to sign in"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
+  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
   assert.deepEqual(await materialLeftovers(page, ".auth-card"), []);
   await page.getByRole("button", { name: "Resend confirmation email" }).click();
   await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/resend")).toEqual([{ email: "ada@example.com" }]);
@@ -159,15 +160,15 @@ test("reset password, email change and sign-out draw the app's title and buttons
   assert.deepEqual(await materialLeftovers(page, ".email-change-card"), []);
 
   await page.goto("/auth/signout");
-  await expect(page.getByRole("heading", { level: 1, name: "Signing you out" })).toHaveClass(KIT_TEXT);
+  await expect(page.getByRole("heading", { level: 1, name: "Sign-out didn't finish" })).toHaveClass(KIT_TEXT);
   assert.deepEqual(await kitButton(page, "Retry sign out"), { kit: true, emphasis: "high", tone: "accent", size: "default", block: false, icon: "" });
-  assert.deepEqual(await kitButton(page, "Go to login"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
+  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "neutral", size: "default", block: false, icon: "" });
   assert.deepEqual(await materialLeftovers(page, ".signout-card"), []);
   await page.getByRole("button", { name: "Retry sign out" }).click();
   await expect.poll(() => bodiesOf(api, "POST /api/logout").length).toBe(2);
 
   await page.goto("/auth/reset-password");
-  await expect(page.getByRole("heading", { level: 1, name: "Reset password" })).toHaveClass(KIT_TEXT);
+  await expect(page.getByRole("heading", { level: 1, name: "Choose a new password" })).toHaveClass(KIT_TEXT);
   assert.deepEqual(await materialLeftovers(page, ".reset-card"), []);
   await finish(api);
 });

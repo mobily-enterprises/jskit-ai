@@ -32,7 +32,8 @@ import AuthScreen from "./AuthScreen.vue";
 import { useEmailChangeView } from "../composables/useEmailChangeView.js";
 import { useJskitText } from "../i18n.js";
 
-const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 960 });
+// Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
+const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });
 const { t } = useJskitText();
 // The application's button and type classes, or Material 3's (shell-web's UI kit).
 const { Button: UiButton, text } = useShellUi();
@@ -41,7 +42,7 @@ const { status, message } = useEmailChangeView();
 
 <style scoped>
 .email-change-card {
-  width: min(480px, 100%);
+  width: min(520px, 100%);
 }
 
 /* On a phone the card is the screen below the brand row, if any. */

@@ -682,7 +682,9 @@ test("password recovery exchanges the link, clears it from the address, and upda
   // Update password is always offered: pressed too early, it says why beside each field and sends nothing.
   const sent = api.requests.length;
   await page.getByRole("button", { name: "Update password" }).click();
-  await expect(page.getByText("Password must be at least 8 characters.")).toBeVisible();
+  const newPassword = page.locator(".v-input", { has: page.getByLabel("New password", { exact: true }) });
+  await expect(newPassword).toHaveClass(/\bv-input--error\b/u);
+  await expect(newPassword.getByText("Length must be at least 8 characters.")).toBeVisible();
   await page.getByLabel("New password", { exact: true }).fill("Correct-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).fill("Different-horse-1");
   await expect(page.getByText("Passwords must match.")).toBeVisible();

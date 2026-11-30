@@ -14,7 +14,8 @@ import { useJskitText } from "../i18n.js";
 
 /**
  * The password reset page without its look: it exchanges the recovery link on mount (`status` "checking", then "ready"
- * or "error"), then sets the new password (`submitReset`, then "done"). `DefaultResetPasswordView` renders it in
+ * or "error"), then sets the new password (`submitReset`, then "done"). A submit that `canSubmit` refuses sends nothing
+ * and makes `passwordError` and `confirmPasswordError` name what is missing. `DefaultResetPasswordView` renders it in
  * Material 3; an app with its own design system renders it in its own
  * (`@jskit-ai/auth-web/client/composables/useResetPasswordView`).
  */
@@ -27,6 +28,8 @@ export function useResetPasswordView() {
   const confirmPassword = ref("");
   const showPassword = ref(false);
   const showConfirmPassword = ref(false);
+  // A submit was tried: the fields say what is missing even where nothing was typed.
+  const submitAttempted = ref(false);
 
   const resetPasswordPayload = computed(() => ({
     password: password.value
@@ -35,14 +38,14 @@ export function useResetPasswordView() {
     validateCommandSection(authPasswordResetCommand, "body", resetPasswordPayload.value)
   );
   const passwordError = computed(() => {
-    if (!password.value) {
+    if (!password.value && !submitAttempted.value) {
       return [];
     }
     const message = resolveFieldValidationMessage(resetPasswordValidation.value, "password");
     return message ? [message] : [];
   });
   const confirmPasswordError = computed(() => {
-    if (!confirmPassword.value) {
+    if (!confirmPassword.value && !submitAttempted.value) {
       return [];
     }
     return password.value === confirmPassword.value ? [] : [t("jskit.auth.resetPassword.passwordsMustMatch")];
@@ -74,6 +77,7 @@ export function useResetPasswordView() {
   }
 
   async function submitReset() {
+    submitAttempted.value = true;
     if (!canSubmit.value) {
       return;
     }

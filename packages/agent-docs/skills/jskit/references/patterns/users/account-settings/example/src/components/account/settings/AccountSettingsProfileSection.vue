@@ -24,17 +24,15 @@ const conflictItems = computed(() =>
   <div class="account-settings-section">
     <div class="account-settings-section__body">
       <v-form @submit.prevent="profile.submit" novalidate>
-        <v-row class="mb-2">
-          <v-col cols="12" md="4" class="d-flex flex-column align-center justify-center">
-            <v-avatar :size="profile.avatar.size" color="surface-variant" rounded="circle" class="mb-3">
-              <v-img v-if="profile.avatar.effectiveUrl" :src="profile.avatar.effectiveUrl" cover />
-              <span v-else class="text-title-large">{{ profile.initials.value }}</span>
-            </v-avatar>
-            <div class="text-body-small on-surface-variant">Preview size: {{ profile.avatar.size }} px</div>
-          </v-col>
+        <!-- The avatar in a container colour, at the size the person chose, with its actions beside it. -->
+        <div class="d-flex flex-wrap align-center ga-4 mb-6">
+          <v-avatar :size="profile.avatar.size" color="primary-container" rounded="circle">
+            <v-img v-if="profile.avatar.effectiveUrl" :src="profile.avatar.effectiveUrl" cover />
+            <span v-else class="text-title-large">{{ profile.initials.value }}</span>
+          </v-avatar>
 
-          <v-col cols="12" md="8">
-            <div class="d-flex flex-wrap ga-2 mb-2">
+          <div>
+            <div class="d-flex flex-wrap ga-2">
               <v-btn
                 variant="tonal"
                 color="secondary"
@@ -55,11 +53,11 @@ const conflictItems = computed(() =>
               </v-btn>
             </div>
 
-            <div v-if="profile.selectedAvatarFileName.value" class="text-body-small on-surface-variant mb-2">
+            <div v-if="profile.selectedAvatarFileName.value" class="text-body-small on-surface-variant mt-2">
               Selected file: {{ profile.selectedAvatarFileName.value }}
             </div>
-          </v-col>
-        </v-row>
+          </div>
+        </div>
 
         <v-row>
           <v-col cols="12">
@@ -69,6 +67,7 @@ const conflictItems = computed(() =>
               variant="outlined"
               density="comfortable"
               autocomplete="nickname"
+              prepend-inner-icon="$person"
               :readonly="profile.isSaving.value"
               :error-messages="profile.fieldErrors.displayName"
             />
@@ -80,6 +79,8 @@ const conflictItems = computed(() =>
               label="Email"
               variant="outlined"
               density="comfortable"
+              prepend-inner-icon="$mail"
+              append-inner-icon="$lock"
               readonly
               hint="Managed by your sign-in account"
               persistent-hint

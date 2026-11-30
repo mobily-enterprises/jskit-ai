@@ -12,6 +12,9 @@
       <v-card-text class="reset-content" :class="{ 'reset-content--mobile': isMobileViewport }">
         <div class="reset-header mb-5">
           <h1 class="reset-title" :class="text.title">{{ t("jskit.auth.resetPassword.title") }}</h1>
+          <p v-if="status === 'ready'" class="on-surface-variant mt-2 mb-0" :class="text.body">
+            {{ t("jskit.auth.resetPassword.subtitle") }}
+          </p>
         </div>
 
         <v-alert v-if="errorMessage" type="error" variant="tonal" class="mb-4">
@@ -34,6 +37,8 @@
             autocomplete="new-password"
             :prepend-inner-icon="icons.password || undefined"
             :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
+            :hint="passwordRule"
+            persistent-hint
             :error-messages="passwordError"
             @click:append-inner="showPassword = !showPassword"
           />
@@ -49,12 +54,28 @@
             :error-messages="confirmPasswordError"
             @click:append-inner="showConfirmPassword = !showConfirmPassword"
           />
-          <UiButton block emphasis="high" size="large" type="submit" :pending="loading" :disabled="!canSubmit">
+          <!-- Always offered: pressed too early, it says why beside each field and sends nothing. -->
+          <UiButton block emphasis="high" size="large" type="submit" :pending="loading">
             {{ t("jskit.auth.resetPassword.submit") }}
           </UiButton>
+          <div class="switch-row mt-4 d-flex flex-wrap align-center ga-3">
+            <span class="on-surface-variant">{{ t("jskit.auth.login.rememberedPassword") }}</span>
+            <UiButton emphasis="low" tone="neutral" href="/auth/login">
+              {{ t("jskit.auth.resetPassword.backToSignIn") }}
+            </UiButton>
+          </div>
         </v-form>
 
-        <div v-if="status === 'done' || status === 'error'" class="mt-4 d-flex justify-end">
+        <!-- Updated: signing in is the next step. -->
+        <UiButton v-if="status === 'done'" block emphasis="high" size="large" href="/auth/login">
+          {{ t("jskit.auth.resetPassword.backToSignIn") }}
+        </UiButton>
+
+        <!-- A link that no longer works: a new one, or signing in. -->
+        <div v-if="status === 'error'" class="d-flex flex-wrap ga-2">
+          <UiButton emphasis="high" href="/auth/login?mode=forgot">
+            {{ t("jskit.auth.resetPassword.requestNewLink") }}
+          </UiButton>
           <UiButton emphasis="low" tone="neutral" href="/auth/login">
             {{ t("jskit.auth.resetPassword.backToSignIn") }}
           </UiButton>
@@ -67,6 +88,7 @@
 <script setup>
 import { computed } from "vue";
 import { useDisplay } from "vuetify";
+import { AUTH_PASSWORD_MIN_LENGTH } from "@jskit-ai/auth-core/shared/authConstraints";
 import { useShellUi } from "@jskit-ai/shell-web/client/ui";
 import AuthScreen from "./AuthScreen.vue";
 import { useResetPasswordView } from "../composables/useResetPasswordView.js";
@@ -84,7 +106,8 @@ const props = defineProps({
 });
 const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
 
-const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 960 });
+// Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
+const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });
 const { t } = useJskitText();
 // The application's button and type classes, or Material 3's (shell-web's UI kit).
 const { Button: UiButton, text } = useShellUi();
@@ -98,14 +121,15 @@ const {
   showConfirmPassword,
   passwordError,
   confirmPasswordError,
-  canSubmit,
   submitReset
 } = useResetPasswordView();
+// The new password's rule, shown under the field before anything is typed.
+const passwordRule = computed(() => t("jskit.auth.password.minLengthHint", { min: AUTH_PASSWORD_MIN_LENGTH }));
 </script>
 
 <style scoped>
 .reset-card {
-  width: min(480px, 100%);
+  width: min(520px, 100%);
 }
 
 /* On a phone the card is the screen below the brand row, if any. */

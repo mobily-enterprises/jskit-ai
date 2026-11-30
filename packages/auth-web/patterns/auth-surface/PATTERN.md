@@ -30,10 +30,12 @@ Use the views, auth guard, HTTP client integration, sign-out runtime, providers,
 and Playwright auth helper exported by `@jskit-ai/auth-web`. The sign-in, reset,
 email change and sign-out screens show the app's identity: the pages render the app's view
 wrappers (`src/views/auth/`), and each wrapper fills the default view's `brand`
-slot (given `{ compact }`) with `src/components/AppBrand.vue`, the app's name
-as `index.html`'s `<title>` spells it. JSKIT lays the slot out as a pane beside
-the card on wide windows and a row above it on phones; never restyle the views'
-own classes. Use auth policies from `@jskit-ai/auth-core` for server
+slot (given `{ compact }`) with `src/components/AppBrand.vue`: the app's mark
+(its initial on a `primary` tile, until the app has a logo), its name as
+`index.html`'s `<title>` spells it, and on the pane one line about the app
+(`APP_TAGLINE`). JSKIT lays the slot out as a pane beside the card on wide
+windows and a row above it, lined up with the card, on phones and tablets;
+never restyle the views' own classes. Use auth policies from `@jskit-ai/auth-core` for server
 authorization.
 
 Every application with accounts includes the managed-preview login. It is

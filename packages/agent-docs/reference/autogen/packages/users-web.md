@@ -35,6 +35,7 @@ Exports
 Exports
 - None
 Local functions
+- `isShown(section)`
 - `sectionTarget(value)`
 
 ### `src/client/components/ProfileClientElement.vue`

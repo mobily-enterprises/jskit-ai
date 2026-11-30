@@ -14,7 +14,7 @@
           "confirmEmail": "Confirm your email"
         },
         "subtitle": {
-          "register": "Register to access your workspace.",
+          "register": "Create an account to get started.",
           "forgot": "We will send password reset instructions to your email.",
           "otp": "Request a one-time login code and verify it below.",
           "confirmEmailSentTo": "Open the confirmation link sent to {email} to finish signing in.",
@@ -68,12 +68,13 @@
           "continue": "Continue with {provider}",
           "continueAs": "Continue with {provider} as {name}",
           "providerFallback": "OAuth provider",
-          "tryAgain": "Try again with {provider}"
+          "tryAgain": "Try again with {provider}",
+          "divider": "or"
         },
         "forgotPassword": "Forgot password?",
         "useOtp": "Use one-time code",
         "sendOtp": "Send one-time code",
-        "backToSignIn": "Back to sign in",
+        "backToSignIn": "Sign in",
         "rememberedPassword": "Remembered your password?",
         "otherMethod": "Want to use another method?",
         "signInPaused": {
@@ -111,15 +112,17 @@
         "popupBlocked": "Your browser blocked the sign-in window. Allow pop-ups for this page, then try again."
       },
       "resetPassword": {
-        "title": "Reset password",
+        "title": "Choose a new password",
         "done": "Password updated. Sign in with your new password.",
         "newPassword": "New password",
         "confirmPassword": "Confirm password",
         "submit": "Update password",
-        "backToSignIn": "Back to sign in",
+        "backToSignIn": "Sign in",
         "passwordsMustMatch": "Passwords must match.",
         "recoveryInvalid": "Recovery link is invalid or expired.",
-        "updateFailed": "Unable to update password."
+        "updateFailed": "Unable to update password.",
+        "subtitle": "You'll sign in with this password from now on.",
+        "requestNewLink": "Send a new link"
       },
       "emailChange": {
         "title": "Confirm your new email",
@@ -134,9 +137,11 @@
         "failedTryAgain": "Sign out failed. Please try again.",
         "failed": "Sign out failed.",
         "retry": "Retry sign out",
-        "goToLogin": "Go to login",
+        "goToLogin": "Sign in",
         "sessionStillActive": "Sign out did not complete because the session is still authenticated.",
-        "serverSessionActive": "Logout did not terminate the server session."
+        "serverSessionActive": "Logout did not terminate the server session.",
+        "failedTitle": "Sign-out didn't finish",
+        "failedExplain": "This device may still be signed in to your account. Try again before you leave it."
       },
       "profile": {
         "guest": "Guest"
@@ -192,6 +197,9 @@
         "remove": {
           "explain": "Enter a code to remove the authenticator app. Pages that ask for a code won't open until you set one up again."
         }
+      },
+      "password": {
+        "minLengthHint": "Use at least {min} characters."
       }
     }
   }
