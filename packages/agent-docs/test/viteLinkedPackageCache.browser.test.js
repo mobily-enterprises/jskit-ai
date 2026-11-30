@@ -167,7 +167,8 @@ test("two browser profiles receive changed exports from a linked application pac
 }, async (t) => {
   const fixture = await createLinkedPackageFixture();
   const port = await reservePort();
-  // The restarted server reuses the first server's dependency cache, as an application's does.
+  // An application's dev server, whose dependency cache this is about: the restarted server reuses the first server's
+  // dependency cache, as an application's does.
   const cacheDir = path.join(fixture.fixtureRoot, "node_modules", ".vite");
   let viteRuntime = null;
   let browser = null;
@@ -181,7 +182,8 @@ test("two browser profiles receive changed exports from a linked application pac
   viteRuntime = await startViteFixture({
     fixtureRoot: fixture.fixtureRoot,
     port,
-    cacheDir
+    cacheDir,
+    devServer: true
   });
   browser = await chromium.launch(createChromiumLaunchOptions());
   const profiles = await Promise.all([
@@ -215,7 +217,8 @@ test("two browser profiles receive changed exports from a linked application pac
   viteRuntime = await startViteFixture({
     fixtureRoot: fixture.fixtureRoot,
     port,
-    cacheDir
+    cacheDir,
+    devServer: true
   });
   await Promise.all(pages.map((page) => assertCurrentModule(page, viteRuntime.baseURL)));
   await Promise.all(profiles.map((profile) => profile.close()));

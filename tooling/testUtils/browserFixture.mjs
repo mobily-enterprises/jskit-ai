@@ -144,10 +144,10 @@ async function stopChild(child) {
 // A port for a server the fixture or its test starts in another process (ports.mjs says why not listen(0)'s).
 const reservePort = () => freePort();
 
-// Vite replaces a shared dependency cache directory under servers still reading it,
-// so no two running servers share one. A fixture's server reuses a directory that a
-// stopped server of the same fixture left in this test process, which keeps later
-// starts warm; the directories are removed when the process exits.
+// A fixture's server builds the fixture into its cache directory (a dev server optimizes its dependencies there), and
+// Vite replaces a shared one under servers still reading it, so no two running servers share one. A fixture's server
+// reuses a directory that a stopped server of the same fixture left in this test process, which keeps a dev server's
+// later starts warm; the directories are removed when the process exits.
 const idleCacheDirs = new Map();
 const processCacheDirs = [];
 
@@ -174,17 +174,22 @@ function returnCacheDir(configPath, cacheDir) {
   idleCacheDirs.set(configPath, idle);
 }
 
-// A fixture server compiles the app's modules before it says it is warm (viteFixtureServer.mjs): seconds on an idle
-// machine, over a minute while many browser test files run at once. It does so under this limit of its own, so the
-// tests' own page loads run against a warm server within their limits.
+// A fixture server builds the app (a dev server compiles its modules) before it says it is warm (viteFixtureServer.mjs):
+// about a second on an idle machine, far more while many browser test files run at once. It does so under this limit of
+// its own, so the tests' own page loads run against a ready server within their limits.
 const WARM_UP_TIMEOUT_MS = 180_000;
 
+/**
+ * Serves a browser fixture's build on 127.0.0.1 (viteFixtureServer.mjs), or, with `devServer`, serves it from Vite's dev
+ * server, for a test of the dev server itself.
+ */
 async function startViteFixture({
   fixtureRoot,
   configFile = "vite.config.mjs",
   env = {},
   port: requestedPort,
-  cacheDir: requestedCacheDir
+  cacheDir: requestedCacheDir,
+  devServer = false
 } = {}) {
   const resolvedFixtureRoot = String(fixtureRoot || "").trim();
   if (!resolvedFixtureRoot) {
@@ -203,7 +208,8 @@ async function startViteFixture({
       VITE_FIXTURE_SERVER,
       configPath,
       String(port),
-      requestedCacheDir || ownCacheDir
+      requestedCacheDir || ownCacheDir,
+      devServer ? "dev" : "build"
     ], {
       cwd: resolvedFixtureRoot,
       env
@@ -240,7 +246,7 @@ function createChromiumLaunchOptions({ env = process.env } = {}) {
 /**
  * One Vite fixture server and one Chromium for all the tests of a file, instead of a new pair for every test. Call it
  * at the top level of the test file; each test calls the function it returns with its own context, `open(t)`, which
- * returns `{ vite, browser }`. Starting the pair warms the server (startViteFixture), so it compiles the app then:
+ * returns `{ vite, browser }`. Starting the pair readies the server (startViteFixture), so it builds the app then:
  * a `beforeEach` hook the fixture adds starts it before the file's first test that runs, outside every test's time
  * limit (node:test starts a test's clock after its hooks). node:test runs no `beforeEach` for a skipped test, so a run
  * without the file's browser flag starts nothing; a `before` hook would run even then. That browser opens pages and

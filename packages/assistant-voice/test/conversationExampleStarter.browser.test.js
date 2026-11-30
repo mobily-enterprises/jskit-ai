@@ -8,10 +8,11 @@ import { fixture } from "./support/conversationExample.js";
 
 // Mount the shipped application, not the canonical binding fixture: a copy of the example with its own Vite config,
 // which proxies to the API port VOICE_EXAMPLE_API_PORT names (3042 unless set). Both servers take free ports, so the
-// test runs beside any other. The copy's Vite server is a warm fixture server of its own (startViteFixture): it compiles
-// the app and optimizes its dependencies into its own cache before the page loads, never inside the page's first
-// navigation, and never in the repository's node_modules/.vite. A beforeEach hook mounts it, so that work stays outside
-// the test's own time limit (node:test starts a test's clock after its hooks, and runs none for a skipped test).
+// test runs beside any other. The copy's Vite server is a fixture server of its own (startViteFixture): it builds the app
+// into its own cache directory, never the repository's node_modules/.vite, and serves the build with the config's proxy,
+// so the page loads a few files, never compiling anything inside its first navigation. A beforeEach hook mounts it, so
+// that work stays outside the test's own time limit (node:test starts a test's clock after its hooks, and runs none for
+// a skipped test).
 let mounted = null;
 beforeEach(async () => {
   mounted ??= mountStarter();
@@ -85,8 +86,8 @@ test("the mounted voice starter shares five standard cards and retains its origi
     page.on("response", response => {
       if (response.status() >= 400) diagnostics.push(`${response.status()} ${response.url()}`);
     });
-    // The first navigation meets a server that has compiled the app and optimized its dependencies already (the
-    // fixture's warm line): a cold one does both inside the navigation, past its limit on a loaded machine.
+    // The first navigation meets a server that has built the app already (the fixture's warm line): a cold dev server
+    // compiled the app and optimized its dependencies inside the navigation, past its limit on a loaded machine.
     assert.match(vite.readOutput(), /jskit fixture server warm/u, "The starter's Vite server is warm before its first navigation");
     await page.goto(origin);
     const card = label => page.getByRole("region", { name: `${label} chat`, exact: true });

@@ -25,7 +25,7 @@ Exports
 - `reservePort()`
 - `sharedBrowserFixture(viteOptions)`
 - `startCapturedProcess(command, args, { cwd, env = {} } = {})`
-- `startViteFixture({ fixtureRoot, configFile = "vite.config.mjs", env = {}, port: requestedPort, cacheDir: requestedCacheDir } = {})`
+- `startViteFixture({ fixtureRoot, configFile = "vite.config.mjs", env = {}, port: requestedPort, cacheDir: requestedCacheDir, devServer = false } = {})`
 - `stopProcess(runtime)`
 Local functions
 - `stopChild(child)`
@@ -57,4 +57,5 @@ Local functions
 Exports
 - None
 Local functions
-- `warm(url)`
+- `serveBuild()`
+- `serveDevelopment()`

@@ -17,7 +17,8 @@ export default defineConfig({
   server: { host: "127.0.0.1", strictPort: true },
   plugins: [vue(), {
     name: "controlled-assistant-api",
-    configureServer(server) {
+    // startViteFixture serves the fixture's build, so this answers from the preview server.
+    configurePreviewServer(server) {
       let streams = [];
       let requests = [];
       let transcript = [];
