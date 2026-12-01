@@ -3,7 +3,7 @@ import { access, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { createOpenCodeServerProcess, openCodeProcessEnvironment } from "../src/server/conversation/openCodeProcess.js";
+import { createOpenCodeServerProcess, openCodeProcessEnvironment, readOpenCodeZenModelIds } from "../src/server/conversation/openCodeProcess.js";
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
 import { eventually } from "./fixtures/eventually.js";
 
@@ -224,4 +224,74 @@ test("a server that needs no packages makes OpenCode's plugin install fail at on
   assert.equal(offline.npm_config_offline, "true");
   assert.equal(offline.npm_config_cache, "/cache/npm-offline");
   assert.equal(offline.npm_config_prefer_offline, undefined);
+});
+
+// Platform release 19's canary (1 Dec 2026, 04:52): OpenCode Zen's current model list was not read within its 5 s, once,
+// and every OpenCode catalogue read and connection check failed with it; the same read answered a few minutes later.
+const ZEN_MODELS = { data: [{ id: "grok-code" }, { id: "big-pickle" }] };
+
+/** A Zen that gives `answers` in turn (a status, a model list, or an error it throws), on a clock its tries move. */
+function zenAnswering(answers, { tookMs = 0 } = {}) {
+  const tries = [];
+  const waits = [];
+  let clock = 0;
+  return {
+    tries,
+    waits,
+    read: () => readOpenCodeZenModelIds({
+      now: () => clock,
+      wait: async (ms) => { waits.push(ms); clock += ms; },
+      async fetchImpl(url, request) {
+        tries.push({ url, aborted: request.signal.aborted });
+        clock += tookMs;
+        const answer = answers[tries.length - 1];
+        if (answer instanceof Error) throw answer;
+        return typeof answer === "number" ? new Response("unavailable", { status: answer }) : new Response(JSON.stringify(answer));
+      }
+    })
+  };
+}
+
+const unread = (tries) => ({
+  status: 503, code: "assistant_opencode_zen_catalog_unavailable", retryable: true,
+  message: "OpenCode Zen's current model list could not be read. Try again.",
+  details: tries
+});
+
+test("OpenCode Zen's model list is read again after 250 ms and 750 ms when Zen answers 503 or 429, or not in time", async () => {
+  const timedOut = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  for (const first of [503, 429, timedOut]) {
+    const zen = zenAnswering([first, 502, ZEN_MODELS]);
+    assert.deepEqual(await zen.read(), ["big-pickle", "grok-code"]);
+    assert.deepEqual(zen.waits, [250, 750]);
+    assert.equal(zen.tries.length, 3);
+    assert.equal(zen.tries[0].url, "https://opencode.ai/zen/v1/models");
+  }
+});
+
+test("OpenCode Zen's model list read stops after three tries and fails with the retryable 503, naming the last answer", async () => {
+  const zen = zenAnswering([503, 503, 503]);
+  await assert.rejects(zen.read(), unread({ tries: 3, lastAnswer: "OpenCode Zen returned HTTP 503." }));
+  assert.deepEqual(zen.waits, [250, 750]);
+  const unreachable = zenAnswering([new TypeError("fetch failed"), new TypeError("fetch failed"), new TypeError("fetch failed")]);
+  await assert.rejects(unreachable.read(), unread({ tries: 3, lastAnswer: "OpenCode Zen could not be reached." }));
+});
+
+test("OpenCode Zen's model list read fails at once on an answer that another read would not change", async () => {
+  for (const [answer, lastAnswer] of [
+    [404, "OpenCode Zen returned HTTP 404."],
+    [{ data: [] }, "OpenCode Zen returned an empty model list."],
+    [{ data: [{ id: "a" }, { id: "a" }] }, "OpenCode Zen returned an invalid model list."]
+  ]) {
+    const zen = zenAnswering([answer, ZEN_MODELS]);
+    await assert.rejects(zen.read(), unread({ tries: 1, lastAnswer }));
+    assert.deepEqual(zen.waits, []);
+  }
+});
+
+test("OpenCode Zen's model list read, its tries and pauses, ends within 10 s", async () => {
+  // Each try takes 4.6 s and answers 503: the second ends at 9.45 s, and a third would start past 10 s.
+  const zen = zenAnswering([503, 503, ZEN_MODELS], { tookMs: 4_600 });
+  await assert.rejects(zen.read(), unread({ tries: 2, lastAnswer: "OpenCode Zen returned HTTP 503." }));
+  assert.deepEqual(zen.waits, [250]);
 });

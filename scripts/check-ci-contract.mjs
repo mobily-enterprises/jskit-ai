@@ -45,6 +45,47 @@ function workflowYamlIssue(workflowName, workflowSource = "") {
   }
 }
 
+// The root scripts that run package data tests, which never skip: each needs TEST_DB_NAME on a server of the run's
+// DB_CLIENT. From 0.2.140 the publish workflow ran `npm run verify` with neither, so its publish check could never pass.
+const DATA_TEST_SCRIPTS = new Set(["verify", "test:packages", "test:postgres"]);
+// The service images that serve each DB_CLIENT, by the image's name (`mariadb:11.4`, `postgres:17`).
+const DATABASE_IMAGES = Object.freeze({ mysql2: /^(?:[\w./-]+\/)?(?:mariadb|mysql)(?:[:@]|$)/u, pg: /^(?:[\w./-]+\/)?postgres(?:[:@]|$)/u });
+const isObject = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+// Each job's steps that run a data-test script with no test database: no TEST_DB_NAME, a DB_CLIENT that is not
+// mysql2 or pg (SQLite in memory runs only `npm run test:sqlite`), or no service of that client in the job. A
+// workflow that is not valid YAML has its own issue.
+function dataTestDatabaseIssues(workflowName, workflowSource = "") {
+  let workflow;
+  try {
+    workflow = loadYaml(String(workflowSource));
+  } catch {
+    return [];
+  }
+  const issues = [];
+  const workflowEnv = isObject(workflow?.env) ? workflow.env : {};
+  for (const [jobId, job] of Object.entries(isObject(workflow?.jobs) ? workflow.jobs : {})) {
+    const images = Object.values(isObject(job?.services) ? job.services : {})
+      .map((service) => String(isObject(service) ? service.image ?? "" : service ?? ""));
+    for (const step of Array.isArray(job?.steps) ? job.steps : []) {
+      const scripts = collectNpmScriptReferences(String(step?.run ?? "")).filter((name) => DATA_TEST_SCRIPTS.has(name));
+      if (scripts.length < 1) continue;
+      const env = { ...workflowEnv, ...(isObject(job.env) ? job.env : {}), ...(isObject(step.env) ? step.env : {}) };
+      const client = String(env.DB_CLIENT ?? "").trim();
+      const served = /^\$\{\{/u.test(client)
+        ? images.some((image) => Object.values(DATABASE_IMAGES).some((pattern) => pattern.test(image)))
+        : Object.hasOwn(DATABASE_IMAGES, client) && images.some((image) => DATABASE_IMAGES[client].test(image));
+      if (String(env.TEST_DB_NAME ?? "").trim() && served) continue;
+      for (const script of new Set(scripts)) {
+        issues.push(`${workflowName} job ${jobId} runs \`npm run ${script}\`, whose data tests need a test database, and ` +
+          "never skip: give the job a MariaDB or PostgreSQL service, and the step DB_CLIENT (mysql2 or pg, matching the " +
+          "service), DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME and TEST_DB_NAME, as verify.yml's verify job does.");
+      }
+    }
+  }
+  return issues;
+}
+
 function collectNpmScriptReferences(workflowSource = "") {
   return [...String(workflowSource).matchAll(/\bnpm\s+run(?:\s+--if-present)?\s+([A-Za-z0-9:_-]+)/gu)]
     .map((match) => match[1]);
@@ -138,6 +179,7 @@ async function collectCiContractIssues({
         issues.push(`${workflowName} runs missing root package script "${scriptName}".`);
       }
     }
+    issues.push(...dataTestDatabaseIssues(workflowName, workflowSource));
     for (const { direct, targets } of collectTestRuns(workflowSource)) {
       if (direct) {
         issues.push(`${workflowName} runs node --test directly; run \`npx jskit test\`, which keeps test files within the machine's test budget.`);

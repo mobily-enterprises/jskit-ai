@@ -3,11 +3,15 @@ import path from "node:path";
 import { fileExists } from "../files.mjs";
 import { formatSkipped, lintSkipped } from "../lint-ignores.mjs";
 import { defaultTestFiles, findTestFiles, missedTestFiles } from "./command.mjs";
-import { excusedWait, scanSource } from "./sources-scan.mjs";
+import { excusedWait, parameterAt, scanSource } from "./sources-scan.mjs";
 
 // The test-source part of plain `jskit check`: what an app's tests, test scripts, CI workflows and Vite config hold that
 // makes a run slow, fragile or unsafe, each found by its shape:
-// - test/fixed-sleep: a test file waits a fixed time instead of for its condition. A timer racing another wait in
+// - test/fixed-sleep: a test file waits a fixed time instead of for its condition: a number of milliseconds, or a
+//   delay computed from numbers, the file's constants, variables or objects' values (`SETTLE_MS * 2`,
+//   `timings.settle`); an own wait()'s only when it comes to a number. A delay that comes to 0 yields a turn, a
+//   string is none, and a parameter of a function around the wait is a helper's, whose callers' waits are read. A
+//   timer racing another wait in
 //   `Promise.race([...])` bounds that wait, and a wait in a loop that re-reads its condition each round is a poll's
 //   interval: neither is reported (sources-scan.mjs). The fixed waits a test needs, a window that proves nothing
 //   happens (no second read within it) or the latency a stand-in simulates, say so on the line before:
@@ -41,14 +45,28 @@ const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/u;
 const MARKER = /^\s*\/\/\s*jskit-test:\s*fixed-wait\b(.*)$/u;
 const MARKER_REASON = /^\s+-\s+\S/u;
 const WAIT_FOR_TIMEOUT = /(?:[\w$]+\.)*waitForTimeout\s*\([^)]*\)/u;
+// A promise that resolves on a timer, up to the timer's delay: `new Promise((resolve) => setTimeout(resolve, `, or
+// `new Promise((r) => { setTimeout(() => r(), `.
 const PROMISE_SLEEP = new RegExp(
   "\\bnew\\s+Promise\\s*\\(\\s*\\(?\\s*([A-Za-z_$][\\w$]*)\\s*\\)?\\s*=>\\s*\\{?\\s*setTimeout\\s*\\(\\s*" +
-  "(?:\\1|\\(\\s*\\)\\s*=>\\s*\\{?\\s*\\1\\s*\\(\\s*\\)\\s*;?\\s*\\}?)\\s*,\\s*(\\d[\\d_]*(?:\\.\\d+)?)\\s*\\)\\s*;?\\s*\\}?\\s*\\)?",
-  "u"
+  "(?:\\1|\\(\\s*\\)\\s*=>\\s*\\{?\\s*\\1\\s*\\(\\s*\\)\\s*;?\\s*\\}?)\\s*,",
+  "gu"
 );
+// After the timer's `)`, the rest of that promise: its executor's `}` and its own `)`.
+const PROMISE_SLEEP_END = /\s*;?\s*\}?\s*\)?/uy;
 // An awaited setTimeout, sleep, delay or pause, its own or an object's (timers.setTimeout), and wait: its own or node's
-// scheduler.wait. Another object's wait is that object's method, such as a fake clock's advance (page.wait(60_000)).
-const AWAITED_SLEEP = /\bawait\s+(?:(?:[A-Za-z_$][\w$]*\.)?(?:setTimeout|sleep|delay|pause)|(?:scheduler\.)?wait)\s*\(\s*(\d[\d_]*(?:\.\d+)?)\s*[,)]/u;
+// scheduler.wait, up to its delay. Another object's wait is that object's method, such as a fake clock's advance
+// (page.wait(60_000)), and an own wait is often a helper that waits for an event (wait("accept", intervene)), so its
+// delay counts only when it comes to a number.
+const AWAITED_SLEEP = /\bawait\s+((?:[A-Za-z_$][\w$]*\.)?(?:setTimeout|sleep|delay|pause)|(?:scheduler\.)?wait)\s*\(/gu;
+// A delay's parts: a number, a name or an object's value (`timings.settle`), an operator or a bracket.
+const DELAY_PART = /\s*(?:(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)|([A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*)|([-+*/%()]))/uy;
+// A name a delay reads, not another's property (`timings`, not `settle`, in `timings.settle`).
+const DELAY_NAME = /(?<![\w$.])[A-Za-z_$][\w$]*/gu;
+// A constant a delay may read (`const SETTLE_MS = 250;`, `const TICK = SETTLE_MS / 5;`), and a variable it may not.
+const CONSTANT = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)/gu;
+const VARIABLE = /\b(?:let|var)\s+([A-Za-z_$][\w$]*)/gu;
+const QUOTES = "\"'`";
 
 // The options of `jskit test` (node's test runner) that take the next argument as their value.
 const VALUE_OPTIONS = new Set([
@@ -107,29 +125,151 @@ const isTestFile = (file) => SOURCE_FILE.test(file) &&
 
 const asNumber = (literal) => Number(String(literal).replace(/_/gu, ""));
 
-/** The fixed wait a line makes, as written, and where it starts; null for none (a zero-delay timer waits for no time). */
-function fixedWait(line) {
-  const waitForTimeout = line.match(WAIT_FOR_TIMEOUT);
-  if (waitForTimeout) return { wait: waitForTimeout[0], column: waitForTimeout.index };
-  for (const pattern of [PROMISE_SLEEP, AWAITED_SLEEP]) {
-    const match = line.match(pattern);
-    if (match && asNumber(match[match.length - 1]) > 0) return { wait: match[0].trim(), column: match.index + match[0].search(/\S/u) };
+/** What arithmetic parts (numbers, operators and brackets) come to, or null for parts that are not arithmetic. */
+function arithmetic(parts) {
+  let at = 0;
+  const factor = () => {
+    const part = parts[at++];
+    if (part === "-" || part === "+") {
+      const value = factor();
+      return part === "-" ? -value : value;
+    }
+    if (part !== "(") return typeof part === "number" ? part : NaN;
+    const value = sum();
+    return parts[at++] === ")" ? value : NaN;
+  };
+  const product = () => {
+    let value = factor();
+    while (["*", "/", "%"].includes(parts[at])) {
+      const operator = parts[at++];
+      const right = factor();
+      value = operator === "*" ? value * right : operator === "/" ? value / right : value % right;
+    }
+    return value;
+  };
+  const sum = () => {
+    let value = product();
+    while (parts[at] === "+" || parts[at] === "-") value = parts[at++] === "+" ? value + product() : value - product();
+    return value;
+  };
+  const value = sum();
+  return at === parts.length && Number.isFinite(value) ? value : null;
+}
+
+/** The number a delay comes to, its names read from `constants`; null for one that reads anything else. */
+function delayValue(expression, constants) {
+  const parts = [];
+  let at = 0;
+  for (;;) {
+    DELAY_PART.lastIndex = at;
+    const part = DELAY_PART.exec(expression);
+    if (!part) break;
+    at = DELAY_PART.lastIndex;
+    if (part[2] && !constants.has(part[2])) return null;
+    parts.push(part[1] ? asNumber(part[1]) : part[2] ? constants.get(part[2]) : part[3]);
   }
-  return null;
+  return expression.slice(at).trim() ? null : arithmetic(parts);
+}
+
+/**
+ * The file's constants a delay may read, each a number: a name declared with const (never let or var, and always to
+ * the same value) to arithmetic of numbers and such constants.
+ */
+function numericConstants(text) {
+  const declared = new Map();
+  const variable = new Set([...text.matchAll(VARIABLE)].map((match) => match[1]));
+  for (const [, name, value] of text.matchAll(CONSTANT)) {
+    if (declared.has(name) && declared.get(name) !== value.trim()) variable.add(name);
+    declared.set(name, value.trim());
+  }
+  const constants = new Map();
+  for (let found = true; found;) {
+    found = false;
+    for (const [name, value] of declared) {
+      const number = constants.has(name) || variable.has(name) ? null : delayValue(value, constants);
+      if (number !== null) constants.set(name, number);
+      found ||= number !== null;
+    }
+  }
+  return constants;
+}
+
+/**
+ * The first argument of the call whose `(` ends at `at`, to its `,` or `)` at its own depth, where it starts, and where
+ * the call ends: past its `)`, or at the line's end when it goes on to the next line; null when the argument does.
+ */
+function callArgument(line, at) {
+  const start = at + line.slice(at).search(/\S|$/u);
+  let depth = 0;
+  let delayEnd = -1;
+  for (let index = start; index < line.length; index += 1) {
+    const char = line[index];
+    if (QUOTES.includes(char)) {
+      index += 1;
+      while (index < line.length && line[index] !== char) index += line[index] === "\\" ? 2 : 1;
+    } else if ("([{".includes(char)) {
+      depth += 1;
+    } else if (")]}".includes(char) && depth > 0) {
+      depth -= 1;
+    } else if (depth === 0 && (char === "," || char === ")")) {
+      delayEnd = delayEnd < 0 ? index : delayEnd;
+      if (char === ")") return { delay: line.slice(start, delayEnd).trim(), start, end: index + 1, closed: true };
+    }
+  }
+  return delayEnd < 0 ? null : { delay: line.slice(start, delayEnd).trim(), start, end: line.length, closed: false };
+}
+
+/**
+ * The timed waits a line makes, in order: each as written, where it starts, and its delay's code and where that
+ * starts (a page.waitForTimeout(…) has none to read: any is a fixed wait). A call with no delay waits for no time.
+ */
+function timedWaits(line) {
+  const waits = [];
+  const waitForTimeout = line.match(WAIT_FOR_TIMEOUT);
+  if (waitForTimeout) waits.push({ wait: waitForTimeout[0], column: waitForTimeout.index });
+  for (const pattern of [PROMISE_SLEEP, AWAITED_SLEEP]) {
+    for (const match of line.matchAll(pattern)) {
+      const call = callArgument(line, match.index + match[0].length);
+      if (!call?.delay) continue;
+      PROMISE_SLEEP_END.lastIndex = call.end;
+      const end = pattern === PROMISE_SLEEP && call.closed ? call.end + PROMISE_SLEEP_END.exec(line)[0].length : call.end;
+      waits.push({ wait: line.slice(match.index, end).trimEnd(), column: match.index, delay: call.delay, delayColumn: call.start,
+        numberOnly: pattern === AWAITED_SLEEP && match[1] === "wait" });
+    }
+  }
+  return waits.sort((left, right) => left.column - right.column);
 }
 
 function checkFixedWaits(file, text, report) {
   const lines = text.split("\n");
   let tokens;
+  let constants;
   let offset = 0;
+  // A string is never a delay, and a delay that reads a parameter of a function around it is a helper's own, whatever a
+  // constant of that name holds elsewhere in the file. Any other that comes to a number waits that long (0 for no
+  // time), and one that reads anything else, such as a variable, a call or an object's value, waits a fixed time,
+  // except an own wait()'s.
+  const fixed = (wait, lineStart) => {
+    if (wait.delay === undefined) return true;
+    if (QUOTES.includes(wait.delay[0])) return false;
+    const names = [...wait.delay.matchAll(DELAY_NAME)].map(([name]) => name);
+    if (names.length > 0) {
+      tokens = tokens === undefined ? scanSource(text) : tokens;
+      if (names.some((name) => parameterAt(text, lineStart + wait.delayColumn, name, tokens))) return false;
+    }
+    constants ??= numericConstants(text);
+    const value = delayValue(wait.delay, constants);
+    return value === null ? !wait.numberOnly : value > 0;
+  };
   lines.forEach((line, index) => {
     const lineStart = offset;
     offset += line.length + 1;
     if (COMMENT_LINE.test(line)) return;
-    const found = fixedWait(line);
-    if (!found) return;
+    const waits = timedWaits(line).filter((wait) => fixed(wait, lineStart));
+    if (waits.length < 1) return;
     tokens = tokens === undefined ? scanSource(text) : tokens;
-    if (excusedWait(text, lineStart + found.column, tokens)) return;
+    const found = waits.find((wait) => !excusedWait(text, lineStart + wait.column, tokens));
+    if (!found) return;
     const marker = index > 0 ? lines[index - 1].match(MARKER) : null;
     if (!marker) {
       report({ file, line: index + 1, rule: "test/fixed-sleep", message: `waits a fixed time (${found.wait}); ${SLEEP_FIX}` });

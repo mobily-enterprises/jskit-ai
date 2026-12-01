@@ -1,7 +1,8 @@
 // What test/fixed-sleep needs to know about a wait that its line cannot show: whether it is an element of
 // `Promise.race([...])`, a bound on another wait, and whether a loop around it in its own function re-reads a
-// condition, a poll interval. A tokenizer (strings, template literals, comments, regular expressions) and bracket
-// matching, no syntax tree: a source whose brackets do not match scans to null, and the rule reads its lines alone.
+// condition, a poll interval; and whether a computed delay is a parameter of a function around it, a helper's own.
+// A tokenizer (strings, template literals, comments, regular expressions) and bracket matching, no syntax tree: a
+// source whose brackets do not match scans to null, and the rule reads its lines alone.
 
 const CLOSERS = new Map([[")", "("], ["]", "["], ["}", "{"]]);
 const TOKEN = /=>|===|!==|==|!=|<=|>=|&&|\|\||\?\?|\+\+|--|\+=|-=|\?\.|\.\.\.|[\w$]+|\S/uy;
@@ -133,6 +134,43 @@ function leaves(tokens, index, body, isBreak) {
   return false;
 }
 
+/** Whether the parameter list from `open` to `close` names `name` as a parameter, not as a default value or a key. */
+function names(tokens, open, close, name) {
+  for (let index = open; index <= close; index += 1) {
+    if (tokens[index].value === name && !tokens[index].quoted && tokens[index - 1]?.value !== "=" &&
+      tokens[index - 1]?.value !== "." && tokens[index + 1]?.value !== ":") return true;
+  }
+  return false;
+}
+
+/** Whether the arrow whose `=>` is at `arrow` takes `name`: `(…, name, …) =>` or `name =>`. */
+function arrowTakes(tokens, arrow, name) {
+  const before = tokens[arrow - 1];
+  return before?.value === ")" ? names(tokens, before.partner, arrow - 1, name) : before?.value === name;
+}
+
+/**
+ * Whether `name` is a parameter of a function around the code at `offset`: a function block's, or an arrow's whose
+ * expression body holds that code (`(ms) => new Promise((resolve) => setTimeout(resolve, ms))`). A wait on a helper's
+ * own parameter waits as long as its callers ask, so the callers' waits are the ones read.
+ */
+function parameterAt(text, offset, name, tokens = scanSource(text)) {
+  const index = tokens ? tokens.findIndex((token) => token.end > offset) : -1;
+  const token = tokens?.[index];
+  if (!token || token.start > offset || token.quoted) return false;
+  for (let child = index, open = token.parent; ; child = open, open = tokens[open].parent) {
+    if (open >= 0 && tokens[open].value === "{" && blockOf(tokens, open).kind === "function") {
+      const before = tokens[open - 1];
+      if (before.value === "=>" ? arrowTakes(tokens, open - 1, name) : names(tokens, before.partner, open - 1, name)) return true;
+    }
+    // An arrow at this level whose expression body runs on to the code: no `,` or `;` of this level between them.
+    for (let at = child - 1; at > open && !(tokens[at].parent === open && /^[,;]$/u.test(tokens[at].value)); at -= 1) {
+      if (tokens[at].parent === open && tokens[at].value === "=>" && tokens[at + 1]?.value !== "{" && arrowTakes(tokens, at, name)) return true;
+    }
+    if (open < 0) return false;
+  }
+}
+
 /** Whether the wait whose code starts at `offset` is an element of Promise.race([...]) or polls in a loop. */
 function excusedWait(text, offset, tokens = scanSource(text)) {
   const index = tokens ? tokens.findIndex((token) => token.end > offset) : -1;
@@ -150,4 +188,4 @@ function excusedWait(text, offset, tokens = scanSource(text)) {
   return false;
 }
 
-export { excusedWait, scanSource };
+export { excusedWait, parameterAt, scanSource };

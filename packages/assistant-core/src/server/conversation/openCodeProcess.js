@@ -25,6 +25,14 @@ const OPENCODE_VERIFY_OUTPUT_TOKEN_MAX = 16;
 const OPENCODE_VERIFY_TIMEOUT_MS = 30_000;
 const OPENCODE_ZEN_CATALOG_LIMIT_BYTES = 2 * 1024 * 1024;
 const OPENCODE_ZEN_CATALOG_TIMEOUT_MS = 5_000;
+// Zen's list is read for each OpenCode catalogue read and connection check, beside the catalogue's temporary server,
+// which has 30 s to start (OPENCODE_READY_TIMEOUT_MS). An answer a moment may change (HTTP 408, 429 or 5xx, no answer
+// in time, or none at all) is read again after 250 ms and then 750 ms; the read, its tries and pauses, ends within
+// 10 s (or one try's limit, if longer), and a try starts only with 1 s left. Platform release 19's canary (1 Dec 2026)
+// failed every catalogue read on one unanswered read.
+const OPENCODE_ZEN_CATALOG_RETRY_DELAYS_MS = Object.freeze([250, 750]);
+const OPENCODE_ZEN_CATALOG_DEADLINE_MS = 10_000;
+const OPENCODE_ZEN_CATALOG_SHORTEST_TRY_MS = 1_000;
 const OPENCODE_ZEN_MODELS_URL = "https://opencode.ai/zen/v1/models";
 const OPENCODE_ZEN_PROVIDER_ID = "opencode";
 const OPENCODE_ZEN_PUBLIC_API_KEY = "public";
@@ -405,48 +413,85 @@ export async function createOpenCodeServerProcess({
   }
 }
 
-function openCodeZenCatalogError(cause = null) {
+/** The retryable 503 a read of Zen's list ends in, with its tries and what the last one met. */
+function openCodeZenCatalogError(cause, tries) {
   const error = new AppError(503, "OpenCode Zen's current model list could not be read. Try again.", {
-    cause, code: "assistant_opencode_zen_catalog_unavailable"
+    cause, code: "assistant_opencode_zen_catalog_unavailable", details: { tries, lastAnswer: cause.message }
   });
   error.retryable = true;
   return error;
 }
 
+/** A failed try of Zen's list, and whether another try may answer differently. */
+function zenTryError(message, mayChange, cause = undefined) {
+  return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { mayChange });
+}
+
+async function readOpenCodeZenModelIdsOnce(fetchImpl, timeoutMs) {
+  let response;
+  try {
+    response = await fetchImpl(OPENCODE_ZEN_MODELS_URL, {
+      headers: { accept: "application/json" },
+      method: "GET",
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (error) {
+    throw zenTryError(error?.name === "TimeoutError" ? `OpenCode Zen did not answer within ${timeoutMs} ms.` :
+      "OpenCode Zen could not be reached.", true, error);
+  }
+  if (!response?.ok) {
+    const status = Number(response?.status) || 0;
+    throw zenTryError(`OpenCode Zen returned HTTP ${status}.`, status === 408 || status === 429 || status >= 500);
+  }
+  let body;
+  try {
+    body = await readBoundedResponse(response, OPENCODE_ZEN_CATALOG_LIMIT_BYTES);
+  } catch (error) {
+    throw zenTryError("OpenCode Zen's answer could not be read.", error?.code !== "assistant_opencode_response_too_large", error);
+  }
+  let payload;
+  try {
+    payload = JSON.parse(body);
+  } catch (error) {
+    throw zenTryError("OpenCode Zen returned a model list that is not JSON.", false, error);
+  }
+  if (!Array.isArray(payload?.data) || payload.data.length === 0) {
+    throw zenTryError("OpenCode Zen returned an empty model list.", false);
+  }
+  const ids = payload.data.map((model) => normalizeNullableText(model?.id));
+  const uniqueIds = new Set(ids);
+  if (ids.some((id) => !id) || uniqueIds.size !== ids.length) {
+    throw zenTryError("OpenCode Zen returned an invalid model list.", false);
+  }
+  return Object.freeze([...uniqueIds].sort((left, right) => left.localeCompare(right)));
+}
+
+/**
+ * OpenCode Zen's current model ids, sorted. An answer a moment may change is read again (the constants above say when);
+ * the read ends in a retryable 503, `assistant_opencode_zen_catalog_unavailable`, whose details name its tries and
+ * what the last one met. `wait` and `now` are the pause and the clock, which tests replace.
+ */
 export async function readOpenCodeZenModelIds({
   fetchImpl = globalThis.fetch,
-  timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS
+  timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS,
+  wait = delay,
+  now = Date.now
 } = {}) {
   if (typeof fetchImpl !== "function") {
     throw new TypeError("OpenCode Zen catalogue reads require fetch().");
   }
-  try {
-    const response = await fetchImpl(OPENCODE_ZEN_MODELS_URL, {
-      headers: { accept: "application/json" },
-      method: "GET",
-      signal: AbortSignal.timeout(Math.max(100, Math.min(30_000, Number(timeoutMs) || 0)))
-    });
-    if (!response?.ok) {
-      throw new Error(`OpenCode Zen returned HTTP ${Number(response?.status) || 0}.`);
+  const limit = Math.max(100, Math.min(30_000, Number(timeoutMs) || 0));
+  const deadline = now() + Math.max(OPENCODE_ZEN_CATALOG_DEADLINE_MS, limit);
+  for (let tries = 1; ; tries += 1) {
+    try {
+      return await readOpenCodeZenModelIdsOnce(fetchImpl, Math.max(100, Math.min(limit, deadline - now())));
+    } catch (error) {
+      const pause = OPENCODE_ZEN_CATALOG_RETRY_DELAYS_MS[tries - 1];
+      if (!error.mayChange || pause === undefined || deadline - now() - pause < OPENCODE_ZEN_CATALOG_SHORTEST_TRY_MS) {
+        throw openCodeZenCatalogError(error, tries);
+      }
+      await wait(pause);
     }
-    const payload = JSON.parse(await readBoundedResponse(
-      response,
-      OPENCODE_ZEN_CATALOG_LIMIT_BYTES
-    ));
-    if (!Array.isArray(payload?.data) || payload.data.length === 0) {
-      throw new Error("OpenCode Zen returned an empty model list.");
-    }
-    const ids = payload.data.map((model) => normalizeNullableText(model?.id));
-    const uniqueIds = new Set(ids);
-    if (ids.some((id) => !id) || uniqueIds.size !== ids.length) {
-      throw new Error("OpenCode Zen returned an invalid model list.");
-    }
-    return Object.freeze([...uniqueIds].sort((left, right) => left.localeCompare(right)));
-  } catch (error) {
-    if (error?.code === "assistant_opencode_zen_catalog_unavailable") {
-      throw error;
-    }
-    throw openCodeZenCatalogError(error);
   }
 }
 

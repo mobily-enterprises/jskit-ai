@@ -275,6 +275,60 @@ test("test/fixed-sleep reads a member call named wait as the object's own method
   });
 });
 
+// The fixed waits' second look (1 Dec 2026) found waits whose delay is computed, which test/fixed-sleep never read: it
+// took a number only. A delay of arithmetic, a constant, a variable or an object's value waits a fixed time all the
+// same; a helper's own parameter is its callers' delay, and a delay that comes to 0 waits for no time.
+const COMPUTED = [
+  "import { setTimeout as sleep } from \"node:timers/promises\";",
+  "const SETTLE_MS = 250;",
+  "const TICK = SETTLE_MS / 5;",
+  "const NONE = 0;",
+  "const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));",
+  "async function idle({ delayMs = 100 } = {}) {",
+  "  await sleep(delayMs);",
+  "}",
+  "test(\"jobs\", async () => {",
+  "  const ms = 40;",
+  "  let backoff = 100;",
+  "  await new Promise((resolve) => setTimeout(resolve, ms * 2));",
+  "  await sleep(5 * 1000);",
+  "  await sleep(SETTLE_MS);",
+  "  await setTimeout(TICK + 1, \"value\");",
+  "  await sleep(timings.settle);",
+  "  await delay(backoff);",
+  "  await new Promise((resolve) => { setTimeout(resolve, retryAfter(response)); });",
+  "  await scheduler.wait(Math.max(10, ms));",
+  "  await sleep(NONE);",
+  "  await sleep(0 * 1000);",
+  "  await new Promise((resolve) => setTimeout(resolve, NONE * 10));",
+  "  await sleep();",
+  "  while (!(await ready())) await sleep(ms);",
+  "  await Promise.race([work(), new Promise((resolve) => setTimeout(resolve, ms * 50))]);",
+  "  await page.wait(ms);",
+  "  await wait(\"accept\", intervene);",
+  "  await wait(event.type);",
+  "  await wait(SETTLE_MS);",
+  "  await sleep(`${ms}`);",
+  "});",
+  ""
+].join("\n");
+
+test("test/fixed-sleep reads a computed delay: arithmetic, a constant, a variable or an object's value, but not a helper's own parameter or 0", async () => {
+  await withProject({
+    "package.json": { name: "computed", private: true },
+    "tests/server/computed.test.js": COMPUTED
+  }, async (root) => {
+    // An own wait() is often a helper that waits for an event or a condition (assistant-core's claudeTurn test waits
+    // with wait("accept", intervene)): its delay counts only when it comes to a number. A string is never a delay.
+    assert.deepEqual(await findings(root), [12, 13, 14, 15, 16, 17, 18, 19, 29].map((line) => `tests/server/computed.test.js:${line} test/fixed-sleep`));
+    const result = await checkTestSources({ projectRoot: root });
+    const message = (line) => result.findings.find((finding) => finding.line === line)?.message;
+    assert.match(message(12), /^waits a fixed time \(new Promise\(\(resolve\) => setTimeout\(resolve, ms \* 2\)\)\);/u);
+    assert.match(message(14), /^waits a fixed time \(await sleep\(SETTLE_MS\)\);/u);
+    assert.match(message(18), /^waits a fixed time \(new Promise\(\(resolve\) => \{ setTimeout\(resolve, retryAfter\(response\)\); \}\)\);/u);
+  });
+});
+
 test("test/fixed-database-name names a test script, Playwright config or test source that names the test database itself", async () => {
   await withProject({
     "package.json": {

@@ -20,8 +20,14 @@ jobs:
         node:
           - 24
           - 26
+    services:
+      mariadb:
+        image: mariadb:11.4
     steps:
       - run: npm run verify
+        env:
+          DB_CLIENT: mysql2
+          TEST_DB_NAME: jskit_data_test
       - run: npx jskit test packages/example/test/example.test.js packages/example/test/other.test.js
       - run: npx jskit test packages/example/test/*.postgres.test.js
 `;
@@ -244,6 +250,42 @@ test("CI contract verification refuses a test that a browser switch turns on in 
     "Test file \"packages/a/test/both.test.js\" turns a test on with JSKIT_SHELL: \"1\" and JSKIT_OTHER: \"1\", but it is not a browser " +
       "test file, and `npm run test:browser` picks only *.browser.test.js files, so no run runs that test: move it into a .browser.test.js file."
   ]);
+});
+
+// From 0.2.140 (1 Dec 2026) the publish workflow ran `npm run verify` with no database: its 44 data test files fail
+// without TEST_DB_NAME (they never skip), so the publish check could never pass, and releases were verified elsewhere.
+test("CI contract verification refuses a step that runs the data tests without a test database of its client", async () => {
+  const workflow = (job) => `jobs:\n  publish:\n${job}`;
+  const mariadb = "    services:\n      mariadb:\n        image: mariadb:11.4\n";
+  const postgres = "    services:\n      postgres:\n        image: postgres:17\n";
+  const database = (client) => `        env:\n          DB_CLIENT: ${client}\n          DB_HOST: 127.0.0.1\n          TEST_DB_NAME: jskit_data_test\n`;
+  const check = (job) => collectCiContractIssues({
+    packageJson: { engines: { node: "^24.0.0" }, scripts: { verify: "x", "test:packages": "x", "test:postgres": "x", lint: "x" } },
+    workflows: { "publish.yml": workflow(job) },
+    browserTests: [],
+    switchedOtherTests: []
+  }).then((issues) => issues.filter((issue) => issue.startsWith("publish.yml")));
+  const refusal = (script) => `publish.yml job publish runs \`npm run ${script}\`, whose data tests need a test database, and ` +
+    "never skip: give the job a MariaDB or PostgreSQL service, and the step DB_CLIENT (mysql2 or pg, matching the " +
+    "service), DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME and TEST_DB_NAME, as verify.yml's verify job does.";
+
+  assert.deepEqual(await check("    steps:\n      - name: Verify release source\n        run: npm run verify\n"), [refusal("verify")]);
+  assert.deepEqual(await check(`${mariadb}    steps:\n      - run: npm run test:packages\n`), [refusal("test:packages")]);
+  assert.deepEqual(await check(`    steps:\n      - run: npm run verify\n${database("mysql2")}`), [refusal("verify")]);
+  assert.deepEqual(await check(`${postgres}    steps:\n      - run: npm run verify\n${database("mysql2")}`), [refusal("verify")]);
+  assert.deepEqual(await check(`${mariadb}    steps:\n      - run: |\n          set -e\n          npm run verify\n${database("pg")}`), [refusal("verify")]);
+  assert.deepEqual(await check(`${mariadb}    steps:\n      - run: npm run verify\n${database("mysql2")}`), []);
+  assert.deepEqual(await check(`${postgres}    steps:\n      - run: npm run test:postgres\n${database("pg")}`), []);
+  // The job's env counts for its steps, and a step that runs no data tests needs no database.
+  assert.deepEqual(await check(`${mariadb}${database("mysql2").replace(/^ {4}/gmu, "")}    steps:\n      - run: npm run verify\n`), []);
+  assert.deepEqual(await check("    steps:\n      - run: npm run lint\n"), []);
+});
+
+test("CI contract verification passes every workflow of this repository", async () => {
+  const workflows = Object.fromEntries(readdirSync(".github/workflows").filter((name) => /\.ya?ml$/u.test(name))
+    .map((name) => [name, readFileSync(`.github/workflows/${name}`, "utf8")]));
+  assert.deepEqual(Object.keys(workflows).sort(), ["publish-packages.yml", "verify.yml"]);
+  assert.deepEqual(await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows }), []);
 });
 
 test("CI contract verification finds every browser test file of this repository run by a CI step", async () => {

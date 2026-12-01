@@ -96,6 +96,22 @@ jobs:
   publish:
     needs: browser-contracts
     runs-on: ubuntu-latest
+    # The release source is verified as verify.yml's verify job verifies a commit: the data tests never skip, and each
+    # MariaDB one makes and drops a database of its own beside TEST_DB_NAME on this server (check:ci refuses a step that
+    # runs them without one).
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_DATABASE: application
+          MARIADB_ROOT_PASSWORD: native_test_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -112,6 +128,14 @@ jobs:
         run: npm ci
 
       - name: Verify release source
+        env:
+          DB_CLIENT: mysql2
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: root
+          DB_PASSWORD: native_test_password
+          DB_NAME: application
+          TEST_DB_NAME: jskit_data_test
         run: npm run verify
 
       - name: Publish coordinated packages

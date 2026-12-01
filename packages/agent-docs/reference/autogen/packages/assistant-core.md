@@ -1527,7 +1527,7 @@ Exports
 - `openCodeConversationAgents({ sessionEnvironmentRegistry = "" } = {})`
 - `createOpenCodeConversationServer({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, stateDirectory, databasePath, sessionEnvironmentRegistry, connection, maxOutputTokens, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, readinessPollMs, signal })`
 - `createOpenCodeServerProcess({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, privateRoot, directory = "", connections = [], port = 0, fetchImpl = globalThis.fetch, allowAttachmentDirectories = false, expectedVersion = OPENCODE_EXPECTED_VERSION, readinessTimeoutMs = OPENCODE_READY_TIMEOUT_MS, readinessPollMs = OPENCODE_READY_POLL_MS, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal })`
-- `readOpenCodeZenModelIds({ fetchImpl = globalThis.fetch, timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS } = {})`
+- `readOpenCodeZenModelIds({ fetchImpl = globalThis.fetch, timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS, wait = delay, now = Date.now } = {})`
 - `readOpenCodeCatalog({ createServerProcess, privateRoot = "", workdir = "" } = {})`
 - `verifyOpenCodeApiKey({ apiKey = "", agentId = openCodeConversationAgent(), prepareCommand, modelId = "", modelProviderId = "", privateRoot = "", workdir = "" } = {})`
 - `OPENCODE_EXPECTED_VERSION`
@@ -1555,7 +1555,9 @@ Local functions
 - `waitForOpenCodeReady({ client, expectedVersion = OPENCODE_EXPECTED_VERSION, processHandle, timeoutMs = OPENCODE_READY_TIMEOUT_MS, pollMs = OPENCODE_READY_POLL_MS, signal } = {})`
 - `actionPermission(action)`
 - `agentPermission(ask, nativeTools, tools)`
-- `openCodeZenCatalogError(cause = null)`
+- `openCodeZenCatalogError(cause, tries)`
+- `zenTryError(message, mayChange, cause = undefined)`
+- `readOpenCodeZenModelIdsOnce(fetchImpl, timeoutMs)`
 
 ### `src/server/conversation/openCodeProcessOwner.js`
 Exports

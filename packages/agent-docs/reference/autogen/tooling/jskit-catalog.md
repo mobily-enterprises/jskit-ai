@@ -547,6 +547,7 @@ Local functions
 ### `scripts/testing/sources-scan.mjs`
 Exports
 - `excusedWait(text, offset, tokens = scanSource(text))`
+- `parameterAt(text, offset, name, tokens = scanSource(text))`
 - `scanSource(text)`
 Local functions
 - `tokenize(text, at = 0, inTemplate = false)`
@@ -557,6 +558,8 @@ Local functions
 - `blockOf(tokens, open)`
 - `rereads(tokens, keyword, body)`
 - `leaves(tokens, index, body, isBreak)`
+- `names(tokens, open, close, name)`
+- `arrowTakes(tokens, arrow, name)`
 
 ### `scripts/testing/sources.mjs`
 Exports
@@ -567,7 +570,11 @@ Local functions
 - `listWorkflows(root)`
 - `isTestFile(file)`
 - `asNumber(literal)`
-- `fixedWait(line)`
+- `arithmetic(parts)`
+- `delayValue(expression, constants)`
+- `numericConstants(text)`
+- `callArgument(line, at)`
+- `timedWaits(line)`
 - `checkFixedWaits(file, text, report)`
 - `checkDatabaseNames(file, lines, { configFile }, report)`
 - `lineOf(contents, needle, after = "")`
