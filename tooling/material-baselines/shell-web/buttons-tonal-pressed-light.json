@@ -1,7 +1,7 @@
 {
   "tonal": {
     "height": 40,
-    "backgroundColor": "rgba(0, 0, 0, 0)",
+    "backgroundColor": "rgb(165, 242, 211)",
     "color": "rgb(25, 107, 82)",
     "borderTopLeftRadius": "9999px",
     "borderTopRightRadius": "9999px",

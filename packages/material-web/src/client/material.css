@@ -301,10 +301,11 @@
     opacity: calc(var(--v-activated-opacity) * var(--v-theme-overlay-multiplier));
   }
 
-  /* A tonal button or alert in a colour with a container role draws its text in that colour's on-container role,
-     as Material 3 does on its tonal containers. Vuetify drew it in the colour itself over the colour's tint, which a
-     focus or pressed layer (the colour again) took under WCAG's 4.5:1: 4.45:1 for a focused tonal error button. A
-     tonal button's label, icons and spinner take the on-container role; its tint and state layers stay the colour's. */
+  /* A tonal button or alert in a colour with a container role is that colour's container with its text in the
+     colour's on-container role, the pair Material 3 defines. Vuetify drew the text in the colour itself over the
+     colour's tint, which a focus or pressed layer (the colour again) took under WCAG's 4.5:1: 4.45:1 for a focused
+     tonal error button. A tonal button's label, icons and spinner take the on-container role and its fill the
+     container (below); its state layers stay the colour's. */
   :is(.v-btn--variant-tonal, .v-alert--variant-tonal).text-primary {
     --jskit-tonal-label: var(--v-theme-on-primary-container);
     --jskit-tonal-container: var(--v-theme-primary-container);
@@ -343,6 +344,20 @@
   .v-btn--variant-tonal:is(.text-primary, .text-secondary, .text-tertiary, .text-error, .text-success, .text-warning,
     .text-info):not(.v-btn--disabled) > :is(.v-btn__prepend, .v-btn__content, .v-btn__append, .v-btn__loader) {
     color: rgb(var(--jskit-tonal-label));
+  }
+
+  /* Its fill is the colour's container, as a tonal alert's is (below): Vuetify's fill, a 10% tint of the colour over
+     whatever lay under the button, put the on-container label on a fill it was never paired with. In a monochrome
+     scheme, whose on-primary-container is white in light and black in dark and whose primary is the opposite, a tonal
+     primary button's label read 1.05:1 to 1.6:1 on its tint (Mercbot, 1 Dec 2026). */
+  .v-btn--variant-tonal:is(.text-primary, .text-secondary, .text-tertiary, .text-error, .text-success, .text-warning,
+    .text-info):not(.v-btn--disabled) {
+    background-color: rgb(var(--jskit-tonal-container));
+  }
+
+  .v-btn--variant-tonal:is(.text-primary, .text-secondary, .text-tertiary, .text-error, .text-success, .text-warning,
+    .text-info):not(.v-btn--disabled) > .v-btn__underlay {
+    opacity: 0;
   }
 
   /* A tonal alert in such a colour is that colour's container, with its title, text, icon and close button in the

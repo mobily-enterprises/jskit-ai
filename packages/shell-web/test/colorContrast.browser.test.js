@@ -203,7 +203,7 @@ test("a snackbar leaves every text beside it judged: only its message lies over 
 
 // A state layer lies under the label, so a hovered, focused or pressed button's label is read against its container
 // with the layer over it. Material 3's layers (hover 8%, focus and pressed 10%) keep every label at 4.5:1: a filled
-// button's on-colour over its colour, a tonal button's on-container colour over its tint. An active button shows one
+// button's on-colour over its colour, a tonal button's on-container colour over its container. An active button shows one
 // layer at a time over it too, as Material 3 does: Vuetify added its activated layer to the others, 18% or 20% of a
 // text button's colour under its label, which took a primary label to 4.13:1.
 async function expectEveryStateReadable(t, prefix) {
