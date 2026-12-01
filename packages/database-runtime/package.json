@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/database-runtime",
-  "version": "0.1.296",
+  "version": "0.1.297",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -87,6 +87,6 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.38"
+    "@jskit-ai/kernel": "0.2.39"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-supabase-core",
-  "version": "0.2.46",
+  "version": "0.2.47",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -60,7 +60,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.43",
-    "@jskit-ai/kernel": "0.2.38"
+    "@jskit-ai/auth-core": "0.2.44",
+    "@jskit-ai/kernel": "0.2.39"
   }
 }
