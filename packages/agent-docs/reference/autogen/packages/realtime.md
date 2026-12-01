@@ -151,7 +151,9 @@ Exports
 Local functions
 - `registerSocketIoUpgradeHandoff(fastify)`
 - `resolveHttpServer({ httpServer = null, fastify = null } = {})`
+- `closeConnectionsAtPreClose(fastify, io)`
 - `addEngineHeaders(io)`
+- `closeSocketIoConnections(io)`
 - `buildSocketIoRedisAdapterKey(redisNamespace = "")`
 
 ### `src/server/servedClientBuild.js`

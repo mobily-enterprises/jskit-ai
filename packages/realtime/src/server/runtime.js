@@ -68,7 +68,23 @@ function createSocketIoServer({
   registerSocketIoUpgradeHandoff(fastify);
   const io = new ServerCtor(server, normalizedOptions);
   addEngineHeaders(io);
+  closeConnectionsAtPreClose(fastify, io);
   return io;
+}
+
+/**
+ * Fastify's close waits for every connection before its onClose hooks, where the installed runtime stops every feature,
+ * realtime among them: an open page's WebSocket held the close until the page went away (mobilynet's restart of
+ * 1 Dec 2026 ran out its 75 s deadline so). At preClose, before the server's close, Socket.IO refuses its new requests
+ * and closes its clients' transports, so each page reconnects to the next server; realtime's stop closes the rest at
+ * its shutdown (closeSocketIoServer).
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeFastify | null} fastify
+ * @param {import("socket.io").Server} io
+ */
+function closeConnectionsAtPreClose(fastify, io) {
+  // readable-check: allow method-probe - input validation: a host that hands over only its HTTP server ({ server }) has no addHook()
+  if (typeof fastify?.addHook !== "function") return;
+  fastify.addHook("preClose", async () => closeSocketIoConnections(io));
 }
 
 /**
@@ -89,6 +105,16 @@ function addEngineHeaders(io) {
   });
 }
 
+/**
+ * Refuses Socket.IO's new requests and closes its clients' transports; running it again closes nothing more.
+ * @param {import("socket.io").Server} io
+ */
+function closeSocketIoConnections(io) {
+  if (!io?.engine) return;
+  io.engine.use((_request, _response, next) => next(new Error("Realtime has shut down.")));
+  io.engine.close();
+}
+
 // Socket.IO runs on an HTTP server its caller owns (Fastify's, for the
 // provider), which also carries other routes' WebSockets and streams.
 // Server#close() would close that server and wait for every one of them, so
@@ -100,8 +126,7 @@ async function closeSocketIoServer(io) {
   if (!io?.engine) {
     return;
   }
-  io.engine.use((_request, _response, next) => next(new Error("Realtime has shut down.")));
-  io.engine.close();
+  closeSocketIoConnections(io);
   await io.sockets.adapter.close();
 }
 

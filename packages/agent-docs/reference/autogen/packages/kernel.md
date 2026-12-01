@@ -805,6 +805,11 @@ Exports
 Local functions
 - `normalizeResolver({ id, resolve } = {})`
 
+### `server/http/closingConnections.js`
+Exports
+- `registerClosingConnections(fastify)`
+- `type RuntimeFastify`
+
 ### `server/http/directRequestActionExecutor.js`
 Exports
 - `attachDirectRequestActionExecutor({ actions, request, defaultChannel = "api", defaultSurfaceId = "" })`

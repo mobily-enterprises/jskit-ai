@@ -196,6 +196,23 @@ composed without either calls `registerSecurityHeaders(fastify, { config, env
 })` and `registerRedirectHosts(fastify, { env })` from
 `@jskit-ai/kernel/server/http` before it registers any plugin.
 
+## Stopping
+
+`createInstalledRuntime` stops every feature (each provider's `shutdown()`) from
+Fastify's `onClose`, which runs once the server's close has ended every
+connection, so a stop waits only for the requests under way:
+
+- Fastify closes the connections idle when the close begins, and answers a
+  request that arrives after it with `503` and `Connection: close`.
+- Once the close begins, every answer says `Connection: close`, so a request
+  under way then, such as a long poll, ends its connection when it is
+  answered rather than after Fastify's 72 s keep-alive.
+- `@jskit-ai/realtime` closes every page's WebSocket when the close begins
+  ([Realtime](/guide/app-extras/realtime#shutdown)).
+
+A route's own long-lived connection (a stream or another WebSocket) still holds
+the close until its owner ends it, at Fastify's `preClose`.
+
 ## Other names
 
 An application may answer at more than one name, such as `www.example.com`

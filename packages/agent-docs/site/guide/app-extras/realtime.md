@@ -220,14 +220,18 @@ covers the rest of what several copies need.
 
 ## Shutdown
 
-Realtime shutdown refuses new Socket.IO requests and closes its engine, adapter
-and Redis connections. Clients see their transport close, as with
-`Server#close()`, so Socket.IO's own reconnection reaches the next server; the
-server never sends a disconnect that would stop it. It never closes the HTTP
-server: that belongs to its owner (Fastify closes its own after feature
-shutdown), so another route's open WebSocket or stream does not hold realtime
-shutdown. Code that passes its own `httpServer` to `createSocketIoServer` closes
-that server itself after `closeSocketIoServer`.
+When Fastify's close begins (its `preClose` hooks), Socket.IO refuses new
+requests and closes every page's WebSocket, because Fastify's close waits for
+every connection before any feature's shutdown runs: an open page would
+otherwise hold the close until the page went away. Realtime shutdown then
+closes its adapter and Redis connections. Clients see their transport close, as
+with `Server#close()`, so Socket.IO's own reconnection reaches the next server;
+the server never sends a disconnect that would stop it. It never closes the
+HTTP server: that belongs to its owner (Fastify closes its own, then runs
+feature shutdown), so another route's open WebSocket or stream does not hold
+realtime shutdown, though it holds Fastify's close until its owner ends it.
+Code that passes its own `httpServer` to `createSocketIoServer` closes that
+server itself after `closeSocketIoServer`.
 
 ## Client updates
 

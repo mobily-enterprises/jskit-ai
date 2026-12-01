@@ -3,6 +3,7 @@ import { createCapabilityRuntime } from "../../shared/capabilities/runtime.js";
 import { HttpProvider } from "../http/HttpProvider.js";
 import { registerSecurityHeaders } from "../http/securityHeaders.js";
 import { registerAppEnvironmentPage } from "../http/appEnvironmentPage.js";
+import { registerClosingConnections } from "../http/closingConnections.js";
 import { registerRedirectHosts } from "../http/redirectHosts.js";
 import { assertAppEnvironment, logAppEnvironment } from "../runtime/appEnvironment.js";
 import { BootstrapProvider } from "../runtime/BootstrapProvider.js";
@@ -124,6 +125,7 @@ async function startInstalledRuntime(name, {
     registerSecurityHeaders(httpServer, { config, env });
     registerAppEnvironmentPage(httpServer, { env });
     registerRedirectHosts(httpServer, { env });
+    registerClosingConnections(httpServer);
   }
   logAppEnvironment(logger, env);
   const health = createHealthRuntime({ logger });
@@ -188,7 +190,9 @@ async function startInstalledRuntime(name, {
  * known APP_ENV (`assertAppEnvironment`). A Fastify instance adds HTTP, the security headers
  * `config.securityHeaders` describes on every response it sends, the APP_ENV in every page it
  * sends, for the shell's environment banner, and a 301 to APP_PUBLIC_URL for a request sent to one
- * of the application's other names (APP_REDIRECT_HOSTS, `registerRedirectHosts`). It logs once where the application runs. The result's
+ * of the application's other names (APP_REDIRECT_HOSTS, `registerRedirectHosts`). Once Fastify's close begins, every
+ * answer says Connection: close (`registerClosingConnections`), and the close stops every provider (`onClose`) once the
+ * server's connections end. It logs once where the application runs. The result's
  * `health` runs the health checks providers register (`runtime.health`), for the application's
  * health route.
  * @param {InstalledRuntimeOptions} options

@@ -61,6 +61,8 @@ test("createSocketIoServer hands only its own Fastify WebSocket upgrades to Sock
   const fastify = {
     server,
     addHook(name, handler) {
+      // The other hook closes Socket.IO's connections at preClose (serverClose.test.js).
+      if (name === "preClose") return events.push("preClose");
       assert.equal(name, "onRequest");
       handoff = handler;
       events.push("handoff");
@@ -73,7 +75,7 @@ test("createSocketIoServer hands only its own Fastify WebSocket upgrades to Sock
     }
   }
   createSocketIoServer({ fastify, ServerCtor: FakeServer });
-  assert.deepEqual(events, ["handoff", "socket.io"]);
+  assert.deepEqual(events, ["handoff", "socket.io", "preClose"]);
   for (const [request, expected] of [
     [{ ws: true, raw: { url: "/socket.io/?EIO=4&transport=websocket" } }, true],
     [{ ws: true, url: "/socket.io" }, true],
