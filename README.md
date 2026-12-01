@@ -182,7 +182,10 @@ publishes only source whose preparation is already committed; a release that
 still needs preparation fails there at its push. Successful publication can be
 repeated without creating versions or uploading already matching releases.
 
-Other repositories pin released packages with
+After a JSKIT release, the repositories built on JSKIT move their pins only
+through their maintainers' pin-run command, which runs `jskit-release pin` and
+its checks for each of them together, never by hand or in an ad hoc session.
+That command, and other repositories, pin released packages with
 `jskit-release pin --from <repoDir>... [--branch <name>] [--dry-run|--no-commit|--no-push]`:
 every dependency range on a package published from those repositories follows
 its current version, keeping `^`/`~`. It then runs `npm install` (retrying every

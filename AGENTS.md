@@ -13,6 +13,11 @@ repeating it here.
 - Release and publish to npm (`npm run release`, `npm run npm-publish`,
   `npm run release:prepare`) only when the person asks. README's Publishing
   section says what each one does.
+- After a release, never move a dependent repository's pins yourself (a
+  `jskit-release pin` run by hand there, or its `npm run jskit:update`): the
+  repositories built on JSKIT move their pins only through their maintainers'
+  pin-run command, never by hand or in an ad hoc session (README's
+  Publishing).
 
 ## Tests
 
