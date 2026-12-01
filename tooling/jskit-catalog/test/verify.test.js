@@ -1,0 +1,356 @@
+// `jskit verify` runs an app's declared parts in order, stops at the first failure, and keeps a whole pass once per
+// exact tree: the same check on the same tree and inputs runs nothing again, while another tree of the project or of a
+// named checkout, other installed dependencies, declared settings or Node, working changes, a failed or interrupted run,
+// a tree that changed while it ran, and a run of named files run and record nothing. `jskit verify-pass` keeps the
+// same rule for a CI run, through an artifact GitHub keeps.
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "../scripts/jskit.mjs";
+import { ciPassName, PASS_FOLDER, readVerifyConfig, recordedCiPass, runVerify, runVerifyPass } from "../scripts/verify.mjs";
+
+const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
+const PARTS = ["lint", "check", "test"];
+const SCRIPTS = { lint: "eslint .", check: "jskit check", test: "jskit test", verify: "jskit verify" };
+
+function git(cwd, ...args) {
+  return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+}
+
+function commit(dir, message) {
+  git(dir, "add", "-A");
+  git(dir, "-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "--quiet", "--allow-empty", "-m", message);
+  return git(dir, "rev-parse", "HEAD");
+}
+
+async function repository(root, name, files) {
+  const dir = path.join(root, name);
+  await mkdir(dir, { recursive: true });
+  git(dir, "init", "--quiet", "-b", "main");
+  for (const [file, text] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+    await writeFile(path.join(dir, file), text);
+  }
+  commit(dir, "first");
+  return dir;
+}
+
+const manifest = (jskitVerify, scripts = SCRIPTS) => `${JSON.stringify({ name: "app", private: true, scripts, jskitVerify }, null, 2)}\n`;
+
+// The other checkout the app's run uses: APP_OTHER_ROOT, else ../other beside the project.
+const CHECKOUTS_MODULE = `import path from "node:path";
+export default ({ projectRoot, env }) => ({ other: env.APP_OTHER_ROOT || path.join(projectRoot, "..", "other") });
+`;
+
+/** An app (its installed dependencies' folder ignored by Git) and beside it the other checkout its run uses. */
+async function project(t, jskitVerify = { parts: PARTS, settings: ["APP_*"], checkouts: "tooling/verify-checkouts.mjs" }) {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-verify-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = await repository(root, "app", {
+    ".gitignore": "node_modules/\n", "package.json": manifest(jskitVerify), "tooling/verify-checkouts.mjs": CHECKOUTS_MODULE
+  });
+  await mkdir(path.join(app, "node_modules"), { recursive: true });
+  const other = await repository(root, "other", { ".gitignore": "node_modules/\n", "README.md": "other\n" });
+  return { root, app, other };
+}
+
+/** `jskit verify` on stand-in parts: what ran, in order, with what, and what it printed. */
+async function verify(where, { argv = [], env = {}, node = "v26.5.0", fail = "", during = () => {} } = {}) {
+  const calls = [];
+  const lines = [];
+  const status = await runVerify({
+    projectRoot: where.app, argv, env, nodeVersion: node, host: "test-host",
+    runPart: (part) => {
+      calls.push(part);
+      during(part.script);
+      return part.script === fail ? 1 : 0;
+    },
+    print: (line) => lines.push(line)
+  });
+  return { status, ran: calls.map(({ script }) => script), calls, output: lines.join("\n") };
+}
+
+const records = async (where) => (await readdir(path.join(where.app, PASS_FOLDER)).catch(() => []))
+  .filter((name) => name.endsWith(".json"));
+
+test("jskit verify runs the declared parts in order, each with its own settings, and refuses a declaration it can't run", async (t) => {
+  assert.deepEqual(parseArgs(["verify", "tests/a.test.js", "--test-name-pattern=x"]),
+    { command: "verify", args: ["tests/a.test.js", "--test-name-pattern=x"] });
+  const where = await project(t, { parts: ["lint", { script: "test", env: { APP_BUILT: "1" } }] });
+  const { calls } = await verify(where, { env: { PATH: "/bin" } });
+  assert.deepEqual(calls.map(({ script, args, cwd }) => [script, args, cwd]), [["lint", [], where.app], ["test", [], where.app]]);
+  assert.deepEqual(calls.map(({ env }) => env.APP_BUILT), [undefined, "1"], "a part's settings reach only that part");
+  assert.equal(calls[0].env.PATH, "/bin");
+
+  const refused = async (jskitVerify, message, scripts = SCRIPTS) => {
+    await writeFile(path.join(where.app, "package.json"), manifest(jskitVerify, scripts));
+    assert.throws(() => readVerifyConfig(where.app), message);
+    await assert.rejects(verify(where), message);
+  };
+  await refused(undefined, /declares no jskitVerify\.parts, the npm scripts jskit verify runs in order/u);
+  await refused({ parts: [] }, /declares no jskitVerify\.parts/u);
+  await refused({ parts: ["lint", "build"] }, /jskitVerify\.parts names build, which package\.json's scripts lack/u);
+  await refused({ parts: ["verify"] }, /names verify, which runs jskit verify itself/u);
+  await refused({ parts: [{ script: "lint", env: { A: 1 } }] }, /a part is a script's name, or \{ "script"/u);
+  await refused({ parts: ["lint"], settings: ["APP-*"] }, /jskitVerify\.settings is \["APP-\*"\]/u);
+  await refused({ parts: ["lint"], checkouts: 7 }, /jskitVerify\.checkouts is 7/u);
+});
+
+test("a whole run that passed on an exact tree runs nothing again on the same tree and inputs", async (t) => {
+  const where = await project(t);
+  const first = await verify(where);
+  assert.equal(first.status, 0);
+  assert.deepEqual(first.ran, PARTS);
+  assert.match(first.output, /every part passed: recorded in node_modules\/\.cache\/jskit\/verify-passes\/[0-9a-f]{64}\.json/u);
+
+  const second = await verify(where);
+  assert.equal(second.status, 0);
+  assert.deepEqual(second.ran, [], "the second run on the same tree runs nothing");
+  assert.match(second.output, /^jskit verify: it passed on this exact tree at \S+ on test-host \(the project [0-9a-f]{12}, tree [0-9a-f]{12}; other [0-9a-f]{12}; Node v26\.5\.0\): not run again\. Its record is node_modules\/\.cache\/jskit\/verify-passes\/[0-9a-f]{64}\.json; remove it/u);
+
+  commit(where.app, "same tree, another commit");
+  assert.deepEqual((await verify(where)).ran, [], "a rebase or an empty commit keeps the tree, and so the pass");
+  assert.deepEqual((await verify(where, { env: { V64_LANE_PORT: "4183", TEST_DB_NAME: "app_4183_test" } })).ran, [],
+    "settings it doesn't declare are not inputs");
+});
+
+test("another tree of the project or of a named checkout, a declared setting or another Node runs it again", async (t) => {
+  const where = await project(t);
+  assert.deepEqual((await verify(where)).ran, PARTS);
+
+  await writeFile(path.join(where.app, "README.md"), "changed\n");
+  commit(where.app, "the project changes");
+  assert.deepEqual((await verify(where)).ran, PARTS, "a changed project tree runs");
+  assert.deepEqual((await verify(where)).ran, []);
+
+  await writeFile(path.join(where.other, "README.md"), "other, changed\n");
+  commit(where.other, "the other checkout changes");
+  assert.deepEqual((await verify(where)).ran, PARTS, "a changed tree of the checkout the module names runs");
+
+  const elsewhere = await repository(where.root, "elsewhere", { "README.md": "elsewhere\n" });
+  assert.deepEqual((await verify(where, { env: { APP_OTHER_ROOT: elsewhere } })).ran, PARTS, "so does another checkout named");
+  assert.deepEqual((await verify(where, { env: { APP_OTHER_ROOT: elsewhere } })).ran, []);
+
+  assert.deepEqual((await verify(where, { node: "v26.6.0" })).ran, PARTS, "another Node runs");
+  assert.deepEqual((await verify(where, { env: { APP_FLAG: "1" } })).ran, PARTS, "a declared setting is an input");
+  assert.deepEqual((await verify(where, { env: { APP_FLAG: "1" } })).ran, []);
+  assert.deepEqual((await verify(where, { env: { APP_FLAG: "0" } })).ran, PARTS, "and so is its value");
+
+  // A declared setting naming a checkout is that checkout's tree.
+  assert.deepEqual((await verify(where, { env: { APP_SOURCE: elsewhere } })).ran, PARTS);
+  assert.deepEqual((await verify(where, { env: { APP_SOURCE: elsewhere } })).ran, []);
+  await writeFile(path.join(elsewhere, "README.md"), "elsewhere, changed\n");
+  commit(elsewhere, "the named checkout changes");
+  assert.deepEqual((await verify(where, { env: { APP_SOURCE: elsewhere } })).ran, PARTS);
+});
+
+test("an install that changed, or a package laid over by hand, runs it again; what a run caches there doesn't", async (t) => {
+  const where = await project(t);
+  const installed = path.join(where.app, "node_modules", "@jskit-ai", "kernel");
+  await mkdir(installed, { recursive: true });
+  await writeFile(path.join(installed, "index.js"), "export const kernel = 1;\n");
+  assert.deepEqual((await verify(where)).ran, PARTS);
+  assert.deepEqual((await verify(where)).ran, []);
+
+  for (const cache of [".cache/jskit-test", ".vite/deps", "@jskit-ai/kernel/.vite-temp"]) {
+    await mkdir(path.join(where.app, "node_modules", cache), { recursive: true });
+    await writeFile(path.join(where.app, "node_modules", cache, "written.json"), "{}\n");
+  }
+  assert.deepEqual((await verify(where)).ran, [], "a run's caches change nothing");
+
+  await writeFile(path.join(installed, "index.js"), "export const kernel = 2;\n");
+  assert.deepEqual((await verify(where)).ran, PARTS, "a package laid over in the project's node_modules runs");
+  assert.deepEqual((await verify(where)).ran, []);
+
+  await mkdir(path.join(where.other, "node_modules", "genesis-compiler"), { recursive: true });
+  await writeFile(path.join(where.other, "node_modules", "genesis-compiler", "index.js"), "export {};\n");
+  assert.deepEqual((await verify(where)).ran, PARTS, "and so does an install in a named checkout");
+});
+
+test("inputs it can't tell run the whole check and record nothing", async (t) => {
+  const where = await project(t);
+  await writeFile(path.join(where.app, "notes.txt"), "not committed\n");
+  const untracked = await verify(where);
+  assert.deepEqual(untracked.ran, PARTS);
+  assert.match(untracked.output, /The project has 1 uncommitted change .*: not an exact tree, so it runs whole and records nothing/u);
+  await rm(path.join(where.app, "notes.txt"));
+
+  await writeFile(path.join(where.other, "README.md"), "edited\n");
+  assert.match((await verify(where)).output, /other has 1 uncommitted change/u);
+  git(where.other, "checkout", "--", "README.md");
+
+  const loose = path.join(where.root, "loose");
+  await mkdir(loose);
+  assert.match((await verify(where, { env: { APP_SOURCE: loose } })).output, /APP_SOURCE names .*loose, a folder outside Git/u);
+  await mkdir(path.join(where.app, "node_modules", "packs"));
+  assert.match((await verify(where, { env: { APP_SOURCE: path.join(where.app, "node_modules", "packs") } })).output,
+    /APP_SOURCE names .*packs, which Git ignores in /u);
+  assert.match((await verify(where, { env: { APP_OTHER_ROOT: path.join(where.root, "missing") } })).output,
+    /other has no checkout at .*missing: not an exact tree/u);
+
+  // The record never stops the check itself: a module that fails is inputs it can't read.
+  await writeFile(path.join(where.app, "tooling", "verify-checkouts.mjs"), "export default () => { throw new Error(\"no source selected\"); };\n");
+  commit(where.app, "a checkouts module that fails");
+  const unread = await verify(where);
+  assert.equal(unread.status, 0);
+  assert.deepEqual(unread.ran, PARTS);
+  assert.match(unread.output, /its inputs could not be read \(no source selected\)/u);
+  assert.deepEqual(await records(where), []);
+});
+
+test("a failed or interrupted run, or a tree that changed while it ran, records nothing", async (t) => {
+  const where = await project(t);
+  const failed = await verify(where, { fail: "check" });
+  assert.equal(failed.status, 1);
+  assert.deepEqual(failed.ran, ["lint", "check"], "it stops at the first failure");
+  assert.match(failed.output, /npm run check failed \(exit 1\): nothing recorded/u);
+
+  await assert.rejects(verify(where, { during: (script) => {
+    if (script === "test") throw new Error("interrupted");
+  } }), /interrupted/u);
+
+  const moved = await verify(where, { during: (script) => {
+    if (script === "test") execFileSync("bash", ["-c", "echo moved > README.md"], { cwd: where.other });
+  } });
+  assert.equal(moved.status, 0);
+  assert.match(moved.output, /every part passed, but the tree or its inputs changed while it ran \(other has 1 uncommitted change.*not recorded/u);
+  assert.deepEqual(await records(where), []);
+  git(where.other, "checkout", "--", "README.md");
+  assert.deepEqual((await verify(where)).ran, PARTS);
+});
+
+test("named files run every part, the words going to the last, and neither read nor write a pass", async (t) => {
+  const where = await project(t);
+  await verify(where);
+  assert.equal((await records(where)).length, 1);
+  const named = await verify(where, { argv: ["tests/one.test.js"] });
+  assert.equal(named.status, 0);
+  assert.deepEqual(named.ran, PARTS, "a recorded whole pass doesn't stand for a run of named files");
+  assert.deepEqual(named.calls.map(({ args }) => args), [[], [], ["tests/one.test.js"]]);
+  assert.match(named.output, /tests\/one\.test\.js narrows the run to part of the check: no pass is read or recorded/u);
+  assert.equal((await records(where)).length, 1);
+});
+
+test("the record names what it checked, and no setting's value", async (t) => {
+  const where = await project(t);
+  await mkdir(path.join(where.app, "node_modules", "kernel"));
+  await writeFile(path.join(where.app, "node_modules", "kernel", "index.js"), "export {};\n");
+  await verify(where, { env: { APP_TOKEN: "s3cret-value" } });
+  const [file] = await records(where);
+  const text = await readFile(path.join(where.app, PASS_FOLDER, file), "utf8");
+  assert.doesNotMatch(text, /s3cret-value/u);
+  const record = JSON.parse(text);
+  assert.equal(`${record.key}.json`, file);
+  assert.equal(record.schema, "jskit.verify-pass.v1");
+  assert.equal(record.host, "test-host");
+  assert.deepEqual(record.inputs.parts.map(({ script }) => script), PARTS);
+  assert.equal(record.inputs.node, "v26.5.0");
+  assert.equal(record.inputs.project.tree, git(where.app, "rev-parse", "HEAD^{tree}"));
+  assert.match(record.inputs.project.dependencies, /^[0-9a-f]{64}$/u);
+  assert.equal(record.inputs.checkouts.other.tree, git(where.other, "rev-parse", "HEAD^{tree}"));
+  assert.equal(record.inputs.checkouts.other.dependencies, "none", "a checkout with nothing installed");
+  assert.match(record.inputs.settings.APP_TOKEN.sha256, /^[0-9a-f]{64}$/u);
+});
+
+test("the jskit verify command runs each part as npm run <part>, and the second run on the tree runs nothing", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-verify-cli-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const log = path.join(root, "parts.log");
+  const part = (name) => `node -e "require('fs').appendFileSync(process.env.PARTS_LOG, '${name} ' + (process.env.PART_ONLY || '-') + ' ' + process.argv.slice(1).join(' ') + '\\\\n')"`;
+  const app = await repository(root, "app", {
+    ".gitignore": "node_modules/\n",
+    "package.json": manifest({ parts: ["first", { script: "second", env: { PART_ONLY: "yes" } }] },
+      { first: part("first"), second: part("second"), verify: "jskit verify" })
+  });
+  const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify", ...args], {
+    cwd: app, encoding: "utf8", env: { ...process.env, PARTS_LOG: log }
+  });
+  const first = cli();
+  assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /jskit verify: every part passed: recorded in /u);
+  assert.equal(await readFile(log, "utf8"), "first - \nsecond yes \n");
+  const second = cli();
+  assert.equal(second.status, 0, second.stderr);
+  assert.match(second.stdout, /jskit verify: it passed on this exact tree at /u);
+  assert.equal(await readFile(log, "utf8"), "first - \nsecond yes \n", "nothing ran");
+  const named = cli("tests/a.test.js");
+  assert.equal(named.status, 0, named.stderr);
+  assert.equal(await readFile(log, "utf8"), "first - \nsecond yes \nfirst - \nsecond yes tests/a.test.js\n");
+
+  await writeFile(path.join(app, "package.json"), manifest({ parts: ["first", "missing"] }, { first: part("first") }));
+  commit(app, "a part that is no script");
+  const refused = cli();
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /jskitVerify\.parts names missing, which package\.json's scripts lack/u);
+});
+
+test("a CI pass is named by the project's tree and the commits it checked out", () => {
+  const inputs = { tree: "a".repeat(40), commits: { public: "b".repeat(40), course: "c".repeat(40) } };
+  const name = ciPassName(inputs);
+  assert.match(name, /^jskit-verify-pass-[0-9a-f]{40}$/u);
+  assert.equal(ciPassName({ tree: inputs.tree, commits: { course: "c".repeat(40), public: "b".repeat(40) } }), name,
+    "the order the commits are given in doesn't matter");
+  for (const changed of [{ tree: "e".repeat(40) }, { commits: { ...inputs.commits, public: "e".repeat(40) } },
+    { commits: { public: "b".repeat(40) } }]) {
+    assert.notEqual(ciPassName({ ...inputs, ...changed }), name);
+  }
+  assert.throws(() => ciPassName({ ...inputs, commits: { public: "main" } }), /public's commit "main" is not a commit id/u);
+  assert.throws(() => ciPassName({ ...inputs, commits: { "a b": "b".repeat(40) } }), /"a b" is no name for a commit/u);
+});
+
+test("a CI pass is reused only while GitHub keeps an artifact of that name", async () => {
+  const name = `jskit-verify-pass-${"f".repeat(40)}`;
+  const asked = [];
+  const answering = (artifacts, status = 200) => async (url, options) => {
+    asked.push({ url: String(url), authorization: options.headers.Authorization });
+    return { ok: status === 200, status, json: async () => ({ total_count: artifacts.length, artifacts }) };
+  };
+  const ask = (fetch) => recordedCiPass({ name, repository: "owner/app", token: "t0ken", fetch });
+  assert.equal(await ask(answering([])), null);
+  assert.equal(asked[0].url, `https://api.github.com/repos/owner/app/actions/artifacts?name=${name}&per_page=100`);
+  assert.equal(asked[0].authorization, "Bearer t0ken");
+  assert.equal(await ask(answering([{ name, expired: true, workflow_run: { id: 6 } }])), null, "an expired record is none");
+  assert.equal(await ask(answering([{ name: `${name}0`, expired: false, workflow_run: { id: 8 } }])), null, "another name is none");
+  assert.deepEqual(await ask(answering([
+    { name, expired: false, created_at: "2026-12-01T10:00:00Z", workflow_run: { id: 7, head_sha: "2".repeat(40) } }
+  ])), { runId: 7, headSha: "2".repeat(40), createdAt: "2026-12-01T10:00:00Z" });
+  await assert.rejects(ask(answering([], 403)), /GitHub answered 403/u);
+});
+
+test("jskit verify-pass writes the pass's name and whether to reuse it, verifying when it can't read the records", async (t) => {
+  const where = await project(t);
+  const outputs = path.join(where.root, "outputs");
+  const commitId = "b".repeat(40);
+  const tree = git(where.app, "rev-parse", "HEAD^{tree}");
+  const name = ciPassName({ tree, commits: { other: commitId } });
+  const lines = [];
+  const pass = (env, fetch) => runVerifyPass({ projectRoot: where.app, argv: ["--commit", `other=${commitId}`], env, fetch,
+    print: (line) => lines.push(line) });
+
+  await pass({ GITHUB_OUTPUT: outputs });
+  assert.match(lines.at(-1), /no pass is recorded as jskit-verify-pass-[0-9a-f]{40}: verifying/u);
+  assert.match(lines.at(-2), /no GITHUB_TOKEN and GITHUB_REPOSITORY to read recorded passes: verifying/u);
+  const github = { GITHUB_OUTPUT: outputs, GITHUB_TOKEN: "t0ken", GITHUB_REPOSITORY: "owner/app" };
+  await pass(github, async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  assert.match(lines.at(-2), /the recorded passes could not be read \(GitHub answered 500 for the recorded passes\): verifying/u);
+  await pass(github, async () => ({ ok: true, status: 200, json: async () => ({ artifacts: [
+    { name, expired: false, created_at: "2026-12-01T10:00:00Z", workflow_run: { id: 7, head_sha: "2".repeat(40) } }
+  ] }) }));
+  assert.match(lines.at(-1), new RegExp(`passed in run 7 \\(commit 222222222222, 2026-12-01T10:00:00Z\\): not run again\\. Its record is the artifact ${name}; delete it to verify again`, "u"));
+  assert.equal(await readFile(outputs, "utf8"), [false, false, true].map((reuse) => `name=${name}\nreuse=${reuse}\n`).join(""));
+
+  // On the command line, a commit a step could not resolve stops the run before anything is checked out.
+  const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify-pass", ...args], {
+    cwd: where.app, encoding: "utf8", env: { PATH: process.env.PATH }
+  });
+  const unresolved = cli("--commit", "other=");
+  assert.equal(unresolved.status, 1);
+  assert.match(unresolved.stderr, /other's commit "" is not a commit id/u);
+  assert.match(cli("--other").stderr, /Unknown argument: --other/u);
+  await writeFile(path.join(where.app, "notes.txt"), "not committed\n");
+  assert.match(cli("--commit", `other=${commitId}`).stderr, /The project has 1 uncommitted change .*: a CI pass names an exact tree/u);
+});

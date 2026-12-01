@@ -182,8 +182,9 @@ The rules it applies are in [Typed features](typed-features.md),
   proves it.
 - No script runs a suite, build or check twice: `npm run verify` and CI run
   each part once, a preliminary check repeats nothing the run after it covers,
-  and a check that passed on the exact tree is never run again. Each part
-  starting once in the whole run's output proves it.
+  and a check that passed on the exact tree is never run again
+  ([`jskit verify` keeps it](typed-features.md#a-check-runs-once-per-tree)).
+  Each part starting once in the whole run's output proves it.
 - No fixed sleep: a web-first assertion (`await expect(locator).toBeVisible()`),
   `expect.poll()`, the event itself, or a fake clock (`mock.timers`,
   `vi.useFakeTimers()`, `page.clock`) for the app's own delays. A poll's

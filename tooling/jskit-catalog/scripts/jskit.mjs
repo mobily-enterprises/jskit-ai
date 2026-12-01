@@ -23,6 +23,7 @@ import { runTests } from "./testing/command.mjs";
 import { runMigrationHistory } from "./testing/databases.mjs";
 import { checkTestRuns, formatTestRunsReport } from "./testing/runs.mjs";
 import { checkTestSources, formatTestSourcesReport } from "./testing/sources.mjs";
+import { runVerify, runVerifyPass } from "./verify.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
 const PACKAGE_ROOT = path.resolve(path.dirname(SCRIPT_PATH), "..");
@@ -42,6 +43,8 @@ function usage() {
     "  jskit test [node options] [files or globs]",
     "  jskit test --list [node options] [files or globs]",
     "  jskit migration-history",
+    "  jskit verify [args for the last part]",
+    "  jskit verify-pass [--commit <name>=<sha> ...]",
     "  jskit browser-test-server [host] [port] [workers]",
     "",
     "Commands:",
@@ -125,6 +128,17 @@ function usage() {
     "               compare the tables, definitions and rows built with the test snapshot (all but when each migration",
     "               ran), and leave TEST_DB_NAME as the snapshot. It fails, saying what differs, when a migration builds",
     "               something else on each replay. Run it as its own check, beside the test suite.",
+    "  verify       Run the app's whole check, the npm scripts package.json's jskitVerify.parts names, in order, stopping",
+    "               at the first that fails with its exit status, once per exact tree: a whole run that passes records",
+    "               what it checked in node_modules/.cache/jskit/verify-passes/ (the project's tree, the other checkouts",
+    "               jskitVerify.checkouts names, each one's installed dependencies, the settings jskitVerify.settings",
+    "               declares, Node's version and the parts), and a whole run on the same inputs prints that record and",
+    "               runs nothing. Working changes, inputs it can't read, a failed or interrupted run, a tree that changed",
+    "               while it ran and a run given args (they go to the last part) run and record nothing.",
+    "  verify-pass  A CI run's first step: name the pass for the project's exact tree and the given commits of the",
+    "               other repositories it checks out, ask GitHub (GITHUB_TOKEN, GITHUB_REPOSITORY) whether an artifact",
+    "               of that name is kept, and write name and reuse to GITHUB_OUTPUT; the run records the artifact only",
+    "               when it passed.",
     "  browser-test-server",
     "               Serve the app for a host's browser test run, such as a Vibe64 Outputs target with Data test, on",
     "               [host] [port] (else HOST and PORT): [workers] servers (1 to 64, else 1) of the app's",
@@ -144,7 +158,8 @@ function parseArgs(argv = []) {
   const command = commandArgument === "--help" || commandArgument === "-h"
     ? "help"
     : commandArgument;
-  if (command === "test" || command === "browser-test-server" || command === "migration-history") {
+  if (command === "test" || command === "browser-test-server" || command === "migration-history" || command === "verify" ||
+    command === "verify-pass") {
     return { command, args };
   }
   const options = {
@@ -344,6 +359,14 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (options.command === "test") {
     process.exitCode = await runTests(options.args);
+    return;
+  }
+  if (options.command === "verify") {
+    process.exitCode = await runVerify({ argv: options.args });
+    return;
+  }
+  if (options.command === "verify-pass") {
+    process.exitCode = await runVerifyPass({ argv: options.args });
     return;
   }
   if (options.command === "migration-history") {

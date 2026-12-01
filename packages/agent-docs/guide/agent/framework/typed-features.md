@@ -1434,6 +1434,115 @@ export default [
 
 Every finding ends with a link to the section of this page that explains it.
 
+### A check runs once per tree
+
+A check that passed on the exact tree is never run again, and `jskit verify`
+keeps that rule itself. `npm run verify` is `jskit verify`, and package.json
+declares what it runs:
+
+```json
+{
+  "scripts": {
+    "verify": "jskit verify",
+    "lint": "eslint .",
+    "test": "jskit test --databases",
+    "test:client": "vitest run"
+  },
+  "jskitVerify": {
+    "parts": ["lint", "test", { "script": "test:client", "env": { "APP_BUILT": "1" } }],
+    "settings": ["APP_ENV", "MYAPP_*"],
+    "checkouts": "tooling/verify-checkouts.mjs"
+  }
+}
+```
+
+- `parts` are the npm scripts of the whole check, run in order as
+  `npm run <part>`; the first that fails ends the run with its exit status. A
+  part given as an object gets its `env` settings, and only it does.
+- `settings` names the settings whose values the check depends on, a trailing
+  `*` taking every name it starts. A value that names a folder in a Git
+  checkout counts as that checkout's tree, one that names a file as its
+  contents, any other as its digest: the record never holds a value.
+- `checkouts` names a module of the app whose default export,
+  `({ projectRoot, env }) => ({ "<name>": "<folder>" })`, returns the other
+  checkouts the check uses (another repository its tests run, a source checkout
+  it composes), by the rule the app itself finds them with.
+
+A whole run that passes records exactly what it checked in
+`node_modules/.cache/jskit/verify-passes/`: the project's tree (the tree of
+`HEAD`, so a rebase or an empty commit keeps it), each named checkout's tree,
+the installed dependencies of the project and of each checkout (every file's
+path, size and modification time under `node_modules`, so an `npm ci` or a
+package laid over by hand is another input), the declared settings, Node's
+version and the parts. The next `jskit verify` with the same inputs prints the
+record and runs nothing:
+
+```text
+jskit verify: it passed on this exact tree at 2026-12-01T10:00:00.000Z on desktop (the project 36545a948a1b, tree f14b03f42888; public 6ffe6eb08fc3; Node v26.5.0): not run again. Its record is node_modules/.cache/jskit/verify-passes/<key>.json; remove it to run the check again.
+```
+
+It runs the whole check and records nothing when it can't tell its inputs: a
+checkout with uncommitted changes or untracked files, a setting naming a folder
+outside Git or one Git ignores, a named checkout that is missing, or a
+`checkouts` module that fails. It records nothing for a part that fails, a run
+that is interrupted, or a tree or input that changed while it ran. Words after
+`npm run verify --` go to the last part (`npm run verify -- tests/x.test.js`):
+such a run checks part of the suite, so it neither reads nor writes a pass. A
+fresh `npm ci` empties the records; each machine keeps its own.
+
+A CI run installs everything afresh, so its record is an artifact GitHub keeps,
+named for the project's tree and the commits of the other repositories the run
+checks out. `jskit verify-pass` is the run's first step: it names the pass,
+asks GitHub whether an artifact of that name is kept, and writes `name` and
+`reuse` to the step's outputs. It runs before `npm ci`, with the version of
+`@jskit-ai/jskit-catalog` the lock pins:
+
+```yaml
+jobs:
+  pass:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      other: ${{ steps.pass.outputs.other }}
+      name: ${{ steps.pass.outputs.name }}
+      reuse: ${{ steps.pass.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - id: pass
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          other="$(git ls-remote --exit-code https://github.com/owner/other refs/heads/main | cut -f1)"
+          echo "other=$other" >> "$GITHUB_OUTPUT"
+          catalog="$(node -p "require('./package-lock.json').packages['node_modules/@jskit-ai/jskit-catalog'].version")"
+          npx --yes --package="@jskit-ai/jskit-catalog@$catalog" jskit verify-pass --commit "other=$other"
+  verify:
+    needs: pass
+    if: needs.pass.outputs.reuse != 'true'
+    # ...checks out owner/other at ${{ needs.pass.outputs.other }}, then npm ci and npm run verify
+  record:
+    needs: [pass, verify]
+    if: needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$GITHUB_SHA" > "$RUNNER_TEMP/pass.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ needs.pass.outputs.name }}
+          path: ${{ runner.temp }}/pass.txt
+          retention-days: 90
+```
+
+A run whose tree and commits passed then runs nothing, and its log names the
+run that passed; delete the artifact to verify them again. A failed or
+cancelled run records nothing, so the next one verifies. Without a token to
+read the artifacts, or when GitHub refuses, the run verifies.
+
 ### Lint rules
 
 | Rule | Reports | Section |

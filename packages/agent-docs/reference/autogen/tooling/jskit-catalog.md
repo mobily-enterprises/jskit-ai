@@ -633,3 +633,29 @@ Local functions
 - `validateMigrationDirectory(packageName, absoluteDirectory, relativeDirectory, migrationOwners)`
 - `validatePackage(packageRecord, localVersions, migrationOwners)`
 - `verifyTestRuns()`
+
+### `scripts/verify.mjs`
+Exports
+- `readVerifyConfig(projectRoot)`
+- `exactTree(folder, label)`
+- `installedDependencies(root)`
+- `verifyInputs({ projectRoot, config, env, nodeVersion })`
+- `readPass(root, key)`
+- `writePass(root, pass)`
+- `runVerify({ projectRoot = process.cwd(), argv = [], env = process.env, nodeVersion = process.version, host = os.hostname(), runPart = npmPart, print = (line) => process.stdout.write(`${line}\n`), now = Date.now } = {})`
+- `ciPassName({ tree, commits })`
+- `recordedCiPass({ name, repository, token, fetch = globalThis.fetch })`
+- `runVerifyPass({ projectRoot = process.cwd(), argv = [], env = process.env, fetch = globalThis.fetch, print = (line) => process.stdout.write(`${line}\n`) } = {})`
+- `PASS_FOLDER`
+- `passFile(root, key)`
+Local functions
+- `sha256(text)`
+- `short(id)`
+- `git(root, args)`
+- `ignored(top, inside)`
+- `settingInput(name, value)`
+- `declares(patterns, name)`
+- `namedCheckouts({ projectRoot, config, env })`
+- `npmPart({ script, args, cwd, env })`
+- `passedAlready(pass, file, projectRoot)`
+- `parseCommits(argv)`
