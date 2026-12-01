@@ -10,7 +10,7 @@ import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createSocketIoClient } from "../src/client/runtime.js";
 import { RealtimeProvider } from "../src/server/RealtimeProvider.js";
 
-// mobilynet's release 5 restart (1 Dec 2026) waited out its 75 s deadline with every request answered and no feature
+// An app's restart with an open page waited out its 75 s deadline with every request answered and no feature
 // stopped: an open page's Socket.IO WebSocket held the server's close, which runs before every feature's shutdown, and
 // realtime closed its WebSockets only at its own shutdown.
 test("a JSKIT app with realtime closes at once with a page's WebSocket open, and the page sees its transport close", async (t) => {

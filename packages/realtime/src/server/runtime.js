@@ -74,8 +74,8 @@ function createSocketIoServer({
 
 /**
  * Fastify's close waits for every connection before its onClose hooks, where the installed runtime stops every feature,
- * realtime among them: an open page's WebSocket held the close until the page went away (mobilynet's restart of
- * 1 Dec 2026 ran out its 75 s deadline so). At preClose, before the server's close, Socket.IO refuses its new requests
+ * realtime among them: an open page's WebSocket held the close until the page went away (an app's restart ran out its
+ * 75 s deadline so). At preClose, before the server's close, Socket.IO refuses its new requests
  * and closes its clients' transports, so each page reconnects to the next server; realtime's stop closes the rest at
  * its shutdown (closeSocketIoServer).
  * @param {import("@jskit-ai/kernel/server/types").RuntimeFastify | null} fastify

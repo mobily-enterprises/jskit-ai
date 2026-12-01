@@ -9,7 +9,7 @@ import Fastify from "fastify";
 import { createInstalledRuntime } from "@jskit-ai/kernel/server/platform";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 
-// mobilynet's release 5 restart (1 Dec 2026) waited out its 75 s deadline with every request answered and no feature
+// An app's restart waited out its 75 s deadline with every request answered and no feature
 // stopped: a keep-alive connection answered after the close began stayed open Fastify's keepAliveTimeout (72 s), and
 // the server's close, which runs before every feature's shutdown, waited for it.
 test("an answer sent after the server's close began says Connection: close, so the close ends once it is sent", async (t) => {

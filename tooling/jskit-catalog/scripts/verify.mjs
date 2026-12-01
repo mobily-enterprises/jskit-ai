@@ -76,7 +76,7 @@ export function readVerifyConfig(projectRoot) {
   const settings = declared.settings ?? [];
   if (!Array.isArray(settings) || settings.some((each) => typeof each !== "string" || !SETTING_PATTERN.test(each))) {
     throw new Error(`jskitVerify.settings is ${JSON.stringify(settings)}: list setting names, a trailing * taking every ` +
-      `name it starts (["VIBE64_*", "APP_ENV"]) (${GUIDE}).`);
+      `name it starts (["MYAPP_*", "APP_ENV"]) (${GUIDE}).`);
   }
   const checkouts = declared.checkouts ?? null;
   if (checkouts !== null && (typeof checkouts !== "string" || !checkouts)) {

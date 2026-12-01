@@ -349,7 +349,7 @@
   /* Its fill is the colour's container, as a tonal alert's is (below): Vuetify's fill, a 10% tint of the colour over
      whatever lay under the button, put the on-container label on a fill it was never paired with. In a monochrome
      scheme, whose on-primary-container is white in light and black in dark and whose primary is the opposite, a tonal
-     primary button's label read 1.05:1 to 1.6:1 on its tint (Mercbot, 1 Dec 2026). */
+     primary button's label read 1.05:1 to 1.6:1 on its tint (an app with a monochrome scheme, 1 Dec 2026). */
   .v-btn--variant-tonal:is(.text-primary, .text-secondary, .text-tertiary, .text-error, .text-success, .text-warning,
     .text-info):not(.v-btn--disabled) {
     background-color: rgb(var(--jskit-tonal-container));

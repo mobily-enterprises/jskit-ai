@@ -46,7 +46,7 @@ async function judgedButtonLabels(page) {
   }, COLORS);
 }
 
-// Mercbot (1 Dec 2026): in its monochrome scheme a tonal primary button's label, on-primary-container (white in light,
+// An app with a monochrome scheme (1 Dec 2026): a tonal primary button's label, on-primary-container (white in light,
 // black in dark), lay on Vuetify's 10% tint of primary (black in light, white in dark) over the page: 1.05:1 to 1.6:1.
 // Material 3's tonal button is its colour's container with its label in the colour's on-container role: every tonal
 // button in a colour with a container role is drawn so, in JSKIT's own schemes and in an app's monochrome one, in light
