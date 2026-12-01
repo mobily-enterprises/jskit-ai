@@ -200,6 +200,21 @@ server outside Fastify's hooks, so realtime gives its answers, such a refusal
 and the 101 that opens a WebSocket, `X-Content-Type-Options: nosniff` and
 `Cache-Control: no-store, no-cache, must-revalidate`, as API answers get.
 
+Socket.IO takes the WebSocket upgrades on `/socket.io/` and leaves every other
+upgrade to the application's own WebSocket routes, such as a terminal or a
+proxy, however long their access checks take. Node hands an upgrade's
+connection to the server's `upgrade` listeners without the HTTP server's error
+handling, so realtime gives every upgrade's connection an error listener before
+any other listener runs: a client that resets its connection ends that
+connection alone, never the server. Realtime refuses an upgrade that no listener
+takes with a `404 Not Found`, with the same two headers, and closes it: once the
+listeners have run when the application registers no `upgrade` listener of its
+own, or else when none of its listeners has taken the upgrade 30 seconds later.
+A listener takes an upgrade by answering, ending or reading its connection, or
+by listening to it, so a route that checks access first answers, or listens to
+the connection, within those 30 seconds. Socket.IO's `destroyUpgradeTimeout`
+option, given to `createSocketIoServer`, sets them.
+
 Whatever runs in front of the application, a proxy, load balancer or edge,
 must pass WebSocket upgrades on `/socket.io`; the realtime package's Vite
 development proxy does (`ws: true`). Where a network blocks WebSockets,

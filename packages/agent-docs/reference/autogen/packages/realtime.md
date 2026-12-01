@@ -153,6 +153,10 @@ Local functions
 - `resolveHttpServer({ httpServer = null, fastify = null } = {})`
 - `closeConnectionsAtPreClose(fastify, io)`
 - `addEngineHeaders(io)`
+- `refuseUntakenUpgrades(server, { socketIoListeners, socketIoPrefix, timeoutMs })`
+- `upgradeSocketState(socket)`
+- `upgradeTaken(socket, before)`
+- `refuseUpgrade(socket)`
 - `closeSocketIoConnections(io)`
 - `buildSocketIoRedisAdapterKey(redisNamespace = "")`
 

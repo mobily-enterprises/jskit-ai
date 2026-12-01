@@ -11,6 +11,21 @@ const SOCKET_IO_TRANSPORTS = Object.freeze(["websocket"]);
 // The name the realtime guide, the realtime-application pattern and its .env.example give.
 const REDIS_URL_ENV_KEY = "REALTIME_REDIS_URL";
 const REDIS_NAMESPACE_ENV_KEY = "REDIS_NAMESPACE";
+const NO_STORE = "no-store, no-cache, must-revalidate";
+// How long an upgrade that the application's own 'upgrade' listeners have not taken yet waits for one of them: longer
+// than an access check a WebSocket route runs before it answers. Engine.IO's default, one second, ended slower checks.
+const UNTAKEN_UPGRADE_TIMEOUT_MS = 30_000;
+// What a listener that takes an upgrade's socket listens to on it: Node's `ws`, a proxy or a bridge written by hand.
+const UPGRADE_SOCKET_EVENTS = Object.freeze(["close", "data", "end", "error", "readable", "timeout"]);
+const UNTAKEN_UPGRADE_ANSWER = [
+  "HTTP/1.1 404 Not Found",
+  "Connection: close",
+  "Content-Length: 0",
+  "X-Content-Type-Options: nosniff",
+  `Cache-Control: ${NO_STORE}`,
+  "",
+  ""
+].join("\r\n");
 
 /** @param {import("@jskit-ai/kernel/server/types").RuntimeFastify | null} fastify */
 function registerSocketIoUpgradeHandoff(fastify) {
@@ -40,7 +55,8 @@ function resolveHttpServer({ httpServer = null, fastify = null } = {}) {
  * @param {import("node:http").Server | null} [options.httpServer] The HTTP server to attach to; Fastify's when absent.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeFastify | null} [options.fastify]
  * @param {Partial<import("socket.io").ServerOptions>} [options.options] Socket.IO's options; its path (/socket.io) and
- *   transports (WebSocket only) are fixed.
+ *   transports (WebSocket only) are fixed. `destroyUpgradeTimeout`, 30 seconds unless given, is how long an upgrade
+ *   that none of the application's 'upgrade' listeners has taken waits before realtime refuses it.
  * @param {typeof SocketIoServer} [options.ServerCtor]
  */
 function createSocketIoServer({
@@ -59,14 +75,23 @@ function createSocketIoServer({
     fastify
   });
   const normalizedOptions = {
-    // Application WebSocket routes may still be authorizing their upgrades.
+    // Application WebSocket routes may still be authorizing their upgrades, longer than Engine.IO's one second:
+    // realtime itself refuses the upgrades no listener takes (refuseUntakenUpgrades).
     destroyUpgrade: false,
+    destroyUpgradeTimeout: UNTAKEN_UPGRADE_TIMEOUT_MS,
     ...options,
     path: SOCKET_IO_PATH,
     transports: [...SOCKET_IO_TRANSPORTS]
   };
   registerSocketIoUpgradeHandoff(fastify);
+  const listenersBefore = new Set(server.listeners("upgrade"));
   const io = new ServerCtor(server, normalizedOptions);
+  refuseUntakenUpgrades(server, {
+    socketIoListeners: server.listeners("upgrade").filter((listener) => !listenersBefore.has(listener)),
+    // Engine.IO takes every upgrade whose address starts so, and only those.
+    socketIoPrefix: normalizedOptions.addTrailingSlash === false ? SOCKET_IO_PATH : `${SOCKET_IO_PATH}/`,
+    timeoutMs: normalizedOptions.destroyUpgradeTimeout
+  });
   addEngineHeaders(io);
   closeConnectionsAtPreClose(fastify, io);
   return io;
@@ -100,9 +125,73 @@ function addEngineHeaders(io) {
   // before it checks the transport, and its refusals keep the headers set here.
   io.engine.use((_request, response, next) => {
     response.setHeader("X-Content-Type-Options", "nosniff");
-    response.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+    response.setHeader("Cache-Control", NO_STORE);
     next();
   });
+}
+
+/**
+ * Node hands an upgrade's socket to the server's 'upgrade' listeners without the HTTP server's error listener, and
+ * destroys an upgrade itself only while the server has no such listener. Socket.IO's listener is one, and leaves the
+ * upgrades of every other path to the application's WebSocket routes (destroyUpgrade: false). A socket no route took
+ * then had no error listener and stayed open: a client that sent an upgrade to any other path, `/` or `/api/health`,
+ * and reset its connection ended the server process with an unhandled `read ECONNRESET`, before any sign-in (the
+ * class of Engine.IO's GHSA-v775-f652-7rv6, whose fix runs only with destroyUpgrade).
+ *
+ * Every upgrade's socket gets an error listener before any other listener runs, and one no listener takes is refused
+ * with a 404 and closed: once the listeners have run when Socket.IO's is the only other one, or else `timeoutMs` later
+ * if none of them has taken it by then, as a route may still be checking its access. A listener takes a socket by
+ * answering, ending or reading it, or by listening to it; Socket.IO takes every upgrade on its path.
+ * @param {import("node:http").Server} server
+ * @param {object} options
+ * @param {Function[]} options.socketIoListeners Socket.IO's own 'upgrade' listeners.
+ * @param {string} options.socketIoPrefix The start of the addresses Socket.IO takes.
+ * @param {number} options.timeoutMs
+ */
+function refuseUntakenUpgrades(server, { socketIoListeners, socketIoPrefix, timeoutMs }) {
+  const ownListeners = new Set(socketIoListeners);
+  const guardUpgrade = (request, socket) => {
+    // A socket reports its error as it is destroyed: the listener keeps a reset from reaching the process.
+    socket.on("error", () => socket.destroy());
+    if (String(request.url || "").startsWith(socketIoPrefix)) return;
+    const routes = server.listeners("upgrade").filter((listener) => !ownListeners.has(listener));
+    const before = upgradeSocketState(socket);
+    setImmediate(() => {
+      if (upgradeTaken(socket, before)) return;
+      if (routes.length === 0) {
+        refuseUpgrade(socket);
+        return;
+      }
+      setTimeout(() => {
+        if (!upgradeTaken(socket, before)) refuseUpgrade(socket);
+      }, timeoutMs).unref();
+    });
+  };
+  ownListeners.add(guardUpgrade);
+  server.prependListener("upgrade", guardUpgrade);
+}
+
+/** @param {import("node:net").Socket} socket */
+function upgradeSocketState(socket) {
+  return {
+    flowing: socket.readableFlowing,
+    listeners: UPGRADE_SOCKET_EVENTS.map((event) => socket.listenerCount(event))
+  };
+}
+
+/**
+ * @param {import("node:net").Socket} socket
+ * @param {ReturnType<typeof upgradeSocketState>} before The socket's state when the upgrade reached the listeners.
+ */
+function upgradeTaken(socket, before) {
+  return socket.destroyed || !socket.writable || socket.bytesWritten > 0 || socket.readableFlowing !== before.flowing ||
+    UPGRADE_SOCKET_EVENTS.some((event, index) => socket.listenerCount(event) > before.listeners[index]);
+}
+
+/** @param {import("node:net").Socket} socket */
+function refuseUpgrade(socket) {
+  socket.write(UNTAKEN_UPGRADE_ANSWER);
+  socket.destroy();
 }
 
 /**

@@ -18,9 +18,7 @@ import {
 } from "../src/server/runtime.js";
 
 test("createSocketIoServer uses provided http server and fixed socket path", () => {
-  const httpServer = {
-    id: "http-server"
-  };
+  const httpServer = createServer();
   const calls = [];
   class FakeServer {
     constructor(server, options) {
@@ -47,6 +45,7 @@ test("createSocketIoServer uses provided http server and fixed socket path", () 
   assert.equal(calls[0].server, httpServer);
   assert.deepEqual(calls[0].options, {
     destroyUpgrade: false,
+    destroyUpgradeTimeout: 30_000,
     path: "/socket.io",
     transports: ["websocket"],
     cors: {
@@ -56,7 +55,7 @@ test("createSocketIoServer uses provided http server and fixed socket path", () 
 });
 
 test("createSocketIoServer hands only its own Fastify WebSocket upgrades to Socket.IO", async () => {
-  const server = {};
+  const server = createServer();
   const events = [];
   let handoff;
   const fastify = {
@@ -308,9 +307,7 @@ test("a JSKIT realtime server takes WebSocket only: it refuses long-polling, wit
 });
 
 test("createSocketIoServer falls back to fastify.server", () => {
-  const fastifyServer = {
-    id: "fastify-server"
-  };
+  const fastifyServer = createServer();
   const calls = [];
   class FakeServer {
     constructor(server) {

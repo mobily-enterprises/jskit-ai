@@ -33,6 +33,9 @@ staging or production needs a Redis backplane.
 - Event payloads do not become an undocumented second API.
 - Socket.IO owns `/socket.io`; other WebSocket routes keep their own upgrade
   and access-check lifecycle without Socket.IO's one-second cleanup timeout.
+  Realtime refuses with a 404 an upgrade that no listener takes: at once when
+  the app has no `upgrade` listener of its own, or else after 30 seconds, so a
+  route answers its upgrade, or listens to its socket, within them.
 - Realtime connects over WebSocket only, so no address carries its session id;
   whatever runs in front of the app passes WebSocket upgrades on `/socket.io`.
 
