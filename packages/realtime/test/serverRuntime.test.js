@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { createServer, get } from "node:http";
+import { connect } from "node:net";
 import test from "node:test";
 import { io as connectSocketIo } from "socket.io-client";
 
@@ -135,6 +136,137 @@ test("realtime leaves slow application upgrades and access denials to their rout
   client = connectSocketIo(origin, { transports: ["websocket"], reconnection: false });
   await once(client, "connect");
   assert.equal(client.connected, true, "Socket.IO still owns its own upgrade route");
+});
+
+const SWITCHING_PROTOCOLS = "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n";
+
+function upgradeRequest(pathname) {
+  return `GET ${pathname} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n`;
+}
+
+// What the server answers a WebSocket upgrade to `pathname`, once it has closed its side of the connection.
+async function sendUpgrade(port, pathname) {
+  const client = connect(port, "127.0.0.1");
+  client.setEncoding("utf8");
+  let answer = "";
+  client.on("data", (chunk) => { answer += chunk; });
+  await once(client, "connect");
+  client.write(upgradeRequest(pathname));
+  await once(client, "end");
+  client.destroy();
+  return answer;
+}
+
+// Listens on a port of its own; `close()` stops realtime, then ends every connection the server still holds, an
+// upgrade no one answered included, which the server's own close would wait for.
+async function listenOnLoopback(server, realtime) {
+  const connections = new Set();
+  server.on("connection", (socket) => {
+    connections.add(socket);
+    socket.once("close", () => connections.delete(socket));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  return {
+    port: server.address().port,
+    async close() {
+      await closeSocketIoServer(realtime);
+      for (const socket of connections) socket.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  };
+}
+
+test("a client that resets its WebSocket upgrade to a path no route takes leaves the server running", { timeout: 5_000 }, async (t) => {
+  const server = createServer((_request, response) => response.end("ok"));
+  // The application's own WebSocket route, a terminal's, on a path of its own: every other upgrade it leaves alone.
+  server.on("upgrade", (request, socket) => {
+    if (request.url !== "/terminal") return;
+    socket.on("error", () => socket.destroy());
+    socket.end(SWITCHING_PROTOCOLS);
+  });
+  const realtime = createSocketIoServer({ httpServer: server });
+  // Node takes the HTTP server's error listener off an upgrade's socket, and an unhandled 'error' ends the process.
+  const uncaught = Promise.withResolvers();
+  process.on("uncaughtException", uncaught.resolve);
+  const { port, close } = await listenOnLoopback(server, realtime);
+  t.after(async () => {
+    process.off("uncaughtException", uncaught.resolve);
+    await close();
+  });
+  for (const pathname of ["/", "/api/health"]) {
+    const client = connect(port, "127.0.0.1");
+    client.on("error", () => {});
+    const arrived = Promise.withResolvers();
+    // The client resets the connection the moment its upgrade arrives, before any listener can answer it.
+    const resetOnArrival = (_request, socket) => {
+      client.resetAndDestroy();
+      arrived.resolve(socket);
+    };
+    server.prependListener("upgrade", resetOnArrival);
+    await once(client, "connect");
+    client.write(upgradeRequest(pathname));
+    const socket = await arrived.promise;
+    server.off("upgrade", resetOnArrival);
+    const ended = await Promise.race([once(socket, "close").then(() => "closed"), uncaught.promise]);
+    assert.equal(ended, "closed", `the reset upgrade to ${pathname} was an unhandled ${ended?.code || ended} instead`);
+    assert.equal(await (await fetch(`http://127.0.0.1:${port}/api/health`)).text(), "ok", "the server still answers");
+  }
+});
+
+test("a WebSocket upgrade no listener takes is refused with a 404 at once, and its connection closed", { timeout: 5_000 }, async (t) => {
+  const server = createServer((_request, response) => response.end("ok"));
+  const realtime = createSocketIoServer({ httpServer: server });
+  const { port, close } = await listenOnLoopback(server, realtime);
+  let client;
+  t.after(async () => {
+    client?.disconnect();
+    await close();
+  });
+  // Engine.IO takes `/socket.io/` and what lies under it only.
+  for (const pathname of ["/", "/api/health", "/socket.io-other"]) {
+    const answer = await sendUpgrade(port, pathname);
+    assert.match(answer, /^HTTP\/1\.1 404 Not Found\r\n/u, pathname);
+    assert.match(answer, /\r\nX-Content-Type-Options: nosniff\r\n/u, pathname);
+    assert.match(answer, /\r\nCache-Control: no-store, no-cache, must-revalidate\r\n/u, pathname);
+  }
+  client = connectSocketIo(`http://127.0.0.1:${port}`, { transports: ["websocket"], reconnection: false });
+  await once(client, "connect", { signal: AbortSignal.timeout(4_000) });
+});
+
+test("application WebSocket routes keep the upgrades they take, however long they take to answer, and one none takes is refused after destroyUpgradeTimeout", { timeout: 5_000 }, async (t) => {
+  const destroyUpgradeTimeout = 100;
+  const server = createServer((_request, response) => response.end("ok"));
+  const checks = new Set();
+  server.on("upgrade", (request, socket) => {
+    if (request.url === "/terminal") {
+      socket.end(SWITCHING_PROTOCOLS);
+      return;
+    }
+    if (request.url !== "/screen") return;
+    // A route that checks the upgrade's access first listens to the socket it takes, and answers when the check ends:
+    // the timer stands in for a check that outlasts destroyUpgradeTimeout.
+    socket.on("error", () => socket.destroy());
+    const check = setTimeout(() => {
+      checks.delete(check);
+      socket.end(SWITCHING_PROTOCOLS);
+    }, 3 * destroyUpgradeTimeout);
+    checks.add(check);
+  });
+  const realtime = createSocketIoServer({ httpServer: server, options: { destroyUpgradeTimeout } });
+  const { port, close } = await listenOnLoopback(server, realtime);
+  let client;
+  t.after(async () => {
+    client?.disconnect();
+    for (const check of checks) clearTimeout(check);
+    await close();
+  });
+  const [terminal, screen, nobody] = await Promise.all(["/terminal", "/screen", "/"].map((pathname) => sendUpgrade(port, pathname)));
+  assert.match(terminal, /^HTTP\/1\.1 101 /u);
+  assert.match(screen, /^HTTP\/1\.1 101 /u, "a route still checking its access keeps the socket it took");
+  assert.match(nobody, /^HTTP\/1\.1 404 Not Found\r\n/u);
+  client = connectSocketIo(`http://127.0.0.1:${port}`, { transports: ["websocket"], reconnection: false });
+  await once(client, "connect", { signal: AbortSignal.timeout(4_000) });
 });
 
 test("a JSKIT realtime server takes WebSocket only: it refuses long-polling, with nosniff and no-store", { timeout: 5_000 }, async (t) => {
