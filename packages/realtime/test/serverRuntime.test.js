@@ -208,7 +208,9 @@ test("a client that resets its WebSocket upgrade to a path no route takes leaves
     client.write(upgradeRequest(pathname));
     const socket = await arrived.promise;
     server.off("upgrade", resetOnArrival);
-    const ended = await Promise.race([once(socket, "close").then(() => "closed"), uncaught.promise]);
+    // A close listener alone: events.once() would also listen for the socket's error, and so handle it.
+    const closed = new Promise((resolve) => socket.once("close", () => resolve("closed")));
+    const ended = await Promise.race([closed, uncaught.promise]);
     assert.equal(ended, "closed", `the reset upgrade to ${pathname} was an unhandled ${ended?.code || ended} instead`);
     assert.equal(await (await fetch(`http://127.0.0.1:${port}/api/health`)).text(), "ok", "the server still answers");
   }
