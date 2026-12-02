@@ -2294,6 +2294,7 @@ Local functions
 - `inactiveAnswerChoiceSugar()`
 - `normalizedChoiceText(value = "")`
 - `answerChoiceLineText(line = "")`
+- `labelColonIndex(text = "")`
 - `validAnswerChoice(choice = {})`
 
 ### `src/shared/conversation/attachments.js`
