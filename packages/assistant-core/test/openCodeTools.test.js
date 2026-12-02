@@ -7,6 +7,8 @@ import { createOpenCodeToolBridge } from "../src/server/conversation/openCodeToo
 import conversationInstructions from "../src/server/conversation/openCodePlugin.js";
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
 import { openCodeConversationAgents } from "../src/server/conversation/openCodeProcess.js";
+import { executeOpenCodeApplicationTool } from "../src/server/conversation/providers/opencodeStandalone.js";
+import { createConversationTools } from "../src/server/conversation/tools.js";
 
 test("native OpenCode tools and shell environment require the bound conversation's host grant", async t => {
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-native-tools-"));
@@ -313,4 +315,36 @@ test("common non-project OpenCode calls retain the original fail-closed executio
   await assert.rejects(plugin["tool.execute.before"]({ sessionID: "private-conversation", tool: "read" }, {}), /no authorization/u);
   await writeFile(registryPath, "unreadable registry");
   await assert.rejects(plugin["tool.execute.before"]({ sessionID: "private-conversation", tool: "read" }, {}), SyntaxError);
+});
+
+test("OpenCode's calls past the tool-call limit are refused within the message that went past it; a later message's call ends the turn", async () => {
+  const executed = [];
+  const tool = { name: "numbers_add", description: "Add two numbers.", parameters: { type: "object", properties: {} } };
+  const catalog = {
+    resolveToolSet: () => ({ tools: [tool], limits: { maxToolCalls: 1 } }),
+    toOpenAiToolSchema: ({ name, description, parameters }) => ({ type: "function", function: { name, description, parameters } }),
+    async executeToolCall({ argumentsText }) { executed.push(argumentsText); return { ok: true, result: { total: 5 } }; }
+  };
+  const tools = createConversationTools({ catalog, context: { surface: "app" }, signal: new AbortController().signal, transient: true });
+  const part = callID => ({ type: "tool", callID, tool: tool.name, state: { input: { left: 2, right: 3 } } });
+  // Each OpenCode assistant message is one step: its tool parts are the calls the model asked for at once.
+  const rows = [
+    { id: "native-request", type: "user", time: { created: 1 }, content: [] },
+    { id: "step-1", type: "assistant", time: { created: 2 }, content: [part("first"), part("second")] },
+    { id: "step-2", type: "assistant", time: { created: 3 }, content: [part("third")] }
+  ];
+  const active = { tools, messageIds: new Map([["native-request", { messageId: "authored", committed: Promise.resolve() }]]) };
+  const turn = { abortController: new AbortController() };
+  const target = { server: { client: { messages: async () => ({ data: rows }) } } };
+  const execute = (id, messageId) => executeOpenCodeApplicationTool({ active, turn, target, sessionId: "session" },
+    { sessionId: "session", id, name: tool.name, messageId, input: { left: 2, right: 3 } }, new AbortController().signal);
+  assert.equal((await execute("first", "step-1")).ok, true);
+  const refused = await execute("second", "step-1");
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, "assistant_tool_call_limit");
+  assert.equal(executed.length, 1, "No call past the limit runs");
+  assert.equal(turn.abortController.signal.aborted, false);
+  await assert.rejects(execute("third", "step-2"), { messageCode: "assistant.conversation.toolCallLimit" });
+  assert.equal(turn.abortController.signal.aborted, true);
+  assert.equal(executed.length, 1);
 });

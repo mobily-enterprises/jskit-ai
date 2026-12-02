@@ -213,32 +213,104 @@ test("incomplete model tool streams cannot execute application actions", async t
   assert.equal(result.conversationLog[0].metadata.runtime.status, "failed");
 });
 
+// A model that asks for `perStep(round)` calls to the action in each step it is offered tools, and answers once a
+// step withholds them (tool_choice "none"); a check of its answer's claims finds none unsupported.
+function callingSteps(perStep, { obeys = true } = {}) {
+  return (body, round, name) => {
+    if (!body.stream) return Response.json({ id: "check", object: "chat.completion", created: 0, model: "exact-model",
+      choices: [{ index: 0, message: { role: "assistant", content: '{"unsupported": []}' }, finish_reason: "stop" }] });
+    if (body.tool_choice === "none" && obeys) return response({ text: "The totals are five each; I could not add the rest." });
+    const calls = Array.from({ length: perStep(round) }, (_, index) => ({ index, id: `call_${round}_${index}`, type: "function",
+      function: { name, arguments: call.arguments } }));
+    return new Response(frame({ tool_calls: calls }) + frame({}, "tool_calls"), { headers: { "content-type": "text/event-stream" } });
+  };
+}
+
 test("tool limits bound continuation even when the model keeps requesting actions", async t => {
-  const f = await fixture(t, { limits: { maxToolCalls: 2, maxSteps: 5 }, response: (_body, round, name) => response({ name, id: `call_${round}` }) });
+  const f = await fixture(t, { limits: { maxToolCalls: 2, maxSteps: 5 }, response: callingSteps(() => 1, { obeys: false }) });
   await f.conversation.send(message);
   const result = await f.conversation.wait();
   assert.equal(f.observed.executions.length, 2);
-  assert.equal(f.observed.requests.length, 3);
+  assert.equal(f.observed.requests.length, 3, "Two steps, then the final step, whose call does not run");
+  assert.equal(f.observed.requests[2].tool_choice, "none");
   assert.match(result.error, /tool-call limit/);
+  assert.equal(result.conversationLog[0].metadata.runtime.status, "failed");
 });
 
-test("by default the step limit stays within the action-call limit, so the model gives its own account", async t => {
-  const account = "I added the numbers twice and stopped there.";
-  const answer = content => Response.json({ id: "once", object: "chat.completion", created: 0, model: "exact-model",
-    choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] });
-  const f = await fixture(t, { limits: { maxToolCalls: 2 }, response: (body, round, name) => {
-    if (body.stream) return response({ name, id: `call_${round}` });
-    return /^You check an assistant's reply/u.test(body.messages[0].content) ? answer('{"unsupported": []}') : answer(account);
-  } });
+test("a model asking for two calls a step ends near the tool-call limit with a reply written without tools, and no call past the limit runs", async t => {
+  const f = await fixture(t, { limits: { maxToolCalls: 5 }, response: callingSteps(() => 2) });
   await f.conversation.send(message);
   const result = await f.conversation.wait();
-  assert.equal(f.observed.executions.length, 2);
-  assert.deepEqual(f.observed.requests.map(body => body.stream === true), [true, true, false, false],
-    "Two steps, then the engine's account of where it got to and its check of that account's claims");
-  assert.match(f.observed.requests[2].messages[0].content, /stopped early because I reached the most steps/u);
+  assert.equal(f.observed.executions.length, 4, "Two steps of two calls; a third would pass the limit of five");
+  const steps = f.observed.requests.filter(body => body.stream);
+  assert.deepEqual(steps.map(body => body.tool_choice === "none"), [false, false, true], "The third step withholds the tools");
+  assert.match(steps[2].messages.at(-1).content, /answer the person from what you have gathered/u);
   assert.equal(result.error, "");
   assert.equal(result.conversationLog[0].metadata.runtime.status, "complete");
-  assert.equal(result.conversationLog[0].assistant.text, account);
+  assert.equal(result.conversationLog[0].assistant.text, "The totals are five each; I could not add the rest.");
+  assert.equal(result.conversationLog[0].metadata.applicationTools.length, 4);
+});
+
+test("a step asking for more calls than are left runs only those left, and the next step answers without tools", async t => {
+  const f = await fixture(t, { limits: { maxToolCalls: 3 }, response: callingSteps(round => round === 1 ? 1 : 3) });
+  await f.conversation.send(message);
+  const result = await f.conversation.wait();
+  assert.equal(f.observed.executions.length, 3, "No call past the limit runs");
+  const steps = f.observed.requests.filter(body => body.stream);
+  assert.deepEqual(steps.map(body => body.tool_choice === "none"), [false, false, true]);
+  assert.match(steps[2].messages.filter(message => message.role === "tool").at(-1).content, /Not run/u);
+  assert.equal(result.conversationLog[0].metadata.runtime.status, "complete");
+  assert.equal(result.conversationLog[0].metadata.applicationTools.length, 3);
+});
+
+test("a turn that reaches its tool-call limit exactly at a step's end answers in one more step, without tools", async t => {
+  const f = await fixture(t, { limits: { maxToolCalls: 4 }, response: callingSteps(() => 2) });
+  await f.conversation.send(message);
+  const result = await f.conversation.wait();
+  assert.equal(f.observed.executions.length, 4);
+  const steps = f.observed.requests.filter(body => body.stream);
+  assert.deepEqual(steps.map(body => body.tool_choice === "none"), [false, false, true]);
+  assert.equal(result.error, "");
+  assert.equal(result.conversationLog[0].metadata.runtime.status, "complete");
+  assert.equal(result.conversationLog[0].assistant.text, "The totals are five each; I could not add the rest.");
+});
+
+test("by default the step limit leaves room for every call and the final step, so the call limit ends the turn", async t => {
+  const f = await fixture(t, { limits: { maxToolCalls: 45 }, response: callingSteps(() => 1) });
+  await f.conversation.send(message);
+  const result = await f.conversation.wait();
+  assert.equal(f.observed.executions.length, 45, "More calls than the engine's former 40 steps");
+  const steps = f.observed.requests.filter(body => body.stream);
+  assert.equal(steps.length, 46);
+  assert.equal(steps.at(-1).tool_choice, "none");
+  assert.equal(result.conversationLog[0].metadata.runtime.status, "complete");
+});
+
+test("a tool set's maxToolCalls is its tools' call limit; a native engine's calls past it are refused within the step that went past it", async () => {
+  let executions = 0;
+  const catalog = createServiceToolCatalog(actionCatalog(async () => { executions++; return { total: 5 }; }), { maxToolCalls: 2 });
+  const toolSet = catalog.resolveToolSet(context);
+  assert.equal(toolSet.limits.maxToolCalls, 2);
+  const name = toolSet.tools[0].name;
+  const create = () => createConversationTools({ catalog, toolSet, context, signal: new AbortController().signal, transient: true, maximumCalls: 32 });
+  const tools = create();
+  assert.equal(tools.maximumCalls, 2, "The tool set's limit, not the runtime's");
+  for (const id of ["one", "two"]) assert.equal((await tools.execute({ ...call, id, name }, { step: "reply-1" })).ok, true);
+  for (const id of ["three", "four"]) {
+    const refused = await tools.execute({ ...call, id, name }, { step: "reply-2" });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.error.code, "assistant_tool_call_limit");
+    assert.match(refused.error.message, /answer the person from what you have gathered, and say what you could not check/u);
+  }
+  assert.equal(executions, 2, "A refused call does not run");
+  await assert.rejects(tools.execute({ ...call, id: "five", name }, { step: "reply-3" }), { messageCode: "assistant.conversation.toolCallLimit" });
+  assert.equal(tools.records().length, 2, "Refused calls are not recorded");
+  const unstepped = create();
+  await unstepped.execute({ ...call, id: "one", name });
+  await unstepped.execute({ ...call, id: "two", name });
+  await assert.rejects(unstepped.execute({ ...call, id: "three", name }), { messageCode: "assistant.conversation.toolCallLimit" },
+    "An engine that names no step cannot be told apart from a later one, so its call past the limit ends the turn");
+  assert.equal(executions, 4);
 });
 
 test("cancel waits for an admitted application action to settle and saves its result", async t => {

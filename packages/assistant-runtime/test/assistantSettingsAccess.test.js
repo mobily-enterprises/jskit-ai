@@ -147,3 +147,11 @@ test("a malformed settingsUpdatePermission stops the settings service from start
     });
   }
 });
+
+test("a malformed maxToolCalls stops the settings service, and so the server, from starting", () => {
+  for (const maxToolCalls of [0, "32", 2.5, 5000]) {
+    assert.throws(() => createSettings({ home: { maxToolCalls } }), {
+      message: /^assistantServer\.home\.maxToolCalls must be a whole number of tool calls/u
+    });
+  }
+});

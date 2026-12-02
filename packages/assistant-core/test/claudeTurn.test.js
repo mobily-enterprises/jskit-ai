@@ -2184,8 +2184,8 @@ async function claudeSuppliedToolFixture(t) {
       message: { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: input,
         _meta: { "claudecode/toolUseId": id } } } }, { signal: signal.signal });
   }
-  async function nativeTool(id, input = { attemptId: "saved-attempt" }) {
-    await f.frame({ type: "assistant", uuid: `native-${id}`, message: { content: [
+  async function nativeTool(id, input = { attemptId: "saved-attempt" }, messageId = "") {
+    await f.frame({ type: "assistant", uuid: `native-${id}`, message: { ...(messageId ? { id: messageId } : {}), content: [
       { type: "tool_use", id, name: "mcp__application__inspect_lesson", input }
     ] } });
   }
@@ -2222,6 +2222,41 @@ test("Claude supplied store adopts the actual canonical ACK before existing nati
   assert.equal(f.entry.command, null);
   assert.equal(f.entry.process, native, "Original supplied-store completion retains its process");
   assert.equal(f.entry.turn.state, "completed");
+});
+
+test("Claude's calls past the tool-call limit are refused without running, telling it to answer, and its answer completes the turn", async t => {
+  const f = await claudeSuppliedToolFixture(t);
+  const running = f.owner.run(f.control, f.command("limited-request"), f.options);
+  void running.catch(() => {});
+  while (!f.accepted.length) await new Promise(resolve => setImmediate(resolve));
+  // One message asks for three calls at once; the limit is two.
+  for (const id of ["first-call", "second-call", "third-call"]) await f.nativeTool(id, undefined, "step-1");
+  for (const id of ["first-call", "second-call"]) assert.equal(JSON.parse((await f.call(id)).mcp_response.result.content[0].text).ok, true);
+  const refused = (await f.call("third-call")).mcp_response.result;
+  assert.equal(refused.isError, true);
+  const error = JSON.parse(refused.content[0].text).error;
+  assert.equal(error.code, "assistant_tool_call_limit");
+  assert.match(error.message, /answer the person from what you have gathered, and say what you could not check/u);
+  assert.equal(f.effects.length, 2, "No call past the limit runs");
+  await f.frame({ type: "result", subtype: "success", result: "Here is what I found, and what I could not check." });
+  await running;
+  assert.equal(f.entry.turn.state, "completed");
+});
+
+test("Claude's call in a later message, after its calls past the limit were refused, fails the turn", async t => {
+  const f = await claudeSuppliedToolFixture(t);
+  const running = f.owner.run(f.control, f.command("over-limit-request"), f.options);
+  void running.catch(() => {});
+  while (!f.accepted.length) await new Promise(resolve => setImmediate(resolve));
+  // The limit of two is reached exactly at the end of the first message.
+  for (const id of ["first-call", "second-call"]) await f.nativeTool(id, undefined, "step-1");
+  for (const id of ["first-call", "second-call"]) await f.call(id);
+  await f.nativeTool("third-call", undefined, "step-2");
+  assert.equal((await f.call("third-call")).mcp_response.result.isError, true);
+  await assert.rejects(f.nativeTool("fourth-call", undefined, "step-3"), { messageCode: "assistant.claude.toolCallLimit" });
+  assert.equal(f.effects.length, 2);
+  await f.frame({ type: "result", subtype: "success", result: "Stopped." });
+  await running;
 });
 
 test("Claude supplied tools retain the originating tool message while steering adopts its own canonical ACK", async t => {

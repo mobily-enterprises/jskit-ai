@@ -70,3 +70,82 @@ test("the account of a reply that stopped early reads the person's request, not 
   assert.equal(stopped.account, "I couldn't reach the model.");
   assert.match(model.doGenerateCalls[1].prompt.at(-1).content[0].text, /^The request: Hello\n/u);
 });
+
+// A model that asks for `perStep(step)` tool calls in each step it is offered tools, and answers
+// once a step withholds them (toolChoice "none"); `obeys: false` asks for calls even then.
+function calling(perStep, { obeys = true, answer = "Here is what I found, and what I could not check." } = {}) {
+  let step = 0;
+  return new MockLanguageModelV4({
+    doGenerate: async (options) => {
+      if (options.toolChoice?.type === "none" && obeys) {
+        return { content: [{ type: "text", text: answer }], finishReason: { unified: "stop", raw: "stop" }, usage: USAGE, warnings: [] };
+      }
+      step += 1;
+      const content = Array.from({ length: perStep(step) }, (_, index) => ({
+        type: "tool-call", toolCallId: `c${step}-${index}`, toolName: "look", input: "{}"
+      }));
+      return { content, finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage: USAGE, warnings: [] };
+    }
+  });
+}
+function lookTool(runs) {
+  return { look: { id: "look", description: "Look something up.", parameters: { type: "object", properties: {} },
+    execute: async () => ({ seen: runs.push("look") }) } };
+}
+const withheld = (call) => call.toolChoice?.type === "none";
+const lastText = (call) => call.prompt.at(-1).content.map((part) => part.text).join("");
+
+test("a model asking for two tool calls a step ends, near its tool-call limit, with a step that answers without tools", async () => {
+  const runs = [];
+  const model = calling(() => 2);
+  const result = await loop({ model, tools: lookTool(runs), maxSteps: 20, maxToolCalls: 5 });
+  assert.equal(runs.length, 4, "Two steps of two calls; a third would pass the limit of five");
+  assert.deepEqual(model.doGenerateCalls.map(withheld), [false, false, true], "The third step withholds the tools");
+  assert.match(lastText(model.doGenerateCalls[2]), /answer the person from what you have gathered/u);
+  assert.match(lastText(model.doGenerateCalls[2]), /what you could not check/u);
+  assert.equal(result.text, "Here is what I found, and what I could not check.");
+  assert.equal(result.account, undefined);
+  assert.equal(result.unfinished, undefined);
+});
+
+test("a step that asks for more tool calls than are left runs only those left, and the next step answers without tools", async () => {
+  const runs = [];
+  const model = calling((step) => (step === 1 ? 1 : 3));
+  const result = await loop({ model, tools: lookTool(runs), maxSteps: 20, maxToolCalls: 3 });
+  assert.equal(runs.length, 3, "No call past the limit runs");
+  assert.deepEqual(model.doGenerateCalls.map(withheld), [false, false, true]);
+  const results = model.doGenerateCalls[2].prompt.filter((message) => message.role === "tool").flatMap((message) => message.content);
+  assert.equal(results.length, 4);
+  assert.match(JSON.stringify(results.at(-1).output), /Not run/u, "The call past the limit is answered without running");
+  assert.equal(result.text, "Here is what I found, and what I could not check.");
+});
+
+test("a reply that reaches its tool-call limit exactly at a step's end answers in one more step, without tools", async () => {
+  const runs = [];
+  const model = calling(() => 2);
+  const result = await loop({ model, tools: lookTool(runs), maxSteps: 20, maxToolCalls: 4 });
+  assert.equal(runs.length, 4);
+  assert.deepEqual(model.doGenerateCalls.map(withheld), [false, false, true]);
+  assert.equal(result.text, "Here is what I found, and what I could not check.");
+});
+
+test("a final step that asks for tools anyway runs none of them, and ends the reply with throwIf's error or an account", async () => {
+  const runs = [];
+  await assert.rejects(loop({ model: calling(() => 1, { obeys: false }), tools: lookTool(runs), maxSteps: 20, maxToolCalls: 2, throwIf: () => true }),
+    { code: "agent_tool_call_limit" });
+  assert.equal(runs.length, 2, "The final step's call does not run");
+  const accounted = await loop({ model: calling(() => 1, { obeys: false }), tools: lookTool([]), maxSteps: 20, maxToolCalls: 2 });
+  assert.match(accounted.text, /because I reached the most tool calls I make in one go/u);
+});
+
+test("maxToolCalls is a whole number of calls, 0 answering at once without tools; anything else is refused", async () => {
+  const runs = [];
+  const model = calling(() => 1);
+  const result = await loop({ model, tools: lookTool(runs), maxToolCalls: 0 });
+  assert.equal(runs.length, 0);
+  assert.deepEqual(model.doGenerateCalls.map(withheld), [true]);
+  assert.equal(result.text, "Here is what I found, and what I could not check.");
+  for (const maxToolCalls of [-1, 1.5, "3", null]) {
+    await assert.rejects(loop({ model: answering("Hi."), maxToolCalls }), { name: "TypeError", message: /^runLoop: maxToolCalls must be/u });
+  }
+});

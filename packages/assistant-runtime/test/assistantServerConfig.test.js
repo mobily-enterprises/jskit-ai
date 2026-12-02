@@ -44,6 +44,7 @@ test("assistant server config resolves per-surface AI config without app-level g
     toolSkipActionPrefixes: ["demo.hidden."],
     maxToolArgumentBytes: null,
     maxToolResultBytes: null,
+    maxToolCalls: null,
     settingsUpdatePermission: null
   });
   assert.deepEqual(resolveAssistantAiConfig({ appConfig, env }, "admin"), {
@@ -90,3 +91,17 @@ for (const [key, fallback] of [["maxToolArgumentBytes", "32 KiB"], ["maxToolResu
     }
   });
 }
+
+test("assistantServer.<surface>.maxToolCalls sets a surface's application tool calls a turn, from 1 to 1000", () => {
+  const resolve = value => resolveAssistantServerConfig({ assistantServer: { planner: { maxToolCalls: value } } }, "planner");
+  assert.equal(resolve(undefined).maxToolCalls, null, "Absent, the surface keeps the runtime's 32");
+  assert.equal(resolve(1).maxToolCalls, 1);
+  assert.equal(resolve(120).maxToolCalls, 120);
+  assert.equal(resolve(1000).maxToolCalls, 1000);
+  for (const invalid of [0, -1, 1.5, "64", 1001, Number.POSITIVE_INFINITY, null, true]) {
+    assert.throws(() => resolve(invalid), {
+      name: "TypeError",
+      message: "assistantServer.planner.maxToolCalls must be a whole number of tool calls from 1 to 1000."
+    }, String(invalid));
+  }
+});
