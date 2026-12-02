@@ -200,8 +200,9 @@ function withoutIgnored(repoRoot, files) {
 }
 
 // `carry` (a publish) keeps the planned tarballs for the publish after the release commit, with what they were packed
-// from: the result's `carried`, until its `cleanup()`.
-async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false, carry = false }) {
+// from: the result's `carried`, until its `cleanup()`. `apply: false` (a publish off main) prepares as a real run does
+// but leaves the checkout as it is: its `changedFiles` say whether HEAD already holds the prepared release.
+async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false, carry = false, apply = true }) {
   const started = performance.now();
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-prepare-"));
   const source = path.join(directory, "source");
@@ -300,7 +301,7 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     const missing = plan.filter(entry => entry.state === "publish").length;
     process.stdout.write(`${missing}/${staged.length} packages need publication; ${changedFiles.length} source/generated files would change.\n`);
     if (updateLockfile) process.stdout.write("Lockfile refresh required (package-lock-only; no dependency reinstall).\n");
-    if (!dryRun && changedFiles.length) {
+    if (!dryRun && apply && changedFiles.length) {
       // Fail before applying if another writer changed any of these paths.
       const live = await snapshotFiles(repoRoot);
       for (const file of changedFiles) {
@@ -323,11 +324,11 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
         }
       }
     }
-    process.stdout.write(`${dryRun ? "Prepare dry-run complete" : "Release source prepared"}. ${(performance.now() - started).toFixed(0)} ms; ` +
+    process.stdout.write(`${dryRun ? "Prepare dry-run complete" : apply ? "Release source prepared" : "Release source checked"}. ${(performance.now() - started).toFixed(0)} ms; ` +
       `${inspection.stats.packed} packs, ${inspection.stats.lookups} registry lookups, ${inspection.stats.downloaded} downloads; ` +
       `${inspection.stats.packReused} packs, ${inspection.stats.metadataReused} lookups, ${inspection.stats.downloadReused} downloads reused.\n`);
     process.stdout.write(`Subprocess time: packing ${inspection.stats.packMs.toFixed(0)} ms, registry metadata ${inspection.stats.lookupMs.toFixed(0)} ms, verified downloads ${inspection.stats.downloadMs.toFixed(0)} ms.\n`);
-    const result = { plan: plan.filter(entry => entry.state === "publish"), changedFiles };
+    const result = { plan: plan.filter(entry => entry.state === "publish"), changedFiles, updateLockfile };
     if (!carry) return result;
     // Each planned tarball, with its package's directory, and the staged files it was packed from.
     result.carried = {
@@ -374,10 +375,13 @@ function git(repoRoot, args) {
 // pin may name another with --branch), clean, and at origin's commit for that
 // branch. The tool never switches or resets branches; the caller checks out.
 // allowAhead is for a caller that pushes nothing: its local commits stay local,
-// so only a checkout missing part of origin's branch is unsafe.
-function assertReleaseCheckout(repoRoot, { allowAhead = false, branch = "main" } = {}) {
+// so only a checkout missing part of origin's branch is unsafe. anyBranch is for
+// a publish that pushes nothing: any branch, or a detached HEAD, whose HEAD is
+// origin's commit for `branch`. Returns the current branch ("" when detached).
+function assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main" } = {}) {
   const action = branch === "main" ? "Publish" : `pin --branch ${branch}`;
-  if (git(repoRoot, ["branch", "--show-current"]) !== branch) {
+  const current = git(repoRoot, ["branch", "--show-current"]);
+  if (!anyBranch && current !== branch) {
     throw new Error(`${action} requires the ${branch} branch.`);
   }
   if (git(repoRoot, ["status", "--porcelain", "--untracked-files=all"])) {
@@ -392,15 +396,17 @@ function assertReleaseCheckout(repoRoot, { allowAhead = false, branch = "main" }
     throw new Error(error.status === 2 ? `${action} requires origin to have a ${branch} branch.`
       : `${action} could not read origin's ${branch} branch: ${String(error.stderr || error.message).trim()}`);
   }
-  if (head === remoteHead) return;
+  if (head === remoteHead) return current;
   if (!allowAhead) {
-    throw new Error(`${action} requires HEAD to match origin's ${branch} branch; reconcile and push ${branch} first.`);
+    throw new Error(`${action} requires HEAD to match origin's ${branch} branch; ${current === branch
+      ? `reconcile and push ${branch} first` : `bring this release onto origin's ${branch} and update this checkout to it first`}.`);
   }
   // A commit this clone never fetched makes git fail, which is also a refusal.
   const contained = spawnSync("git", ["merge-base", "--is-ancestor", remoteHead, "HEAD"], { cwd: repoRoot, stdio: "ignore" });
   if (contained.status !== 0) {
     throw new Error(`pin --no-commit requires HEAD to contain origin's ${branch} branch; this checkout is behind or diverged, so reconcile it first.`);
   }
+  return current;
 }
 
 function commitAll(repoRoot, message) {
@@ -529,7 +535,8 @@ async function uploadInDependencyOrder(entries, recordsByName, upload) {
 // `carried` (from a publish's preparation) supplies tarballs already packed; publish still rechecks every exact
 // version against npm before any upload.
 async function publishRelease(records, { cwd: repoRoot, registry }, carried = null) {
-  assertReleaseCheckout(repoRoot);
+  // publishCommand holds the one-step path, which pushes, to main; uploading pushes nothing.
+  assertReleaseCheckout(repoRoot, { anyBranch: true });
   assertNoOutsidePathDependencies(records, repoRoot);
   await validateReleaseState(records, repoRoot);
   const order = topologicalPublishOrder(records);
@@ -557,18 +564,44 @@ async function publishRelease(records, { cwd: repoRoot, registry }, carried = nu
   process.stdout.write("Publish complete.\n");
 }
 
-// publish: prepare the clean, current main checkout, commit and push the
-// prepared release, then publish it. A dry run only reports the plan.
+const branchName = branch => branch ? `the ${branch} branch` : "a detached HEAD";
+
+// publish on main: prepare the clean, current checkout, commit and push the
+// prepared release, then publish it. On any other branch, or a detached HEAD,
+// whose HEAD is origin's main: publish the release HEAD already holds (one that
+// `prepare` wrote and that then reached main), so preparing it again changes
+// nothing; it bumps, commits and pushes nothing, and refuses a HEAD that still
+// needs preparation. A dry run only reports the plan and which of the two runs.
 async function publishCommand(options) {
   if (options.dryRun) {
-    await prepareRelease({ ...options, report: true });
+    const { changedFiles, updateLockfile } = await prepareRelease({ ...options, report: true });
+    if (!changedFiles.length && !updateLockfile) {
+      process.stdout.write("Publish would upload the release HEAD holds: nothing to bump, commit or push, so it runs on any branch " +
+        "whose HEAD is origin's main.\n");
+    } else {
+      process.stdout.write("Publish would prepare, commit and push a release commit to main, then upload it; that runs only on the main branch.\n");
+      // The dry run needs no Git checkout; without one there is no branch to name.
+      const branch = spawnSync("git", ["branch", "--show-current"], { cwd: options.cwd, encoding: "utf8" });
+      if (branch.status === 0 && branch.stdout.trim() !== "main") {
+        process.stdout.write(`This checkout is on ${branchName(branch.stdout.trim())}, so publish would refuse: run \`jskit-release prepare\`, bring its changes ` +
+          "onto main, update this checkout to origin's main and publish again.\n");
+      }
+    }
     process.stdout.write("Publish dry-run complete.\n");
     return;
   }
-  assertReleaseCheckout(options.cwd);
-  const prepared = await prepareRelease({ ...options, carry: true });
+  const branch = assertReleaseCheckout(options.cwd, { anyBranch: true });
+  const prepared = await prepareRelease({ ...options, carry: true, apply: branch === "main" });
   try {
-    commitAndPush(options.cwd, releaseCommitMessage(prepared.plan));
+    if (branch !== "main") {
+      const { changedFiles } = prepared;
+      if (changedFiles.length) {
+        const shown = changedFiles.slice(0, 5).join(", ") + (changedFiles.length > 5 ? ` and ${changedFiles.length - 5} more` : "");
+        throw new Error(`Publish on ${branchName(branch)} uploads only a release HEAD already holds, and preparing it would change ` +
+          `${changedFiles.length} file(s) (${shown}): run \`jskit-release prepare\`, bring its changes onto main, update this checkout to ` +
+          "origin's main and publish again; or publish from the main branch, which prepares, commits and pushes the release itself.");
+      }
+    } else commitAndPush(options.cwd, releaseCommitMessage(prepared.plan));
     await publishRelease(await discoverReleasePackages(options.cwd), options, prepared.carried);
   } finally {
     await prepared.cleanup();
