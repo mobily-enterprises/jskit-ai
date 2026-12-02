@@ -701,12 +701,14 @@ test("an app none of whose JSKIT packages needs json-rest-api keeps its own json
     await writeJson(path.join(projectRoot, "package.json"), {
       name: "example-app",
       private: true,
-      dependencies: { "@jskit-ai/shell-web": "0.1.4", "json-rest-api": "3.2.0" }
+      dependencies: { "@jskit-ai/shell-web": "0.1.4", "json-rest-api": "3.2.0" },
+      devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" }
     });
     await writeJson(path.join(projectRoot, "package-lock.json"), {
       lockfileVersion: 3,
       packages: {
         "": { name: "example-app" },
+        "node_modules/@jskit-ai/jskit-catalog": { version: "0.1.9" },
         "node_modules/@jskit-ai/shell-web": { version: "0.1.4" },
         "node_modules/json-rest-api": { version: "3.2.0" }
       }
@@ -887,6 +889,58 @@ test("jskit CLI updates a project through its npm-style executable symlink", asy
   });
 });
 
+// The update and the pin find an app's modules from its root's npm workspaces alone. A root jskitRelease.manifests, the
+// hand list they read before, is read for one release more: a folder it names that the workspaces do not is refused, and
+// one they cover is redundant, which the update says.
+test("the update refuses a jskitRelease.manifests folder the root's workspaces do not name, before changing any manifest", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, workspaces: ["modules/*"],
+      jskitRelease: { manifests: ["modules/reports", "composed/billing", "composed/*"] },
+      dependencies: { "@jskit-ai/shell-web": "0.1.2" }
+    });
+    await writeJson(path.join(projectRoot, "modules/reports/package.json"), { name: "reports", dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
+    await writeJson(path.join(projectRoot, "composed/billing/package.json"), { name: "billing", dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
+    await writeJson(path.join(projectRoot, "composed/mail/package.json"), { name: "mail", dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
+    const files = ["package.json", "modules/reports/package.json", "composed/billing/package.json", "composed/mail/package.json"];
+    const before = await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8")));
+
+    await assert.rejects(updateProject({ projectRoot, catalog: CATALOG, install: false }), (error) => {
+      assert.match(error.message, /^package\.json jskitRelease\.manifests names composed\/billing, composed\/mail, which the root's workspaces do not/u);
+      assert.match(error.message, /add each to the root's workspaces/u);
+      assert.doesNotMatch(error.message, /modules\/reports/u);
+      return true;
+    });
+    assert.deepEqual(await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8"))), before);
+  });
+});
+
+test("the update treats a jskitRelease.manifests the root's workspaces cover as redundant, and says so", async () => {
+  await withProject(async (projectRoot) => {
+    const executablePath = path.join(projectRoot, "jskit");
+    await symlink(new URL("../scripts/jskit.mjs", import.meta.url), executablePath);
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, workspaces: ["modules/*"],
+      jskitRelease: { manifests: ["modules/reports", "modules/*"], afterPin: ["node", "sync.mjs"] },
+      dependencies: { "@jskit-ai/kernel": "0.0.1" }
+    });
+    await writeJson(path.join(projectRoot, "modules/reports/package.json"), { name: "reports", dependencies: { "@jskit-ai/kernel": "0.0.1" } });
+    await writeJson(path.join(projectRoot, "modules/mail/package.json"), { name: "mail", dependencies: { "@jskit-ai/kernel": "0.0.1" } });
+
+    const { stdout } = await execFileAsync(executablePath, ["update", "--root", projectRoot, "--no-install"]);
+    const catalog = await readJson(new URL("../catalog/packages.json", import.meta.url));
+    for (const file of ["package.json", "modules/reports/package.json", "modules/mail/package.json"]) {
+      assert.equal((await readJson(path.join(projectRoot, file))).dependencies["@jskit-ai/kernel"], catalog.release.packages["@jskit-ai/kernel"], file);
+    }
+    assert.match(stdout, /^package\.json jskitRelease\.manifests is redundant: the root's workspaces already name modules\/reports, modules\/\*\. Remove it/mu);
+    assert.deepEqual((await readJson(path.join(projectRoot, "package.json"))).jskitRelease,
+      { manifests: ["modules/reports", "modules/*"], afterPin: ["node", "sync.mjs"] }, "the update leaves the field to the app");
+
+    const result = await updateProject({ projectRoot, catalog, install: false });
+    assert.deepEqual(result.redundantReleaseManifests, ["modules/reports", "modules/*"]);
+  });
+});
+
 test("jskit CLI update names the updated packages it could not compare instead of counting their migrations as new", async () => {
   await withProject(async (projectRoot) => {
     const executablePath = path.join(projectRoot, "jskit");
@@ -1011,6 +1065,37 @@ test("pins behind the installed catalog name npm run jskit:update, and npm ci on
   });
 });
 
+// An app's JSKIT version is one value, the exact @jskit-ai/jskit-catalog version its root declares: every other
+// @jskit-ai/* entry, in the root and in each workspace module, is a copy of that catalog's version for its package.
+test("the check refuses each JSKIT entry that is not a copy of the root's catalog, naming its file and npm run jskit:update", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, workspaces: ["modules/*"], dependencies: { "@jskit-ai/shell-web": "0.1.4" }
+    });
+    await writeJson(path.join(projectRoot, "modules/reports/package.json"), {
+      name: "reports", private: true, dependencies: { "@jskit-ai/shell-web": "0.1.3", "@jskit-ai/not-in-catalog": "0.1.1" },
+      optionalDependencies: { "@jskit-ai/assistant-runtime": "^0.1.7" }
+    });
+    const { issues } = await checkProject({ projectRoot, catalog: CATALOG });
+    const issue = (pattern) => issues.find((entry) => pattern.test(entry)) || assert.fail(`no issue matches ${pattern}:\n${issues.join("\n")}`);
+    const update = /npm run jskit:update/u;
+    assert.match(issue(/^package\.json declares no @jskit-ai\/jskit-catalog/u), update);
+    assert.match(issue(/^modules\/reports\/package\.json#dependencies\.@jskit-ai\/shell-web is 0\.1\.3; expected 0\.1\.4\./u), update);
+    assert.match(issue(/^modules\/reports\/package\.json#optionalDependencies\.@jskit-ai\/assistant-runtime is \^0\.1\.7; expected 0\.1\.7\./u), update);
+    assert.match(issue(/^modules\/reports\/package\.json#dependencies\.@jskit-ai\/not-in-catalog is not in JSKIT catalog 0\.1\.9/u), update);
+
+    // The catalog in the root, and every entry its copy, leave nothing to report about them.
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, workspaces: ["modules/*"],
+      dependencies: { "@jskit-ai/shell-web": "0.1.4" }, devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" }
+    });
+    await writeJson(path.join(projectRoot, "modules/reports/package.json"), {
+      name: "reports", private: true, dependencies: { "@jskit-ai/shell-web": "0.1.4" }
+    });
+    assert.deepEqual((await checkProject({ projectRoot, catalog: CATALOG })).issues.filter((entry) => /package\.json/u.test(entry)), []);
+  });
+});
+
 test("composed graph follows symlinks and rejects identical-version singleton copies", async () => {
   const { checkInstalledGraph } = await import("../scripts/project-packages.mjs");
   await withProject(async (root) => {
@@ -1051,14 +1136,17 @@ test("explicit source packages exempt only their published pins and leave releas
     const name = "@jskit-ai/shell-web";
     const manifestFile = path.join(projectRoot, "package.json");
     const lockFile = path.join(projectRoot, "package-lock.json");
-    const manifest = { dependencies: { [name]: "0.1.1", vue: "3.5.0" } };
+    const catalogPin = { "@jskit-ai/jskit-catalog": "0.1.9" };
+    const manifest = { dependencies: { [name]: "0.1.1", vue: "3.5.0" }, devDependencies: catalogPin };
     await writeJson(manifestFile, manifest);
     await writeJson(lockFile, { packages: {
-      "": { dependencies: { [name]: "0.1.2", vue: "3.5.0" } },
+      "": { dependencies: { [name]: "0.1.2", vue: "3.5.0" }, devDependencies: catalogPin },
       [`node_modules/${name}`]: { version: "0.1.2" },
+      "node_modules/@jskit-ai/jskit-catalog": { version: "0.1.9" },
       "node_modules/vue": { version: "3.5.0" }
     } });
     await writeJson(path.join(projectRoot, "node_modules/vue/package.json"), { name: "vue", version: "3.5.0" });
+    await writeJson(path.join(projectRoot, "node_modules/@jskit-ai/jskit-catalog/package.json"), { name: "@jskit-ai/jskit-catalog", version: "0.1.9" });
     const before = await Promise.all([manifestFile, lockFile].map(file => readFile(file, "utf8")));
     const options = { projectRoot, catalog: CATALOG, checkInstalled: true };
     assert.equal((await checkProject(options)).ok, false);
@@ -1067,7 +1155,7 @@ test("explicit source packages exempt only their published pins and leave releas
     assert.deepEqual(await Promise.all([manifestFile, lockFile].map(file => readFile(file, "utf8"))), before);
     await writeJson(path.join(projectRoot, "node_modules/vue/package.json"), { name: "vue", version: "3.4.0" });
     assert.match((await checkProject({ ...options, sourcePackages })).issues.join("\n"), /vue installed 3\.4\.0; lockfile requires 3\.5\.0/u);
-    await writeJson(manifestFile, { dependencies: { ...manifest.dependencies, "@jskit-ai/assistant-runtime": "0.1.7" } });
+    await writeJson(manifestFile, { ...manifest, dependencies: { ...manifest.dependencies, "@jskit-ai/assistant-runtime": "0.1.7" } });
     assert.match((await checkProject({ ...options, sourcePackages })).issues.join("\n"), /assistant-runtime is declared but has no resolved/u);
   });
 });
