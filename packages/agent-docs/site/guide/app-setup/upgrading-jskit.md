@@ -107,7 +107,11 @@ on a repository whose root declares the catalog. `jskit check` checks every
 module ([Enforce the graph in CI](#enforce-the-graph-in-ci)); a module named
 only by `jskitRelease.manifests` has no entry in the root's `package-lock.json`,
 which the check does not expect, as for an additional manifest
-([Separately composed packages](#separately-composed-packages)). The update and
+([Separately composed packages](#separately-composed-packages)). Such a module
+loads only inside the application that composes it, so the check reads only its
+JSKIT entries: the check's other rules (its test runs, its packages'
+capabilities) read the root, its workspaces and the files `--manifest` names,
+as the composing application's own check passes them. The update and
 the pin name the `jskitRelease.manifests` entries the root's `workspaces`
 already cover, which are redundant: remove them. They refuse an entry whose
 folder holds no `package.json`, before changing any file, and so does the
