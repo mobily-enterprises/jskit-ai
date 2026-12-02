@@ -88,10 +88,12 @@ publish on any branch. The dry run changes nothing, needs no clean checkout, and
 says which of the two the publish would do.
 
 The publishable packages are every non-private package among the repository
-root, its workspaces, the package directories listed in the root
-`jskitRelease.manifests` (for packages a repository composes itself instead of
-declaring as workspaces) and `file:` dependencies inside the repository. Private
-ones are not published but `pin` still updates their dependencies. For JSKIT
+root, its workspaces and `file:` dependencies inside the repository. Private
+ones are not published but `pin` still updates their dependencies. A root
+`jskitRelease.manifests`, the package folders a repository once listed by hand,
+is read for one release more: `prepare`, `publish` and `pin` refuse one that
+names a folder the root's `workspaces` do not, and `pin` says one they cover is
+redundant; a later release stops reading it. For JSKIT
 these are the `@jskit-ai/*` workspaces. Repository-specific steps are declared
 in the root `package.json` `jskitRelease` field: JSKIT declares
 `prepare` (`scripts/check-generated-files.mjs --regenerate`, which rebuilds the
@@ -206,7 +208,16 @@ its checks for each of them together, never by hand or in an ad hoc session.
 That command, and other repositories, pin released packages with
 `jskit-release pin --from <repoDir>... [--branch <name>] [--dry-run|--no-commit|--no-push]`:
 every dependency range on a package published from those repositories follows
-its current version, keeping `^`/`~`. It then runs `npm install` (retrying every
+its current version, keeping `^`/`~`. A repository whose root declares
+`@jskit-ai/jskit-catalog` has one JSKIT version, that catalog's (the guide's
+[One JSKIT version](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/upgrading-jskit#one-jskit-version)):
+when the releases publish the catalog, its `@jskit-ai/*` entries move only by
+the released catalog's own writer, the one `jskit update` runs
+(`scripts/project-packages.mjs`'s `planProjectUpdate` in the `--from`
+checkout), which sets the root's catalog and every other `@jskit-ai/*` entry in
+the root and its workspace modules to that catalog's exact versions and refuses
+what the update refuses; a catalog that does not list the releases' versions
+(not regenerated) is refused. It then runs `npm install` (retrying every
 10 seconds while npm does not yet serve a new version, each retry through a
 throwaway npm cache, so a package list cached before the release is not read
 again and your own cache stays as it was), commits `Consume released packages` and
