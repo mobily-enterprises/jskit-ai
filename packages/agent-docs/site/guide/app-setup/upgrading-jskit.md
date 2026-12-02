@@ -81,27 +81,37 @@ version in its root `package.json`. That catalog lists each JSKIT package's
 exact version for its release (`catalog/packages.json`, `release.packages`); a
 release publishes only the packages that changed, so the catalog lists the
 others at their earlier versions. Every other `@jskit-ai/*` entry, in the root
-and in each module the root's `workspaces` name, stays an exact version in its
+and in each of the application's modules, stays an exact version in its
 ordinary `dependencies`, `devDependencies` or `optionalDependencies`, and is
 that catalog's version of the package: a copy nobody edits by hand.
 
+An application's modules are the folders its root's `workspaces` name and the
+folders its root's `jskitRelease.manifests` names: a module the application
+composes itself, into another application say, rather than installing it as an
+npm workspace. Each entry of `jskitRelease.manifests` is a folder or a `*`
+pattern:
+
+```json
+{
+  "workspaces": ["packages/shared"],
+  "jskitRelease": { "manifests": ["packages/composed-*"] }
+}
+```
+
 One writer keeps them so. `npm run jskit:update` sets the root's catalog to the
 catalog's exact version, then every other `@jskit-ai/*` entry in the root and
-in every module the root's `workspaces` globs find to that catalog's version,
-whatever range it had. `jskit-release pin`, which moves a dependent repository
-to a JSKIT release, runs the same writer, the released catalog's own
-(`planProjectUpdate` below), on a repository whose root declares the catalog.
-Neither reads a hand-kept list of modules: a module belongs to the app's JSKIT
-version by being one of its npm workspaces. `jskit check` refuses each entry
-that is not a copy ([Enforce the graph in CI](#enforce-the-graph-in-ci)).
-
-Before this release, `jskit-release pin` also rewrote the folders a root's
-`jskitRelease.manifests` listed. This release reads that list once more: when
-it names a folder the root's `workspaces` do not, the update and the pin refuse
-before changing any file, naming each folder (add each to `workspaces` and run
-`npm install`, then remove the field); when the workspaces cover each folder it
-names, the update and the pin say it is redundant. Remove it: a later release
-stops reading it. `jskitRelease.afterPin` is unchanged.
+in every module to that catalog's version, whatever range it had.
+`jskit-release pin`, which moves a dependent repository to a JSKIT release,
+runs the same writer, the released catalog's own (`planProjectUpdate` below),
+on a repository whose root declares the catalog. `jskit check` checks every
+module ([Enforce the graph in CI](#enforce-the-graph-in-ci)); a module named
+only by `jskitRelease.manifests` has no entry in the root's `package-lock.json`,
+which the check does not expect, as for an additional manifest
+([Separately composed packages](#separately-composed-packages)). The update and
+the pin name the `jskitRelease.manifests` entries the root's `workspaces`
+already cover, which are redundant: remove them. They refuse an entry whose
+folder holds no `package.json`, before changing any file, and so does the
+check. `jskitRelease.afterPin` is unchanged.
 
 During installation, the updater preserves non-JSKIT lockfile pins, removes the
 old JSKIT installation records from the candidate lock, and keeps the previous
@@ -217,7 +227,7 @@ The check fails when:
 
 - the root declares no `@jskit-ai/jskit-catalog`, the application's one JSKIT
   version ([One JSKIT version](#one-jskit-version));
-- a root or workspace JSKIT declaration differs from the installed coordinated
+- a root or module JSKIT declaration differs from the installed coordinated
   catalog, or names a JSKIT package the catalog does not list;
 - resolved JSKIT packages use stale, unknown, or multiple release versions;
 - a shared singleton client package has a private nested installation;

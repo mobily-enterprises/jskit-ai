@@ -393,7 +393,7 @@ Exports
 - `discoverProjectManifests(projectRoot, additionalManifests = [])`
 - `formatRedundantReleaseManifests(entries)`
 - `readJsonRecord(absolutePath)`
-- `redundantReleaseManifests(projectRoot, rootManifest)`
+- `readReleaseManifests(projectRoot, rootManifest)`
 - `serializePackageJson(value, originalContents = "")`
 Local functions
 - `normalizeWorkspacePatterns(value)`
@@ -412,14 +412,14 @@ Exports
 - `CHECK_SCRIPT`
 - `DEPENDENCY_FIELDS`
 - `UPDATE_SCRIPT`
-- `checkProject({ projectRoot = process.cwd(), catalog, additionalManifests = [], checkInstalled = false, sourcePackages = {} } = {})`
+- `checkProject({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [], checkInstalled = false, sourcePackages = {} } = {})`
 - `checkInstalledGraph({ catalog, manifestPaths = [], sourcePackages = {} } = {})`
 - `resolveInstalledPackage(consumerDirectory, packageId)`
 - `collectLockInstallations(packageLock = {})`
 - `discoverProjectManifests`
 - `normalizeCatalog(catalog = {})`
-- `planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests = [] } = {})`
-- `updateProject({ projectRoot = process.cwd(), catalog, install = true, installProject = runNpmInstall, additionalManifests = [] } = {})`
+- `planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [] } = {})`
+- `updateProject({ projectRoot = process.cwd(), catalog, install = true, installProject = runNpmInstall, additionalManifests: givenManifests = [] } = {})`
 Local functions
 - `singleCopyDependencies(catalogPackages)`
 - `requiredSingleCopies(normalizedCatalog, packageIds)`
@@ -427,6 +427,7 @@ Local functions
 - `collectLocalPackageNames(manifests)`
 - `resolveLockPackageName(packagePath = "", record = {})`
 - `collectJskitOverridePaths(value, currentPath = "overrides", results = [])`
+- `composedManifests(root, additionalManifests)`
 - `removeJskitDependencyRecords(dependencies = {}, localPackageNames = new Set())`
 - `alignLockManifestRecord(lockRecord, manifest, localPackageNames)`
 - `preparePackageLockForInstall(projectRoot, manifests, packageLockPath)`

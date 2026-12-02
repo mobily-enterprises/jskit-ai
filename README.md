@@ -88,12 +88,13 @@ publish on any branch. The dry run changes nothing, needs no clean checkout, and
 says which of the two the publish would do.
 
 The publishable packages are every non-private package among the repository
-root, its workspaces and `file:` dependencies inside the repository. Private
-ones are not published but `pin` still updates their dependencies. A root
-`jskitRelease.manifests`, the package folders a repository once listed by hand,
-is read for one release more: `prepare`, `publish` and `pin` refuse one that
-names a folder the root's `workspaces` do not, and `pin` says one they cover is
-redundant; a later release stops reading it. For JSKIT
+root, its workspaces, the package directories listed in the root
+`jskitRelease.manifests` (for packages a repository composes itself instead of
+declaring as workspaces) and `file:` dependencies inside the repository. Private
+ones are not published but `pin` still updates their dependencies. `prepare`,
+`publish` and `pin` refuse a `jskitRelease.manifests` entry whose folder holds
+no `package.json`, and `pin` names the entries the workspaces already cover,
+which are redundant. For JSKIT
 these are the `@jskit-ai/*` workspaces. Repository-specific steps are declared
 in the root `package.json` `jskitRelease` field: JSKIT declares
 `prepare` (`scripts/check-generated-files.mjs --regenerate`, which rebuilds the
@@ -215,7 +216,8 @@ when the releases publish the catalog, its `@jskit-ai/*` entries move only by
 the released catalog's own writer, the one `jskit update` runs
 (`scripts/project-packages.mjs`'s `planProjectUpdate` in the `--from`
 checkout), which sets the root's catalog and every other `@jskit-ai/*` entry in
-the root and its workspace modules to that catalog's exact versions and refuses
+the root and its modules (its workspaces and the folders its
+`jskitRelease.manifests` names) to that catalog's exact versions and refuses
 what the update refuses; a catalog that does not list the releases' versions
 (not regenerated) is refused. It then runs `npm install` (retrying every
 10 seconds while npm does not yet serve a new version, each retry through a
