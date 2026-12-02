@@ -51,6 +51,13 @@ One short explanation of why the boundary exists.
 Meaningful inputs, outputs, effects, failures, and guarantees.
 ```
 
+Each Sources bullet is a project file path alone in backticks,
+``- `path/to/source` ``, and exactly one is ``- Main: `path/to/source` ``, with
+nothing after the path: name functions and methods in the Public contract or the
+Implementation map, never on a Sources line. Only these bullets sit between
+`## Sources` and `## Public contract`. `genesis check` refuses any other form and
+names the module, its line, and what to change.
+
 Every module requires exactly one `- Main:` source bullet. Choose the main
 source explicitly as the place to start reading the implementation; it need not
 be an executable entry point. It must belong to the module's owning subsystem,
@@ -71,14 +78,14 @@ Program module.
 ## Task boundaries
 
 The caller determines whether this is initial description, complete Program
-refresh, focused post-change reconciliation, Blueprint-only work, or read-only
-review. Respect the caller's edit boundary. Report ambiguity rather than
+refresh, focused post-change reconciliation, Blueprint-only work, or review.
+Respect the caller's edit boundary. Report ambiguity rather than
 inventing intent.
 
 ## Subsystems
 
 Maintain `genesis/subsystems.md` alongside Program in description and refresh
-work. Blueprint-only work does not change the map; review remains read-only.
+work. Blueprint-only work and review do not change the map.
 The map is the authored association authority, but responsibilities and table
 references remain fallible explanations of application source and schema.
 

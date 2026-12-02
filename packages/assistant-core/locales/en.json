@@ -190,6 +190,7 @@
         "progress": "{name} progress",
         "readMore": "Read more",
         "recommended": " · Recommended",
+        "recommendedBecause": " · Recommended: {reason}",
         "reload": "Reload chat",
         "reloading": "Reloading chat",
         "reloadingShort": "Reloading…",

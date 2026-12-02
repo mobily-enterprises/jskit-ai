@@ -25,28 +25,40 @@ one exact investigation.
 
 ## Run Genesis commands
 
-Resolve the invocation before running the first Genesis operation. Do not use a
+Every Genesis skill runs Genesis operations as this section says. Resolve the
+invocation before running the first Genesis operation. Do not use a
 Genesis operation or `genesis --version` as an availability probe.
 
-1. Read the repository-root `package.json`. Treat Genesis as project-pinned only
-   when that manifest's `name` is `genesis-compiler`, or its `dependencies`,
-   `devDependencies`, or `optionalDependencies` contain the exact
-   `genesis-compiler` key.
-2. For a project-pinned repository, invoke every Genesis CLI operation with
-   `npm exec --no -- genesis <arguments>`. This runs without fetching another
-   package. If the declared package is not installed, report that the project's
-   dependencies are not prepared; do not fall back to another Genesis version.
-3. Otherwise, do not try `npm exec`. Run `command -v genesis` (or the current
-   shell's equivalent `PATH` lookup). When it resolves an executable, invoke
-   `genesis <arguments>` directly.
-4. When neither source is available, stop and report that Genesis is
-   unavailable. Never install or update Genesis merely to satisfy a workflow
-   instruction.
+1. Read the repository-root `package.json`. Only when that
+   manifest's `name` is `genesis-compiler` is the repository Genesis's own
+   source. There, invoke every Genesis CLI operation with
+   `npm exec --no -- genesis <arguments>`, which runs the repository's own
+   Genesis without fetching another package. If it is not installed, report
+   that the repository's dependencies are not prepared; do not fall back to
+   another Genesis version.
+2. Otherwise, do not try `npm exec`, except as step 4 says. Run
+   `command -v genesis` (or the current shell's equivalent `PATH` lookup). When it resolves an executable, invoke
+   `genesis <arguments>` directly; inside Vibe64 that is the platform's Genesis.
+   A `genesis-compiler` that the project's `package.json` declares does not
+   serve the project: it belongs to the project's own scripts, so never run it
+   through `npm exec`, `npx` or `node_modules/.bin`, except as step 4 says.
+3. When neither source is available, stop and report that Genesis is
+   unavailable. Never install or update Genesis, or add it to the project's
+   dependencies, merely to satisfy a workflow instruction.
+4. The committed Agent Skill copies must pass every Genesis that checks them.
+   When the project's own scripts run `genesis check` through the
+   `genesis-compiler` the project declares, refresh the copies with
+   `genesis skills sync` and then `npm exec --no -- genesis skills sync`, and
+   check them with `npm exec --no -- genesis check` as those scripts do.
+   Genesis never replaces copies a newer Genesis wrote, so the newer of the
+   two writes them and both accept them; commit the refreshed
+   `.agents/skills`. A `genesis-compiler` older than 1.10.31 replaces them
+   anyway: the project moves to a newer one first. Run no other operation
+   through the project's own `genesis-compiler`.
 
-Successful invocation resolution is routine. Do not narrate whether Genesis is
-project-pinned or on `PATH`, and never describe direct `PATH` use as a fallback.
-Mention how the invocation was selected only when resolution fails or the user
-explicitly asks.
+Successful invocation resolution is routine. Do not narrate which Genesis was
+selected, and never describe direct `PATH` use as a fallback. Mention how the
+invocation was selected only when resolution fails or the user explicitly asks.
 
 Follow the configured Collaboration approach for user-facing updates, including
 its technical depth and response length. Report concrete progress,
@@ -95,7 +107,7 @@ build, and output commands before accepting materialized component proposals.
 A selected component describes its current foundation; it does not silently
 port older source. When the existing commands differ, keep the implementation
 unchanged and replace the complete project-owned consumer operation (for
-Vibe64, `## Workspace setup` or `## Outputs`). Genesis treats those sections as
+example, a host's `## Workspace setup` or `## Outputs`). Genesis treats those sections as
 opaque text; the named consumer alone owns their meaning and execution. Do not
 claim a proposed recipe is usable until it matches the source.
 
@@ -105,8 +117,8 @@ tests, and runtime behavior.
 
 `.genesis/machine-city.json` is a derived detailed file/function map.
 `.genesis/program-city.json` is a derived simpler subsystem/operation map.
-Neither is authority or proof; both may be regenerated with the Genesis
-`index` operation.
+Neither is authority or proof; both are git-ignored and may be regenerated
+with the Genesis `index` operation.
 
 ## Implement ordinary local work
 
@@ -126,7 +138,7 @@ Neither is authority or proof; both may be regenerated with the Genesis
   when implementation intentionally changes observable product behavior.
   Private restructuring may require only corrected Sources or an informational
   Implementation map, and may require no explanatory edit. Keep exact
-  consumer-owned operation declarations, such as Vibe64 `## Outputs`, aligned
+  consumer-owned operation declarations, such as a host's `## Outputs`, aligned
   when implementation intentionally changes the corresponding commands or
   capabilities. Record only capability metadata and environment-variable names
   there, never values or secrets; do not infer or execute the section as
@@ -137,6 +149,24 @@ Neither is authority or proof; both may be regenerated with the Genesis
 - Never invent unavailable external-resource values or pass literal
   environment-variable names as data. Report the missing resource and preserve
   useful work.
+- An application that must run untrusted code, such as commands a user or an
+  AI submits, declares the sandbox capability it needs through its hosting
+  platform's own mechanism; that capability takes effect only once the person
+  who owns the deployment approves it. Never loosen a platform's sandbox or
+  security settings, declare a runtime, permission or capability the platform
+  does not provide, or switch application features off to make a build or
+  deploy pass. Explain the failure and ask the person to decide.
+- When an application needs host-level preparation beyond its package
+  manager, such as system packages, devices or host permissions, put it in one
+  script per hosting environment, `scripts/hosting/<host>.sh`, selected by the
+  `HOSTING_SCRIPT` environment variable and run from the hosting platform's
+  preparation step. Only a step done differently on another host goes there;
+  everything the same everywhere stays in the shared install. A hosting script
+  uses only what the host offers and never works around its rules: what the
+  platform provides, the application declares instead of installing. A host
+  that lacks something makes the script fail loudly with a plain sentence,
+  never quietly switch features off. An application that needs no host-level
+  preparation has no hosting script; never add one to starters or templates.
 - Keep the implementation direct and cohesive. Apply any supplied Stack
   Post-change guidance before reporting completion; it is part of this
   implementation turn, not a request for another agent turn. Run focused checks
@@ -144,20 +174,55 @@ Neither is authority or proof; both may be regenerated with the Genesis
 
 ## Verify and report
 
-During implementation, select the checks relevant to the change. Run the
-Stack's declared final checks through Genesis `verify` when required by the
-project's verification policy or the user's request, after the selected
-technology's workspace substrate exists. Finishing an item or resuming a
-session does not itself require a broad verification run. Keep full output in
-local artifacts, preserve exit status, and read summaries and relevant failure
-excerpts before expanding logs. Do not weaken assertions or omit required
-coverage to save time or tokens. An unconfigured result
-means the declared workspace or checks do not exist yet; it is not a failing
-check. Before reporting completion, compare the requested observable behavior,
-required inputs and resources, declared project operations, and focused evidence
-with what actually exists. Report files changed, checks actually run,
-anything not proven, and anything still requiring attention. Never claim that
-an unrun check passed or that passing checks prove the whole product.
+During implementation, select the checks relevant to the change and run focused
+checks as the engineering approach's "Your own test loop" says: make all of a
+step's changes, then run the narrowest test that covers them once, never after
+each small edit. Run the whole test suite, or the Stack's declared final checks
+through Genesis `verify`, only with the person's explicit OK, asked at the end,
+once the work is complete and its focused checks pass, saying what will run and
+roughly how long; follow the project's verification policy too, and run them
+only after the selected technology's workspace substrate exists. Finishing an
+item or resuming a session does not itself require a broad verification run.
+Run each check in this session or on a check runner the host offers, never detached without a way to follow and stop it. Keep full output
+in local artifacts, preserve exit status, and read summaries and relevant
+failure excerpts before expanding logs. Explain every failure; never call one
+pre-existing or environmental: a missing tool or an environment's refusal is a
+defect to fix, reported with what is missing. Do not weaken assertions or omit
+required coverage to save time or tokens.
+
+A change to user-visible behavior ships with the browser specs that cover it
+updated and run in the same change, before pushing. When an existing spec
+fails, first classify it as outdated (the behavior changed on purpose) or as a
+regression. Fix regressions in the product, and change a spec only for an
+intended change, naming the change that made it outdated. Test resources a
+managed host supplies, such as a login state, base URL, browser, or ports, are
+the host's contract. If they do not work (for example, tests run signed out
+despite a supplied login), report the host defect with evidence and stop; never
+compensate in the project by rewriting cookies or adding its own login or
+browser.
+
+Speed is verified like behavior, with the engineering approach's sanity
+checks. A change to a list, batch or write path ships with a test at realistic
+row counts and history that compares its query count at a few rows and at a
+realistic number. Read the run's preparation, suite and slowest-file timings
+with its counts; when one grows with the data, find the cause (a read per row,
+an access check sized by stored history, test preparation that replays
+migrations) before reporting completion. Search the changed reads, pickers and
+lookups included, for rows filtered, found, sliced or tested in code and for a
+capped read used as if complete; move each into the query, or state in the code
+why the store cannot express it. After a refactor, walk the behavior
+list made before it and report any item that no longer holds. Before reporting
+data access, tests, a refactor, a screen or a release done, read the matching
+section of [the sanity checks guide](references/sanity-checks.md) and apply its
+checks with the tools your Stack pieces name.
+
+An unconfigured result means the declared workspace or checks do not exist
+yet; it is not a failing check. Before reporting completion, compare the
+requested observable behavior, required inputs and resources, declared project
+operations, and focused evidence with what actually exists. Report files
+changed, checks actually run, anything not proven, and anything still requiring
+attention. Never claim that an unrun check passed or that passing checks prove
+the whole product.
 
 ## Subsystem maintenance
 

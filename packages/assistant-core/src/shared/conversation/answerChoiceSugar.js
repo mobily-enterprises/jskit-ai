@@ -5,6 +5,7 @@ const ANSWER_CHOICE_MIN_COUNT = 2;
 const ANSWER_CHOICE_MAX_COUNT = 6;
 const ANSWER_CHOICE_LABEL_MAX_LENGTH = 96;
 const ANSWER_CHOICE_VALUE_MAX_LENGTH = 320;
+const LABEL_COLON_OPENERS = Object.freeze({ "(": ")", "[": "]", "{": "}", "\"": "\"", "“": "”", "`": "`" });
 
 function inactiveAnswerChoiceSugar() {
   return {
@@ -36,22 +37,41 @@ function answerChoiceLineText(line = "") {
   return match ? normalizedChoiceText(match[1]) : "";
 }
 
+// The first colon followed by a space that is outside brackets and quotes, so
+// "Keep both (note: slower)" is one answer, not a label and a value.
+function labelColonIndex(text = "") {
+  const closers = [];
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (character === closers.at(-1)) {
+      closers.pop();
+    } else if (LABEL_COLON_OPENERS[character]) {
+      closers.push(LABEL_COLON_OPENERS[character]);
+    } else if (character === ":" && !closers.length) {
+      return /\s/u.test(text[index + 1] || "") ? index : -1;
+    }
+  }
+  return -1;
+}
+
 function answerChoiceFromLine(line = "") {
   const text = answerChoiceLineText(line);
   if (!text || text.length > ANSWER_CHOICE_VALUE_MAX_LENGTH) {
     return null;
   }
 
-  const recommendedMatch = text.match(/^(.{1,96}?)\s+\(recommended\)$/iu);
+  // "(recommended)", or with its reason after a colon or a dash: the reason is shown, never sent.
+  const recommendedMatch = text.match(/^(.{1,96}?)\s+\(recommended(?:\s*(?::|[—–]|\s-)\s*(.+))?\)$/iu);
   if (recommendedMatch) {
     const label = normalizedChoiceText(recommendedMatch[1]);
-    return label ? { label, recommended: true, value: label } : null;
+    const reason = normalizedChoiceText(recommendedMatch[2]);
+    return label ? { label, ...(reason ? { reason } : {}), recommended: true, value: label } : null;
   }
 
-  const colonMatch = text.match(/^([^:]{1,96}):\s+(.+)$/u);
-  if (colonMatch) {
-    const label = normalizedChoiceText(colonMatch[1]);
-    const value = normalizedChoiceText(colonMatch[2]);
+  const colonIndex = labelColonIndex(text);
+  if (colonIndex > 0 && colonIndex <= ANSWER_CHOICE_LABEL_MAX_LENGTH) {
+    const label = normalizedChoiceText(text.slice(0, colonIndex));
+    const value = normalizedChoiceText(text.slice(colonIndex + 1));
     return label && value ? { label, value } : null;
   }
 

@@ -284,7 +284,11 @@
                       <LongTextInlineParts
                         :text="choice.label"
                         @link-click="handleLongTextLinkClick"
-                      /><span v-if="choice.recommended">{{ t("jskit.assistant.transcript.recommended") }}</span>
+                      /><span v-if="choice.recommended">{{
+                        choice.reason
+                          ? t("jskit.assistant.transcript.recommendedBecause", { reason: choice.reason })
+                          : t("jskit.assistant.transcript.recommended")
+                      }}</span>
                     </li>
                   </ul>
                 </div>
