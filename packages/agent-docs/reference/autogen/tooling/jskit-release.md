@@ -61,7 +61,7 @@ Local functions
 ### `src/release.mjs`
 Exports
 - `assertNoOutsidePathDependencies`
-- `assertReleaseCheckout(repoRoot, { allowAhead = false, branch = "main" } = {})`
+- `assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main" } = {})`
 - `bumpPatch`
 - `collectPublishDependencies`
 - `collectPatternPackageJsonPaths`
@@ -84,17 +84,18 @@ Local functions
 - `runPrepareCommand(source, config)`
 - `stagedPath(relative)`
 - `withoutIgnored(repoRoot, files)`
-- `prepareRelease({ cwd: repoRoot, dryRun, registry, report = false, carry = false })`
+- `prepareRelease({ cwd: repoRoot, dryRun, registry, report = false, carry = false, apply = true })`
 - `createNpmUserConfig(registry, directory, records = [])`
 - `git(repoRoot, args)`
 - `commitAll(repoRoot, message)`
-- `releaseCommitMessage(entries)`
+- `releaseCommitMessage(entries, repoRoot)`
 - `catalogPins(record, entry)`
 - `waitUntilServedAsLatest(pins, inspection, catalog, { attempts = Number(process.env.JSKIT_RELEASE_SERVE_ATTEMPTS || 120), delayMs = Number(process.env.JSKIT_RELEASE_RETRY_DELAY_MS || 5_000) } = {})`
 - `moveLatestToCatalog(entry, record, inspection, npmArgs)`
 - `committedTarballs(repoRoot, records, { entries, staged })`
 - `uploadInDependencyOrder(entries, recordsByName, upload)`
 - `publishRelease(records, { cwd: repoRoot, registry }, carried = null)`
+- `branchName(branch)`
 - `publishCommand(options)`
 - `forgetPinnedLockEntries(repoRoot, names)`
 - `installReleasedPins(repoRoot, { attempts = 20, delayMs = Number(process.env.JSKIT_RELEASE_RETRY_DELAY_MS || 10_000) } = {})`
