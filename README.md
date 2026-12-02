@@ -58,20 +58,34 @@ repositories that install it; it works on the current directory (or `--cwd`).
 
 ```bash
 npm run npm-publish:dry-run   # report the release plan only
-npm run npm-publish           # prepare, commit, push and publish
+npm run npm-publish           # on main: prepare, commit, push and publish
 ```
 
-`npm run npm-publish` (`jskit-release publish`) requires a clean `main` checkout
-whose HEAD matches the actual `main` commit on `origin`. It then prepares the
-release, commits the prepared files as `Release <package@version, ...>`, pushes
+`npm run npm-publish` (`jskit-release publish`) requires a clean checkout whose
+HEAD matches the actual `main` commit on `origin`. On the `main` branch it then
+prepares the release, commits the prepared files as the release commit, pushes
 them to `origin/main` (when `main` moved meanwhile, it rebases that commit and
 retries the push, up to three attempts), and publishes the tarballs preparation
-packed. Before using one, it checks that every file under that package's
-directory in the pushed release commit is exactly what preparation staged and
-packed it from; a package whose committed files differ (a release commit
-rebased onto other work, say) is packed again from the checkout. Feature branches,
-detached checkouts, uncommitted files, and unpushed or stale commits cannot
-publish. The dry run changes nothing and needs no clean checkout.
+packed. The release commit's title is `Release ` followed by every package and
+version it releases; its body lists each `package@version`, then the subjects of
+the commits since the previous release commit, oldest first. Before using a
+tarball, it checks that every file under that package's directory in the pushed
+release commit is exactly what preparation staged and packed it from; a package
+whose committed files differ (a release commit rebased onto other work, say) is
+packed again from the checkout.
+
+On any other branch, or a detached HEAD, publish never commits or pushes, so it
+publishes only a release that HEAD already holds: `prepare` wrote it and its
+commit reached `main` (later commits may follow it while they change no package).
+Publish prepares again in isolation and changes nothing in the checkout. When
+that preparation would change no file, it uploads the versions HEAD names that
+npm does not have yet, packed from exactly the committed files, with the same
+checks as on `main`; versions npm already has are skipped. When it would change
+a file, publish refuses and says what to do: run `jskit-release prepare`, bring
+its changes onto `main`, update the checkout to `origin/main` and publish again,
+or publish from `main`. Uncommitted files, and unpushed or stale commits, cannot
+publish on any branch. The dry run changes nothing, needs no clean checkout, and
+says which of the two the publish would do.
 
 The publishable packages are every non-private package among the repository
 root, its workspaces, the package directories listed in the root
@@ -139,6 +153,10 @@ To prepare without committing or publishing (for review or verification first):
 npm run release:prepare:dry-run
 npm run release:prepare
 ```
+
+`release:prepare` writes the release into the working tree and prints the
+release commit message its commit should carry; it commits and pushes nothing,
+and runs on any branch.
 
 Preparation calculates in an isolated source copy using installed development
 dependencies and the declared prepare command. Dry runs change no checkout
@@ -214,10 +232,14 @@ environment; managed shell commands receive the saved value.
 Keep credentials out of source and chat. The publisher creates a private
 temporary npm configuration and removes it after publishing or failure.
 
-A hosted working session normally uses a session branch. Save or merge the
-prepared release to `main`, then publish from a separate clean clone of the
-published branch using the project's managed shell. Keep the working session
-on its own branch; the publisher's clean, pushed `main` requirement still applies.
+A hosted working session normally uses a session branch, and only the editor's
+Save reaches `main`. Publish from it in two steps:
+
+1. `npm run release:prepare` in the session, then Save, with the printed release
+   commit message, so the release commit reaches `main`.
+2. Once the session is updated onto `main` (its HEAD is `origin/main` and its
+   tree is clean), `npm run npm-publish` in the session uploads that release.
+   It pushes nothing.
 
 If npm interrupts publication after accepting some packages, fix the cause and
 rerun publication from the same committed source. Matching versions are skipped

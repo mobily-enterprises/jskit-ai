@@ -51,10 +51,19 @@ its own pack command packs alone. Registry lookups and verified downloads run up
 to eight at a time.
 
 `npm run npm-publish` (`jskit-release publish`) accepts
-only a clean, current `main` checkout, prepares it, commits the prepared files,
-pushes them (rebasing and retrying when `main` moved, up to three attempts) and
-then publishes the tarballs preparation packed, rechecking for newer stable
-registry releases. A package's tarball is used only when every file under its
+only a clean checkout whose HEAD is `origin/main`. On the `main` branch it
+prepares it, commits the prepared files as the release commit (its title names
+every released `package@version`; its body lists them, then the subjects of the
+commits since the previous release commit), pushes them (rebasing and retrying
+when `main` moved, up to three attempts) and then publishes the tarballs
+preparation packed, rechecking for newer stable registry releases. On any other
+branch or a detached HEAD it commits and pushes nothing: it prepares again in
+isolation, uploads the versions HEAD already holds that npm lacks when that
+preparation would change no file, and otherwise refuses, naming the fix
+(`jskit-release prepare`, bring the changes onto `main`, update the checkout,
+publish again). `release:prepare` writes the release into the working tree on
+any branch and prints its release commit message, so an editor session prepares,
+saves the release onto `main`, updates, and then publishes. A package's tarball is used only when every file under its
 directory in the pushed release commit is what preparation staged and packed it
 from; one whose committed files differ is packed again from the checkout. It
 checks every exact version
