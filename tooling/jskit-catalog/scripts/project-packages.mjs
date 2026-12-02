@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileExists, toPosixPath } from "./files.mjs";
 import { readOptionalFile, restoreProjectFiles, runNpmInstall, writeManifestUpdates } from "./project-install.mjs";
 import { installedPackageMigrations, packageMigrationChanges } from "./project-migrations.mjs";
-import { discoverProjectManifests, readJsonRecord, serializePackageJson } from "./project-manifests.mjs";
+import { discoverProjectManifests, readJsonRecord, redundantReleaseManifests, serializePackageJson } from "./project-manifests.mjs";
 
 const JSKIT_SCOPE_PREFIX = "@jskit-ai/";
 const CATALOG_PACKAGE_ID = "@jskit-ai/jskit-catalog";
@@ -13,6 +13,8 @@ const DEPENDENCY_FIELDS = Object.freeze([
   "peerDependencies",
   "optionalDependencies"
 ]);
+// The fields a root declares the catalog in: an ordinary dependency, never a peer.
+const CATALOG_FIELDS = Object.freeze(["dependencies", "devDependencies", "optionalDependencies"]);
 const UPDATE_SCRIPT = "npx --yes @jskit-ai/jskit-catalog@latest update";
 const UPDATE_FIX = "Run npm run jskit:update, which moves every JSKIT pin to this catalog and installs it.";
 // JSKIT packages a release retired, each with what replaced it. The updater removes their declarations itself, and
@@ -198,11 +200,25 @@ async function checkProject({ projectRoot = process.cwd(), catalog, additionalMa
   const declarations = collectManifestDeclarations(manifests, root)
     .filter((entry) => !localPackageNames.has(entry.packageId) && !Object.hasOwn(sourcePackages, entry.packageId));
   const issues = [];
+  const catalogVersion = normalizedCatalog.versions.get(CATALOG_PACKAGE_ID);
+
+  // The app's JSKIT version is the one exact catalog version its root declares; every other JSKIT entry copies it.
+  const rootManifest = manifests[0].value;
+  if (!CATALOG_FIELDS.some((field) => Object.hasOwn(rootManifest?.[field] || {}, CATALOG_PACKAGE_ID))) {
+    issues.push(
+      `package.json declares no ${CATALOG_PACKAGE_ID}: an app's JSKIT version is that package's exact version in its root ` +
+      `manifest, and each other @jskit-ai/* entry is that catalog's version of its package. ${UPDATE_FIX}`
+    );
+  }
 
   for (const declaration of declarations) {
     const expectedVersion = normalizedCatalog.versions.get(declaration.packageId);
     if (!expectedVersion) {
-      issues.push(`${declaration.source}#${declaration.field}.${declaration.packageId} is not in the coordinated catalog.`);
+      issues.push(
+        `${declaration.source}#${declaration.field}.${declaration.packageId} is not in JSKIT catalog ${catalogVersion || "(unversioned)"}. ` +
+        `Run npm run jskit:update, which moves every JSKIT pin to the latest catalog; if that catalog does not list ` +
+        `${declaration.packageId} either, remove it.`
+      );
       continue;
     }
     if (declaration.declaredVersion !== expectedVersion) {
@@ -537,21 +553,20 @@ function approveInstallScripts(manifest, declared) {
 }
 
 /**
- * Pins a project's JSKIT dependencies to the catalog and installs them; a
- * failed install or check restores the manifests, lockfile and node_modules.
+ * The one writer of an app's JSKIT versions, which `jskit update` and `jskit-release pin` both run: it sets the root's
+ * @jskit-ai/jskit-catalog to the catalog's exact version and every other @jskit-ai/* entry, in the root and in each
+ * module its npm workspaces name (and each additional manifest), to that catalog's version of the package. It changes
+ * no file: it refuses what it cannot write (an unknown or private JSKIT package, an import of a retired one, a
+ * jskitRelease.manifests folder the workspaces do not name) and returns each manifest's new contents.
  * @param {object} options
- * @param {typeof runNpmInstall} [options.installProject] installs the project and returns the transaction that commits or rolls back its node_modules
+ * @returns {Promise<object>} `updates` ({ manifest, contents, changes }, each change `field.name old -> new`),
+ *   `catalogVersion`, `retiredPackageIds` and `redundantReleaseManifests`
  */
-async function updateProject({
-  projectRoot = process.cwd(),
-  catalog,
-  install = true,
-  installProject = runNpmInstall,
-  additionalManifests = []
-} = {}) {
+async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests = [] } = {}) {
   const root = path.resolve(projectRoot);
   const normalizedCatalog = normalizeCatalog(catalog);
   const manifests = await discoverProjectManifests(root, additionalManifests);
+  const releaseManifests = await redundantReleaseManifests(root, manifests[0]);
   const localPackageNames = collectLocalPackageNames(manifests);
   const declarations = collectManifestDeclarations(manifests, root)
     .filter((entry) => !localPackageNames.has(entry.packageId));
@@ -599,49 +614,55 @@ async function updateProject({
   const updates = [];
   for (const [index, manifest] of manifests.entries()) {
     const next = structuredClone(manifest.value);
+    const changes = [];
     let changed = false;
+    const set = (field, name, version) => {
+      changes.push(`${field}.${name} ${next[field][name] ?? "(absent)"} -> ${version ?? "(removed)"}`);
+      if (version === undefined) delete next[field][name];
+      else next[field][name] = version;
+      changed = true;
+    };
     for (const field of DEPENDENCY_FIELDS) {
       for (const packageId of Object.keys(next?.[field] || {})) {
         if (!packageId.startsWith(JSKIT_SCOPE_PREFIX) || localPackageNames.has(packageId)) {
           continue;
         }
         if (retiredPackageIds.includes(packageId)) {
-          delete next[field][packageId];
-          changed = true;
+          set(field, packageId, undefined);
           continue;
         }
         const expectedVersion = normalizedCatalog.versions.get(packageId);
         if (next[field][packageId] !== expectedVersion) {
-          next[field][packageId] = expectedVersion;
-          changed = true;
+          set(field, packageId, expectedVersion);
         }
       }
       for (const [name, { version }] of singleCopies) {
         if (Object.hasOwn(next?.[field] || {}, name) && next[field][name] !== version) {
-          next[field][name] = version;
-          changed = true;
+          set(field, name, version);
         }
       }
     }
 
     if (index === 0) {
-      next.devDependencies = next.devDependencies && typeof next.devDependencies === "object"
-        ? next.devDependencies
-        : {};
-      if (next.devDependencies[CATALOG_PACKAGE_ID] !== catalogVersion) {
-        next.devDependencies[CATALOG_PACKAGE_ID] = catalogVersion;
-        changed = true;
+      // The app's one JSKIT version: kept in whichever ordinary field the root declares it, else a development one.
+      const catalogField = CATALOG_FIELDS.find((field) => Object.hasOwn(next[field] || {}, CATALOG_PACKAGE_ID)) || "devDependencies";
+      next[catalogField] = next[catalogField] && typeof next[catalogField] === "object" ? next[catalogField] : {};
+      if (next[catalogField][CATALOG_PACKAGE_ID] !== catalogVersion) {
+        set(catalogField, CATALOG_PACKAGE_ID, catalogVersion);
       }
       next.scripts = next.scripts && typeof next.scripts === "object" ? next.scripts : {};
       if (!next.scripts["jskit:update"]) {
         next.scripts["jskit:update"] = UPDATE_SCRIPT;
+        changes.push("scripts.jskit:update added");
         changed = true;
       }
       if (!next.scripts["jskit:check"]) {
         next.scripts["jskit:check"] = CHECK_SCRIPT;
+        changes.push("scripts.jskit:check added");
         changed = true;
       }
       if (approveInstallScripts(next, declaredPackageIds)) {
+        changes.push("allowScripts approves a JSKIT package's install script");
         changed = true;
       }
     }
@@ -649,11 +670,36 @@ async function updateProject({
     if (changed) {
       updates.push(Object.freeze({
         manifest,
-        contents: serializePackageJson(next, manifest.contents)
+        contents: serializePackageJson(next, manifest.contents),
+        changes: Object.freeze(changes)
       }));
     }
   }
 
+  return Object.freeze({
+    root,
+    updates: Object.freeze(updates),
+    catalogVersion,
+    retiredPackageIds: Object.freeze(retiredPackageIds),
+    redundantReleaseManifests: Object.freeze(releaseManifests)
+  });
+}
+
+/**
+ * Pins a project's JSKIT dependencies to the catalog (planProjectUpdate) and installs them; a
+ * failed install or check restores the manifests, lockfile and node_modules.
+ * @param {object} options
+ * @param {typeof runNpmInstall} [options.installProject] installs the project and returns the transaction that commits or rolls back its node_modules
+ */
+async function updateProject({
+  projectRoot = process.cwd(),
+  catalog,
+  install = true,
+  installProject = runNpmInstall,
+  additionalManifests = []
+} = {}) {
+  const { root, updates, catalogVersion, retiredPackageIds, redundantReleaseManifests: releaseManifests } =
+    await planProjectUpdate({ projectRoot, catalog, additionalManifests });
   const packageLockPath = path.join(root, "package-lock.json");
   const packageLockSnapshot = install ? await readOptionalFile(packageLockPath) : null;
   // npm install replaces node_modules, so the migrations the packages shipped are read before it.
@@ -707,6 +753,7 @@ async function updateProject({
       updates.map((update) => toPosixPath(path.relative(root, update.manifest.absolutePath)))
     ),
     catalogVersion,
+    redundantReleaseManifests: releaseManifests,
     addedMigrations: Object.freeze(migrationChanges.addedMigrations),
     uncomparedPackages: Object.freeze(migrationChanges.uncomparedPackages),
     retiredPackages: Object.freeze(retiredPackageIds.map((packageId) => Object.freeze({
@@ -727,5 +774,6 @@ export {
   collectLockInstallations,
   discoverProjectManifests,
   normalizeCatalog,
+  planProjectUpdate,
   updateProject
 };

@@ -18,6 +18,7 @@ import { checkManifestCapabilities, formatManifestCapabilitiesReport } from "./m
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
 import { checkPackageNix, formatPackageNixReport, packageNix } from "./package-nix.mjs";
 import { checkProject, updateProject } from "./project-packages.mjs";
+import { formatRedundantReleaseManifests } from "./project-manifests.mjs";
 import { checkServerSetup, formatServerSetupReport } from "./server-setup.mjs";
 import { runTests } from "./testing/command.mjs";
 import { runMigrationHistory } from "./testing/databases.mjs";
@@ -48,10 +49,13 @@ function usage() {
     "  jskit browser-test-server [host] [port] [workers]",
     "",
     "Commands:",
-    "  update       Align root and workspace @jskit-ai/* declarations to this published catalog, run npm install, and",
-    "               write this catalog's JSKIT block in AGENTS.md (jskit agents).",
-    "  check        Fail when manifests or package-lock.json contain stale, mixed, or private singleton JSKIT stacks,",
-    "               or when application source breaks a rule of the JSKIT Material 3 guide: a navigation rule (nav/*),",
+    "  update       Set the root's @jskit-ai/jskit-catalog to this published catalog's exact version and every other",
+    "               @jskit-ai/* entry, in the root and in each module its npm workspaces name, to this catalog's version",
+    "               of the package, run npm install, and write this catalog's JSKIT block in AGENTS.md (jskit agents).",
+    "  check        Fail when manifests or package-lock.json contain stale, mixed, or private singleton JSKIT stacks",
+    "               (a root without @jskit-ai/jskit-catalog, or a root or workspace @jskit-ai/* entry that is not this",
+    "               catalog's exact version of the package, or a package it does not list, each naming its file and",
+    "               npm run jskit:update), or when application source breaks a rule of the JSKIT Material 3 guide: a navigation rule (nav/*),",
     "               such as history or window.location navigation, a hand-built in-app path, a back control other than",
     "               the shell's Up arrow, an inner page without a declared parent or a main-navigation page that",
     "               declares one, a visual rule (m3/*), such as a raw colour, an MDI icon, an outlined card or a",
@@ -390,6 +394,9 @@ async function main(argv = process.argv.slice(2)) {
       additionalManifests: options.additionalManifests,
       install: options.install
     });
+    if (result.redundantReleaseManifests.length > 0) {
+      process.stdout.write(`${formatRedundantReleaseManifests(result.redundantReleaseManifests)}\n`);
+    }
     for (const { packageId, replacedBy } of result.retiredPackages) {
       process.stdout.write(`Removed ${packageId}, which this release retired: ${replacedBy} replaced it.\n`);
     }

@@ -124,10 +124,45 @@ async function discoverProjectManifests(projectRoot, additionalManifests = []) {
   return Object.freeze(manifests);
 }
 
+// A root's jskitRelease.manifests, the hand list of module folders the update and the pin read before they found an
+// app's modules from its npm workspaces alone. Read for one release more, so that no module an app listed there is
+// silently left out: a folder it names that the root's workspaces do not (a literal entry the workspaces do not match,
+// or a folder holding a package.json that a `*` entry matches) is refused, and an entry the workspaces cover is
+// redundant. Returns those entries, in the app's order; a later release stops reading the field.
+async function redundantReleaseManifests(projectRoot, rootManifest) {
+  const entries = rootManifest.value?.jskitRelease?.manifests;
+  if (entries === undefined) return [];
+  if (!Array.isArray(entries) || !entries.every((entry) => typeof entry === "string" && entry.trim() !== "")) {
+    throw new Error(`package.json jskitRelease.manifests must be a list of folders; it is ${JSON.stringify(entries)}.`);
+  }
+  const root = path.resolve(projectRoot);
+  const matchesWorkspace = createWorkspaceMatcher(rootManifest.value.workspaces);
+  const folders = (await collectNestedPackageJsonPaths(root)).map((file) => toPosixPath(path.relative(root, path.dirname(file))));
+  const uncovered = new Set();
+  const included = entries.filter((entry) => !entry.startsWith("!"));
+  for (const entry of included) {
+    const pattern = toPosixPath(entry).replace(/^\.\//u, "").replace(/\/$/u, "");
+    const named = /[*?]/u.test(pattern) ? folders.filter((folder) => globToRegExp(pattern).test(folder)) : [pattern];
+    for (const folder of named) if (!matchesWorkspace(folder)) uncovered.add(folder);
+  }
+  if (uncovered.size > 0) {
+    throw new Error(`package.json jskitRelease.manifests names ${[...uncovered].sort().join(", ")}, which the root's workspaces do ` +
+      "not: an app's JSKIT modules are its npm workspaces, and npm run jskit:update and the pin rewrite the @jskit-ai/* " +
+      "entries of the root and of those modules only. To keep a module, add each to the root's workspaces (and run npm " +
+      "install); then remove jskitRelease.manifests.");
+  }
+  return included;
+}
+
+function formatRedundantReleaseManifests(entries) {
+  return `package.json jskitRelease.manifests is redundant: the root's workspaces already name ${entries.join(", ")}. ` +
+    "Remove it; a later JSKIT release stops reading it.";
+}
+
 function serializePackageJson(value, originalContents = "") {
   const indentMatch = /\n([ \t]+)"/u.exec(String(originalContents || ""));
   const indentation = indentMatch?.[1] || "  ";
   return `${JSON.stringify(value, null, indentation)}\n`;
 }
 
-export { discoverProjectManifests, readJsonRecord, serializePackageJson };
+export { discoverProjectManifests, formatRedundantReleaseManifests, readJsonRecord, redundantReleaseManifests, serializePackageJson };
