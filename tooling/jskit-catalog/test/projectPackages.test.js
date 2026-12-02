@@ -1090,6 +1090,29 @@ test("installed check detects stale files and lock declarations, including non-J
   });
 });
 
+test("a module's JSKIT entry changed by hand names npm run jskit:update for the lockfile too, never npm install", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      workspaces: ["packages/*"], devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" }
+    });
+    await writeJson(path.join(projectRoot, "packages/a/package.json"), { name: "a", dependencies: { "@jskit-ai/shell-web": "0.1.3" } });
+    await writeJson(path.join(projectRoot, "package-lock.json"), { packages: {
+      "": { workspaces: ["packages/*"], devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" } },
+      "packages/a": { name: "a", dependencies: { "@jskit-ai/shell-web": "0.1.4" } },
+      "node_modules/@jskit-ai/jskit-catalog": { version: "0.1.9" },
+      "node_modules/@jskit-ai/shell-web": { version: "0.1.4" }
+    } });
+    await writeJson(path.join(projectRoot, "node_modules/@jskit-ai/jskit-catalog/package.json"), { name: "@jskit-ai/jskit-catalog", version: "0.1.9" });
+    await writeJson(path.join(projectRoot, "node_modules/@jskit-ai/shell-web/package.json"), { name: "@jskit-ai/shell-web", version: "0.1.4" });
+    const { issues } = await checkProject({ projectRoot, catalog: CATALOG, checkInstalled: true });
+    const drift = issues.filter((issue) => issue.includes("packages/a/package.json#dependencies.@jskit-ai/shell-web"));
+    assert.equal(drift.length, 2, issues.join("\n"));
+    assert.match(drift[0], /^packages\/a\/package\.json#dependencies\.@jskit-ai\/shell-web is 0\.1\.3; expected 0\.1\.4\. Run npm run jskit:update/u);
+    assert.match(drift[1], /packages\/a\/package\.json#dependencies\.@jskit-ai\/shell-web is 0\.1\.3; lockfile records 0\.1\.4\. Run npm run jskit:update/u);
+    assert.doesNotMatch(issues.join("\n"), /npm install/u);
+  });
+});
+
 test("pins behind the installed catalog name npm run jskit:update, and npm ci only for a copy the catalog does not name", async () => {
   await withProject(async (projectRoot) => {
     // A newer JSKIT source in node_modules in place of the locked copies, as a connected source leaves it: the
