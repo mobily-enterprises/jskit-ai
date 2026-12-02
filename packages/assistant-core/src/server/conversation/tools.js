@@ -131,6 +131,7 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
   let requested = 0;
   // The step whose calls went past the limit.
   let limitStep;
+  let refusedWithoutStep = 0;
 
   /**
    * One call. `step` names the engine's model step that asked for it (an OpenCode assistant message), when the
@@ -147,12 +148,18 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
     return operation;
   }
 
-  // Past the limit a call does not run. The step that went past it may have asked for several calls at once, so each
-  // of its calls is refused, telling the model to answer from what it has gathered; a call from a later step, or from
-  // an engine that names no step, which cannot be told apart from a later one, ends the turn.
+  // Past the limit a call does not run: it is refused, telling the model to answer from what it has gathered. The step
+  // that went past it may have asked for several calls at once, so each of its calls is refused, and a call from a later
+  // step ends the turn. An engine that names no step (Codex) has REFUSALS_WITHOUT_STEP calls refused, and the next
+  // ends the turn.
   function pastLimit(step) {
-    if (step === undefined || limitStep !== undefined && step !== limitStep) throw toolCallLimitError();
-    limitStep = step;
+    if (step === undefined) {
+      if (refusedWithoutStep >= REFUSALS_WITHOUT_STEP) throw toolCallLimitError();
+      refusedWithoutStep += 1;
+    } else {
+      if (limitStep !== undefined && step !== limitStep) throw toolCallLimitError();
+      limitStep = step;
+    }
     return toolCallLimitRefusal(callLimit);
   }
 

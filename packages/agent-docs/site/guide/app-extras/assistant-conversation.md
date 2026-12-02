@@ -2771,7 +2771,11 @@ whose message tells the model to answer from what it has gathered and say what i
 could not check, and a call from a later step fails the turn
 (`assistant.claude.toolCallLimit` for Claude,
 `assistant.conversation.toolCallLimit` for OpenCode). Codex names no step for its
-calls, so its first call past the limit fails the turn, as before.
+calls, so each of its calls past the limit is refused the same way, up to
+`REFUSALS_WITHOUT_STEP` (8, twice one step's usual batch of four calls), and a
+call after those fails the turn with `assistant.conversation.toolCallLimit`. The
+budget is the authored request's, so a native goal's later turns have their calls
+refused too and still complete with the model's replies.
 `maxToolArgumentBytes` and `maxToolResultBytes` use the service catalogue's existing
 defaults (32 KiB and 48 KiB); a longer result reaches the model as its first part,
 which it reads on in ([tool result size](./assistant.md#database-surface-action-tools)).
