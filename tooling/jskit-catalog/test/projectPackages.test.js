@@ -909,33 +909,66 @@ test("the update keeps the root's catalog in the ordinary field the app declares
   });
 });
 
-// The update and the pin find an app's modules from its root's npm workspaces alone. A root jskitRelease.manifests, the
-// hand list they read before, is read for one release more: a folder it names that the workspaces do not is refused, and
-// one they cover is redundant, which the update says.
-test("the update refuses a jskitRelease.manifests folder the root's workspaces do not name, before changing any manifest", async () => {
+// An app's modules are its root's npm workspaces and the folders its root's jskitRelease.manifests names: a module the
+// app composes itself (into another app, say) rather than installing as a workspace. The update and the pin rewrite the
+// JSKIT entries of all of them, and the check checks all of them, a composed module without an entry in the root's
+// lockfile. An entry the workspaces already cover is redundant, and a folder that holds no package.json is refused.
+test("a jskitRelease.manifests module outside the workspaces is rewritten by the update and checked by the check", async () => {
   await withProject(async (projectRoot) => {
-    await writeJson(path.join(projectRoot, "package.json"), {
+    const root = {
       name: "example-app", private: true, workspaces: ["modules/*"],
       jskitRelease: { manifests: ["modules/reports", "composed/billing", "composed/*"] },
       dependencies: { "@jskit-ai/shell-web": "0.1.2" }
-    });
+    };
+    await writeJson(path.join(projectRoot, "package.json"), root);
     await writeJson(path.join(projectRoot, "modules/reports/package.json"), { name: "reports", dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
     await writeJson(path.join(projectRoot, "composed/billing/package.json"), { name: "billing", dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
-    await writeJson(path.join(projectRoot, "composed/mail/package.json"), { name: "mail", dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
-    const files = ["package.json", "modules/reports/package.json", "composed/billing/package.json", "composed/mail/package.json"];
-    const before = await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8")));
+    await writeJson(path.join(projectRoot, "composed/mail/package.json"), { name: "mail", optionalDependencies: { "@jskit-ai/shell-web": "^0.1.2" } });
 
-    await assert.rejects(updateProject({ projectRoot, catalog: CATALOG, install: false }), (error) => {
-      assert.match(error.message, /^package\.json jskitRelease\.manifests names composed\/billing, composed\/mail, which the root's workspaces do not/u);
-      assert.match(error.message, /add each to the root's workspaces/u);
-      assert.doesNotMatch(error.message, /modules\/reports/u);
-      return true;
-    });
-    assert.deepEqual(await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8"))), before);
+    const result = await updateProject({ projectRoot, catalog: CATALOG, install: false });
+    assert.deepEqual(result.changedFiles, ["package.json", "modules/reports/package.json", "composed/billing/package.json", "composed/mail/package.json"]);
+    assert.deepEqual(result.redundantReleaseManifests, ["modules/reports"], "only the entry the workspaces cover");
+    assert.equal((await readJson(path.join(projectRoot, "composed/billing/package.json"))).dependencies["@jskit-ai/shell-web"], "0.1.4");
+    assert.equal((await readJson(path.join(projectRoot, "composed/mail/package.json"))).optionalDependencies["@jskit-ai/shell-web"], "0.1.4");
+
+    // The installed check finds the composed modules coordinated without an entry for them in the root's lockfile.
+    const manifest = (file) => readJson(path.join(projectRoot, file));
+    const record = ({ dependencies, devDependencies }) => ({ ...(dependencies ? { dependencies } : {}), ...(devDependencies ? { devDependencies } : {}) });
+    await writeJson(path.join(projectRoot, "package-lock.json"), { packages: {
+      "": { name: "example-app", ...record(await manifest("package.json")) },
+      "modules/reports": { name: "reports", ...record(await manifest("modules/reports/package.json")) },
+      "node_modules/@jskit-ai/jskit-catalog": { version: "0.1.9" },
+      "node_modules/@jskit-ai/shell-web": { version: "0.1.4" }
+    } });
+    await writeJson(path.join(projectRoot, "node_modules/@jskit-ai/jskit-catalog/package.json"), { name: "@jskit-ai/jskit-catalog", version: "0.1.9" });
+    await writeJson(path.join(projectRoot, "node_modules/@jskit-ai/shell-web/package.json"), { name: "@jskit-ai/shell-web", version: "0.1.4" });
+    assert.deepEqual((await checkProject({ projectRoot, catalog: CATALOG, checkInstalled: true })).issues, []);
+
+    await writeJson(path.join(projectRoot, "composed/mail/package.json"), { name: "mail", dependencies: { "@jskit-ai/shell-web": "0.1.3" } });
+    const { issues } = await checkProject({ projectRoot, catalog: CATALOG, checkInstalled: true });
+    assert.equal(issues.length, 1, issues.join("\n"));
+    assert.match(issues[0], /^composed\/mail\/package\.json#dependencies\.@jskit-ai\/shell-web is 0\.1\.3; expected 0\.1\.4\. Run npm run jskit:update/u);
   });
 });
 
-test("the update treats a jskitRelease.manifests the root's workspaces cover as redundant, and says so", async () => {
+test("the update refuses a jskitRelease.manifests folder that holds no package.json, before changing any manifest", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, jskitRelease: { manifests: ["composed/billing", "composed/gone"] },
+      dependencies: { "@jskit-ai/shell-web": "0.1.2" }
+    });
+    await writeJson(path.join(projectRoot, "composed/billing/package.json"), { name: "billing", dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
+    const files = ["package.json", "composed/billing/package.json"];
+    const before = await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8")));
+    await assert.rejects(updateProject({ projectRoot, catalog: CATALOG, install: false }),
+      /^package\.json jskitRelease\.manifests names composed\/gone, which holds no package\.json/u);
+    assert.deepEqual(await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8"))), before);
+    assert.match((await checkProject({ projectRoot, catalog: CATALOG }).catch((error) => error)).message,
+      /composed\/gone, which holds no package\.json/u, "the check refuses it too");
+  });
+});
+
+test("the update says which jskitRelease.manifests entries the root's workspaces already cover", async () => {
   await withProject(async (projectRoot) => {
     const executablePath = path.join(projectRoot, "jskit");
     await symlink(new URL("../scripts/jskit.mjs", import.meta.url), executablePath);
@@ -952,7 +985,7 @@ test("the update treats a jskitRelease.manifests the root's workspaces cover as 
     for (const file of ["package.json", "modules/reports/package.json", "modules/mail/package.json"]) {
       assert.equal((await readJson(path.join(projectRoot, file))).dependencies["@jskit-ai/kernel"], catalog.release.packages["@jskit-ai/kernel"], file);
     }
-    assert.match(stdout, /^package\.json jskitRelease\.manifests is redundant: the root's workspaces already name modules\/reports, modules\/\*\. Remove it/mu);
+    assert.match(stdout, /^package\.json jskitRelease\.manifests names modules\/reports, modules\/\*, which the root's workspaces already name: remove those entries; the workspaces find each module\.$/mu);
     assert.deepEqual((await readJson(path.join(projectRoot, "package.json"))).jskitRelease,
       { manifests: ["modules/reports", "modules/*"], afterPin: ["node", "sync.mjs"] }, "the update leaves the field to the app");
 

@@ -95,11 +95,11 @@ test("version updates keep ^/~ ranges and leave protocol specs alone", () => {
   assert.deepEqual(changes, ["dependencies.a ^0.1.1 -> ^0.2.0", "dependencies.b ~0.1.1 -> ~0.2.0"]);
 });
 
-test("publishable packages are the non-private root, workspaces and in-repository file: dependencies; a declared manifest must be a workspace", async () => {
+test("publishable packages are the non-private root, workspaces, declared manifests and in-repository file: dependencies", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "jskit-release-discovery-"));
   try {
     const manifests = {
-      "package.json": { name: "root-tool", version: "1.0.0", workspaces: ["packages/*", "composed/*"],
+      "package.json": { name: "root-tool", version: "1.0.0", workspaces: ["packages/*"],
         jskitRelease: { manifests: ["composed/*"] },
         devDependencies: { "vendored": "file:vendor/vendored", "outside": "file:../outside" } },
       "composed/extra/package.json": { name: "composed-extra", version: "1.0.0" },
@@ -121,10 +121,10 @@ test("publishable packages are the non-private root, workspaces and in-repositor
       ["@scope/public", "packages/public"], ["composed-extra", "composed/extra"], ["nested", "nested"], ["root-tool", ""],
       ["vendored", "vendor/vendored"]
     ]);
-    // jskitRelease.manifests, read for one release more, adds no folder: one the workspaces do not name is refused.
+    // A folder jskitRelease.manifests names that holds no package.json is refused.
     const rootManifest = path.join(root, "package.json");
-    await writeFile(rootManifest, JSON.stringify({ ...manifests["package.json"], workspaces: ["packages/*"] }));
-    await assert.rejects(discoverReleasePackages(root), /package\.json jskitRelease\.manifests names composed\/extra, which the root's workspaces do not/u);
+    await writeFile(rootManifest, JSON.stringify({ ...manifests["package.json"], jskitRelease: { manifests: ["composed/*", "composed/gone"] } }));
+    await assert.rejects(discoverReleasePackages(root), /package\.json jskitRelease\.manifests names composed\/gone, which holds no package\.json/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

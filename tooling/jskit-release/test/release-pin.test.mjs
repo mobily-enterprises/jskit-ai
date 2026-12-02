@@ -65,7 +65,7 @@ async function consumerRepository(f, { starter = false } = {}) {
 async function makeConsumer(directory, starter) {
   const consumer = path.join(directory, "consumer");
   const manifests = {
-    "package.json": { name: "consumer", private: true, workspaces: ["packages/*", "composed/*"], jskitRelease: { manifests: ["composed/y"] },
+    "package.json": { name: "consumer", private: true, workspaces: ["packages/*"], jskitRelease: { manifests: ["composed/y"] },
       dependencies: { "@jskit-ai/a": "^0.9.0", "@jskit-ai/b": "1.0.0", "left-pad": "^1.0.0", "@jskit-ai/local": "file:vendor/local" } },
     "packages/x/package.json": { name: "x", private: true, devDependencies: { "@jskit-ai/a": "~0.9.1" } },
     "composed/y/package.json": { name: "y", private: true, dependencies: { "@jskit-ai/a": "0.9.0" } }
@@ -243,8 +243,7 @@ test("pin follows released versions, keeps range prefixes, retries npm propagati
   assert.match(dry.stdout, /package\.json: dependencies\.@jskit-ai\/a \^0\.9\.0 -> \^1\.0\.0/u);
   assert.match(dry.stdout, /packages\/x\/package\.json: devDependencies\.@jskit-ai\/a ~0\.9\.1 -> ~1\.0\.0/u);
   assert.match(dry.stdout, /composed\/y\/package\.json: dependencies\.@jskit-ai\/a 0\.9\.0 -> 1\.0\.0/u);
-  // The workspaces find each module; the hand list that named one of them is redundant, and the pin says so.
-  assert.match(dry.stdout, /^consumer: package\.json jskitRelease\.manifests is redundant: the root's workspaces already name composed\/y\. Remove it; a later JSKIT release stops reading it\.$/mu);
+  assert.doesNotMatch(dry.stdout, /already name/u, "composed/y is no workspace, so its entry is not redundant");
   assert.deepEqual(await snapshotFiles(consumer), before);
   assert.equal((await f.calls()).length, 0);
 
@@ -409,24 +408,33 @@ test("pin writes the installed catalog's JSKIT block in AGENTS.md, and it joins 
   assert.match(beforePin, /An older catalog's guidance/u, "a dry run writes nothing");
 });
 
-// The pin finds a repository's modules from its root's npm workspaces. A root jskitRelease.manifests, the hand list it
-// read before, is read for one release more: a folder it names that the workspaces do not is refused before any change.
-test("pin refuses a jskitRelease.manifests folder the root's workspaces do not name, before changing anything", async t => {
+// A repository's modules are its root's npm workspaces and the folders its root's jskitRelease.manifests names (a module
+// it composes itself). An entry the workspaces already cover is redundant, which the pin says, and a folder that holds
+// no package.json is refused before any change.
+test("pin refuses a jskitRelease.manifests folder that holds no package.json, and names the entries the workspaces cover", async t => {
   const f = await publicationFixture(t, "jskit");
   const { consumer, git } = await consumerRepository(f);
   const file = path.join(consumer, "package.json");
-  const root = JSON.parse(await readFile(file, "utf8"));
-  root.workspaces = ["packages/*"];
-  await writeFile(file, JSON.stringify(root, null, 2) + "\n");
-  git("commit", "-am", "Compose y by hand"); git("push", "origin", "main");
+  const declare = async (manifests, message) => {
+    const root = JSON.parse(await readFile(file, "utf8"));
+    root.jskitRelease = { manifests };
+    await writeFile(file, JSON.stringify(root, null, 2) + "\n");
+    git("commit", "-am", message); git("push", "origin", "main");
+  };
+  await declare(["composed/y", "packages/*", "composed/gone"], "Name a module that is gone");
   for (const args of [["--dry-run"], ["--no-commit"], []]) {
     const refused = f.run(["pin", "--from", f.repo, ...args], {}, consumer);
     assert.notEqual(refused.status, 0, `${args}: ${refused.stdout}`);
-    assert.match(refused.stderr, /package\.json jskitRelease\.manifests names composed\/y, which the root's workspaces do not/u);
-    assert.match(refused.stderr, /add each to the root's workspaces/u);
+    assert.match(refused.stderr, /package\.json jskitRelease\.manifests names composed\/gone, which holds no package\.json/u);
   }
   assert.equal((await f.calls()).filter(call => call.args[0] === "install").length, 0, "nothing installed");
   assert.equal(git("status", "--porcelain").toString(), "", "nothing changed");
+
+  await declare(["composed/y", "packages/*"], "Name the modules");
+  const dry = f.run(["pin", "--from", f.repo, "--dry-run"], {}, consumer);
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.match(dry.stdout, /^consumer: package\.json jskitRelease\.manifests names packages\/\*, which the root's workspaces already name: remove those entries; the workspaces find each module\.$/mu);
+  assert.match(dry.stdout, /composed\/y\/package\.json: dependencies\.@jskit-ai\/a 0\.9\.0 -> 1\.0\.0/u);
 });
 
 // An app whose root declares @jskit-ai/jskit-catalog has one JSKIT version, that catalog's: the pin of a release that
@@ -436,12 +444,14 @@ test("pin refuses a jskitRelease.manifests folder the root's workspaces do not n
 async function catalogApp(f) {
   const consumer = path.join(f.directory, "app");
   const files = {
-    "package.json": { name: "app", private: true, workspaces: ["modules/*"],
+    "package.json": { name: "app", private: true, workspaces: ["modules/*"], jskitRelease: { manifests: ["composed/z"] },
       scripts: { "jskit:update": "npx --yes @jskit-ai/jskit-catalog@latest update", "jskit:check": "jskit check" },
       dependencies: { "@jskit-ai/a": "^0.9.0", "tool-compiler": "^0.9.0", "left-pad": "^1.0.0" },
       devDependencies: { "@jskit-ai/jskit-catalog": "0.9.0" } },
     "modules/x/package.json": { name: "x", private: true, dependencies: { "@jskit-ai/b": "0.9.0" },
       optionalDependencies: { "@jskit-ai/a": "~0.9.1" } },
+    // A module the app composes itself, named by jskitRelease.manifests rather than the workspaces.
+    "composed/z/package.json": { name: "z", private: true, devDependencies: { "@jskit-ai/a": "^0.9.0" } },
     "package-lock.json": { name: "app", lockfileVersion: 3, packages: { "": { name: "app" },
       "node_modules/@jskit-ai/a": { version: "0.9.0" }, "node_modules/left-pad": { version: "1.0.0" } } },
     ".gitignore": "node_modules/\n"
@@ -478,7 +488,7 @@ test("pin sets a catalog app's catalog and every JSKIT entry in its root and wor
   assert.equal(dry.status, 0, dry.stderr);
   for (const line of ["package.json: dependencies.@jskit-ai/a ^0.9.0 -> 1.0.0", "package.json: devDependencies.@jskit-ai/jskit-catalog 0.9.0 -> 1.0.0",
     "package.json: dependencies.tool-compiler ^0.9.0 -> ^1.0.0", "modules/x/package.json: dependencies.@jskit-ai/b 0.9.0 -> 1.0.0",
-    "modules/x/package.json: optionalDependencies.@jskit-ai/a ~0.9.1 -> 1.0.0"]) {
+    "modules/x/package.json: optionalDependencies.@jskit-ai/a ~0.9.1 -> 1.0.0", "composed/z/package.json: devDependencies.@jskit-ai/a ^0.9.0 -> 1.0.0"]) {
     assert.ok(dry.stdout.split("\n").includes(`app: ${line}`), `${line}\n${dry.stdout}`);
   }
   assert.deepEqual(await snapshotFiles(consumer), before, "a dry run writes nothing");
@@ -490,6 +500,7 @@ test("pin sets a catalog app's catalog and every JSKIT entry in its root and wor
   assert.deepEqual(root.devDependencies, { "@jskit-ai/jskit-catalog": "1.0.0" });
   const module = JSON.parse(await readFile(path.join(consumer, "modules/x/package.json"), "utf8"));
   assert.deepEqual([module.dependencies, module.optionalDependencies], [{ "@jskit-ai/b": "1.0.0" }, { "@jskit-ai/a": "1.0.0" }]);
+  assert.deepEqual(JSON.parse(await readFile(path.join(consumer, "composed/z/package.json"), "utf8")).devDependencies, { "@jskit-ai/a": "1.0.0" });
   assert.equal((await f.calls()).filter(call => call.args[0] === "install").length, 1);
 
   const repeat = f.run(["pin", "--from", f.repo, "--from", other.repo, "--dry-run"], {}, consumer);
