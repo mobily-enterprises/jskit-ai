@@ -2,6 +2,7 @@ import { chmod, cp, lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writ
 import path from "node:path";
 import { tmpdir } from "node:os";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import {
   DEPENDENCY_FIELDS,
   assertNoOutsidePathDependencies,
@@ -13,8 +14,10 @@ import {
   discoverManifests,
   discoverReleasePackages,
   fileExists,
+  formatRedundantReleaseManifests,
   prepareManifests,
   readJsonFile,
+  redundantReleaseManifests,
   releaseConfig,
   serializeJson,
   toPosixPath,
@@ -32,8 +35,8 @@ import { createPublicationInspection, fileState, inParallel, npmEnvironment, pla
 // declared in the root package.json `jskitRelease` field:
 //   prepare          command that regenerates derived files during preparation
 //   nestedManifests  package subdirectories whose package.json pins follow the release
-//   manifests        further package directories (or `*` patterns) the repository owns
-//                    without declaring them as npm workspaces
+//   manifests        read for one release more, then no longer: package folders (or `*` patterns) a repository listed
+//                    by hand; each must be one of its npm workspaces, which find it anyway, so it is redundant
 //   afterPin         a command and its arguments (an array, run without a shell) that `pin` runs in the repository
 //                    root once the released versions are installed, with its node_modules/.bin first on PATH; the
 //                    files it changes join the pin commit (a generated copy that must follow a pinned package, say)
@@ -667,7 +670,28 @@ const CATALOG = "@jskit-ai/jskit-catalog";
 /** Whether the repository's own manifest declares the JSKIT catalog, whose block its AGENTS.md carries. */
 async function declaresCatalog(repoRoot) {
   const manifest = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
-  return Boolean(manifest.dependencies?.[CATALOG] || manifest.devDependencies?.[CATALOG]);
+  return Boolean(manifest.dependencies?.[CATALOG] || manifest.devDependencies?.[CATALOG] || manifest.optionalDependencies?.[CATALOG]);
+}
+
+// A catalog app's JSKIT version is one value, its root's exact @jskit-ai/jskit-catalog version, and every other
+// @jskit-ai/* entry copies that catalog's version of its package. The pin of a release that publishes the catalog writes
+// them with the released catalog's own writer, the planProjectUpdate that its jskit update runs, from the --from
+// checkout's catalog, so the two never disagree: the root's catalog and each entry in the root and its workspace modules
+// become that catalog's exact versions, and what the update refuses (an unknown or private JSKIT package, an import of a
+// retired one) stops the pin before any change.
+async function planCatalogPins(repoRoot, catalogRecord, versions) {
+  const catalog = JSON.parse(await readFile(path.join(catalogRecord.dir, "catalog", "packages.json"), "utf8"));
+  const stale = Object.entries(catalog?.release?.packages || {}).filter(([name, version]) => versions.get(name) !== version);
+  if (stale.length) {
+    throw new Error(`${catalogRecord.dir}/catalog/packages.json lists ${stale.map(([name, version]) => `${name}@${version}`).join(", ")}, ` +
+      "which the release's packages do not have: the checkout's catalog was not regenerated for this release, so the pin moved nothing.");
+  }
+  const writer = path.join(catalogRecord.dir, "scripts", "project-packages.mjs");
+  const { planProjectUpdate } = await import(pathToFileURL(writer).href);
+  if (typeof planProjectUpdate !== "function") {
+    throw new Error(`${writer} has no planProjectUpdate, the writer of an app's JSKIT versions that jskit update runs, so the pin moved nothing.`);
+  }
+  return planProjectUpdate({ projectRoot: repoRoot, catalog });
 }
 
 /** Runs a step of the pin on the installed versions, showing its output; a failure stops the pin before its commit. */
@@ -693,7 +717,9 @@ async function writeInstalledAgentsBlock(repoRoot) {
 }
 
 // pin: make every dependency on a package published from the given
-// repositories follow that package's current version, keeping ^/~, then
+// repositories follow that package's current version, keeping ^/~ (in a
+// catalog app, every @jskit-ai/* entry the released catalog's exact version
+// instead: planCatalogPins), then
 // install, write the installed catalog's JSKIT block in AGENTS.md when the
 // repository declares @jskit-ai/jskit-catalog (jskit agents), commit and push.
 // --branch <name> pins that branch instead of main (a project starter kept on
@@ -709,18 +735,37 @@ async function writeInstalledAgentsBlock(repoRoot) {
 // checkout must match origin's branch exactly.
 async function pinCommand({ cwd: repoRoot, from, dryRun, noCommit, noPush, branch }) {
   const versions = new Map();
+  let catalogRecord = null;
   for (const dir of from) {
-    for (const record of await discoverReleasePackages(dir)) versions.set(record.name, record.packageJson.version);
+    for (const record of await discoverReleasePackages(dir)) {
+      versions.set(record.name, record.packageJson.version);
+      if (record.name === CATALOG) catalogRecord = record;
+    }
   }
   const { afterPin } = await releaseConfig(repoRoot);
   if (!dryRun) assertReleaseCheckout(repoRoot, { allowAhead: noCommit, branch });
+  const redundant = await redundantReleaseManifests(repoRoot, await readJsonFile(path.join(repoRoot, "package.json")));
+  if (redundant.length) process.stdout.write(`${path.basename(repoRoot)}: ${formatRedundantReleaseManifests(redundant)}\n`);
+  const manifests = new Map((await discoverManifests(repoRoot))
+    .map(manifest => [path.resolve(manifest.packageJsonPath), { ...manifest, contents: null, changes: [] }]));
+  // A catalog app's @jskit-ai/* entries are the catalog's writer's alone; the other released packages follow below.
+  let followed = versions;
+  if (catalogRecord && await declaresCatalog(repoRoot)) {
+    for (const update of (await planCatalogPins(repoRoot, catalogRecord, versions)).updates) {
+      const file = path.resolve(update.manifest.absolutePath);
+      const manifest = manifests.get(file) || { packageJsonPath: file, changes: [] };
+      manifests.set(file, { ...manifest, packageJson: JSON.parse(update.contents), contents: update.contents,
+        changes: [...manifest.changes, ...update.changes] });
+    }
+    followed = new Map([...versions].filter(([name]) => !name.startsWith("@jskit-ai/")));
+  }
   const changes = [];
-  for (const manifest of await discoverManifests(repoRoot)) {
-    const manifestChanges = [];
-    if (!updatePackageDependencyVersions(manifest.packageJson, versions, manifestChanges)) continue;
+  for (const manifest of manifests.values()) {
+    if (updatePackageDependencyVersions(manifest.packageJson, followed, manifest.changes)) manifest.contents = serializeJson(manifest.packageJson);
+    if (manifest.contents === null) continue;
     const relative = toPosixPath(path.relative(repoRoot, manifest.packageJsonPath));
-    changes.push(...manifestChanges.map(change => `${relative}: ${change}`));
-    if (!dryRun) await writeFile(manifest.packageJsonPath, serializeJson(manifest.packageJson), "utf8");
+    changes.push(...manifest.changes.map(change => `${relative}: ${change}`));
+    if (!dryRun) await writeFile(manifest.packageJsonPath, manifest.contents, "utf8");
   }
   if (!changes.length) {
     process.stdout.write(`${path.basename(repoRoot)}: pins already match the released versions\n`);
