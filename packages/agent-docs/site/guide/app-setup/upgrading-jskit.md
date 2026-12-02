@@ -246,10 +246,13 @@ The check fails when:
 
 Each refusal names its fix. A root without the catalog, a JSKIT pin that is
 not the installed catalog's or names a package it does not list (each with its
-file), and an installed JSKIT copy newer than the lockfile at the version the catalog
-names (a JSKIT source under development in place of the published copy), name
-`npm run jskit:update`: it moves every JSKIT pin to one catalog together. Any
-other installed copy that disagrees with the lockfile names `npm ci`. Never move
+file), a JSKIT entry the lockfile records otherwise (a module's entry changed
+by hand, say), and an installed JSKIT copy newer than the lockfile at the version
+the catalog names (a JSKIT source under development in place of the published
+copy), name `npm run jskit:update`: it moves every JSKIT pin to one catalog
+together. Any other installed copy that disagrees with the lockfile names
+`npm ci`, and any other entry the lockfile records otherwise names
+`npm install`. Never move
 a JSKIT package with `npm install` or `npm update`, and never make the check
 pass with `npm install --no-save`: that puts the published copy back, so the
 check then passes for code the application does not run.
