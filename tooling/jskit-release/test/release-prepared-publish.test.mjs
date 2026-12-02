@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 
@@ -94,9 +94,64 @@ test("publish on another branch refuses, naming the fix, when HEAD holds no prep
 
 test("publish on another branch refuses a HEAD that is not origin's main, before preparing", async t => {
   const f = await branchFixture(t, { saved: false });
+  const calls = (await f.calls()).length;
   const result = f.run(["publish"]);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Publish requires HEAD to match origin's main branch; bring this release onto origin's main and update this checkout to it first\./u);
-  assert.deepEqual(await f.calls(), []);
+  assert.deepEqual((await f.calls()).slice(calls), [], "no npm call: the checkout is refused before preparing");
   assert.equal(existsSync(f.pushMarker), false);
+});
+
+// A release commit that reached main, then an unrelated commit on top of it: HEAD's committed versions are still absent
+// from the registry, so HEAD holds that release, and publish uploads exactly those versions.
+async function releaseThenUnrelated(t, branch) {
+  const f = await branchFixture(t, { saved: false });
+  if (branch === "main") {
+    f.git("switch", "--quiet", "main");
+    f.git("merge", "--quiet", "--ff-only", "work");
+  }
+  await writeFile(path.join(f.repo, ".gitignore"), "node_modules\n/scratch/\n");
+  f.git("commit", "-qam", "Ignore scratch");
+  await rm(path.join(f.repo, ".git/hooks/pre-push"));
+  f.git("push", "--quiet", "origin", "HEAD:main");
+  await writeFile(path.join(f.repo, ".git/hooks/pre-push"), `#!/bin/sh\ntouch "${f.pushMarker}"\nexit 1\n`, { mode: 0o755 });
+  return f;
+}
+
+for (const branch of ["work", "main"]) {
+  test(`publish on ${branch} uploads the release commit's versions when an unrelated commit followed it, with no new bump`, async t => {
+    const f = await releaseThenUnrelated(t, branch);
+    const head = f.head();
+    const result = f.run(["publish"]);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Keep unpublished: @jskit-ai\/a@1\.0\.1 \(unpublished current version\)/u);
+    assert.doesNotMatch(result.stdout, /1\.0\.2/u);
+    assert.deepEqual(uploads(await f.calls()), ["jskit-ai-a-1.0.1.tgz", "jskit-ai-b-1.0.1.tgz"]);
+    assert.equal(f.head(), head, "no release commit was made");
+    assert.equal(existsSync(f.pushMarker), false, "nothing was pushed");
+  });
+}
+
+test("the release commit's title names every package it releases, and its body them and the commits since the last release", async t => {
+  const f = await publicationFixture(t, "jskit");
+  for (const name of ["c", "d", "e"]) await f.addPackage(`@jskit-ai/${name}`);
+  await publishFixtureBaseline(f);
+  f.git("add", "."); f.git("commit", "-qm", "Earlier work");
+  f.git("commit", "-q", "--allow-empty", "-m", "Release @jskit-ai/a@1.0.0, @jskit-ai/b@1.0.0");
+  await writeFile(path.join(f.packages[0].dir, "index.js"), "export const value = 2;\n");
+  f.git("commit", "-qam", "Change a");
+  for (const record of f.packages.slice(2)) await writeFile(path.join(record.dir, "index.js"), "export const value = 2;\n");
+  f.git("commit", "-qam", "Change c, d and e");
+  f.git("push", "--quiet", "origin", "main");
+  const names = ["a", "b", "c", "d", "e"].map(name => `@jskit-ai/${name}@1.0.1`);
+  const message = `Release ${names.join(", ")}\n\n${names.join("\n")}\n\nChange a\nChange c, d and e`;
+
+  const prepare = f.run(["prepare"]);
+  assert.equal(prepare.status, 0, prepare.stderr);
+  assert.ok(prepare.stdout.includes(`Release commit message:\n${message}\n`), prepare.stdout);
+  f.git("checkout", "--quiet", "."); f.git("clean", "-fdq");
+
+  const result = f.run(["publish"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(f.git("log", "-1", "--format=%B").toString().trim(), message);
 });
