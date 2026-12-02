@@ -51,7 +51,8 @@ async function archiveContents(file) {
   let invalid = "";
   await list({
     file, strict: true,
-    onReadEntry(entry) {
+    // tar 8 awaits onEntry before it reads the next entry, so the body is read here.
+    async onEntry(entry) {
       if (entry.type === "Directory") return;
       const name = entry.path.replace(/^\.\//u, "");
       if (!name.startsWith("package/") || name.split("/").includes("..") || contents.has(name)) {
@@ -63,11 +64,9 @@ async function archiveContents(file) {
         invalid = `Unsupported package archive entry: ${name} (${type})`;
         return;
       }
-      const record = { type, mode: entry.mode & 0o7777, link: entry.linkpath || "", hash: "" };
-      contents.set(name, record);
       const hash = createHash("sha512");
-      entry.on("data", chunk => hash.update(chunk));
-      entry.on("end", () => { record.hash = hash.digest("base64"); });
+      for await (const chunk of entry.body) hash.update(chunk);
+      contents.set(name, { type, mode: entry.mode & 0o7777, link: entry.linkpath || "", hash: hash.digest("base64") });
     }
   });
   if (invalid) throw new Error(invalid);
@@ -79,9 +78,8 @@ async function archiveManifest(file) {
   let contents = "";
   await list({
     file, strict: true,
-    onReadEntry(entry) {
-      if (entry.path.replace(/^\.\//u, "") !== "package/package.json") return entry.resume();
-      entry.on("data", chunk => { contents += chunk.toString("utf8"); });
+    async onEntry(entry) {
+      if (entry.path.replace(/^\.\//u, "") === "package/package.json") contents = await entry.text();
     }
   });
   try { return JSON.parse(contents); } catch { throw new Error(`${file}: package archive has no readable package.json.`); }
