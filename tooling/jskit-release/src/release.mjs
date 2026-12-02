@@ -431,11 +431,18 @@ function commitAndPush(repoRoot, message, branch = "main") {
   return true;
 }
 
-function releaseCommitMessage(entries) {
+const RELEASE_SUBJECT = /^Release [^ ]+@\d+\.\d+\.\d+/u;
+
+// The release commit's message: its title names every package and version it releases, and its body lists them, then
+// the subjects of the commits since the previous release commit, oldest first (none without a previous one: the
+// release then holds the whole history). --grep matches any line of a message, so the subject is checked too.
+function releaseCommitMessage(entries, repoRoot) {
   if (!entries.length) return "Refresh release metadata";
   const names = entries.map(entry => `${entry.name}@${entry.version}`);
-  const subject = names.length <= 4 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`;
-  return `Release ${subject}${names.length > 4 ? `\n\n${names.join("\n")}` : ""}`;
+  const previous = git(repoRoot, ["log", "--format=%H %s", "-E", "--grep=^Release [^ ]+@[0-9]+\\.[0-9]+\\.[0-9]+"])
+    .split("\n").find(line => RELEASE_SUBJECT.test(line.slice(line.indexOf(" ") + 1)))?.split(" ")[0];
+  const subjects = previous ? git(repoRoot, ["log", "--reverse", "--format=%s", `${previous}..HEAD`]) : "";
+  return `Release ${names.join(", ")}\n\n${names.join("\n")}${subjects ? `\n\n${subjects}` : ""}`;
 }
 
 const CATALOG_PACKAGE = "@jskit-ai/jskit-catalog";
@@ -601,7 +608,7 @@ async function publishCommand(options) {
           `${changedFiles.length} file(s) (${shown}): run \`jskit-release prepare\`, bring its changes onto main, update this checkout to ` +
           "origin's main and publish again; or publish from the main branch, which prepares, commits and pushes the release itself.");
       }
-    } else commitAndPush(options.cwd, releaseCommitMessage(prepared.plan));
+    } else commitAndPush(options.cwd, releaseCommitMessage(prepared.plan, options.cwd));
     await publishRelease(await discoverReleasePackages(options.cwd), options, prepared.carried);
   } finally {
     await prepared.cleanup();
@@ -755,7 +762,11 @@ async function pinCommand({ cwd: repoRoot, from, dryRun, noCommit, noPush, branc
 
 async function main(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
-  if (options.intent === "prepare") await prepareRelease(options);
+  if (options.intent === "prepare") {
+    const { plan, changedFiles } = await prepareRelease(options);
+    // What the commit of the prepared files is called, as publish's own release commit would be.
+    if (!options.dryRun && changedFiles.length) process.stdout.write(`Release commit message:\n${releaseCommitMessage(plan, options.cwd)}\n`);
+  }
   else if (options.intent === "publish") await publishCommand(options);
   else await pinCommand(options);
 }

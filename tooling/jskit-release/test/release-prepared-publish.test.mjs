@@ -149,7 +149,7 @@ test("the release commit's title names every package it releases, and its body t
   const prepare = f.run(["prepare"]);
   assert.equal(prepare.status, 0, prepare.stderr);
   assert.ok(prepare.stdout.includes(`Release commit message:\n${message}\n`), prepare.stdout);
-  f.git("checkout", "--quiet", "."); f.git("clean", "-fdq");
+  f.git("checkout", "--quiet", ".");
 
   const result = f.run(["publish"]);
   assert.equal(result.status, 0, result.stderr);
