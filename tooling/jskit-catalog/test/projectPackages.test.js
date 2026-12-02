@@ -14,6 +14,7 @@ import {
   checkInstalledGraph,
   collectLockInstallations,
   discoverProjectManifests,
+  planProjectUpdate,
   updateProject
 } from "../scripts/project-packages.mjs";
 
@@ -886,6 +887,25 @@ test("jskit CLI updates a project through its npm-style executable symlink", asy
       await readFile(path.join(projectRoot, "AGENTS.md"), "utf8"),
       `<!-- jskit:begin app guidance (written by npx jskit agents; edit outside this block) -->\n${block}<!-- jskit:end app guidance -->\n`
     );
+  });
+});
+
+test("the update keeps the root's catalog in the ordinary field the app declares it in, and names each change", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, scripts: { "jskit:update": "jskit update", "jskit:check": "jskit check" },
+      dependencies: { "@jskit-ai/jskit-catalog": "0.1.8", "@jskit-ai/shell-web": "^0.1.2" }
+    });
+    const before = await readFile(path.join(projectRoot, "package.json"), "utf8");
+    const plan = await planProjectUpdate({ projectRoot, catalog: CATALOG });
+    assert.equal(await readFile(path.join(projectRoot, "package.json"), "utf8"), before, "the plan writes nothing");
+    assert.deepEqual(plan.updates.map((update) => update.changes), [[
+      "dependencies.@jskit-ai/jskit-catalog 0.1.8 -> 0.1.9", "dependencies.@jskit-ai/shell-web ^0.1.2 -> 0.1.4"
+    ]]);
+    await updateProject({ projectRoot, catalog: CATALOG, install: false });
+    const root = await readJson(path.join(projectRoot, "package.json"));
+    assert.deepEqual(root.dependencies, { "@jskit-ai/jskit-catalog": "0.1.9", "@jskit-ai/shell-web": "0.1.4" });
+    assert.equal(root.devDependencies, undefined, "no second, development entry");
   });
 });
 
