@@ -951,6 +951,29 @@ test("a jskitRelease.manifests module outside the workspaces is rewritten by the
   });
 });
 
+// A composed module loads only inside the app that composes it (its providers import that app's packages), so the
+// check's other rules, which read result.manifests (the test runs, each manifest's capabilities), read what they read
+// before: the root, its workspaces and the files --manifest names. Only the JSKIT entries of a composed module are checked.
+test("the check's other rules read the root, its workspaces and --manifest files, not a module only jskitRelease.manifests names", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, workspaces: ["modules/*"], jskitRelease: { manifests: ["composed/billing", "composed/mail"] },
+      devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" }
+    });
+    await writeJson(path.join(projectRoot, "modules/reports/package.json"), { name: "reports", dependencies: { "@jskit-ai/shell-web": "0.1.4" } });
+    await writeJson(path.join(projectRoot, "composed/billing/package.json"), { name: "billing", dependencies: { "@jskit-ai/shell-web": "0.1.3" } });
+    await writeJson(path.join(projectRoot, "composed/mail/package.json"), { name: "mail", dependencies: { "@jskit-ai/shell-web": "0.1.4" } });
+    const read = (result) => result.manifests.map((manifest) => path.relative(projectRoot, manifest.absolutePath).split(path.sep).join("/"));
+
+    const plain = await checkProject({ projectRoot, catalog: CATALOG });
+    assert.deepEqual(read(plain), ["package.json", "modules/reports/package.json"]);
+    assert.match(plain.issues.join("\n"), /composed\/billing\/package\.json#dependencies\.@jskit-ai\/shell-web is 0\.1\.3; expected 0\.1\.4/u);
+
+    const named = await checkProject({ projectRoot, catalog: CATALOG, additionalManifests: ["composed/mail/package.json"] });
+    assert.deepEqual(read(named), ["package.json", "modules/reports/package.json", "composed/mail/package.json"]);
+  });
+});
+
 test("the update refuses a jskitRelease.manifests folder that holds no package.json, before changing any manifest", async () => {
   await withProject(async (projectRoot) => {
     await writeJson(path.join(projectRoot, "package.json"), {
