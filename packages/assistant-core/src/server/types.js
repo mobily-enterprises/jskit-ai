@@ -72,7 +72,7 @@
 /**
  * The runtime's numeric limits; each absent one takes its default.
  * @typedef {object} ConversationLimits
- * @property {number} [maxToolCalls]
+ * @property {number} [maxToolCalls] A turn's application tool calls (32), unless its tool set carries its own `limits.maxToolCalls`.
  * @property {number} [maxInputCharacters]
  * @property {number} [maxFinalReplyCharacters]
  * @property {number} [maxOutputCharacters]

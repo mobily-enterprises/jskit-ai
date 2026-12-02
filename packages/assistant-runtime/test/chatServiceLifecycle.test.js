@@ -127,7 +127,8 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
           model: createScriptedModel((body, signal) => {
             completionRequests.push({
               messages: structuredClone(body.messages),
-              tools: structuredClone(body.tools)
+              tools: structuredClone(body.tools),
+              toolChoice: body.tool_choice
             });
             const completion = pendingCompletions.shift();
             assert.ok(completion, "Expected a queued assistant completion.");
@@ -377,17 +378,20 @@ test("native search, contract, and execution workflows stream progress across mo
     "Each step's words stay with its action calls in the model's history");
 });
 
-test("at the step limit the model gives its own account of where it got to", async () => {
+test("at the turn's 32 application action calls the model answers in a final step, without tools", async () => {
   const harness = createHarness(
-    Array.from({ length: 32 }, (_, index) => toolCompletion("action_execute", index + 1)),
-    { once: body => /personal assistant/u.test(JSON.stringify(body.messages)) ? "I ran 32 actions and stopped before the last check." : "" }
+    [...Array.from({ length: 32 }, (_, index) => toolCompletion("action_execute", index + 1)),
+      textCompletion("I ran 32 actions; I could not run the last check.")],
+    { once: () => "" }
   );
 
   await harness.run();
 
-  assert.equal(harness.executedTools.length, 32, "The step limit stays within the turn's 32 application action calls");
-  assert.equal(harness.completionRequests.length, 32);
-  assert.deepEqual(assistantMessages(harness.streamEvents), ["I ran 32 actions and stopped before the last check."]);
+  assert.equal(harness.executedTools.length, 32);
+  assert.equal(harness.completionRequests.length, 33, "One step a call, then the final step");
+  assert.deepEqual(harness.completionRequests.map(request => request.toolChoice === "none"), [...Array(32).fill(false), true]);
+  assert.match(JSON.stringify(harness.completionRequests.at(-1).messages.at(-1)), /answer the person from what you have gathered/u);
+  assert.deepEqual(assistantMessages(harness.streamEvents), ["I ran 32 actions; I could not run the last check."]);
   assert.doesNotMatch(JSON.stringify(harness.streamEvents), /Limit reached/u);
 });
 

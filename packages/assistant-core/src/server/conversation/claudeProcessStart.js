@@ -102,14 +102,20 @@ export function createClaudeProcessStart({
         }
         const current = entry.command;
         if (current && frame.type === "assistant" && !frame.parent_tool_use_id) {
-          for (const tool of frame.message?.content || []) if (tool.type === "tool_use" && tool.id && tool.name?.startsWith("mcp__application__")) {
-            if (current.nativeToolCount >= current.maximumToolCalls && !current.nativeTools.has(tool.id)) {
-              throw Object.assign(new Error("Claude exceeded the application tool-call limit."), { messageCode: "assistant.claude.toolCallLimit", messageParams: {} });
-            }
-            if (!current.nativeTools.has(tool.id)) {
-              current.nativeToolCount++;
-              current.nativeTools.set(tool.id, { name: tool.name, input: tool.input, messageId: current.messageId });
-            }
+          for (const tool of frame.message?.content || []) if (tool.type === "tool_use" && tool.id && tool.name?.startsWith("mcp__application__") &&
+              !current.nativeTools.has(tool.id)) {
+            // Past the limit a call does not run. The message that went past it may ask for several at once, and each is
+            // refused, telling Claude to answer from what it has gathered; a call in a later message, or in a message
+            // without an id, which cannot be told apart from a later one, ends the turn.
+            const refused = current.nativeToolCount >= current.maximumToolCalls;
+            if (refused) {
+              const step = frame.message?.id;
+              if (!step || current.limitStep !== undefined && step !== current.limitStep) {
+                throw Object.assign(new Error("Claude exceeded the application tool-call limit."), { messageCode: "assistant.claude.toolCallLimit", messageParams: {} });
+              }
+              current.limitStep = step;
+            } else current.nativeToolCount++;
+            current.nativeTools.set(tool.id, { name: tool.name, input: tool.input, messageId: current.messageId, ...(refused ? { refused } : {}) });
           }
         }
         await entry.nativeTurn.receive(frame);

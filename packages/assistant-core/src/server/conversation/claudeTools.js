@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { DEFAULT_MAX_TOOL_RESULT_BYTES } from "../lib/serviceToolCatalog.js";
+import { toolCallLimitRefusal } from "./tools.js";
 
 export const CLAUDE_APPLICATION_TOOL_SERVER = "application";
 
@@ -65,6 +66,11 @@ export async function claudeApplicationToolResponse(request, {
       // Optional supplied-owner checks run after the unchanged native-use
       // validation. Protocol/stale refusals are not owned executor failures.
       assertCurrent(native);
+      // A call past the turn's limit does not run: its result tells Claude to answer now.
+      if (native.refused) {
+        result = { content: [{ type: "text", text: JSON.stringify(toolCallLimitRefusal(turn.maximumToolCalls)) }], isError: true };
+        break;
+      }
       let value;
       try {
         value = await turn.tools.execute({ id, name: params.name, arguments: JSON.stringify(params.arguments || {}) }, { signal, messageId: native.messageId });

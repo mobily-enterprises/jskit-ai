@@ -140,6 +140,7 @@ export function createClaudePromptDelivery({
         if (steering) {
           command.active.messageId = input.messageId;
           command.active.nativeToolCount = 0;
+          command.active.limitStep = undefined;
         } else command.active.admitted = true;
         command.admitted = true;
       } else {
@@ -175,7 +176,10 @@ export function createClaudePromptDelivery({
         }
         applicationCommand.active.nativeOwner = nativeOwner;
         applicationCommand.active.messageId = messageId;
-        if (steering) applicationCommand.active.nativeToolCount = 0;
+        if (steering) {
+          applicationCommand.active.nativeToolCount = 0;
+          applicationCommand.active.limitStep = undefined;
+        }
         applicationCommand.active.admitted = true;
       }
     }

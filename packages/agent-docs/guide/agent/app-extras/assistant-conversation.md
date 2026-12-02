@@ -2580,10 +2580,22 @@ answer itself, is published under the sent-back answer's id, and the runtime
 replaces that text where it is. The person never sees the sent-back answer
 beside its redo, and the saved turn does not keep it.
 
-A reply runs at most `limits.maxSteps` steps (default 40, the engine's limit for
-work with app tools). Out of steps, or past the engine's 15-minute reply deadline,
-it ends with the model's own short account of what it did and what is left, and
-the completion metadata says why as `unfinished`. Failed model calls are tried
+A reply counts its application tool calls one by one, since a model may ask for
+several in one step (DeepSeek usually asks for two). Its limit is the turn's
+(`limits.maxToolCalls`, 32 by default, or the tool set's own `maxToolCalls`, such
+as a surface's `assistantServer.<surface>.maxToolCalls`). Once the calls left
+cannot cover another step as wide as the widest so far, or none are left, one
+final step withholds the tools (`tool_choice: "none"`) and tells the model to
+answer from what it has gathered and say what it could not check, and the turn
+completes with that answer. A call past the limit never runs: its result tells
+the model so. Only a final step that asks for tools again fails the turn, with
+"The assistant reached the application tool-call limit for this turn."
+(`assistant.conversation.toolCallLimit`). A check's redo has only the calls the
+turn has left. A reply runs at most `limits.maxSteps` steps, by default one more
+than its call limit, so the call limit, not the number of steps, ends a long
+turn. Out of steps (a smaller `limits.maxSteps`), or past the engine's 15-minute
+reply deadline, it ends with the model's own short account of what it did and
+what is left, and the completion metadata says why as `unfinished`. Failed model calls are tried
 again six times with growing waits (or the provider's retry-after), about two
 minutes in all. When nothing has been done yet, the call's error fails the turn as
 status information; after some steps, the engine's account ends the reply instead.
@@ -2748,7 +2760,20 @@ failure. If a result cannot be saved, `retrySave()` persists the retained result
 without rerunning the action. Cancellation waits for an already invoked action to
 settle; actions must honor their signal where cancellation is supported.
 
-`limits.maxToolCalls` defaults to 32 per turn, including repeat requests.
+`limits.maxToolCalls` defaults to 32 per turn, including repeat requests. A tool
+set may carry its own `limits.maxToolCalls` (a surface's
+`assistantServer.<surface>.maxToolCalls`), which its conversations' calls are held
+to instead, and which every engine is given as the tools' `maximumCalls`. Past
+the limit no call runs. The API engine ends the turn with a step that answers
+without tools (above). Claude and OpenCode name the model step a call comes from
+(Claude's message, OpenCode's assistant message): the calls past the limit in the
+step that went past it are refused without running, each answered with
+`{ ok: false, error: { code: "assistant_tool_call_limit", status: 429, message } }`,
+whose message tells the model to answer from what it has gathered and say what it
+could not check, and a call from a later step fails the turn
+(`assistant.claude.toolCallLimit` for Claude,
+`assistant.conversation.toolCallLimit` for OpenCode). Codex names no step for its
+calls, so its first call past the limit fails the turn, as before.
 `maxToolArgumentBytes` and `maxToolResultBytes` use the service catalogue's existing
 defaults (32 KiB and 48 KiB); a longer result reaches the model as its first part,
 which it reads on in ([tool result size](./assistant.md#database-surface-action-tools)).

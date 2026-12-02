@@ -55,7 +55,9 @@ export async function executeOpenCodeApplicationTool({ active, turn, target, ses
   observed.throwIfAborted();
   assertCurrent(true, owner);
   try {
-    return await active.tools.execute({ id: input.id, name: input.name, arguments: JSON.stringify(input.input) }, { signal: observed, messageId: owner.messageId });
+    // OpenCode writes each model step as its own assistant message, so the message is the call's step.
+    return await active.tools.execute({ id: input.id, name: input.name, arguments: JSON.stringify(input.input) },
+      { signal: observed, messageId: owner.messageId, step: input.messageId });
   } catch (error) {
     if (assertCurrent(false, owner)) turn.abortController.abort(error);
     throw error;

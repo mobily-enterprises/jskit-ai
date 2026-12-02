@@ -10,6 +10,8 @@ import {
 const SETTINGS_UPDATE_REQUIRE_MODES = Object.freeze(["authenticated", "all", "any"]);
 // The most a surface may raise its application tool argument and result limits to: 1 MiB.
 const MAX_TOOL_BYTES_CEILING = 1024 * 1024;
+// The most application tool calls a surface may allow one turn.
+const MAX_TOOL_CALLS_CEILING = 1000;
 
 /**
  * Who may change a surface's assistant settings, as configured: a permission, an auth policy
@@ -61,6 +63,25 @@ function normalizeMaxToolBytes(entry, key, targetSurfaceId) {
 }
 
 /**
+ * A surface's application tool calls a turn (`maxToolCalls`), as configured, or null for the runtime's 32. An
+ * assistant that works across a large action catalogue (discovery, contract and execution for each action) needs more.
+ * @param {Record<string, unknown>} entry
+ * @param {string} targetSurfaceId
+ */
+function normalizeMaxToolCalls(entry, targetSurfaceId) {
+  const value = entry.maxToolCalls;
+  if (value === undefined) {
+    return null;
+  }
+  if (Number.isSafeInteger(value) && value >= 1 && value <= MAX_TOOL_CALLS_CEILING) {
+    return value;
+  }
+  throw new TypeError(
+    `assistantServer.${targetSurfaceId}.maxToolCalls must be a whole number of tool calls from 1 to ${MAX_TOOL_CALLS_CEILING}.`
+  );
+}
+
+/**
  * A surface's reasoning effort, as configured (`effort`, or its `<prefix>_AI_EFFORT`), or "" for the
  * engine's default, which asks for reasoning in the DeepSeek and Anthropic formats.
  * @param {unknown} value
@@ -98,6 +119,7 @@ function resolveAssistantServerConfigMap(appConfig) {
       toolSkipActionPrefixes: Object.freeze(normalizeUniqueTextList(entry.toolSkipActionPrefixes, { acceptSingle: true })),
       maxToolArgumentBytes: normalizeMaxToolBytes(entry, "maxToolArgumentBytes", targetSurfaceId),
       maxToolResultBytes: normalizeMaxToolBytes(entry, "maxToolResultBytes", targetSurfaceId),
+      maxToolCalls: normalizeMaxToolCalls(entry, targetSurfaceId),
       settingsUpdatePermission: normalizeSettingsUpdatePermission(entry.settingsUpdatePermission, targetSurfaceId)
     });
   }

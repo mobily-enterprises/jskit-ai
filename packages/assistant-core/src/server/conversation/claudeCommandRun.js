@@ -77,7 +77,8 @@ export function createClaudeCommandRun({ bound, preparation, send, interrupt }) 
     const completion = Promise.withResolvers();
     completion.promise.catch(() => {});
     const active = { completion, onMessage, onEvent, onNativeToolUse, signal, tools, admitted: false, nativeTools: new Map(),
-      messageId: input.messageId, goal: input.goal, nativeToolCount: 0, toolWork: new Set(), maximumToolCalls,
+      // A tool set's own call limit (a surface's maxToolCalls) is the turn's, as the runtime holds its calls to it.
+      messageId: input.messageId, goal: input.goal, nativeToolCount: 0, toolWork: new Set(), maximumToolCalls: tools?.maximumCalls ?? maximumToolCalls,
       context, finishIfCurrent: command.finishIfCurrent, failure: Promise.withResolvers() };
     let failure;
     active.failure.promise.catch(error => { failure = error; });

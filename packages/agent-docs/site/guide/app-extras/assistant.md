@@ -603,6 +603,25 @@ assistantServer: {
 }
 ```
 
+A turn makes at most 32 application tool calls. A surface whose assistant works
+across a large action catalogue, where each action takes a discovery, a contract
+and an execution call, raises its own limit, from 1 to 1000:
+
+```js
+assistantServer: {
+  admin: { aiIntegrationId: "assistant", maxToolCalls: 96 }
+}
+```
+
+A malformed `maxToolArgumentBytes`, `maxToolResultBytes` or `maxToolCalls` stops
+the server from starting, with a message naming the key. Calls are counted one by
+one, since a model may ask for several in one step. Near the limit the API engine
+runs one final step without tools, and the model answers from what it has
+gathered and says what it could not check; no call past the limit runs, and only
+a final step that asks for tools again fails the turn
+([application tools](./assistant-conversation.md#application-tools)). An API
+turn's step limit is the surface's call limit plus one, for that final step.
+
 Every engine is given the surface's argument limit, and a larger call ends the
 turn with "The application tool arguments exceed their size limit." before the
 action runs. A larger result, a discovery page or an action contract included,

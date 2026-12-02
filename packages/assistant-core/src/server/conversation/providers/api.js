@@ -1,19 +1,18 @@
 import { APICallError, defaultSettingsMiddleware, extractReasoningMiddleware, wrapLanguageModel } from "ai";
 import {
-  LEAKED_MARKUP, REASONING_EFFORT, checkTexts, clipOldResult, compactMessages, createTool, reasoningAt, remindOnRepeat, reportsActions, runLoop,
-  stoppedShort, stripNotes, toolRecord, unsupportedClaims, windowLimits, withinBudget, withoutClosingWords, withoutMarkup
+  LEAKED_MARKUP, REASONING_EFFORT, TOOL_CALL_LIMIT, checkTexts, clipOldResult, compactMessages, createTool, reasoningAt, remindOnRepeat, reportsActions,
+  runLoop, stoppedShort, stripNotes, toolRecord, unsupportedClaims, windowLimits, withinBudget, withoutClosingWords, withoutMarkup
 } from "@jskit-ai/agent/server";
 import { AI_REASONING_EFFORTS } from "../../lib/providers/common.js";
 import { conversationRequestText } from "../continuity.js";
 import { validateConversationConfiguration, validateConnectionModel } from "../configuration.js";
+import { toolCallLimitError } from "../tools.js";
 
 // The agent engine's account of a reply that stopped early, and its checks, speak for a
 // generic assistant in an app.
 const NAME = "the assistant";
 const APP = "the app";
 const CHECKS = checkTexts(APP);
-// The engine's step limit for work with app tools; a reply without tools is one step anyway.
-const MAX_STEPS = 40;
 // The engine's sizes are for a window of a million tokens (WINDOW_TOKENS). Many catalogue
 // models (DeepSeek's chat models, Groq's, GPT-4o) have 128k: sized for 1M, their requests
 // would fail long before compaction began, while sized for 128k a larger window only
@@ -114,11 +113,10 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
   }
   const maximumOutput = limits.maxOutputCharacters ?? 64_000;
   const maximumToolProgress = limits.maxApiToolProgressCharacters;
-  // The runtime ends a turn with an error past its application action-call limit (32 by
-  // default), so the step limit stays within it and a long turn ends with the model's account.
-  const maximumSteps = limits.maxSteps ?? Math.min(MAX_STEPS, limits.maxToolCalls ?? 32);
+  // A turn's application tool calls, when its tools carry no limit of their own.
+  const maximumToolCalls = limits.maxToolCalls ?? 32;
   const contextTokens = limits.contextTokens ?? CONTEXT_TOKENS;
-  for (const limit of [maximumOutput, maximumSteps, contextTokens]) {
+  for (const limit of [maximumOutput, maximumToolCalls, contextTokens, limits.maxSteps ?? 1]) {
     if (!Number.isSafeInteger(limit) || limit < 1) throw new TypeError("Invalid API conversation limit.");
   }
   if (maximumToolProgress !== undefined && (!Number.isSafeInteger(maximumToolProgress) || maximumToolProgress < 1)) {
@@ -235,6 +233,13 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
         stepShows = true;
         await publish(message);
       }
+      // The turn's call limit is its tools' own (a surface's maxToolCalls), counted in calls, not steps: a model may ask
+      // for several at once. Near it, the engine's final step answers without tools (runLoop's maxToolCalls). The step
+      // limit leaves room for a step a call and that final step, so the call limit is what ends a long turn.
+      const callLimit = tools?.maximumCalls ?? maximumToolCalls;
+      const stepLimit = limits.maxSteps ?? callLimit + 1;
+      // The calls this turn has run, over all its passes: a check's redo has only the rest.
+      let callsMade = 0;
       const repeats = {};
       async function runTool(call) {
         // A step's progress is shown and held to its limits before any of its actions
@@ -248,6 +253,7 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       function runEngineTool(name, value, { toolCallId }) {
         if (unsavedTools.has(name)) stepRanUnsaved = true;
         else stepShows = true;
+        callsMade += 1;
         return runTool({
           id: `${label()}:${toolCallId}`, name, arguments: JSON.stringify(value ?? {}) }).then(toolOutput);
       }
@@ -352,15 +358,22 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
         await say({ id, role: "commentary", text, complete: true });
       }
       const pass = async history => {
-        const result = await runLoop({ model, name: NAME, instructions: configuration.systemPrompt, history, tools: engineTools,
-          summary: earlier, state: stateNote(), maxSteps: maximumSteps, onText, onStep, signal: stopped, clean: text => stripNotes(unsaid(text)),
-          // A long turn's old results give way within this model's window, not the largest one's.
-          turnLimits: window.turn,
-          // With nothing done yet, a failed call is the reply's error, not an account.
-          throwIf: (_error, steps) => !step && !steps.length,
-          // An effort reaches every provider (reasoningAt); without one, each step reasons by default.
-          ...(effort ? { effort } : {}),
-          ...(limits.maxOutputTokens ? { maxOutputTokens: limits.maxOutputTokens } : {}) });
+        let result;
+        try {
+          result = await runLoop({ model, name: NAME, instructions: configuration.systemPrompt, history, tools: engineTools,
+            summary: earlier, state: stateNote(), maxSteps: stepLimit, maxToolCalls: Math.max(0, callLimit - callsMade), onText, onStep,
+            signal: stopped, clean: text => stripNotes(unsaid(text)),
+            // A long turn's old results give way within this model's window, not the largest one's.
+            turnLimits: window.turn,
+            // With nothing done yet, a failed call is the reply's error, not an account; so is a final step
+            // that asks for tools again instead of answering.
+            throwIf: (error, steps) => error?.code === TOOL_CALL_LIMIT || (!step && !steps.length),
+            // An effort reaches every provider (reasoningAt); without one, each step reasons by default.
+            ...(effort ? { effort } : {}),
+            ...(limits.maxOutputTokens ? { maxOutputTokens: limits.maxOutputTokens } : {}) });
+        } catch (error) {
+          throw error?.code === TOOL_CALL_LIMIT ? toolCallLimitError() : error;
+        }
         stopped.throwIfAborted();
         return result;
       };

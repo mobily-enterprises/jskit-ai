@@ -158,6 +158,13 @@ What the person writes during a reply reaches the model **with its next tool res
   `AGENT_REPLY_MINUTES`) says where it got to and returns `unfinished`; the app opens a goal for the
   request and the rounds carry it on in the background. With `carriesOn`, the account says the work
   continues.
+- **A tool-call limit that still answers:** with `maxToolCalls`, `runLoop` counts tool calls one by
+  one, since a model may ask for several in a step. Once the calls left cannot cover another step as
+  wide as the widest so far, or none are left, one final step withholds the tools (`toolChoice:
+  "none"`) and tells the model to answer from what it has gathered and say what it could not check.
+  A call past the limit never runs; its result says so. A final step that asks for tools again ends
+  the run with an error whose `code` is `TOOL_CALL_LIMIT` (`"agent_tool_call_limit"`), which `throwIf`
+  decides on like any other; otherwise the reply ends with an account.
 - **Limits, said plainly in the chat:** 24 rounds, and a **cost limit per job**,
   `AGENT_JOB_COST_USD` (default 5 dollars, 0 for none).
 - **Stop:** aborting `signal` ends the run at once with the signal's reason.

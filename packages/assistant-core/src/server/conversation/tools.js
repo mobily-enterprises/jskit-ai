@@ -13,6 +13,23 @@ function outcomeUnknown(unsaved) {
     : Object.assign(new Error(unknownOutcome), { code: "conversation_tool_outcome_unknown" });
 }
 
+/** The error a turn ends with once its model goes on asking for application tools past the turn's call limit. */
+export function toolCallLimitError() {
+  return Object.assign(new Error("The assistant reached the application tool-call limit for this turn."), {
+    messageCode: "assistant.conversation.toolCallLimit", messageParams: {}
+  });
+}
+
+/**
+ * The result a call past the turn's call limit answers without running, telling the model to answer now.
+ * @param {number} maximumCalls
+ */
+export function toolCallLimitRefusal(maximumCalls) {
+  return { ok: false, error: { code: "assistant_tool_call_limit", status: 429,
+    message: `Not run: this turn has made all ${maximumCalls} of its application tool calls. Call no more tools: ` +
+      "answer the person from what you have gathered, and say what you could not check." } };
+}
+
 /**
  * Whether a call's result leaves its outcome unknown: a server failure, which may have changed something. A read that
  * failed says it changed nothing (changedNothing), so its outcome is known.
@@ -61,7 +78,7 @@ function contextRefusal(error, signal) {
  * catalogue withholds them, with `unsavedRefusal` as the reason when the caller gives one.
  * @param {object} options
  * @param {import("../types.js").ServiceToolCatalog} options.catalog
- * @param {{ tools: object[], limits?: { maxToolArgumentBytes?: number, maxToolResultBytes?: number } }} [options.toolSet] A tool set resolved earlier for this turn.
+ * @param {{ tools: object[], limits?: { maxToolArgumentBytes?: number, maxToolResultBytes?: number, maxToolCalls?: number } }} [options.toolSet] A tool set resolved earlier for this turn.
  * @param {object} options.context The caller context the calls run as.
  * @param {() => Promise<object>} [options.prepareContext] Maps the context again before each call.
  * @param {boolean} [options.contextRefusalsAreResults] Whether prepareContext's refusal (a 4xx error) comes back to the
@@ -71,7 +88,7 @@ function contextRefusal(error, signal) {
  * @param {() => Promise<void> | void} [options.authorize] Rechecks admission; required unless the tool set is transient.
  * @param {(calls: object[]) => Promise<void> | void} [options.save] Saves the turn's calls; required unless the tool set is transient.
  * @param {(event: object) => Promise<void> | void} [options.emit] Announces a call; required unless the tool set is transient.
- * @param {number} [options.maximumCalls]
+ * @param {number} [options.maximumCalls] The turn's application tool calls, unless its tool set carries `limits.maxToolCalls`.
  * @param {boolean} [options.discoveryOnly]
  * @param {boolean} [options.offerUnsaved] Whether this caller keeps unsaved calls in the live turn, so may offer them.
  * @param {string} [options.unsavedRefusal] Why this caller cannot, for the tool set's `withheld` entries.
@@ -100,19 +117,37 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
   // A hand-written catalogue's tool sets may carry none, and keep the catalogue's defaults.
   const maximumArgumentBytes = toolSet.limits?.maxToolArgumentBytes ?? DEFAULT_MAX_TOOL_ARGUMENT_BYTES;
   const maximumResultBytes = toolSet.limits?.maxToolResultBytes ?? DEFAULT_MAX_TOOL_RESULT_BYTES;
+  const callLimit = toolSet.limits?.maxToolCalls ?? maximumCalls;
   const calls = new Map(structuredClone(previousCalls).map(call => [call.id, call]));
   // This turn's unsaved calls, kept apart so no save or record ever holds them.
   const unsavedCalls = new Map();
   let pending = Promise.resolve();
   let requested = 0;
+  // The step whose calls went past the limit.
+  let limitStep;
 
-  function execute(input, { signal = turnSignal } = {}) {
+  /**
+   * One call. `step` names the engine's model step that asked for it (an OpenCode assistant message), when the
+   * engine names one.
+   * @param {{ id: string, name: string, arguments: string }} input
+   * @param {{ signal?: AbortSignal, step?: string }} [options]
+   */
+  function execute(input, { signal = turnSignal, step } = {}) {
     // Some native engines request tools concurrently. Keep application mutations
     // ordered and recheck admission after each predecessor actually settles.
     const combined = signal === turnSignal ? signal : AbortSignal.any([turnSignal, signal]);
-    const operation = pending.then(() => run(input, combined));
+    const operation = pending.then(() => run(input, combined, step));
     pending = operation.catch(() => {});
     return operation;
+  }
+
+  // Past the limit a call does not run. The step that went past it may have asked for several calls at once, so each
+  // of its calls is refused, telling the model to answer from what it has gathered; a call from a later step, or from
+  // an engine that names no step, which cannot be told apart from a later one, ends the turn.
+  function pastLimit(step) {
+    if (step === undefined || limitStep !== undefined && step !== limitStep) throw toolCallLimitError();
+    limitStep = step;
+    return toolCallLimitRefusal(callLimit);
   }
 
   /** The context for one call, or the host's refusal of it when refusals are this caller's results. */
@@ -126,7 +161,7 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
     }
   }
 
-  async function run({ id, name, arguments: argumentsText }, signal) {
+  async function run({ id, name, arguments: argumentsText }, signal, step) {
     await authorize();
     let { executionContext, refusal } = await mapContext(signal);
     signal.throwIfAborted();
@@ -136,9 +171,8 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
       messageCode: "assistant.conversation.toolArgumentsTooLarge", messageParams: {}
     });
     const input = { id, name, arguments: argumentsText };
-    if (++requested > maximumCalls) throw Object.assign(new Error("The assistant reached the application tool-call limit for this turn."), {
-      messageCode: "assistant.conversation.toolCallLimit", messageParams: {}
-    });
+    if (requested >= callLimit) return pastLimit(step);
+    requested += 1;
     const recorded = calls.get(id) ?? unsavedCalls.get(id);
     if (recorded) {
       if (!isDeepStrictEqual(input, { id: recorded.id, name: recorded.name, arguments: recorded.arguments })) {
@@ -216,6 +250,7 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
     descriptors: toolSet.tools,
     schemas: toolSet.tools.map(catalog.toOpenAiToolSchema),
     execute,
+    maximumCalls: callLimit,
     maximumArgumentBytes,
     maximumResultBytes,
     records

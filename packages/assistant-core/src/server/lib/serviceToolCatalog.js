@@ -368,6 +368,7 @@ function resultOwner(context) {
  * @param {number} [options.discoveryPageSize]
  * @param {number} [options.maxToolArgumentBytes]
  * @param {number} [options.maxToolResultBytes]
+ * @param {number} [options.maxToolCalls] A turn's application tool calls with these tools; without it, the runtime's.
  */
 function createServiceToolCatalog(
   actions,
@@ -379,6 +380,7 @@ function createServiceToolCatalog(
     discoveryPageSize: rawDiscoveryPageSize = DEFAULT_DISCOVERY_PAGE_SIZE,
     maxToolArgumentBytes: rawMaxToolArgumentBytes = DEFAULT_MAX_TOOL_ARGUMENT_BYTES,
     maxToolResultBytes: rawMaxToolResultBytes = DEFAULT_MAX_TOOL_RESULT_BYTES,
+    maxToolCalls: rawMaxToolCalls,
     includeActionsWithoutOutput = false
   } = {}
 ) {
@@ -401,8 +403,9 @@ function createServiceToolCatalog(
   );
   const maxToolArgumentBytes = normalizePositiveInteger(rawMaxToolArgumentBytes, { fallback: DEFAULT_MAX_TOOL_ARGUMENT_BYTES });
   const maxToolResultBytes = normalizePositiveInteger(rawMaxToolResultBytes, { fallback: DEFAULT_MAX_TOOL_RESULT_BYTES });
+  const maxToolCalls = normalizePositiveInteger(rawMaxToolCalls, { fallback: 0 });
   // Every tool set carries these, so the calls made with one surface's set keep that surface's limits.
-  const limits = Object.freeze({ maxToolArgumentBytes, maxToolResultBytes });
+  const limits = Object.freeze({ maxToolArgumentBytes, maxToolResultBytes, ...(maxToolCalls ? { maxToolCalls } : {}) });
   // A result over maxToolResultBytes comes as its first part, kept here for the model to read on.
   const resultParts = createToolResultParts({ maxResultBytes: maxToolResultBytes });
   const toolSetStates = new WeakMap();

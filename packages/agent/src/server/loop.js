@@ -1,4 +1,4 @@
-import { generateText, stepCountIs, streamText } from "ai";
+import { ToolChoiceViolationError, generateText, stepCountIs, streamText } from "ai";
 import { assertCallbacks } from "./callbacks.js";
 import { LOOP_OUTPUT_TOKENS, MODEL_RETRIES, generateOnce, reasoningAt, reasoningOn } from "./model.js";
 import { TURN_LIMITS, summaryNote, trimOldResults } from "./context.js";
@@ -7,6 +7,13 @@ import { modelTools } from "./tool.js";
 
 // How long one reply may run before it stops and reports (AGENT_REPLY_MINUTES, default 15).
 export const REPLY_DEADLINE_MS = (Number(process.env.AGENT_REPLY_MINUTES) || 15) * 60 * 1000;
+/** The code of the error a run ends with when its final step, without tools, asks for tools again (maxToolCalls). */
+export const TOOL_CALL_LIMIT = "agent_tool_call_limit";
+// What the model reads as the result of a call past the reply's tool-call limit, which does not run.
+const CALL_NOT_RUN = "Not run: this reply has made all the tool calls it may make. Answer the person from what you have gathered, and say what you could not check.";
+// The note the final step ends with, once it withholds the tools.
+const ANSWER_NOW = "You have made all the tool calls this reply may make, so no tool runs now: answer the person from what you have gathered so far, and say plainly what you could not check.";
+const CALLS_SPENT = "I reached the most tool calls I make in one go";
 
 /**
  * The agent loop: call the model, run the tools it asks for, feed the results back, until it
@@ -28,13 +35,21 @@ export const REPLY_DEADLINE_MS = (Number(process.env.AGENT_REPLY_MINUTES) || 15)
  * given, for every provider (reasoningAt); else with `reasoning` as its provider options when they are given;
  * else by default (reasoningOn: REASONING.on for the models it names, the standard setting for any other). Each callback option is a
  * function, or left out for its named default; anything else is refused with a TypeError naming it.
+ * With `maxToolCalls`, the reply runs at most that many tool calls, counted one by one, since a model may ask for several in
+ * one step: once the calls left cannot cover another step as wide as the widest so far, or none are left, one final step
+ * withholds the tools (toolChoice "none") and tells the model to answer from what it has gathered and say what it could not
+ * check. A call past the limit never runs; its result tells the model so. A final step that asks for tools again ends the
+ * run with an error whose code is TOOL_CALL_LIMIT, which `throwIf` decides on like any other (else the reply ends with an account).
  */
 export async function runLoop({
-  model, name, instructions, history, tools = {}, summary = "", state = "", maxSteps,
+  model, name, instructions, history, tools = {}, summary = "", state = "", maxSteps, maxToolCalls = Infinity,
   onSteps = saveNoSteps, onStep = ignoreStep, onText = null, signal = null, carriesOn = false, quietIfEmpty = false, clean = stripNotes, throwIf = neverThrow,
   reasoning = null, effort = "", maxOutputTokens = LOOP_OUTPUT_TOKENS, turnLimits = TURN_LIMITS, deadlineMs = REPLY_DEADLINE_MS
 }) {
   assertCallbacks("runLoop", { onSteps, onStep, clean, throwIf });
+  if (maxToolCalls !== Infinity && !(Number.isSafeInteger(maxToolCalls) && maxToolCalls >= 0)) {
+    throw new TypeError("runLoop: maxToolCalls must be a whole number of calls from 0, or left out for no limit.");
+  }
   const messages = [...history];
   // A transcript cut mid-way must not start with a tool result.
   while (messages.length && messages[0].role === "tool") messages.shift();
@@ -53,41 +68,61 @@ export async function runLoop({
   const timer = setTimeout(() => deadline.abort(), deadlineMs);
   let result = null;
   let stopped = "";
+  // Tool calls are counted one by one: a step may ask for several at once. `widest` is the most one step asked for.
+  let calls = 0;
+  let widest = 0;
+  let final = false;
+  const offered = Object.fromEntries(Object.entries(modelTools(tools)).map(([key, tool]) => [key, { ...tool,
+    execute: (input, context) => {
+      if (calls >= maxToolCalls) return { error: CALL_NOT_RUN };
+      calls += 1;
+      return tool.execute(input, context);
+    } }]));
   try {
     const call = {
       model,
       instructions: systemPrompt(model, system),
       messages: sent,
-      tools: modelTools(tools),
-      stopWhen: stepCountIs(maxSteps),
+      tools: offered,
+      stopWhen: [stepCountIs(maxSteps), () => final],
       ...(effort ? reasoningAt(effort) : reasoning ? { providerOptions: reasoning } : reasoningOn(model)),
       maxOutputTokens,
       maxRetries: MODEL_RETRIES,
       abortSignal: signal ? AbortSignal.any([deadline.signal, signal]) : deadline.signal,
       prepareStep: ({ messages: current }) => {
         const trimmed = trimOldResults(current, left, turnLimits);
-        return trimmed === current ? {} : { messages: trimmed };
+        const remaining = maxToolCalls - calls;
+        if (remaining > 0 && remaining >= widest) return trimmed === current ? {} : { messages: trimmed };
+        // The calls left cannot cover another step like the widest so far: this one answers without tools.
+        final = true;
+        return { toolChoice: "none", messages: [...trimmed, { role: "user", content: ANSWER_NOW }] };
       },
       onStepFinish: async (step) => {
         done.push(step);
+        widest = Math.max(widest, step.toolCalls.length);
         generated.push(...(step.response?.messages || []));
         await onStep(step);
         await onSteps(cleanTranscript(generated)).catch((error) => console.error(`Saving ${name}'s steps: ${error?.message || error}`));
       }
     };
     result = onText ? await streamed(call, onText) : await generateText(call);
-  } catch (error) {
-    if (signal?.aborted) throw signal.reason ?? error;
+    if (final && result.finishReason === "tool-calls") throw callsSpent();
+  } catch (caught) {
+    if (signal?.aborted) throw signal.reason ?? caught;
+    // The final step asked for tools again instead of answering: the AI SDK refuses a call toolChoice "none" forbids,
+    // and a call it lets through does not run.
+    const error = final && ToolChoiceViolationError.isInstance(caught) ? callsSpent() : caught;
     if (throwIf(error, done)) throw error;
-    stopped = deadline.signal.aborted ? "it was taking too long" : "something went wrong on my side";
+    stopped = error?.code === TOOL_CALL_LIMIT ? CALLS_SPENT : deadline.signal.aborted ? "it was taking too long" : "something went wrong on my side";
     console.error(`${name}'s reply stopped: ${error?.message || error}`);
   } finally {
     clearTimeout(timer);
   }
   const transcript = result ? cleanTranscript(generated) : [];
   let text = result ? clean(replyText(transcript) || result.text) : "";
-  const outOfSteps = result && (result.finishReason === "tool-calls" || done.length >= maxSteps);
-  if (outOfSteps) stopped = "I reached the most steps I take in one go";
+  // A final step that answered is the reply's end, whatever its number.
+  const outOfSteps = result && (result.finishReason === "tool-calls" || (done.length >= maxSteps && !final));
+  if (outOfSteps) stopped ||= "I reached the most steps I take in one go";
   if (result && deadline.signal.aborted) stopped = "it was taking too long";
   const resumable = Boolean(outOfSteps || deadline.signal.aborted);
   // One that may only chime in (a group follow-up) may say nothing at all.
@@ -98,6 +133,13 @@ export async function runLoop({
     transcript.push({ role: "assistant", content: account });
   }
   return { text, transcript, ...(resumable ? { unfinished: stopped } : {}), ...(account ? { account } : {}) };
+}
+
+/** The error a run ends with when its final step, without tools, asks for tools again. */
+function callsSpent() {
+  return Object.assign(new Error("The reply reached its tool-call limit, and its final step asked for tools again instead of answering."), {
+    code: TOOL_CALL_LIMIT
+  });
 }
 
 /** A run whose steps nobody saves. */
