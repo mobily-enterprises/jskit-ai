@@ -476,20 +476,33 @@ export function createConversationProcessIdentity({
     return normalizeProcessIdentityInspection(await inspector(metadata));
   }
 
-  async function waitForProcessIdentityExit(metadata = {}, options = {}, timeoutMs = 0) {
+  /**
+   * Inspects the group again while its answer is one of `waitsWhile` and the window lasts, and returns the last answer.
+   * The window bounds the wait, not an inspection: each one reads the whole process table, which on a host starved of
+   * CPU can take longer than the window, and its answer tells what the group was when it began. So a wait ends on a
+   * waiting answer only from an inspection that began once the window had ended.
+   */
+  async function inspectProcessIdentityWithin(metadata, options, { pollMs, timeoutMs, waitsWhile }) {
     const deadline = Date.now() + timeoutMs;
-    let inspection = await inspectProcessIdentity(metadata, options);
+    for (;;) {
+      const startedAt = Date.now();
+      const inspection = await inspectProcessIdentity(metadata, options);
+      if (!waitsWhile.includes(inspection.status) || startedAt >= deadline) {
+        return inspection;
+      }
+      await delay(Math.min(pollMs, Math.max(1, deadline - Date.now())));
+    }
+  }
+
+  async function waitForProcessIdentityExit(metadata = {}, options = {}, timeoutMs = 0) {
     // An ambiguous group is not yet known to have exited: a member mid-exit has released its memory, so its
     // environment cannot be read for a few milliseconds before it is a zombie. It is inspected again until it is
     // absent or mismatched, or the deadline passes and the stop stays unverified.
-    while (
-      Date.now() < deadline &&
-      [PROCESS_IDENTITY_STATUS.EXACT, PROCESS_IDENTITY_STATUS.AMBIGUOUS].includes(inspection.status)
-    ) {
-      await delay(100);
-      inspection = await inspectProcessIdentity(metadata, options);
-    }
-    return inspection;
+    return inspectProcessIdentityWithin(metadata, options, {
+      pollMs: 100,
+      timeoutMs,
+      waitsWhile: [PROCESS_IDENTITY_STATUS.EXACT, PROCESS_IDENTITY_STATUS.AMBIGUOUS]
+    });
   }
 
   async function waitForProcessIdentityToSettle(metadata = {}, options = {}) {
@@ -501,16 +514,11 @@ export function createConversationProcessIdentity({
       options.processIdentitySettlePollMs,
       { fallback: PROCESS_IDENTITY_SETTLE_POLL_MS }
     );
-    const deadline = Date.now() + timeoutMs;
-    let inspection = await inspectProcessIdentity(metadata, options);
-    while (
-      inspection.status === PROCESS_IDENTITY_STATUS.AMBIGUOUS &&
-      Date.now() < deadline
-    ) {
-      await delay(Math.min(pollMs, Math.max(1, deadline - Date.now())));
-      inspection = await inspectProcessIdentity(metadata, options);
-    }
-    return inspection;
+    return inspectProcessIdentityWithin(metadata, options, {
+      pollMs,
+      timeoutMs,
+      waitsWhile: [PROCESS_IDENTITY_STATUS.AMBIGUOUS]
+    });
   }
 
   async function signalVerifiedProcessGroups(metadata = {}, signal = "SIGTERM", options = {}) {

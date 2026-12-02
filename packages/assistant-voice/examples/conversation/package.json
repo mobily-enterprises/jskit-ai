@@ -8,7 +8,7 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@fastify/websocket": "^11.2.0",
+    "@fastify/websocket": "^11.3.8",
     "@jskit-ai/assistant-core": "0.2.114",
     "@jskit-ai/assistant-runtime": "0.2.125",
     "@jskit-ai/assistant-voice": "0.2.125",

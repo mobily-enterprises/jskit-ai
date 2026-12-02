@@ -189,6 +189,96 @@ test("a group still ambiguous at the exit deadline is an unverified stop, never 
   assert.deepEqual(signals, [[LEADER, "SIGTERM"]]);
 });
 
+/**
+ * Stop options on the test's mocked clock: after `n` signals the inspector answers each `[status, ms]` of
+ * `phases[n]` in turn, keeping the last, and its inspection takes `ms`, as one that reads every process on a host
+ * starved of CPU outlasts a wait's window.
+ */
+function clockedStop(t, ...phases) {
+  t.mock.timers.enable({ apis: ["Date"] });
+  const scripts = phases.map((phase) => [...phase]);
+  const looks = [];
+  const seen = [];
+  const signals = [];
+  const options = {
+    async processIdentityInspector() {
+      const script = scripts[Math.min(signals.length, scripts.length - 1)];
+      const [status, ms] = script.length > 1 ? script.shift() : script[0];
+      t.mock.timers.tick(ms);
+      looks[signals.length] = (looks[signals.length] ?? 0) + 1;
+      seen.push(status);
+      return { processGroupIds: status === "exact" ? [LEADER] : [], status };
+    },
+    signalProcessGroup(processGroupId, signal) {
+      signals.push([processGroupId, signal]);
+      return true;
+    }
+  };
+  return { looks, options, seen, signals };
+}
+
+test("an inspection that outlasts the settle window is followed by one begun after it, so a group that left is not an unverified stop", async (t) => {
+  // The one inspection began inside the 1000 ms window and took 1217 ms (seen on a CPU-starved host): its ambiguous
+  // answer is what the group was when it began, so the stop looks once more and finds the group gone.
+  const { options, seen, signals } = clockedStop(t, [["ambiguous", 1217], ["absent", 5]]);
+  assert.deepEqual(await createConversationProcessIdentity().stop(metadata(), options), {
+    identityStatus: "absent",
+    processExitVerified: true,
+    stopped: false
+  });
+  assert.deepEqual(seen, ["ambiguous", "absent"]);
+  assert.deepEqual(signals, []);
+});
+
+test("a settle wait looks once more after an inspection that outlasts its window, never again", async (t) => {
+  const { options, seen, signals } = clockedStop(t, [["ambiguous", 1217]]);
+  assert.deepEqual(await createConversationProcessIdentity().stop(metadata(), options), {
+    identityStatus: "ambiguous",
+    processExitVerified: false,
+    stopped: false
+  });
+  assert.deepEqual(seen, ["ambiguous", "ambiguous"]);
+  assert.deepEqual(signals, []);
+});
+
+test("an inspection that outlasts the exit window is followed by one begun after it, so a killed group is verified gone", async (t) => {
+  // The group ignores SIGTERM. After SIGKILL the exit wait's first inspection began inside its 1000 ms window, while
+  // the group was still there, and took 1217 ms; the one begun after the window finds it gone.
+  const { options, seen, signals } = clockedStop(
+    t,
+    [["exact", 5]],
+    [["exact", 300]],
+    [["exact", 5], ["exact", 1217], ["absent", 5]]
+  );
+  assert.deepEqual(await createConversationProcessIdentity().stop(metadata(), { ...options, termTimeoutMs: 300 }), {
+    descendantProcessGroups: [],
+    identityStatus: "absent",
+    pid: LEADER,
+    processExitVerified: true,
+    signaledProcessGroups: [LEADER],
+    stopped: true
+  });
+  assert.deepEqual(signals, [[LEADER, "SIGTERM"], [LEADER, "SIGKILL"]]);
+  assert.deepEqual(seen.slice(-3), ["exact", "exact", "absent"]);
+});
+
+test("an exit wait looks once more after an inspection that outlasts its window, never again", async (t) => {
+  // The group ignores both signals, and every inspection after SIGTERM takes 3217 ms, past both exit windows.
+  const { looks, options, signals } = clockedStop(t, [["exact", 5]], [["exact", 3217]]);
+  assert.deepEqual(await createConversationProcessIdentity().stop(metadata(), options), {
+    descendantProcessGroups: [],
+    identityStatus: "exact",
+    pid: LEADER,
+    processExitVerified: false,
+    signaledProcessGroups: [LEADER],
+    stopped: false
+  });
+  assert.deepEqual(signals, [[LEADER, "SIGTERM"], [LEADER, "SIGKILL"]]);
+  // Before SIGTERM, three settles. Between the signals, a settle, the exit wait's two looks and two settles. After
+  // SIGKILL, a settle and the exit wait's two looks.
+  assert.deepEqual(looks, [3, 5, 3]);
+});
+
 async function liveGroup(t, env) {
   const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
     detached: true, stdio: "ignore", env: { ...process.env, ...env }

@@ -72,6 +72,6 @@
     "vuetify": "^4.3.0"
   },
   "devDependencies": {
-    "@fastify/websocket": "^11.3.2"
+    "@fastify/websocket": "^11.3.8"
   }
 }

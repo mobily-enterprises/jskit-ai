@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Its tests take `@fastify/websocket` ^11.3.8 (a development dependency). The range admitted 11.3.2, whose `injectWS` test helper sends `sec-websocket-version` as the number 13, which `ws` 8.23 refuses with 400, so a WebSocket test answered 400 instead of upgrading.
 - **Security.** Requires `ws` ^8.23.0, the first release past GHSA-37g9-w4hg-h9qr (published 1 December 2026: a peer that sends many pings makes `ws` before 8.23.0 queue unbounded automatic pongs and exhaust the process's memory). The range admitted 8.20 and later, so an app could keep a vulnerable `ws` in its lock; installing this version moves it.
 - The conversation example's voice Stop rejects with a refused Stop's error, which voice shows, now that `@jskit-ai/assistant-runtime`'s `runtime.cancel()` resolves `{ ok: false, error }` for a refusal.
 - A muted microphone no longer becomes words: the speech service's recognition session adds noise of at most one 16-bit step to every sample it feeds the recognizer, as Kaldi's dither does, from a fixed sequence so the same recording gives the same words. Exact zeros (digital silence, and `finish()`'s lookahead) are outside what the model learned from: on ten seconds of them, a continuous session with the default Cori pack heard "And" and "I am" and offered both as turns, where noise of one step, or -60 dBFS noise, gave nothing. `speechEngine.test.js` checks the fed samples; `nativeSpeech.test.js` (real models) hears nothing in ten seconds of silence, before speech and after a committed turn.
