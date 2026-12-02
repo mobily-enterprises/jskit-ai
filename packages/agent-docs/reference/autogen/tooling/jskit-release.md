@@ -26,8 +26,10 @@ Exports
 - `discoverManifests(repoRoot)`
 - `discoverReleasePackages(repoRoot)`
 - `fileExists(absolutePath)`
+- `formatRedundantReleaseManifests(entries)`
 - `prepareManifests(records, versions, repoRoot, config)`
 - `readJsonFile(absolutePath)`
+- `redundantReleaseManifests(repoRoot, rootJson)`
 - `releaseConfig(repoRoot)`
 - `serializeJson(value)`
 - `toPosixPath(value)`
@@ -38,6 +40,8 @@ Exports
 Local functions
 - `followVersion(declared, version)`
 - `expandWorkspacePattern(repoRoot, pattern)`
+- `workspacePatterns(rootJson)`
+- `globMatcher(pattern)`
 - `localDependencyPath(spec)`
 - `versionFilePaths(record)`
 
@@ -100,6 +104,7 @@ Local functions
 - `forgetPinnedLockEntries(repoRoot, names)`
 - `installReleasedPins(repoRoot, { attempts = 20, delayMs = Number(process.env.JSKIT_RELEASE_RETRY_DELAY_MS || 10_000) } = {})`
 - `declaresCatalog(repoRoot)`
+- `planCatalogPins(repoRoot, catalogRecord, versions)`
 - `runPinStep(repoRoot, name, argv, env = process.env)`
 - `writeInstalledAgentsBlock(repoRoot)`
 - `pinCommand({ cwd: repoRoot, from, dryRun, noCommit, noPush, branch })`

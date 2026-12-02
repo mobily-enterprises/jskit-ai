@@ -76,6 +76,35 @@ the version JSKIT's packages require ([One json-rest-api](#one-json-rest-api)).
 It installs once from the root and checks the new `package-lock.json` before
 succeeding.
 
+### One JSKIT version
+
+An application's JSKIT version is one value: the exact `@jskit-ai/jskit-catalog`
+version in its root `package.json`. That catalog lists each JSKIT package's
+exact version for its release (`catalog/packages.json`, `release.packages`); a
+release publishes only the packages that changed, so the catalog lists the
+others at their earlier versions. Every other `@jskit-ai/*` entry, in the root
+and in each module the root's `workspaces` name, stays an exact version in its
+ordinary `dependencies`, `devDependencies` or `optionalDependencies`, and is
+that catalog's version of the package: a copy nobody edits by hand.
+
+One writer keeps them so. `npm run jskit:update` sets the root's catalog to the
+catalog's exact version, then every other `@jskit-ai/*` entry in the root and
+in every module the root's `workspaces` globs find to that catalog's version,
+whatever range it had. `jskit-release pin`, which moves a dependent repository
+to a JSKIT release, runs the same writer, the released catalog's own
+(`planProjectUpdate` below), on a repository whose root declares the catalog.
+Neither reads a hand-kept list of modules: a module belongs to the app's JSKIT
+version by being one of its npm workspaces. `jskit check` refuses each entry
+that is not a copy ([Enforce the graph in CI](#enforce-the-graph-in-ci)).
+
+Before this release, `jskit-release pin` also rewrote the folders a root's
+`jskitRelease.manifests` listed. This release reads that list once more: when
+it names a folder the root's `workspaces` do not, the update and the pin refuse
+before changing any file, naming each folder (add each to `workspaces` and run
+`npm install`, then remove the field); when the workspaces cover each folder it
+names, the update and the pin say it is redundant. Remove it: a later release
+stops reading it. `jskitRelease.afterPin` is unchanged.
+
 During installation, the updater preserves non-JSKIT lockfile pins, removes the
 old JSKIT installation records from the candidate lock, and keeps the previous
 `node_modules` tree aside until the new graph passes `jskit check`. If writing,
@@ -131,6 +160,10 @@ The package exports `@jskit-ai/jskit-catalog/project-packages` for hosts:
 
 - `updateProject({ projectRoot, catalog, additionalManifests, install })` uses the
   same updater as the CLI. Each root update retains its own rollback transaction.
+- `planProjectUpdate({ projectRoot, catalog, additionalManifests })` is that
+  updater's writer of the manifests ([One JSKIT version](#one-jskit-version)),
+  which `jskit-release pin` runs too. It changes no file: it refuses what the
+  update refuses and returns each changed manifest's new contents and changes.
 - `checkProject({ projectRoot, catalog, additionalManifests, checkInstalled: true })`
   also compares lock declarations and installed versions with the root lockfile.
 - `checkInstalledGraph({ catalog, manifestPaths })` follows runtime dependencies
@@ -184,8 +217,10 @@ For example:
 
 The check fails when:
 
+- the root declares no `@jskit-ai/jskit-catalog`, the application's one JSKIT
+  version ([One JSKIT version](#one-jskit-version));
 - a root or workspace JSKIT declaration differs from the installed coordinated
-  catalog;
+  catalog, or names a JSKIT package the catalog does not list;
 - resolved JSKIT packages use stale, unknown, or multiple release versions;
 - a shared singleton client package has a private nested installation;
 - a JSKIT override tries to force a private graph;
@@ -201,8 +236,9 @@ The check fails when:
   (`manifest/capabilities`, see
   [Package manifest](/guide/framework/typed-features#package-manifest)).
 
-Each refusal names its fix. A JSKIT pin that is not the installed catalog's,
-and an installed JSKIT copy newer than the lockfile at the version the catalog
+Each refusal names its fix. A root without the catalog, a JSKIT pin that is
+not the installed catalog's or names a package it does not list (each with its
+file), and an installed JSKIT copy newer than the lockfile at the version the catalog
 names (a JSKIT source under development in place of the published copy), name
 `npm run jskit:update`: it moves every JSKIT pin to one catalog together. Any
 other installed copy that disagrees with the lockfile names `npm ci`. Never move

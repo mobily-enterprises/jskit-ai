@@ -391,7 +391,9 @@ Local functions
 ### `scripts/project-manifests.mjs`
 Exports
 - `discoverProjectManifests(projectRoot, additionalManifests = [])`
+- `formatRedundantReleaseManifests(entries)`
 - `readJsonRecord(absolutePath)`
+- `redundantReleaseManifests(projectRoot, rootManifest)`
 - `serializePackageJson(value, originalContents = "")`
 Local functions
 - `normalizeWorkspacePatterns(value)`
@@ -416,6 +418,7 @@ Exports
 - `collectLockInstallations(packageLock = {})`
 - `discoverProjectManifests`
 - `normalizeCatalog(catalog = {})`
+- `planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests = [] } = {})`
 - `updateProject({ projectRoot = process.cwd(), catalog, install = true, installProject = runNpmInstall, additionalManifests = [] } = {})`
 Local functions
 - `singleCopyDependencies(catalogPackages)`
