@@ -27,7 +27,9 @@ const asRead = ({ transcriptRevision: _revision, transcriptRemovals: _removals, 
 
 test("a Codex send reads and writes as much at 12,000 saved turns as at 500, its native turn's end included", async t => {
   const costs = await sendCostAt(async measured => {
-    const f = await fixture(t, { storage: () => measured.storage });
+    // Reasoning in two fragments is written once or twice as the fragments meet the driver's writes, which is timing,
+    // not history: both sizes get it in one fragment, so only the history differs between them.
+    const f = await fixture(t, { storage: () => measured.storage, oneReasoningFragment: true });
     return async messageId => {
       await f.conversation.send({ messageId, text: `Question ${messageId}` });
       const state = await f.conversation.wait({ limit: 1 });

@@ -372,8 +372,11 @@ export async function fixture(t, options = {}) {
           turn.items.push(tool); emitTurn("item/started", { item: tool });
         }
         emitTurn("item/started", { item: { id: "answer", type: "agentMessage", phase } });
-        emitTurn("item/reasoning/summaryTextDelta", { itemId: "reasoning", delta: "Reasoning" });
-        emitTurn("item/reasoning/summaryTextDelta", { itemId: "reasoning", delta: " summary" });
+        // The driver writes each reasoning fragment that is not waiting behind a running write, so two fragments make one
+        // thinking write or two as their delivery meets its writes: a cost measurement takes the reasoning in one.
+        for (const delta of ${Boolean(options.oneReasoningFragment)} ? ["Reasoning summary"] : ["Reasoning", " summary"]) {
+          emitTurn("item/reasoning/summaryTextDelta", { itemId: "reasoning", delta });
+        }
         const answerText = toolAnswer || (structuredResponse ? JSON.stringify(structuredResponse) : "Answer: " + text);
         emitTurn("item/agentMessage/delta", { itemId: "answer", delta: structuredResponse ? answerText.slice(0, 8) : "Answer: " });
         const answer = { id: "answer", type: "agentMessage", phase, text: answerText };
