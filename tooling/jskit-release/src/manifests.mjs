@@ -77,54 +77,59 @@ function globMatcher(pattern) {
   return new RegExp(`^${expression}$`, "u");
 }
 
-// A root's `jskitRelease.manifests`, the hand list of package folders read before the pin found a repository's
-// manifests from its npm workspaces alone, is read for one release more: a folder it names that the workspaces do not
-// (a literal entry they do not match, or a folder holding a package.json that a `*` entry matches) is refused, and the
-// entries they cover are returned, redundant. A later release stops reading the field.
+// A root's `jskitRelease.manifests`: package folders (or `*` patterns) a repository owns and composes itself (into
+// another app, say) rather than declaring as npm workspaces. Each folder it names is one of the repository's manifests,
+// beside its workspaces. Returns its entries the workspaces already cover (each folder they name is a workspace),
+// which are redundant, in the repository's order; a folder it names that holds no package.json is refused.
 async function redundantReleaseManifests(repoRoot, rootJson) {
   const entries = rootJson.jskitRelease?.manifests;
   if (entries === undefined) return [];
   if (!Array.isArray(entries) || !entries.every(entry => typeof entry === "string" && entry.trim() !== "")) {
-    throw new Error(`package.json jskitRelease.manifests must be a list of folders; it is ${JSON.stringify(entries)}.`);
+    throw new Error(`package.json jskitRelease.manifests must be a list of module folders; it is ${JSON.stringify(entries)}.`);
   }
   const root = path.resolve(repoRoot);
   const patterns = workspacePatterns(rootJson);
   const includes = patterns.filter(pattern => !pattern.startsWith("!")).map(globMatcher);
   const excludes = patterns.filter(pattern => pattern.startsWith("!")).map(pattern => globMatcher(pattern.slice(1)));
   const isWorkspace = folder => includes.some(matcher => matcher.test(folder)) && !excludes.some(matcher => matcher.test(folder));
-  const included = entries.filter(entry => !entry.startsWith("!"));
-  const uncovered = new Set();
-  for (const entry of included) {
-    const literal = !/[*?]/u.test(entry);
-    const folders = literal ? [String(entry).replace(/^\.\//u, "").replace(/\/$/u, "")]
-      : (await expandWorkspacePattern(root, entry)).filter(dir => existsSync(path.join(dir, "package.json")))
-        .map(dir => toPosixPath(path.relative(root, dir)));
-    for (const folder of folders) if (!isWorkspace(folder)) uncovered.add(folder);
+  const redundant = [];
+  const missing = [];
+  for (const entry of entries.filter(value => !value.startsWith("!"))) {
+    const folder = String(entry).replace(/^\.\//u, "").replace(/\/$/u, "");
+    if (!/[*?]/u.test(folder) && !existsSync(path.join(root, folder, "package.json"))) {
+      missing.push(folder);
+      continue;
+    }
+    const named = /[*?]/u.test(folder)
+      ? (await expandWorkspacePattern(root, entry)).filter(dir => existsSync(path.join(dir, "package.json")))
+        .map(dir => toPosixPath(path.relative(root, dir)))
+      : [folder];
+    if (named.length > 0 && named.every(isWorkspace)) redundant.push(entry);
   }
-  if (uncovered.size > 0) {
-    throw new Error(`package.json jskitRelease.manifests names ${[...uncovered].sort().join(", ")}, which the root's workspaces do ` +
-      "not: an app's JSKIT modules are its npm workspaces, and npm run jskit:update and the pin rewrite the @jskit-ai/* " +
-      "entries of the root and of those modules only. To keep a module, add each to the root's workspaces (and run npm " +
-      "install); then remove jskitRelease.manifests.");
+  if (missing.length > 0) {
+    throw new Error(`package.json jskitRelease.manifests names ${missing.join(", ")}, which holds no package.json: each folder ` +
+      "it names is one of the repository's modules, whose @jskit-ai/* entries npm run jskit:update and the pin rewrite and " +
+      "jskit check checks. Remove the entry, or restore the module's package.json.");
   }
-  return included;
+  return redundant;
 }
 
 function formatRedundantReleaseManifests(entries) {
-  return `package.json jskitRelease.manifests is redundant: the root's workspaces already name ${entries.join(", ")}. ` +
-    "Remove it; a later JSKIT release stops reading it.";
+  return `package.json jskitRelease.manifests names ${entries.join(", ")}, which the root's workspaces already name: ` +
+    "remove those entries; the workspaces find each module.";
 }
 
-// Every manifest the repository owns: the root, its workspaces and `file:`
-// dependency directories inside the repository (followed transitively). A
-// root `jskitRelease.manifests` adds none: each folder it names must be a
-// workspace (redundantReleaseManifests).
+// Every manifest the repository owns: the root, its workspaces, its declared
+// `jskitRelease.manifests` (each a folder holding a package.json:
+// redundantReleaseManifests) and `file:` dependency directories inside the
+// repository (followed transitively).
 async function discoverManifests(repoRoot) {
   const root = path.resolve(repoRoot);
   const rootJson = await readJsonFile(path.join(root, "package.json"));
   await redundantReleaseManifests(root, rootJson);
+  const declared = Array.isArray(rootJson.jskitRelease?.manifests) ? rootJson.jskitRelease.manifests : [];
   const queue = [root];
-  for (const pattern of workspacePatterns(rootJson)) {
+  for (const pattern of [...workspacePatterns(rootJson), ...declared]) {
     if (!String(pattern).startsWith("!")) queue.push(...(await expandWorkspacePattern(root, pattern)).sort());
   }
   const seen = new Set();

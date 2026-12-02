@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileExists, toPosixPath } from "./files.mjs";
 import { readOptionalFile, restoreProjectFiles, runNpmInstall, writeManifestUpdates } from "./project-install.mjs";
 import { installedPackageMigrations, packageMigrationChanges } from "./project-migrations.mjs";
-import { discoverProjectManifests, readJsonRecord, redundantReleaseManifests, serializePackageJson } from "./project-manifests.mjs";
+import { discoverProjectManifests, readJsonRecord, readReleaseManifests, serializePackageJson } from "./project-manifests.mjs";
 
 const JSKIT_SCOPE_PREFIX = "@jskit-ai/";
 const CATALOG_PACKAGE_ID = "@jskit-ai/jskit-catalog";
@@ -192,9 +192,18 @@ function collectJskitOverridePaths(value, currentPath = "overrides", results = [
   return results;
 }
 
-async function checkProject({ projectRoot = process.cwd(), catalog, additionalManifests = [], checkInstalled = false, sourcePackages = {} } = {}) {
+// The manifests beside the root's workspaces: the given ones, and the modules the root's jskitRelease.manifests names
+// outside the workspaces, which the app composes itself (readReleaseManifests). Neither has a root lockfile entry.
+async function composedManifests(root, additionalManifests) {
+  const releaseManifests = await readReleaseManifests(root, await readJsonRecord(path.join(root, "package.json")));
+  return { releaseManifests, additionalManifests: [...new Set([...additionalManifests.map((file) => path.resolve(root, file)),
+    ...releaseManifests.composed])] };
+}
+
+async function checkProject({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [], checkInstalled = false, sourcePackages = {} } = {}) {
   const root = path.resolve(projectRoot);
   const normalizedCatalog = normalizeCatalog(catalog);
+  const { additionalManifests } = await composedManifests(root, givenManifests);
   const manifests = await discoverProjectManifests(root, additionalManifests);
   const localPackageNames = collectLocalPackageNames(manifests);
   const declarations = collectManifestDeclarations(manifests, root)
@@ -555,18 +564,19 @@ function approveInstallScripts(manifest, declared) {
 /**
  * The one writer of an app's JSKIT versions, which `jskit update` and `jskit-release pin` both run: it sets the root's
  * @jskit-ai/jskit-catalog to the catalog's exact version and every other @jskit-ai/* entry, in the root and in each
- * module its npm workspaces name (and each additional manifest), to that catalog's version of the package. It changes
- * no file: it refuses what it cannot write (an unknown or private JSKIT package, an import of a retired one, a
- * jskitRelease.manifests folder the workspaces do not name) and returns each manifest's new contents.
+ * module its npm workspaces or its jskitRelease.manifests name (and each additional manifest), to that catalog's version
+ * of the package. It changes no file: it refuses what it cannot write (an unknown or private JSKIT package, an import of
+ * a retired one, a jskitRelease.manifests folder without a package.json) and returns each manifest's new contents.
  * @param {object} options
  * @returns {Promise<object>} `updates` ({ manifest, contents, changes }, each change `field.name old -> new`),
- *   `catalogVersion`, `retiredPackageIds` and `redundantReleaseManifests`
+ *   `catalogVersion`, `retiredPackageIds`, `additionalManifests` (the given ones and the composed modules) and
+ *   `redundantReleaseManifests` (the jskitRelease.manifests entries the workspaces cover)
  */
-async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests = [] } = {}) {
+async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [] } = {}) {
   const root = path.resolve(projectRoot);
   const normalizedCatalog = normalizeCatalog(catalog);
+  const { releaseManifests, additionalManifests } = await composedManifests(root, givenManifests);
   const manifests = await discoverProjectManifests(root, additionalManifests);
-  const releaseManifests = await redundantReleaseManifests(root, manifests[0]);
   const localPackageNames = collectLocalPackageNames(manifests);
   const declarations = collectManifestDeclarations(manifests, root)
     .filter((entry) => !localPackageNames.has(entry.packageId));
@@ -681,7 +691,8 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
     updates: Object.freeze(updates),
     catalogVersion,
     retiredPackageIds: Object.freeze(retiredPackageIds),
-    redundantReleaseManifests: Object.freeze(releaseManifests)
+    additionalManifests: Object.freeze(additionalManifests),
+    redundantReleaseManifests: releaseManifests.redundant
   });
 }
 
@@ -696,10 +707,10 @@ async function updateProject({
   catalog,
   install = true,
   installProject = runNpmInstall,
-  additionalManifests = []
+  additionalManifests: givenManifests = []
 } = {}) {
-  const { root, updates, catalogVersion, retiredPackageIds, redundantReleaseManifests: releaseManifests } =
-    await planProjectUpdate({ projectRoot, catalog, additionalManifests });
+  const plan = await planProjectUpdate({ projectRoot, catalog, additionalManifests: givenManifests });
+  const { root, updates, catalogVersion, retiredPackageIds, additionalManifests, redundantReleaseManifests: releaseManifests } = plan;
   const packageLockPath = path.join(root, "package-lock.json");
   const packageLockSnapshot = install ? await readOptionalFile(packageLockPath) : null;
   // npm install replaces node_modules, so the migrations the packages shipped are read before it.

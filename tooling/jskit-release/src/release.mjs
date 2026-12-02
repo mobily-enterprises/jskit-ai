@@ -35,8 +35,9 @@ import { createPublicationInspection, fileState, inParallel, npmEnvironment, pla
 // declared in the root package.json `jskitRelease` field:
 //   prepare          command that regenerates derived files during preparation
 //   nestedManifests  package subdirectories whose package.json pins follow the release
-//   manifests        read for one release more, then no longer: package folders (or `*` patterns) a repository listed
-//                    by hand; each must be one of its npm workspaces, which find it anyway, so it is redundant
+//   manifests        further package directories (or `*` patterns) the repository owns without declaring them as
+//                    npm workspaces (modules it composes itself); each must hold a package.json, and `pin` says which
+//                    entries the workspaces already cover
 //   afterPin         a command and its arguments (an array, run without a shell) that `pin` runs in the repository
 //                    root once the released versions are installed, with its node_modules/.bin first on PATH; the
 //                    files it changes join the pin commit (a generated copy that must follow a pinned package, say)

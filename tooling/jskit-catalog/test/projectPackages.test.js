@@ -961,7 +961,7 @@ test("the update refuses a jskitRelease.manifests folder that holds no package.j
     const files = ["package.json", "composed/billing/package.json"];
     const before = await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8")));
     await assert.rejects(updateProject({ projectRoot, catalog: CATALOG, install: false }),
-      /^package\.json jskitRelease\.manifests names composed\/gone, which holds no package\.json/u);
+      /package\.json jskitRelease\.manifests names composed\/gone, which holds no package\.json/u);
     assert.deepEqual(await Promise.all(files.map((file) => readFile(path.join(projectRoot, file), "utf8"))), before);
     assert.match((await checkProject({ projectRoot, catalog: CATALOG }).catch((error) => error)).message,
       /composed\/gone, which holds no package\.json/u, "the check refuses it too");
