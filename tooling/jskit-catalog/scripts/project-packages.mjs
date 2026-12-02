@@ -203,8 +203,13 @@ async function composedManifests(root, additionalManifests) {
 async function checkProject({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [], checkInstalled = false, sourcePackages = {} } = {}) {
   const root = path.resolve(projectRoot);
   const normalizedCatalog = normalizeCatalog(catalog);
-  const { additionalManifests } = await composedManifests(root, givenManifests);
+  const { additionalManifests, releaseManifests } = await composedManifests(root, givenManifests);
   const manifests = await discoverProjectManifests(root, additionalManifests);
+  // A module only jskitRelease.manifests names loads only inside the app that composes it, so the app's other checks,
+  // which read the returned manifests, read the root, its workspaces and the files --manifest names, as before.
+  const given = new Set(givenManifests.map((file) => path.resolve(root, file)));
+  const checkedManifests = manifests.filter((manifest) =>
+    !releaseManifests.composed.includes(manifest.absolutePath) || given.has(manifest.absolutePath));
   const localPackageNames = collectLocalPackageNames(manifests);
   const declarations = collectManifestDeclarations(manifests, root)
     .filter((entry) => !localPackageNames.has(entry.packageId) && !Object.hasOwn(sourcePackages, entry.packageId));
@@ -360,7 +365,7 @@ async function checkProject({ projectRoot = process.cwd(), catalog, additionalMa
   return Object.freeze({
     ok: issues.length < 1,
     issues: Object.freeze(issues),
-    manifests,
+    manifests: checkedManifests,
     declarations,
     installations: Object.freeze(installations)
   });
