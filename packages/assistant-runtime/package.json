@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-runtime",
-  "version": "0.2.123",
+  "version": "0.2.124",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -15,7 +15,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/assistant-core": "0.2.112",
+    "@jskit-ai/assistant-core": "0.2.113",
     "@jskit-ai/resource-core": "0.1.230",
     "json-rest-schema": "^1.0.20"
   },
