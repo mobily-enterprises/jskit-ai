@@ -280,7 +280,10 @@ async function checkProject({ projectRoot = process.cwd(), catalog, additionalMa
           const locked = record?.[field] || {};
           for (const name of new Set([...Object.keys(declared), ...Object.keys(locked)])) {
             if (Object.hasOwn(sourcePackages, name)) continue;
-            if (declared[name] !== locked[name]) issues.push(`${manifest.absolutePath}#${field}.${name} is ${declared[name] || "absent"}; lockfile records ${locked[name] || "absent"}. Run npm install and commit the lockfile.`);
+            if (declared[name] === locked[name]) continue;
+            // npm install would lock a hand-changed JSKIT entry in; the update puts the catalog's version back and installs it.
+            const fix = normalizedCatalog.versions.has(name) ? UPDATE_FIX : "Run npm install and commit the lockfile.";
+            issues.push(`${manifest.absolutePath}#${field}.${name} is ${declared[name] || "absent"}; lockfile records ${locked[name] || "absent"}. ${fix}`);
           }
         }
       }
