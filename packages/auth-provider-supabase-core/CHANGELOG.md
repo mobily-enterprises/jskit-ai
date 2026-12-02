@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Security.** Requires `ws` ^8.23.0, the first release past GHSA-37g9-w4hg-h9qr (published 1 December 2026: a peer that sends many pings makes `ws` before 8.23.0 queue unbounded automatic pongs and exhaust the process's memory). The range admitted 8.20 and later, so an app could keep a vulnerable `ws` in its lock; installing this version moves it.
 - `accountStateOf` answers `AUTH_OPERATION_UNSUPPORTED`, as the other second-factor operations do.
 - `verifySecondFactorOf` answers `AUTH_OPERATION_UNSUPPORTED`, as the other second-factor operations do.
 - **Breaking:** the resolved configuration names whether the app runs in staging or production `isStagingOrProduction`, in place of `isDeployed`.

@@ -101,6 +101,11 @@
     },
     "@intlify/eslint-plugin-vue-i18n": {
       "glob": "^14.0.6"
+    },
+    "socket.io-client": {
+      "engine.io-client": {
+        "ws": "^8.23.0"
+      }
     }
   },
   "allowScripts": {

@@ -222,6 +222,28 @@ realtime stays disconnected and Socket.IO keeps retrying with its backoff, by
 default at most five seconds apart; pages and API calls work as before,
 without live updates.
 
+The browser connects with `socket.io-client`, whose Engine.IO client lists `ws`
+for Node.js at `~8.21.0`, below 8.23.0, the first `ws` past GHSA-37g9-w4hg-h9qr.
+A browser build never loads it (the client's `browser` field gives it the
+browser's own WebSocket), so no app runs that `ws`, but `npm audit` reports it
+high in every app with realtime until Engine.IO releases a client that takes
+`ws` 8.23 (its source already does). Until then the app's root `package.json`
+carries the override JSKIT's own does, and `npm install` then keeps one `ws`:
+
+```json
+"overrides": {
+  "socket.io-client": {
+    "engine.io-client": {
+      "ws": "^8.23.0"
+    }
+  }
+}
+```
+
+npm applies it in this nested form; keyed by `engine.io-client` alone, npm
+11.17 leaves the lock as it was. Remove it once `socket.io-client`'s Engine.IO
+client takes `ws` 8.23 by itself.
+
 ## Single process and Redis
 
 The in-process adapter is correct for one server process: an event reaches
