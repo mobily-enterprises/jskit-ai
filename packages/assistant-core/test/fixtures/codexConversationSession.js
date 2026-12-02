@@ -91,7 +91,7 @@ export async function fixture(t, options = {}) {
       if (!method) {
         log({ toolResponse: { id, result, error } });
         const pending = toolRequests.get(id); toolRequests.delete(id);
-        if (${Boolean(options.deferBudgetCompletion)} && id === "tool-request-4") {
+        if (${Boolean(options.deferBudgetCompletion)} && id === "tool-request-" + ${Number(options.budgetFailureRequest) || 4}) {
           log({ budgetCompletion: { kind: "fourth-response", requestId: id,
             budgetFailure: !!error && /application tool-call limit/.test(error.message) } });
         }
@@ -118,7 +118,7 @@ export async function fixture(t, options = {}) {
           log({ oversizedNativeToolRequest: { id, threadId: thread.id, turnId: turn.id,
             argumentsByteLength: Buffer.byteLength(JSON.stringify(arguments_)), inputValueByteLength: Buffer.byteLength(arguments_.input.value) } });
         }
-        if (${Boolean(options.deferBudgetCompletion)} && requestId === 4) {
+        if (${Boolean(options.deferBudgetCompletion)} && requestId === ${Number(options.budgetFailureRequest) || 4}) {
           state.budgetFailureTurnId = turn.id;
           log({ budgetCompletion: { kind: "fourth-request", threadId: thread.id, turnId: turn.id, callId: turn.id + "-" + requestId } });
         }
@@ -136,11 +136,14 @@ export async function fixture(t, options = {}) {
           const turn = { id: randomUUID(), status: "inProgress", items: [] };
           state.runningTurn = turn;
           thread.turns.push(turn); save(); emit("turn/started", { turn });
-          if (thread.goal.objective === "tools goal") {
+          if (thread.goal.objective === "tools goal" || thread.goal.objective === "endless tools goal") {
             try {
               await callTool(turn, "assistant_action_search", { query: "numbers" });
               await callTool(turn, "assistant_action_contract", { actionId: "numbers.read", version: 1 });
-              await callTool(turn, "assistant_action_execute", { actionId: "numbers.read", version: 1, input: {} });
+              // An endless goal keeps executing, whatever the results say, until a call fails.
+              for (let call = 0; call < (thread.goal.objective === "endless tools goal" ? 30 : 1); call++) {
+                await callTool(turn, "assistant_action_execute", { actionId: "numbers.read", version: 1, input: {} });
+              }
             } catch (error) {
               turn.status = "failed"; save();
               const failedTurn = { ...turn, error: { message: error.message } };

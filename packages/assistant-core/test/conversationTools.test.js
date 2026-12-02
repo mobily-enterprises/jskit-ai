@@ -5,7 +5,7 @@ import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { createConversationRuntime, createMemoryConversationStorage } from "../src/server/conversation/index.js";
 import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.js";
-import { createConversationTools } from "../src/server/conversation/tools.js";
+import { REFUSALS_WITHOUT_STEP, createConversationTools } from "../src/server/conversation/tools.js";
 import { checkTexts } from "@jskit-ai/agent/server";
 
 const configuration = { systemPrompt: "Use the available application operations when needed.", integrationId: "assistant" };
@@ -308,8 +308,15 @@ test("a tool set's maxToolCalls is its tools' call limit; a native engine's call
   const unstepped = create();
   await unstepped.execute({ ...call, id: "one", name });
   await unstepped.execute({ ...call, id: "two", name });
-  await assert.rejects(unstepped.execute({ ...call, id: "three", name }), { messageCode: "assistant.conversation.toolCallLimit" },
-    "An engine that names no step cannot be told apart from a later one, so its call past the limit ends the turn");
+  // An engine that names no step (Codex) has its calls past the limit refused, up to the bound, and the next ends the turn.
+  assert.equal(REFUSALS_WITHOUT_STEP, 8);
+  for (let index = 1; index <= REFUSALS_WITHOUT_STEP; index += 1) {
+    const refused = await unstepped.execute({ ...call, id: `past-${index}`, name });
+    assert.equal(refused.error.code, "assistant_tool_call_limit");
+    assert.match(refused.error.message, /Call no more tools: answer the person from what you have gathered/u);
+  }
+  assert.equal(executions, 4, "A refused call does not run");
+  await assert.rejects(unstepped.execute({ ...call, id: "endless", name }), { messageCode: "assistant.conversation.toolCallLimit" });
   assert.equal(executions, 4);
 });
 

@@ -21,6 +21,12 @@ export function toolCallLimitError() {
 }
 
 /**
+ * How many calls past the turn's call limit are refused, each telling the model to answer from what it has, before the
+ * next ends the turn, when the engine names no model step (Codex): twice one step's usual batch of four calls.
+ */
+export const REFUSALS_WITHOUT_STEP = 8;
+
+/**
  * The result a call past the turn's call limit answers without running, telling the model to answer now.
  * @param {number} maximumCalls
  */

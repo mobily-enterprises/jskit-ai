@@ -10,6 +10,7 @@ import { createReentrantConversationStorage } from "../src/server/conversation/s
 import { createConversationTranscript } from "../src/server/conversation/transcript.js";
 import { createConversationStreams } from "../src/server/conversation/streams.js";
 import { createLocalConversationExecution } from "../src/server/conversation/localExecution.js";
+import { REFUSALS_WITHOUT_STEP } from "../src/server/conversation/tools.js";
 import { createCodexConversationDriver } from "../src/server/conversation/providers/codexDriver.js";
 import { createCodexAppServerProviderOwner } from "../src/server/conversation/codexProviderOwner.js";
 import { CodexAppServerJsonRpcClient } from "../src/server/conversation/codexClient.js";
@@ -619,18 +620,49 @@ test("automatic goal turns retain all nine application tool receipts on their au
   assert.equal(trace.some(row => row.method === "thread/inject_items" || row.method === "thread/goal/set"), false);
 });
 
-for (const deferBudgetCompletion of [false, true]) test(deferBudgetCompletion
-  ? "automatic goal tool failure verifies recovery when native completion follows the saved terminal"
-  : "automatic goal turns cannot reset their authored request's application tool budget", async t => {
+// A refused call's result, as Codex receives it.
+const refusedCall = response => response.toolResponse.result?.success === false &&
+  JSON.parse(response.toolResponse.result.contentItems[0].text).error?.code === "assistant_tool_call_limit";
+
+test("automatic goal turns cannot reset their authored request's application tool budget: calls past it are refused, never run, and the goal ends with the model's answers", async t => {
   const context = { actor: { id: "owner" }, surface: "app", permissions: ["numbers.read"] };
   let calls = 0;
   const f = await fixture(t, { actions: applicationActions(async () => ({ value: ++calls })), context,
-    nativeGoalObjective: "tools goal", limits: { maxToolCalls: 3 }, deferBudgetCompletion });
+    nativeGoalObjective: "tools goal", limits: { maxToolCalls: 3 } });
+  await f.conversation.send({ messageId: "refused-goal", text: "native-goal" });
+  const state = await f.conversation.wait();
+  const responses = (await f.trace()).filter(row => row.toolResponse);
+  assert.equal(responses.length, 9, "Three calls in each of the three goal turns");
+  assert.deepEqual(responses.map(refusedCall), [false, false, false, true, true, true, true, true, true]);
+  assert.match(JSON.parse(responses[3].toolResponse.result.contentItems[0].text).error.message,
+    /Call no more tools: answer the person from what you have gathered/u);
+  assert.equal(calls, 1, "The goal's later turns do not run the action again");
+  assert.equal(state.error, "");
+  const authored = state.conversationLog.filter(turn => turn.user || turn.system);
+  assert.equal(authored[0].metadata.runtime.status, "complete");
+  assert.equal(authored[0].metadata.applicationTools.length, 3, "Refused calls are not recorded");
+  const replies = state.conversationLog.flatMap(turn => turn.messages.filter(message => message.role === "assistant"));
+  for (const text of ["Goal reply 1", "Goal reply 2", "Goal reply 3"]) {
+    assert.equal(replies.filter(message => message.text === text).length, 1);
+  }
+});
+
+// Three calls run, the next REFUSALS_WITHOUT_STEP are refused, and the one after them fails the turn.
+const BUDGET_FAILURE_REQUEST = 3 + REFUSALS_WITHOUT_STEP + 1;
+
+for (const deferBudgetCompletion of [false, true]) test(deferBudgetCompletion
+  ? "automatic goal tool failure verifies recovery when native completion follows the saved terminal"
+  : "a goal that keeps calling application tools past its refused calls' bound fails its authored request", async t => {
+  const context = { actor: { id: "owner" }, surface: "app", permissions: ["numbers.read"] };
+  let calls = 0;
+  const f = await fixture(t, { actions: applicationActions(async () => ({ value: ++calls })), context,
+    nativeGoalObjective: "endless tools goal", limits: { maxToolCalls: 3 }, deferBudgetCompletion, budgetFailureRequest: BUDGET_FAILURE_REQUEST });
   await f.conversation.send({ messageId: "bounded-goal", text: "native-goal" });
   const state = await f.conversation.wait();
   const trace = await f.trace();
   const responses = trace.filter(row => row.toolResponse);
-  assert.equal(responses.length, 4);
+  assert.equal(responses.length, BUDGET_FAILURE_REQUEST);
+  assert.deepEqual(responses.slice(3, -1).map(refusedCall), Array(REFUSALS_WITHOUT_STEP).fill(true));
   assert.match(responses.at(-1).toolResponse.error.message, /application tool-call limit/);
   assert.equal(state.status, "ready");
   assert.match(state.error, /application tool-call limit/);
@@ -642,7 +674,7 @@ for (const deferBudgetCompletion of [false, true]) test(deferBudgetCompletion
   assert.equal(authored[0].metadata.applicationTools.length, 3);
   assert.ok(authored[0].metadata.applicationTools.every(call => call.status === "complete"));
   assert.equal(authored[0].metadata.applicationTools.at(-1).result.result.result.value, 1);
-  assert.equal(state.conversationLog.some(turn => turn.messages.some(message => message.role === "assistant" && message.text === "Goal reply 2")), false);
+  assert.equal(state.conversationLog.some(turn => turn.messages.some(message => message.role === "assistant" && /^Goal reply/u.test(message.text))), false);
   const stopped = await f.storage.read("conversation", async transaction => (await transaction.readMetadata()).runtime.binding);
   assert.equal(stopped.observationLoss.stopped, true);
   assert.equal(stopped.observationLoss.message, "Codex observation failed. Work must be stopped before it can continue.");
@@ -655,7 +687,7 @@ for (const deferBudgetCompletion of [false, true]) test(deferBudgetCompletion
     const fourth = trace.find(row => row.budgetCompletion?.kind === "fourth-request").budgetCompletion;
     assert.equal(fourth.threadId, stopped.threadId);
     assert.equal(fourth.turnId, stopped.codexAppServerRun.providerTurnId);
-    assert.equal(fourth.callId, fourth.turnId + "-4");
+    assert.equal(fourth.callId, fourth.turnId + "-" + BUDGET_FAILURE_REQUEST);
     assert.equal(trace.find(row => row.budgetCompletion?.kind === "fourth-response").budgetCompletion.budgetFailure, true);
     for (const kind of ["failed-held", "interrupted-held"]) {
       assert.ok(trace.some(row => row.budgetCompletion?.kind === kind &&

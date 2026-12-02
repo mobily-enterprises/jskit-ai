@@ -1823,6 +1823,7 @@ Exports
 - `toolCallLimitError()`
 - `toolCallLimitRefusal(maximumCalls)`
 - `createConversationTools({ catalog, toolSet: retainedToolSet, context, prepareContext, signal: turnSignal, previousCalls = [], authorize = authorizeTransientCall, save = saveTransientCalls, emit = announceTransientCall, maximumCalls = 32, discoveryOnly = false, offerUnsaved = false, unsavedRefusal = "", transient = false, propagateErrors = false, contextRefusalsAreResults = false })`
+- `REFUSALS_WITHOUT_STEP`
 Local functions
 - `outcomeUnknown(unsaved)`
 - `outcomeIsUnknown(result)`
