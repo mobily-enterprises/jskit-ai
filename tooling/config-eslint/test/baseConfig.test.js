@@ -3,7 +3,9 @@ import test from "node:test";
 import { ESLint } from "eslint";
 import { baseConfig } from "../base.js";
 
-test("baseConfig ignores generated JSKIT runtime and build artifacts", () => {
+// android/ and ios/ are the native projects Capacitor makes: its bridge script, the web build `npx cap sync` copies in,
+// and Gradle's and Xcode's build output, none of them the app's source.
+test("baseConfig ignores generated JSKIT runtime and build artifacts, and Capacitor's native projects", () => {
   const ignoreEntries = baseConfig
     .filter((entry) => Array.isArray(entry?.ignores))
     .flatMap((entry) => entry.ignores);
@@ -11,8 +13,10 @@ test("baseConfig ignores generated JSKIT runtime and build artifacts", () => {
   assert.deepEqual(
     [
       ".jskit/**",
+      "android/**",
       "coverage/**",
       "dist/**",
+      "ios/**",
       "node_modules/**",
       "test-results/**"
     ].filter((pattern) => !ignoreEntries.includes(pattern)),

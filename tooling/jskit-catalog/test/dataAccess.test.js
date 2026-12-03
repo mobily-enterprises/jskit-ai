@@ -558,6 +558,22 @@ test("code the app's ESLint config ignores outside server code is skipped, and l
   });
 });
 
+test("the native projects Capacitor makes are not read: its bridge script, the web build it copies and Gradle's output", async () => {
+  const bridge = "/* eslint-disable */\nexport const requires = { database: \"runtime.database\" };\n";
+  await withProject({
+    "package.json": { name: "field-notes", type: "module" },
+    "server/index.js": "export const index = {};\n",
+    "android/app/src/main/assets/native-bridge.js": bridge,
+    "android/app/src/main/assets/public/assets/index-4f2a.js": bridge,
+    "android/app/build/intermediates/assets/debug/mergeDebugAssets/native-bridge.js": bridge,
+    "ios/App/App/public/assets/index-4f2a.js": bridge
+  }, async (root) => {
+    const result = await checkDataAccess({ projectRoot: root });
+    assert.deepEqual(findingLines(result), []);
+    assert.deepEqual(result.skipped, []);
+  });
+});
+
 test("a Vue list screen in code the app's ESLint config ignores is skipped and listed; one in a file type the config has no config for is read", async () => {
   const dataAccess = JSON.stringify(new URL("../../config-eslint/dataAccess.js", import.meta.url).href);
   const listScreen = "<script setup>\nconst screen = useCrudListScreen({ resource: customerCrud });\n</script>\n";
