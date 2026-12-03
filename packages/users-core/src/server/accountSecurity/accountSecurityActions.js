@@ -44,7 +44,7 @@ function createAccountSecurityActions({ accountSecurityService }) {
       output: null,
       extensions: {
         assistant: {
-          exclude: "Deleting an account is the person's own decision in their account settings, with their password."
+          exclude: "Use the authenticated account security screen; deleting an account is the person's own irreversible decision, and passwords and Apple authorization codes must not enter assistant arguments."
         }
       },
       execute: (input, context) => accountSecurityService.deleteAccount(resolveRequest(context), resolveActionUser(context, input), input)
