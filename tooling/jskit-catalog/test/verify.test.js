@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -437,6 +437,71 @@ test("a jskitRelease.manifests folder without a package.json fails jskit check, 
   assert.match(verified.stdout, refusal);
   assert.match(verified.stdout, /jskit verify: the JSKIT check \(jskit check\) failed: no part ran, nothing recorded\./u);
   assert.equal(existsSync(log), false, "no part ran");
+});
+
+// A host sends a run of named files to a test machine only once the Verification lists exactly them:
+// `npm run verify --list <files>` (npm hands its --list to the script as npm_config_list) or `jskit verify --list <files>`
+// runs nothing, not even the JSKIT check, and prints the files the run would take, as `jskit test --list` does.
+test("jskit verify --list prints the files its parts would take and runs nothing", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-verify-list-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const log = path.join(root, "ran.log");
+  const ran = `require('fs').appendFileSync(process.env.RAN_LOG, __filename + '\\n');\n`;
+  const app = await repository(root, "app", {
+    ".gitignore": "node_modules/\n",
+    "package.json": manifest({ parts: ["jskit:check", "test:full"] }, {
+      "jskit:check": "jskit check", "test:full": "jskit test tests/server/*.test.js", verify: `node ${CLI_PATH} verify`
+    }),
+    "tests/server/a.test.js": ran, "tests/server/b.test.js": ran, "tests/other/c.test.js": ran
+  });
+  const env = { ...process.env, RAN_LOG: log };
+  const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify", ...args], { cwd: app, encoding: "utf8", env });
+  // The live case: the part's own files and the named one, as a run of it would take them.
+  const listed = cli("--list", "tests/server/a.test.js");
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.equal(listed.stdout, "tests/server/a.test.js\ntests/server/b.test.js\nTotal: 2 files\n");
+  assert.equal(cli("--list", "tests/other/c.test.js").stdout,
+    "tests/other/c.test.js\ntests/server/a.test.js\ntests/server/b.test.js\nTotal: 3 files\n", "a named file the part takes");
+  // As the host runs it: npm takes --list for itself and hands it to the script as npm_config_list.
+  const npm = spawnSync("npm", ["run", "--silent", "verify", "--list", "tests/server/a.test.js"], { cwd: app, encoding: "utf8", env });
+  assert.equal(npm.status, 0, npm.stderr);
+  assert.equal(npm.stdout, "tests/server/a.test.js\ntests/server/b.test.js\nTotal: 2 files\n");
+  assert.equal(existsSync(log), false, "no test file ran");
+  assert.doesNotMatch(`${listed.stdout}${npm.stdout}`, /JSKIT project graph|jskit verify:/u, "nor the JSKIT check");
+
+  const refused = (result, pattern) => {
+    assert.equal(result.status, 2, result.stdout);
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, pattern);
+  };
+  refused(cli("--list", "tests/server/gone.test.js"),
+    /^jskit verify --list: no part of jskitVerify\.parts takes tests\/server\/gone\.test\.js, so a run of it would run none of it\.$/mu);
+  refused(cli("--list", "--test-name-pattern=a", "tests/server/a.test.js"),
+    /^jskit verify --list: --test-name-pattern=a is not a file: --list takes only the files to list\.$/mu);
+  // A part that is no test runner can't say what it takes: --list refuses and runs nothing.
+  await writeFile(path.join(app, "package.json"), manifest({ parts: ["lint", "test:full"] },
+    { lint: "node -e \"require('fs').appendFileSync(process.env.RAN_LOG, 'lint\\\\n')\"", "test:full": "jskit test tests/server/*.test.js" }));
+  refused(cli("--list", "tests/server/a.test.js"),
+    /^jskit verify --list: npm run lint runs `node -e .*`, which can't list the files it takes \(only jskit test and playwright test can\), so --list lists nothing and runs nothing\.$/mu);
+  assert.equal(existsSync(log), false, "nothing ran");
+});
+
+test("jskit verify --list asks a playwright test part for its files with Playwright's own --list", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-verify-list-pw-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const app = await repository(root, "app", {
+    ".gitignore": "node_modules/\n",
+    "package.json": manifest({ parts: ["test:e2e"] }, { "test:e2e": "playwright test", verify: "jskit verify" }),
+    "playwright.config.mjs": "export default { testDir: \"e2e\" };\n",
+    "e2e/a.spec.mjs": "import { test } from \"@playwright/test\";\ntest(\"a\", () => {});\n",
+    "e2e/b.spec.mjs": "import { test } from \"@playwright/test\";\ntest(\"b\", () => {});\n"
+  });
+  await symlink(fileURLToPath(new URL("../../../node_modules", import.meta.url)), path.join(app, "node_modules"), "dir");
+  const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify", ...args], { cwd: app, encoding: "utf8" });
+  const listed = cli("--list", "e2e/a.spec.mjs");
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.equal(listed.stdout, "e2e/a.spec.mjs\nTotal: 1 file\n");
+  assert.equal(cli("--list").stdout, "e2e/a.spec.mjs\ne2e/b.spec.mjs\nTotal: 2 files\n");
 });
 
 test("a CI pass is named by the project's tree and the commits it checked out", () => {
