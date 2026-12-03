@@ -16,3 +16,4 @@ export { nativeConversationStoragePolicy } from "./nativeStorage.js";
 export { createConversationProcessIdentity } from "./processIdentity.js";
 export { validateConversationOutputSchema } from "./structuredOutput.js";
 export { conversationAttachmentIds } from "./attachments.js";
+export { conversationStop } from "./conversationRefusals.js";

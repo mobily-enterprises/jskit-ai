@@ -1331,6 +1331,7 @@ Local functions
 
 ### `src/server/conversation/conversationRefusals.js`
 Exports
+- `conversationStop(context, { timeLimit = false } = {})`
 - `deliveryFailure(delivered)`
 - `failure(message, code, statusCode = 409, { messageCode, messageParams } = {})`
 - `stateErrorFields(error)`
@@ -1374,6 +1375,7 @@ Exports
 - `type ConversationTurns`
 Local functions
 - `recordNoNativeCheckpoint()`
+- `stoppedBecause(active)`
 
 ### `src/server/conversation/customEndpoint.js`
 Exports
@@ -1435,6 +1437,7 @@ Exports
 - `createConversationProcessIdentity`
 - `validateConversationOutputSchema`
 - `conversationAttachmentIds`
+- `conversationStop`
 
 ### `src/server/conversation/localExecution.js`
 Exports

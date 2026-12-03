@@ -168,12 +168,14 @@ function createConversationHandles({ entries, storage, defaultHost, events, read
         }
         return stopping.cancelDelivery(entry, context, messageId, representation);
       },
-      async cancel(input) {
+      // The stopped turn names this handle's signed-in person, or says the application's time limit stopped it.
+      async cancel(input, { timeLimit = false } = {}) {
+        if (typeof timeLimit !== "boolean") throw new TypeError("A stop's timeLimit must be true or false.");
         await events.access(context, id, "cancel", entry);
         if (entry.conversation?.commands) return entry.conversation.commands.cancel(input, context);
         await entry.pending;
         await events.access(context, id, "cancel", entry);
-        return stopping.stop(entry, context, input, representation);
+        return stopping.stop(entry, context, input, representation, { timeLimit });
       },
       async retrySave() {
         await events.access(context, id, "retrySave", entry);

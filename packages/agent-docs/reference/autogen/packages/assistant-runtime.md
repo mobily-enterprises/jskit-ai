@@ -411,6 +411,7 @@ Local functions
 - `normalizeStreamInput(payload = {})`
 - `savedMessageFields(error)`
 - `streamErrorMessageFields(error)`
+- `stoppedTurn(reason)`
 - `waitUnlessAborted(previous, signal)`
 - `isAbortError(error)`
 - `toCompactJson(value, fallback = "{}")`

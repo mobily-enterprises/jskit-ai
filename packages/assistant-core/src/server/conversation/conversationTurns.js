@@ -57,6 +57,11 @@ async function saveTools(entry, transaction, request, calls) {
   await transaction.updateTurnMetadata(request.turnId, { applicationTools: calls });
 }
 
+// A stopped turn's sentence: what the stop said when it aborted the turn (see conversationStop).
+function stoppedBecause(active) {
+  return active.controller.signal.reason?.message || "Work stopped.";
+}
+
 /**
  * Running one admitted turn: its provider run or native delivery, steering, application
  * tools, native checkpoints, and the progress it saves when it settles.
@@ -196,7 +201,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       const completedStatus = nativeOwner && active.timedOut ? "failed"
         : nativeOwner && active.controller.signal.aborted ? "cancelled" : status === "completed" ? "complete" : status;
       const completedError = nativeOwner && active.timedOut ? "The conversation request exceeded its time limit."
-        : nativeOwner && active.controller.signal.aborted ? "Work stopped." : "";
+        : nativeOwner && active.controller.signal.aborted ? stoppedBecause(active) : "";
       await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
         const written = [];
@@ -473,7 +478,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
     const status = entry.executionFailure ? "interrupted" : active.timedOut ? "failed" : active.controller.signal.aborted ? "cancelled"
       : problem?.status === "interrupted" ? "interrupted" : problem ? "failed" : initial.recovered?.status || "complete";
     const error = entry.executionFailure?.message || (active.timedOut ? "The conversation request exceeded its time limit."
-      : status === "cancelled" ? "Work stopped." : problem?.message || active.steerError || initial.recovered?.error || "");
+      : status === "cancelled" ? stoppedBecause(active) : problem?.message || active.steerError || initial.recovered?.error || "");
     entry.saveProgress = async () => {
       if (entry.conversation) {
         if (applicationTools) await toolStorage.write(entry.id, async transaction => {

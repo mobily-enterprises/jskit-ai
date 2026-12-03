@@ -1672,6 +1672,23 @@ configuration to an existing conversation is rejected; change it explicitly with
 `configure()` while the conversation is idle. Closing the runtime or disposing a
 conversation stops its current inference and releases observers, retaining history.
 
+A stopped turn says who or what stopped it, and when, the same whichever engine
+ran it. `cancel()` names the signed-in person of the handle's `context`
+(`resolveActor(context)`: its `displayName`, else its email): "Stopped by Ava
+Moretti at 2026-12-03T09:41:00.000Z.", with `errorMessageCode`
+`assistant.conversation.stoppedBy` and `errorMessageParams: { name, time }` on
+the snapshot and the `settled` event. The name comes from the server's context,
+never from `cancel()`'s input. A context with no signed-in person gives
+`stoppedByApplication` ("Stopped by the application at …"), the runtime's
+`close()` gives `stoppedOnClose` ("Stopped at …, when the application shut
+down."), and `cancel(input, { timeLimit: true })`, an application's own time
+limit, keeps "The conversation request exceeded its time limit."
+(`requestTimedOut`). `time` is a UTC instant: a browser shows it in its viewer's
+own time zone (`@jskit-ai/assistant-runtime`'s client does). `conversationStop(context,
+{ timeLimit })` from `@jskit-ai/assistant-core/server/conversation` gives the
+same `{ message, messageCode, messageParams }`. A conversation a host prepares
+(`entry.conversation.commands`) keeps its engine's own stop text.
+
 `engine` and `host` on the runtime are defaults. `open({ id, context, engine, host,
 configuration })` may choose them per conversation. A saved conversation resumes
 its saved engine when `engine` is omitted, even when the runtime default differs.

@@ -105,7 +105,7 @@ export function createClaudeCommandRun({ bound, preparation, send, interrupt }) 
     function abort() {
       if (cancellation) return;
       if (bound) {
-        cancellation = entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess("Work stopped."));
+        cancellation = entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess(signal.reason?.message || "Work stopped."));
         cancellation.then(() => completion.reject(signal.reason), error => completion.reject(error));
       } else {
         cancellation = cancel(control, { context, acquire, reportFailure }).then(() => { throw signal.reason; });
@@ -158,7 +158,7 @@ export function createClaudeCommandRun({ bound, preparation, send, interrupt }) 
     signal.removeEventListener("abort", abort);
     if (bound) {
       try {
-        if (problem || signal.aborted) await (cancellation || entry.nativeTurn.stopProcess(problem?.message || "Work stopped."));
+        if (problem || signal.aborted) await (cancellation || entry.nativeTurn.stopProcess(problem?.message || signal.reason?.message || "Work stopped."));
       } catch (error) {
         if (problem && error !== problem) error.cause ||= problem;
         problem = error;

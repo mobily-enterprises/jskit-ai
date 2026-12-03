@@ -4,7 +4,7 @@ import { AppError, createValidationError, hideDatabaseError } from "@jskit-ai/ke
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { normalizeObject, normalizeRecordId, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { resolveWorkspaceSlug } from "@jskit-ai/assistant-core/server";
-import { conversationAttachmentIds } from "@jskit-ai/assistant-core/server/conversation";
+import { conversationAttachmentIds, conversationStop } from "@jskit-ai/assistant-core/server/conversation";
 import { ASSISTANT_STREAM_EVENT_TYPES, MAX_INPUT_CHARS } from "@jskit-ai/assistant-core/shared";
 import { errorMessageFields, exposedAppErrorDetails, errorStatus } from "../support/assistantErrors.js";
 import { requireAssistantSurface } from "../support/assistantSurface.js";
@@ -48,9 +48,15 @@ function streamErrorMessageFields(error) {
   return error?.message ? errorMessageFields(error) : { params: {}, messageCode: "assistant.runtime.request.failed", messageParams: {} };
 }
 
-// A stopped turn's last error: its person's Stop, or its time limit.
+// A stopped turn's last error: its person's Stop, which says who stopped it and when (its abort reason), or its time
+// limit.
 const STOPPED_TURN = Object.freeze({ code: "assistant_stream_aborted", message: "Assistant request was cancelled.",
   params: {}, messageCode: "assistant.runtime.request.cancelled", messageParams: {}, status: 499 });
+
+function stoppedTurn(reason) {
+  return reason?.stop ? { ...STOPPED_TURN, message: reason.stop.message, messageCode: reason.stop.messageCode,
+    messageParams: reason.stop.messageParams } : STOPPED_TURN;
+}
 const TIMED_OUT_TURN = Object.freeze({ code: "assistant_turn_time_limit",
   message: "The assistant's turn reached its time limit, so it was stopped.",
   params: {}, messageCode: "assistant.runtime.request.timeLimit", messageParams: {}, status: 504 });
@@ -324,7 +330,9 @@ function createChatService({
     const conversationId = normalizeRecordId(payload.conversationId, { fallback: "" });
     const scopeKey = JSON.stringify(scope);
     const stopping = [...(conversationQueues.get(conversationId)?.turns || [])].filter(turn => turn.scopeKey === scopeKey);
-    for (const turn of stopping) turn.stop.abort();
+    // The Stop request's own signed-in person, from its context.
+    const stop = conversationStop(options.context);
+    for (const turn of stopping) turn.stop.abort(Object.assign(new Error(stop.message), { name: "AbortError", stop }));
     await Promise.all(stopping.map(turn => turn.ended));
     return { conversationId: payload.conversationId, cancelled: stopping.length > 0 };
   }
@@ -470,7 +478,7 @@ function createChatService({
     function endStream(conversationId, error, status) {
       const ending = status !== "aborted" ? { code: String(error?.code || "assistant_stream_failed"),
         message: String(error?.message || "Assistant request failed."), ...streamErrorMessageFields(error),
-        status: errorStatus(error) } : timedOut ? TIMED_OUT_TURN : STOPPED_TURN;
+        status: errorStatus(error) } : timedOut ? TIMED_OUT_TURN : stoppedTurn(signal.reason);
       streamWriter.sendError({ type: ASSISTANT_STREAM_EVENT_TYPES.ERROR, messageId: source.messageId, ...ending });
       streamWriter.sendDone({ type: ASSISTANT_STREAM_EVENT_TYPES.DONE, messageId: source.messageId, status });
       return { conversationId, messageId: source.messageId, status };
@@ -579,7 +587,8 @@ function createChatService({
           }
         });
         let cancellation;
-        const cancel = () => { cancellation ||= handle.cancel(); cancellation.catch(() => {}); };
+        // The conversation's turn says who stopped it, or that its time limit did.
+        const cancel = () => { cancellation ||= handle.cancel(undefined, { timeLimit: timedOut }); cancellation.catch(() => {}); };
         let streamed = false;
         try {
           if (!response.meta) await startStream(meta);

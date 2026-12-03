@@ -1,4 +1,5 @@
 // The refusals the conversation runtime gives its callers, and the error texts its saved state keeps.
+import { resolveActor } from "@jskit-ai/kernel/server/actions/actionContributorHelpers";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 
 /**
@@ -50,9 +51,45 @@ const STATE_ERROR_MESSAGES = Object.freeze([
   { message: "Stopped by user.", messageCode: "assistant.conversation.stoppedByUser" }
 ]);
 
+// A stopped turn's sentences, which name the stop's moment in UTC for a browser to show in its viewer's time zone.
+// The application's own stop is matched before a person's, whose name may hold " at ".
+const UTC_MOMENT = String.raw`(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)`;
+const STOP_SENTENCES = Object.freeze([
+  { pattern: new RegExp(`^Stopped by the application at ${UTC_MOMENT}\\.$`, "u"), messageCode: "assistant.conversation.stoppedByApplication",
+    params: ([, time]) => ({ time }) },
+  { pattern: new RegExp(`^Stopped at ${UTC_MOMENT}, when the application shut down\\.$`, "u"), messageCode: "assistant.conversation.stoppedOnClose",
+    params: ([, time]) => ({ time }) },
+  { pattern: new RegExp(`^Stopped by (.+) at ${UTC_MOMENT}\\.$`, "u"), messageCode: "assistant.conversation.stoppedBy",
+    params: ([, name, time]) => ({ name, time }) }
+]);
+
 function stateErrorFields(error) {
   const known = STATE_ERROR_MESSAGES.find(entry => entry.message === error);
-  return known ? { errorMessageCode: known.messageCode, errorMessageParams: {} } : {};
+  if (known) return { errorMessageCode: known.messageCode, errorMessageParams: {} };
+  for (const { pattern, messageCode, params } of STOP_SENTENCES) {
+    const match = typeof error === "string" ? pattern.exec(error) : null;
+    if (match) return { errorMessageCode: messageCode, errorMessageParams: params(match) };
+  }
+  return {};
 }
 
-export { deliveryFailure, failure, stateErrorFields };
+/**
+ * Why a turn stopped, as every engine's stopped turn says it: the signed-in person of the Stop request's context and
+ * the moment, or what stopped it when no person did. The name comes from the server's context, never from the
+ * request's input.
+ * @param {object | undefined} context The Stop request's context; none when the runtime closes.
+ * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stopped the turn.
+ * @returns {{ message: string, messageCode: string, messageParams: Record<string, string> }}
+ */
+function conversationStop(context, { timeLimit = false } = {}) {
+  const time = new Date().toISOString();
+  const person = context ? resolveActor(context) : null;
+  const name = String(person?.displayName || person?.email || person?.id || "").trim();
+  const message = timeLimit ? "The conversation request exceeded its time limit."
+    : !context ? `Stopped at ${time}, when the application shut down.`
+      : name ? `Stopped by ${name} at ${time}.` : `Stopped by the application at ${time}.`;
+  const { errorMessageCode, errorMessageParams } = stateErrorFields(message);
+  return { message, messageCode: errorMessageCode, messageParams: errorMessageParams };
+}
+
+export { conversationStop, deliveryFailure, failure, stateErrorFields };

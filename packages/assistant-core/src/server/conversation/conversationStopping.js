@@ -1,4 +1,5 @@
 import { serial } from "./conversationEvents.js";
+import { conversationStop } from "./conversationRefusals.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 
@@ -17,12 +18,16 @@ const MAX_CANCELLED_MESSAGES = 100;
 function createConversationStopping({ storage, entries, events, delivery }) {
   /**
    * @param {ConversationEntry} entry
-   * @param {object} [context]
+   * @param {object} [context] The Stop request's context, whose signed-in person the stopped turn names; none when
+   *   the runtime closes.
    * @param {object} [input]
    * @param {string} [representation]
+   * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stops the turn.
    */
-  async function stop(entry, context, input, representation) {
+  async function stop(entry, context, input, representation, options) {
     if (representation === "native") return entry.provider.cancel({ context, input, representation });
+    // Every engine's stopped turn says the same: who or what stopped it, and when.
+    const stopped = conversationStop(context, options).message;
     const active = entry.active;
     if (!active && entry.executionFailure) {
       await entry.provider.cancel();
@@ -30,11 +35,11 @@ function createConversationStopping({ storage, entries, events, delivery }) {
       if (entry.cleanupTurnId && !entry.conversation) await storage.write(entry.id, async transaction => {
         const turn = await transaction.readTurn(entry.cleanupTurnId);
         await transaction.updateTurnMetadata(entry.cleanupTurnId,
-          { runtime: { ...turn.metadata.runtime, status: "cancelled", error: "Work stopped." } });
+          { runtime: { ...turn.metadata.runtime, status: "cancelled", error: stopped } });
       });
       entry.executionFailure = null;
       entry.cleanupTurnId = null;
-      entry.error = "Work stopped.";
+      entry.error = stopped;
       return { stopped: true };
     }
     if (!active) {
@@ -43,7 +48,7 @@ function createConversationStopping({ storage, entries, events, delivery }) {
       const result = await entry.provider.cancel({ configuration: metadata.runtime.configuration, context });
       return { stopped: result?.interrupted === true || result?.operationOutcome === "interrupted" };
     }
-    active.controller.abort(new Error("Work stopped."));
+    active.controller.abort(new Error(stopped));
     await active.done;
     if (entry.executionFailure) throw entry.executionFailure;
     return { stopped: true };
