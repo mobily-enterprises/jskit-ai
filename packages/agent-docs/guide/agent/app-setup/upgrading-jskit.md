@@ -340,19 +340,38 @@ Target 37 is above Google Play's floor: since 31 August 2026 it takes new apps
 and updates only at `targetSdkVersion` 36 or higher. Move the app with
 Capacitor's own migration
 ([Capacitor's 9.0 upgrade guide](https://capacitorjs.com/docs/updating/9-0)),
-from Capacitor 7 or 8 alike, with Node.js 24 or newer, JDK 21 as `JAVA_HOME`
-and the Android SDK Platform 37 installed, then update JSKIT:
+with Node.js 24 or newer, JDK 21 as `JAVA_HOME` and the Android SDK Platform 37
+installed, then update JSKIT. From Capacitor 8:
 
 ```bash
 npm install --save-dev @capacitor/cli@^9.0.0
-npm install @capacitor/browser@^9.0.2
 npx cap migrate
+npm install @capacitor/browser@^9.0.2
 npx cap sync
 npm run jskit:update
 npm run jskit:check
 ```
 
-`npx cap migrate` moves every Capacitor package to ^9.0.0 and installs them,
+Capacitor 9's `npx cap migrate` takes only a Capacitor 8 app ("Migrate can
+only be used on Capacitor 8"), so a Capacitor 7 app migrates with Capacitor 8's
+CLI first:
+
+```bash
+npm install --save-dev @capacitor/cli@^8.0.0
+npx cap migrate
+npm install --save-dev @capacitor/cli@^9.0.0
+npx cap migrate
+npm install @capacitor/browser@^9.0.2
+npx cap sync
+npm run jskit:update
+npm run jskit:check
+```
+
+`@capacitor/browser` goes in after the migration: it peers on
+`@capacitor/core` 9, which the app has only then. `jskit check` lists these
+steps itself, starting from the lowest Capacitor major the app declares.
+
+Capacitor 9's `npx cap migrate` moves every Capacitor package to ^9.0.0 and installs them,
 raises `variables.gradle`, the Android Gradle Plugin, `google-services` and the
 Gradle wrapper (it runs `./gradlew wrapper`, which needs the JDK), removes the
 hand-named Cordova plugins module, `jcenter()`, `proguard-android.txt` and the

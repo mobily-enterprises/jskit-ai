@@ -101,7 +101,7 @@ Local functions
 Exports
 - `CAPACITOR_PACKAGES`
 - `CAPACITOR_REQUIREMENTS`
-- `capacitorMigrationSteps(requirement)`
+- `capacitorMigrationSteps(requirement, fromMajor = null)`
 - `capacitorRequirement(catalog)`
 - `checkCapacitor({ projectRoot, catalog, manifests, declaredPackageIds })`
 - `formatCapacitorReport(result)`

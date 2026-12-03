@@ -7,7 +7,7 @@
 
 ### Upgrading
 
-- An app made on Capacitor 7 or 8 (its `@capacitor/*` packages at ^7 or ^8, or an `android/` or `ios/` that Capacitor 7 or 8 wrote) moves with Capacitor's own migration before `npm run jskit:update`, which refuses it until then: `npm install --save-dev @capacitor/cli@^9.0.0`, `npm install @capacitor/browser@^9.0.2`, `npx cap migrate`, what it reports it could not do by hand, `npx cap sync`, then `npm run jskit:update` ([Upgrade JSKIT](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/upgrading-jskit#capacitor-9)). Capacitor 9's CLI needs Node.js 24 or newer.
+- An app made on Capacitor 7 or 8 (its `@capacitor/*` packages at ^7 or ^8, or an `android/` or `ios/` that Capacitor 7 or 8 wrote) moves with Capacitor's own migration before `npm run jskit:update`, which refuses it until then: from Capacitor 8, `npm install --save-dev @capacitor/cli@^9.0.0`, `npx cap migrate`, `npm install @capacitor/browser@^9.0.2`, what the migration reports it could not do by hand, `npx cap sync`, then `npm run jskit:update`; from Capacitor 7, whose app Capacitor 9's `npx cap migrate` refuses, `npm install --save-dev @capacitor/cli@^8.0.0` and `npx cap migrate` first ([Upgrade JSKIT](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/upgrading-jskit#capacitor-9)). Capacitor 9's CLI needs Node.js 24 or newer.
 - Capacitor 9's System Bars handles insets natively by default (`insetsHandling: 'native'`) and no longer sets the `--safe-area-inset-*` CSS variables; app CSS that read them reads `env(safe-area-inset-*)`, as JSKIT's screens do.
 
 ## 0.2.0 - 2026-10-29

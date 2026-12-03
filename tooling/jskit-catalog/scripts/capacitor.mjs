@@ -14,8 +14,10 @@ const DEPENDENCY_FIELDS = Object.freeze(["dependencies", "devDependencies", "pee
 // The packages `npx cap migrate` moves with the major (@capacitor/cli 9.0.0's migrate task, its libs and plugins):
 // Capacitor's own, released at Capacitor's majors. The plugins it moves to ranges of their own (inappbrowser and the like)
 // are not among them.
+// Capacitor's own libraries, whose major is the app's Capacitor major.
+const CAPACITOR_LIBRARIES = Object.freeze(["@capacitor/core", "@capacitor/cli", "@capacitor/ios", "@capacitor/android"]);
 const CAPACITOR_PACKAGES = Object.freeze([
-  "@capacitor/core", "@capacitor/cli", "@capacitor/ios", "@capacitor/android",
+  ...CAPACITOR_LIBRARIES,
   "@capacitor/action-sheet", "@capacitor/app", "@capacitor/app-launcher", "@capacitor/browser", "@capacitor/camera",
   "@capacitor/clipboard", "@capacitor/device", "@capacitor/dialog", "@capacitor/filesystem", "@capacitor/geolocation",
   "@capacitor/google-maps", "@capacitor/haptics", "@capacitor/keyboard", "@capacitor/local-notifications",
@@ -126,7 +128,9 @@ const REQUIREMENTS = Object.freeze({
         "edge to edge with the System Bars core plugin and CSS env(safe-area-inset-*)."
     }),
     // config.mobile.android in config/public.js, as the foundation patterns write it.
-    appConfig: Object.freeze({ minSdk: "26", targetSdk: "37" })
+    appConfig: Object.freeze({ minSdk: "26", targetSdk: "37" }),
+    // Google Play takes new apps and updates only at this targetSdkVersion or higher, since 31 August 2026.
+    playTargetSdk: "36"
   })
 });
 
@@ -306,8 +310,10 @@ async function appConfigFindings(root, { major, requirements }) {
         file,
         line: lineAt(text, match.index),
         rule: "capacitor/config",
-        message: `config.mobile.android.${key} is ${match[1]}; Capacitor ${major} needs ` +
-          `${least} or higher${key === "targetSdk" ? ", which Google Play also requires of new apps and updates" : ""}.`
+        message: `config.mobile.android.${key} is ${match[1]}; Capacitor ${major} needs ${least} or higher` +
+          (key === "targetSdk" && compareVersions(match[1], requirements.playTargetSdk) < 0
+            ? `, and Google Play takes new apps and updates only at ${requirements.playTargetSdk} or higher.`
+            : ".")
       });
     }
   }
@@ -514,25 +520,36 @@ async function checkCapacitor({ projectRoot, catalog, manifests, declaredPackage
     ...(await androidFindings(root, config.android, requirement, config)),
     ...(await iosFindings(root, config.ios, requirement))
   ];
-  return { ok: findings.length < 1, applies: true, findings, requirement, needing };
+  // The lowest Capacitor major the app declares for Capacitor's own packages, where its steps start.
+  const declaredMajors = manifests.flatMap((manifest) => DEPENDENCY_FIELDS.flatMap((field) =>
+    CAPACITOR_LIBRARIES.map((name) => specMajor(manifest.value?.[field]?.[name])))).filter(Number.isInteger);
+  const fromMajor = declaredMajors.length > 0 ? Math.min(...declaredMajors) : null;
+  return { ok: findings.length < 1, applies: true, findings, requirement, needing, fromMajor };
 }
 
 // What the app does to move, in order: Capacitor's own migration first, then JSKIT's update.
-function capacitorMigrationSteps(requirement) {
+// What the app does to move, in order, from the lowest Capacitor major it declares (fromMajor; null when it declares none):
+// Capacitor's own migration first, one major at a time, since each major's npx cap migrate takes only an app on the major
+// before it; then the plugins JSKIT's packages call, which peer on the new @capacitor/core; then JSKIT's update.
+function capacitorMigrationSteps(requirement, fromMajor = null) {
   const { major, range, requirements, plugins } = requirement;
   const pluginSpecs = [...plugins].map(([name, { range: pluginRange }]) => `${name}@${pluginRange}`).sort();
-  const steps = [
-    `npm install --save-dev @capacitor/cli@${range}`,
-    ...(pluginSpecs.length > 0
-      ? [`npm install ${pluginSpecs.join(" ")}   (the native plugins JSKIT's packages call, which npx cap sync builds ` +
-        "only when the app lists them)"]
-      : []),
-    "npx cap migrate",
+  const steps = [];
+  for (let step = Number.isInteger(fromMajor) ? fromMajor + 1 : major; step < major; step += 1) {
+    steps.push(`npm install --save-dev @capacitor/cli@^${step}.0.0   (Capacitor ${step + 1}'s npx cap migrate takes only a ` +
+      `Capacitor ${step} app)`, "npx cap migrate");
+  }
+  steps.push(`npm install --save-dev @capacitor/cli@${range}`, "npx cap migrate");
+  if (pluginSpecs.length > 0) {
+    steps.push(`npm install ${pluginSpecs.join(" ")}   (the native plugins JSKIT's packages call, which npx cap sync builds ` +
+      "only when the app lists them)");
+  }
+  steps.push(
     "Change by hand what cap migrate reports it could not, and each finding above it leaves, such as a Capacitor " +
       "config option the major removed or config.mobile.android in config/public.js.",
     "npx cap sync",
     "npm run jskit:update, then npm run jskit:check, which repeats this check."
-  ];
+  );
   return [
     `Move the app to Capacitor ${major} as Capacitor's upgrade guide says (${requirements.guide}), with Node.js ` +
       `${requirements.node} or newer and JDK ${requirements.jdk} or newer as JAVA_HOME:`,
@@ -552,7 +569,7 @@ function formatCapacitorReport(result) {
   return [
     ...result.findings.map(formatFinding),
     `JSKIT Capacitor: ${result.findings.length} error(s). ${needs}.`,
-    capacitorMigrationSteps(result.requirement)
+    capacitorMigrationSteps(result.requirement, result.fromMajor)
   ].join("\n");
 }
 

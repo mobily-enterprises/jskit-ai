@@ -652,7 +652,7 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
       `Cannot update while the application is not on Capacitor ${major}, which ${capacitor.needing.join(", ")} ` +
       `need${capacitor.needing.length > 1 ? "" : "s"} (@capacitor/core ${range}); nothing was changed:\n` +
       `${capacitor.findings.map((finding) => `- ${formatCapacitorFinding(finding)}`).join("\n")}\n` +
-      capacitorMigrationSteps(capacitor.requirement)
+      capacitorMigrationSteps(capacitor.requirement, capacitor.fromMajor)
     );
   }
   const catalogVersion = normalizedCatalog.versions.get(CATALOG_PACKAGE_ID);
