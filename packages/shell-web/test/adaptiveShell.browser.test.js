@@ -1612,6 +1612,18 @@ async function foldedBesideTitle(page, { bar, widths, at }) {
   return folded;
 }
 
+// The page after a resize, its layout's transitions (its navigation changing to the new size class) finished and two
+// frames drawn: until then the bar refolds as the room beside the title changes, so More actions read at once may not
+// match the bar.
+async function resizedAndSettled(page, viewport) {
+  await page.setViewportSize(viewport);
+  await page.evaluate(async () => {
+    const running = document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
+    await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+}
+
 // A long action in the bar, not its item in More actions, which a menu that keeps its content mounted has too.
 function barAction(page, testId) {
   return page.locator(".shell-page-actions-target").getByTestId(testId);
@@ -1641,10 +1653,10 @@ async function checkMediumFold(browser, t, { baseURL, path }) {
   await page.getByRole("menu").getByTestId(folded[0]).click();
   await expect(page.getByTestId("fixture-action-log")).toHaveText(folded[0].replace("fixture-long-action-", ""));
 
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await resizedAndSettled(page, { width: 1280, height: 900 });
   await expect(barAction(page, "fixture-long-action-tags")).toBeVisible();
   assert.deepEqual(await foldedByWidth(page, { bar: await readLongActionsBar(page), widths, at: `${path} widened to 1280px` }), []);
-  await page.setViewportSize({ width: 768, height: 1024 });
+  await resizedAndSettled(page, { width: 768, height: 1024 });
   await expect(barAction(page, folded[0])).toHaveCount(0);
   assert.deepEqual(await foldedByWidth(page, { bar: await readLongActionsBar(page), widths, at: `${path} at 768px again` }), folded);
 }

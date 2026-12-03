@@ -731,12 +731,17 @@ no `Authorization` header, and inside a Capacitor app no cookie either.
   again, and `close(code, reason)` ends it.
 - `signedUrl(path, { ttl })` asks `POST /api/session/link` for a link to that
   server path, signed (HMAC) for this session and user: 5 minutes, at most an
-  hour (`ttl` in seconds). It opens that path alone, by GET, and only while the
-  session lives; the server checks it before the route's own authorization.
+  hour (`ttl` in seconds). It opens that path with that query alone (changing
+  either breaks it), by GET, and only while the session lives; the server
+  checks it before the route's own authorization.
 - `frameUrl(path)` is the signed link for a frame showing one of the server's
   pages: it starts the frame's own session, in cookies a frame inside another
   site's page keeps (`SameSite=None`, `Secure`, `Partitioned`), lasting no
-  longer than the session that asked, then goes on to `path`.
+  longer than the session that asked, then goes on to `path` (a path on the
+  server's own site: no `//` or `\` after its first `/`). Only a frame starts
+  one: a browser that loads the link as a whole page (`Sec-Fetch-Dest:
+  document`) is refused (`auth.frame.frameOnly`), so a frame link sent to
+  someone cannot sign their browser in as its sender.
 
 Why: a token in an address is in every log that keeps the address; a ticket is
 spent the moment it is used, and a signed link opens one path for minutes.

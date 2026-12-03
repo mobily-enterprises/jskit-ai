@@ -253,6 +253,10 @@ Local functions
 - `memberUserIdRequiredError()`
 - `inviteIdRequiredError()`
 
+### `src/server/workspaceOwnerDeletionCheck.js`
+Exports
+- `createWorkspaceOwnerDeletionCheck({ workspaces, workspaceMemberships, systemOptions })`
+
 ### `src/server/workspacePendingInvitations/inviterNotice.js`
 Exports
 - `createInviterNotice({ inviteMailer, userProfiles, userSettings, i18n, logger })`
@@ -301,6 +305,7 @@ Exports
 
 ### `src/server/WorkspacesFeature.js`
 Exports
+- `WORKSPACES_SYSTEM_SCOPE`
 - `WorkspacesFeature`
 - `buildWorkspaceName`
 - `createWorkspaceRecords`

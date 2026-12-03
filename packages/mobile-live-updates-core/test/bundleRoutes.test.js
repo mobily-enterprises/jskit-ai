@@ -36,6 +36,11 @@ test("pin offers one version, older or newer; withdraw moves its devices back; p
   assert.deepEqual([pinned.status, pinned.bundle.version], ["revert", "1.0.0.2"]);
   assert.equal((await liveUpdates.current(device("1.0", "1.0.0.1"))).status, "update");
   assert.deepEqual(await liveUpdates.current(device("1.0", "1.0.0.2")), { status: "upToDate" });
+  // Pinned to a bundle this app is too old for: the app is told to update from the store.
+  await liveUpdates.publish(signedBundle(key, { version: "1.0.0.9", minNativeVersion: "3.0" }), OPS);
+  await liveUpdates.pin({ channel: "production", version: "1.0.0.9" }, OPS);
+  assert.deepEqual(await liveUpdates.current(device("1.0", "1.0.0.2")), { status: "updateRequired", minNativeVersion: "3.0" });
+  await liveUpdates.withdraw({ channel: "production", version: "1.0.0.9" }, OPS);
   await liveUpdates.unpin({ channel: "production" }, OPS);
   assert.equal((await liveUpdates.current(device("1.0", "1.0.0.2"))).bundle.version, "1.0.0.3");
 
@@ -54,7 +59,7 @@ test("pin offers one version, older or newer; withdraw moves its devices back; p
   await liveUpdates.pause({ channel: "production", paused: false }, OPS);
   assert.equal((await liveUpdates.current(device("1.0", "0.9"))).bundle.version, "1.0.0.4");
   const status = await liveUpdates.status({ channel: "production" }, OPS);
-  assert.deepEqual(status.bundles.map(({ version, status: state }) => `${version} ${state}`), ["1.0.0.4 active", "1.0.0.3 withdrawn", "1.0.0.2 withdrawn", "1.0.0.1 withdrawn"]);
+  assert.deepEqual(status.bundles.map(({ version, status: state }) => `${version} ${state}`), ["1.0.0.9 withdrawn", "1.0.0.4 active", "1.0.0.3 withdrawn", "1.0.0.2 withdrawn", "1.0.0.1 withdrawn"]);
 });
 
 test("publish refuses a bad signature, a swapped zip, a malformed manifest and a version already published", async (t) => {

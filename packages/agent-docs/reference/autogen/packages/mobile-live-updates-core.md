@@ -64,6 +64,10 @@ Exports
 
 ### migrations
 
+### `migrations/mobile_bundles_initial-collation.cjs`
+Exports
+- None
+
 ### `migrations/mobile_bundles_initial.cjs`
 Exports
 - None

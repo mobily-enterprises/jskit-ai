@@ -19,17 +19,26 @@ function epoch(value) {
  * Google Play: the Play Developer API as the app's service account (its JSON key), and real-time developer
  * notifications delivered by a Pub/Sub push subscription, whose token Google signs for the configured audience.
  * @param {object} options
- * @param {{ serviceAccount: { client_email: string, private_key: string, token_uri?: string }, packageName: string, notificationAudience: string }} options.settings
+ * @param {{ serviceAccount: { client_email: string, private_key: string, token_uri?: string }, packageName: string, notificationAudience: string, notificationServiceAccount: string }} options.settings
  * @param {typeof fetch} options.fetchImpl
  * @param {() => number} options.now
- * @param {(token: string) => Promise<unknown>} [options.verifyPushToken] Checks a push's token; tests give their own.
+ * @param {(token: string) => Promise<{ email?: string, email_verified?: boolean }>} [options.verifyPushToken] Checks a push's
+ *   token's signature, issuer and audience, and answers its claims; tests give their own.
  */
 function createPlayStore({ settings, fetchImpl, now, verifyPushToken }) {
   const tokenUri = settings.serviceAccount.token_uri || "https://oauth2.googleapis.com/token";
   let access = null;
   const keys = verifyPushToken ? null : createRemoteJWKSet(new URL(GOOGLE_KEYS));
-  const checkPushToken = verifyPushToken ||
-    ((token) => jwtVerify(token, keys, { issuer: [...GOOGLE_ISSUERS], audience: settings.notificationAudience }));
+  const verifySignature = verifyPushToken ||
+    (async (token) => (await jwtVerify(token, keys, { issuer: [...GOOGLE_ISSUERS], audience: settings.notificationAudience })).payload);
+  // Google signs a token for any audience for any service account that asks: only the push subscription's own account,
+  // with its email verified, is believed.
+  async function checkPushToken(token) {
+    const claims = await verifySignature(token);
+    if (claims?.email !== settings.notificationServiceAccount || claims?.email_verified !== true) {
+      throw new Error("The push's token is not the push subscription's account's.");
+    }
+  }
 
   async function accessToken() {
     const at = now();

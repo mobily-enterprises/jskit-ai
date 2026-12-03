@@ -81,7 +81,12 @@ prove it is them:
   inside the app the section gets it from the phone's Apple sheet), which the server exchanges and revokes at Apple
   (`/auth/revoke`), as Apple requires.
 
-Only after that proof, `users-core` publishes `account.deleting` (`{ userId, email }`) on `runtime.events`, so every
+Only after that proof, `users-core` publishes `account.deletion-check` (`{ userId, email }`) on `runtime.events`: a
+package or the application that must keep this account throws an error there (`console-core` refuses the console's
+owner, 409 `console.owner.deletionRefused`, since the console would otherwise pass to the next person to sign in;
+`workspaces-core` refuses someone who owns a workspace other people are active in, 409
+`workspaces.owner.deletionRefused`, since the workspace would go with them: they hand it over or remove its members
+first, while one-person workspaces go with the account), and nothing is removed. Then it publishes `account.deleting` (`{ userId, email }`), so every
 package and the application delete their own records of that user (`push-core` forgets the user's devices and
 settings), and deletes the user's profile and settings; then the provider deletes the sign-in account with its
 sessions, app tokens, identities and second factor, and the session's cookies are cleared. A refused proof deletes

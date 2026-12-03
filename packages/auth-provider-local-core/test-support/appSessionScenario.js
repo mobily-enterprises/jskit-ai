@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -97,4 +98,45 @@ async function exerciseAppSessions({ service }) {
   assert.equal(viaCookies.authenticated, false, "a token in a header never signs a cookie request in");
 }
 
-export { appRequest, exerciseAppSessions };
+/**
+ * Two refreshes with one refresh token, racing: the other request rotates the session between this one's read and its
+ * write, as two servers' transactions on MySQL or PostgreSQL can. Only one may win; the loser holds a copy of a spent
+ * token, so it is refused and the session ends, as for any reuse.
+ * @param {object} fixtures
+ * @param {object} fixtures.backend The backend under test.
+ * @param {(backend: object) => import("@jskit-ai/auth-core/server/types").AuthService} fixtures.createService
+ */
+async function exerciseRefreshRace({ backend, createService }) {
+  const hash = (token) => createHash("sha256").update(String(token)).digest("base64url");
+  let racer = null;
+  // The backend with one interleaving: before this request's rotation, the racer's rotation commits.
+  const racing = {
+    ...backend,
+    withTransaction: (work) => backend.withTransaction((tx) => work(!racer ? tx : {
+      ...tx,
+      sessions: {
+        ...tx.sessions,
+        async rotateToken(sessionId, change) {
+          const other = racer;
+          racer = null;
+          await tx.sessions.rotateToken(sessionId, { tokenHash: hash(other), previousTokenHash: change.previousTokenHash });
+          return tx.sessions.rotateToken(sessionId, change);
+        }
+      }
+    }))
+  };
+  const service = createService(racing);
+  await service.register({ email: "race@example.com", password: PASSWORD, displayName: "Race" }, null);
+  const request = appRequest();
+  const signIn = await service.login({ email: "race@example.com", password: PASSWORD }, request);
+  service.writeSessionCookies(recordingReply(request), signIn.session);
+  const { refreshToken, accessToken } = request.appSession;
+
+  racer = "the-other-request's-token";
+  await assert.rejects(service.refreshAppSession(refreshToken, appRequest()), { status: 401 }, "the request that lost the race is refused");
+  assert.equal(racer, null, "the race ran");
+  assert.equal((await service.authenticateRequest(appRequest(accessToken))).authenticated, false, "and the session ended");
+  await assert.rejects(service.refreshAppSession("the-other-request's-token", appRequest()), { status: 401 });
+}
+
+export { appRequest, exerciseAppSessions, exerciseRefreshRace };

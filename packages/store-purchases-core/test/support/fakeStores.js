@@ -90,10 +90,15 @@ function createTestPlayStore() {
   };
   const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
   const store = createPlayStore({
-    settings: { serviceAccount, packageName: BUNDLE_ID, notificationAudience: "https://app.example.com/api/store-purchases/google" },
+    settings: { serviceAccount, packageName: BUNDLE_ID, notificationAudience: "https://app.example.com/api/store-purchases/google", notificationServiceAccount: serviceAccount.client_email },
     now: () => Date.parse("2026-12-03T12:00:00Z"),
+    // Google's signature checks for each: the push subscription's own account, another account's token Google signed
+    // just as well, and one whose email Google never verified.
     verifyPushToken: async (token) => {
-      if (token !== "valid-push-token") throw new Error("bad token");
+      if (token === "valid-push-token") return { email: serviceAccount.client_email, email_verified: true };
+      if (token === "another-account-token") return { email: "attacker@evil-project.iam.gserviceaccount.com", email_verified: true };
+      if (token === "unverified-email-token") return { email: serviceAccount.client_email, email_verified: false };
+      throw new Error("bad token");
     },
     fetchImpl: async (url, init = {}) => {
       if (url === serviceAccount.token_uri) return reply(200, { access_token: "play-token", expires_in: 3600 });

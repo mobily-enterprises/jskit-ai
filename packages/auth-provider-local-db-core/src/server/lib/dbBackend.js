@@ -378,9 +378,12 @@ function sessionRecords(sessions, options) {
       return mapSession(await findOne(sessions, "previousTokenHash", tokenHash, options));
     },
     // An app session's refresh token rotates: the new hash replaces the current one, which becomes the previous.
+    // Only while the session still holds the token being rotated (previousTokenHash), in the UPDATE itself: a refresh
+    // that raced another with the same token and lost answers null, with nothing written.
     async rotateToken(sessionId, { tokenHash, previousTokenHash }) {
       const updatedAt = new Date().toISOString();
-      return mapSession(await patchExisting(sessions, sessionId, { tokenHash, previousTokenHash, updatedAt }, options));
+      return mapSession(await patchExisting(sessions, sessionId, { tokenHash, previousTokenHash, updatedAt },
+        { ...options, onlyIf: { tokenHash: previousTokenHash } }));
     },
     // Only a session's purpose and expiry change, as when a magic-link session becomes a normal one.
     // updateOptions.onlyIf changes it only while it still has those values (userId, purpose, revokedAt: null), in
@@ -646,9 +649,7 @@ async function deleteAccount(resources, identities, userId, options) {
   }
   await resources.localAuthSessions.deleteWhere({ userId: user.id }, { ...options, returning: "count" });
   await resources.localAuthRecovery.deleteWhere({ userId: user.id }, { ...options, returning: "count" });
-  for (const identity of await identities.listForUser(user.id, options)) {
-    await identities.deleteForUser(user.id, identity.provider, options);
-  }
+  await identities.deleteAllForUser(user.id, options);
   await deleteById(resources.localAuthSecondFactors, user.id, options);
   await deleteById(resources.localAuthSignInFailures, user.email, options);
   await deleteById(resources.localAuthRegistrations, user.email, options);

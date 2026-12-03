@@ -120,7 +120,10 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
       appleAuthorizationCode: String(payload.appleAuthorizationCode || "")
     }, {
       beforeDelete: async () => {
-        await events.publish({ type: "account.deleting", userId: String(profile.id), email: String(profile.email || "") });
+        const account = { userId: String(profile.id), email: String(profile.email || "") };
+        // Every package may refuse first (the console's owner, say), before any package removes anything.
+        await events.publish({ type: "account.deletion-check", ...account });
+        await events.publish({ type: "account.deleting", ...account });
         await userProfilesRepository.deleteWithSettings(profile.id);
       }
     });

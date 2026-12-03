@@ -41,7 +41,7 @@ const authSessionLinkCommand = deepFreeze({
     method: "POST",
     body: deepFreeze({
       schema: createSchema({
-        path: { type: "string", required: true, minLength: 1, maxLength: 2048, pattern: "^/(?!/)" },
+        path: { type: "string", required: true, minLength: 1, maxLength: 2048, pattern: "^/(?![/\\\\])[^\\\\]*$" },
         ttlSeconds: { type: "integer", required: false, min: 1, max: 3600 }
       }),
       mode: "create",
@@ -64,7 +64,7 @@ const authSessionFrameCommand = deepFreeze({
     method: "GET",
     query: deepFreeze({
       schema: createSchema({
-        to: { type: "string", required: true, minLength: 1, maxLength: 2048, pattern: "^/(?!/)" }
+        to: { type: "string", required: true, minLength: 1, maxLength: 2048, pattern: "^/(?![/\\\\])[^\\\\]*$" }
       }),
       mode: "patch",
       messages: AUTH_CONNECTION_MESSAGES

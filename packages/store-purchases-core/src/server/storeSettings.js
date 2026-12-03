@@ -35,7 +35,9 @@ function readStoreSettings(env) {
     google: google && Object.freeze({
       serviceAccount,
       packageName: google.STORE_GOOGLE_PACKAGE_NAME,
-      notificationAudience: google.STORE_GOOGLE_NOTIFICATION_AUDIENCE
+      notificationAudience: google.STORE_GOOGLE_NOTIFICATION_AUDIENCE,
+      // The account the Pub/Sub push subscription authenticates as: the Play service account unless the app names another.
+      notificationServiceAccount: String(env.STORE_GOOGLE_NOTIFICATION_SERVICE_ACCOUNT ?? "").trim() || String(serviceAccount.client_email || "")
     })
   });
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `POST /api/session/app/revoke` (an app's sign-out, public and a token lookup per call) is limited per client address like its refresh, 30 a minute (`config.auth.rateLimits.appSessionRevoke`); before it had no limit.
+- `GET /api/session/frame` starts a frame's session only for a frame: a browser that loads the link as a whole page (`Sec-Fetch-Dest` other than `iframe` or `frame`) is refused, 403 `auth.frame.frameOnly`, so a frame link sent to someone no longer signs their browser in as its sender.
 - The guard's session read uses `appFetch` unless given `fetchImplementation`, so inside an app it sends the app's token. Before, it used the global fetch, which inside an app carried no token, so a signed-in app read itself as signed out.
 - The launch client's `reauthorizeNatively(provider)` answers a fresh authorization code from the phone's own sheet ("" on the web), and `useAuthOAuthLaunchClient` is exported.
 - `addSignOutStep(step)` (`@jskit-ai/auth-web/client/runtime/useSignOut`): a step every sign-out runs first, while the session still holds; a failing step stops the sign-out, which shows its error and **Try again**. `@jskit-ai/push-web` uses it to forget this device's notifications.

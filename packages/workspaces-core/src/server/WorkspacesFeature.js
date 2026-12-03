@@ -15,16 +15,23 @@ import { noWorkspaceCreatedParticipant } from "./workspaceDirectory/noWorkspaceC
 import { buildWorkspaceName } from "./common/services/workspaceDirectoryService.js";
 import { createWorkspaceSettingsActions } from "./workspaceSettings/workspaceSettingsActions.js";
 import { WORKSPACES_TABLES, createWorkspaceRecords, createWorkspacesRuntime } from "./workspacesRuntime.js";
+import { createWorkspaceOwnerDeletionCheck } from "./workspaceOwnerDeletionCheck.js";
+
+// Why the feature reads across every workspace: before an account is deleted, whether its person owns a workspace others
+// are in.
+const WORKSPACES_SYSTEM_SCOPE = "check, before an account is deleted, whether its person owns a workspace other people are in";
 
 const WorkspacesFeature = defineFeature({
   id: "workspaces.core",
   domain: "workspace",
   owns: WORKSPACES_TABLES,
+  systemScope: WORKSPACES_SYSTEM_SCOPE,
   requires: {
     appRoot: "runtime.app-root",
     bootstrap: "runtime.bootstrap",
     config: "runtime.config",
     env: "runtime.env",
+    events: "runtime.events",
     http: "runtime.http",
     logger: "runtime.logger",
     userProfiles: "users.profiles",
@@ -48,6 +55,7 @@ const WorkspacesFeature = defineFeature({
    * @param {import("@jskit-ai/kernel/server/types").RuntimeBootstrap} capabilities.bootstrap
    * @param {import("@jskit-ai/kernel/server/types").RuntimeConfig} capabilities.config
    * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} capabilities.env
+   * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} capabilities.events
    * @param {import("@jskit-ai/kernel/server/types").RuntimeHttp} capabilities.http
    * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} capabilities.logger
    * @param {import("./types.js").WorkspaceInviteAcceptanceParticipant | null} capabilities.inviteAcceptanceParticipant
@@ -58,12 +66,14 @@ const WorkspacesFeature = defineFeature({
    * @param {import("@jskit-ai/users-core/server/types").UsersProfiles} capabilities.userProfiles
    * @param {import("@jskit-ai/users-core/server/types").UsersSettings} capabilities.userSettings
    * @param {import("./types.js").WorkspaceCreatedParticipant | null} capabilities.workspaceCreatedParticipant
+   * @param {(reason: string) => object} capabilities.systemContext
    */
   async setup({
     appRoot,
     bootstrap,
     config,
     env,
+    events,
     http,
     inviteAcceptanceParticipant,
     inviteEmailTemplate,
@@ -73,7 +83,8 @@ const WorkspacesFeature = defineFeature({
     resources,
     userProfiles,
     userSettings,
-    workspaceCreatedParticipant
+    workspaceCreatedParticipant,
+    systemContext
   }) {
     const records = createWorkspaceRecords(resources);
     const workspaces = createWorkspacesRuntime({
@@ -95,6 +106,13 @@ const WorkspacesFeature = defineFeature({
       workspaces: records.workspaces,
       workspaceMemberships: records.memberships
     });
+
+    // An owner of a workspace other people are in can't delete their account (users-core's account.deletion-check).
+    events.register(createWorkspaceOwnerDeletionCheck({
+      workspaces: resources.workspaces,
+      workspaceMemberships: resources.workspaceMemberships,
+      systemOptions: Object.freeze({ context: systemContext("check whether a person deleting their account owns a workspace other people are in") })
+    }));
 
     bootstrap.register({
       id: "workspaces.bootstrap",
@@ -147,6 +165,7 @@ const WorkspacesFeature = defineFeature({
 // Applications' tests build the runtime directly, from this package's public
 // feature path, on handles of the four table resources, with the optional tokens' defaults.
 export {
+  WORKSPACES_SYSTEM_SCOPE,
   WorkspacesFeature,
   buildWorkspaceName,
   createWorkspaceRecords,

@@ -254,7 +254,9 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
     if (!notification) return null;
     const { message } = notification;
     if (message.voidedPurchaseNotification) {
-      const [row] = await ledger.findByPurchaseToken(tokenHash(message.voidedPurchaseNotification.purchaseToken), systemOptions);
+      // A subscription's renewals share its purchase token; the notification names the voided order.
+      const { purchaseToken, orderId } = message.voidedPurchaseNotification;
+      const [row] = await ledger.findByPurchaseToken(tokenHash(purchaseToken), { orderId: String(orderId || "") }, systemOptions);
       const product = row ? catalogue.byStoreId("google_play", row.storeProductId) : null;
       if (!row?.attributed || !product || !row.grantReference || row.refundState) return Object.freeze({ status: "ignored" });
       return takeBack(row, product, { at: new Date(now()).toISOString(), reason: String(message.voidedPurchaseNotification.refundType ?? "voided") });
@@ -285,8 +287,8 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
     let matched;
     if (source === "google_play") {
       const orders = parseGoogleEarnings(report);
-      const rows = await ledger.findTransactions(source, orders.map((order) => order.orderId), systemOptions);
-      matched = matchGoogle(orders, rows.filter((row) => row.environment === environment), reportName);
+      const rows = await ledger.findTransactions({ source, environment, transactionIds: orders.map((order) => order.orderId) }, systemOptions);
+      matched = matchGoogle(orders, rows, reportName);
     } else {
       const rows = [];
       if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(before))) {

@@ -28,6 +28,7 @@
         "auth.extensions",
         "runtime.actions",
         "runtime.bootstrap",
+        "runtime.events",
         "runtime.http",
         "runtime.resources"
       ]

@@ -68,7 +68,9 @@ test("workspaces-core repository filters are declared on canonical resources", (
   assert.equal(workspaceResource.searchSchema.idAfter.actualField, "id");
   assert.equal(workspaceResource.searchSchema.idAfter.filterOperator, ">");
 
-  assert.deepEqual(Object.keys(workspaceMembershipsResource.searchSchema), ["workspace", "user", "users", "status"]);
+  assert.deepEqual(Object.keys(workspaceMembershipsResource.searchSchema), ["workspace", "user", "users", "status", "workspaces", "userNot"]);
+  assert.deepEqual([workspaceMembershipsResource.searchSchema.workspaces.actualField, workspaceMembershipsResource.searchSchema.workspaces.filterOperator], ["workspace_id", "in"]);
+  assert.deepEqual([workspaceMembershipsResource.searchSchema.userNot.actualField, workspaceMembershipsResource.searchSchema.userNot.filterOperator], ["user_id", "!="]);
   assert.equal(workspaceMembershipsResource.searchSchema.workspace.actualField, "workspace_id");
   assert.equal(workspaceMembershipsResource.searchSchema.user.actualField, "user_id");
   assert.equal(workspaceMembershipsResource.searchSchema.users.actualField, "user_id");

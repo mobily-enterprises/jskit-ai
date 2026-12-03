@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { noAppProfiles } from "@jskit-ai/auth-core/server/noAppProfiles";
+import { expectFlatQueries } from "@jskit-ai/resource-runtime/test";
 import { LOCAL_AUTH_DB_TABLES } from "../src/server/lib/index.js";
 import {
   ATTEMPT_COOKIE,
@@ -42,6 +43,29 @@ test("provider sign-in and linking store identities and single-use attempts in t
   // Deleting the user removes its identities with it.
   await knex(LOCAL_AUTH_DB_TABLES.users).where({ id: user.id }).delete();
   assert.equal((await knex(LOCAL_AUTH_DB_TABLES.identities).count({ count: "*" }))[0].count, 0);
+});
+
+test("deleting an account sends as many statements with 2 linked identities as with 200", async (t) => {
+  const { knex, backend } = await openSqliteLocalAuth(t);
+  const password = { algorithm: "", version: "", salt: "", hash: "" };
+  let accounts = 0;
+  await expectFlatQueries({
+    sizes: [2, 200],
+    environment: { TEST_DB_NAME: "account_deletion" },
+    knex,
+    async seed(size) {
+      accounts += 1;
+      const id = `usr_${accounts}`;
+      await backend.withTransaction((tx) => tx.users.create({ id, email: `${id}@example.test`, displayName: id, password }));
+      await knex(LOCAL_AUTH_DB_TABLES.identities).insert(Array.from({ length: size }, (_, index) => ({
+        user_id: id, provider: `provider-${index}`, provider_subject: `${id}-${index}`, email: `${id}@example.test`, created_at: new Date()
+      })));
+      return id;
+    },
+    run: (id) => backend.withTransaction((tx) => tx.users.delete(id))
+  });
+  assert.equal((await knex(LOCAL_AUTH_DB_TABLES.identities).count({ count: "*" }))[0].count, 0);
+  assert.equal((await knex(LOCAL_AUTH_DB_TABLES.users).count({ count: "*" }))[0].count, 0);
 });
 
 test("concurrent callbacks with one attempt complete at most once", async (t) => {

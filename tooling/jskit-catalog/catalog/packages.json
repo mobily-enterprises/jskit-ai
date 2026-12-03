@@ -1555,6 +1555,7 @@
             "auth.extensions",
             "runtime.actions",
             "runtime.bootstrap",
+            "runtime.events",
             "runtime.http",
             "runtime.resources"
           ]
@@ -2258,6 +2259,8 @@
             "mobile-live-updates.core"
           ],
           "requires": [
+            "runtime.env",
+            "runtime.http",
             "runtime.resources",
             "runtime.storage"
           ]
@@ -3901,6 +3904,7 @@
             "runtime.actions",
             "runtime.bootstrap",
             "runtime.database",
+            "runtime.events",
             "runtime.http",
             "runtime.resources",
             "runtime.storage",
@@ -4323,6 +4327,7 @@
             "runtime.config",
             "runtime.database",
             "runtime.env",
+            "runtime.events",
             "runtime.http",
             "runtime.logger",
             "runtime.resources",

@@ -108,6 +108,9 @@
         "invitesRequireSameEmail": {
           "invalid": "invitesRequireSameEmail must be a boolean."
         }
+      },
+      "owner": {
+        "deletionRefused": "You own a workspace other people are in. Hand it over, or remove its members, before deleting your account."
       }
     }
   }

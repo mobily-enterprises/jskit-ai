@@ -22,15 +22,16 @@ function createStoreLedger({ storePurchaseLedger, storePurchaseIntents }) {
     return rows.length ? storePurchaseLedger.patchMany(rows, options) : Promise.resolve([]);
   }
 
-  /** The rows of one Google purchase token, newest first. */
-  function findByPurchaseToken(hash, options) {
-    return storePurchaseLedger.queryAll({ filters: { purchaseTokenHash: hash }, sort: ["-purchasedAt"] }, options);
+  /** The rows of one Google purchase token, newest first; with `orderId`, only that order's. */
+  function findByPurchaseToken(hash, { orderId = "" }, options) {
+    const filters = orderId ? { purchaseTokenHash: hash, transactionIds: [orderId] } : { purchaseTokenHash: hash };
+    return storePurchaseLedger.queryAll({ filters, sort: ["-purchasedAt"] }, options);
   }
 
-  /** The rows of these transactions, for matching a report. */
-  function findTransactions(source, transactionIds, options) {
+  /** The rows of these transactions in one store environment, for matching a report. */
+  function findTransactions({ source, environment, transactionIds }, options) {
     return transactionIds.length
-      ? storePurchaseLedger.queryAll({ filters: { source, transactionIds } }, options)
+      ? storePurchaseLedger.queryAll({ filters: { source, environment, transactionIds } }, options)
       : Promise.resolve([]);
   }
 

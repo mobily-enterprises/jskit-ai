@@ -165,8 +165,9 @@ function authPolicyPlugin(deps = {}, options = {}) {
       return "";
     }
     if (query[LINK_PARAM]) {
-      const pathname = String(request.raw.url || request.url || "/").split("?")[0];
-      const linked = links ? links.verify(String(query[LINK_PARAM]), pathname) : null;
+      // What the link was signed for: the request's path and query, without the link's own parameter, which comes last.
+      const target = String(request.raw.url || request.url || "/").replace(new RegExp(`[?&]${LINK_PARAM}=[^&]*$`, "u"), "");
+      const linked = links ? links.verify(String(query[LINK_PARAM]), target) : null;
       delete query[LINK_PARAM];
       if (!linked) {
         throw createError(401, "This link has expired or is not valid.", { code: "auth.link.invalid" });

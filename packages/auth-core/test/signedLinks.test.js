@@ -16,7 +16,12 @@ test("a signed link opens its own path for its session and user until it expires
   assert.equal(createSignedLinks({ secret: "another-secret", now: () => clock }).verify(token, "/api/invoices/7/pdf"), null);
   clock += 301_000;
   assert.equal(links.verify(token, "/api/invoices/7/pdf"), null, "expired");
-  assert.equal(links.sign({ path: "/api/x?y=1", sessionId: "s", userId: "u", ttlSeconds: 99999 }).includes("&jskit_link="), true);
+  const withQuery = links.sign({ path: "/api/x?y=1", sessionId: "s", userId: "u", ttlSeconds: 99999 });
+  assert.equal(withQuery.includes("&jskit_link="), true);
+  const queryToken = new URL(withQuery, "https://a.b").searchParams.get("jskit_link");
+  assert.deepEqual(links.verify(queryToken, "/api/x?y=1"), { sessionId: "s", userId: "u" }, "the link signs its query too");
+  assert.equal(links.verify(queryToken, "/api/x?y=2"), null, "a changed query is refused");
+  assert.equal(links.verify(queryToken, "/api/x"), null);
   const capped = links.sign({ path: "/api/x", sessionId: "s", userId: "u", ttlSeconds: 99999 });
   const cappedPayload = JSON.parse(Buffer.from(new URL(capped, "https://a.b").searchParams.get("jskit_link").split(".")[0], "base64url"));
   assert.equal(cappedPayload.e - Math.floor(clock / 1000), 3600, "at most an hour");

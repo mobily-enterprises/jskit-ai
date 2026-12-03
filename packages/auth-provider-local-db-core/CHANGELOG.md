@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `sessions.rotateToken` updates only while the session's `token_hash` is still the one being rotated (`previousTokenHash`), in the UPDATE itself, and answers null when another refresh rotated it first.
 - `users.delete(userId)` deletes the account and everything that belongs to it, explicitly as well as by its foreign keys.
 - Local auth's `accountStateOf({ userId })` runs on the database backend as one select of the users table (SQLite, MariaDB/MySQL and PostgreSQL), changing no row.
 - The users repository answers `findAllByEmail(email)`, every account with the email: one or none, since the users table's email is unique. Local auth's service keys act as a user by email through it.

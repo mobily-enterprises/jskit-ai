@@ -370,6 +370,7 @@ Exports
 Exports
 - `appRequest(accessToken = "")`
 - `exerciseAppSessions({ service })`
+- `exerciseRefreshRace({ backend, createService })`
 Local functions
 - `linkRequest(linkedSession)`
 - `recordingReply(request)`

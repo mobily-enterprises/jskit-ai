@@ -41,6 +41,7 @@
         "runtime.actions",
         "runtime.bootstrap",
         "runtime.database",
+        "runtime.events",
         "runtime.http",
         "runtime.resources",
         "runtime.storage",

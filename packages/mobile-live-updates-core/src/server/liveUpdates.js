@@ -101,6 +101,10 @@ function createLiveUpdates({ bundles, channels, storage, authorize, publicKey, s
 
     if (settings?.pinnedVersion) {
       const pinned = await findVersion(channel, settings.pinnedVersion);
+      // A pinned bundle this app is too old for asks for a store update, as the channel's newest would.
+      if (pinned?.status === ACTIVE && pinned.minNativeKey > nativeKey && pinned.version !== bundleVersion) {
+        return Object.freeze({ status: "updateRequired", minNativeVersion: pinned.minNativeVersion });
+      }
       return towards(pinned?.status === ACTIVE && runsOn(pinned, nativeKey) ? pinned : null);
     }
     const compatible = { minNativeAtMost: nativeKey, maxNativeAtLeast: nativeKey };

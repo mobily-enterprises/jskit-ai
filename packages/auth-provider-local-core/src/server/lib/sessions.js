@@ -621,7 +621,11 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
         return null;
       }
       const nextRefreshToken = randomToken(36);
-      await tx.sessions.rotateToken(session.id, { tokenHash: sha256Base64url(nextRefreshToken), previousTokenHash: tokenHash });
+      // Another refresh with this token rotated the session first: a copy of it is in other hands, as for any reuse.
+      if (!(await tx.sessions.rotateToken(session.id, { tokenHash: sha256Base64url(nextRefreshToken), previousTokenHash: tokenHash }))) {
+        await tx.sessions.revoke(session.id);
+        return null;
+      }
       await noteSessionSeen(tx, session, request);
       return buildSessionPayload({ user, session, refreshToken: nextRefreshToken, secret: config.sessionSecret });
     });

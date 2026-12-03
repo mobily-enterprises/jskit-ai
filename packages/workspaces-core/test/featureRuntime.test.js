@@ -50,16 +50,19 @@ test("WorkspacesFeature assembles workspace behavior and explicit integrations",
   let workspaceRecords = null;
   let memberships = null;
   let actionCatalogue = null;
+  let eventRuntime = null;
   const probe = defineProvider({
     id: "test.workspaces.probe",
     requires: {
       actions: "runtime.actions",
+      events: "runtime.events",
       membershipsCapability: "workspaces.memberships",
       recordsCapability: "workspaces",
       workspaceCapability: "workspaces.core"
     },
-    setup({ actions, membershipsCapability, recordsCapability, workspaceCapability }) {
+    setup({ actions, events, membershipsCapability, recordsCapability, workspaceCapability }) {
       actionCatalogue = actions;
+      eventRuntime = events;
       memberships = membershipsCapability;
       workspaceRecords = recordsCapability;
       workspaces = workspaceCapability;
@@ -117,6 +120,7 @@ test("WorkspacesFeature assembles workspace behavior and explicit integrations",
   assert.equal(routes.includes("GET /api/workspace/invitations/resolve"), true);
   assert.equal(actionCatalogue.listDefinitions().length, 16);
   assert.deepEqual(bootstrap.diagnostics().contributorIds, ["workspaces.bootstrap"]);
+  assert.deepEqual(eventRuntime.diagnostics().listenerIds, ["workspaces.account-deletion-check"], "an owner of a shared workspace can't delete their account");
   assert.deepEqual(visibilityResolvers.map((entry) => entry.id), ["workspaces.visibility"]);
   assert.deepEqual(usersExtensions.diagnostics().profileSyncLifecycleContributorIds, ["workspaces.provisioning"]);
   assert.deepEqual(authExtensions.diagnostics().invitationContextResolverIds, ["workspaces.invitation"]);

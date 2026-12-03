@@ -5,7 +5,10 @@
 Owns the published JSKIT libraries, application patterns, package migrations,
 browser-facing components, server runtimes, and the human and distributed agent
 documentation. Packages expose explicit npm entry points so applications can
-compose only the capabilities they need.
+compose only the capabilities they need. Package migrations ship tables to the
+applications that install them (push devices and settings, store purchase
+intents and ledger, live bundles and channels, local accounts and sessions);
+this repository runs no database of its own, so it owns and uses none.
 
 ### Source
 - Directory `packages`
@@ -16,6 +19,7 @@ compose only the capabilities they need.
 - `genesis/program/framework/identity-and-workspaces.md`
 - `genesis/program/framework/assistant-and-integrations.md`
 - `genesis/program/framework/web-experiences.md`
+- `genesis/program/framework/phone-apps.md`
 - `genesis/program/documentation/guidance.md`
 
 ### Data owned

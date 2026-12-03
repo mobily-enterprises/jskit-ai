@@ -322,6 +322,7 @@ function buildRoutes(controller, { includeDevLoginAs = false, rateLimits = DEFAU
         { 200: authAppSessionRevokeCommand.operation.response },
         { includeValidation400: true }
       ),
+      rateLimit: rateLimits.appSessionRevoke,
       handler: (request, reply) => controller.revokeAppSession(request, reply)
     },
     {

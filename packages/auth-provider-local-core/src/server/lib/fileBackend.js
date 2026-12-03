@@ -343,9 +343,11 @@ function createTx(state, touched) {
         return clone(state.sessions.find((session) => tokenHash && session.previousTokenHash === tokenHash) || null);
       },
       // An app session's refresh token rotates: the new hash replaces the current one, which becomes the previous.
+      // Only while the session still holds the token being rotated (previousTokenHash); otherwise null, as the
+      // database backend answers a refresh that lost a race.
       async rotateToken(sessionId, { tokenHash, previousTokenHash }) {
         const session = state.sessions.find((entry) => entry.id === sessionId);
-        if (!session) {
+        if (!session || session.tokenHash !== previousTokenHash) {
           return null;
         }
         session.tokenHash = tokenHash;

@@ -111,7 +111,7 @@ defaults, per minute: `login`, `register`, `registerConfirm`,
 `loginOtpRequest`, `loginOtpVerify` and `emailChangeConfirm` 10;
 `registerConfirmationResend`, `passwordForgot` and `emailChange` 5;
 `oauthStart`, `oauthComplete`, `passSignIn`, `passwordRecovery` and `passwordReset` 20;
-`devLoginAs` and `appSessionRefresh` 30; `sessionTicket` and `sessionLink` 60. Change one in the application's server configuration;
+`devLoginAs`, `appSessionRefresh` and `appSessionRevoke` 30; `sessionTicket` and `sessionLink` 60. Change one in the application's server configuration;
 `false` removes it:
 
 ```js
@@ -1056,7 +1056,10 @@ accepts both kinds:
   cookies. The access token lives 15 minutes, as a browser's does.
 - **Refreshing:** `POST /api/session/app/refresh { refreshToken }` answers
   new tokens. The refresh token rotates on every use; a spent one presented
-  again means a copy is in other hands, so the whole session is revoked.
+  again means a copy is in other hands, so the whole session is revoked. Two
+  refreshes racing with one token (on two servers, say) are the same: the
+  rotation writes only while the session still holds the presented token, so
+  one wins and the other ends the session.
 - **Signing out:** `POST /api/session/app/revoke { refreshToken }` ends the
   session. `auth-web`'s sign-out does it, then forgets the tokens.
 
@@ -1068,7 +1071,12 @@ with `AUTH_LINK_SECRET`; staging and production without it sign none (503,
 `auth.link.unconfigured`), and development and tests make a key per process.
 A frame's signed link to `/api/session/frame?to=<path>` starts the frame's own
 session (a `frame` session, in `SameSite=None; Secure; Partitioned` cookies,
-lasting no longer than the session that asked), then redirects to `path`.
+lasting no longer than the session that asked), then redirects to `path`. A
+signed link covers its path and its query, so `to` cannot be changed; `to` is a
+path on the server's own site (no `//` or `\` after its first `/`); and a
+browser loading the link as a whole page rather than in a frame
+(`Sec-Fetch-Dest: document`) is refused (403, `auth.frame.frameOnly`), so a
+frame link sent to someone never signs their browser in as its sender.
 
 On the phone, `auth-web` does this for every HTTP client on the page (through
 `http-runtime`'s `configureAppCredentials`): the access token stays in memory,

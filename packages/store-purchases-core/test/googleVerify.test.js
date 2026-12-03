@@ -35,8 +35,38 @@ test("a notification whose push token does not check is refused; a voided purcha
   await storePurchases.confirmGooglePurchase({ productId: "credits_100", purchaseToken: "token-1" });
   const voided = play.push({ voidedPurchaseNotification: { purchaseToken: "token-1", orderId: "GPA.3300-0000-0000-00001", productType: 2, refundType: 1 } });
   assert.equal(await storePurchases.receiveGoogleNotification("Bearer forged", voided), null);
+  // Google signs any account's token for any audience: only the push subscription's own account is believed.
+  assert.equal(await storePurchases.receiveGoogleNotification("Bearer another-account-token", voided), null);
+  assert.equal(await storePurchases.receiveGoogleNotification("Bearer unverified-email-token", voided), null);
   assert.equal(await balance("own-1"), 100);
   assert.equal((await storePurchases.receiveGoogleNotification("Bearer valid-push-token", voided)).status, "refunded");
   assert.equal(await balance("own-1"), 0);
   assert.equal(published.at(-1).type, "storePurchases.refunded");
+});
+
+test("a voided Play order is the one taken back, even when the subscription's renewals share its purchase token", async (t) => {
+  const play = createTestPlayStore();
+  const { storePurchases, knex } = await startStore(t, { stores: { apple: null, google: play.store } });
+  const intent = await storePurchases.createIntent({ productId: "pro-monthly", subjectId: "own-1" }, as(1));
+  const subscription = (latestOrderId) => ({
+    latestOrderId,
+    lineItems: [{ productId: "pro_monthly", expiryTime: "2027-01-03T10:00:00Z" }],
+    subscriptionState: "SUBSCRIPTION_STATE_ACTIVE",
+    acknowledgementState: "ACKNOWLEDGEMENT_STATE_ACKNOWLEDGED",
+    externalAccountIdentifiers: { obfuscatedExternalAccountId: intent.obfuscatedAccountId },
+    startTime: "2026-11-03T10:00:00Z",
+    regionCode: "IT",
+    testPurchase: {}
+  });
+  play.record("sub-1", subscription("GPA.9"));
+  assert.equal((await storePurchases.confirmGooglePurchase({ productId: "pro_monthly", purchaseToken: "sub-1" })).status, "granted");
+  play.record("sub-1", subscription("GPA.9..0"));
+  await storePurchases.receiveGoogleNotification("Bearer valid-push-token",
+    play.push({ subscriptionNotification: { purchaseToken: "sub-1", notificationType: 2, subscriptionId: "pro_monthly" } }, "m2"));
+  assert.deepEqual((await knex("store_purchase_ledger").orderBy("transaction_id")).map((row) => row.transaction_id), ["GPA.9", "GPA.9..0"]);
+
+  const voided = play.push({ voidedPurchaseNotification: { purchaseToken: "sub-1", orderId: "GPA.9", productType: 1, refundType: 1 } }, "m3");
+  assert.equal((await storePurchases.receiveGoogleNotification("Bearer valid-push-token", voided)).status, "refunded");
+  const refunded = Object.fromEntries((await knex("store_purchase_ledger")).map((row) => [row.transaction_id, row.refund_state || ""]));
+  assert.deepEqual(refunded, { "GPA.9": "refunded", "GPA.9..0": "" });
 });

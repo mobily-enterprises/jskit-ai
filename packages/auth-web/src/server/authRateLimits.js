@@ -20,6 +20,7 @@ const DEFAULT_AUTH_RATE_LIMITS = Object.freeze({
   passwordRecovery: Object.freeze({ max: 20, timeWindow: "1 minute" }),
   passwordReset: Object.freeze({ max: 20, timeWindow: "1 minute" }),
   appSessionRefresh: Object.freeze({ max: 30, timeWindow: "1 minute" }),
+  appSessionRevoke: Object.freeze({ max: 30, timeWindow: "1 minute" }),
   sessionTicket: Object.freeze({ max: 60, timeWindow: "1 minute" }),
   sessionLink: Object.freeze({ max: 60, timeWindow: "1 minute" }),
   secondFactorSetup: Object.freeze({ max: 10, timeWindow: "1 minute" }),

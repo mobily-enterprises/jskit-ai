@@ -28,6 +28,10 @@ Exports
 Exports
 - `ConsoleFeature`
 
+### `src/server/consoleOwnerDeletionCheck.js`
+Exports
+- `createConsoleOwnerDeletionCheck({ isConsoleOwnerUserId })`
+
 ### `src/server/consoleRuntime.js`
 Exports
 - `createConsoleRuntime({ consoleSettingsRepository })`

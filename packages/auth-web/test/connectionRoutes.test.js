@@ -77,4 +77,20 @@ test("a signed-in browser asks for a stream's ticket and a signed link, and each
   assert.equal(byCookies.json().code, "auth.frame.linkRequired", "only a signed link starts a frame's session");
   const elsewhere = (await post("/api/session/link", { path: "/api/session/frame?to=%2F%2Fevil.test" })).json().url;
   assert.equal((await app.inject({ method: "GET", url: elsewhere })).statusCode, 400, "a frame goes on to the server's own paths only");
+  const backslash = (await post("/api/session/link", { path: "/api/session/frame?to=%2F%5Cevil.test" })).json().url;
+  assert.equal((await app.inject({ method: "GET", url: backslash })).statusCode, 400, "a browser reads /\\evil.test as //evil.test");
+
+  // The link signs its query too: where the frame goes on to cannot be changed.
+  const another = (await post("/api/session/link", { path: "/api/session/frame?to=%2Freports%2F7" })).json().url;
+  const retargeted = await app.inject({ method: "GET", url: another.replace("to=%2Freports%2F7", "to=%2Fsettings") });
+  assert.equal(retargeted.statusCode, 401, "a link whose query was changed is not valid");
+  assert.equal(retargeted.cookies.length, 0);
+
+  // A frame's link opened as a whole page would sign that browser in as the link's person: only a frame starts one.
+  const topLevel = (await post("/api/session/link", { path: "/api/session/frame?to=%2Freports%2F7" })).json().url;
+  const asPage = await app.inject({ method: "GET", url: topLevel, headers: { "sec-fetch-dest": "document" } });
+  assert.equal(asPage.json().code, "auth.frame.frameOnly");
+  assert.equal(asPage.cookies.length, 0);
+  const inIframe = (await post("/api/session/link", { path: "/api/session/frame?to=%2Freports%2F7" })).json().url;
+  assert.equal((await app.inject({ method: "GET", url: inIframe, headers: { "sec-fetch-dest": "iframe" } })).statusCode, 303);
 });

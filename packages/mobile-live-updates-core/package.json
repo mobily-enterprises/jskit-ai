@@ -18,6 +18,8 @@
         "mobile-live-updates.core"
       ],
       "requires": [
+        "runtime.env",
+        "runtime.http",
         "runtime.resources",
         "runtime.storage"
       ]

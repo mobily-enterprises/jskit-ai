@@ -6,7 +6,7 @@ import { createAccountSecurityActions } from "../src/server/accountSecurity/acco
 const PROFILE = { id: "7", email: "ada@example.com", authProvider: "local", authProviderUserSid: "usr_7" };
 
 /** The users' repositories and the provider as recording stand-ins: what the deletion asked of each, in order. */
-function harness({ mfaEnrolled = false, proofRefused = false } = {}) {
+function harness({ mfaEnrolled = false, proofRefused = false, veto = null } = {}) {
   const steps = [];
   const published = [];
   const userProfilesRepository = {
@@ -25,19 +25,35 @@ function harness({ mfaEnrolled = false, proofRefused = false } = {}) {
       return { ok: true, session: null };
     }
   };
-  const events = { async publish(event) { published.push(event); steps.push(["event", event.type]); } };
+  const events = {
+    async publish(event) {
+      published.push(event);
+      steps.push(["event", event.type]);
+      if (veto && event.type === "account.deletion-check") throw veto;
+    }
+  };
   const service = createService({ userSettingsRepository: {}, userProfilesRepository, authService, events });
   return { service, steps, published };
 }
 
 const user = { id: "7", email: "ada@example.com" };
 
-test("an account is deleted after its proof: the event first, then the profile, then the sign-in account", async () => {
+test("an account is deleted after its proof: the check and the event first, then the profile, then the sign-in account", async () => {
   const { service, steps, published } = harness();
   const answer = await service.deleteAccount({ secondFactorAt: "" }, user, { password: "pw" });
   assert.deepEqual(answer, { message: "Account deleted.", messageCode: "users.account.deleted", messageParams: {} });
-  assert.deepEqual(steps, [["proof", "pw"], ["event", "account.deleting"], ["deleteProfile", "7"], ["deleteAuthAccount"]]);
-  assert.deepEqual(published, [{ type: "account.deleting", userId: "7", email: "ada@example.com" }], "announced once");
+  assert.deepEqual(steps, [["proof", "pw"], ["event", "account.deletion-check"], ["event", "account.deleting"], ["deleteProfile", "7"], ["deleteAuthAccount"]]);
+  assert.deepEqual(published, [
+    { type: "account.deletion-check", userId: "7", email: "ada@example.com" },
+    { type: "account.deleting", userId: "7", email: "ada@example.com" }
+  ], "checked, then announced once");
+});
+
+test("a package that refuses the deletion at its check stops it before anything is removed or announced", async () => {
+  const refusal = Object.assign(new Error("Hand the console over first."), { status: 409, code: "console.owner.deletionRefused" });
+  const { service, steps } = harness({ veto: refusal });
+  await assert.rejects(service.deleteAccount({ secondFactorAt: "" }, user, { password: "pw" }), { status: 409, code: "console.owner.deletionRefused" });
+  assert.deepEqual(steps, [["proof", "pw"], ["event", "account.deletion-check"]]);
 });
 
 test("a refused proof deletes nothing, and an account with a second factor proves it within ten minutes", async () => {

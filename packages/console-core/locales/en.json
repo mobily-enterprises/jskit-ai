@@ -4,7 +4,8 @@
       "owner": {
         "invalidUser": "Invalid console user.",
         "authenticationRequired": "Authentication required.",
-        "forbidden": "Forbidden."
+        "forbidden": "Forbidden.",
+        "deletionRefused": "The console's owner can't delete their account: the console would pass to the next person to sign in."
       },
       "feedback": {
         "validationFailed": "Validation failed."

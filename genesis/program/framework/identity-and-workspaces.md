@@ -35,3 +35,20 @@ sign-in matches the provider subject, then an existing account's email, and
 otherwise creates the user the way registration does, so profile
 synchronization provisions it. Signed-in people link and unlink providers from
 account settings, but cannot remove their last sign-in method.
+
+Inside a phone app a sign-in answers tokens instead of cookies: a 15-minute
+access token sent as a header, and a refresh token kept in the Keychain or
+Keystore that rotates on every use, where a spent or raced token ends the
+whole session. Requests carrying an app's token are accepted only from the
+application's allowed app origins. Apple and Google can sign in from the
+phone's own sheet, whose identity token the server verifies; other providers
+sign in through the system browser and return by the app's links. Streams,
+sockets, images, downloads and frames sign in with a single-use ticket or a
+link signed for one path and query; a frame's link starts a frame's own
+session only inside a frame.
+
+A signed-in person deletes their account from inside the app with their
+password, or a sign-in within the last ten minutes, and a fresh second factor
+when enrolled; an Apple-linked account also authorizes with Apple again, whose
+grant is then revoked. Everything tied to the account goes with it, and other
+packages remove their rows on `account.deleting`.

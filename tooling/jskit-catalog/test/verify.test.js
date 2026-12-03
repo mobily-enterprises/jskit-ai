@@ -170,11 +170,14 @@ test("the JSKIT check verify runs reads the modules the app's own jskit check re
   await writeFile(path.join(where.app, "package.json"), manifest({ parts: ["shared:check", ...parts] },
     { ...scripts, "shared:check": "jskit check --manifest shared/package.json --manifest private/feature/package.json" }));
   commit(where.app, "a part that is the check with another module");
+  // Only this run's record is read: records are named by their key's hash, so the first run's could come first.
+  await rm(path.join(where.app, PASS_FOLDER), { recursive: true, force: true });
   const both = await verify(where);
   assert.deepEqual(both.order, ["jskit check . --manifest private/feature/package.json --manifest shared/package.json", ...parts]);
   assert.match(both.output, /npm run shared:check is jskit check, which ran first: not run again/u);
-  const [file] = await records(where);
-  const record = JSON.parse(await readFile(path.join(where.app, PASS_FOLDER, file), "utf8"));
+  const files = await records(where);
+  assert.equal(files.length, 1);
+  const record = JSON.parse(await readFile(path.join(where.app, PASS_FOLDER, files[0]), "utf8"));
   assert.deepEqual(record.inputs.check.manifests, ["private/feature/package.json", "shared/package.json"]);
   // A jskit:check that runs something else, or jskit check elsewhere, is not the app's plain check: verify reads none of
   // its files.

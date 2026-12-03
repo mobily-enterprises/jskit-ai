@@ -21,7 +21,15 @@ const workspaceMembershipsResource = defineTableResource({
       filterOperator: "in",
       items: { type: "string", pattern: RECORD_ID_PATTERN }
     },
-    status: { type: "string", actualField: "status", filterOperator: "=" }
+    status: { type: "string", actualField: "status", filterOperator: "=" },
+    // The memberships of these workspaces, and of everyone but one user: account deletion's owner check.
+    workspaces: {
+      type: "array",
+      actualField: "workspace_id",
+      filterOperator: "in",
+      items: { type: "string", pattern: RECORD_ID_PATTERN }
+    },
+    userNot: { type: "id", actualField: "user_id", filterOperator: "!=" }
   },
   schema: {
     workspaceId: {

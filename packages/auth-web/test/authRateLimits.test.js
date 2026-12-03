@@ -22,6 +22,12 @@ function createRefusingAuthService() {
     getCapabilities() {
       return { provider: { id: "local", label: "Local" }, features: {} };
     },
+    async refreshAppSession() {
+      throw new AppError(401, "Sign in again.", { code: "auth.session.required" });
+    },
+    async revokeAppSession() {
+      return { ok: true };
+    },
     writeSessionCookies() {},
     clearSessionCookies() {}
   };
@@ -89,4 +95,26 @@ test("a misspelt or malformed rate limit override stops startup", () => {
   assert.throws(() => resolveAuthRateLimits({ auth: { rateLimits: [] } }),
     /config\.auth\.rateLimits must be an object/u);
   assert.equal(resolveAuthRateLimits({}).login, DEFAULT_AUTH_RATE_LIMITS.login);
+});
+
+test("an app's refresh and sign-out, public and each a token lookup, are refused past their limit from one address", async (t) => {
+  const app = await startAuthWeb(t);
+  for (const [path, limit] of [["/api/session/app/refresh", DEFAULT_AUTH_RATE_LIMITS.appSessionRefresh], ["/api/session/app/revoke", DEFAULT_AUTH_RATE_LIMITS.appSessionRevoke]]) {
+    assert.ok(limit?.max > 0, `${path} has a limit`);
+    const statuses = [];
+    let last = null;
+    for (let attempt = 0; attempt < limit.max + 5; attempt += 1) {
+      last = await app.inject({
+        method: "POST",
+        url: path,
+        remoteAddress: "203.0.113.9",
+        headers: { "x-jskit-client": "app", origin: "capacitor://localhost" },
+        payload: { refreshToken: `guess-${attempt}` }
+      });
+      statuses.push(last.statusCode);
+    }
+    assert.equal(statuses.slice(0, limit.max).includes(429), false, path);
+    assert.deepEqual(statuses.slice(limit.max), Array(5).fill(429), path);
+    assert.equal(last.json().code, "kernel.http.rateLimited");
+  }
 });

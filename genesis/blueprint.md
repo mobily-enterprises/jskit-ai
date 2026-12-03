@@ -11,6 +11,14 @@ Browser history can paginate user, assistant and system messages separately,
 with reasoning and progress retained outside the message allowance. Internal
 transcript consumers can continue reading whole stored turns.
 
+Applications built from these blocks can also ship as iOS and Android apps from
+the same screens. People sign in with their phone's own sheets and stay signed
+in securely, receive notifications, buy through the app stores with exactly
+what the web purchase grants, use the camera, photos and files, open the app's
+links in the app, delete their account from inside the app, and get new screens
+without a store release, which the app's own server publishes and can withdraw.
+Checks warn developers when app code would work only in a browser.
+
 The project also publishes developer tooling and documentation that explain how
 to assemble, verify, migrate, and release those building blocks. Its public
 documentation site is the primary browsable product surface; the packages and

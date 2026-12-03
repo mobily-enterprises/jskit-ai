@@ -64,6 +64,12 @@ function registerConnectionRoutes(router, { rateLimits, service }) {
       if (request.authCredentials !== "link") {
         throw new AppError(403, "A frame's session starts from a signed link.", { code: "auth.frame.linkRequired" });
       }
+      // Opened as a whole page, the link would sign that browser in as the link's person (whoever sent it): a browser
+      // says where a request's answer goes, and only a frame's starts a frame's session.
+      const destination = String(request.headers["sec-fetch-dest"] || "");
+      if (destination && destination !== "iframe" && destination !== "frame") {
+        throw new AppError(403, "A frame's link opens only inside a frame.", { code: "auth.frame.frameOnly" });
+      }
       const { session } = await service.startFrameSession(request);
       service.writeSessionCookies(reply, session);
       reply.redirect(request.input.query.to, 303);

@@ -62,11 +62,18 @@ function createIdentityStore({ database }) {
     return Number(count || 0);
   }
 
+  /** Every identity linked to the account, in one statement. */
+  async function deleteAllForUser(userId, options) {
+    const count = await table(options).where({ user_id: String(userId || "") }).delete();
+    return Number(count || 0);
+  }
+
   return Object.freeze({
     create,
     findByProviderSubject,
     listForUser,
-    deleteForUser
+    deleteForUser,
+    deleteAllForUser
   });
 }
 

@@ -38,7 +38,7 @@ intent and `"reconcile"` for importing a report.
 | Store | Settings |
 | --- | --- |
 | App Store | `STORE_APPLE_ISSUER_ID`, `STORE_APPLE_KEY_ID`, `STORE_APPLE_PRIVATE_KEY` (an App Store Connect API key with In-App Purchase access), `STORE_APPLE_BUNDLE_ID`, `STORE_APPLE_APP_ID` (the app's numeric Apple id) |
-| Google Play | `STORE_GOOGLE_SERVICE_ACCOUNT` (a service account's JSON key with access to the app in the Play Console), `STORE_GOOGLE_PACKAGE_NAME`, `STORE_GOOGLE_NOTIFICATION_AUDIENCE` (the audience the Pub/Sub push subscription signs its token for) |
+| Google Play | `STORE_GOOGLE_SERVICE_ACCOUNT` (a service account's JSON key with access to the app in the Play Console), `STORE_GOOGLE_PACKAGE_NAME`, `STORE_GOOGLE_NOTIFICATION_AUDIENCE` (the audience the Pub/Sub push subscription signs its token for), and optionally `STORE_GOOGLE_NOTIFICATION_SERVICE_ACCOUNT` (the email of the account the push subscription authenticates as; the Play service account's when unset: a notification signed for any other account is refused) |
 
 A store is on when all of its settings are set; some without the rest stop startup.
 

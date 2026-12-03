@@ -31,7 +31,9 @@ Nothing here charges real money. Outside `APP_ENV=production` the server refuses
 3. **Notifications.** In Google Cloud Pub/Sub, create a topic, grant `google-play-developer-notifications@system.gserviceaccount.com`
    Publisher on it, and set it in the Play Console under Monetization setup → Real-time developer notifications. Add a
    push subscription to `https://<your server>/api/store-purchases/google` with authentication on, a service account of
-   your own, and an audience: that audience is `STORE_GOOGLE_NOTIFICATION_AUDIENCE`.
+   your own, and an audience: that audience is `STORE_GOOGLE_NOTIFICATION_AUDIENCE`. Use the Play service account here,
+   or name the one you use in `STORE_GOOGLE_NOTIFICATION_SERVICE_ACCOUNT` (its email): a notification signed for any
+   other account is refused, since Google signs a token for any audience for any account.
 4. **License testers.** Setup → License testing: add the testers' Google accounts. Their purchases are test purchases
    (no charge, the ledger's `sandbox` environment).
 5. **A test track.** Upload a build to Internal testing and add the same testers; Play Billing only works for an app

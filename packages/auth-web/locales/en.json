@@ -205,7 +205,8 @@
         "secureStoreMissing": "This app keeps its sign-in with {packageName}. Install it, then run npx cap sync."
       },
       "frame": {
-        "linkRequired": "A frame's session starts from a signed link."
+        "linkRequired": "A frame's session starts from a signed link.",
+        "frameOnly": "A frame's link opens only inside a frame."
       }
     }
   }

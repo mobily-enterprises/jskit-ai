@@ -38,6 +38,18 @@ test("Google's earnings report fills each order's money and lists what differs, 
     [4990, "EUR", "reported", 810, -970, 3610, "reconciled", "2026-11"]);
 });
 
+test("a production report never matches sandbox purchases, even with the same order ids", async (t) => {
+  const play = createTestPlayStore();
+  const { storePurchases, knex } = await startStore(t, { stores: { apple: null, google: play.store } });
+  await buyOnPlay(storePurchases, play, "GPA.1", "t1");
+  const input = { source: "google_play", environment: "production", reportName: "earnings_202611.csv", report: GOOGLE_REPORT, from: "2026-11-01", before: "2026-12-01" };
+  const result = await storePurchases.reconcileReport(input, OPERATOR);
+  assert.equal(result.reconciled, 0);
+  assert.deepEqual(result.differences.map((difference) => `${difference.kind} ${difference.reference}`),
+    ["missing_in_ledger GPA.1", "missing_in_ledger GPA.2", "missing_in_ledger GPA.3"]);
+  assert.equal((await knex("store_purchase_ledger").where({ transaction_id: "GPA.1" }).first()).money_status === "reconciled", false);
+});
+
 test("Apple's financial report is matched as totals per product for the period", async (t) => {
   const apple = createTestAppStore();
   const { storePurchases, knex } = await startStore(t, { stores: { apple: apple.store, google: null } });

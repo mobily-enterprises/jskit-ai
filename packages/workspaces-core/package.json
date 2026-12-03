@@ -46,6 +46,7 @@
         "runtime.config",
         "runtime.database",
         "runtime.env",
+        "runtime.events",
         "runtime.http",
         "runtime.logger",
         "runtime.resources",
