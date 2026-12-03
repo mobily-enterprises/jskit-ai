@@ -8,6 +8,7 @@ import {
 import { createMobileCapacitorRuntime } from "../src/client/runtime/mobileCapacitorRuntime.js";
 import { createAppShell } from "../src/client/native/appShell.js";
 import { createFakeCapacitorBridge, createFakeListenerPlugin } from "../src/client/native/testing.js";
+import { WEB_BRIDGE, loadCapacitorBridge } from "../src/client/native/pluginInterface.js";
 
 const WEB_APP_SHELL = createAppShell({ bridge: createFakeCapacitorBridge({ platform: "web" }) });
 import {
@@ -746,6 +747,17 @@ test("the app shell maps the phone's plugins and does the web's thing on the web
   assert.equal(await WEB_APP_SHELL.share({ text: "hi" }), false, "outside a browser with a share sheet nothing opens");
   await WEB_APP_SHELL.setBarsContent("dark");
   await WEB_APP_SHELL.hideSplash();
+});
+
+test("a web page gets the web's bridge without Capacitor's runtime, and a native app's shell gets Capacitor's", async () => {
+  assert.equal(await loadCapacitorBridge({ globalObject: {} }), WEB_BRIDGE);
+  assert.equal(await loadCapacitorBridge({ globalObject: { Capacitor: { isNativePlatform: () => false } } }), WEB_BRIDGE);
+  assert.equal(WEB_BRIDGE.getPlatform(), "web");
+  assert.equal(WEB_BRIDGE.convertFileSrc("file:///photo.jpg"), "file:///photo.jpg");
+
+  const nativeBridge = await loadCapacitorBridge({ globalObject: { Capacitor: { isNativePlatform: () => true } } });
+  assert.notEqual(nativeBridge, WEB_BRIDGE);
+  assert.equal(typeof nativeBridge.systemBars?.setStyle, "function", "Capacitor's System Bars plugin comes with it");
 });
 
 test("app API requests carry the app's version headers and a 426 reports that an update is required", async () => {

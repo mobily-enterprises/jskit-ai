@@ -42,7 +42,7 @@ Exports
 
 ### `src/client/native/appShell.js`
 Exports
-- `createAppShell({ bridge = CAPACITOR_BRIDGE, systemBars = SystemBars } = {})`
+- `createAppShell({ bridge = WEB_BRIDGE, systemBars = bridge.systemBars } = {})`
 Local functions
 - `removeNothing()`
 - `doNothing()`
@@ -66,10 +66,13 @@ Exports
 
 ### `src/client/native/pluginInterface.js`
 Exports
-- `CAPACITOR_BRIDGE`
+- `WEB_BRIDGE`
+- `loadCapacitorBridge({ globalObject = globalThis } = {})`
 - `nativePlugin(bridge, name)`
 - `pluginNotInstalled(packageName)`
 - `type CapacitorBridge`
+Local functions
+- `insideNativeApp(globalObject)`
 
 ### `src/client/native/sharedStore.js`
 Exports

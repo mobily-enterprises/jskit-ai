@@ -1,6 +1,5 @@
-import { SystemBars, SystemBarsStyle } from "@capacitor/core";
 import { browserShare, subscribeToPageVisibility } from "../browser.js";
-import { CAPACITOR_BRIDGE, nativePlugin, pluginNotInstalled } from "./pluginInterface.js";
+import { WEB_BRIDGE, nativePlugin, pluginNotInstalled } from "./pluginInterface.js";
 
 // The phone around the app's screens: the platform, the app going to the background and back, the keyboard, haptics,
 // the share sheet, the splash screen and the system bars' style. On the web each member does the web's thing or
@@ -8,6 +7,9 @@ import { CAPACITOR_BRIDGE, nativePlugin, pluginNotInstalled } from "./pluginInte
 
 // @capawesome/capacitor-app-update's AppUpdateAvailability.UPDATE_AVAILABLE.
 const PLAY_UPDATE_AVAILABLE = 2;
+// Capacitor's SystemBarsStyle.Dark and SystemBarsStyle.Light.
+const DARK_BARS_STYLE = "DARK";
+const LIGHT_BARS_STYLE = "LIGHT";
 
 function removeNothing() {}
 
@@ -15,8 +17,9 @@ async function doNothing() {}
 
 /**
  * @param {{ bridge?: import("./pluginInterface.js").CapacitorBridge, systemBars?: { setStyle: (options: { style: string }) => Promise<void> } }} [options]
+ *   The bridge loadCapacitorBridge() gives (the web's by default) and its System Bars plugin.
  */
-function createAppShell({ bridge = CAPACITOR_BRIDGE, systemBars = SystemBars } = {}) {
+function createAppShell({ bridge = WEB_BRIDGE, systemBars = bridge.systemBars } = {}) {
   const platform = bridge.getPlatform();
   const native = platform !== "web";
   /** @type {import("../types.js").CapacitorListenerPlugin | null} */
@@ -113,7 +116,7 @@ function createAppShell({ bridge = CAPACITOR_BRIDGE, systemBars = SystemBars } =
    */
   async function setBarsContent(content) {
     if (native) {
-      await systemBars.setStyle({ style: content === "light" ? SystemBarsStyle.Dark : SystemBarsStyle.Light });
+      await systemBars.setStyle({ style: content === "light" ? DARK_BARS_STYLE : LIGHT_BARS_STYLE });
     }
   }
 

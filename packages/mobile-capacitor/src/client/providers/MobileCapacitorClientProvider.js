@@ -2,7 +2,7 @@ import { defineAsyncComponent, h, readonly, ref } from "vue";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { getClientAppConfig, resolveMobileConfig } from "@jskit-ai/kernel/client";
 import { createAppShell } from "../native/appShell.js";
-import { CAPACITOR_BRIDGE, nativePlugin } from "../native/pluginInterface.js";
+import { loadCapacitorBridge, nativePlugin } from "../native/pluginInterface.js";
 import { createGlobalCapacitorAppAdapter } from "../runtime/globalCapacitorAppAdapter.js";
 import { NO_APP_HEADERS, createCapacitorAwareFetch } from "../runtime/apiRequestClient.js";
 import { createMobileCapacitorRuntime } from "../runtime/mobileCapacitorRuntime.js";
@@ -89,9 +89,11 @@ const MobileCapacitorClientProvider = defineProvider({
     mobile: "client.mobile"
   },
   /** @param {{ components: import("@jskit-ai/kernel/client/types").ClientComponents }} capabilities */
-  setup({ components }) {
+  async setup({ components }) {
+    // Capacitor's runtime loads only inside a native app; a web page gets the web's bridge without it.
+    const bridge = await loadCapacitorBridge();
     const adapter = createGlobalCapacitorAppAdapter();
-    const appShell = createAppShell();
+    const appShell = createAppShell({ bridge });
     const config = resolveMobileConfig(getClientAppConfig());
     const updateRequired = ref(false);
     const restoreFetch = installCapacitorAwareGlobalFetch({
@@ -107,25 +109,25 @@ const MobileCapacitorClientProvider = defineProvider({
       adapter,
       appShell,
       // A device plugin the app installed, by its native name, for other packages' interfaces; null on the web.
-      nativePlugin: (name) => nativePlugin(CAPACITOR_BRIDGE, name),
+      nativePlugin: (name) => nativePlugin(bridge, name),
       // A native file path (a photo, a scan, a shared file) as a URL the page can read.
-      fileUrl: (path) => CAPACITOR_BRIDGE.convertFileSrc(path),
+      fileUrl: (path) => bridge.convertFileSrc(path),
       // What other apps share into this one (`mobile.shareIn`); the runtime's share inbox holds it for the app's page.
       shareIn: createShareIn({
-        plugin: nativePlugin(CAPACITOR_BRIDGE, SHARE_TARGET),
-        fileUrl: (path) => CAPACITOR_BRIDGE.convertFileSrc(path),
+        plugin: nativePlugin(bridge, SHARE_TARGET),
+        fileUrl: (path) => bridge.convertFileSrc(path),
         // readable-check: allow no-raw-network - platform object: reads a shared file at the local address convertFileSrc gives; no server
         fetchImpl: (url) => globalThis.fetch(url),
         logger: console
       }),
       // Small values for the app's widgets and intents (config.mobile.sharedStore: group, androidWidgets).
       sharedStore: createSharedStore({
-        plugin: nativePlugin(CAPACITOR_BRIDGE, WIDGET_BRIDGE),
+        plugin: nativePlugin(bridge, WIDGET_BRIDGE),
         platform: appShell.platform,
         settings: sharedStoreSettings()
       }),
-      liveActivities: createLiveActivities({ plugin: nativePlugin(CAPACITOR_BRIDGE, LIVE_ACTIVITIES), platform: appShell.platform }),
-      appShortcuts: createAppShortcuts({ plugin: nativePlugin(CAPACITOR_BRIDGE, APP_SHORTCUTS) }),
+      liveActivities: createLiveActivities({ plugin: nativePlugin(bridge, LIVE_ACTIVITIES), platform: appShell.platform }),
+      appShortcuts: createAppShortcuts({ plugin: nativePlugin(bridge, APP_SHORTCUTS) }),
       config,
       updateRequired: readonly(updateRequired),
       oauthLaunch: createCapacitorAwareOAuthLaunchClient({
