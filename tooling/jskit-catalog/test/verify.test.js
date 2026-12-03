@@ -71,8 +71,8 @@ async function verify(where, { argv = [], env = {}, node = "v26.5.0", fail = "",
   const lines = [];
   const status = await runVerify({
     projectRoot: where.app, argv, env, nodeVersion: node, host: "test-host",
-    runCheck: async ({ projectRoot }) => {
-      order.push(`jskit check ${path.relative(where.app, projectRoot) || "."}`);
+    runCheck: async ({ projectRoot, additionalManifests }) => {
+      order.push(`jskit check ${path.relative(where.app, projectRoot) || "."}${additionalManifests.map((file) => ` --manifest ${file}`).join("")}`);
       return check();
     },
     runPart: (part) => {
@@ -155,6 +155,42 @@ test("an app that lists the JSKIT check as a part runs it once, first; a part th
   const named = await verify(where, { argv: ["tests/one.test.js"] });
   assert.deepEqual(named.calls.map(({ script, args }) => [script, args]), [["lint", ["tests/one.test.js"]]],
     "the words go to the last part that runs");
+});
+
+test("the JSKIT check verify runs reads the modules the app's own jskit check reads, its --manifest files too", async (t) => {
+  const where = await project(t);
+  const parts = ["lint", "test"];
+  // The app's jskit:check script names a module no workspace does; verify's check reads it too.
+  const scripts = { ...SCRIPTS, "jskit:check": "jskit check --manifest private/feature/package.json" };
+  await writeFile(path.join(where.app, "package.json"), manifest({ parts }, scripts));
+  commit(where.app, "a module only --manifest names");
+  assert.deepEqual((await verify(where)).order, ["jskit check . --manifest private/feature/package.json", ...parts]);
+  // A part that runs the same check with another module adds it, and is not run again.
+  await writeFile(path.join(where.app, "package.json"), manifest({ parts: ["shared:check", ...parts] },
+    { ...scripts, "shared:check": "jskit check --manifest shared/package.json --manifest private/feature/package.json" }));
+  commit(where.app, "a part that is the check with another module");
+  const both = await verify(where);
+  assert.deepEqual(both.order, ["jskit check . --manifest private/feature/package.json --manifest shared/package.json", ...parts]);
+  assert.match(both.output, /npm run shared:check is jskit check, which ran first: not run again/u);
+  const [file] = await records(where);
+  const record = JSON.parse(await readFile(path.join(where.app, PASS_FOLDER, file), "utf8"));
+  assert.deepEqual(record.inputs.check.manifests, ["private/feature/package.json", "shared/package.json"]);
+  // A jskit:check that runs something else, or jskit check elsewhere, is not the app's plain check: verify reads none of
+  // its files.
+  for (const other of ["node tooling/packages.mjs check", "jskit check --root ../other", "jskit check m3"]) {
+    await writeFile(path.join(where.app, "package.json"), manifest({ parts }, { ...SCRIPTS, "jskit:check": other }));
+    commit(where.app, other);
+    assert.deepEqual((await verify(where)).order, ["jskit check .", ...parts], other);
+  }
+});
+
+test("words for the last part, when every part is the JSKIT check, are refused before anything runs", async (t) => {
+  const where = await project(t);
+  await writeFile(path.join(where.app, "package.json"), manifest({ parts: ["jskit:check"] }, { ...SCRIPTS, "jskit:check": "jskit check" }));
+  commit(where.app, "only the check");
+  assert.deepEqual((await verify(where)).order, ["jskit check ."], "a whole run runs the check once");
+  const named = verify(where, { argv: ["tests/one.test.js"] });
+  await assert.rejects(named, /jskit verify tests\/one\.test\.js: the words go to the last part that runs, but every part in jskitVerify\.parts is jskit check, which takes no files/u);
 });
 
 test("a whole run that passed on an exact tree runs nothing again on the same tree and inputs", async (t) => {
@@ -303,7 +339,8 @@ test("the record names what it checked, and no setting's value", async (t) => {
   const record = JSON.parse(text);
   assert.equal(`${record.key}.json`, file);
   assert.equal(record.schema, "jskit.verify-pass.v2");
-  assert.deepEqual(record.inputs.check, { command: "jskit check", catalog: CATALOG_VERSION }, "the JSKIT check is part of the pass");
+  assert.deepEqual(record.inputs.check, { command: "jskit check", catalog: CATALOG_VERSION, manifests: [] },
+    "the JSKIT check is part of the pass");
   assert.equal(record.host, "test-host");
   assert.deepEqual(record.inputs.parts.map(({ script }) => script), PARTS);
   assert.equal(record.inputs.node, "v26.5.0");
