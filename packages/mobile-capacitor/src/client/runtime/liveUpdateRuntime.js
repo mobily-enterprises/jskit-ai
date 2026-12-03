@@ -8,7 +8,8 @@ import { verifyBundleSignature } from "../../shared/bundleManifest.js";
 // `resumeAfterMinutes`, and never while a form holds unsaved edits. Once the first screen is up, ready() tells the
 // plugin the bundle started well; one that does not is rolled back by the plugin, and the runtime reports either
 // outcome. Below the server's bundle floor (a 426 naming "bundle") it updates at once behind the "Updating…" screen,
-// or, with no bundle this app can run, shows "please update".
+// or, with no bundle this app can run, shows "please update". A phone that can't reach the server then stays on
+// "Updating…", which says so and offers Try again: the store has nothing newer for it.
 
 const CURRENT_PATH = "/api/mobile/bundles/current";
 const REPORT_PATH = "/api/mobile/bundles/report";
@@ -46,6 +47,8 @@ function createLiveUpdateRuntime({
   logger
 }) {
   const updating = ref(false);
+  const updateFailed = ref(false);
+  let forcing = false;
   let runningVersion = "";
   let nextSet = false;
   let awaySince = 0;
@@ -152,19 +155,33 @@ function createLiveUpdateRuntime({
     }
   }
 
-  /** Below the server's bundle floor: fetch the current bundle and start it now, or ask for a store update. */
+  /**
+   * Below the server's bundle floor: fetch the current bundle and start it now, or ask for a store update. When the
+   * server can't be reached or the bundle can't be fetched, `updateFailed` turns true and the next call tries again.
+   */
   async function forceUpdate() {
-    if (updating.value) {
+    if (forcing) {
       return;
     }
+    forcing = true;
     updating.value = true;
-    await check();
-    if (nextSet) {
-      await liveUpdate.reload();
-      return;
+    updateFailed.value = false;
+    try {
+      const status = await check();
+      if (nextSet) {
+        await liveUpdate.reload();
+      } else if (status === "failed") {
+        updateFailed.value = true;
+      } else {
+        updating.value = false;
+        onNativeUpdateRequired();
+      }
+    } catch (error) {
+      logger.warn("The live update could not start the current bundle.", error);
+      updateFailed.value = true;
+    } finally {
+      forcing = false;
     }
-    updating.value = false;
-    onNativeUpdateRequired();
   }
 
   function stop() {
@@ -175,6 +192,7 @@ function createLiveUpdateRuntime({
   // Not frozen: updating is Vue state, which reactive() and proxyRefs() need extensible.
   return {
     updating: readonly(updating),
+    updateFailed: readonly(updateFailed),
     start,
     check,
     markReady,

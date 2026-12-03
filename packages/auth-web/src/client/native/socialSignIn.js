@@ -1,4 +1,6 @@
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
+import { createTextError } from "@jskit-ai/kernel/client/i18n";
+import "../i18n.js";
 
 // Sign in with Apple and Google from the phone's own sheet, through @capgo/capacitor-social-login, which JSKIT reaches
 // through Capacitor's bridge as "SocialLogin". The sheet only collects an identity token; the server checks it against
@@ -21,6 +23,15 @@ const NATIVE_PROVIDERS = Object.freeze(["apple", "google"]);
 function createSocialSignIn({ plugin, settings }) {
   let initialized = null;
 
+  /** Initializes the plugin once; a failed initialization is tried again next time. */
+  function initialize() {
+    initialized ??= plugin.initialize(settings).catch((error) => {
+      initialized = null;
+      throw error;
+    });
+    return initialized;
+  }
+
   /** Whether the phone's own sheet signs this provider in. */
   function supports(provider) {
     return plugin !== null && NATIVE_PROVIDERS.includes(provider);
@@ -32,8 +43,7 @@ function createSocialSignIn({ plugin, settings }) {
    * @param {string} nonce
    */
   async function collect(provider, nonce) {
-    initialized ??= plugin.initialize(settings);
-    await initialized;
+    await initialize();
     const options = provider === "apple" ? { nonce, scopes: ["name", "email"] } : { nonce };
     const { result } = await plugin.login({ provider, options });
     const name = [result.profile?.givenName, result.profile?.familyName].filter(Boolean).join(" ").trim();
@@ -46,8 +56,7 @@ function createSocialSignIn({ plugin, settings }) {
    * @param {string} provider
    */
   async function authorizationCode(provider) {
-    initialized ??= plugin.initialize(settings);
-    await initialized;
+    await initialize();
     const { result } = await plugin.login({ provider, options: provider === "apple" ? { scopes: [] } : {} });
     return String(result.authorizationCode || "");
   }
@@ -83,7 +92,10 @@ async function signInWithNativeSheet({ provider, socialSignIn, request }) {
     return false;
   }
   const { nonce } = await request(AUTH_PATHS.APP_NATIVE_SIGN_IN_NONCE, { method: "POST" });
-  const { idToken, name } = await socialSignIn.collect(provider, nonce);
+  // A sheet the person closed, or one that failed, rejects with the plugin's own text, which the person never sees.
+  const { idToken, name } = await socialSignIn.collect(provider, nonce).catch(() => {
+    throw createTextError("jskit.auth.login.error.nativeSheetUnfinished");
+  });
   await request(AUTH_PATHS.APP_NATIVE_SIGN_IN, { method: "POST", body: { provider, idToken, nonce, ...(name ? { name } : {}) } });
   return true;
 }

@@ -9,6 +9,12 @@
         "tooMany": "{label} upload allows only one file.",
         "required": "{label} file is required.",
         "fieldNotAllowed": "{label} field \"{field}\" is not allowed."
+      },
+      "nativeSource": {
+        "cameraFailed": "The camera didn't open. Allow this app to use it in the device's settings, then try again.",
+        "photosFailed": "Your photos didn't open. Allow this app to use them in the device's settings, then try again.",
+        "scanFailed": "The document scanner didn't open. Try again.",
+        "filesFailed": "Your files didn't open. Try again."
       }
     }
   }

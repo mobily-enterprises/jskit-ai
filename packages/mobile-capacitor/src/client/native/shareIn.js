@@ -57,4 +57,4 @@ function createShareIn({ plugin, fileUrl, fetchImpl, logger }) {
   });
 }
 
-export { NO_SHARE_IN, SHARE_TARGET, createShareIn };
+export { SHARE_TARGET, createShareIn };

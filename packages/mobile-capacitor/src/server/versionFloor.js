@@ -1,4 +1,5 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { APP_HEADERS } from "../shared/appHeaders.js";
 import { compareVersions, isVersion } from "../shared/bundleManifest.js";
 
 // The oldest app the server still serves. An app sends its native version and platform on every request, and the
@@ -8,10 +9,6 @@ import { compareVersions, isVersion } from "../shared/bundleManifest.js";
 // says which in `x-jskit-update-required` ("native" or "bundle"). Web requests carry none of the headers and are never
 // refused.
 
-const APP_VERSION_HEADER = "x-jskit-app-version";
-const APP_PLATFORM_HEADER = "x-jskit-platform";
-const BUNDLE_VERSION_HEADER = "x-jskit-bundle-version";
-const UPDATE_REQUIRED_HEADER = "x-jskit-update-required";
 const FLOOR_VARIABLES = Object.freeze({
   ios: "APP_MIN_VERSION_IOS",
   android: "APP_MIN_VERSION_ANDROID",
@@ -45,14 +42,14 @@ const below = (version, floor) => Boolean(floor) && isVersion(version) && compar
  * @returns {"native" | "bundle" | ""}
  */
 function requiredUpdate(floors, headers) {
-  const platform = String(headers[APP_PLATFORM_HEADER] || "");
+  const platform = String(headers[APP_HEADERS.platform] || "");
   if (platform !== "ios" && platform !== "android") {
     return "";
   }
-  if (below(String(headers[APP_VERSION_HEADER] || "").trim(), floors[platform])) {
+  if (below(String(headers[APP_HEADERS.appVersion] || "").trim(), floors[platform])) {
     return "native";
   }
-  return below(String(headers[BUNDLE_VERSION_HEADER] || "").trim(), floors.bundle) ? "bundle" : "";
+  return below(String(headers[APP_HEADERS.bundleVersion] || "").trim(), floors.bundle) ? "bundle" : "";
 }
 
 /**
@@ -64,7 +61,7 @@ function requiredUpdate(floors, headers) {
 function checkAppVersion(floors, headers) {
   const update = requiredUpdate(floors, headers);
   if (update === "native") {
-    const platform = String(headers[APP_PLATFORM_HEADER]);
+    const platform = String(headers[APP_HEADERS.platform]);
     throw new AppError(426, "This version of the app is no longer supported. Update it from the store.", {
       code: "mobile_update_required",
       params: { platform, minimumVersion: floors[platform] }
@@ -79,10 +76,6 @@ function checkAppVersion(floors, headers) {
 }
 
 export {
-  APP_PLATFORM_HEADER,
-  APP_VERSION_HEADER,
-  BUNDLE_VERSION_HEADER,
-  UPDATE_REQUIRED_HEADER,
   checkAppVersion,
   compareVersions,
   readVersionFloors,

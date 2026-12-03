@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A phone source that fails other than by the person cancelling (the camera or photos refused, the scanner or file picker failing) rejects with the person's words (`jskit.uploads.nativeSource.*Failed`) instead of the plugin's own text.
+
 ## 0.2.0 - 2026-10-29
 
 - Translation ready: every user-visible text is a message key with its English in `locales/en.json`, so an app translates it by supplying translation files only. With no translations, texts and behaviour are unchanged. See the guide "Translating a JSKIT app".

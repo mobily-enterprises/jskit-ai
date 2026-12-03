@@ -1,3 +1,4 @@
+import { APP_HEADERS } from "../../shared/appHeaders.js";
 import { createTextError } from "../i18n.js";
 
 const API_ROUTE_PREFIXES = Object.freeze([
@@ -157,7 +158,7 @@ function createCapacitorAwareFetch({
     const sentInit = appHeaders === NO_APP_HEADERS ? init : withAppHeaders(input, init, appHeaders);
     const response = await fetchImpl(normalizedInput.rebuild(resolvedUrl), sentInit);
     if (response.status === 426) {
-      onUpdateRequired(response.headers.get("x-jskit-update-required") === "bundle" ? "bundle" : "native");
+      onUpdateRequired(response.headers.get(APP_HEADERS.updateRequired) === "bundle" ? "bundle" : "native");
     }
     return response;
   };

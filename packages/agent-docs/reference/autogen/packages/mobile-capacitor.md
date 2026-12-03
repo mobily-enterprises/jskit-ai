@@ -29,6 +29,8 @@ Local functions
 ### `src/client/components/AppUpdating.vue`
 Exports
 - None
+Local functions
+- `tryAgain()`
 
 ### `src/client/i18n.js`
 Exports
@@ -54,7 +56,6 @@ Local functions
 ### `src/client/native/appShortcuts.js`
 Exports
 - `APP_SHORTCUTS`
-- `NO_APP_SHORTCUTS`
 - `createAppShortcuts({ plugin })`
 - `type AppShortcut`
 - `type AppShortcuts`
@@ -64,7 +65,6 @@ Local functions
 ### `src/client/native/liveActivities.js`
 Exports
 - `LIVE_ACTIVITIES`
-- `NO_LIVE_ACTIVITIES`
 - `createLiveActivities({ plugin, platform })`
 - `type LiveActivities`
 
@@ -89,14 +89,12 @@ Local functions
 ### `src/client/native/sharedStore.js`
 Exports
 - `MAX_VALUE_BYTES`
-- `NO_SHARED_STORE`
 - `WIDGET_BRIDGE`
 - `createSharedStore({ plugin, platform, settings })`
 - `type SharedStore`
 
 ### `src/client/native/shareIn.js`
 Exports
-- `NO_SHARE_IN`
 - `SHARE_TARGET`
 - `createShareIn({ plugin, fileUrl, fetchImpl, logger })`
 - `type SharedContent`
@@ -206,10 +204,6 @@ Exports
 
 ### `src/server/versionFloor.js`
 Exports
-- `APP_PLATFORM_HEADER`
-- `APP_VERSION_HEADER`
-- `BUNDLE_VERSION_HEADER`
-- `UPDATE_REQUIRED_HEADER`
 - `checkAppVersion(floors, headers)`
 - `compareVersions`
 - `readVersionFloors(env)`
@@ -219,13 +213,15 @@ Local functions
 
 ### `src/server/wellKnown.js`
 Exports
-- `ANDROID_PATH`
-- `APPLE_PATH`
 - `readWellKnownFiles(config, env)`
 - `registerWellKnownRoutes(fastify, files)`
 Local functions
 - `appleAppSiteAssociation({ teamId, bundleId })`
 - `assetLinks({ packageName, fingerprints })`
+
+### `src/shared/appHeaders.js`
+Exports
+- `APP_HEADERS`
 
 ### `src/shared/bundleManifest.js`
 Exports

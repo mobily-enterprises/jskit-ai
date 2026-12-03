@@ -44,7 +44,12 @@ test("a password account is deleted only with its password, after the applicatio
   const before = [];
   const beforeDelete = async (account) => before.push(account);
 
-  await assert.rejects(local.deleteAccount(browser(session), { password: "wrong" }, { beforeDelete }), { status: 400, code: "auth.local.account.passwordInvalid" });
+  await assert.rejects(local.deleteAccount(browser(session), { password: "wrong" }, { beforeDelete }), {
+    status: 400,
+    code: "auth.local.account.passwordInvalid",
+    // Named on the password field, so the person sees it beside the field they typed it in.
+    details: { fieldErrors: { password: "That password isn't right." }, fieldErrorCodes: { password: { code: "auth.local.account.passwordInvalid", params: {} } } }
+  });
   await assert.rejects(local.deleteAccount({ headers: {}, cookies: {} }, { password: PASSWORD }, { beforeDelete }), { status: 401 });
   assert.deepEqual(before, [], "a refused proof deletes nothing");
   assert.equal((await local.authenticateRequest(browser(session))).authenticated, true);

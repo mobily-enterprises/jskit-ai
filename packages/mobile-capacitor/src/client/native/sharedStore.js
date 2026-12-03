@@ -77,4 +77,4 @@ function createSharedStore({ plugin, platform, settings }) {
   });
 }
 
-export { MAX_VALUE_BYTES, NO_SHARED_STORE, WIDGET_BRIDGE, createSharedStore };
+export { MAX_VALUE_BYTES, WIDGET_BRIDGE, createSharedStore };

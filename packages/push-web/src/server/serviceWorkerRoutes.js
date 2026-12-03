@@ -21,4 +21,4 @@ function registerServiceWorkerRoutes(router) {
   });
 }
 
-export { SERVICE_WORKER_PATH, registerServiceWorkerRoutes };
+export { registerServiceWorkerRoutes };

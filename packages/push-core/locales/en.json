@@ -2,13 +2,15 @@
   "jskit": {
     "push": {
       "device": {
-        "endpointRefused": "This browser's push service is not one the server sends to.",
-        "keysRequired": "A browser's subscription needs its keys.",
-        "taken": "This browser's subscription belongs to another account."
+        "endpointRefused": "This browser's notification service isn't one this app sends to. Try another browser.",
+        "keysRequired": "This browser's notification subscription is incomplete. Turn notifications off and on again.",
+        "taken": "Another account gets notifications in this browser. Sign in as that account and turn them off here, then try again."
       },
       "settings": {
         "quietHoursIncomplete": "Quiet hours need both a start and an end.",
-        "timeZoneInvalid": "This time zone is not one the server knows."
+        "quietFromRequired": "Choose when quiet hours start.",
+        "quietToRequired": "Choose when quiet hours end.",
+        "timeZoneInvalid": "This device's time zone isn't one the server knows, so quiet hours can't be saved. Leave quiet hours empty, or change the device's time zone."
       }
     }
   }

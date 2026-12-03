@@ -2,7 +2,10 @@
   "jskit": {
     "storePurchases": {
       "device": {
-        "unavailable": "Purchases are made in the app from the App Store or Google Play."
+        "unavailable": "Purchases are made in the app from the App Store or Google Play.",
+        "offersFailed": "The store's prices didn't load. Check the connection, then try again.",
+        "purchaseUnfinished": "The store didn't finish the purchase. Try again.",
+        "restoreFailed": "The store didn't restore your purchases. Check the connection, then try again."
       }
     }
   }

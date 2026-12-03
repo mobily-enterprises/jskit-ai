@@ -47,6 +47,8 @@ function phone({ answers, ready = { previousBundleId: null, currentBundleId: nul
     async fetchServer(path, init = {}) {
       requests.push(`${init.method || "GET"} ${path}${init.body ? ` ${init.body}` : ""}`);
       const answer = path.startsWith("/api/mobile/bundles/current") ? pending.shift() : { ok: true };
+      // An Error stands for a phone that can't reach the server.
+      if (answer instanceof Error) throw answer;
       return { ok: true, status: 200, json: async () => answer };
     },
     serverAddress: (path) => `https://api.example.com${path}`,
@@ -127,6 +129,16 @@ test("below the bundle floor it applies the current bundle at once, or asks for 
   await tooOld.runtime.forceUpdate();
   assert.equal(tooOld.runtime.updating.value, false);
   assert.ok(tooOld.nativeUpdates() >= 1);
+});
+
+test("below the bundle floor without a connection it stays on Updating, says so, and Try again finishes the update", async () => {
+  const app = phone({ answers: [new TypeError("Failed to fetch"), { status: "update", bundle: offered("2.0.0.5", { id: "9" }) }] });
+  await app.runtime.forceUpdate();
+  assert.deepEqual([app.runtime.updating.value, app.runtime.updateFailed.value, app.nativeUpdates()], [true, true, 0],
+    "no store update is asked for: the store has nothing newer for a phone that is only offline");
+  await app.runtime.forceUpdate();
+  assert.equal(app.runtime.updateFailed.value, false);
+  assert.deepEqual(app.calls.slice(-2), ["next 9", "reload"]);
 });
 
 test("on the web, without the plugin, it asks nothing and does nothing", async () => {

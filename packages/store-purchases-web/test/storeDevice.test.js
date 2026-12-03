@@ -82,3 +82,16 @@ test("offers show the store's own prices; restoring confirms each purchase again
   assert.deepEqual(server.sent.at(-1), ["POST", "/api/store-purchases/apple/transactions", { signedTransaction: "jws-7" }]);
   assert.equal(createStoreDevice({ plugin: null, platform: "ios" }).available, false);
 });
+
+test("a store sheet that fails or is closed, a failed restore and prices that don't load say so in the person's words", async () => {
+  const plugin = {
+    ...fakeNativePurchases({}),
+    async getProducts() { throw new Error("BillingClient: SERVICE_UNAVAILABLE"); },
+    async purchaseProduct() { throw new Error("USER_CANCELED (code 1)"); },
+    async restorePurchases() { throw new Error("SKErrorDomain error 0."); }
+  };
+  const device = createStoreDevice({ plugin, platform: "android" });
+  await assert.rejects(device.offers(PRODUCTS), { message: "The store's prices didn't load. Check the connection, then try again." });
+  await assert.rejects(device.purchase(PRODUCTS[0], "token"), { message: "The store didn't finish the purchase. Try again." });
+  await assert.rejects(device.restore(), { message: "The store didn't restore your purchases. Check the connection, then try again." });
+});

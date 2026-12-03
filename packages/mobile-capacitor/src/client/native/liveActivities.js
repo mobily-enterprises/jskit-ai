@@ -67,4 +67,4 @@ function createLiveActivities({ plugin, platform }) {
   });
 }
 
-export { LIVE_ACTIVITIES, NO_LIVE_ACTIVITIES, createLiveActivities };
+export { LIVE_ACTIVITIES, createLiveActivities };

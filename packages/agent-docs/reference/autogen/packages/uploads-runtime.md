@@ -14,6 +14,10 @@ Use this on demand; do not load the full index at startup.
 
 ### src
 
+### `src/client/i18n.js`
+Exports
+- `createTextError`
+
 ### `src/client/index.js`
 Exports
 - `NO_NATIVE_SOURCE`

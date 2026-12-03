@@ -18,15 +18,11 @@ Use this on demand; do not load the full index at startup.
 Exports
 - None
 Local functions
-- `request(path, options)`
-- `deviceLabel(device)`
-- `formBody()`
-- `showSettings(settings)`
-- `load()`
-- `toggleDevice(on)`
-- `setKind(id, on)`
-- `save()`
-- `removeDevice(id)`
+- `report(message)`
+
+### `src/client/composables/usePushSettings.js`
+Exports
+- `usePushSettings({ push, request, timeZone, report })`
 
 ### `src/client/i18n.js`
 Exports
@@ -95,5 +91,4 @@ Exports
 
 ### `src/server/serviceWorkerRoutes.js`
 Exports
-- `SERVICE_WORKER_PATH`
 - `registerServiceWorkerRoutes(router)`

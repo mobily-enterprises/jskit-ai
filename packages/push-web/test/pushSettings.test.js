@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { watch } from "vue";
+import { usePushSettings } from "../src/client/composables/usePushSettings.js";
+
+// The notifications section's states, driven as the person drives them: what stays on screen while the device switch
+// and the device list change, the words of each failure, and a refusal shown beside the field it is about.
+
+const SETTINGS = Object.freeze({ kindsOff: [], showText: true, quietFrom: null, quietTo: null });
+const PHONE = Object.freeze({ id: "7", kind: "apns", label: "Ada's iPhone" });
+
+/** The section over a server answering `routes` ("GET /api/push" and so on), with the calls it got. */
+function section(routes = {}, { current = null } = {}) {
+  const calls = [];
+  const reported = [];
+  const answers = {
+    "GET /api/push": () => ({ devices: [PHONE], settings: SETTINGS, publicKey: "key" }),
+    ...routes
+  };
+  const request = async (path, options = {}) => {
+    calls.push(`${options.method || "GET"} ${path}`);
+    const answer = answers[`${options.method || "GET"} ${path}`];
+    if (!answer) throw new Error(`No answer for ${options.method} ${path}`);
+    return answer(options);
+  };
+  const push = {
+    available: true,
+    kinds: [],
+    current: async () => current,
+    permission: async () => "granted",
+    enable: async () => {},
+    disable: async () => {}
+  };
+  return { calls, reported, settings: usePushSettings({ push, request, timeZone: "Europe/Rome", report: (message) => reported.push(message) }) };
+}
+
+const refusal = (fields = {}) => Object.assign(new Error(""), fields);
+
+test("turning this device on keeps the form on screen and the quiet hours the person was typing", async () => {
+  const { settings } = section();
+  await settings.load();
+  settings.form.quietFrom = "22:00";
+  settings.form.quietTo = "07:00";
+  const statuses = [];
+  const stop = watch(settings.status, (status) => statuses.push(status));
+  await settings.toggleDevice(true);
+  stop();
+  assert.deepEqual(statuses, [], "the section never went back to its skeleton");
+  assert.deepEqual([settings.form.quietFrom, settings.form.quietTo, settings.hasUnsavedEdits.value], ["22:00", "07:00", true]);
+});
+
+test("removing a device keeps the form's edits, and a device is removed once however often Remove is pressed", async () => {
+  const { calls, settings } = section({ "DELETE /api/push/devices/7": () => ({ ok: true }) });
+  await settings.load();
+  settings.form.showText = false;
+  await Promise.all([settings.removeDevice("7"), settings.removeDevice("7")]);
+  assert.equal(calls.filter((call) => call === "DELETE /api/push/devices/7").length, 1);
+  assert.deepEqual([settings.status.value, settings.form.showText], ["ready", false]);
+});
+
+test("a failed save says the settings weren't saved, and a failed removal that the device wasn't", async () => {
+  const { settings, reported } = section({
+    "PUT /api/push/settings": () => { throw refusal(); },
+    "DELETE /api/push/devices/7": () => { throw refusal(); }
+  });
+  await settings.load();
+  await settings.save();
+  await settings.removeDevice("7");
+  assert.deepEqual(reported, ["Your notification settings weren't saved. Try again.", "Ada's iPhone wasn't removed. Try again."]);
+});
+
+test("quiet hours with one end refused show beside the empty field, not above the form", async () => {
+  const quietRefusal = refusal({
+    message: "Quiet hours need both a start and an end.",
+    code: "push.settings.quietHoursIncomplete",
+    details: { fieldErrors: { quietTo: "Choose when quiet hours end." } }
+  });
+  const { settings, reported } = section({ "PUT /api/push/settings": () => { throw quietRefusal; } });
+  await settings.load();
+  settings.form.quietFrom = "22:00";
+  await settings.save();
+  assert.deepEqual([settings.fieldErrors.value, reported], [{ quietTo: "Choose when quiet hours end." }, []]);
+  settings.form.quietTo = "07:00";
+  assert.deepEqual(settings.fieldErrors.value, {}, "the field's error goes once the person fills it");
+});

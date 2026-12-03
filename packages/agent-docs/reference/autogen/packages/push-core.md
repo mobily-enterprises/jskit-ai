@@ -61,7 +61,6 @@ Local functions
 
 ### `src/server/pushSettings.js`
 Exports
-- `DEFAULT_SETTINGS`
 - `createPushSettings({ pushSettings })`
 - `inQuietHours(settings, at)`
 - `settingsOf(row)`

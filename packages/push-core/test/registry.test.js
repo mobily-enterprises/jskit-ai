@@ -69,7 +69,14 @@ test("settings save once per person, check quiet hours and time zone, and defaul
   assert.deepEqual(saved, { kindsOff: ["mention"], showText: false, quietFrom: "22:00", quietTo: "07:00", timeZone: "Europe/Rome" });
   await push.updateSettings({ kindsOff: [], showText: true }, as(1));
   assert.deepEqual((await push.readOverview(as(1))).settings.quietFrom, null);
-  await assert.rejects(push.updateSettings({ kindsOff: [], showText: true, quietFrom: "22:00" }, as(1)), { code: "push.settings.quietHoursIncomplete" });
+  // The refusal names the empty end, so the person sees it beside that field.
+  await assert.rejects(push.updateSettings({ kindsOff: [], showText: true, quietFrom: "22:00" }, as(1)), {
+    code: "push.settings.quietHoursIncomplete",
+    details: { fieldErrors: { quietTo: "Choose when quiet hours end." }, fieldErrorCodes: { quietTo: { code: "push.settings.quietToRequired", params: {} } } }
+  });
+  await assert.rejects(push.updateSettings({ kindsOff: [], showText: true, quietTo: "07:00" }, as(1)), {
+    details: { fieldErrors: { quietFrom: "Choose when quiet hours start." }, fieldErrorCodes: { quietFrom: { code: "push.settings.quietFromRequired", params: {} } } }
+  });
   await assert.rejects(push.updateSettings({ kindsOff: [], showText: true, timeZone: "Mars/Olympus" }, as(1)), { code: "push.settings.timeZoneInvalid" });
 });
 

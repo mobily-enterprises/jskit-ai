@@ -53,4 +53,4 @@ function createAppShortcuts({ plugin }) {
   });
 }
 
-export { APP_SHORTCUTS, NO_APP_SHORTCUTS, createAppShortcuts };
+export { APP_SHORTCUTS, createAppShortcuts };

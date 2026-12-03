@@ -90,4 +90,4 @@ function registerLiveUpdateRoutes(router, { liveUpdates }) {
   operator("GET", LIVE_UPDATE_PATHS.STATUS, ACTION_STATUS, statusInput, "List a channel's live bundles and what devices reported.");
 }
 
-export { LIVE_UPDATE_PATHS, registerLiveUpdateRoutes };
+export { registerLiveUpdateRoutes };

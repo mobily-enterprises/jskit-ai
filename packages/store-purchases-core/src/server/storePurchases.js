@@ -320,4 +320,4 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
   });
 }
 
-export { EVENTS as STORE_PURCHASE_EVENTS, createStorePurchases };
+export { createStorePurchases };

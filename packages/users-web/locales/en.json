@@ -96,6 +96,7 @@
         "password": "Password",
         "passwordHint": "If you sign in with Google or Apple, leave it empty: a recent sign-in confirms it's you.",
         "confirm": "Delete my account for good",
+        "deleting": "Deleting your account…",
         "cancel": "Cancel",
         "failed": "Your account wasn't deleted. Try again."
       }

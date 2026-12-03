@@ -72,4 +72,4 @@ function registerWellKnownRoutes(fastify, files) {
   }
 }
 
-export { ANDROID_PATH, APPLE_PATH, readWellKnownFiles, registerWellKnownRoutes };
+export { readWellKnownFiles, registerWellKnownRoutes };

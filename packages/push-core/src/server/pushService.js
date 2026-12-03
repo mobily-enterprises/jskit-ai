@@ -54,10 +54,10 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
     const userId = resolveActorId(options.context);
     if (input.kind === "webpush") {
       if (!isPushServiceEndpoint(input.token)) {
-        throw new AppError(400, "This browser's push service is not one the server sends to.", { code: "push.device.endpointRefused" });
+        throw new AppError(400, "This browser's notification service isn't one this app sends to. Try another browser.", { code: "push.device.endpointRefused" });
       }
       if (!input.p256dh || !input.auth) {
-        throw new AppError(400, "A browser's subscription needs its keys.", { code: "push.device.keysRequired" });
+        throw new AppError(400, "This browser's notification subscription is incomplete. Turn notifications off and on again.", { code: "push.device.keysRequired" });
       }
     }
     const seenAt = new Date(now()).toISOString();
@@ -74,7 +74,7 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
     if (existing) {
       const anotherPerson = String(existing.userId) !== String(userId);
       if (anotherPerson && input.kind === "webpush" && (existing.p256dh !== input.p256dh || existing.auth !== input.auth)) {
-        throw new AppError(409, "This browser's subscription belongs to another account.", { code: "push.device.taken" });
+        throw new AppError(409, "Another account gets notifications in this browser. Sign in as that account and turn them off here, then try again.", { code: "push.device.taken" });
       }
       return deviceOf(await devices.update(existing.id, anotherPerson ? { ...fields, userId } : fields, systemOptions));
     }
@@ -98,10 +98,14 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
   /** @param {import("./types.js").PushSettingsInput} input */
   async function updateSettings(input, options) {
     if (Boolean(input.quietFrom) !== Boolean(input.quietTo)) {
-      throw new AppError(400, "Quiet hours need both a start and an end.", { code: "push.settings.quietHoursIncomplete" });
+      // The refusal names the empty end, so the person sees it beside that field.
+      const details = input.quietFrom
+        ? { fieldErrors: { quietTo: "Choose when quiet hours end." }, fieldErrorCodes: { quietTo: { code: "push.settings.quietToRequired", params: {} } } }
+        : { fieldErrors: { quietFrom: "Choose when quiet hours start." }, fieldErrorCodes: { quietFrom: { code: "push.settings.quietFromRequired", params: {} } } };
+      throw new AppError(400, "Quiet hours need both a start and an end.", { code: "push.settings.quietHoursIncomplete", details });
     }
     if (input.timeZone && !validTimeZone(input.timeZone)) {
-      throw new AppError(400, "This time zone is not one the server knows.", { code: "push.settings.timeZoneInvalid" });
+      throw new AppError(400, "This device's time zone isn't one the server knows, so quiet hours can't be saved. Leave quiet hours empty, or change the device's time zone.", { code: "push.settings.timeZoneInvalid" });
     }
     return settings.saveMine({
       kindsOff: [...new Set(input.kindsOff)],

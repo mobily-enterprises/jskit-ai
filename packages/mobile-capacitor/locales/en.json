@@ -35,7 +35,10 @@
       },
       "updating": {
         "title": "Updating…",
-        "body": "Getting the latest version of this app's screens. It starts again in a moment."
+        "body": "Getting the latest version of this app's screens. It starts again in a moment.",
+        "failed": "The latest screens didn't download. Check the connection, then try again.",
+        "tryAgain": "Try again",
+        "trying": "Trying again…"
       }
     }
   }

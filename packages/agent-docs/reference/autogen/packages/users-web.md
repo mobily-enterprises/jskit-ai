@@ -17,9 +17,6 @@ Use this on demand; do not load the full index at startup.
 ### `src/client/account-settings/DeleteAccountSection.vue`
 Exports
 - None
-Local functions
-- `request(body)`
-- `deleteAccount()`
 
 ### `src/client/account-settings/sections.js`
 Exports
@@ -95,6 +92,10 @@ Exports
 ### `src/client/composables/useAccountSettingsRuntime.js`
 Exports
 - `useAccountSettingsRuntime()`
+
+### `src/client/composables/useDeleteAccount.js`
+Exports
+- `useDeleteAccount({ request, reauthorizeNatively, forgetAppCredentials, leave, report })`
 
 ### `src/client/i18n.js`
 Exports

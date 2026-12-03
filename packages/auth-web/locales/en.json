@@ -103,7 +103,8 @@
           "oauthReturnToInvalid": "OAuth return path is invalid.",
           "oauthStartFailed": "Unable to start OAuth sign-in.",
           "initializeFailed": "Unable to initialize sign in.",
-          "oauthCompleteTimedOut": "Signing in with the provider took too long, so it was stopped. Try again."
+          "oauthCompleteTimedOut": "Signing in with the provider took too long, so it was stopped. Try again.",
+          "nativeSheetUnfinished": "Signing in with the phone's own sheet didn't finish. Try again, or sign in another way."
         }
       },
       "oauth": {

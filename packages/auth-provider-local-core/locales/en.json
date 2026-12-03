@@ -81,7 +81,7 @@
         },
         "account": {
           "passwordInvalid": "That password isn't right.",
-          "recentSignInRequired": "Sign in again, then delete the account.",
+          "recentSignInRequired": "An account without a password can be deleted only within ten minutes of signing in. Sign in again, then delete it.",
           "appleReauthRequired": "This account signs in with Apple. Sign in with Apple again to delete it.",
           "appleCodeInvalid": "Apple did not accept this sign-in. Sign in with Apple again, then delete the account."
         }

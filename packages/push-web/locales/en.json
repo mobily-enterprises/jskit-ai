@@ -8,6 +8,7 @@
       },
       "settings": {
         "save": "Save notifications",
+        "saving": "Saving…",
         "thisDevice": "Notifications on this device",
         "thisDeviceUnavailable": "This browser can't receive notifications.",
         "kinds": "What to notify you about",
@@ -20,6 +21,8 @@
         "noDevices": "No device gets notifications yet.",
         "remove": "Remove {label}",
         "loadFailed": "Your notification settings didn't load.",
+        "saveFailed": "Your notification settings weren't saved. Try again.",
+        "removeFailed": "{label} wasn't removed. Try again.",
         "tryAgain": "Try again",
         "kind": {
           "webpush": "Browser",

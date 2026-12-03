@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Signing in from the phone's own Apple or Google sheet that fails or is closed reads "Signing in with the phone's own sheet didn't finish. Try again, or sign in another way." instead of the plugin's own text, and a plugin that failed to initialize is initialized again on the next try.
 - `POST /api/session/app/revoke` (an app's sign-out, public and a token lookup per call) is limited per client address like its refresh, 30 a minute (`config.auth.rateLimits.appSessionRevoke`); before it had no limit.
 - `GET /api/session/frame` starts a frame's session only for a frame: a browser that loads the link as a whole page (`Sec-Fetch-Dest` other than `iframe` or `frame`) is refused, 403 `auth.frame.frameOnly`, so a frame link sent to someone no longer signs their browser in as its sender.
 - The guard's session read uses `appFetch` unless given `fetchImplementation`, so inside an app it sends the app's token. Before, it used the global fetch, which inside an app carried no token, so a signed-in app read itself as signed out.

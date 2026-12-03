@@ -53,7 +53,6 @@ Local functions
 
 ### `src/server/storePurchases.js`
 Exports
-- `STORE_PURCHASE_EVENTS`
 - `createStorePurchases({ ledger, catalogue, billing, apple, google, appEnv, events, logger, systemOptions, now })`
 
 ### `src/server/storePurchasesActions.js`
@@ -73,7 +72,6 @@ Local functions
 
 ### `src/server/storePurchasesRoutes.js`
 Exports
-- `STORE_PURCHASE_PATHS`
 - `registerStoreNotificationRoutes(router, { storePurchases })`
 - `registerStorePurchaseRoutes(router)`
 

@@ -4,6 +4,8 @@
 // (@capgo/capacitor-file-picker, "CapgoFilePicker"). Each answers ordinary File objects, so the field validates and
 // uploads them exactly as it does a file chosen on the web. A source whose plugin the app has not installed is absent.
 
+import { createTextError } from "../i18n.js";
+
 // The camera plugin's MediaTypeSelection.Photo.
 const PHOTOS_ONLY = 0;
 
@@ -41,6 +43,14 @@ function getNativeSource() {
 function cancelled(error) {
   return /cancel/iu.test(String(error?.message || error || ""));
 }
+
+// What the person reads when a source fails other than by their cancelling (most often a permission they refused).
+const FAILED = Object.freeze({
+  camera: "jskit.uploads.nativeSource.cameraFailed",
+  photos: "jskit.uploads.nativeSource.photosFailed",
+  scan: "jskit.uploads.nativeSource.scanFailed",
+  files: "jskit.uploads.nativeSource.filesFailed"
+});
 
 const extensionOf = (type) => ({ "image/png": "png", "image/heic": "heic", "application/pdf": "pdf" })[type] || "jpg";
 
@@ -97,7 +107,7 @@ function createNativeSource({ plugins, fileUrl, fetchImpl, now }) {
       return await pickers[source]({ accept, multiple });
     } catch (error) {
       if (cancelled(error)) return [];
-      throw error;
+      throw createTextError(FAILED[source]);
     }
   }
 

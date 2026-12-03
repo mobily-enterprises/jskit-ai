@@ -31,7 +31,8 @@ Every server path a page names goes through `serverUrl()`, which joins it to
 platform, native version and bundle version; the server answers 426 below
 `APP_MIN_VERSION_IOS`/`APP_MIN_VERSION_ANDROID` ("please update" from the
 store) or below `APP_MIN_BUNDLE_VERSION` (the app fetches its current bundle at
-once), naming which in `x-jskit-update-required`. The server also serves the
+once, or, unable to reach the server, stays on "Updating…" with Try again),
+naming which in `x-jskit-update-required`. The server also serves the
 Universal Links and App Links files from its configuration.
 
 `push.core` sends one notification to every web push subscription, APNs token

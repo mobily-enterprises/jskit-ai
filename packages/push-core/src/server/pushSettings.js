@@ -80,4 +80,4 @@ function createPushSettings({ pushSettings }) {
   return Object.freeze({ readMine, readForUsers, saveMine, removeForUser });
 }
 
-export { DEFAULT_SETTINGS, createPushSettings, inQuietHours, settingsOf };
+export { createPushSettings, inQuietHours, settingsOf };

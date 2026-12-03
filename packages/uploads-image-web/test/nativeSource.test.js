@@ -103,3 +103,21 @@ test("on the web the field has no native sources, and the document picker reads 
   assert.equal(uppy().files[0].name, "id.jpg");
   assert.deepEqual(await nativeSource.pick("camera"), [], "a source the app lacks picks nothing");
 });
+
+test("a phone source that fails, other than the person cancelling, says so in the person's words", async () => {
+  const denied = async () => { throw new Error("User denied access to camera"); };
+  const source = createNativeSource({
+    plugins: plugins({
+      camera: { takePhoto: denied, chooseFromGallery: denied },
+      scanner: { scanDocument: async () => { throw new Error("ML Kit module unavailable"); } },
+      filePicker: { pickFiles: async () => { throw new Error("Activity result null"); } }
+    }),
+    fileUrl: (path) => path,
+    fetchImpl: read,
+    now: () => 1
+  });
+  await assert.rejects(source.pick("camera"), { message: "The camera didn't open. Allow this app to use it in the device's settings, then try again." });
+  await assert.rejects(source.pick("photos"), { message: "Your photos didn't open. Allow this app to use them in the device's settings, then try again." });
+  await assert.rejects(source.pick("scan"), { message: "The document scanner didn't open. Try again." });
+  await assert.rejects(source.pick("files"), { message: "Your files didn't open. Try again." });
+});

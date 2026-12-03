@@ -41,3 +41,27 @@ test("other providers, a missing plugin and the web do not sign in from a sheet"
   assert.equal(await signInWithNativeSheet({ provider: "apple", socialSignIn: createSocialSignIn({ plugin: null, settings: {} }), request }), false);
   assert.equal(await signInWithNativeSheet({ provider: "apple", socialSignIn: NO_SOCIAL_SIGN_IN, request }), false);
 });
+
+test("a sheet that fails or is closed says so in the person's words, and a later try starts the plugin afresh", async () => {
+  let failInitialize = true;
+  let sheetsOpened = 0;
+  const plugin = {
+    ...fakeSocialLogin(),
+    async initialize() {
+      if (failInitialize) throw new Error("SocialLogin plugin not configured");
+    },
+    async login() {
+      sheetsOpened += 1;
+      throw new Error("The operation couldn't be completed. (com.apple.AuthenticationServices.AuthorizationError error 1001.)");
+    }
+  };
+  const socialSignIn = createSocialSignIn({ plugin, settings: {} });
+  const request = async () => ({ nonce: "n1" });
+  const unfinished = { message: "Signing in with the phone's own sheet didn't finish. Try again, or sign in another way." };
+  await assert.rejects(signInWithNativeSheet({ provider: "apple", socialSignIn, request }), unfinished);
+  failInitialize = false;
+  // The sheet opens this time (its login is reached), though the person closes it.
+  await assert.rejects(signInWithNativeSheet({ provider: "apple", socialSignIn, request }), unfinished);
+  assert.equal(sheetsOpened, 1);
+  await assert.rejects(socialSignIn.authorizationCode("apple"), /error 1001/u, "deletion's own caller decides what a failed code means");
+});

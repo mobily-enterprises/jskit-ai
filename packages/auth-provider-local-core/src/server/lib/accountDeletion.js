@@ -24,12 +24,18 @@ function createLocalAccountDeletion({ backend, config, passwords, sessions, oaut
   async function proveIdentity(user, signedInAt, password) {
     if (hasPassword(user)) {
       if (!password || !(await passwords.verifyPassword(password, user.password))) {
-        throw new AppError(400, "That password isn't right.", { code: "auth.local.account.passwordInvalid" });
+        throw new AppError(400, "That password isn't right.", {
+          code: "auth.local.account.passwordInvalid",
+          details: {
+            fieldErrors: { password: "That password isn't right." },
+            fieldErrorCodes: { password: { code: "auth.local.account.passwordInvalid", params: {} } }
+          }
+        });
       }
       return;
     }
     if (!(now() - Date.parse(signedInAt || "") <= RECENT_SIGN_IN_MS)) {
-      throw new AppError(403, "Sign in again, then delete the account.", { code: "auth.local.account.recentSignInRequired" });
+      throw new AppError(403, "An account without a password can be deleted only within ten minutes of signing in. Sign in again, then delete it.", { code: "auth.local.account.recentSignInRequired" });
     }
   }
 

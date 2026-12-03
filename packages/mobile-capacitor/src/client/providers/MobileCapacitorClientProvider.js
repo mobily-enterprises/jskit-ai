@@ -14,6 +14,7 @@ import { createShareInbox } from "../runtime/shareIn.js";
 import { createCapacitorAwareOAuthLaunchClient } from "../runtime/oauthLaunchClient.js";
 import { LIVE_UPDATE, createLiveUpdate } from "../native/liveUpdate.js";
 import { createLiveUpdateRuntime } from "../runtime/liveUpdateRuntime.js";
+import { APP_HEADERS } from "../../shared/appHeaders.js";
 
 const GLOBAL_FETCH_RESTORE_KEY = Symbol.for("jskit.mobile.capacitor.restoreFetch");
 
@@ -45,9 +46,9 @@ function appVersionHeaders(appShell, config, bundle) {
     return NO_APP_HEADERS;
   }
   return {
-    "x-jskit-platform": appShell.platform,
-    "x-jskit-app-version": nativeVersionOf(appShell, config),
-    get "x-jskit-bundle-version"() {
+    [APP_HEADERS.platform]: appShell.platform,
+    [APP_HEADERS.appVersion]: nativeVersionOf(appShell, config),
+    get [APP_HEADERS.bundleVersion]() {
       return bundle.version;
     }
   };

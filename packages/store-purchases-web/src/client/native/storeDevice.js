@@ -42,6 +42,21 @@ function createStoreDevice({ plugin, platform }) {
   const storeIdOf = (product) => (platform === "ios" ? product.appStoreProductId : product.playProductId);
   const typeOf = (product) => (product.kind === "subscription" ? "subs" : "inapp");
 
+  /**
+   * A store call whose failure the person reads in their own words: a sheet they closed or a store that didn't answer
+   * rejects with the plugin's own text, which never reaches the screen.
+   * @template T
+   * @param {() => Promise<T>} call
+   * @param {string} key The message for its failure.
+   */
+  async function storeCall(call, key) {
+    try {
+      return await call();
+    } catch {
+      throw createTextError(key);
+    }
+  }
+
   /** What the server confirms: the signed transaction on iOS, the purchase token on Android. */
   function transactionOf(transaction) {
     return Object.freeze({
@@ -59,7 +74,10 @@ function createStoreDevice({ plugin, platform }) {
     for (const kind of ["inapp", "subs"]) {
       const wanted = products.filter((product) => typeOf(product) === kind && storeIdOf(product));
       if (!wanted.length) continue;
-      const { products: details } = await plugin.getProducts({ productIdentifiers: wanted.map(storeIdOf), productType: kind });
+      const { products: details } = await storeCall(
+        () => plugin.getProducts({ productIdentifiers: wanted.map(storeIdOf), productType: kind }),
+        "jskit.storePurchases.device.offersFailed"
+      );
       for (const detail of details) {
         const product = wanted.find((item) => storeIdOf(item) === detail.identifier || storeIdOf(item) === detail.planIdentifier);
         if (product) found.push(Object.freeze({ productId: product.id, title: String(detail.title || ""), price: String(detail.priceString || ""), currency: String(detail.currencyCode || "") }));
@@ -70,14 +88,16 @@ function createStoreDevice({ plugin, platform }) {
 
   /** Buys a product with the server's intent as the account token; answers what the server confirms. */
   async function purchase(product, accountToken) {
-    await plugin.configure({ autoFinishTransactions: false });
-    const transaction = await plugin.purchaseProduct({
-      productIdentifier: storeIdOf(product),
-      productType: typeOf(product),
-      appAccountToken: accountToken,
-      isConsumable: false,
-      autoAcknowledgePurchases: false
-    });
+    const transaction = await storeCall(async () => {
+      await plugin.configure({ autoFinishTransactions: false });
+      return plugin.purchaseProduct({
+        productIdentifier: storeIdOf(product),
+        productType: typeOf(product),
+        appAccountToken: accountToken,
+        isConsumable: false,
+        autoAcknowledgePurchases: false
+      });
+    }, "jskit.storePurchases.device.purchaseUnfinished");
     return transactionOf(transaction);
   }
 
@@ -88,8 +108,10 @@ function createStoreDevice({ plugin, platform }) {
 
   /** Asks the store again for the person's purchases, then answers each one, for the server to confirm. */
   async function restore() {
-    await plugin.restorePurchases();
-    const { purchases } = await plugin.getPurchases({});
+    const { purchases } = await storeCall(async () => {
+      await plugin.restorePurchases();
+      return plugin.getPurchases({});
+    }, "jskit.storePurchases.device.restoreFailed");
     return Object.freeze(purchases.map(transactionOf));
   }
 

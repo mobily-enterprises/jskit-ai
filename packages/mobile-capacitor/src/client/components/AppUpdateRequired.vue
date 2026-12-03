@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from "vue";
-import { VBtn, VDialog, VIcon } from "vuetify/components";
+import { VAlert, VBtn, VDialog, VIcon } from "vuetify/components";
 import { vPending } from "@jskit-ai/shell-web/client/directives/vPending";
 import { useJskitText } from "../i18n.js";
 
@@ -40,7 +40,7 @@ async function openStore() {
       <VBtn color="primary" variant="flat" v-pending="opening" @click="openStore">
         {{ opening ? t("jskit.mobile.update.opening") : t("jskit.mobile.update.action") }}
       </VBtn>
-      <p v-if="failed" class="text-body-medium text-error mt-4" role="alert">{{ t("jskit.mobile.update.failed") }}</p>
+      <VAlert v-if="failed" type="error" variant="tonal" class="app-update-required__alert mt-6" role="alert" :text="t('jskit.mobile.update.failed')" />
     </div>
   </VDialog>
 </template>
@@ -48,6 +48,10 @@ async function openStore() {
 <style scoped>
 .app-update-required {
   min-height: 100%;
+}
+
+.app-update-required__alert {
+  max-width: 360px;
 }
 
 .app-update-required__tile {

@@ -79,4 +79,4 @@ function registerStoreNotificationRoutes(router, { storePurchases }) {
   });
 }
 
-export { STORE_PURCHASE_PATHS, registerStoreNotificationRoutes, registerStorePurchaseRoutes };
+export { registerStoreNotificationRoutes, registerStorePurchaseRoutes };

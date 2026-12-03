@@ -74,9 +74,11 @@ Store or Google Play is the store's to cancel, linking the stores' subscription 
 `DELETE /api/account` (`settings.security.account.delete`, the signed-in person only) deletes the account once they
 prove it is them:
 
-- an account with a second factor proves it within the last ten minutes (`auth.secondFactor.required` otherwise);
-- the auth provider then asks for the password (`password` in the body), or, for an account without one (it signs in
-  with Google or Apple), a sign-in within the last ten minutes;
+- an account with a second factor proves it within the last ten minutes (`auth.secondFactor.required` otherwise;
+  the section then opens `auth-web`'s `SecondFactorDialog` and, once the code is confirmed, sends the deletion again);
+- the auth provider then asks for the password (`password` in the body; a wrong one is 400
+  `auth.local.account.passwordInvalid`, with the message on the `password` field, which the section shows beside it),
+  or, for an account without one (it signs in with Google or Apple), a sign-in within the last ten minutes;
 - an account linked to Sign in with Apple also brings a fresh Apple authorization code (`appleAuthorizationCode`;
   inside the app the section gets it from the phone's Apple sheet), which the server exchanges and revokes at Apple
   (`/auth/revoke`), as Apple requires.

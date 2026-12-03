@@ -38,7 +38,6 @@ Exports
 
 ### `src/server/liveUpdateRoutes.js`
 Exports
-- `LIVE_UPDATE_PATHS`
 - `registerLiveUpdateRoutes(router, { liveUpdates })`
 
 ### `src/server/liveUpdates.js`

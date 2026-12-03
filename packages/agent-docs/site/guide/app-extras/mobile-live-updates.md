@@ -156,7 +156,9 @@ Every request from the app carries `x-jskit-bundle-version` beside `x-jskit-app-
   shows "please update", to update from the store.
 - `APP_MIN_BUNDLE_VERSION`, the bundle floor: 426 `mobile_bundle_update_required`. The app fetches the current bundle
   and starts it at once, behind a full-screen "Updating…" (`mobile.web.updating`, placed in `shell.status`); when no
-  bundle it can run exists, it shows "please update".
+  bundle it can run exists, it shows "please update". A phone that can't reach the server or fetch the bundle stays on
+  "Updating…", which says so and offers Try again (`liveUpdates.updateFailed`, `liveUpdates.forceUpdate()`), rather
+  than sending the person to a store that has nothing newer for it.
 
 The 426 names which in `x-jskit-update-required` (`native` or `bundle`).
 

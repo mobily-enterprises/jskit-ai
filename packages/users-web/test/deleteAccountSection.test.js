@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createSSRApp, defineComponent, h, ref } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { importComponent } from "../../../tooling/test-support/vueComponent.mjs";
+
+// The account deletion section as the app renders it over useDeleteAccount's state, without a browser: the password
+// field takes focus when the form opens and shows a wrong password beside it, Confirm reads "Deleting your account…"
+// while it runs, and the authenticator code dialog is there for the server's step-up. Vuetify's components are
+// stand-ins that show the props the section gives them, as attributes.
+const VIEW = new URL("../src/client/account-settings/DeleteAccountSection.vue", import.meta.url);
+const STUBS = Object.freeze({
+  "@jskit-ai/auth-web/client": "export const useAuthOAuthLaunchClient = () => ({});",
+  "@jskit-ai/auth-web/client/views/SecondFactorDialog": "export default globalThis.__deleteAccountTest.SecondFactorDialog;",
+  "@jskit-ai/http-runtime/client": "export const signOutAppCredentials = async () => {};",
+  "@jskit-ai/http-web/client": "export const getHttpWebClient = () => ({});",
+  "@jskit-ai/shell-web/client/directives/vPending": "export const vPending = { getSSRProps: ({ value }) => ({ 'data-pending': String(value) }) };",
+  "../composables/useDeleteAccount.js": "export const useDeleteAccount = () => globalThis.__deleteAccountTest.state;"
+});
+
+const importView = () => importComponent(VIEW, STUBS);
+
+/** A Vuetify component as an element of `tag` carrying the props it was given, its slot inside. */
+const stand = (tag, props = []) => defineComponent({
+  inheritAttrs: false,
+  props: Object.fromEntries(props.map((name) => [name, null])),
+  setup: (given, { slots, attrs }) => () => h(tag, {
+    ...Object.fromEntries(props.filter((name) => given[name] !== undefined && given[name] !== false).map((name) => [`data-${name}`, String(given[name])])),
+    ...(attrs["data-pending"] ? { "data-pending": attrs["data-pending"] } : {})
+  }, slots.default?.())
+});
+
+globalThis.__deleteAccountTest = {
+  state: null,
+  SecondFactorDialog: defineComponent({ props: { open: Boolean }, setup: (props) => () => h("aside", { "data-second-factor": String(props.open) }) })
+};
+
+async function render(state, app) {
+  globalThis.__deleteAccountTest.state = state;
+  const DeleteAccountSection = await importView();
+  const root = createSSRApp({ render: () => h(DeleteAccountSection) });
+  for (const [name, component] of Object.entries(app)) root.component(name, component);
+  return renderToString(root);
+}
+
+const VUETIFY = {
+  VBtn: stand("button"),
+  VAlert: stand("div"),
+  VForm: stand("form"),
+  VTextField: stand("input", ["autofocus", "errorMessages", "readonly", "label"])
+};
+
+function deletion({ deleting = false, passwordError = "", open = false } = {}) {
+  return {
+    confirming: ref(true),
+    password: ref("wrong"),
+    deleting: ref(deleting),
+    error: ref(""),
+    passwordError: ref(passwordError),
+    secondFactor: { open: ref(open), verified() {}, cancel() {} },
+    start() {},
+    cancel() {},
+    deleteAccount() {}
+  };
+}
+
+test("the open form focuses the password field and shows a wrong password beside it", async () => {
+  const html = await render(deletion({ passwordError: "That password isn't right." }), VUETIFY);
+  assert.match(html, /<input[^>]*data-autofocus[\s>]/u);
+  assert.match(html, /<input[^>]*data-errormessages="That password isn&#39;t right\."/u);
+});
+
+test("while the account is being deleted Confirm stays focusable, reads Deleting your account…, and the field keeps its value", async () => {
+  const html = await render(deletion({ deleting: true }), VUETIFY);
+  assert.match(html, /<button[^>]*data-pending="true"[^>]*>\s*Deleting your account…\s*<\/button>/u);
+  assert.match(html, /<input[^>]*data-readonly="true"/u);
+});
+
+test("the authenticator code dialog follows the step-up's open state", async () => {
+  assert.match(await render(deletion({ open: true }), VUETIFY), /data-second-factor="true"/u);
+  assert.match(await render(deletion({ open: false }), VUETIFY), /data-second-factor="false"/u);
+});
