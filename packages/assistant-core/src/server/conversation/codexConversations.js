@@ -410,7 +410,8 @@ export function createCodexConversationCommands({
       goal,
       admitted: Boolean(input.messageId && turns.some((turn) => codexAppServerProviderTurnClientIds(turn).includes(input.messageId))),
       rawText: latestText.trim(),
-      error: endedAtShutdown && status === "interrupted" ? "" : state.error || codexAppServerThreadError(thread)
+      error: endedAtShutdown && status === "interrupted" ? "" : state.error || codexAppServerThreadError(thread),
+      ...(status === "interrupted" && state.stopped && !endedAtShutdown ? { stopped: state.stopped } : {})
     };
   }
 

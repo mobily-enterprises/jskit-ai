@@ -473,10 +473,12 @@ export function createClaudeConversationOwner({
   // A person's Stop keeps the process (see the native turn's cancel). A turn
   // that outlives its wait, at its time limit or when its caller goes away,
   // still ends with its process (keepProcess: false).
-  async function interrupt(entry, { keepProcess = true } = {}) {
+  // `stop`: the shared stop (conversationStop) the stopped turn says, with who and when.
+  async function interrupt(entry, { keepProcess = true, stop = null } = {}) {
     if (!entry.turn?.active) return { ok: true, interrupted: false, turn: snapshot(entry) };
-    await entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess(),
-      { timeoutMs: interruptTimeoutMs, keepProcess });
+    if (stop) entry.stop = stop;
+    await entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess(stop?.message),
+      { timeoutMs: interruptTimeoutMs, keepProcess, reason: stop?.message || "" });
     return { ok: true, interrupted: true, thread: { id: entry.id }, turn: snapshot(entry) };
   }
 
@@ -553,8 +555,10 @@ export function createClaudeConversationOwner({
       interruptedMessage: disconnectedMessage });
   }
 
-  async function stopConversation(entry, reason) {
-    await entry.nativeTurn.stopProcess(reason);
+  // `stop`: the shared stop (conversationStop) a person's or the application's Stop says, in place of `reason`.
+  async function stopConversation(entry, reason, { stop = null } = {}) {
+    if (stop) entry.stop = stop;
+    await entry.nativeTurn.stopProcess(stop?.message || reason);
     return { ok: true, stopped: true, conversationId: entry.id };
   }
 

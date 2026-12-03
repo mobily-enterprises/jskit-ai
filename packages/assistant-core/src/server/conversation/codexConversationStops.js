@@ -45,8 +45,10 @@ export function createCodexConversationStops({
     }
   }
 
+  // `stop`: the shared stop (conversationStop) the stopped conversation says, with who and when.
   async function stopCodexAppServerConversation(sessionId, input = {}, options = {}, {
-    turnOutcome = turnOutcomes.USER_CANCELLED
+    turnOutcome = turnOutcomes.USER_CANCELLED,
+    stop = null
   } = {}) {
     const conversationId = normalizeText(input.conversationId);
     const conversationState = codexAppServerConversation(sessionId, conversationId);
@@ -71,7 +73,8 @@ export function createCodexConversationStops({
           conversationId,
           conversationState,
           provider: context.provider,
-          turnOutcome
+          turnOutcome,
+          stop
         });
       });
     }
@@ -79,7 +82,7 @@ export function createCodexConversationStops({
       agentSettings: input.agentSettings,
       threadId: input.conversationId,
       turnId: input.runId
-    }, options, conversationState);
+    }, options, conversationState, { stop });
     return {
       ...result,
       conversationId,
@@ -91,7 +94,8 @@ export function createCodexConversationStops({
     conversationId,
     conversationState,
     provider,
-    turnOutcome = ""
+    turnOutcome = "",
+    stop = null
   } = {}) {
     // Set before stopping: the provider can report turn/completed while it stops.
     if (conversationState && codexAppServerConversationTurnIsActive(conversationState.status)) {
@@ -108,6 +112,7 @@ export function createCodexConversationStops({
     }
     if (conversationState) {
       conversationState.status = "interrupted";
+      recordStop(conversationState, stop);
       if (conversationState.goal?.status === "active") conversationState.goal = { ...conversationState.goal, status: "paused" };
       conversationState.watcher?.failNow(Object.assign(new Error("Temporary AI turn was stopped."), { messageCode: "assistant.codex.temporaryTurnStopped", messageParams: {} }));
       conversationState.watcher = null;
@@ -116,12 +121,19 @@ export function createCodexConversationStops({
     return { ok: true, conversationId, status: "interrupted" };
   }
 
-  async function interruptDetachedCodexAppServerConversationTurn(sessionId, input = {}, options = {}, conversationState = null) {
+  async function interruptDetachedCodexAppServerConversationTurn(sessionId, input = {}, options = {}, conversationState = null, { stop = null } = {}) {
     return interruptCodexAppServerConversation(conversationState, dispatch =>
-      codexAppServerConversationControl(sessionId, input, options, "interrupt", dispatch));
+      codexAppServerConversationControl(sessionId, input, options, "interrupt", dispatch), stop);
   }
 
-  async function interruptCodexAppServerConversation(conversationState, operation) {
+  // A conversation a Stop ended says that stop: its sentence as its error, and who and when as its fields.
+  function recordStop(conversationState, stop) {
+    if (!stop) return;
+    conversationState.error = stop.message;
+    conversationState.stopped = stop.stopped;
+  }
+
+  async function interruptCodexAppServerConversation(conversationState, operation, stop = null) {
     const result = await operation(async ({ provider, threadId, turnId }) => {
       const result = await provider.interruptTurn(threadId, turnId);
       const interruptFailure = codexAppServerInterruptFailure(result, interruptFailedCode);
@@ -143,6 +155,7 @@ export function createCodexConversationStops({
     });
     if (result.ok !== false && conversationState) {
       conversationState.status = "interrupted";
+      recordStop(conversationState, stop);
       conversationState.watcher?.failNow(Object.assign(new Error("Temporary AI turn was stopped."), { messageCode: "assistant.codex.temporaryTurnStopped", messageParams: {} }));
       conversationState.watcher = null;
       holdWhileActive(conversationState);

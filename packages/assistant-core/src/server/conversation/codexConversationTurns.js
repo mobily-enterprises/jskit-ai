@@ -97,6 +97,7 @@ export function createCodexConversationTurns({
         executionProfile,
         provider,
         error: "",
+        stopped: null,
         message: "",
         messageId: "",
         nextProgressSequence: 0,
@@ -195,6 +196,7 @@ export function createCodexConversationTurns({
     if (conversationState && !input.persistent) {
       Object.assign(conversationState, {
         error: "",
+        stopped: null,
         message: "",
         messageId,
         outcome: null,
@@ -288,6 +290,7 @@ export function createCodexConversationTurns({
         const response = projectResult(result);
         Object.assign(current, {
           error: "",
+          stopped: null,
           ...response,
           status: result.status || "completed",
           watcher: null

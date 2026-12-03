@@ -57,9 +57,10 @@ async function saveTools(entry, transaction, request, calls) {
   await transaction.updateTurnMetadata(request.turnId, { applicationTools: calls });
 }
 
-// A stopped turn's sentence: what the stop said when it aborted the turn (see conversationStop).
+// A stopped turn's sentence and who stopped it when: what the stop said when it aborted the turn (see conversationStop).
 function stoppedBecause(active) {
-  return active.controller.signal.reason?.message || "Work stopped.";
+  const reason = active.controller.signal.reason;
+  return { error: reason?.message || "Work stopped.", stopped: reason?.stopped || null };
 }
 
 /**
@@ -99,6 +100,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       nativeTurns: new Set() };
     entry.active = active;
     entry.error = "";
+    entry.stopped = null;
     if (timeoutMs !== undefined) active.timer = setTimeout(() => {
       // A stop already under way stays the turn's outcome while its work drains.
       if (active.controller.signal.aborted) return;
@@ -200,15 +202,16 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       if (toolFailure) throw toolFailure;
       const completedStatus = nativeOwner && active.timedOut ? "failed"
         : nativeOwner && active.controller.signal.aborted ? "cancelled" : status === "completed" ? "complete" : status;
-      const completedError = nativeOwner && active.timedOut ? "The conversation request exceeded its time limit."
-        : nativeOwner && active.controller.signal.aborted ? stoppedBecause(active) : "";
+      const completedStop = nativeOwner && !active.timedOut && active.controller.signal.aborted ? stoppedBecause(active) : null;
+      const completedError = nativeOwner && active.timedOut ? "The conversation request exceeded its time limit." : completedStop?.error || "";
       await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
         const written = [];
         for (const request of active.requests.values()) {
           if (request.turnId && request.accepted && !request.finished &&
               (nativeOwner && driver.canonicalTranscript || request.nativeTurnId === turnId)) {
-            const versions = await turnDelivery.writeProgress(active, transaction, request, completedStatus, completedError);
+            const versions = await turnDelivery.writeProgress(active, transaction, request, completedStatus, completedError,
+              completedStop?.stopped ? { stopped: completedStop.stopped } : {});
             if (engine === "api") await turnDelivery.recordApiHistory(metadata.runtime, transaction, versions);
             else written.push(await transaction.readTurn(request.turnId));
           }
@@ -477,8 +480,10 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
     }
     const status = entry.executionFailure ? "interrupted" : active.timedOut ? "failed" : active.controller.signal.aborted ? "cancelled"
       : problem?.status === "interrupted" ? "interrupted" : problem ? "failed" : initial.recovered?.status || "complete";
+    const stop = status === "cancelled" ? stoppedBecause(active) : null;
+    const stopped = stop?.stopped || null;
     const error = entry.executionFailure?.message || (active.timedOut ? "The conversation request exceeded its time limit."
-      : status === "cancelled" ? stoppedBecause(active) : problem?.message || active.steerError || initial.recovered?.error || "");
+      : stop ? stop.error : problem?.message || active.steerError || initial.recovered?.error || "");
     entry.saveProgress = async () => {
       if (entry.conversation) {
         if (applicationTools) await toolStorage.write(entry.id, async transaction => {
@@ -489,9 +494,10 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         // Only opted-in application receipts are saved above. Native output,
         // checkpoints and status remain with the native run owner and sender.
         entry.error = error;
+        entry.stopped = stopped;
         entry.storageFailure = null;
         entry.saveProgress = null;
-        return { type: "settled", turnId: active.request.turnId, status, error, ...stateErrorFields(error) };
+        return { type: "settled", turnId: active.request.turnId, status, error, ...stateErrorFields(error, stopped) };
       }
       // A storage retry repeats each failed rejection save as it was; it never
       // deletes or rebuilds that save's frozen draft.
@@ -505,7 +511,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         const written = [];
         for (const request of active.requests.values()) {
           if (request.accepted && !request.finished) {
-            const versions = await turnDelivery.writeProgress(active, transaction, request, status, error);
+            const versions = await turnDelivery.writeProgress(active, transaction, request, status, error, stopped ? { stopped } : {});
             if (engine === "api") await turnDelivery.recordApiHistory(metadata.runtime, transaction, versions);
             else written.push(await transaction.readTurn(request.turnId));
           }
@@ -519,9 +525,10 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       });
       streams.clear(entry.id);
       entry.error = error;
+      entry.stopped = stopped;
       entry.storageFailure = null;
       entry.saveProgress = null;
-      return { type: "settled", turnId: active.request.turnId, status, error: entry.error, ...stateErrorFields(entry.error) };
+      return { type: "settled", turnId: active.request.turnId, status, error: entry.error, ...stateErrorFields(entry.error, entry.stopped) };
     };
     try { await entry.saveProgress(); }
     catch (saveError) {
@@ -536,7 +543,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
     entry.active = null;
     await events.setPhase(entry, "", active.request.turnId);
     await events.emit(entry, { type: "settled", turnId: active.request.turnId, status: entry.storageFailure || entry.executionFailure ? "failed" : status,
-      error: entry.error, ...stateErrorFields(entry.error) });
+      error: entry.error, ...stateErrorFields(entry.error, entry.stopped) });
   }
 
   return Object.freeze({

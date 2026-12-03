@@ -20,6 +20,7 @@ export function openCodeTurnSnapshot(turn = null, threadId = "") {
     ? {
         active,
         error: normalizeNullableText(source.error),
+        ...(source.stopped ? { stopped: source.stopped } : {}),
         id: normalizeNullableText(source.id),
         phase: active && !source.observationError ? normalizeNullableText(source.phase) : "",
         startedAt: normalizeNullableText(source.startedAt),
@@ -379,7 +380,12 @@ export function createOpenCodeTurnMonitor({ processes, monitors, turns, processO
         if (!nextServerEnds && (credentialFailure || finalState === "failed")) {
           failure = await completeResult(turn, { credentialFailure, providerApiFailure, finalState, failure });
         }
+        // A Stop's turn says the stop's sentence, with who and when as its fields.
+        const stop = finalState === "interrupted" && !failure ? turn.stop : null;
+        if (stop) failure = stop.message;
         turn.error = failure;
+        if (stop) turn.stopped = stop.stopped;
+        else delete turn.stopped;
         turn.state = finalState;
         turn.finalAssistantResult = finalState === "completed" && !failure ? finalAssistantResult : null;
         turn.finalAssistantResultTarget = turn.finalAssistantResult ? finalAssistantResultTarget : null;

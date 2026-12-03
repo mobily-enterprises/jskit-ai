@@ -1,5 +1,5 @@
 import { serial } from "./conversationEvents.js";
-import { conversationStop } from "./conversationRefusals.js";
+import { conversationStop, stopReason } from "./conversationRefusals.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 
@@ -25,9 +25,10 @@ function createConversationStopping({ storage, entries, events, delivery }) {
    * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stops the turn.
    */
   async function stop(entry, context, input, representation, options) {
-    if (representation === "native") return entry.provider.cancel({ context, input, representation });
-    // Every engine's stopped turn says the same: who or what stopped it, and when.
-    const stopped = conversationStop(context, options).message;
+    // Every engine's stopped turn says the same, on every path: who or what stopped it, and when. An engine's own stop
+    // (the native representation's, or one with no turn this runtime runs) records the same stop.
+    const why = conversationStop(context, options);
+    if (representation === "native") return entry.provider.cancel({ context, input, representation, stop: why });
     const active = entry.active;
     if (!active && entry.executionFailure) {
       await entry.provider.cancel();
@@ -35,20 +36,21 @@ function createConversationStopping({ storage, entries, events, delivery }) {
       if (entry.cleanupTurnId && !entry.conversation) await storage.write(entry.id, async transaction => {
         const turn = await transaction.readTurn(entry.cleanupTurnId);
         await transaction.updateTurnMetadata(entry.cleanupTurnId,
-          { runtime: { ...turn.metadata.runtime, status: "cancelled", error: stopped } });
+          { runtime: { ...turn.metadata.runtime, status: "cancelled", error: why.message, stopped: why.stopped } });
       });
       entry.executionFailure = null;
       entry.cleanupTurnId = null;
-      entry.error = stopped;
+      entry.error = why.message;
+      entry.stopped = why.stopped;
       return { stopped: true };
     }
     if (!active) {
       if (!entry.conversation && !entry.driver.canonicalTranscript) return { stopped: false };
       const metadata = { runtime: await entries.readState(entry) };
-      const result = await entry.provider.cancel({ configuration: metadata.runtime.configuration, context });
+      const result = await entry.provider.cancel({ configuration: metadata.runtime.configuration, context, stop: why });
       return { stopped: result?.interrupted === true || result?.operationOutcome === "interrupted" };
     }
-    active.controller.abort(new Error(stopped));
+    active.controller.abort(stopReason(why));
     await active.done;
     if (entry.executionFailure) throw entry.executionFailure;
     return { stopped: true };

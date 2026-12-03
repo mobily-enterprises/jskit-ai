@@ -52,45 +52,58 @@ const STATE_ERROR_MESSAGES = Object.freeze([
   { message: "Stopped by user.", messageCode: "assistant.conversation.stoppedByUser" }
 ]);
 
-// A stopped turn's sentences, which name the stop's moment in UTC for a browser to show in its viewer's time zone.
-// The application's own stop is matched before a person's, whose name may hold " at ".
-const UTC_MOMENT = String.raw`(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)`;
-const STOP_SENTENCES = Object.freeze([
-  { pattern: new RegExp(`^Stopped by the application at ${UTC_MOMENT}\\.$`, "u"), messageCode: "assistant.conversation.stoppedByApplication",
-    params: ([, time]) => ({ time }) },
-  { pattern: new RegExp(`^Stopped at ${UTC_MOMENT}, when the application shut down\\.$`, "u"), messageCode: "assistant.conversation.stoppedOnClose",
-    params: ([, time]) => ({ time }) },
-  { pattern: new RegExp(`^Stopped by (.+) at ${UTC_MOMENT}\\.$`, "u"), messageCode: "assistant.conversation.stoppedBy",
-    params: ([, name, time]) => ({ name, time }) }
-]);
+// What stopped a turn, by its `by` field: its sentence, which names no time, and the code and parameters a client
+// translates it with. The stop's UTC moment stays a field (`at`), for a client to show in its viewer's time zone.
+const STOPS = Object.freeze({
+  person: { messageCode: "assistant.conversation.stoppedBy", sentence: ({ name }) => `Stopped by ${name}.`, params: ({ name }) => ({ name }) },
+  application: { messageCode: "assistant.conversation.stoppedByApplication", sentence: () => "Stopped by the application.", params: () => ({}) },
+  timeLimit: { messageCode: "assistant.conversation.requestTimedOut", sentence: () => "The conversation request exceeded its time limit.",
+    params: () => ({}) },
+  shutdown: { messageCode: "assistant.conversation.stoppedOnClose", sentence: () => "Stopped when the application shut down.", params: () => ({}) }
+});
 
-function stateErrorFields(error) {
-  const known = STATE_ERROR_MESSAGES.find(entry => entry.message === error);
-  if (known) return { errorMessageCode: known.messageCode, errorMessageParams: {} };
-  for (const { pattern, messageCode, params } of STOP_SENTENCES) {
-    const match = typeof error === "string" ? pattern.exec(error) : null;
-    if (match) return { errorMessageCode: messageCode, errorMessageParams: params(match) };
-  }
-  return {};
+function stopKind(stopped) {
+  if (!stopped || !Object.hasOwn(STOPS, stopped.by) || typeof stopped.at !== "string") return null;
+  return stopped.by !== "person" || (typeof stopped.name === "string" && stopped.name) ? STOPS[stopped.by] : null;
 }
 
 /**
- * Why a turn stopped, as every engine's stopped turn says it: the signed-in person of the Stop request's context and
- * the moment, or what stopped it when no person did. The name comes from the server's context, never from the
- * request's input.
- * @param {object | undefined} context The Stop request's context; none when the runtime closes.
- * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stopped the turn.
- * @returns {{ message: string, messageCode: string, messageParams: Record<string, string> }}
+ * The code, parameters and stop fields a state's error is shown with: a stop's from its fields, when the error is that
+ * stop's sentence; a known saved sentence's code otherwise. A sentence alone never says who stopped a turn.
+ * @param {string} error
+ * @param {{ by: string, name?: string, at: string } | null} [stopped] The stop the error came with, if any.
  */
-function conversationStop(context, { timeLimit = false } = {}) {
-  const time = new Date().toISOString();
-  const person = context ? resolveActor(context) : null;
-  const name = String(person?.displayName || person?.email || person?.id || "").trim();
-  const message = timeLimit ? "The conversation request exceeded its time limit."
-    : !context ? `Stopped at ${time}, when the application shut down.`
-      : name ? `Stopped by ${name} at ${time}.` : `Stopped by the application at ${time}.`;
-  const { errorMessageCode, errorMessageParams } = stateErrorFields(message);
-  return { message, messageCode: errorMessageCode, messageParams: errorMessageParams };
+function stateErrorFields(error, stopped = null) {
+  const kind = stopKind(stopped);
+  if (kind && kind.sentence(stopped) === error) return { errorMessageCode: kind.messageCode, errorMessageParams: kind.params(stopped), stopped };
+  const known = STATE_ERROR_MESSAGES.find(entry => entry.message === error);
+  return known ? { errorMessageCode: known.messageCode, errorMessageParams: {} } : {};
 }
 
-export { conversationStop, deliveryFailure, failure, stateErrorFields };
+/**
+ * Why a turn stopped, as every engine's stopped turn says it: the signed-in person of the Stop request's context, or
+ * what stopped it when no person did, and the moment. The name comes from the server's context, never from the
+ * request's input. Who and when are fields (`stopped`); the sentence names no time.
+ * @param {object | undefined} context The Stop request's context; none when the runtime closes.
+ * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stopped the turn.
+ * @returns {{ message: string, messageCode: string, messageParams: Record<string, string>,
+ *   stopped: { by: "person" | "application" | "timeLimit" | "shutdown", name?: string, at: string } }}
+ */
+function conversationStop(context, { timeLimit = false } = {}) {
+  const at = new Date().toISOString();
+  const person = context ? resolveActor(context) : null;
+  const name = String(person?.displayName || person?.email || person?.id || "").trim();
+  const stopped = timeLimit ? { by: "timeLimit", at } : !context ? { by: "shutdown", at } : name ? { by: "person", name, at } : { by: "application", at };
+  const kind = STOPS[stopped.by];
+  return { message: kind.sentence(stopped), messageCode: kind.messageCode, messageParams: kind.params(stopped), stopped };
+}
+
+/**
+ * The abort reason a stop ends a turn's work with: its sentence, and who and when as its `stopped` field.
+ * @param {ReturnType<typeof conversationStop>} stop
+ */
+function stopReason(stop) {
+  return Object.assign(new Error(stop.message), { stopped: stop.stopped });
+}
+
+export { conversationStop, deliveryFailure, failure, stateErrorFields, stopReason };

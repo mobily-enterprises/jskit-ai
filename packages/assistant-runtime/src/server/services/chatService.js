@@ -48,14 +48,14 @@ function streamErrorMessageFields(error) {
   return error?.message ? errorMessageFields(error) : { params: {}, messageCode: "assistant.runtime.request.failed", messageParams: {} };
 }
 
-// A stopped turn's last error: its person's Stop, which says who stopped it and when (its abort reason), or its time
-// limit.
+// A stopped turn's last error: its person's Stop, which says who stopped it, with who and when as its `stopped` field
+// (its abort reason), or its time limit.
 const STOPPED_TURN = Object.freeze({ code: "assistant_stream_aborted", message: "Assistant request was cancelled.",
   params: {}, messageCode: "assistant.runtime.request.cancelled", messageParams: {}, status: 499 });
 
 function stoppedTurn(reason) {
   return reason?.stop ? { ...STOPPED_TURN, message: reason.stop.message, messageCode: reason.stop.messageCode,
-    messageParams: reason.stop.messageParams } : STOPPED_TURN;
+    messageParams: reason.stop.messageParams, stopped: reason.stop.stopped } : STOPPED_TURN;
 }
 const TIMED_OUT_TURN = Object.freeze({ code: "assistant_turn_time_limit",
   message: "The assistant's turn reached its time limit, so it was stopped.",

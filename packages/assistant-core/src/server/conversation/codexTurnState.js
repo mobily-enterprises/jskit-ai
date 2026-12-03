@@ -197,6 +197,7 @@ export function codexAppServerTurnStateFromAgentRun(run, normalizeRunState = nor
     active,
     completedAt: normalizeText(run.finishedAt),
     error: normalizeText(run.error),
+    ...(run.stopped ? { stopped: run.stopped } : {}),
     goalStatus: normalizeText(run.providerGoalStatus),
     goalThreadId: normalizeText(run.providerGoalThreadId),
     inputSource: normalizeText(run.inputSource),
@@ -357,6 +358,7 @@ export function codexAppServerNativeOuterTurnId(threadId = "", turnId = "") {
 
 export function codexAppServerAgentRunPatch({
   error = "",
+  stopped = null,
   inputSource = "",
   outerTurnId = "",
   phase,
@@ -385,6 +387,9 @@ export function codexAppServerAgentRunPatch({
     state: normalizedRunState,
     updatedAt: normalizeText(updatedAt)
   };
+  // Who stopped the run and when, with the stop's sentence as its error; a later state of the run clears it.
+  if (stopped) patch.stopped = { ...stopped };
+  else if (currentRun?.stopped) patch.stopped = null;
   const normalizedInputSource = normalizeText(inputSource);
   if (normalizedInputSource) {
     patch.inputSource = normalizedInputSource;

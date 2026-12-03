@@ -88,7 +88,7 @@ const { t } = useJskitText();
  * @param {any} state
  */
 const stateError = state => failureMessage({ message: state?.error,
-  messageCode: state?.errorMessageCode, messageParams: state?.errorMessageParams });
+  messageCode: state?.errorMessageCode, messageParams: state?.errorMessageParams, stopped: state?.stopped });
 // Keep the injection key stable across optimized package and raw Vue imports.
 const conversationDefaultsKey = Symbol.for("jskit.assistant-runtime.conversation.defaults");
 

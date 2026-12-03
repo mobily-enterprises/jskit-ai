@@ -520,7 +520,7 @@ Local functions
 ### `src/server/conversation/claudeTurnStop.js`
 Exports
 - `createClaudeStopState()`
-- `stopClaudeTurn(turn, client, stopProcess, { timeoutMs = CLAUDE_INTERRUPT_TIMEOUT_MS, keepProcess = true } = {})`
+- `stopClaudeTurn(turn, client, stopProcess, { timeoutMs = CLAUDE_INTERRUPT_TIMEOUT_MS, keepProcess = true, reason = "" } = {})`
 - `retainStoppedClaudeMessages(messages, pendingAssistantMessages)`
 - `CLAUDE_INTERRUPT_TIMEOUT_MS`
 Local functions
@@ -1006,6 +1006,7 @@ Local functions
 - `terminalCodexAppServerAgentRunState(status = "")`
 - `codexAppServerDateValueMs(value = "")`
 - `createCodexAppServerTurnStarts(completedTurns)`
+- `createRequestedStops()`
 
 ### `src/server/conversation/codexRuntime.js`
 Exports
@@ -1199,7 +1200,7 @@ Exports
 - `codexAppServerTurnKey(threadId = "", turnId = "")`
 - `codexAppServerConversationMessageId(threadId = "", turnId = "", role = "", text = "")`
 - `codexAppServerNativeOuterTurnId(threadId = "", turnId = "")`
-- `codexAppServerAgentRunPatch({ error = "", inputSource = "", outerTurnId = "", phase, runState = CODEX_APP_SERVER_RUN_STATE.COMPLETED, session = {}, status = "", threadId = "", turnId = "", updatedAt = "" } = {}, normalizeRunState = normalizeCodexAppServerRunState)`
+- `codexAppServerAgentRunPatch({ error = "", stopped = null, inputSource = "", outerTurnId = "", phase, runState = CODEX_APP_SERVER_RUN_STATE.COMPLETED, session = {}, status = "", threadId = "", turnId = "", updatedAt = "" } = {}, normalizeRunState = normalizeCodexAppServerRunState)`
 - `codexAppServerRunIdentityForPatch(session = {}, { threadId = "", turnId = "" } = {}, normalizeRunState = normalizeCodexAppServerRunState)`
 - `codexAppServerRunPatchSettlesOtherActiveTurn(currentTurn = {}, patch = {})`
 - `codexAppServerRunPatchIsStaleAfterTerminalState(currentTurn = {}, patch = {}, normalizeRunState = normalizeCodexAppServerRunState)`
@@ -1335,7 +1336,10 @@ Exports
 - `conversationStop(context, { timeLimit = false } = {})`
 - `deliveryFailure(delivered)`
 - `failure(message, code, statusCode = 409, { messageCode, messageParams } = {})`
-- `stateErrorFields(error)`
+- `stateErrorFields(error, stopped = null)`
+- `stopReason(stop)`
+Local functions
+- `stopKind(stopped)`
 
 ### `src/server/conversation/conversationReplacement.js`
 Exports

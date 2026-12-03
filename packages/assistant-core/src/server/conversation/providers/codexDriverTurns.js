@@ -2,6 +2,7 @@ import { codexAppServerFrozenTurnInterruptResponse } from "../codexTurn.js";
 import { assertCodexApplicationToolSchemaIdentity, codexApplicationToolConfiguration } from "../codexProviderThreads.js";
 import { codexLocalImageInput } from "../codexProviderTurns.js";
 import { jsonHash as hash } from "../normalize.js";
+import { conversationStop } from "../conversationRefusals.js";
 
 /** The goal a conversation reports, from Codex's native goal. */
 export const goalValue = goal => goal ? {
@@ -214,7 +215,9 @@ export function createCodexDriverTurns({
       threadId: session.binding.threadId, providerKey, resumeOptions: selected.resumeOptions };
   }
 
-  async function interrupt({ configuration, context, input = {}, representation } = {}) {
+  // A Stop: Codex's stopped turn says the shared stop, the runtime's or this Stop's own signed-in person's.
+  async function interrupt({ configuration, context, input = {}, representation, stop: requested } = {}) {
+    const why = requested || conversationStop(context);
     if (supplied) {
       const admission = supplied.admission();
       if (admission.ok === false) {
@@ -229,7 +232,7 @@ export function createCodexDriverTurns({
           if (representation === "native") return { value: prepared };
           throw Object.assign(new Error(prepared.error), prepared, { cleanupFailed: true });
         }
-        const result = await owner.interruptTurn(sessionId, input, owner.controlContext(sessionId, prepared));
+        const result = await owner.interruptTurn(sessionId, input, { ...owner.controlContext(sessionId, prepared), stop: why });
         if (representation === "native") return result;
         if (result.value?.ok === false) throw Object.assign(new Error(result.value.error), result.value, { cleanupFailed: true });
         return result.value;
@@ -240,7 +243,7 @@ export function createCodexDriverTurns({
       return { ok: true, interrupted: true };
     }
     const result = await owner.interruptTurn(sessionId, {}, {
-      runtime, admissionError: () => null, threadId: () => session.binding.threadId,
+      runtime, admissionError: () => null, threadId: () => session.binding.threadId, stop: why,
       observationOwner: () => session.native,
       async acquireProvider() {
         if (!session.native && configuration) {

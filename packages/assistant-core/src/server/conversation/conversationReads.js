@@ -160,6 +160,7 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
   async function logicalSnapshot(entry, logical) {
     const streaming = await entry.conversation.readStream();
     const error = logical.error || "";
+    // A stop's fields come with its sentence, from the same read.
     return {
       id: entry.id, engine: entry.engine, capabilities: capabilities(entry), configuration: logical.configuration,
       segmentId: logical.threadId ? `${logical.engine}:${logical.threadId}` : null,
@@ -167,7 +168,7 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
       status: logical.status,
       phase: logical.phase || "",
       error,
-      ...stateErrorFields(error),
+      ...stateErrorFields(error, logical.stopped),
       goal: entry.goal || null,
       pendingRequest: logical.pendingRequest || null,
       ...(logical.presentation ? { presentation: logical.presentation } : {}),
@@ -203,7 +204,9 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
     const request = savedRequest && (entry.engine === "api" || savedRequest.attempted || savedRequest.inspectionOnly ||
       entry.active?.requests.has(savedRequest.messageId)) ? savedRequest : null;
     const streaming = entry.conversation ? await entry.conversation.readStream() : streams.read(entry.id);
-    const error = entry.error || nativeTurn?.error || request?.error || last?.error || "";
+    // The error shown, and a stop's fields with it, come from the first of these that has one.
+    const failed = [entry, nativeTurn, request, last].find(source => source?.error) || null;
+    const error = failed?.error || "";
     const pendingRequest = request && !(completedEnvelope && request.origin === "application" && request.completedEnvelope === true) ? Object.fromEntries([
       "messageId", "text", "origin", "data", "attachments", "at", "goal", "steering", "error"
     ].filter(name => Object.hasOwn(request, name)).map(name => [name, request[name]])) : null;
@@ -217,7 +220,7 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
         : state.request && (entry.engine === "api" || state.request.attempted || state.request.inspectionOnly) ? "unconfirmed" : "ready",
       phase: entry.phase || (nativeTurn?.active && nativeTurn.status !== "observation_lost" ? ["compacting", "background"].includes(nativeTurn.phase) ? nativeTurn.phase : "working" : ""),
       error,
-      ...stateErrorFields(error),
+      ...stateErrorFields(error, failed?.stopped),
       goal: entry.goal || null,
       pendingRequest,
       conversationLog: conversationLog.filter(turn => !turn.metadata?.runtime?.supersededBy),

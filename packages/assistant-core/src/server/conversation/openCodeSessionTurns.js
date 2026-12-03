@@ -64,10 +64,10 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
     return prepared.project(observation);
   }
 
-  async function interruptPreparedTurn(prepared) {
+  async function interruptPreparedTurn(prepared, stop = null) {
     const target = processes.get(prepared.key) || null;
     return interruptTurn(prepared.key, target, {
-      threadId: target ? "" : prepared.threadId, writeRun: prepared.writeRun
+      threadId: target ? "" : prepared.threadId, writeRun: prepared.writeRun, stop
     }).catch(prepared.failure);
   }
 
@@ -508,7 +508,8 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
     await commit();
   }
 
-  async function interruptTurn(key, target, { threadId = "", writeRun } = {}) {
+  // `stop`: the shared stop (conversationStop) the interrupted turn says, with who and when.
+  async function interruptTurn(key, target, { threadId = "", writeRun, stop = null } = {}) {
     const turn = turns.get(key);
     // Helpers can acquire the shared process before a main conversation exists.
     // Their cleanup is owned by closeSession, not a native main-turn interrupt.
@@ -532,6 +533,7 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
     }
     if (turn) {
       turn.interruptRequested = true;
+      if (stop && turn.active) turn.stop = stop;
     }
     const interrupted = Boolean(turn?.active);
     try {

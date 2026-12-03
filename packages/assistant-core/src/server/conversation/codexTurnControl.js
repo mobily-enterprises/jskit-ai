@@ -124,7 +124,8 @@ export function createCodexTurnControl({
           stoppedThreadId,
           stoppedTurnId,
           {
-            error: "Stopped by user.",
+            error: context.stop?.message || "Stopped by user.",
+            stopped: context.stop?.stopped || null,
             ok: true,
             outcome: turnOutcomes.USER_CANCELLED,
             status: "interrupted",
@@ -180,6 +181,7 @@ export function createCodexTurnControl({
         return { value: codexAppServerFrozenTurnInterruptResponse({ threadId, turnId }) };
       }
       try {
+        journal.recordRequestedStop(sessionId, threadId, turnId, context.stop);
         result = await provider.interruptTurn(threadId, turnId, { outcome: turnOutcomes.USER_CANCELLED });
       } catch (error) {
         if (error?.code === `${provider?.errorPrefix ?? errorPrefix}codex_command_stop_unconfirmed`) throw error;
@@ -273,7 +275,8 @@ export function createCodexTurnControl({
         } };
       }
       const stopped = await recovery.stopTurnWithProviderFailure(sessionId, threadId, turnId, {
-        error: "Stopped by user.",
+        error: context.stop?.message || "Stopped by user.",
+        stopped: context.stop?.stopped || null,
         ok: true,
         outcome: turnOutcomes.USER_CANCELLED,
         status: "interrupted",

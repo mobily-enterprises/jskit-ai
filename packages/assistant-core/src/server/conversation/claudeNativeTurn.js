@@ -45,7 +45,7 @@ function claudeTurnResult(entry, current) {
   else if (entry.turn?.state === "interrupted") status = "interrupted";
   return { ok: !failed, conversationId: entry.id, threadId: entry.id,
     runId: entry.turn?.id || "", turnId: entry.turn?.id || "", text: current.text,
-    messages: current.messages, error: entry.turn?.error || "", status };
+    messages: current.messages, error: entry.turn?.error || "", ...(entry.turn?.stopped ? { stopped: entry.turn.stopped } : {}), status };
 }
 
 // The provider state a native frame changes: its goal or its usage.

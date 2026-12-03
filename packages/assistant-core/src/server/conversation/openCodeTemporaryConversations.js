@@ -73,9 +73,10 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
     return waitForConversationTurn(target, conversationId, tracked, input, prepared.readError);
   }
 
-  async function stopPreparedConversation(prepared, input) {
+  // `stop`: the shared stop (conversationStop) the stopped conversation says, with who and when.
+  async function stopPreparedConversation(prepared, input, stop = null) {
     const { conversationId, target, tracked } = await existingPreparedConversation(prepared);
-    return stopConversation(target, conversationId, tracked, { persistent: input.persistent }).catch(prepared.failure);
+    return stopConversation(target, conversationId, tracked, { persistent: input.persistent, stop }).catch(prepared.failure);
   }
 
   async function deletePreparedConversation(prepared, input) {
@@ -147,13 +148,19 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
     return { key, tracked, target };
   }
 
+  // The Stop that ended a tracked conversation's turn, if one did and no failure came first.
+  function stoppedBy(tracked) {
+    return tracked?.interrupted && !tracked.error && tracked.stop ? tracked.stop : null;
+  }
+
   async function readConversation(target = {}, conversationId = "", tracked = null, options = {}, readError) {
     const messages = await readOpenCodeMessagesUntil(target.server.client, conversationId,
       rows => rows.some(row => row?.type === "assistant"), options);
     const result = openCodeLastAssistantResult(messages, { readError });
     return {
       conversationId,
-      error: normalizeNullableText(tracked?.error?.message) || result.error,
+      error: normalizeNullableText(tracked?.error?.message) || stoppedBy(tracked)?.message || result.error,
+      ...(stoppedBy(tracked) ? { stopped: stoppedBy(tracked).stopped } : {}),
       ok: !tracked?.error && !result.error,
       runId: tracked?.inputMessageId || "",
       status: tracked?.active ? "inProgress"
@@ -203,7 +210,8 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
       ...read,
       text: result.text,
       admitted: Boolean(projection.inputMessageId && rows.some((row) => row.id === projection.inputMessageId)),
-      error: stoppedByShutdown ? "" : normalizeNullableText(tracked?.error?.message) || result.error,
+      error: stoppedByShutdown ? "" : normalizeNullableText(tracked?.error?.message) || stoppedBy(tracked)?.message || result.error,
+      ...(!stoppedByShutdown && stoppedBy(tracked) ? { stopped: stoppedBy(tracked).stopped } : {}),
       runId,
       status: conversationStatus
     };
@@ -307,7 +315,8 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
         }
       });
       if (result.interrupted) {
-        return { conversationId, ok: true, runId: tracked.inputMessageId, status: "interrupted", text: "" };
+        return { conversationId, ok: true, runId: tracked.inputMessageId, status: "interrupted", text: "",
+          ...(stoppedBy(tracked) ? { error: tracked.stop.message, stopped: tracked.stop.stopped } : {}) };
       }
       return result;
     })();
@@ -327,7 +336,7 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
     };
   }
 
-  async function stopConversation(target, conversationId, tracked, { persistent = false } = {}) {
+  async function stopConversation(target, conversationId, tracked, { persistent = false, stop = null } = {}) {
     if (!target) {
       return { conversationId, ok: true, stopped: false };
     }
@@ -358,6 +367,7 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
     }
     if (tracked) {
       tracked.interrupted = true;
+      tracked.stop = stop;
       tracked.abortController?.abort();
       await tracked.completion?.catch(() => null);
       tracked.active = false;

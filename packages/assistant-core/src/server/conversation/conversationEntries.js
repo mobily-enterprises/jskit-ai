@@ -56,6 +56,7 @@ import { failure, stateErrorFields } from "./conversationRefusals.js";
  * @property {ActiveTurn | null} active The turn it is running, if any.
  * @property {ConversationRequest} [lastAcceptedRequest] A bound conversation's latest admitted request.
  * @property {string} error The error a reader sees.
+ * @property {{ by: string, name?: string, at: string } | null} [stopped] Who stopped the turn whose sentence is `error`, and when.
  * @property {string} [phase] The phase subscribers were last told.
  * @property {string} [nativePhase] The phase the native engine last reported.
  * @property {object | null} [goal] The native goal, as last read or reported.

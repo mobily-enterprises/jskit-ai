@@ -15,6 +15,7 @@ import { isCompletedEnvelopeTurn } from "../transcript.js";
 import { createInertCodexConversationBinding } from "../runtimeStateUpgrade.js";
 import { createCodexDriverConnection } from "./codexDriverConnection.js";
 import { createCodexDriverTurns, goalValue } from "./codexDriverTurns.js";
+import { conversationStop } from "../conversationRefusals.js";
 
 /**
  * The mutable state of one open driver conversation, shared by its connection and its turns.
@@ -199,7 +200,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
   }
 
   function interruptDetachedConversation({ sessionId, native, input, context }) {
-    return native.runOwner.interruptDetachedTurn(sessionId, input, context);
+    return native.runOwner.interruptDetachedTurn(sessionId, input, context, null, { stop: conversationStop(context) });
   }
 
   function deleteDetachedConversation({ sessionId, native, input, context }) {
@@ -314,7 +315,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
         sendNative: (input, context) => owner.startConversationTurn(sessionId, input, context),
         readNative: (input, context) => owner.readConversation(sessionId, input, context),
         waitNative: (input, context) => owner.waitForConversationTurn(sessionId, input, context),
-        cancel: (input, context) => owner.stopConversation(sessionId, input, context),
+        cancel: (input, context) => owner.stopConversation(sessionId, input, context, { stop: conversationStop(context) }),
         deleteConversation: (input, context) => owner.deleteConversation(sessionId, input, context),
         // Runtime shutdown retains the parent's cleanup receipt. Explicit
         // scoped deletion above owns native deletion and its proof.

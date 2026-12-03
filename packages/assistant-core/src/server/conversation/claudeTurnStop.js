@@ -68,7 +68,7 @@ export function createClaudeStopState() {
  * and for `keepProcess: false`, a runtime binding, a turn without a live
  * process, lost observation, a stop under way or a closing owner.
  */
-export function stopClaudeTurn(turn, client, stopProcess, { timeoutMs = CLAUDE_INTERRUPT_TIMEOUT_MS, keepProcess = true } = {}) {
+export function stopClaudeTurn(turn, client, stopProcess, { timeoutMs = CLAUDE_INTERRUPT_TIMEOUT_MS, keepProcess = true, reason = "" } = {}) {
   const { entry, bound, process, stopState } = turn;
   return stopState.join(async () => {
     if (!keepProcess || bound || !entry || !client || client !== entry.process?.client || entry.observationError ||
@@ -82,7 +82,7 @@ export function stopClaudeTurn(turn, client, stopProcess, { timeoutMs = CLAUDE_I
     turn.stop("Claude's turn was stopped before it acknowledged the prompt.", { processLives: true });
     // A loop Claude starts meanwhile (a background task's report) reopens the turn and owns its completion.
     await recordClaudeEntryInterrupted({ ...turn,
-      resolveCompletion: result => { if (stopState.isHalted()) turn.resolveCompletion(result); } });
+      resolveCompletion: result => { if (stopState.isHalted()) turn.resolveCompletion(result); } }, reason);
   });
 }
 

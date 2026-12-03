@@ -1,3 +1,5 @@
+import { conversationStop } from "./conversationRefusals.js";
+
 /**
  * Runs an application command on a Claude conversation: its dispatch,
  * steering, cancellation and settlement. A runtime binding runs it on the one
@@ -10,13 +12,16 @@
  * }} options
  */
 export function createClaudeCommandRun({ bound, preparation, send, interrupt }) {
-  async function cancel(control, { context, acquire, reportFailure, entry }) {
+  // A Stop: the stopped turn says the shared stop, the runtime's or this Stop's own signed-in person's (conversationStop).
+  async function cancel(control, { context, acquire, reportFailure, entry, stop }) {
+    const why = stop || conversationStop(context || control.current?.context);
     if (bound) {
-      await entry.nativeTurn.stopProcess("Work stopped.");
+      entry.stop = why;
+      await entry.nativeTurn.stopProcess(why.message);
       return;
     }
     try {
-      const value = await interrupt(await acquire(context || control.current?.context));
+      const value = await interrupt(await acquire(context || control.current?.context), { stop: why });
       if (control.cleanupFailure) {
         await reportFailure(control.cleanupFailure, { recovered: true });
         control.cleanupFailure = null;
@@ -108,7 +113,9 @@ export function createClaudeCommandRun({ bound, preparation, send, interrupt }) 
         cancellation = entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess(signal.reason?.message || "Work stopped."));
         cancellation.then(() => completion.reject(signal.reason), error => completion.reject(error));
       } else {
-        cancellation = cancel(control, { context, acquire, reportFailure }).then(() => { throw signal.reason; });
+        cancellation = cancel(control, { context, acquire, reportFailure,
+          stop: signal.reason?.stopped ? { message: signal.reason.message, stopped: signal.reason.stopped } : undefined })
+          .then(() => { throw signal.reason; });
         cancellation.catch(active.failure.reject);
       }
     }

@@ -10,6 +10,7 @@ import { createOpenCodeToolBridge } from "../openCodeTools.js";
 import { validateConversationConfiguration } from "../configuration.js";
 import { createScopedConversationHandle } from "./scoped.js";
 import { executeOpenCodeApplicationTool, openStandaloneOpenCodeConversation } from "./opencodeStandalone.js";
+import { conversationStop } from "../conversationRefusals.js";
 
 /** A runtime given no host runs OpenCode in the process's working directory, with local execution and the `opencode` command. */
 const LOCAL_HOST = Object.freeze({});
@@ -99,7 +100,7 @@ export function createOpenCodeConversationDriver({
   }
 
   async function interruptDetachedConversation({ native, input, context }) {
-    return native.owner.stopPreparedConversation(await native.preparation.existing(input, context), input);
+    return native.owner.stopPreparedConversation(await native.preparation.existing(input, context), input, conversationStop(context));
   }
 
   async function deleteDetachedConversation({ native, input, context }) {
@@ -161,7 +162,8 @@ export function createOpenCodeConversationDriver({
         sendNative: async (input, context) => owner.runPreparedConversationTurn(await preparation.turn(input, context)),
         readNative: async (input, context) => owner.readPreparedConversation(await preparation.existing(input, context), input),
         waitNative: async (input, context) => owner.waitPreparedConversationTurn(await preparation.existing(input, context), input),
-        cancel: async (input, context) => owner.stopPreparedConversation(await preparation.existing(input, context), input),
+        cancel: async (input, context) => owner.stopPreparedConversation(await preparation.existing(input, context), input,
+          conversationStop(context)),
         deleteConversation: async (input, context) => owner.deletePreparedConversation(
           await preparation.existing(input, context, { operation: "delete" }), input),
         disposeOpening: () => disposeNative({ native: supplied, options: openingContext })
@@ -173,10 +175,12 @@ export function createOpenCodeConversationDriver({
       let disposed = false;
       let cleanupFailure;
       let toolBridge;
-      async function interrupt(context) {
+      // `stop`: the shared stop (conversationStop) the stopped turn says, with who and when.
+      async function interrupt(context, stop) {
         try {
           const acquired = await supplied.acquire(context || current?.context);
-          const value = await supplied.owner.interruptPreparedTurn(await supplied.preparation.interruption(acquired.options));
+          const value = await supplied.owner.interruptPreparedTurn(await supplied.preparation.interruption(acquired.options),
+            stop || conversationStop(context || current?.context));
           if (toolBridge) { await toolBridge.close(); toolBridge = null; }
           if (cleanupFailure) {
             await reportFailure(cleanupFailure, { recovered: true });
@@ -287,7 +291,9 @@ export function createOpenCodeConversationDriver({
           current = active;
           let cancellation;
           const abort = () => {
-            cancellation ||= interrupt(command.context).then(() => { throw command.signal.reason; });
+            const reason = command.signal.reason;
+            cancellation ||= interrupt(command.context, reason?.stopped ? { message: reason.message, stopped: reason.stopped } : undefined)
+              .then(() => { throw command.signal.reason; });
             cancellation.catch(active.failure.reject);
           };
           command.signal.addEventListener("abort", abort, { once: true });
@@ -310,7 +316,8 @@ export function createOpenCodeConversationDriver({
                 continue;
               }
               problem = dispatchFailure || failure || problem;
-              if (!problem && result?.error) {
+              // A Stop's turn says the stop (its `stopped` fields): it ended as asked, not with a failure.
+              if (!problem && result?.error && !result.stopped) {
                 // readable-check: allow patched-error - data: status is the native turn's state, not an HTTP status
                 problem = Object.assign(new Error(result.error), { status: result.status });
                 if (result.active && result.status === "observation_lost") {
@@ -330,8 +337,8 @@ export function createOpenCodeConversationDriver({
           }
         },
         async steer(command) { return { value: (await send(command)).value }; },
-        async cancel({ context, representation } = {}) {
-          const value = await interrupt(context);
+        async cancel({ context, representation, stop } = {}) {
+          const value = await interrupt(context, stop);
           return representation === "native" ? { value } : value;
         },
         async dispose(options) {

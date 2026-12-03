@@ -267,6 +267,7 @@ export function createCodexTurnEndings({
     outcome = "",
     provider = null,
     status = "failed",
+    stopped = null,
     usageLimitExceeded = false,
     verifyInactive = true,
     deferFailureDetails = false,
@@ -366,7 +367,8 @@ export function createCodexTurnEndings({
         status: "inProgress"
       };
     }
-    const message = codexAppServerStoppedTurnMessage(normalizedStatus, error, resolvedOutcome);
+    // A Stop's turn says the shared stop's sentence alone, with who and when as its fields.
+    const message = stopped ? normalizeText(error) : codexAppServerStoppedTurnMessage(normalizedStatus, error, resolvedOutcome);
     await outcomeNotice(
       runtime,
       normalizedSessionId,
@@ -379,6 +381,7 @@ export function createCodexTurnEndings({
     await journal.markTurnIdle(normalizedSessionId, {
       error: message,
       status: normalizedStatus,
+      ...(stopped ? { stopped } : {}),
       threadId: normalizedThreadId,
       turnId: normalizedTurnId,
       turnOutcome: resolvedOutcome

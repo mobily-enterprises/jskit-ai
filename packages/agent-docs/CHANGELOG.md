@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The conversation guide's stop section says a stop carries who and when as `stopped: { by, name?, at }`, lists each kind's sentence and code, and says every engine's own Stop says the same.
+
 - The conversation guide says a reply a check sends back leaves the turn's answer the moment it is sent back, so a stopped, timed-out or failed turn saves its failure, never the draft, and that a rewrite with no words fails with `assistant.conversation.rewriteEmpty`.
 
 - The conversation guide says how a stopped turn names who stopped it and when, the same for every engine: the Stop request's signed-in person and the stop's UTC moment (`assistant.conversation.stoppedBy`), or the application, its shutdown or its time limit (`cancel(input, { timeLimit: true })`), and that a browser shows the time in its viewer's time zone.

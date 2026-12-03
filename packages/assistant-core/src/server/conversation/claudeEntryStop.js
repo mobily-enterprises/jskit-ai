@@ -1,12 +1,17 @@
 // Stopping a retained Claude entry's process, and the turn record its host saves.
 import { stopClaudeCodeProcess } from "./claudeProcess.js";
 
-/** Records the entry's turn state, as its host saves and shows it. */
+/**
+ * Records the entry's turn state, as its host saves and shows it. A state whose message is the sentence of the Stop that
+ * ended it (`entry.stop`, see conversationStop) also records who stopped it and when, as `stopped`.
+ */
 export function setClaudeTurnState(entry, state, message = "") {
   if (!entry.turn) return;
   const active = ["starting", "active", "finalizing"].includes(state);
   Object.assign(entry.turn, { active, state, error: message, updatedAt: new Date().toISOString(),
     phase: active && !entry.observationError ? String(entry.turn.phase ?? "").trim() : "" });
+  if (message && entry.stop?.message === message) entry.turn.stopped = entry.stop.stopped;
+  else delete entry.turn.stopped;
 }
 
 /**

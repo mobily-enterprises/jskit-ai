@@ -96,6 +96,26 @@ function createCodexAppServerTurnStarts(completedTurns) {
   });
 }
 
+// The Stop asked of each Codex turn (see conversationStop), which its interrupted idle state says whichever path ends
+// it: the provider's own report of the interrupt, a recovered answer, or the Stop's own ending.
+function createRequestedStops() {
+  const stops = new Map();
+  const key = (sessionId, threadId, turnId) => JSON.stringify([normalizeText(sessionId), normalizeText(threadId), normalizeText(turnId)]);
+  function record(sessionId = "", threadId = "", turnId = "", stop = null) {
+    if (stop) stops.set(key(sessionId, threadId, turnId), stop);
+  }
+  // The stop asked of a turn that has ended, which is then forgotten.
+  function take(sessionId = "", threadId = "", turnId = "") {
+    const stop = stops.get(key(sessionId, threadId, turnId)) || null;
+    stops.delete(key(sessionId, threadId, turnId));
+    return stop;
+  }
+  return Object.freeze({
+    record,
+    take
+  });
+}
+
 /**
  * Native run claims, guarded journal writes and status retirement. The containing run owner shares these exact Sets
  * and Maps by reference.
@@ -137,6 +157,7 @@ export function createCodexRunJournal({
   orphanedPromptMessage,
   isClosing
 }) {
+  const requestedStops = createRequestedStops();
   const codexAppServerCompletedTurns = new Set();
   const turnStarts = createCodexAppServerTurnStarts(codexAppServerCompletedTurns);
   const codexAppServerProcessedTurns = new Set();
@@ -244,6 +265,7 @@ export function createCodexRunJournal({
 
   async function writeCodexAppServerAgentRun(runtime, sessionId = "", {
     error = "",
+    stopped = null,
     inputSource = "",
     phase,
     publishReason = "",
@@ -267,6 +289,7 @@ export function createCodexRunJournal({
       });
       runPatch = agentRunPatch({
         error,
+        stopped,
         inputSource,
         phase,
         runState,
@@ -413,19 +436,8 @@ export function createCodexRunJournal({
     };
   }
 
-  async function publishCodexAppServerAgentRun(sessionId = "", {
-    error = "",
-    inputSource = "",
-    phase,
-    publishPayload = null,
-    publishReason = "",
-    observedRun = null,
-    runState = CODEX_APP_SERVER_RUN_STATE.COMPLETED,
-    status = "",
-    threadId = "",
-    turnId = "",
-    updatedAt = ""
-  } = {}) {
+  // The run's fields go to writeCodexAppServerAgentRun as they are, with its defaults.
+  async function publishCodexAppServerAgentRun(sessionId = "", { publishPayload = null, ...run } = {}) {
     const normalizedSessionId = normalizeText(sessionId);
     if (!normalizedSessionId) {
       return {
@@ -434,9 +446,7 @@ export function createCodexRunJournal({
       };
     }
     const runtime = await createRuntime();
-    const { wrote, stale, runPatch, conversationStream, updatedSession } = await writeCodexAppServerAgentRun(runtime, normalizedSessionId, {
-      error, inputSource, phase, publishReason, observedRun, runState, status, threadId, turnId, updatedAt
-    });
+    const { wrote, stale, runPatch, conversationStream, updatedSession } = await writeCodexAppServerAgentRun(runtime, normalizedSessionId, run);
     if (!wrote) {
       return {
         ok: true,
@@ -451,7 +461,7 @@ export function createCodexRunJournal({
         ...(conversationStream ? { conversationStream } : {}),
         ...(isRecord(publishPayload) ? publishPayload : {})
       },
-      reason: publishReason || "codex-app-server-turn-state",
+      reason: run.publishReason || "codex-app-server-turn-state",
       session: updatedSession
     });
     return {
@@ -478,8 +488,11 @@ export function createCodexRunJournal({
       return { ok: true, processed: false, reason: "left_to_next_server" };
     }
     const status = normalizeText(input.status) || "completed";
+    const requested = requestedStops.take(sessionId, input.threadId, input.turnId);
+    const stop = input.stopped ? { message: normalizeText(input.error), stopped: input.stopped } : status === "interrupted" ? requested : null;
     const result = await publishCodexAppServerAgentRun(sessionId, {
-      error: normalizeText(input.error),
+      error: stop ? stop.message : normalizeText(input.error),
+      stopped: stop?.stopped || null,
       publishPayload: idlePublishPayload,
       publishReason: "codex-app-server-turn-idle",
       runState: terminalCodexAppServerAgentRunState(status),
@@ -707,6 +720,7 @@ export function createCodexRunJournal({
     publishAgentRun: publishCodexAppServerAgentRun,
     markTurnFinalizing: markCodexAppServerTurnFinalizing,
     markTurnIdle: markCodexAppServerTurnIdle,
+    recordRequestedStop: requestedStops.record,
     resolveTurnId: resolveCodexAppServerTurnId,
     finalizingExpired: codexAppServerFinalizingExpired,
     finalizingRemainingMs: codexAppServerFinalizingRemainingMs,

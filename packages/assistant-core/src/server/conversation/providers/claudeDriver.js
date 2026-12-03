@@ -12,6 +12,7 @@ import { CLAUDE_APPLICATION_TOOL_SERVER } from "../claudeTools.js";
 import { createLocalConversationExecution } from "../localExecution.js";
 import { validateConversationConfiguration, validateConnectionModel } from "../configuration.js";
 import { SCOPED_CONVERSATION_CAPABILITIES, scopedConversationInput, unsupportedScopedConversation } from "./scoped.js";
+import { conversationStop } from "../conversationRefusals.js";
 
 const nativeInput = input => input.content?.length ? [...(input.text ? [{ type: "text", text: input.text }] : []),
   ...input.content.map(part => part.type === "text" ? part : { type: "image",
@@ -327,7 +328,7 @@ export function createClaudeConversationDriver({
   async function interruptDetachedConversation({ native, input, context }) {
     const entry = await native.owner.acquire(context, input.conversationId || input.threadId,
       { cleanupExecutionId: input.cleanupExecutionId });
-    return native.owner.stopConversation(entry);
+    return native.owner.stopConversation(entry, undefined, { stop: conversationStop(context) });
   }
 
   async function deleteDetachedConversation({ native, input, context }) {
@@ -516,13 +517,14 @@ export function createClaudeConversationDriver({
         if (entry && (entry.disposed || entry.command)) throw new Error("This Claude conversation is closed or already working.");
         return owner.run(control, command, commandOptions);
       },
-      async cancel({ input, context, representation } = {}) {
+      async cancel({ input, context, representation, stop } = {}) {
         if (scoped) {
           input = scopedInput(input);
-          return owner.stopConversation(await acquire(context, input.conversationId, { cleanupExecutionId: input.cleanupExecutionId }));
+          return owner.stopConversation(await acquire(context, input.conversationId, { cleanupExecutionId: input.cleanupExecutionId }),
+            undefined, { stop: stop || conversationStop(context) });
         }
         if (!supplied) for (const id of pendingAccountStops) await stopAccount(id);
-        const value = await owner.cancel(control, { context, acquire, reportFailure, entry });
+        const value = await owner.cancel(control, { context, acquire, reportFailure, entry, stop });
         return supplied && representation === "native" ? { value } : value;
       },
       async dispose(options) {
