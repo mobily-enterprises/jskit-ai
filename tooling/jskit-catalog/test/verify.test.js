@@ -441,7 +441,8 @@ test("a jskitRelease.manifests folder without a package.json fails jskit check, 
 
 // A host sends a run of named files to a test machine only once the Verification lists exactly them:
 // `npm run verify --list <files>` (npm hands its --list to the script as npm_config_list) or `jskit verify --list <files>`
-// runs nothing, not even the JSKIT check, and prints the files the run would take, as `jskit test --list` does.
+// runs nothing, not even the JSKIT check, and prints the test files the run would take, as `jskit test --list` does: those
+// of the part the named files go to, the last that runs.
 test("jskit verify --list prints the files its parts would take and runs nothing", async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-verify-list-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -478,9 +479,16 @@ test("jskit verify --list prints the files its parts would take and runs nothing
     /^jskit verify --list: no part of jskitVerify\.parts takes tests\/server\/gone\.test\.js, so a run of it would run none of it\.$/mu);
   refused(cli("--list", "--test-name-pattern=a", "tests/server/a.test.js"),
     /^jskit verify --list: --test-name-pattern=a is not a file: --list takes only the files to list\.$/mu);
-  // A part that is no test runner can't say what it takes: --list refuses and runs nothing.
-  await writeFile(path.join(app, "package.json"), manifest({ parts: ["lint", "test:full"] },
-    { lint: "node -e \"require('fs').appendFileSync(process.env.RAN_LOG, 'lint\\\\n')\"", "test:full": "jskit test tests/server/*.test.js" }));
+  // Only the part the named files go to is listed: lint and the checks before it take no files, and change nothing.
+  const lint = "node -e \"require('fs').appendFileSync(process.env.RAN_LOG, 'lint\\\\n')\"";
+  await writeFile(path.join(app, "package.json"), manifest({ parts: ["lint", "generated:check", "jskit:check", "test"] },
+    { lint, "generated:check": lint, "jskit:check": "jskit check", test: "jskit test" }));
+  const named = cli("--list", "tests/server/a.test.js", "tests/other/c.test.js");
+  assert.equal(named.status, 0, named.stderr);
+  assert.equal(named.stdout, "tests/other/c.test.js\ntests/server/a.test.js\nTotal: 2 files\n");
+  // The part the files go to, when it is no test runner, can't say what it takes: --list refuses and runs nothing.
+  await writeFile(path.join(app, "package.json"), manifest({ parts: ["test:full", "lint"] },
+    { lint, "test:full": "jskit test tests/server/*.test.js" }));
   refused(cli("--list", "tests/server/a.test.js"),
     /^jskit verify --list: npm run lint runs `node -e .*`, which can't list the files it takes \(only jskit test and playwright test can\), so --list lists nothing and runs nothing\.$/mu);
   assert.equal(existsSync(log), false, "nothing ran");
