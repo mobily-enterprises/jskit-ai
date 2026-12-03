@@ -599,10 +599,12 @@ test("OpenCode validates common model and effort fields against its exact native
   assert.equal(trace.filter(row => row.url === "/api/session").length, 1);
 });
 
-function applicationActions(execute) {
+// `kind`: "command" for an action whose failure may have changed something (an uncertain effect); a query's failure
+// changed nothing, so its outcome is known.
+function applicationActions(execute, kind = "query") {
   const actions = createActionCatalogue();
   actions.register({ contributorId: "test.tools", domain: "numbers", actions: [{
-    id: "numbers.read", version: 1, kind: "query", channels: ["automation"], surfaces: ["app"],
+    id: "numbers.read", version: 1, kind, channels: ["automation"], surfaces: ["app"],
     permission: { require: "all", permissions: ["numbers.read"] },
     input: { schema: createSchema({}), mode: "replace" },
     output: { schema: createSchema({ value: { type: "number", required: true } }), mode: "replace" }, execute
@@ -658,7 +660,7 @@ test("OpenCode stops after an uncertain application effect and retains its recei
     actions: applicationActions(async () => {
       executions++;
       throw Object.assign(new Error("Acknowledgement lost"), { statusCode: 503 });
-    }),
+    }, "command"),
     context: { actor: { id: "owner" }, surface: "app", permissions: ["numbers.read"] }
   });
   await f.conversation.send({ messageId: "uncertain", text: "tools" });

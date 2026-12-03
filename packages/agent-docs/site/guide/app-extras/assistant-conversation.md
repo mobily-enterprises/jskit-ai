@@ -2810,7 +2810,10 @@ return their recorded result; conflicting arguments are rejected. A later user
 or application turn owns separate call identities, even if the model reuses an
 ID. An interrupted reservation without a
 result or a server failure after execution stops the turn with an unknown-outcome
-error instead of executing again. Applications
+error instead of executing again. A `query` action changes nothing by its
+declared kind, so its own failure, whatever its status, is a known outcome: its
+result says `changedNothing: true`, the call is complete, and the model is told
+of the failure and carries on. Applications
 still make each action tolerate a repeated request in its own domain, and
 inspect uncertain external effects.
 The runtime cannot infer whether two different call IDs mean the same mutation.

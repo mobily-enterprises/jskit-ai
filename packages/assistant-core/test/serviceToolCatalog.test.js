@@ -321,7 +321,8 @@ test("assistant tools expose safe field-level input guidance to the model", asyn
     error: {
       code: "ACTION_VALIDATION_FAILED",
       message: "Validation failed. include: include expects a comma-separated string such as \"pet,service\".",
-      status: 400
+      status: 400,
+      changedNothing: true
     }
   });
 });
@@ -362,7 +363,8 @@ test("assistant tools give the model the field and the type to use when an actio
       code: "ACTION_VALIDATION_FAILED",
       message: "Validation failed. fields.pet: fields keys must be resource types. Allowed keys: \"books\", \"pets\"; " +
         "use \"pets\" instead of \"pet\".",
-      status: 400
+      status: 400,
+      changedNothing: true
     }
   });
   assert.equal(executed, false);
@@ -924,7 +926,7 @@ test("assistant tools reject unknown tools and return safe action failures", asy
     toolSet
   }), {
     ok: false,
-    error: { code: "DATABASE_FAILED", message: "Tool call failed.", status: 500 }
+    error: { code: "DATABASE_FAILED", message: "Tool call failed.", status: 500, changedNothing: true }
   });
 });
 
@@ -1032,7 +1034,7 @@ test("synchronous failure observers preserve thrown identity and exclude unknown
   assert.equal(executions, 1);
   assert.deepEqual(await catalog.executeToolCall({ toolName: toolSet.tools[0].name, context, toolSet }), {
     ok: false,
-    error: { code: "DATABASE_FAILED", message: "Tool call failed.", status: 500 }
+    error: { code: "DATABASE_FAILED", message: "Tool call failed.", status: 500, changedNothing: true }
   });
   assert.equal(executions, 2);
   assert.equal(failures.length, 1, "no-callback safe failure conversion keeps its original behavior");

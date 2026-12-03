@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The conversation guide says a query action's own failure is a known outcome that the model is told of (#507).
+
 - The assistant guide says discovery runs an action without a contract read first, that search matches carry their input in one line and that refused input comes back with the contract, and documents `assistantServer.<surface>.maxAlwaysAvailableTools`, the `priority` mark, and how actions beyond the slots stay reachable through discovery (#509).
 
 - The assistant guide has an "Application instructions" section for the new `assistant.instructions` capability (#508): what goes there (rules, identity, environment, ways of working) and what stays in `assistant.personContext` (facts about the person), the order of the system prompt's sections, the 20,000-character limit that is never cut, `assertAssistantInstructions` and `assertPersonContextFits`, compaction on every engine, how a host that supplies its own conversations composes both with `createPersonContextPrompt`, and a note on moving rules out of `assistant.personContext`. The facts section says facts cut at 4,000 characters carry a note saying so.

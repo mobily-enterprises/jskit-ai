@@ -129,7 +129,7 @@ test("steering resolves current attachment access and saves only its authorized 
 
 test("an uncertain application effect cannot become successful when steering has already produced an answer", async t => {
   const entered = Promise.withResolvers(), complete = Promise.withResolvers();
-  const actions = applicationActions(async () => { entered.resolve(); return complete.promise; });
+  const actions = applicationActions(async () => { entered.resolve(); return complete.promise; }, "command");
   const f = await fixture(t, { actions,
     context: { actor: { id: "owner" }, surface: "app", permissions: ["numbers.read"] } });
   await f.conversation.send({ messageId: "original-tools", text: "tools" });
@@ -875,7 +875,7 @@ async function boundCodexToolsFixture(t, options = {}) {
   const actions = applicationActions(async (_input, actual) => {
     effects.push(actual.boundAdmission);
     return options.execute ? options.execute(actual) : { value: 7 };
-  });
+   }, options.kind);
   const catalog = createServiceToolCatalog(actions);
   const hostRuntime = {
     getSession: id => runtimes.get(id).getSession(id),
@@ -1128,6 +1128,7 @@ test("an owned bound tool failure interrupts only its native thread and preserve
   // the turn, decides whether an interrupt is needed at all.
   const f = await boundCodexToolsFixture(t, {
     holdAfterToolRefusal: true,
+    kind: "command",
     execute: async () => { throw new Error("Owned action result unavailable"); }
   });
   await f.two.send({ messageId: "owned-failure-peer", text: "wait" });

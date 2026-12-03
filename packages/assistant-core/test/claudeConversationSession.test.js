@@ -708,10 +708,12 @@ test("cancel drains native work and allows a subsequent request in the same conv
   assert.equal((await f.conversation.wait()).conversationLog[1].assistant.text, "Answer: Hello");
 });
 
-function applicationActions(execute) {
+// `kind`: "command" for an action whose failure may have changed something (an uncertain effect); a query's failure
+// changed nothing, so its outcome is known.
+function applicationActions(execute, kind = "query") {
   const actions = createActionCatalogue();
   actions.register({ contributorId: "test.tools", domain: "numbers", actions: [{
-    id: "numbers.read", version: 1, kind: "query", channels: ["automation"], surfaces: ["app"],
+    id: "numbers.read", version: 1, kind, channels: ["automation"], surfaces: ["app"],
     permission: { require: "all", permissions: ["numbers.read"] },
     input: { schema: createSchema({}), mode: "replace" },
     output: { schema: createSchema({ value: { type: "number", required: true } }), mode: "replace" }, execute
@@ -1860,7 +1862,7 @@ async function completedEnvelopeFixture(t, options = {}) {
   const actions = applicationActions(async request => {
     effects++;
     return options.execute ? options.execute(request) : { value: 42 };
-  });
+  }, options.kind);
   const f = await fixture(t, { ...options, context, actions, structuredResponse: completedEnvelopeValue,
     configuration: { ...configuration, outputSchema: completedEnvelopeSchema, ...options.configuration } });
   await f.first.close();
@@ -2225,7 +2227,7 @@ test("completed Claude custody retains logical binding while existing process re
 });
 
 test("completed Claude unknown application outcomes never replay after the actual action fails", async t => {
-  const f = await completedEnvelopeFixture(t, { execute() { throw new Error("Actual application operation failed"); } });
+  const f = await completedEnvelopeFixture(t, { kind: "command", execute() { throw new Error("Actual application operation failed"); } });
   try {
     const receipt = await f.complete();
     const first = await f.prepare(receipt);

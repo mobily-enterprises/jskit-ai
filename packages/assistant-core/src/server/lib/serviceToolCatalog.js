@@ -443,6 +443,8 @@ function createServiceToolCatalog(
   const toolSetStates = new WeakMap();
   // The contract an action's input refusal comes back with.
   const refusalContracts = new WeakMap();
+  // The failures a query action's own execution threw (see executeActionEntry).
+  const queryFailures = new WeakSet();
   let methodEntries = null;
 
   function resolveOrCreateMethodEntries() {
@@ -645,12 +647,19 @@ function createServiceToolCatalog(
     };
     // An unsaved call leaves no line in the action execution log either.
     const executionContext = entry.descriptor.unsaved ? withoutExecutionLog(automationContext) : automationContext;
-    const rawResult = await actions.execute({
-      actionId: entry.descriptor.actionId,
-      version: entry.descriptor.actionVersion || null,
-      input: actionInput,
-      context: executionContext
-    });
+    let rawResult;
+    try {
+      rawResult = await actions.execute({
+        actionId: entry.descriptor.actionId,
+        version: entry.descriptor.actionVersion || null,
+        input: actionInput,
+        context: executionContext
+      });
+    } catch (error) {
+      // A query changes nothing by its declared kind, so its own failure, whatever its status, is a known outcome.
+      if (entry.kind === "query" && error !== null && typeof error === "object") queryFailures.add(error);
+      throw error;
+    }
     // A read changed nothing, so a result the catalogue cannot show is a read failure (see readFailureFrom).
     try { return await showActionResult(entry, rawResult, actionInput, executionContext); }
     catch (error) { throw entry.kind === "query" ? readFailureFrom(error) : error; }
@@ -712,6 +721,8 @@ function createServiceToolCatalog(
         code: String(error?.code || "assistant_tool_failed").trim() || "assistant_tool_failed",
         message: refusal ? resolveValidationFailureMessage(refusal) : "Tool call failed.",
         status,
+        // A failed query changed nothing (createConversationTools then knows the call's outcome); a command's 5xx may have.
+        ...(queryFailures.has(error) ? { changedNothing: true } : {}),
         ...(contract ? { contract } : {})
       }
     };
