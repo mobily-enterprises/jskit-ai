@@ -721,6 +721,26 @@ const logicalConversation = namespace => ({
     select: async () => ({ ok: true }), inspectDelivery: async () => ({ status: "unknown" }) }
 });
 
+// A host's own logical conversation records its stop itself: its cancel command hears the shared stop, the time limit's
+// for an application's time limit, never only the handle's person, from whom it would read a person's Stop.
+test("a logical conversation's cancel command hears the stop: the handle's person, or the application's time limit", async () => {
+  const heard = [];
+  const conversation = logicalConversation("stops");
+  conversation.commands.cancel = async (_input, _context, options) => { heard.push(options?.stop); return { ok: true }; };
+  const runtime = createConversationRuntime({ authorize: () => true, host: { conversation: () => conversation } });
+  try {
+    const handle = await runtime.open({ id: "session", context: { actor: { id: "kim", displayName: "Kim Ito" } } });
+    await handle.cancel();
+    await handle.cancel(undefined, { timeLimit: true });
+    assert.deepEqual(heard.map(stop => [stop?.message, stop?.stopped?.by, stop?.stopped?.name]), [
+      ["Stopped by Kim Ito.", "person", "Kim Ito"],
+      ["The conversation request exceeded its time limit.", "timeLimit", undefined]
+    ]);
+  } finally {
+    await runtime.close();
+  }
+});
+
 test("a deleted logical conversation retires its open entry without opening another", async () => {
   const opened = [];
   const runtime = createConversationRuntime({ authorize: () => true,

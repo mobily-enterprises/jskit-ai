@@ -2809,6 +2809,23 @@ for (const [recorded, restarted] of [[false, false], [true, false], [false, true
   assert.ok(sent.includes("after-failure"));
 });
 
+// After a Stop whose cleanup was not confirmed, the conversation's next Stop retries it: Claude's own turn record says
+// that Stop's person, never the shutdown's stop, which a cleanup retry with no context made it say.
+test("a Stop that retries an unconfirmed cleanup records its person's stop on Claude's own turn record", { timeout: 10_000 }, async t => {
+  const f = await suppliedCommonFixture(t);
+  await sendCommon(f, "stop-retry");
+  // Claude answers the interrupt without ending its turn, so the Stop stops the process, which is not confirmed.
+  f.entry.process.client.interrupt = async () => ({});
+  let allowed = false;
+  t.after(() => { allowed = true; });
+  f.entry.process.stop = async () => ({ scopeEmpty: allowed, exited: allowed });
+  const deadlines = holdDeadlines(t, stopDeadlineMs);
+  await deadlines.expire(assert.rejects(f.conversation.cancel()));
+  allowed = true;
+  await f.conversation.cancel();
+  assert.deepEqual([f.entry.turn.error, f.entry.turn.stopped?.by], ["Stopped by someone.", "person"]);
+});
+
 test("Claude supplied common checkpoint failure preserves original refusal and native cleanup", { timeout: 10_000 }, async t => {
   const f = await suppliedCommonFixture(t);
   await sendCommon(f, "refused-common-question");
@@ -2848,12 +2865,13 @@ test("a person's Stop of a running command keeps Claude's process and its backgr
 });
 
 // The runtime ends a command it runs by aborting it: a stop's reason (its time limit) says that stop on Claude's own
-// turn record, and a reason that is no stop (a failure) says no one stopped it, never the command's person.
-test("Claude records the time limit's stop, and no one's stop for a failure, on its own turn record", async t => {
+// turn record, and a reason that is no stop (a failure) records that failure, with no one's stop, never the command's
+// person.
+test("Claude records the time limit's stop, and a failure as that failure, on its own turn record", async t => {
   const limit = { message: "The conversation request exceeded its time limit.", stopped: { by: "timeLimit", at: new Date().toISOString() } };
   for (const [name, reason, expected] of [
     ["limited", Object.assign(new Error(limit.message), { stopped: limit.stopped }), [limit.message, "timeLimit"]],
-    ["failed", new Error("An application effect failed."), ["", undefined]]
+    ["failed", new Error("An application effect failed."), ["An application effect failed.", undefined]]
   ]) {
     const f = await claudeSuppliedToolFixture(t);
     const command = { ...f.command(name), context: { ...f.context, actor: { id: "kim", displayName: "Kim Ito" } } };

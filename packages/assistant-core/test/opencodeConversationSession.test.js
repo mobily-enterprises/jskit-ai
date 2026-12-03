@@ -1399,14 +1399,15 @@ test("opted bound OpenCode refuses foreign and retired tool callbacks without in
 
 
 // The runtime ends a turn it runs by aborting the command: a stop's reason (its time limit) says that stop on OpenCode's
-// own turn record, and a reason that is no stop (a failure) says no one stopped it, never the command's person.
-test("opted bound OpenCode records the time limit's stop, and no one's stop for a failure, on its own turn record", async t => {
+// own turn record, and a reason that is no stop (a failure) records that failure, with no one's stop, never the
+// command's person.
+test("opted bound OpenCode records the time limit's stop, and a failure as that failure, on its own turn record", async t => {
   const f = await boundToolFixture(t);
   const person = { actor: { id: "kim", displayName: "Kim Ito" } };
   const limit = { message: "The conversation request exceeded its time limit.", stopped: { by: "timeLimit", at: new Date().toISOString() } };
   for (const [name, reason, expected] of [
     ["limited", Object.assign(new Error(limit.message), { stopped: limit.stopped }), [limit.message, "timeLimit"]],
-    ["failed", new Error("An application effect failed."), ["", undefined]]
+    ["failed", new Error("An application effect failed."), ["An application effect failed.", undefined]]
   ]) {
     const main = await f.open(name, async () => ({}));
     const abort = new AbortController();
