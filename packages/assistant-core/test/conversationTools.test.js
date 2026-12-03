@@ -17,10 +17,10 @@ function response({ name, id = call.id, text = "The total is five." } = {}) {
   return new Response(name ? frame({ tool_calls: [{ index: 0, id, type: "function", function: { name, arguments: call.arguments } }] }) + frame({}, "tool_calls")
     : frame({ content: text }) + frame({}, "stop"), { headers: { "content-type": "text/event-stream" } });
 }
-function actionCatalog(execute) {
+function actionCatalog(execute, kind = "command") {
   const actions = createActionCatalogue();
   actions.register({ contributorId: "test.tools", domain: "test", actions: [{
-    id: "numbers.add", version: 1, kind: "command", channels: ["automation"], surfaces: ["app"],
+    id: "numbers.add", version: 1, kind, channels: ["automation"], surfaces: ["app"],
     permission: { require: "authenticated" },
     input: { schema: createSchema({ left: { type: "number", required: true }, right: { type: "number", required: true } }), mode: "replace" },
     output: { schema: createSchema({ total: { type: "number", required: true } }), mode: "replace" }, execute
@@ -35,7 +35,7 @@ async function fixture(t, options = {}) {
     const saved = await storage.read("one", async transaction => transaction.readTurn((await transaction.listTurnIds()).at(-1)));
     assert.equal(saved.metadata.applicationTools.at(-1).status, "running", "Reservation must precede the application effect");
     return options.execute ? options.execute(input) : { total: 5 };
-  });
+  }, options.kind);
   const name = createServiceToolCatalog(actions).resolveToolSet(context).tools[0].name;
   const runtime = createConversationRuntime({ storage, actions, toolPolicy: options.toolPolicy, limits: options.limits,
     persistCommentary: options.persistCommentary ?? true,
@@ -742,6 +742,35 @@ test("strict application calls settle safe receipts before rethrowing the exact 
       }
     }
   }
+});
+
+// #507: a query changes nothing by contract, so a query whose own execution fails, with any status, is a known outcome:
+// the model is told it failed and changed nothing, the call is complete and the turn goes on. A command's 5xx may have
+// changed something, so its outcome stays unknown and ends the turn.
+test("a query whose own execution fails is a known outcome the turn goes on from; a command's 5xx stays unknown", async t => {
+  const failing = status => () => { throw new AppError(status, "Web search is not set up.", { code: "colleague_web_search_not_set_up" }); };
+  for (const status of [503, 404]) {
+    const actions = actionCatalog(failing(status), "query");
+    const catalog = createServiceToolCatalog(actions);
+    const tools = createConversationTools({ catalog, context, signal: new AbortController().signal, transient: true });
+    const input = { ...call, name: catalog.resolveToolSet(context).tools[0].name };
+    const result = await tools.execute(input);
+    assert.deepEqual([result.ok, result.error.status, result.error.changedNothing, result.error.code],
+      [false, status, true, "colleague_web_search_not_set_up"], `A query's ${status} changed nothing`);
+    assert.equal(tools.records()[0].status, "complete");
+  }
+  const query = await fixture(t, { kind: "query", execute: failing(503) });
+  await query.conversation.send(message);
+  const answered = (await query.conversation.wait()).conversationLog[0];
+  assert.deepEqual([answered.metadata.runtime.status, answered.assistant?.text], ["complete", "The total is five."],
+    "The model is told of the failure and answers");
+  assert.match(JSON.stringify(query.observed.requests[1].messages), /changedNothing/u);
+
+  const command = await fixture(t, { execute: failing(503) });
+  await command.conversation.send(message);
+  const ended = (await command.conversation.wait()).conversationLog[0];
+  assert.equal(ended.metadata.runtime.status, "failed", "A command's 5xx outcome stays unknown and ends the turn");
+  assert.equal(ended.metadata.applicationTools.at(-1).status, "unknown");
 });
 
 test("a read whose result cannot be shown comes back to the model as a failure that changed nothing, and a change's outcome stays unknown", async () => {
