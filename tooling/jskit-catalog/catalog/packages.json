@@ -37,6 +37,7 @@
       "@jskit-ai/kernel": "0.2.42",
       "@jskit-ai/material-web": "0.1.20",
       "@jskit-ai/mobile-capacitor": "0.2.74",
+      "@jskit-ai/mobile-live-updates-core": "0.1.0",
       "@jskit-ai/oidc-issuer-core": "0.1.71",
       "@jskit-ai/payments-core": "0.2.59",
       "@jskit-ai/payments-web": "0.2.43",
@@ -2211,6 +2212,17 @@
                   "order": 1000,
                   "componentToken": "mobile.web.update-required",
                   "source": "patterns/ios-application/example/src/placement.js"
+                },
+                {
+                  "id": "mobile.updating",
+                  "target": "shell.status",
+                  "kind": "component",
+                  "surfaces": [
+                    "*"
+                  ],
+                  "order": 1001,
+                  "componentToken": "mobile.web.updating",
+                  "source": "patterns/ios-application/example/src/placement.js"
                 }
               ]
             }
@@ -2230,7 +2242,90 @@
           "@capgo/capacitor-share-target": "^9.0.0",
           "capacitor-widget-bridge": "^9.0.0",
           "@capgo/capacitor-live-activities": "^2.0.0",
-          "@capawesome/capacitor-app-shortcuts": "^8.0.3"
+          "@capawesome/capacitor-app-shortcuts": "^8.0.3",
+          "@capawesome/capacitor-live-update": "^8.10.0"
+        }
+      }
+    },
+    {
+      "packageId": "@jskit-ai/mobile-live-updates-core",
+      "version": "0.1.0",
+      "description": "Live updates for an app's phone screens, self-hosted: signed bundles kept and offered by the app's own server, per channel, with withdraw, pin and pause.",
+      "jskit": {
+        "kind": "runtime",
+        "capabilities": {
+          "provides": [
+            "mobile-live-updates.core"
+          ],
+          "requires": [
+            "runtime.resources",
+            "runtime.storage"
+          ]
+        },
+        "runtime": {
+          "server": {
+            "providers": [
+              {
+                "entrypoint": "src/server/LiveUpdatesFeature.js",
+                "export": "LiveUpdatesFeature"
+              }
+            ]
+          },
+          "client": {
+            "providers": []
+          }
+        },
+        "metadata": {
+          "jskit": {
+            "tableOwnership": {
+              "tables": [
+                {
+                  "tableName": "mobile_bundles",
+                  "providerEntrypoint": "src/server/LiveUpdatesFeature.js",
+                  "ownershipFilter": "system"
+                },
+                {
+                  "tableName": "mobile_bundle_channels",
+                  "providerEntrypoint": "src/server/LiveUpdatesFeature.js",
+                  "ownershipFilter": "system"
+                }
+              ]
+            }
+          },
+          "apiSummary": {
+            "surfaces": [
+              {
+                "subpath": "./shared/liveUpdateResources",
+                "summary": "Exports the mobile_bundles and mobile_bundle_channels table resources."
+              },
+              {
+                "subpath": "./server/types",
+                "summary": "Types of the mobile-live-updates.core capability and the app's optional mobile-live-updates.authorize."
+              }
+            ],
+            "capabilities": [
+              "mobile-live-updates.core"
+            ]
+          }
+        },
+        "migrations": {
+          "directories": [
+            "migrations"
+          ]
+        }
+      },
+      "packageJson": {
+        "dependencies": {
+          "@jskit-ai/resource-core": "0.1.233",
+          "json-rest-schema": "^1.0.20"
+        },
+        "peerDependencies": {
+          "@jskit-ai/database-runtime": "0.1.300",
+          "@jskit-ai/http-runtime": "0.2.44",
+          "@jskit-ai/kernel": "0.2.42",
+          "@jskit-ai/mobile-capacitor": "0.2.74",
+          "@jskit-ai/resource-runtime": "0.2.67",
+          "@jskit-ai/storage-runtime": "0.1.288"
         }
       }
     },
