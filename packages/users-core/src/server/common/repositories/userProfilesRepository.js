@@ -489,6 +489,18 @@ function createRepository({ userProfiles, userSettings }) {
     return ids.length < 1 ? total : total - await countProfiles({ ...filters, id: ids }, options);
   }
 
+  /** Deletes a user's profile and settings, in one transaction, as their account goes. */
+  async function deleteWithSettings(userId, options = {}) {
+    const normalizedUserId = normalizeRecordId(userId, { fallback: null });
+    if (!normalizedUserId) {
+      return;
+    }
+    await userProfiles.withTransaction(options, async (txOptions) => {
+      await userSettings.deleteForUserId(normalizedUserId, txOptions);
+      await userProfiles.delete(normalizedUserId, { ...options, ...txOptions, missing: "skip" });
+    });
+  }
+
   return Object.freeze({
     withTransaction: userProfiles.withTransaction,
     // The users as a join source for another owner's report, which reads them in its own statement: the handle's
@@ -509,6 +521,7 @@ function createRepository({ userProfiles, userSettings }) {
     listByIds,
     changeUsername,
     countUsers,
+    deleteWithSettings,
     // The CRUD surface's reads (a CRUD feature serving the users table names this repository as its ownerRepository).
     query: userProfiles.query,
     get: userProfiles.get,

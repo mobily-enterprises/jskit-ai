@@ -80,11 +80,24 @@
           "preferences": "Theme, language and formats",
           "notifications": "Updates and alerts we send you",
           "push": "Notifications on your phones and browsers",
-          "signInMethods": "Password and linked accounts"
+          "signInMethods": "Password and linked accounts",
+          "deleteAccount": "Delete your account and its data"
         }
       },
       "homeTools": {
         "label": "Home cog"
+      },
+      "deleteAccount": {
+        "explain": "Deleting your account removes it and its data for good. You'll be signed out on every device.",
+        "subscriptions": "A subscription you bought in the App Store or Google Play isn't cancelled by deleting your account. Cancel it in your store's subscriptions.",
+        "appleSubscriptions": "App Store subscriptions",
+        "googleSubscriptions": "Google Play subscriptions",
+        "start": "Delete account",
+        "password": "Password",
+        "passwordHint": "If you sign in with Google or Apple, leave it empty: a recent sign-in confirms it's you.",
+        "confirm": "Delete my account for good",
+        "cancel": "Cancel",
+        "failed": "Your account wasn't deleted. Try again."
       }
     }
   }

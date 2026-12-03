@@ -151,6 +151,7 @@ Exports
 - `useSecondFactorStepUp`
 - `useAuthStore`
 - `useAuthGuardRuntime`
+- `useAuthOAuthLaunchClient`
 - `completeOAuthPopupSignIn`
 - `createPopupOAuthLaunchClient`
 - `completeOAuthCallbackFromCurrentLocation`
@@ -316,6 +317,7 @@ Local functions
 - `storageOf(win)`
 - `popupFeatures(win, width = 520, height = 680)`
 - `openChannel(win)`
+- `noNativeAuthorization()`
 - `sameOriginOpener(win)`
 
 ### `src/client/runtime/secondFactorRequests.js`

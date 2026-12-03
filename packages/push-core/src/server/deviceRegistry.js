@@ -53,6 +53,11 @@ function createDeviceRegistry({ pushDevices }) {
     return ids.length ? pushDevices.deleteWhere({ ids }, options) : Promise.resolve(0);
   }
 
+  /** Every device of one person (system context), as their account is deleted: one statement however many. */
+  function removeForUser(userId, options) {
+    return pushDevices.deleteWhere({ userIds: [String(userId)] }, options);
+  }
+
   /** Clears the failures of devices that answered again. */
   function clearFailures(ids, options) {
     return ids.length ? pushDevices.patchWhere({ ids }, { failures: 0 }, options) : Promise.resolve(0);
@@ -75,6 +80,7 @@ function createDeviceRegistry({ pushDevices }) {
     remove,
     forgetMine,
     removeIds,
+    removeForUser,
     clearFailures,
     setFailures
   });

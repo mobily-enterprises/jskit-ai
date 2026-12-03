@@ -20,7 +20,8 @@ const ACCOUNT_SETTINGS_SECTION_ICONS = Object.freeze({
   notifications: "$notifications",
   // push-web's notifications on phones and browsers (push.web.settings.section).
   push: "$notifications",
-  "sign-in-methods": "$key"
+  "sign-in-methods": "$key",
+  "delete-account": "$delete"
 });
 const ACCOUNT_SETTINGS_SECTION_ICON = "$settings";
 // The line under the title of each section the account-settings pattern places, for a placement that names none, as a
@@ -30,7 +31,8 @@ const ACCOUNT_SETTINGS_SECTION_SUMMARIES = Object.freeze({
   preferences: "jskit.users.accountSettings.summary.preferences",
   notifications: "jskit.users.accountSettings.summary.notifications",
   push: "jskit.users.accountSettings.summary.push",
-  "sign-in-methods": "jskit.users.accountSettings.summary.signInMethods"
+  "sign-in-methods": "jskit.users.accountSettings.summary.signInMethods",
+  "delete-account": "jskit.users.accountSettings.summary.deleteAccount"
 });
 
 // A section title is plain text, a message key or { key, fallback, params };

@@ -119,7 +119,9 @@ function createAuthClient({ mobile, pinia, realtime, shell, vueApp }) {
     : NO_SOCIAL_SIGN_IN;
   const oauthLaunch = Object.freeze({
     ...(mobile?.oauthLaunch || createPopupOAuthLaunchClient()),
-    signInNatively: (provider) => signInWithNativeSheet({ provider, socialSignIn, request: authHttpRequest })
+    signInNatively: (provider) => signInWithNativeSheet({ provider, socialSignIn, request: authHttpRequest }),
+    // A fresh authorization code from the phone's own sheet ("" where there is none), as deleting an Apple account asks.
+    reauthorizeNatively: (provider) => (socialSignIn.supports(provider) ? socialSignIn.authorizationCode(provider) : Promise.resolve(""))
   });
   let stopAuthRefresh = releaseNothing;
   let releaseBeforeReconnect = releaseNothing;

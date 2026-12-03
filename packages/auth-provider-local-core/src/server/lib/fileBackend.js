@@ -236,6 +236,25 @@ function createTx(state, touched) {
       async findById(userId) {
         return clone(state.users.find((user) => user.id === userId) || null);
       },
+      // Deletes the account and everything that belongs to it: sessions and app tokens, recovery links, linked
+      // identities, its second factor, and the sign-in failures and pending registrations of its email.
+      async delete(userId) {
+        const user = state.users.find((entry) => entry.id === userId);
+        if (!user) {
+          return false;
+        }
+        state.users = state.users.filter((entry) => entry.id !== userId);
+        state.sessions = state.sessions.filter((entry) => entry.userId !== userId);
+        state.recovery = state.recovery.filter((entry) => entry.userId !== userId);
+        state.identities = state.identities.filter((entry) => entry.userId !== userId);
+        state.secondFactors = state.secondFactors.filter((entry) => entry.userId !== userId);
+        state.signInFailures = state.signInFailures.filter((entry) => entry.email !== user.email);
+        state.registrations = state.registrations.filter((entry) => entry.email !== user.email);
+        for (const name of ["users", "sessions", "recovery", "identities", "secondFactors", "signInFailures", "registrations"]) {
+          mark(name);
+        }
+        return true;
+      },
       async findByEmail(email) {
         return clone(state.users.find((user) => user.email === email) || null);
       },

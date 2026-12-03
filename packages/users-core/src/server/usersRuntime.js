@@ -21,7 +21,8 @@ function createUsersRuntime({
   profileProjector,
   profiles: userProfilesRepository,
   settings: userSettingsRepository,
-  storage
+  storage,
+  events
 }) {
   const avatarStorageService = createAvatarStorageService({ storage });
   const avatarService = createAvatarService({ userProfilesRepository, avatarStorageService });
@@ -44,7 +45,8 @@ function createUsersRuntime({
   const accountSecurityService = createAccountSecurityService({
     authService,
     userProfilesRepository,
-    userSettingsRepository
+    userSettingsRepository,
+    events
   });
 
   return Object.freeze({

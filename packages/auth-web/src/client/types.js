@@ -75,6 +75,8 @@
  * @property {() => string} [takeAttempt] Inside an app: the key of the sign-in it started, once.
  * @property {(provider: string) => Promise<boolean>} [signInNatively] Signs in from the phone's own Apple or Google
  *   sheet; false when this provider does not sign in that way here.
+ * @property {(provider: string) => Promise<string>} reauthorizeNatively A fresh authorization code from the phone's own
+ *   sheet, as deleting an account linked to Apple asks; "" on the web and where the sheet is not installed.
  */
 
 /**

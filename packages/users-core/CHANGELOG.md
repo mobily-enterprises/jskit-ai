@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `DELETE /api/account` (`settings.security.account.delete`): the signed-in person deletes their own account after proving it is them (a recent second factor when enrolled, then the provider's proof); `account.deleting` is published before the profile and settings go, and the provider then deletes the sign-in account.
 - The `users/user-administration-server` pattern gives `@jskit-ai/config-eslint`'s larger file limit: files under 1,200 lines (it said 750); functions stay under 600.
 - The account settings, profile, avatar, security, preferences and notifications routes name the action they run (`actionId`), so each action's checks come before the route validates what the request sends, and before the avatar upload route reads its file (#497).
 - The manifest marks `runtime.database`, which its migrations need and no server provider of the package requires, as install-time only (`jskit.capabilities.installRequires`), so an app's start-up no longer logs "Package manifest requires a capability its providers do not." for it.

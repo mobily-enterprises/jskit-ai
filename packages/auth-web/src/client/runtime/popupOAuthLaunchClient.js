@@ -52,6 +52,11 @@ function openChannel(win) {
   };
 }
 
+/** A web page has no phone sheet to ask: no authorization code. */
+async function noNativeAuthorization() {
+  return "";
+}
+
 /**
  * @param {{
  *   window?: any,
@@ -109,7 +114,8 @@ function createPopupOAuthLaunchClient({
   }
 
   return Object.freeze({
-    open
+    open,
+    reauthorizeNatively: noNativeAuthorization
   });
 }
 

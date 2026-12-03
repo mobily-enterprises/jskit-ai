@@ -14,6 +14,13 @@ Use this on demand; do not load the full index at startup.
 
 ### src
 
+### `src/client/account-settings/DeleteAccountSection.vue`
+Exports
+- None
+Local functions
+- `request(body)`
+- `deleteAccount()`
+
 ### `src/client/account-settings/sections.js`
 Exports
 - `ACCOUNT_SETTINGS_SECTION_TARGET`

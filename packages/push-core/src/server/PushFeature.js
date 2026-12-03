@@ -15,6 +15,7 @@ const PushFeature = defineFeature({
   systemScope: "send each notification to every device of the people it is for, and move a device to the person signed in on it",
   requires: {
     env: "runtime.env",
+    events: "runtime.events",
     http: "runtime.http",
     logger: "runtime.logger"
   },
@@ -24,12 +25,13 @@ const PushFeature = defineFeature({
   /**
    * @param {object} capabilities
    * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} capabilities.env
+   * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} capabilities.events
    * @param {import("@jskit-ai/kernel/server/types").RuntimeHttp} capabilities.http
    * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} capabilities.logger
    * @param {{ pushDevices: import("@jskit-ai/resource-runtime/server/types").ResourceHandle, pushSettings: import("@jskit-ai/resource-runtime/server/types").ResourceHandle }} capabilities.resources
    * @param {(reason: string) => object} capabilities.systemContext
    */
-  setup({ env, http, logger, resources, systemContext }) {
+  setup({ env, events, http, logger, resources, systemContext }) {
     const { senders, vapidPublicKey, close } = createPushSenders({ env, fetchImpl: globalThis.fetch, now: Date.now });
     const push = createPush({
       devices: createDeviceRegistry({ pushDevices: resources.pushDevices }),
@@ -43,6 +45,8 @@ const PushFeature = defineFeature({
       close
     });
     registerPushRoutes(http.router);
+    // A deleted account's devices and settings go with it (users-core's account.deleting).
+    events.register({ id: "push.account-deleting", matches: (event) => event.type === "account.deleting", handle: push.forgetAccount });
     return { push };
   },
   actions({ push }) {

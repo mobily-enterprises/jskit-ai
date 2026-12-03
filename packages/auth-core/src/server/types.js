@@ -172,6 +172,10 @@
  * @property {(request: object) => Promise<{ session: object }>} [startFrameSession] A frame's own session, for a
  *   signed link's request (`request.authCredentials === "link"`), no longer than the session that asked for the link;
  *   its caller writes it with writeSessionCookies(). Refused when the request did not come by a signed link.
+ * @property {(request: object, input: { password?: string, appleAuthorizationCode?: string }, hooks?: { beforeDelete?: (account: { userId: string, email: string }) => Promise<unknown> }) => Promise<{ ok: true, session: null }>} [deleteAccount]
+ *   Deletes the signed-in person's own account once they prove it is them (the password, or a recent sign-in; an
+ *   account linked to Apple also a fresh Apple authorization code, which revokes it at Apple). `beforeDelete` runs after
+ *   the proof and before the account goes, for the application's own records.
  * @property {(refreshToken: string) => Promise<{ ok: true }>} [revokeAppSession] Ends the app session the refresh
  *   token belongs to.
  * @property {(request: object) => Promise<AuthLogoutResult>} logout

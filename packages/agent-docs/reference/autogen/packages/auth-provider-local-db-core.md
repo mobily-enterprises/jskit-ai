@@ -50,6 +50,7 @@ Local functions
 - `oauthAttemptRecords(attempts, options)`
 - `signInFailureRecords(failures, options)`
 - `registrationRecords(registrations, options)`
+- `deleteAccount(resources, identities, userId, options)`
 - `createRecords(resources, identities, options)`
 
 ### `src/server/lib/identityStore.js`

@@ -40,9 +40,22 @@ function createSocialSignIn({ plugin, settings }) {
     return { idToken: String(result.idToken || ""), name };
   }
 
+  /**
+   * A fresh authorization code from the sheet, for the server to exchange once: deleting an account linked to Apple
+   * revokes it at Apple with one. "" when the sheet gives none.
+   * @param {string} provider
+   */
+  async function authorizationCode(provider) {
+    initialized ??= plugin.initialize(settings);
+    await initialized;
+    const { result } = await plugin.login({ provider, options: provider === "apple" ? { scopes: [] } : {} });
+    return String(result.authorizationCode || "");
+  }
+
   return Object.freeze({
     supports,
-    collect
+    collect,
+    authorizationCode
   });
 }
 
@@ -53,6 +66,9 @@ const NO_SOCIAL_SIGN_IN = Object.freeze({
   },
   async collect() {
     return { idToken: "", name: "" };
+  },
+  async authorizationCode() {
+    return "";
   }
 });
 

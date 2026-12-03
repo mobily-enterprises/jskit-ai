@@ -58,4 +58,34 @@ async function readAppleNotification(payload, { clientIds, keySet }) {
   return { type: String(events?.type || ""), sub: String(events?.sub || "") };
 }
 
-export { APPLE_ISSUER, appleKeySet, createAppleClientSecret, readAppleNotification };
+/**
+ * Revokes the person's Sign in with Apple authorization, as Apple requires when an account is deleted: a fresh
+ * authorization code from Apple's sign-in (the phone's sheet asks again at deletion) is exchanged for a token, which is
+ * revoked. The code was issued to the web's Services ID or to one of the apps' bundle ids, so each is tried in turn.
+ * Refused (400) when none accepts the code.
+ * @param {object} options
+ * @param {{ teamId: string, keyId: string, privateKey: string }} options.apple
+ * @param {ReadonlyArray<string>} options.clientIds
+ * @param {string} options.authorizationCode
+ * @param {typeof fetch} options.fetchImpl
+ */
+async function revokeAppleAuthorization({ apple, clientIds, authorizationCode, fetchImpl }) {
+  for (const clientId of clientIds) {
+    const clientSecret = await createAppleClientSecret({ ...apple, clientId });
+    const form = (fields) => ({
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, ...fields }).toString()
+    });
+    const exchanged = await fetchImpl(`${APPLE_ISSUER}/auth/token`, form({ grant_type: "authorization_code", code: authorizationCode }));
+    if (!exchanged.ok) continue;
+    const tokens = await exchanged.json();
+    const [token, hint] = tokens.refresh_token ? [tokens.refresh_token, "refresh_token"] : [tokens.access_token, "access_token"];
+    const revoked = await fetchImpl(`${APPLE_ISSUER}/auth/revoke`, form({ token, token_type_hint: hint }));
+    if (!revoked.ok) throw new Error(`Apple refused to revoke the account's authorization (${revoked.status}).`);
+    return;
+  }
+  throw new AppError(400, "Apple did not accept this sign-in. Sign in with Apple again, then delete the account.", { code: "auth.local.account.appleCodeInvalid" });
+}
+
+export { APPLE_ISSUER, appleKeySet, createAppleClientSecret, readAppleNotification, revokeAppleAuthorization };

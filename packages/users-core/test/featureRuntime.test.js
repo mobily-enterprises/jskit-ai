@@ -84,7 +84,8 @@ test("UsersFeature assembles account behavior through explicit capabilities", as
   assert.equal(typeof users.services.accountProfile.updateProfile, "function");
   assert.equal(routes.includes("GET /api/settings"), true);
   assert.equal(routes.includes("POST /api/settings/security/change-password"), true);
-  assert.equal(actionCatalogue.listDefinitions().length, 11);
+  assert.equal(routes.includes("DELETE /api/account"), true);
+  assert.equal(actionCatalogue.listDefinitions().length, 12);
   assert.deepEqual(bootstrap.diagnostics().contributorIds, ["users.bootstrap"]);
   assert.equal(typeof profileProjector.syncIdentityProfile, "function");
   assert.equal(typeof profileProjector.findByIdentity, "function");

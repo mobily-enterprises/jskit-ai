@@ -7,7 +7,7 @@ test("auth-web client index exports its routes and declarative provider", () => 
   const source = readFileSync(fileURLToPath(new URL("../src/client/index.js", import.meta.url)), "utf8");
 
   assert.equal(source.includes('export { useAuthStore } from "./stores/useAuthStore.js";'), true);
-  assert.equal(source.includes('export { useAuthGuardRuntime } from "./runtime/inject.js";'), true);
+  assert.equal(source.includes('export { useAuthGuardRuntime, useAuthOAuthLaunchClient } from "./runtime/inject.js";'), true);
   assert.equal(source.includes('export {\n  completeOAuthCallbackFromCurrentLocation,\n  completeOAuthCallbackFromUrl,\n  readOAuthCallbackParamsFromUrl\n} from "./runtime/oauthCallbackRuntime.js";'), true);
   assert.equal(source.includes('export { useAuth } from "./composables/useAuth.js";'), false);
   assert.equal(source.includes("const routeComponents = Object.freeze({"), true);

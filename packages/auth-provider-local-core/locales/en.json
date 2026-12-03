@@ -78,6 +78,12 @@
         "apple": {
           "notificationUnverified": "This notification could not be verified.",
           "unconfigured": "Sign in with Apple is not configured."
+        },
+        "account": {
+          "passwordInvalid": "That password isn't right.",
+          "recentSignInRequired": "Sign in again, then delete the account.",
+          "appleReauthRequired": "This account signs in with Apple. Sign in with Apple again to delete it.",
+          "appleCodeInvalid": "Apple did not accept this sign-in. Sign in with Apple again, then delete the account."
         }
       }
     }

@@ -72,7 +72,12 @@ function createPushSettings({ pushSettings }) {
     });
   }
 
-  return Object.freeze({ readMine, readForUsers, saveMine });
+  /** One person's settings (system context), as their account is deleted. */
+  function removeForUser(userId, options) {
+    return pushSettings.deleteWhere({ userIds: [String(userId)] }, options);
+  }
+
+  return Object.freeze({ readMine, readForUsers, saveMine, removeForUser });
 }
 
 export { DEFAULT_SETTINGS, createPushSettings, inQuietHours, settingsOf };

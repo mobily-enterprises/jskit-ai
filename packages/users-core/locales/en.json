@@ -37,6 +37,10 @@
         "productUpdatesInvalid": "productUpdates must be a boolean.",
         "accountActivityInvalid": "accountActivity must be a boolean.",
         "securityAlertsInvalid": "securityAlerts must be a boolean."
+      },
+      "account": {
+        "deleted": "Account deleted.",
+        "deletionUnsupported": "This app's sign-in can't delete accounts."
       }
     }
   }

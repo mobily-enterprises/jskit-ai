@@ -1,4 +1,5 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { requireSecondFactor } from "@jskit-ai/auth-core/server/secondFactor";
 import { createValidationError } from "@jskit-ai/kernel/server/runtime";
 import { returnJsonApiData, returnJsonApiMeta } from "@jskit-ai/http-runtime/shared";
 import {
@@ -17,8 +18,9 @@ import { accountSecurityStatusFormatter } from "../common/formatters/accountSecu
  * @param {import("../types.js").UserSettingsRepository} dependencies.userSettingsRepository
  * @param {import("../types.js").UserProfilesRepository} dependencies.userProfilesRepository
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} dependencies.authService The installed provider's `auth.service`.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} dependencies.events Where `account.deleting` is published.
  */
-function createService({ userSettingsRepository, userProfilesRepository, authService }) {
+function createService({ userSettingsRepository, userProfilesRepository, authService, events }) {
   async function changePassword(request, payload) {
     if (payload.confirmPassword !== payload.newPassword) {
       throw createValidationError({
@@ -90,7 +92,47 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
     return null;
   }
 
+  /**
+   * Deletes the signed-in person's own account (App Store guideline 5.1.1(v)). An account with a second factor proves
+   * it within the last ten minutes; the provider then asks for the password, or a recent sign-in, and for an account
+   * linked to Apple a fresh Apple authorization code, which revokes it at Apple. After that proof, and before the
+   * account goes, `account.deleting` ({ userId, email }) lets every package and the application delete their records
+   * of this user, and the user's profile and settings go.
+   * @param {object} request
+   * @param {object} user The action's user.
+   * @param {{ password?: string, appleAuthorizationCode?: string }} payload
+   */
+  async function deleteAccount(request, user, payload) {
+    const profile = await resolveUserProfile(userProfilesRepository, user);
+    if (!profile) {
+      throw new AppError(404, "User profile was not found.", { code: "users.profile.notFound" });
+    }
+    // readable-check: allow method-probe - optional operation: deleteAccount is an optional auth.service operation
+    if (typeof authService.deleteAccount !== "function") {
+      throw new AppError(501, "This app's sign-in can't delete accounts.", { code: "users.account.deletionUnsupported" });
+    }
+    const securityStatus = await resolveSecurityStatus(authService, request);
+    if (securityStatus?.mfa?.enrolled === true) {
+      requireSecondFactor(request, { maxAgeSeconds: 600 });
+    }
+    await authService.deleteAccount(request, {
+      password: String(payload.password || ""),
+      appleAuthorizationCode: String(payload.appleAuthorizationCode || "")
+    }, {
+      beforeDelete: async () => {
+        await events.publish({ type: "account.deleting", userId: String(profile.id), email: String(profile.email || "") });
+        await userProfilesRepository.deleteWithSettings(profile.id);
+      }
+    });
+    return Object.freeze({
+      message: "Account deleted.",
+      messageCode: "users.account.deleted",
+      messageParams: Object.freeze({})
+    });
+  }
+
   return Object.freeze({
+    deleteAccount,
     changePassword,
     // readable-check: allow setter-seam - not a slot: setPasswordMethodEnabled is a service operation
     setPasswordMethodEnabled,

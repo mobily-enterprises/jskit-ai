@@ -5,6 +5,21 @@ import { composeSchemaDefinitions } from "@jskit-ai/kernel/shared/validators";
 import { userSettingsContract } from "../../shared/resources/userSettingsResource.js";
 import { resolveActionUser } from "../common/support/resolveActionUser.js";
 
+import { createSchema } from "json-rest-schema";
+import { deepFreeze } from "@jskit-ai/kernel/shared/support/deepFreeze";
+
+const ACTION_DELETE_ACCOUNT = "settings.security.account.delete";
+
+// The proof a deletion brings: the password of an account that has one, and a fresh Apple authorization code for an
+// account linked to Apple.
+const deleteAccountInputValidator = deepFreeze({
+  schema: createSchema({
+    password: { type: "string", required: false, maxLength: 1024 },
+    appleAuthorizationCode: { type: "string", required: false, maxLength: 4096 }
+  }),
+  mode: "patch"
+});
+
 const oauthLinkStartInputValidator = composeSchemaDefinitions([
   userSettingsContract.operations.oauthLinkStart.params,
   userSettingsContract.operations.oauthLinkStart.query
@@ -16,6 +31,24 @@ const oauthLinkStartInputValidator = composeSchemaDefinitions([
 /** @param {{ accountSecurityService: import("../types.js").AccountSecurityService }} dependencies */
 function createAccountSecurityActions({ accountSecurityService }) {
   return Object.freeze([
+    Object.freeze({
+      id: ACTION_DELETE_ACCOUNT,
+      version: 1,
+      kind: "command",
+      channels: ["api", "internal"],
+      surfaces: ["*"],
+      permission: {
+        require: "authenticated"
+      },
+      input: deleteAccountInputValidator,
+      output: null,
+      extensions: {
+        assistant: {
+          exclude: "Deleting an account is the person's own decision in their account settings, with their password."
+        }
+      },
+      execute: (input, context) => accountSecurityService.deleteAccount(resolveRequest(context), resolveActionUser(context, input), input)
+    }),
     Object.freeze({
       id: "settings.security.password.change",
       version: 1,
@@ -119,4 +152,4 @@ function createAccountSecurityActions({ accountSecurityService }) {
   ]);
 }
 
-export { createAccountSecurityActions };
+export { ACTION_DELETE_ACCOUNT, createAccountSecurityActions, deleteAccountInputValidator };

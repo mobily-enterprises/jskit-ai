@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { expectFlatQueries } from "@jskit-ai/resource-runtime/test";
 import { as, startPush } from "./support/pushHarness.js";
 
 const ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc123";
@@ -70,4 +71,25 @@ test("settings save once per person, check quiet hours and time zone, and defaul
   assert.deepEqual((await push.readOverview(as(1))).settings.quietFrom, null);
   await assert.rejects(push.updateSettings({ kindsOff: [], showText: true, quietFrom: "22:00" }, as(1)), { code: "push.settings.quietHoursIncomplete" });
   await assert.rejects(push.updateSettings({ kindsOff: [], showText: true, timeZone: "Mars/Olympus" }, as(1)), { code: "push.settings.timeZoneInvalid" });
+});
+
+test("a deleted account's devices and settings go with it, in the same statements from 2 devices to 20", async (t) => {
+  const { push, knex } = await startPush(t, { people: 12 });
+  await push.registerDevice({ kind: "fcm", token: "kept" }, as(12));
+  let next = 1;
+  await expectFlatQueries({
+    sizes: [2, 20],
+    environment: process.env,
+    knex,
+    async seed(size) {
+      const userId = next++;
+      for (let index = 0; index < size; index += 1) await push.registerDevice({ kind: "fcm", token: `u${userId}-${index}` }, as(userId));
+      await push.updateSettings({ kindsOff: ["mention"], showText: true }, as(userId));
+      return String(userId);
+    },
+    run: (userId) => push.forgetAccount({ userId })
+  });
+  assert.equal((await push.readOverview(as(1))).devices.length, 0);
+  assert.deepEqual((await push.readOverview(as(1))).settings.kindsOff, []);
+  assert.equal((await push.readOverview(as(12))).devices.length, 1, "another account keeps its device");
 });

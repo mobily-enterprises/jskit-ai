@@ -16,6 +16,7 @@ import { normalizePasswordStrategy } from "./passwords.js";
 import { createLocalSecondFactor } from "./secondFactor.js";
 import { createLocalSecurityStatus } from "./securityStatus.js";
 import { createLocalSessions } from "./sessions.js";
+import { createLocalAccountDeletion } from "./accountDeletion.js";
 
 // A staging or production server without AUTH_LOCAL_SECOND_FACTOR_KEY has no second factor: each operation is unsupported.
 const NO_SECOND_FACTOR = Object.freeze({
@@ -35,6 +36,11 @@ const NO_SECOND_FACTOR = Object.freeze({
 const NO_PASS_SIGN_IN = Object.freeze({
   signInWithPass: () => throwUnsupportedAuthOperation("signInWithPass")
 });
+
+/** Calls a URL on the network, as Apple's token and revocation endpoints are called. */
+function fetchFromNetwork(url, init) {
+  return globalThis.fetch(url, init);
+}
 
 /**
  * The `auth.service` of local auth, from the collaborators its provider
@@ -67,6 +73,8 @@ const NO_PASS_SIGN_IN = Object.freeze({
  *   `auth.local.second-factor-events`, or one made by createLoggedSecondFactorEvents.
  * @param {Record<string, object>} [dependencies.identityKeySets] Keys in place of Apple's and Google's published
  *   ones, by provider, for tests.
+ * @param {typeof fetch} [dependencies.appleFetch] How Apple's token and revocation endpoints are called; the network
+ *   by default, a recording stand-in in tests.
  * @param {import("../types.js").AuthLocalSignInEvents} dependencies.signInEvents The `auth.local.sign-in-events`, or
  *   one made by createLoggedSignInEvents; it is given each event through `deliveries`.
  */
@@ -86,7 +94,8 @@ function createLocalAuthService({
   recoverySender,
   secondFactorEvents,
   signInEvents,
-  identityKeySets = PUBLISHED_IDENTITY_KEYS
+  identityKeySets = PUBLISHED_IDENTITY_KEYS,
+  appleFetch = fetchFromNetwork
 }) {
   const passwords = normalizePasswordStrategy(passwordStrategy);
   const firstAccountSetup = givenFirstAccountSetup ?? createFirstAccountSetup({ backend, config, logger });
@@ -203,6 +212,16 @@ function createLocalAuthService({
     identityKeySets
   });
 
+  const accountDeletion = createLocalAccountDeletion({
+    backend,
+    config,
+    passwords,
+    sessions,
+    oauthProvidersById,
+    fetchImpl: appleFetch,
+    now: () => Date.now()
+  });
+
   const secondFactor = config.secondFactorKey
     ? createLocalSecondFactor({ backend, config, logger, secondFactorEvents, sessions })
     : NO_SECOND_FACTOR;
@@ -283,6 +302,7 @@ function createLocalAuthService({
     setPasswordSignInEnabled,
     startProviderLink: oauthFlows.startProviderLink,
     unlinkProvider: oauthFlows.unlinkProvider,
+    deleteAccount: accountDeletion.deleteAccount,
     signOutOtherSessions: sessions.signOutOtherSessions,
     logout: sessions.logout,
     getSecondFactorStatus: secondFactor.getSecondFactorStatus,

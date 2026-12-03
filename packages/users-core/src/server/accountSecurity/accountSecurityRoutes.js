@@ -3,6 +3,7 @@ import { createJsonApiResourceRouteContract } from "@jskit-ai/http-runtime/share
 import { withStandardErrorResponses } from "@jskit-ai/http-runtime/shared/validators/errorResponses";
 import { deepFreeze } from "@jskit-ai/kernel/shared/support/deepFreeze";
 import { userSettingsContract } from "../../shared/resources/userSettingsResource.js";
+import { deleteAccountInputValidator } from "./accountSecurityActions.js";
 import { resolveAccountSettingsResourceId } from "../common/support/accountSettingsJsonApiTransport.js";
 
 const passwordChangeMetaOutputValidator = deepFreeze({
@@ -175,6 +176,34 @@ function registerAccountSecurityRoutes(router, { authService }) {
         }
       });
 
+      reply.code(200).send(response);
+    }
+  );
+
+  // Deleting the signed-in person's own account: the proof in the body, the session's cookies cleared after.
+  router.register(
+    "DELETE",
+    "/api/account",
+    {
+      auth: "required",
+      actionId: "settings.security.account.delete",
+      meta: {
+        tags: ["settings"],
+        summary: "Delete the signed-in person's own account and its data"
+      },
+      body: deleteAccountInputValidator,
+      responses: withStandardErrorResponses({ 200: passwordChangeMetaOutputValidator }, { includeValidation400: true }),
+      rateLimit: {
+        max: 5,
+        timeWindow: "1 minute"
+      }
+    },
+    async function deleteAccount(request, reply) {
+      const response = await request.executeAction({
+        actionId: "settings.security.account.delete",
+        input: request.input.body
+      });
+      authService.clearSessionCookies(reply);
       reply.code(200).send(response);
     }
   );

@@ -16,6 +16,7 @@ const UsersFeature = defineFeature({
   requires: {
     authService: "auth.service",
     bootstrap: "runtime.bootstrap",
+    events: "runtime.events",
     http: "runtime.http",
     profileProjector: "auth.profile.projector",
     profiles: "users.profiles",
@@ -30,6 +31,7 @@ const UsersFeature = defineFeature({
    * @param {object} capabilities
    * @param {import("@jskit-ai/auth-core/server/types").AuthService} capabilities.authService
    * @param {import("@jskit-ai/kernel/server/types").RuntimeBootstrap} capabilities.bootstrap
+   * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} capabilities.events
    * @param {import("@jskit-ai/kernel/server/types").RuntimeHttp} capabilities.http
    * @param {import("@jskit-ai/auth-core/server/types").AuthProfileProjector} capabilities.profileProjector
    * @param {import("./types.js").UsersProfiles} capabilities.profiles
@@ -37,8 +39,8 @@ const UsersFeature = defineFeature({
    * @param {import("@jskit-ai/storage-runtime/server/types").RuntimeStorage} capabilities.storage
    * @param {import("@jskit-ai/uploads-runtime/server/types").RuntimeUploads} capabilities.uploads
    */
-  setup({ authService, bootstrap, http, profileProjector, profiles, settings, storage, uploads }) {
-    const users = createUsersRuntime({ authService, profileProjector, profiles, settings, storage });
+  setup({ authService, bootstrap, events, http, profileProjector, profiles, settings, storage, uploads }) {
+    const users = createUsersRuntime({ authService, profileProjector, profiles, settings, storage, events });
     registerAccountProfileRoutes(http.router, {
       accountProfileService: users.services.accountProfile,
       authService,

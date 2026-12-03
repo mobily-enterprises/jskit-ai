@@ -63,3 +63,35 @@ records, pagination, and workspace isolation where relevant.
 
 Do not copy users-core tables or services into the application. Do not add
 field questionnaires, generated-file markers, migration copies, or receipts.
+
+## Deleting an account
+
+People delete their own account from the account settings, as the App Store requires of an app that lets them make
+one (guideline 5.1.1(v)). Place `users-web`'s section, `users.web.account.delete`, at `account-settings:sections` with
+`value: "delete-account"`; it is two taps from the account screen, and it says that a subscription bought in the App
+Store or Google Play is the store's to cancel, linking the stores' subscription pages.
+
+`DELETE /api/account` (`settings.security.account.delete`, the signed-in person only) deletes the account once they
+prove it is them:
+
+- an account with a second factor proves it within the last ten minutes (`auth.secondFactor.required` otherwise);
+- the auth provider then asks for the password (`password` in the body), or, for an account without one (it signs in
+  with Google or Apple), a sign-in within the last ten minutes;
+- an account linked to Sign in with Apple also brings a fresh Apple authorization code (`appleAuthorizationCode`;
+  inside the app the section gets it from the phone's Apple sheet), which the server exchanges and revokes at Apple
+  (`/auth/revoke`), as Apple requires.
+
+Only after that proof, `users-core` publishes `account.deleting` (`{ userId, email }`) on `runtime.events`, so every
+package and the application delete their own records of that user (`push-core` forgets the user's devices and
+settings), and deletes the user's profile and settings; then the provider deletes the sign-in account with its
+sessions, app tokens, identities and second factor, and the session's cookies are cleared. A refused proof deletes
+nothing. A provider without `deleteAccount` answers 501 `users.account.deletionUnsupported`.
+
+```js
+// An application's own records of a deleted account, in a feature that requires runtime.events.
+events.register({
+  id: "app.account-deleting",
+  matches: (event) => event.type === "account.deleting",
+  handle: ({ userId }) => notes.deleteWhere({ authorId: userId }, { context: systemContext("delete a deleted account's notes") })
+});
+```

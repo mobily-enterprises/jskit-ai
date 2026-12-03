@@ -19,7 +19,7 @@ const CREATED = "2026-11-01T08:00:00.000Z";
 const ISO_SECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$/u;
 const ACCOUNT_KEYS = ["id", "email", "displayName", "password", "createdAt", "updatedAt", "emailVerifiedAt", "disabled", "disabledMessage", "pendingEmail",
   "passwordChangedAt", "emailChangedAt"];
-const SESSION_KEYS = ["id", "userId", "tokenHash", "purpose", "createdAt", "expiresAt", "revokedAt", "secondFactorAt", "ip", "userAgent", "lastSeenAt",
+const SESSION_KEYS = ["id", "userId", "tokenHash", "previousTokenHash", "purpose", "createdAt", "expiresAt", "revokedAt", "secondFactorAt", "ip", "userAgent", "lastSeenAt",
   "signInIp", "signInUserAgent"];
 const RECOVERY_KEYS = ["id", "userId", "tokenHash", "createdAt", "expiresAt", "usedAt"];
 
@@ -160,6 +160,7 @@ test("sessions: create, reads, revoke once, revoke a user's live sessions but on
     id: "ses_one",
     userId: "usr_ada",
     tokenHash: "hash-ses_one",
+    previousTokenHash: "",
     purpose: "normal",
     createdAt: CREATED,
     expiresAt: "2026-12-01T00:00:00.000Z",

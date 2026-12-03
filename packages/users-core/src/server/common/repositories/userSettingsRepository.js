@@ -156,6 +156,15 @@ function createRepository({ userSettings }) {
     return patchUserSettings(userId, { passwordSetupRequired: required }, options);
   }
 
+  /** Deletes a user's settings, with the account. */
+  async function deleteForUserId(userId, options = {}) {
+    const normalizedUserId = normalizeRecordId(userId, { fallback: null });
+    if (!normalizedUserId) {
+      return;
+    }
+    await userSettings.delete(normalizedUserId, { ...options, missing: "skip" });
+  }
+
   return Object.freeze({
     withTransaction: userSettings.withTransaction,
     // The users' settings as a join source for another owner's report, which reads them in its own statement: the
@@ -168,7 +177,8 @@ function createRepository({ userSettings }) {
     updatePreferences,
     updateNotifications,
     updatePasswordSignInEnabled,
-    updatePasswordSetupRequired
+    updatePasswordSetupRequired,
+    deleteForUserId
   });
 }
 

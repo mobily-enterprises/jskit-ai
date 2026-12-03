@@ -63,7 +63,9 @@ Local functions
 
 ### `src/server/accountSecurity/accountSecurityActions.js`
 Exports
+- `ACTION_DELETE_ACCOUNT`
 - `createAccountSecurityActions({ accountSecurityService })`
+- `deleteAccountInputValidator`
 
 ### `src/server/accountSecurity/accountSecurityRoutes.js`
 Exports
@@ -71,7 +73,7 @@ Exports
 
 ### `src/server/accountSecurity/accountSecurityService.js`
 Exports
-- `createService({ userSettingsRepository, userProfilesRepository, authService })`
+- `createService({ userSettingsRepository, userProfilesRepository, authService, events })`
 
 ### `src/server/common/formatters/accountAvatarFormatter.js`
 Exports
@@ -204,7 +206,7 @@ Exports
 
 ### `src/server/usersRuntime.js`
 Exports
-- `createUsersRuntime({ authService, profileProjector, profiles: userProfilesRepository, settings: userSettingsRepository, storage })`
+- `createUsersRuntime({ authService, profileProjector, profiles: userProfilesRepository, settings: userSettingsRepository, storage, events })`
 
 ### `src/shared/index.js`
 Exports

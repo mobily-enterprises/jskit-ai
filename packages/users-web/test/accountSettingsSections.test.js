@@ -125,6 +125,7 @@ test("each section has its icon: the placement's own, else users-web's for its o
     section("notifications"),
     section("push"),
     section("sign-in-methods"),
+    section("delete-account"),
     section("billing"),
     section("invites", "$mail"),
     section("security", "  $lock  ")
@@ -135,6 +136,7 @@ test("each section has its icon: the placement's own, else users-web's for its o
     notifications: "$notifications",
     push: "$notifications",
     "sign-in-methods": "$key",
+    "delete-account": "$delete",
     billing: "$settings",
     invites: "$mail",
     security: "$lock"
@@ -162,6 +164,7 @@ test("each section has its one-line summary: the placement's own, else users-web
     section("notifications"),
     section("push"),
     section("sign-in-methods"),
+    section("delete-account"),
     section("billing"),
     section("invites", "  People you invited  "),
     section("security", { key: "app.settings.security.summary", fallback: "Two-step sign-in" })
@@ -172,6 +175,7 @@ test("each section has its one-line summary: the placement's own, else users-web
     notifications: "jskit.users.accountSettings.summary.notifications",
     push: "jskit.users.accountSettings.summary.push",
     "sign-in-methods": "jskit.users.accountSettings.summary.signInMethods",
+    "delete-account": "jskit.users.accountSettings.summary.deleteAccount",
     billing: "",
     invites: "People you invited",
     security: { key: "app.settings.security.summary", fallback: "Two-step sign-in" }

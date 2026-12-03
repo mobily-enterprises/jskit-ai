@@ -14,6 +14,10 @@ Use this on demand; do not load the full index at startup.
 
 ### src
 
+### `src/server/lib/accountDeletion.js`
+Exports
+- `createLocalAccountDeletion({ backend, config, passwords, sessions, oauthProvidersById, fetchImpl, now })`
+
 ### `src/server/lib/accounts.js`
 Exports
 - `NO_PASSWORD`
@@ -35,6 +39,7 @@ Exports
 - `appleKeySet()`
 - `createAppleClientSecret({ teamId, keyId, clientId, privateKey })`
 - `readAppleNotification(payload, { clientIds, keySet })`
+- `revokeAppleAuthorization({ apple, clientIds, authorizationCode, fetchImpl })`
 Local functions
 - `unverifiedNotification()`
 
@@ -271,7 +276,9 @@ Exports
 
 ### `src/server/lib/service.js`
 Exports
-- `createLocalAuthService({ backend, config, confirmationMode = confirmEveryRegistrationByLink, confirmationSender, deliveries: givenDeliveries = null, emailChangeSender, firstAccountSetup: givenFirstAccountSetup = null, invitationContextResolver, logger, passIdentity = noPassIdentities, passwordStrategy, profileProjector, recoverySender, secondFactorEvents, signInEvents, identityKeySets = PUBLISHED_IDENTITY_KEYS })`
+- `createLocalAuthService({ backend, config, confirmationMode = confirmEveryRegistrationByLink, confirmationSender, deliveries: givenDeliveries = null, emailChangeSender, firstAccountSetup: givenFirstAccountSetup = null, invitationContextResolver, logger, passIdentity = noPassIdentities, passwordStrategy, profileProjector, recoverySender, secondFactorEvents, signInEvents, identityKeySets = PUBLISHED_IDENTITY_KEYS, appleFetch = fetchFromNetwork })`
+Local functions
+- `fetchFromNetwork(url, init)`
 
 ### `src/server/lib/serviceKeys.js`
 Exports

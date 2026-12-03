@@ -1,0 +1,109 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
+import { createLocalAuthService, createLocalFileBackend } from "../src/server/lib/index.js";
+import { localServiceOptions } from "../test-support/localService.js";
+import { sessionCookies } from "../test-support/oauthHarness.js";
+
+const PASSWORD = "correct horse battery staple";
+const keys = await generateKeyPair("RS256");
+const keySet = createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256" }] });
+const signIdentity = (claims) => new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);
+const appleKey = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey.export({ type: "pkcs8", format: "pem" });
+const APPLE_ENV = {
+  AUTH_APPLE_CLIENT_ID: "com.example.web",
+  AUTH_APPLE_TEAM_ID: "TEAM123",
+  AUTH_APPLE_KEY_ID: "KEY123",
+  AUTH_APPLE_PRIVATE_KEY: appleKey,
+  AUTH_APPLE_APP_AUDIENCES: "com.example.app"
+};
+
+async function service(t, { appleFetch } = {}) {
+  const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-local-deletion-"));
+  t.after(() => fs.rm(storeDir, { recursive: true, force: true }));
+  const backend = createLocalFileBackend({ storeDir });
+  const local = createLocalAuthService({
+    ...localServiceOptions({ env: APPLE_ENV }),
+    backend,
+    identityKeySets: { apple: keySet, google: keySet },
+    ...(appleFetch ? { appleFetch } : {})
+  });
+  return { local, backend };
+}
+
+const browser = (session) => ({ ip: "203.0.113.9", headers: {}, cookies: sessionCookies(session) });
+const app = (accessToken) => ({ ip: "203.0.113.9", headers: { authorization: `Bearer ${accessToken}` }, cookies: {}, authCredentials: "app" });
+
+test("a password account is deleted only with its password, after the application's own records, with its sessions", async (t) => {
+  const { local, backend } = await service(t);
+  const { session } = await local.register({ email: "ada@example.com", password: PASSWORD, displayName: "Ada" });
+  const before = [];
+  const beforeDelete = async (account) => before.push(account);
+
+  await assert.rejects(local.deleteAccount(browser(session), { password: "wrong" }, { beforeDelete }), { status: 400, code: "auth.local.account.passwordInvalid" });
+  await assert.rejects(local.deleteAccount({ headers: {}, cookies: {} }, { password: PASSWORD }, { beforeDelete }), { status: 401 });
+  assert.deepEqual(before, [], "a refused proof deletes nothing");
+  assert.equal((await local.authenticateRequest(browser(session))).authenticated, true);
+
+  assert.deepEqual(await local.deleteAccount(browser(session), { password: PASSWORD }, { beforeDelete }), { ok: true, session: null });
+  assert.equal(before.length, 1);
+  assert.equal(before[0].email, "ada@example.com");
+  assert.equal((await local.authenticateRequest(browser(session))).authenticated, false, "its sessions are gone");
+  await assert.rejects(local.login({ email: "ada@example.com", password: PASSWORD }, null), { status: 401 });
+  assert.equal(await backend.withRecords((tx) => tx.users.findById(before[0].userId)), null);
+});
+
+test("an Apple account needs a recent sign-in and a fresh Apple code, which revokes it at Apple before it goes", async (t) => {
+  const calls = [];
+  const appleFetch = async (url, init) => {
+    const body = new URLSearchParams(init.body);
+    calls.push([url.replace("https://appleid.apple.com", ""), body.get("client_id"), body.get("code") || body.get("token")]);
+    if (url.endsWith("/auth/token")) {
+      // The code came from the app's sheet, so it was issued to the app's bundle id, not the web's Services ID.
+      return body.get("client_id") === "com.example.app"
+        ? new Response(JSON.stringify({ refresh_token: "r-apple", access_token: "a-apple" }), { status: 200 })
+        : new Response(JSON.stringify({ error: "invalid_client" }), { status: 400 });
+    }
+    return new Response("", { status: 200 });
+  };
+  const { local } = await service(t, { appleFetch });
+  const { nonce } = await local.nativeSignInNonce();
+  const idToken = await signIdentity({ iss: "https://appleid.apple.com", aud: "com.example.app", sub: "001.apple", email: "ada@privaterelay.appleid.com", email_verified: "true", nonce });
+  const signInRequest = app("");
+  delete signInRequest.headers.authorization;
+  const signedIn = await local.nativeSignIn({ provider: "apple", idToken, nonce }, signInRequest);
+  local.writeSessionCookies({ request: signInRequest, setCookie() {} }, signedIn.session);
+  const request = () => app(signInRequest.appSession.accessToken);
+
+  await assert.rejects(local.deleteAccount(request(), {}), { status: 409, code: "auth.local.account.appleReauthRequired" });
+  assert.deepEqual(calls, []);
+  await local.deleteAccount(request(), { appleAuthorizationCode: "code-1" });
+  assert.deepEqual(calls, [
+    ["/auth/token", "com.example.web", "code-1"],
+    ["/auth/token", "com.example.app", "code-1"],
+    ["/auth/revoke", "com.example.app", "r-apple"]
+  ]);
+  assert.equal((await local.authenticateRequest(request())).authenticated, false);
+});
+
+test("an account without a password needs a sign-in from the last ten minutes", async (t) => {
+  const { local } = await service(t);
+  const { nonce } = await local.nativeSignInNonce();
+  const idToken = await signIdentity({ iss: "https://accounts.google.com", aud: "com.example.web", sub: "g-1", email: "grace@example.com", email_verified: true, nonce });
+  const signInRequest = { ip: "203.0.113.9", headers: {}, cookies: {}, authCredentials: "app" };
+  await assert.rejects(local.nativeSignIn({ provider: "google", idToken, nonce }, signInRequest), () => true);
+  // Google's sheet is not configured here; the recent sign-in rule is the same for every account without a password,
+  // which the Apple account above (signed in a moment ago) already passed. Here it fails once the sign-in is old.
+  const apple = await local.nativeSignInNonce();
+  const appleToken = await signIdentity({ iss: "https://appleid.apple.com", aud: "com.example.app", sub: "002.apple", email: "grace@privaterelay.appleid.com", email_verified: "true", nonce: apple.nonce });
+  const appleRequest = { ip: "203.0.113.9", headers: {}, cookies: {}, authCredentials: "app" };
+  const signedIn = await local.nativeSignIn({ provider: "apple", idToken: appleToken, nonce: apple.nonce }, appleRequest);
+  local.writeSessionCookies({ request: appleRequest, setCookie() {} }, signedIn.session);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60 * 1000 });
+  await assert.rejects(local.deleteAccount(app(appleRequest.appSession.accessToken), { appleAuthorizationCode: "x" }), (error) =>
+    error.status === 403 || error.status === 401);
+});

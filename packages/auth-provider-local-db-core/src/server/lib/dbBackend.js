@@ -629,9 +629,39 @@ function registrationRecords(registrations, options) {
  * @param {import("./identityStore.js").IdentityStore} identities
  * @param {object} options
  */
+/**
+ * Deletes an account and everything that belongs to it, in the call's transaction: its sessions and app tokens,
+ * recovery links, linked identities and second factor, the sign-in failures and pending registration of its email,
+ * then the account. Answers whether there was one. The foreign keys cascade too; deleting each explicitly keeps a
+ * database that does not enforce them (SQLite by default) as clean.
+ * @param {LocalAuthHandles} resources
+ * @param {import("./identityStore.js").IdentityStore} identities
+ * @param {string} userId
+ * @param {object} options
+ */
+async function deleteAccount(resources, identities, userId, options) {
+  const user = await findById(resources.localAuthUsers, userId, options);
+  if (!user) {
+    return false;
+  }
+  await resources.localAuthSessions.deleteWhere({ userId: user.id }, { ...options, returning: "count" });
+  await resources.localAuthRecovery.deleteWhere({ userId: user.id }, { ...options, returning: "count" });
+  for (const identity of await identities.listForUser(user.id, options)) {
+    await identities.deleteForUser(user.id, identity.provider, options);
+  }
+  await deleteById(resources.localAuthSecondFactors, user.id, options);
+  await deleteById(resources.localAuthSignInFailures, user.email, options);
+  await deleteById(resources.localAuthRegistrations, user.email, options);
+  await deleteById(resources.localAuthUsers, user.id, options);
+  return true;
+}
+
 function createRecords(resources, identities, options) {
   return Object.freeze({
-    users: userRecords(resources.localAuthUsers, options),
+    users: Object.freeze({
+      ...userRecords(resources.localAuthUsers, options),
+      delete: (userId) => deleteAccount(resources, identities, String(userId || ""), options)
+    }),
     sessions: sessionRecords(resources.localAuthSessions, options),
     recovery: recoveryRecords(resources.localAuthRecovery, options),
     identities: Object.freeze({

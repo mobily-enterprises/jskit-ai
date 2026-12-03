@@ -213,7 +213,16 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
     return senders.apns.sendLiveActivity({ token, environment: apnsEnvironment }, change);
   }
 
-  return Object.freeze({ readOverview, registerDevice, forgetDevice, removeDevice, updateSettings, send, updateLiveActivity, close });
+  /**
+   * Forgets one person's devices and settings, as users-core's `account.deleting` asks when their account is deleted.
+   * @param {{ userId: string }} event
+   */
+  async function forgetAccount({ userId }) {
+    await devices.removeForUser(userId, systemOptions);
+    await settings.removeForUser(userId, systemOptions);
+  }
+
+  return Object.freeze({ readOverview, registerDevice, forgetDevice, removeDevice, updateSettings, send, updateLiveActivity, forgetAccount, close });
 }
 
 /** @param {Record<string, any>} device */
