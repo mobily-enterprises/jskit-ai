@@ -22,7 +22,7 @@ const UploadsNativeSourceProvider = defineProvider({
         filePicker: mobile.nativePlugin("CapgoFilePicker")
       },
       fileUrl: mobile.fileUrl,
-      // readable-check: allow no-raw-network - platform object: reads a picked photo or file at the local address fileUrl gives; no server
+      // readable-check: allow no-raw-network - platform object: it reads a file the phone's plugin left on the device (mobile.fileUrl), never the server
       fetchImpl: (url) => globalThis.fetch(url),
       now: Date.now
     }));

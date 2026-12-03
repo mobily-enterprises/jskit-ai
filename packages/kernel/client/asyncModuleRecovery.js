@@ -134,7 +134,7 @@ function dismissAsyncModuleRecovery(state) {
  */
 async function guardedReloadApp({
   browserWindow = pageWindow(),
-  // readable-check: allow no-raw-network - platform object: asks the page's own address whether it answers before reloading it; no server data
+  // readable-check: allow no-raw-network - platform object: it reads the page's own address before reloading it, which inside an app is the app's bundled page
   fetchFn = globalThis.fetch,
   state = null,
   label = "App",

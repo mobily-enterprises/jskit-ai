@@ -124,6 +124,12 @@ export default [
     "packages/*/patterns/*/example/src/**",
     "packages/rewarded-web/patterns/google-rewarded/example/**"
   ]),
+  // http-web's openEventStream and openWebSocket are what jskit/no-raw-network sends every other stream to: the browser's
+  // EventSource and WebSocket are constructed here, behind a ticket and the server's address, and nowhere else.
+  {
+    files: ["packages/http-web/src/client/lib/{eventStream,webSocket}.js"],
+    rules: { "jskit/no-raw-network": "off" }
+  },
   {
     // JSKIT client texts come from message catalogs, never from template literals or
     // literal text attributes such as label, title, placeholder or aria-label.

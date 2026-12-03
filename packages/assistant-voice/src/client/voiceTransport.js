@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, ref, toValue, watch } from "vue";
+import { openWebSocket } from "@jskit-ai/http-web/client/lib/webSocket";
 
 import { VOICE_INPUT_SAMPLE_RATE } from "../shared/protocol.js";
 import { createMicrophoneCapture } from "./audioCapture.js";
@@ -13,14 +14,13 @@ let microphoneOwner = null;
 /** Receives no playback receipts. */
 function ignorePlayback() {}
 
-function resolveWebSocketUrl(value) {
-  const url = new URL(value, globalThis.location?.href);
-  if (url.protocol === "http:") url.protocol = "ws:";
-  if (url.protocol === "https:") url.protocol = "wss:";
-  if (!["ws:", "wss:"].includes(url.protocol) || url.username || url.password || url.hash) {
-    throw new TypeError("Voice requires a ws:// or wss:// endpoint without embedded credentials.");
+// The voice route is on the application's own server, which http-web's openWebSocket reaches on the web and inside an
+// app alike: a server path, never another site's address.
+function requireServerPath(value) {
+  if (!value.startsWith("/") || value.startsWith("//")) {
+    throw new TypeError("Voice requires a server path such as /api/conversations/:id/voice.");
   }
-  return url.toString();
+  return value;
 }
 
 /**
@@ -57,6 +57,9 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
   let socket = null;
   let connectedSocketPath = "";
   let connectPromise = null;
+  // Rejects the connection still waiting for voice.ready: closing openWebSocket's handle releases its listeners, so the
+  // socket's own close event no longer reaches it.
+  let abandonConnecting = null;
   let recoveryTimer;
   let recoveryAttempt = 0;
   let recoveryWanted = false;
@@ -74,7 +77,7 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
   const speech = useVoiceSpeech({
     connect,
     sendControl,
-    isConnected: () => socket?.readyState === WEBSOCKET_OPEN,
+    isConnected: () => openSocket() !== null,
     enabled: speechOutputEnabled,
     selectedVoice,
     onPlayback,
@@ -95,6 +98,11 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
     error.value = String(message || t("jskit.assistant.voice.errors.couldNotContinue"));
     captureState.value = "idle";
     connectionState.value = "idle";
+  }
+
+  // The socket while it is open, else null. `socket` is openWebSocket's handle, whose connection comes with its ticket.
+  function openSocket() {
+    return socket?.connection?.readyState === WEBSOCKET_OPEN ? socket.connection : null;
   }
 
   function scheduleRecovery() {
@@ -129,14 +137,15 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
       connectionLost(t("jskit.assistant.voice.errors.speechStalled"));
       return;
     }
-    if (socket?.readyState === WEBSOCKET_OPEN) sendControl({ type: "ping", turnId: "heartbeat" });
+    if (openSocket()) sendControl({ type: "ping", turnId: "heartbeat" });
   }
 
   function sendControl(payload) {
-    if (socket?.readyState !== WEBSOCKET_OPEN) {
+    const open = openSocket();
+    if (!open) {
       throw voiceError("jskit.assistant.voice.errors.notConnected");
     }
-    socket.send(JSON.stringify(payload));
+    open.send(JSON.stringify(payload));
   }
 
   async function closeMicrophone() {
@@ -236,7 +245,10 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
     connectedSocketPath = "";
     connectPromise = null;
     ready.value = false;
+    const abandon = abandonConnecting;
+    abandonConnecting = null;
     current?.close(1000, "Voice client closed");
+    abandon?.();
     connectionState.value = "idle";
     if (!preserveError) error.value = "";
   }
@@ -250,7 +262,7 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
     if (!path) {
       throw voiceError("jskit.assistant.voice.errors.conversationRequired");
     }
-    if (connectedSocketPath === path && socket?.readyState === WEBSOCKET_OPEN && ready.value) {
+    if (connectedSocketPath === path && openSocket() && ready.value) {
       return true;
     }
     if (connectedSocketPath === path && connectPromise) {
@@ -261,16 +273,24 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
     if (!recovery) error.value = "";
     ready.value = false;
     connectedSocketPath = path;
-    // readable-check: allow no-raw-network - platform object: the voice socket opens the address the application's connectSpeech gives, which carries its own sign-in
-    const nextSocket = new WebSocket(resolveWebSocketUrl(path));
+    // One socket, which this transport recovers itself (scheduleRecovery): openWebSocket signs it in with a ticket.
+    // Closing it (disconnect) releases every listener below; a socket the server drops releases its own.
+    const nextSocket = openWebSocket(requireServerPath(path), { reconnect: false });
     socket = nextSocket;
-    nextSocket.binaryType = "arraybuffer";
+    const stopOpen = nextSocket.on("open", () => {
+      stopOpen();
+      nextSocket.connection.binaryType = "arraybuffer";
+    });
     connectPromise = new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         reject(voiceError("jskit.assistant.voice.errors.connectTimeout"));
         nextSocket.close();
       }, 8_000);
-      const onReady = (event) => {
+      abandonConnecting = () => {
+        clearTimeout(timeout);
+        reject(voiceError("jskit.assistant.voice.errors.closedWhileConnecting"));
+      };
+      const stopReady = nextSocket.on("message", (event) => {
         if (event.data instanceof ArrayBuffer) {
           return;
         }
@@ -280,27 +300,30 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
             return;
           }
           clearTimeout(timeout);
-          nextSocket.removeEventListener("message", onReady);
+          stopReady();
           if (message.type === "voice.ready") resolve(true);
           else reject(voiceEventError(message, "jskit.assistant.voice.errors.couldNotConnect"));
         } catch {
           // The regular message handler will surface malformed responses.
         }
-      };
-      nextSocket.addEventListener("message", onReady);
-      nextSocket.addEventListener("error", () => {
+      });
+      const stopError = nextSocket.on("error", () => {
+        stopError();
         clearTimeout(timeout);
         reject(voiceError("jskit.assistant.voice.errors.unreachable"));
-      }, { once: true });
-      nextSocket.addEventListener("close", () => {
+      });
+      const stopClose = nextSocket.on("close", () => {
+        stopClose();
         clearTimeout(timeout);
         reject(voiceError("jskit.assistant.voice.errors.closedWhileConnecting"));
-      }, { once: true });
+      });
     });
-    nextSocket.addEventListener("message", (event) => {
+    const stopMessages = nextSocket.on("message", (event) => {
       if (socket === nextSocket) handleSocketMessage(event);
     });
-    nextSocket.addEventListener("close", () => {
+    const stopDropped = nextSocket.on("close", () => {
+      stopMessages();
+      stopDropped();
       if (socket !== nextSocket) {
         return;
       }
@@ -352,12 +375,13 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
             }
           },
           onPcm(frame) {
-            if ((!microphoneMuted.value || preserveBufferedMicrophone) && socket?.readyState === WEBSOCKET_OPEN && activeListenTurnId.value === turnId) {
-              if (socket.bufferedAmount > 32 * 1024) {
+            const open = openSocket();
+            if ((!microphoneMuted.value || preserveBufferedMicrophone) && open && activeListenTurnId.value === turnId) {
+              if (open.bufferedAmount > 32 * 1024) {
                 connectionLost(t("jskit.assistant.voice.errors.microphoneBehind"));
                 return;
               }
-              socket.send(frame);
+              open.send(frame);
             }
           },
           targetSampleRate: VOICE_INPUT_SAMPLE_RATE
@@ -429,7 +453,7 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
     const turnId = activeSpeechTurnId.value;
     const pending = turnId && !ready.value && !activeListenTurnId.value && !pendingListenTurnId;
     speech.stopPlayback("interrupted", reason);
-    if (turnId && socket?.readyState === WEBSOCKET_OPEN) sendControl({ turnId, type: "cancel" });
+    if (turnId && openSocket()) sendControl({ turnId, type: "cancel" });
     if (pending) disconnect();
   }
 
@@ -443,7 +467,7 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
     partialTranscript.value = "";
     transcript.value = "";
     try {
-      if (turnId && socket?.readyState === WEBSOCKET_OPEN) sendControl({ turnId, type: "cancel" });
+      if (turnId && openSocket()) sendControl({ turnId, type: "cancel" });
     } finally {
       const closing = closeMicrophone();
       if (pending) disconnect();

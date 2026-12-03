@@ -13,6 +13,7 @@ import { personInitials } from "@jskit-ai/auth-web/client/lib/personInitials";
 import { ROUTE_VISIBILITY_PUBLIC } from "@jskit-ai/kernel/shared/support/visibility";
 import { userProfileContract } from "@jskit-ai/users-core/shared/resources/userProfileResource";
 import { userSettingsContract } from "@jskit-ai/users-core/shared/resources/userSettingsResource";
+import { serverUrl } from "@jskit-ai/http-web/client";
 import { useAddEdit } from "@jskit-ai/http-web/client/composables/useAddEdit";
 import { useCommand } from "@jskit-ai/http-web/client/composables/useCommand";
 import { useView } from "@jskit-ai/http-web/client/composables/useView";
@@ -426,8 +427,7 @@ function useAccountSettingsRuntime() {
   // Linking leaves the app for the provider and returns to this page.
   function linkSignInMethod(provider) {
     const params = new URLSearchParams({ returnTo: route?.fullPath || accountSettingsPath.value });
-    // readable-check: allow no-server-path-string - platform object: linking leaves this page for the server's OAuth start, which redirects to the provider and back
-    window.location.assign(`/api/settings/security/oauth/${encodeURIComponent(provider)}/start?${params}`);
+    window.location.assign(serverUrl(`/api/settings/security/oauth/${encodeURIComponent(provider)}/start?${params}`));
   }
 
   async function unlinkSignInMethod(provider) {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as vue from "vue";
+import { configureHttpWebClient, getHttpWebClient } from "@jskit-ai/http-web/client/lib/httpClient";
 import { useVoiceTransport } from "../src/client/voiceTransport.js";
 import { useVoiceConversation } from "../src/client/voiceConversation.js";
 import { projectConversationVoiceState } from "../src/client/conversationVoiceState.js";
@@ -152,6 +153,15 @@ function mountVoice(t, { autoReady = true, colleague = false, callMode = "hands-
       queueMicrotask(() => this.dispatchEvent(new Event("close")));
     }
   }
+  // Each voice socket asks the page's HTTP client for its connection ticket; signed out, the server gives none.
+  const tickets = [];
+  const pageClient = getHttpWebClient();
+  configureHttpWebClient({
+    request: async (path, options) => {
+      tickets.push([path, options.body.purpose]);
+      return { ticket: "" };
+    }
+  });
   const restoreGlobals = installGlobals({
     location: { href: "http://voice.test/" },
     window: Object.assign(new EventTarget(), { AudioContext: ControlledAudioContext }),
@@ -191,6 +201,7 @@ function mountVoice(t, { autoReady = true, colleague = false, callMode = "hands-
       await flushVue();
     } finally {
       restoreGlobals();
+      configureHttpWebClient(pageClient);
     }
   });
   const sessionId = vue.ref("session-a");
@@ -221,7 +232,7 @@ function mountVoice(t, { autoReady = true, colleague = false, callMode = "hands-
     return voice;
   });
   return {
-    media, contexts, worklets, sockets, buffers, sources, sessionId, voice, notices, emitted,
+    media, contexts, worklets, sockets, buffers, sources, sessionId, voice, notices, emitted, tickets,
     advancePlayback(time) {
       contexts[0].currentTime = time;
       for (const [id, callback] of [...animationFrames]) { animationFrames.delete(id); callback(); }
@@ -643,8 +654,9 @@ test("voice changing sessions keeps the new microphone owner when an old permiss
   const currentStart = view.start();
   await flushVue();
   assert.equal(view.media.length, 2);
-  assert.match(view.sockets[0].url, /\/voice\/session-a$/u);
-  assert.match(view.sockets[1].url, /\/voice\/session-b$/u);
+  assert.equal(view.sockets[0].url, "ws://voice.test/voice/session-a");
+  assert.equal(view.sockets[1].url, "ws://voice.test/voice/session-b");
+  assert.deepEqual(view.tickets, [["/api/session/ticket", "socket"], ["/api/session/ticket", "socket"]]);
   assert.equal(view.sockets[0].readyState, 3);
   view.media[1].resolve();
   assert.deepEqual(await currentStart, { value: true });

@@ -136,6 +136,34 @@ test("a WebSocket asks for a socket ticket, connects over ws or wss, sends only 
   assert.deepEqual(tickets.asked.map(([, purpose]) => purpose), ["socket", "socket"]);
 });
 
+test("a WebSocket without reconnect is its caller's one socket: its close listeners hear the drop and nothing reopens it", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const previous = globalThis.location;
+  globalThis.location = { href: "https://app.example.com/home" };
+  t.after(() => {
+    globalThis.location = previous;
+  });
+  const opened = [];
+  const tickets = ticketRoute();
+  const socket = openWebSocket("/api/voice", {
+    createWebSocket: (url) => opened.push(new FakeConnection(url)) && opened.at(-1),
+    request: tickets.request,
+    reconnect: false
+  });
+  const drops = [];
+  socket.on("close", () => drops.push("close"));
+  await settle();
+  assert.equal(opened[0].url, "wss://app.example.com/api/voice?jskit_ticket=t1");
+  opened[0].readyState = 3;
+  opened[0].dispatchEvent(new Event("close"));
+  assert.deepEqual(drops, ["close"]);
+  t.mock.timers.tick(30_000);
+  await settle();
+  assert.equal(opened.length, 1, "the caller recovers it, not the helper");
+  socket.close(1000, "done");
+  assert.equal(opened[0].closed, true);
+});
+
 test("signedUrl asks the server to sign a path, with its lifetime when given", async () => {
   const asked = [];
   const request = async (path, options) => {

@@ -725,6 +725,10 @@ no `Authorization` header, and inside a Capacitor app no cookie either.
   stream goes without a ticket, as a public one does. Tickets live in the
   server's process, so a deployment of several servers routes a stream to the
   server that issued its ticket (sticky routing).
+- `openWebSocket(path, { reconnect: false })` is one socket for a protocol that
+  recovers itself (assistant voice, with its own handshake): it signs in with a
+  ticket the same way, its `close` listeners hear it drop, nothing opens it
+  again, and `close(code, reason)` ends it.
 - `signedUrl(path, { ttl })` asks `POST /api/session/link` for a link to that
   server path, signed (HMAC) for this session and user: 5 minutes, at most an
   hour (`ttl` in seconds). It opens that path alone, by GET, and only while the

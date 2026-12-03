@@ -376,7 +376,7 @@ Compose the JSKIT responsive shell, semantic placements, settings navigation, an
 - Id: `shell/application-shell`
 - Keywords: `adaptive`, `app`, `layout`, `navigation`, `placement`, `responsive`, `settings`, `shell`
 - Owner: `@jskit-ai/shell-web@0.2.73`
-- Requires: `@jskit-ai/kernel`, `@jskit-ai/shell-web`
+- Requires: `@jskit-ai/http-runtime`, `@jskit-ai/kernel`, `@jskit-ai/shell-web`
 
 ## [Routed page, section navigation, and placed element](/patterns/ui/page-and-placement)
 

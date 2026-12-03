@@ -458,7 +458,7 @@ Compose the JSKIT responsive shell, semantic placements, settings navigation, an
 - Owner: `@jskit-ai/shell-web@0.2.73`
 - Read: [PATTERN.md](patterns/shell/application-shell/PATTERN.md)
 - Examples: [example/](patterns/shell/application-shell/example/)
-- Requires: `@jskit-ai/kernel`, `@jskit-ai/shell-web`
+- Requires: `@jskit-ai/http-runtime`, `@jskit-ai/kernel`, `@jskit-ai/shell-web`
 
 ## Routed page, section navigation, and placed element
 

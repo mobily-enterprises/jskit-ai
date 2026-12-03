@@ -160,7 +160,7 @@ Exports
 - `useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnListen = false, autoReconnect = false, voiceId = "", onPlayback = ignorePlayback })`
 Local functions
 - `ignorePlayback()`
-- `resolveWebSocketUrl(value)`
+- `requireServerPath(value)`
 
 ### `src/server/index.js`
 Exports

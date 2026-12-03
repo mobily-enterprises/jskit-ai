@@ -3,7 +3,7 @@ id: shell/application-shell
 title: Responsive application shell
 summary: Compose the JSKIT responsive shell, semantic placements, settings navigation, and accessible adaptive-shell browser checks.
 keywords: adaptive, app, layout, navigation, placement, responsive, settings, shell
-requires: @jskit-ai/kernel, @jskit-ai/shell-web
+requires: @jskit-ai/http-runtime, @jskit-ai/kernel, @jskit-ai/shell-web
 ---
 
 # Responsive application shell

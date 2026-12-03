@@ -38,7 +38,8 @@ function ticketedUrl(path, ticket) {
 /**
  * Keeps one connection open until closed: each connection asks for a fresh ticket, a dropped one reconnects after a
  * delay that doubles up to 30 seconds, and a page that comes back (an app's resume, a tab shown again, the network
- * back) reconnects at once. Listeners stay across reconnections.
+ * back) reconnects at once. Listeners stay across reconnections. Without reconnect, its owner keeps the one connection:
+ * nothing opens it again, and its listeners hear it drop.
  * @param {object} connection
  * @param {string} connection.path A server path.
  * @param {"events" | "socket"} connection.purpose
@@ -47,8 +48,9 @@ function ticketedUrl(path, ticket) {
  * @param {typeof requestWithPageClient} connection.request
  * @param {{ hidden?: boolean, addEventListener: Function, removeEventListener: Function } | undefined} connection.document
  * @param {{ addEventListener: Function, removeEventListener: Function } | undefined} connection.window
+ * @param {boolean} [connection.reconnect]
  */
-function keepConnected({ path, purpose, open, droppedEvent, request, document, window }) {
+function keepConnected({ path, purpose, open, droppedEvent, request, document, window, reconnect = true }) {
   const listeners = new Map();
   let current = null;
   let timer = null;
@@ -61,6 +63,10 @@ function keepConnected({ path, purpose, open, droppedEvent, request, document, w
   }
 
   function onDropped() {
+    if (!reconnect) {
+      closed = true;
+      return;
+    }
     drop();
     if (timer !== null || closed) return;
     timer = setTimeout(() => {
@@ -70,7 +76,7 @@ function keepConnected({ path, purpose, open, droppedEvent, request, document, w
     delay = Math.min(delay * 2, LAST_RETRY_MS);
   }
 
-  function drop() {
+  function drop(code, reason) {
     if (!current) return;
     const lost = current;
     current = null;
@@ -79,7 +85,7 @@ function keepConnected({ path, purpose, open, droppedEvent, request, document, w
     for (const [event, handlers] of listeners) {
       for (const handler of handlers) lost.removeEventListener(event, handler);
     }
-    lost.close();
+    lost.close(code, reason);
   }
 
   async function connect() {
@@ -102,8 +108,10 @@ function keepConnected({ path, purpose, open, droppedEvent, request, document, w
     void connect();
   }
 
-  document?.addEventListener("visibilitychange", onAvailable);
-  window?.addEventListener("online", onAvailable);
+  if (reconnect) {
+    document?.addEventListener("visibilitychange", onAvailable);
+    window?.addEventListener("online", onAvailable);
+  }
   void connect();
 
   return Object.freeze({
@@ -125,14 +133,18 @@ function keepConnected({ path, purpose, open, droppedEvent, request, document, w
     get connection() {
       return current;
     },
-    /** Closes the connection for good. */
-    close() {
+    /**
+     * Closes the connection for good, with a WebSocket's close code and reason when given.
+     * @param {number} [code]
+     * @param {string} [reason]
+     */
+    close(code, reason) {
       closed = true;
       clearTimeout(timer);
       timer = null;
       document?.removeEventListener("visibilitychange", onAvailable);
       window?.removeEventListener("online", onAvailable);
-      drop();
+      drop(code, reason);
     }
   });
 }

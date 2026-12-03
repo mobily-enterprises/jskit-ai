@@ -549,6 +549,7 @@
           "ws": "^8.23.0"
         },
         "peerDependencies": {
+          "@jskit-ai/http-web": "0.2.84",
           "@jskit-ai/kernel": "0.2.41",
           "vue": "^3.5.13",
           "vuetify": "^4.3.0"
@@ -5806,6 +5807,7 @@
         "shell"
       ],
       "requires": [
+        "@jskit-ai/http-runtime",
         "@jskit-ai/kernel",
         "@jskit-ai/shell-web"
       ],
