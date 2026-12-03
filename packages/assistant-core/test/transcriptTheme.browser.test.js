@@ -87,3 +87,49 @@ test("the task transcript's user bubble, header time and footer follow the light
     await browser.close();
   }
 });
+
+test("a withdrawn draft's line opens, is readable in light and dark at phone and desktop widths, and folds again on reload", {
+  skip: process.env.JSKIT_ASSISTANT_CORE_BROWSER_INTEGRATION !== "1", timeout: 90_000
+}, async (t) => {
+  const { vite, browser } = await openFixture(t);
+  const draft = "I've booked Friday at ten";
+  for (const theme of ["light", "dark"]) {
+    for (const width of [360, 800]) {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      try {
+        await page.goto(`${vite.baseURL}/?withdrawn=1${theme === "dark" ? "&dark=1" : ""}`);
+        await expect(page.locator(".v-application")).toHaveClass(new RegExp(`v-theme--${theme}`, "u"));
+        const toggle = page.getByRole("button", { name: "Withdrawn draft" });
+        const reason = page.locator(".assistant-transcript__withdrawn-reason");
+        await expect(toggle).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByText(draft)).toHaveCount(0);
+        await expect(reason).toHaveText("Rewritten after checking: the first version said things Assistant hadn't looked up.");
+        await toggle.click();
+        await expect(toggle).toHaveAttribute("aria-expanded", "true");
+        const opened = page.locator(".assistant-transcript__withdrawn-draft");
+        await expect(opened).toContainText(draft);
+        for (const [name, locator, role] of [["line", toggle, null], ["reason", reason, "on-surface-variant"],
+          ["draft", opened.locator("p").first(), "on-surface-variant"]]) {
+          const text = await locator.evaluate(readText);
+          if (role) assert.deepEqual(text.color.slice(0, 3), text.onSurfaceVariant, `${theme} ${width}px ${name}: the colour is the theme's ${role}`);
+          assert.equal(text.color[3], 1, `${theme} ${width}px ${name}: the opacity`);
+          assert.ok(text.contrast >= 4.5, `${theme} ${width}px ${name}: contrast ${text.contrast.toFixed(2)}:1 is under 4.5:1`);
+        }
+        const fits = await page.locator(".assistant-transcript__withdrawn").evaluate((element) => {
+          const bubble = element.closest(".assistant-transcript__message").getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          const body = element.closest(".assistant-transcript__body");
+          return box.left >= bubble.left && box.right <= bubble.right + 0.5 && body.scrollWidth <= body.clientWidth;
+        });
+        assert.equal(fits, true, `${theme} ${width}px: the open draft stays inside its message, with no sideways scrolling`);
+        assert.ok((await toggle.boundingBox()).height >= 32, `${theme} ${width}px: the line is a button to press`);
+        await page.reload();
+        await expect(page.getByRole("button", { name: "Withdrawn draft" })).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByText(draft)).toHaveCount(0);
+        await expect(page.locator(".assistant-transcript__withdrawn-reason")).toBeVisible();
+      } finally {
+        await page.close();
+      }
+    }
+  }
+});

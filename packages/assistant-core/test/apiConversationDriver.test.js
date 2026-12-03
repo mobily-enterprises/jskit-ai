@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { checkTexts } from "@jskit-ai/agent/server";
 import { createApiConversationDriver } from "../src/server/conversation/providers/api.js";
+import { createAiConnectionClient } from "../src/server/lib/aiConnectionClient.js";
 
 const CHECKS = checkTexts("the app");
 const frame = (delta, finish_reason) => `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason }] })}\n\n`;
@@ -11,15 +12,18 @@ const lastText = body => body.messages.at(-2).content;
 
 // One step of a streamed reply: words, an action call or both. Calls the engine
 // makes without streaming (accounts, checks, summaries) answer with `once`.
+// `client` answers through an application's API client factory instead of a connection, the client it
+// resolves carrying these fields.
 function fixture({ reply = () => ({ text: "Done." }), once = () => "Done.", execute, failure,
-  descriptors = [{ name: "action_execute", parameters: { type: "object" } }], authorize = () => {}, limits, connection = {} } = {}) {
+  descriptors = [{ name: "action_execute", parameters: { type: "object" } }], authorize = () => {}, limits, connection = {}, client } = {}) {
   const requests = [], streamed = [], executions = [], messages = [], order = [];
   let accepted = false;
-  const driver = createApiConversationDriver({ limits, connections: { resolve: async () => {
+  const resolve = async () => {
     await authorize();
     return { providerId: "test", model: "exact-model", sdkPackage: "@ai-sdk/openai-compatible",
       apiKey: "test", baseURL: "http://test.invalid/v1", ...connection };
-  } }, fetch: (_url, request) => {
+  };
+  const fetch = (_url, request) => {
     const body = JSON.parse(request.body);
     requests.push(body);
     order.push("model");
@@ -35,7 +39,10 @@ function fixture({ reply = () => ({ text: "Done." }), once = () => "Done.", exec
       function: { name: value.call, arguments: JSON.stringify(value.input || {}) } }] }, "tool_calls") : "";
     return new Response((value.text ? frame({ content: value.text }, call ? undefined : "stop") : "") + call,
       { headers: { "content-type": "text/event-stream" } });
-  } });
+  };
+  const driver = createApiConversationDriver({ limits, fetch, ...(client ? { apiClientFactory: { resolveClient: async () =>
+    ({ enabled: true, defaultModel: "exact-model", model: createAiConnectionClient(await resolve(), { fetch }).model, ...client }) } }
+    : { connections: { resolve } }) });
   return { requests, streamed, executions, messages, order, run: (text = "Complete the task.", options = {}) => driver.run({
     configuration: { systemPrompt: "Use the supplied actions.", integrationId: "assistant" },
     context: { subjectId: "owner" }, input: { messageId: "request", text }, history: [],
@@ -187,23 +194,60 @@ const onScreen = messages => [...new Map(messages.map(({ id, role, text }) => [i
 
 // An app (28 Nov): the claims check sent back a complete answer, and the person saw it beside its redo,
 // two answers a little different. Each check's redo takes the place of the answer it sent back.
-test("a reply a check sends back is replaced on screen by its redo, never left beside it", async () => {
+// An app (3 Dec): taking its place silently, the redo read as a glitch, "it answered twice, then the
+// first one vanished". The redo carries the answer it replaced as a withdrawn draft, with the check
+// that sent it back, so the person can see why it changed and open what it said.
+test("a reply a check sends back is replaced on screen by its redo, which carries it as a withdrawn draft", async () => {
   const claimed = body => body.messages[0].content.startsWith("You check an assistant's reply") ? JSON.stringify({ unsupported: ["I've created the booking"] }) : "";
-  for (const [check, first, redo, once, shown] of [
+  for (const [check, first, redo, once, shown, draft] of [
     ["markup", "Here it is.<invoke name=\"action_execute\"></invoke>", [{ text: "The booking is in." }], undefined,
-      [["reply-1", "assistant", "The booking is in."]]],
+      [["reply-1", "assistant", "The booking is in."]], "Here it is."],
     // A redo step with words and an action: its words, as progress, take the place of the reply.
     ["stoppedShort", "Let me check that.", [{ text: "Checking the bookings.", call: "action_execute" }, { text: "You have 3 bookings." }], undefined,
-      [["reply-1", "commentary", "Checking the bookings."], ["reply-3", "assistant", "You have 3 bookings."]]],
+      [["reply-1", "commentary", "Checking the bookings."], ["reply-3", "assistant", "You have 3 bookings."]], "Let me check that."],
     // A redo step that only acts shows nothing: the redo's answer takes the place.
     ["unsupported", "I've created the booking.", [{ call: "action_execute" }, { text: "The booking is in." }], claimed,
-      [["reply-1", "assistant", "The booking is in."]]]
+      [["reply-1", "assistant", "The booking is in."]], "I've created the booking."]
   ]) {
     const f = fixture({ reply: round => round === 1 ? { text: first } : redo[round - 2], ...(once ? { once } : {}) });
     const result = await f.run();
     assert.equal(result.metadata.check, check);
     assert.deepEqual(onScreen(f.messages), shown, `${check}: the redo replaces the reply it sent back`);
     assert.equal(f.messages.at(-1).complete, true);
+    const firstShown = f.messages.findIndex(message => message.text !== draft && message.id === "reply-1");
+    assert.deepEqual(f.messages.slice(0, firstShown).map(message => message.withdrawn), f.messages.slice(0, firstShown).map(() => undefined),
+      `${check}: the reply carries no draft while the person reads it`);
+    assert.deepEqual([...new Set(f.messages.slice(firstShown).map(message => [message.id, JSON.stringify(message.withdrawn)].join(" ")))],
+      [`reply-1 ${JSON.stringify({ text: draft, check })}`, ...shown.slice(1).map(([id]) => `${id} undefined`)],
+      `${check}: every message shown in the reply's place carries the words the person saw and the check, and no other does`);
+  }
+  const hidden = fixture({ reply: round => ({ text: round === 1 ? "<invoke name=\"action_execute\"></invoke>" : "The booking is in." }) });
+  await hidden.run();
+  assert.equal(hidden.messages.some(message => message.withdrawn), false, "A reply the person never saw leaves no draft");
+});
+
+// An app may turn the answer checks off (its assistant surface's answerChecks: false): its replies are then
+// shown as the model wrote them, with no check's extra model call, no redo and no withdrawn draft.
+test("with answer checks off, no reply is checked or sent back, and nothing but the reply calls the model", async () => {
+  const claimed = () => JSON.stringify({ unsupported: ["I've created the booking"] });
+  for (const [first, shown] of [["Here it is.<invoke name=\"action_execute\"></invoke>", "Here it is."],
+    ["Let me check that.", "Let me check that."], ["I've created the booking.", "I've created the booking."]]) {
+    const f = fixture({ client: { answerChecks: false }, once: claimed, reply: round => round === 1 ? { text: first } : { text: "A redo." } });
+    const result = await f.run();
+    assert.equal(f.requests.length, 1, `${shown}: the reply's own model call is the only one`);
+    assert.deepEqual(result, { metadata: {} });
+    assert.deepEqual(f.messages.filter(message => message.complete).map(message => [message.text, message.withdrawn]), [[shown, undefined]]);
+  }
+  const on = fixture({ client: { answerChecks: true }, once: claimed,
+    reply: round => round === 1 ? { text: "I've created the booking." } : round === 2 ? { call: "action_execute" } : { text: "The booking is in." } });
+  assert.equal((await on.run()).metadata.check, "unsupported", "Turned on, as by default, the checks run");
+});
+
+test("an answerChecks other than true or false is refused before any model call", async () => {
+  for (const answerChecks of ["false", 0, null, "off"]) {
+    const f = fixture({ client: { answerChecks } });
+    await assert.rejects(f.run(), { name: "TypeError", message: "An API client's answerChecks must be true or false." }, String(answerChecks));
+    assert.equal(f.requests.length, 0, `${answerChecks}: nothing is asked of the model`);
   }
 });
 

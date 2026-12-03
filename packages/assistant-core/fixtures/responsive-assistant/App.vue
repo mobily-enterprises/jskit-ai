@@ -35,6 +35,11 @@ const messages = ref(Array.from({ length: 70 }, (_, index) => ({
 if (controls) messages.value[0].text = messages.value[0].text.repeat(4);
 if (pagedHistory) messages.value = historyPage(21);
 if (streaming) messages.value.push({ id: "stream-question", role: "user", text: "Show the answer as it arrives." });
+if (query.has("withdrawn")) {
+  messages.value.push({ id: "withdrawn-question", role: "user", text: "Book Friday at ten." },
+    { id: "withdrawn-answer", role: "assistant", status: "completed", text: "Friday at ten is booked: the booking system confirmed it.",
+      withdrawn: { text: "I've booked Friday at ten, and a_long_unbroken_booking_reference_that_must_wrap_inside_a_phone_width_pane is yours.", check: "unsupported" } });
+}
 function finishStream() {
   messages.value.push({ ...liveMessage.value, status: "completed" });
   liveText.value = "";

@@ -369,3 +369,27 @@ test("a browser that reconnects mid-reply resubscribes to the whole stream with 
   assert.deepEqual(view.shown(), [["answer", text]]);
   assert.deepEqual(link.resyncs, []);
 });
+
+test("a withdrawn draft reaches the browser's transcript with the message shown in its place, streaming and complete", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const link = loopback(t);
+  const view = link.view(link.browser());
+  await settle();
+  const withdrawn = { text: "Let me check that.", check: "stoppedShort" };
+  const reply = { turnId: "turn", messageId: "turn:reply-1", role: "assistant", origin: "user" };
+  const shown = () => view.states.at(-1).turns[0].messages.find(message => message.messageId === reply.messageId);
+  async function publish(events) {
+    link.emit(events);
+    await link.tick();
+  }
+  await publish(runtimeEvents(link.streams.update("chat", { ...reply, text: withdrawn.text })));
+  assert.equal(shown().withdrawn, undefined);
+  await publish(runtimeEvents(link.streams.update("chat", { ...reply, text: "Checking the bookings.", withdrawn })));
+  assert.deepEqual([shown().text, shown().withdrawn], ["Checking the bookings.", withdrawn], "The redo streams with the draft it replaced");
+  // The redo's words end as progress: the runtime completes them out of the stream, and its event carries them.
+  const streaming = link.streams.complete("chat", reply.messageId);
+  await publish([{ conversationId: "chat", type: "message", turnId: "turn", messageId: reply.messageId, origin: "user",
+    role: "commentary", text: "Checking the bookings.", withdrawn, status: "complete", streaming }]);
+  assert.deepEqual([shown().role, shown().text, shown().withdrawn], ["commentary", "Checking the bookings.", withdrawn],
+    "Completed, it keeps the draft");
+});

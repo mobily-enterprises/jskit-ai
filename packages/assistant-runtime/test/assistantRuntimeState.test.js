@@ -182,3 +182,24 @@ test("tool activity follows the application's active language and keeps unknown 
   assert.equal(toolStatusText("done"), "done");
   assert.equal(toolStatusText("paused"), "paused");
 });
+
+test("a restored withdrawn draft shows on its turn's answer, also when it was saved on the redo's progress", () => {
+  const draft = { text: "Let me check that.", check: "stoppedShort" };
+  const restored = mapTranscriptEntriesToAssistantState([
+    { id: "1", role: "user", kind: "chat", contentText: "Find the booking." },
+    { id: "2", role: "commentary", kind: "commentary", contentText: "Checking the bookings.", metadata: { withdrawn: draft } },
+    { id: "3", role: "assistant", kind: "chat", contentText: "The booking is confirmed." },
+    { id: "4", role: "user", kind: "chat", contentText: "And the other?" },
+    { id: "5", role: "assistant", kind: "chat", contentText: "It is confirmed too.", metadata: { withdrawn: { ...draft, check: "unsupported" } } },
+    { id: "6", role: "user", kind: "chat", contentText: "Thanks." },
+    { id: "7", role: "assistant", kind: "chat", contentText: "You're welcome.", metadata: { withdrawn: { text: 5 } } }
+  ]);
+  assert.deepEqual(restored.messages.map((message) => [message.text, message.withdrawn]), [
+    ["Find the booking.", undefined],
+    ["The booking is confirmed.", draft],
+    ["And the other?", undefined],
+    ["It is confirmed too.", { ...draft, check: "unsupported" }],
+    ["Thanks.", undefined],
+    ["You're welcome.", undefined]
+  ]);
+});

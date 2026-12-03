@@ -45,6 +45,7 @@ test("assistant server config resolves per-surface AI config without app-level g
     maxToolArgumentBytes: null,
     maxToolResultBytes: null,
     maxToolCalls: null,
+    answerChecks: true,
     settingsUpdatePermission: null
   });
   assert.deepEqual(resolveAssistantAiConfig({ appConfig, env }, "admin"), {
@@ -91,6 +92,19 @@ for (const [key, fallback] of [["maxToolArgumentBytes", "32 KiB"], ["maxToolResu
     }
   });
 }
+
+test("assistantServer.<surface>.answerChecks turns a surface's answer checks off or on, and is on when absent", () => {
+  const resolve = value => resolveAssistantServerConfig({ assistantServer: { planner: { answerChecks: value } } }, "planner");
+  assert.equal(resolve(undefined).answerChecks, true, "Absent, a reply a check finds wrong is sent back, as before");
+  assert.equal(resolve(true).answerChecks, true);
+  assert.equal(resolve(false).answerChecks, false);
+  for (const invalid of ["false", "off", 0, 1, null, {}]) {
+    assert.throws(() => resolve(invalid), {
+      name: "TypeError",
+      message: "assistantServer.planner.answerChecks must be true or false."
+    }, String(invalid));
+  }
+});
 
 test("assistantServer.<surface>.maxToolCalls sets a surface's application tool calls a turn, from 1 to 1000", () => {
   const resolve = value => resolveAssistantServerConfig({ assistantServer: { planner: { maxToolCalls: value } } }, "planner");

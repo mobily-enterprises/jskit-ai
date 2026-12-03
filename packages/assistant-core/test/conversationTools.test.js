@@ -38,6 +38,7 @@ async function fixture(t, options = {}) {
   });
   const name = createServiceToolCatalog(actions).resolveToolSet(context).tools[0].name;
   const runtime = createConversationRuntime({ storage, actions, toolPolicy: options.toolPolicy, limits: options.limits,
+    persistCommentary: options.persistCommentary ?? true,
     authorize: ({ operation }) => operation !== "tool" || observed.allowed,
     connections: { resolve: async () => ({ providerId: "test", model: "exact-model", sdkPackage: "@ai-sdk/openai-compatible", apiKey: "test", baseURL: "http://test.invalid/v1" }) },
     fetch: (_url, request) => {
@@ -575,13 +576,17 @@ test("API progress preceding a tool is commentary, separate from the final answe
 });
 
 // An app (28 Nov): the claims check sent a complete answer back, the runtime kept it as progress when
-// the redo answered under another id, and the person saw two answers. The redo now takes its place.
-test("a reply a check sends back is replaced by its redo, on screen and in the saved turn, never kept beside it", async t => {
+// the redo answered under another id, and the person saw two answers. The redo takes its place.
+// An app (3 Dec): replaced silently, the first answer seemed to vanish. The redo keeps it as its
+// withdrawn draft: shown and saved on the redo's own message, never an answer of its own, and never
+// read by the model again.
+test("a reply a check sends back is replaced by its redo, which keeps it as a withdrawn draft the model never reads", async t => {
   const rejected = "I've added the numbers: the total is five.";
+  const draft = { text: rejected, check: "unsupported" };
   const answer = content => Response.json({ id: "once", object: "chat.completion", created: 0, model: "exact-model",
     choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] });
-  const f = await fixture(t, { response: (body, round, name) => !body.stream ? answer('{"unsupported": ["I\'ve added the numbers"]}')
-    : round === 1 ? response({ text: rejected }) : round === 3 ? response({ name }) : response({ text: "The total is five." }) });
+  const f = await fixture(t, { response: (body, round, name) => !body.stream ? answer(round === 2 ? '{"unsupported": ["I\'ve added the numbers"]}' : "")
+    : round === 1 ? response({ text: rejected }) : round === 3 ? response({ name }) : response({ text: round === 4 ? "The total is five." : "It was five." }) });
   await f.conversation.send(message);
   const result = await f.conversation.wait();
   assert.deepEqual(f.observed.requests.map(body => body.stream === true), [true, false, true, true],
@@ -589,11 +594,40 @@ test("a reply a check sends back is replaced by its redo, on screen and in the s
   assert.equal(f.observed.executions.length, 1, "The redo does what the reply only claimed");
   const turn = result.conversationLog[0];
   assert.equal(turn.assistant.text, "The total is five.");
+  assert.deepEqual(turn.assistant.withdrawn, draft, "The answer keeps the reply it replaced, and the check that sent it back");
   assert.deepEqual(turn.messages.filter(saved => saved.role !== "user").map(saved => [saved.role, saved.text]), [["assistant", "The total is five."]],
-    "Nothing of the reply the check sent back is saved");
+    "The draft is no message of its own");
   const shown = new Map(f.observed.events.filter(event => event.type === "message" && ["assistant", "commentary"].includes(event.role))
-    .map(event => [event.messageId, event.text]));
-  assert.deepEqual([...shown.values()], ["The total is five."], "Each message the person saw ends with the redo's words");
+    .map(event => [event.messageId, event]));
+  assert.deepEqual([...shown.values()].map(event => [event.text, event.withdrawn]), [["The total is five.", draft]],
+    "The message the person saw ends with the redo's words and the draft it replaced");
+  const saved = await f.storage.read("one", async transaction => transaction.readTurn((await transaction.listTurnIds())[0]));
+  assert.deepEqual(saved.assistant.withdrawn, draft, "A fresh read of the saved turn keeps the draft");
+
+  await f.conversation.send({ messageId: "next", text: "What was the total?" });
+  const next = await f.conversation.wait();
+  assert.equal(next.conversationLog.length, 2);
+  const later = f.observed.requests.slice(4);
+  assert.ok(later.length > 0);
+  assert.equal(later.some(body => JSON.stringify(body.messages).includes("I've added the numbers")), false,
+    "No later request carries the withdrawn draft");
+  assert.deepEqual(next.conversationLog.map(saved => saved.messages.filter(entry => entry.role === "assistant").length), [1, 1],
+    "Each turn has one answer");
+});
+
+test("a withdrawn draft on the redo's progress is saved on the answer when the conversation keeps no progress", async t => {
+  const draft = { text: "Let me check that.", check: "stoppedShort" };
+  const f = await fixture(t, { persistCommentary: false, response: (body, round, name) => !body.stream ? Response.json({ id: "once",
+    object: "chat.completion", created: 0, model: "exact-model", choices: [{ index: 0, message: { role: "assistant", content: "" }, finish_reason: "stop" }] })
+    : round === 1 ? response({ text: draft.text })
+      : round === 2 ? new Response(frame({ content: "Adding them." }) + frame({ tool_calls: [{ index: 0, id: call.id, type: "function",
+        function: { name, arguments: call.arguments } }] }) + frame({}, "tool_calls"), { headers: { "content-type": "text/event-stream" } })
+        : response({ text: "The total is five." }) });
+  await f.conversation.send(message);
+  const turn = (await f.conversation.wait()).conversationLog[0];
+  assert.equal(f.observed.executions.length, 1);
+  assert.deepEqual(turn.messages.filter(saved => saved.role !== "user").map(saved => [saved.role, saved.text, saved.withdrawn]),
+    [["assistant", "The total is five.", draft]]);
 });
 
 test("in-memory application calls require explicit transient ownership and never restore prior calls", async () => {

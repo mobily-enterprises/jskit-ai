@@ -22,6 +22,7 @@ import { createSurfaceAwareToolCatalog } from "../src/server/support/createSurfa
 import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../src/server/support/personContext.js";
 import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGuard.js";
 import { createScriptedModel } from "./support/scriptedModel.js";
+import { mapTranscriptEntriesToAssistantState } from "../src/client/support/assistantRuntimeState.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
 
 // The chat service of an application that supplies no facts about the person.
@@ -620,6 +621,60 @@ test("the summary and the last turn it covers are saved on the conversation row,
 // An app's anonymous-survey listing, declared unsaved: its call id, argument and result are each
 // unique, so any copy of one in a table, the database files, the stream, the export, a log or a
 // later turn's request is a leak. A saved action beside it shows each search reads real output.
+// An app (3 Dec): a check sent an answer back while the person read it, and its redo replaced it on screen
+// silently, "it answered twice, then the first one vanished". The redo carries it as a withdrawn draft, live and
+// after a reload, on its own message and row, and no later turn's model reads it.
+test("a reply a check sends back streams, saves and reloads as its redo's withdrawn draft, and no later turn reads it", async t => {
+  const f = await fixture(t);
+  const conversation = await f.conversation();
+  const draft = { text: "I've created the booking.", check: "unsupported" };
+  const requests = [];
+  const aiClientFactory = { resolveClient: () => ({ enabled: true, provider: "test", defaultModel: "fixture-model",
+    model: createScriptedModel(body => {
+      requests.push(structuredClone(body.messages));
+      const delta = [{ content: draft.text }, { tool_calls: [{ index: 0, id: "create", function: { name: "booking_create", arguments: "{}" } }] },
+        { content: "The booking is in." }][requests.length - 1] || { content: "It is for Friday." };
+      return (async function* () {
+        yield { choices: [{ delta, finish_reason: delta.tool_calls ? "tool_calls" : "stop" }] };
+      })();
+    }, { model: "fixture-model", once: body => body.messages[0].content.startsWith("You check an assistant's reply")
+      ? JSON.stringify({ unsupported: [draft.text] }) : "" }) }) };
+  const catalog = {
+    resolveToolSet: () => ({ tools: [{ name: "booking_create", parameters: { type: "object" } }], limits: { maxToolArgumentBytes: 4096 } }),
+    toOpenAiToolSchema: tool => ({ type: "function", function: tool }),
+    executeToolCall: async () => ({ ok: true, result: { created: 1 } }) };
+  const runtime = createAssistantConversationRuntime({ ...f, aiClientFactory, toolCatalog: catalog });
+  t.after(() => runtime.close());
+  const service = createChatService({ conversationRuntime: runtime, aiClientFactory, serviceToolCatalog: catalog,
+    conversationStorage: f.storage, turnAdmission: ADMIT_EVERY_TURN,
+    transcriptService: createTranscriptService(f), turnRequests: f.turnRequests,
+    assistantConfigService: { resolveSystemPrompt: async () => "" }, personContextPrompt: NO_FACTS,
+    appConfig: { surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
+      assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "global" } } } });
+  const events = [];
+  const options = { context: { actor: { id: "1" } }, input: { targetSurfaceId: "assistant" }, streamWriter: Object.fromEntries(
+    ["sendMeta", "sendAssistantDelta", "sendAssistantMessage", "sendToolCall", "sendToolResult", "sendError", "sendDone"]
+      .map(name => [name, event => events.push({ name, event })])) };
+  const send = (messageId, input) => service.streamChat({ targetSurfaceId: "assistant", conversationId: conversation.id, messageId, input }, options);
+  assert.equal((await send("first", "Book Friday.")).status, "completed");
+
+  // What the browser's assistant message shows, from the stream's events as the surface applies them.
+  const live = events.reduce((shown, { name, event }) => name === "sendAssistantDelta" ? { ...shown, text: shown.text + event.delta }
+    : name === "sendAssistantMessage" ? { ...shown, text: event.text, ...(event.withdrawn ? { withdrawn: event.withdrawn } : {}) } : shown, { text: "" });
+  assert.deepEqual(live, { text: "The booking is in.", withdrawn: draft }, "The stream ends on the redo, carrying the draft it replaced");
+
+  const reloaded = mapTranscriptEntriesToAssistantState((await service.getConversationMessages(conversation.id, {}, options)).entries);
+  assert.deepEqual(reloaded.messages.map(message => [message.role, message.text, message.withdrawn]),
+    [["user", "Book Friday.", undefined], ["assistant", "The booking is in.", draft]], "A reload shows the answer with its draft, and no other answer");
+  const saved = await rows(f.db);
+  assert.equal(saved.conversations[0].message_count, saved.messages.length);
+  assert.equal(saved.messages.filter(row => row.role === "assistant" && row.kind === "chat").length, 1);
+
+  assert.equal((await send("next", "Which day?")).status, "completed");
+  assert.equal(requests.length, 4);
+  assert.equal(JSON.stringify(requests[3]).includes(draft.text), false, "The next turn's model never reads the draft");
+});
+
 test("the SQL facade stores, streams, exports and logs no unsaved call or result, and later turns never read them", async t => {
   const f = await fixture(t);
   const conversation = await f.conversation();

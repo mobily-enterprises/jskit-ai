@@ -4,6 +4,7 @@ import { createConversationStreams } from "../src/server/conversation/streams.js
 import { classifyCodexAppServerEvent } from "../src/server/conversation/codexEvents.js";
 import { createOpenCodeServerClient, openCodeAssistantMessageText } from "../src/server/conversation/openCodeClient.js";
 import { mergeConversationStream } from "../src/shared/conversation/streaming.js";
+import { applyConversationLogPatch } from "../src/shared/conversation/patches.js";
 import { createConversationEvents } from "../src/server/conversation/conversationEvents.js";
 
 test("Codex chunks retain whitespace and item identity; completed items reject late chunks", () => {
@@ -280,4 +281,27 @@ test("a reply's streamed deltas read their turn's completed-envelope marker once
   await events.emit(entry, delta("000003", "unsaved"));
   await events.emit(entry, delta("000003", "unsaved still"));
   assert.deepEqual(reads, ["000001", "000002", "000003", "000003"], "a turn not saved yet is read again");
+});
+
+test("a withdrawn draft given after a message's first words stays with it in the stream and in a saved turn's patch", () => {
+  const streams = createConversationStreams();
+  const withdrawn = { text: "Let me check that.", check: "stoppedShort" };
+  const reply = { turnId: "turn", messageId: "turn:reply-1" };
+  streams.update("chat", { ...reply, text: withdrawn.text });
+  streams.update("chat", { ...reply, text: "Checking", withdrawn });
+  const live = streams.update("chat", { ...reply, delta: " the bookings." });
+  assert.deepEqual([live.messages[0].text, live.messages[0].withdrawn], ["Checking the bookings.", withdrawn]);
+  assert.deepEqual(mergeConversationStream([], live)[0].assistant.withdrawn, withdrawn);
+
+  const user = { messageId: "question", role: "user", text: "Find it.", at: "2026-12-03T10:00:00.000Z" };
+  const progress = { messageId: "turn:reply-1", role: "commentary", text: "Checking the bookings.", at: "2026-12-03T10:00:01.000Z", withdrawn };
+  const answer = { messageId: "turn:reply-3", role: "assistant", text: "It is booked.", at: "2026-12-03T10:00:02.000Z",
+    withdrawn: { text: "Booked.", check: "unsupported" } };
+  const page = { conversationLog: [{ turnId: "turn", user, messages: [user] }] };
+  const patched = applyConversationLogPatch(page, { type: "upsert-turn",
+    turn: { turnId: "turn", user, commentary: [progress], assistant: answer, messages: [user, progress, answer] } });
+  assert.deepEqual(patched.conversationLog[0].messages.map(message => message.withdrawn), [undefined, withdrawn, answer.withdrawn]);
+  const malformed = applyConversationLogPatch(page, { type: "upsert-turn",
+    turn: { turnId: "turn", user, commentary: [{ ...progress, withdrawn: { text: 5 } }], messages: [user, { ...progress, withdrawn: { text: 5 } }] } });
+  assert.equal(malformed.conversationLog[0].messages[1].withdrawn, undefined, "A malformed draft is not shown");
 });

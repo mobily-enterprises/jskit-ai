@@ -23,7 +23,7 @@ const REPLY = "I've sent the note to the captain.";
  * service, with every provider request answered by an OpenAI-compatible stub in place of `fetch`.
  * Returns each request's body: the reply's streamed steps and the engine's one-shot calls.
  */
-async function chatTurn(t, { assistantServer, env = {}, settings }) {
+async function chatTurn(t, { assistantServer, env = {}, settings, checked = true }) {
   const bodies = { steps: [], oneShot: [] };
   t.mock.method(globalThis, "fetch", async (_url, request) => {
     const body = JSON.parse(request.body);
@@ -69,7 +69,8 @@ async function chatTurn(t, { assistantServer, env = {}, settings }) {
     "sendError", "sendDone"].map(method => [method, () => {}]));
   await chatService.streamChat({ targetSurfaceId: "assistant", messageId: "message_1", input: "Tell the captain.", history: [] },
     { context: { actor: { id: "1" } }, streamWriter });
-  assert.ok(bodies.steps.length > 0 && bodies.oneShot.length > 0, `The turn streamed its reply and checked it: ${JSON.stringify(bodies)}`);
+  assert.ok(bodies.steps.length > 0 && bodies.oneShot.length > 0 === checked,
+    `The turn streamed its reply and ${checked ? "checked" : "did not check"} it: ${JSON.stringify(bodies)}`);
   return bodies;
 }
 
@@ -133,4 +134,14 @@ test("a reasoning effort outside the engine's levels is refused where it is conf
     { message: /COACH_AI_EFFORT must be one of/u });
   await assert.rejects(chatTurn(t, { assistantServer: { aiIntegrationId: "coach" }, settings: { model: "deepseek/deepseek-v4-flash", effort: "extreme" } }),
     { code: "integration_configuration_invalid" });
+});
+
+test("a surface's answerChecks: false, with its own client or an AI integration, runs no check and makes no call but the reply's", async t => {
+  for (const assistantServer of [{ aiConfigPrefix: "COACH", ...DEEPINFRA, answerChecks: false },
+    { aiIntegrationId: "coach", answerChecks: false }]) {
+    const bodies = await chatTurn(t, { assistantServer, settings: { model: "deepseek/deepseek-v4-flash" }, checked: false });
+    assert.deepEqual([bodies.steps.length, bodies.oneShot.length], [1, 0], JSON.stringify(assistantServer));
+  }
+  const checked = await chatTurn(t, { assistantServer: { aiIntegrationId: "coach", answerChecks: true }, settings: { model: "deepseek/deepseek-v4-flash" } });
+  assert.equal(checked.oneShot.length, 1, "Turned on, the claims check runs");
 });
