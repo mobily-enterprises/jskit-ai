@@ -5,9 +5,9 @@ import { CLIENT_GUIDE_URL, createReporter, ruleMeta } from "../support.js";
 // the web only: inside a Capacitor app the page is on another site, sends no cookie, and carries no app token, so a
 // raw call works in the browser and fails on the phone. This rule reports the browser's network globals wherever
 // client code reaches them: `fetch`, `EventSource`, `WebSocket`, `XMLHttpRequest`, the same names read from
-// `globalThis`, `window` or `self`, and `navigator.sendBeacon`. The helpers that wrap them are exempt in JSKIT's own
-// lint configuration; any other code that reaches something other than the app's server (a file on the device, the
-// page's own address) carries a `readable-check: allow no-raw-network - platform object: ...` exception.
+// `globalThis`, `window` or `self`, and `navigator.sendBeacon`. JSKIT's own helpers, which wrap them, and any other
+// code that reaches something other than the app's server (a file on the device, the page's own address) carry a
+// `readable-check: allow no-raw-network - platform object: ...` exception.
 
 const NETWORK_GLOBALS = new Set(["fetch", "EventSource", "WebSocket", "XMLHttpRequest"]);
 const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self"]);

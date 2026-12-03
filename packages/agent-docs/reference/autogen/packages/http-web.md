@@ -659,7 +659,7 @@ Exports
 
 ### `src/client/lib/webSocket.js`
 Exports
-- `openWebSocket(path, { createWebSocket = (url) => new globalThis.WebSocket(url), request = requestWithPageClient, reconnect = true } = {})`
+- `openWebSocket(path, { // readable-check: allow no-raw-network - platform object: the browser's WebSocket each socket opens, at the ticketed server address keepConnected builds createWebSocket = (url) => new globalThis.WebSocket(url), request = requestWithPageClient, reconnect = true } = {})`
 Local functions
 - `webSocketAddress(url)`
 
