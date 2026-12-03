@@ -129,9 +129,10 @@ async function makePublicationTemplate(publisher, directory) {
   }
   const catalogScripts = path.join(repo, "tooling/jskit-catalog/scripts");
   await mkdir(catalogScripts, { recursive: true });
-  // The catalog's generator and its writer of an app's JSKIT versions (project-packages.mjs), which a pin runs.
-  for (const file of ["build-catalog.mjs", "files.mjs", "framework-packages.mjs", "pattern-assets.mjs", "project-install.mjs",
-    "project-manifests.mjs", "project-migrations.mjs", "project-packages.mjs"]) {
+  // The catalog's generator and its writer of an app's JSKIT versions (project-packages.mjs, with the Capacitor
+  // refusal it applies, capacitor.mjs), which a pin runs.
+  for (const file of ["build-catalog.mjs", "capacitor.mjs", "files.mjs", "framework-packages.mjs", "pattern-assets.mjs",
+    "project-install.mjs", "project-manifests.mjs", "project-migrations.mjs", "project-packages.mjs"]) {
     await copyFile(path.join(sourceRoot, "tooling/jskit-catalog/scripts", file), path.join(catalogScripts, file));
   }
   await mkdir(path.join(repo, "packages/kernel/shared"), { recursive: true });

@@ -12,6 +12,7 @@ import {
   checkCapacitor,
   formatCapacitorReport
 } from "../scripts/capacitor.mjs";
+import { writeAgentsBlock } from "../scripts/agents-block.mjs";
 import { discoverProjectManifests, updateProject } from "../scripts/project-packages.mjs";
 
 const execFileAsync = promisify(execFile);
@@ -20,6 +21,9 @@ const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const BUNDLED_CATALOG = JSON.parse(await readFile(new URL("../catalog/packages.json", import.meta.url), "utf8"));
 const MOBILE = "@jskit-ai/mobile-capacitor";
 const MOBILE_VERSION = BUNDLED_CATALOG.release.packages[MOBILE];
+// An app's JSKIT version is its root's @jskit-ai/jskit-catalog, which plain jskit check reads first.
+const CATALOG = "@jskit-ai/jskit-catalog";
+const CATALOG_VERSION = BUNDLED_CATALOG.release.packages[CATALOG];
 const MAIN_ACTIVITY = "android/app/src/main/java/com/example/fieldnotes/MainActivity.java";
 
 // The native files `npx cap add android` and `npx cap add ios` write, as @capacitor/cli 7.6.11's, 8.6.3's and 9.0.0's
@@ -152,8 +156,9 @@ function capacitorApp(major, { configPublic, capacitorConfig = {}, coreCopies = 
     "@capacitor/app": versions.app,
     ...(browser ? { "@capacitor/browser": browserRange } : {})
   };
-  const devDependencies = { "@capacitor/cli": versions.cli };
+  const devDependencies = { [CATALOG]: CATALOG_VERSION, "@capacitor/cli": versions.cli };
   const installed = {
+    [`node_modules/${CATALOG}`]: CATALOG_VERSION,
     [`node_modules/${MOBILE}`]: MOBILE_VERSION,
     ...(browser ? { "node_modules/@capacitor/browser": browserRange.slice(1) } : {}),
     "node_modules/@capacitor/android": versions.installed,
@@ -406,6 +411,8 @@ test("jskit check passes a mobile app on Capacitor 9, the foundation patterns' c
     const result = await check(root);
     assert.deepEqual(findingIds(result), []);
     assert.equal(result.ok, true);
+    // The whole of plain jskit check passes too, its AGENTS.md block included.
+    await writeAgentsBlock({ projectRoot: root });
     const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]);
     assert.match(stdout, /^JSKIT Capacitor: the app's Capacitor packages and native projects are on Capacitor 9; @jskit-ai\/mobile-capacitor needs Capacitor 9 \(@capacitor\/core \^9\.\d+\.\d+\)\.$/mu);
   });
