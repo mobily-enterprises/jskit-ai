@@ -22,7 +22,7 @@ Local functions
 
 ### `src/client/composables/createManagedImageAssetRuntime.js`
 Exports
-- `createManagedImageAssetRuntime({ uploadEndpoint = "", deleteEndpoint = "", fieldName = "file", hasAsset = false, assetVersion = "", selectedFileName = ref(""), resolveAssetUrl = assetUrlFromUploadEndpoint, resolveRequestHeaders, onUploadSuccess, onDeleteSuccess = ignoreDeleteSuccess, resolveUploadErrorMessage = keepDefaultMessage, resolveDeleteErrorMessage = keepDefaultMessage, deleteRequest = requestDeleteWithFetch, reportFeedback, messages = {}, uploadOptions = {}, deleteMethod = "DELETE", source = "uploads-image-web.managed-image-asset", dependencies: { createImageUploadRuntimeFactory = createImageUploadRuntime, fetchImpl = globalThis.fetch.bind(globalThis) } = {} })`
+- `createManagedImageAssetRuntime({ uploadEndpoint = "", deleteEndpoint = "", fieldName = "file", hasAsset = false, assetVersion = "", selectedFileName = ref(""), resolveAssetUrl = assetUrlFromUploadEndpoint, resolveRequestHeaders, onUploadSuccess, onDeleteSuccess = ignoreDeleteSuccess, resolveUploadErrorMessage = keepDefaultMessage, resolveDeleteErrorMessage = keepDefaultMessage, deleteRequest = requestDeleteWithFetch, reportFeedback, messages = {}, uploadOptions = {}, deleteMethod = "DELETE", source = "uploads-image-web.managed-image-asset", dependencies: { createImageUploadRuntimeFactory = createImageUploadRuntime, fetchImpl = appFetch } = {} })`
 - `DEFAULT_MANAGED_IMAGE_ASSET_MESSAGES`
 Local functions
 - `readJsonResponse(response)`

@@ -124,7 +124,9 @@ Exports
 - `clientSourceFiles(directory, files = [])`
 - `createSourceMemo(read, unreadable)`
 - `isGeneratedMirror(file)`
+- `isJskitPackageFile(file)`
 - `isServerOrSharedFile(file, packageDirectory)`
+- `packageNameOf(file)`
 - `packageRootOf(file)`
 - `packageSourceFiles(directory, files = [])`
 - `toPosixPath(file)`
@@ -319,6 +321,10 @@ Exports
 Local functions
 - `moduleDeclarations(program)`
 
+### `plugin/rules/noNativePluginImport.js`
+Exports
+- `noNativePluginImport`
+
 ### `plugin/rules/noOptionalAfterDefault.js`
 Exports
 - `noOptionalAfterDefault`
@@ -332,6 +338,22 @@ Exports
 Local functions
 - `calleeName(node)`
 - `isConstructedError(node)`
+
+### `plugin/rules/noRawNetwork.js`
+Exports
+- `noRawNetwork`
+Local functions
+- `globalReferences(globalScope, names)`
+
+### `plugin/rules/noServerPathString.js`
+Exports
+- `noServerPathString`
+Local functions
+- `browserUse(node)`
+
+### `plugin/rules/noServiceWorker.js`
+Exports
+- `noServiceWorker`
 
 ### `plugin/rules/noSlotSetter.js`
 Exports
@@ -430,6 +452,12 @@ Local functions
 - `rootIdentifier(expression)`
 - `hasFixedItems(attribute, bindings)`
 
+### `plugin/rules/serverPathBinding.js`
+Exports
+- `serverPathBinding`
+Local functions
+- `addressName(attribute)`
+
 ### `plugin/rules/sqlLiteral.js`
 Exports
 - `sqlLiteral`
@@ -449,6 +477,14 @@ Exports
 Local functions
 - `isTypedInjection(sourceCode, call)`
 - `requiredOption(sourceCode, call)`
+
+### `plugin/serverPaths.js`
+Exports
+- `SERVER_ADDRESS_HELPERS`
+- `SERVER_PATH`
+- `calleeName(call)`
+- `isServerPathLiteral(node)`
+- `joinsServerPath(node)`
 
 ### `plugin/support.js`
 Exports

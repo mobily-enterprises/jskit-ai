@@ -233,7 +233,7 @@ Local functions
 
 ### `src/client/runtime/authGuardRuntime.js`
 Exports
-- `createAuthGuardRuntime({ placementRuntime, sessionPath = DEFAULT_SESSION_PATH, loginRoute = DEFAULT_LOGIN_ROUTE, fetchImplementation = globalThis.fetch, refreshOnForeground = DEFAULT_REFRESH_ON_FOREGROUND, refreshOnReconnect = DEFAULT_REFRESH_ON_RECONNECT, realtimeSocket = NO_REALTIME_REFRESH_SOCKET, realtimeRefreshEvents = DEFAULT_REALTIME_REFRESH_EVENTS })`
+- `createAuthGuardRuntime({ placementRuntime, sessionPath = DEFAULT_SESSION_PATH, loginRoute = DEFAULT_LOGIN_ROUTE, fetchImplementation = appFetch, refreshOnForeground = DEFAULT_REFRESH_ON_FOREGROUND, refreshOnReconnect = DEFAULT_REFRESH_ON_RECONNECT, realtimeSocket = NO_REALTIME_REFRESH_SOCKET, realtimeRefreshEvents = DEFAULT_REALTIME_REFRESH_EVENTS })`
 - `isAuthGuardRuntime(value)`
 - `initializeAuthGuardRuntime(input = {})`
 - `refreshAuthGuardState(input = {})`
@@ -245,7 +245,7 @@ Local functions
 - `normalizeOAuthProviders(rawProviders)`
 - `normalizeAuthState(payload = {})`
 - `applyAuthContext(nextState, placementRuntime)`
-- `readSessionState({ sessionPath = DEFAULT_SESSION_PATH, fetchImplementation = globalThis.fetch } = {})`
+- `readSessionState({ sessionPath = DEFAULT_SESSION_PATH, fetchImplementation = appFetch } = {})`
 - `resolveReturnToPath(context, { absolute = false } = {})`
 - `toLoginRedirect(loginRoute, context)`
 - `evaluateAuthGuard({ guard, context, loginRoute, authState = DEFAULT_AUTH_STATE })`

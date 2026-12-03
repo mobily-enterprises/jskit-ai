@@ -17,6 +17,7 @@ Use this on demand; do not load the full index at startup.
 ### `src/client/index.js`
 Exports
 - `NO_APP_CREDENTIALS`
+- `appFetch`
 - `configureAppCredentials`
 - `createHttpClient`
 - `signOutAppCredentials`
@@ -56,6 +57,7 @@ Exports
 ### `src/shared/clientRuntime/client.js`
 Exports
 - `NO_APP_CREDENTIALS`
+- `appFetch(url, init = {})`
 - `configureAppCredentials(credentials)`
 - `createHttpClient({ fetchImpl = fetchWithGlobalFetch, resolveRequestUrl: resolveConfiguredRequestUrl = keepRequestUrl, hooks = {}, unsafeMethods: configuredUnsafeMethods = DEFAULT_UNSAFE_METHODS, csrf: { enabled: csrfEnabledByDefault = true, sessionPath: csrfSessionPath = "/api/session", headerName: csrfHeaderName = "csrf-token", tokenField: csrfTokenField = "csrfToken", retryableErrorCodes: csrfRetryableErrorCodes } = {}, credentials = "same-origin", readTimeoutMs = DEFAULT_READ_TIMEOUT_MS, appCredentials = PAGE_APP_CREDENTIALS } = {})`
 - `signOutAppCredentials()`

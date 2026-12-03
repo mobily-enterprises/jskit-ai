@@ -142,6 +142,6 @@ external links, then build the native release variant.
 
 ## Packaged source
 
-- Owner: `@jskit-ai/mobile-capacitor@0.2.72`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.73`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/mobile-capacitor/patterns/android-application/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/mobile-capacitor/patterns/android-application/example)

@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/crud-core",
-  "version": "0.2.73",
+  "version": "0.2.74",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -49,7 +49,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/http-runtime": "0.2.42",
+    "@jskit-ai/http-runtime": "0.2.43",
     "@jskit-ai/kernel": "0.2.41",
     "@jskit-ai/resource-runtime": "0.2.66"
   }

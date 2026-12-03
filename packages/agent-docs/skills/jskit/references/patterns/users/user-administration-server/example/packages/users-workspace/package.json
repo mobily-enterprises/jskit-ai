@@ -10,10 +10,10 @@
     "./shared": "./src/shared/index.js"
   },
   "dependencies": {
-    "@jskit-ai/crud-core": "0.2.73",
+    "@jskit-ai/crud-core": "0.2.74",
     "@jskit-ai/resource-crud-core": "0.1.235",
-    "@jskit-ai/users-core": "0.2.84",
-    "@jskit-ai/workspaces-core": "0.2.84"
+    "@jskit-ai/users-core": "0.2.85",
+    "@jskit-ai/workspaces-core": "0.2.85"
   },
   "peerDependencies": {
     "@jskit-ai/kernel": "0.2.41",

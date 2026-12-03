@@ -605,7 +605,7 @@ Local functions
 
 ### `src/client/runtime/bootstrapRuntime.js`
 Exports
-- `createShellBootstrapRuntime({ handlers, placementRuntime, requestRecoveryRuntime, router, logger, fetchImplementation = globalThis.fetch, bootstrapPath = BOOTSTRAP_PATH })`
+- `createShellBootstrapRuntime({ handlers, placementRuntime, requestRecoveryRuntime, router, logger, fetchImplementation = appFetch, bootstrapPath = BOOTSTRAP_PATH })`
 Local functions
 - `buildBootstrapUrl({ path = BOOTSTRAP_PATH, query = {} } = {})`
 - `normalizeBootstrapResponseError(response, url)`
