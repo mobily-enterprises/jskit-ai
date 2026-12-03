@@ -12,7 +12,7 @@ import { holdDeadlines } from "./fixtures/heldDeadlines.js";
 import { mkdtemp, mkdir, rm, readFile, writeFile, appendFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { createConversationRuntime, createMemoryConversationStorage, createConversationTranscript } from "../src/server/conversation/index.js";
+import { conversationStop, createConversationRuntime, createMemoryConversationStorage, createConversationTranscript } from "../src/server/conversation/index.js";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { createSchema } from "json-rest-schema";
 
@@ -1665,6 +1665,15 @@ test("Claude proves a prompt was not admitted only once no process can still rec
   assert.equal((await f.owner.inspectAdmission(f.entry, { messageId: "held" })).admission, "not-admitted");
   assert.equal((await f.owner.read(f.entry, { messageId: "held" })).notAdmitted, true);
   assert.equal((await persistent()).admission, "not-admitted");
+});
+
+// A scoped or detached Claude conversation's Stop (the driver passes the Stop's own stop) says the shared stop.
+test("a Stop of a Claude conversation's own turn records the shared stop on the turn its host saves", async t => {
+  const f = await publishedClaudeFixture(t);
+  await f.send("held");
+  const stop = conversationStop({ actor: { id: "kim", displayName: "Kim Ito" } });
+  await f.owner.stopConversation(f.entry, undefined, { stop });
+  assert.deepEqual([f.entry.turn.state, f.entry.turn.error, f.entry.turn.stopped], ["interrupted", "Stopped by Kim Ito.", stop.stopped]);
 });
 
 test("Claude's background phase saved for a stopped turn is not published into the next turn", async t => {
