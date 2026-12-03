@@ -206,6 +206,30 @@ async function addAppHeaders(appCredentials, headers) {
 }
 
 /**
+ * The page's fetch, for code that reads the response itself (the session and bootstrap reads): on the web it is
+ * fetch; inside an app the request carries the app's headers and token and no cookie, and a 401 refreshes the tokens
+ * once and tries again, as an HTTP client's request does.
+ * @param {string} url
+ * @param {RequestInit & { headers?: Record<string, string> }} [init] Headers as a plain object.
+ * @returns {Promise<Response>}
+ */
+async function appFetch(url, init = {}) {
+  if (!PAGE_APP_CREDENTIALS.active) {
+    return fetchWithGlobalFetch(url, init);
+  }
+  async function send() {
+    const headers = { ...init.headers };
+    await addAppHeaders(PAGE_APP_CREDENTIALS, headers);
+    return fetchWithGlobalFetch(url, { ...init, headers, credentials: "omit" });
+  }
+  const response = await send();
+  if (Number(response.status) === 401 && await PAGE_APP_CREDENTIALS.refresh()) {
+    return send();
+  }
+  return response;
+}
+
+/**
  * An HTTP client that sends JSON and JSON:API requests, keeps a CSRF token for
  * unsafe methods and reads NDJSON streams.
  * @param {object} [options]
@@ -820,4 +844,4 @@ function createHttpClient({
   });
 }
 
-export { NO_APP_CREDENTIALS, configureAppCredentials, createHttpClient, signOutAppCredentials };
+export { NO_APP_CREDENTIALS, appFetch, configureAppCredentials, createHttpClient, signOutAppCredentials };

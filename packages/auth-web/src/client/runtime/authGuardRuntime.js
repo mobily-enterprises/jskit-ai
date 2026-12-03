@@ -1,4 +1,5 @@
 import { DEFAULT_GUARD_EVALUATOR_KEY } from "@jskit-ai/kernel/client";
+import { appFetch } from "@jskit-ai/http-runtime/client";
 import { isTransientQueryError } from "@jskit-ai/kernel/shared/support";
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
 import { isExternalLinkTarget } from "@jskit-ai/kernel/shared/support/linkPath";
@@ -136,7 +137,7 @@ function applyAuthContext(nextState, placementRuntime) {
   );
 }
 
-async function readSessionState({ sessionPath = DEFAULT_SESSION_PATH, fetchImplementation = globalThis.fetch } = {}) {
+async function readSessionState({ sessionPath = DEFAULT_SESSION_PATH, fetchImplementation = appFetch } = {}) {
   try {
     const response = await fetchImplementation(sessionPath, {
       method: "GET",
@@ -335,7 +336,7 @@ function normalizeRealtimeRefreshEvents(value) {
  *   placementRuntime: import("../types.js").AuthPlacementRuntime,
  *   sessionPath?: string,
  *   loginRoute?: string,
- *   fetchImplementation?: typeof globalThis.fetch,
+ *   fetchImplementation?: typeof fetch,
  *   refreshOnForeground?: boolean,
  *   refreshOnReconnect?: boolean,
  *   realtimeSocket?: import("../types.js").AuthRealtimeSocket,
@@ -347,7 +348,7 @@ function createAuthGuardRuntime({
   placementRuntime,
   sessionPath = DEFAULT_SESSION_PATH,
   loginRoute = DEFAULT_LOGIN_ROUTE,
-  fetchImplementation = globalThis.fetch,
+  fetchImplementation = appFetch,
   refreshOnForeground = DEFAULT_REFRESH_ON_FOREGROUND,
   refreshOnReconnect = DEFAULT_REFRESH_ON_RECONNECT,
   realtimeSocket = NO_REALTIME_REFRESH_SOCKET,

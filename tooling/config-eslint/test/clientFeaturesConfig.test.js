@@ -23,7 +23,8 @@ const COMPONENT = [
   "<template><button @click=\"adapter.resend(); $emit('sent')\" /></template>",
   ""
 ].join("\n");
-const CLIENT_ONLY_RULES = Object.freeze(["typed-inject", "collaborator-props", "fixed-result-shape", "released-listeners", "no-module-state", "no-frozen-vue-state", "selection-field", "search-on-server", "request-recovery-label"]);
+const CLIENT_ONLY_RULES = Object.freeze(["typed-inject", "collaborator-props", "fixed-result-shape", "released-listeners", "no-module-state", "no-frozen-vue-state", "selection-field", "search-on-server", "request-recovery-label",
+  "no-raw-network", "no-server-path-string", "server-path-binding", "no-service-worker", "no-native-plugin-import"]);
 const SERVER_ONLY_RULES = Object.freeze(["one-line-action", "action-execute-shape", "route-action-id", "action-creator", "no-idempotency", "app-error-code", "no-patched-error", "narrow-in-query"]);
 // The rule baseConfig holds every application's Playwright configs to, outside the client features.
 const BASE_ONLY_RULES = Object.freeze(["playwright-login-unchanged"]);

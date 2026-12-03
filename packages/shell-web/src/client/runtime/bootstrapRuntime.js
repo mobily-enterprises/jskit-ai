@@ -1,3 +1,4 @@
+import { appFetch } from "@jskit-ai/http-runtime/client";
 import { normalizeObject } from "@jskit-ai/kernel/shared/support/normalize";
 import { BOOTSTRAP_PATH } from "@jskit-ai/kernel/shared/surface/paths";
 import { useJskitText } from "../i18n.js";
@@ -44,7 +45,7 @@ function createShellBootstrapRuntime({
   requestRecoveryRuntime,
   router,
   logger,
-  fetchImplementation = globalThis.fetch,
+  fetchImplementation = appFetch,
   bootstrapPath = BOOTSTRAP_PATH
 }) {
   let initialized = false;

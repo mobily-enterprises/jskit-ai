@@ -1195,3 +1195,41 @@ test("signing the page's app credentials out ends the app's session, and does no
   }
   assert.equal(signedOut, 1);
 });
+
+test("appFetch sends a page's own request as it is on the web, and inside an app with its headers, its token and no cookie", async () => {
+  const { NO_APP_CREDENTIALS, appFetch, configureAppCredentials } = await import("../src/shared/clientRuntime/client.js");
+  const sent = [];
+  const originalFetch = globalThis.fetch;
+  let status = 200;
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url, credentials: init.credentials, headers: init.headers });
+    const answer = new Response("{}", { status });
+    status = 200;
+    return answer;
+  };
+  let token = "Bearer old";
+  try {
+    await appFetch("/api/session", { method: "GET", credentials: "include", headers: { accept: "application/json" } });
+    configureAppCredentials({
+      active: true,
+      authorization: async () => token,
+      refresh: async () => {
+        token = "Bearer new";
+        return true;
+      },
+      save: async () => {},
+      signOut: async () => {}
+    });
+    status = 401;
+    const response = await appFetch("/api/session", { method: "GET", credentials: "include", headers: { accept: "application/json" } });
+    assert.equal(response.status, 200);
+  } finally {
+    configureAppCredentials(NO_APP_CREDENTIALS);
+    globalThis.fetch = originalFetch;
+  }
+  assert.deepEqual(sent, [
+    { url: "/api/session", credentials: "include", headers: { accept: "application/json" } },
+    { url: "/api/session", credentials: "omit", headers: { accept: "application/json", "x-jskit-client": "app", authorization: "Bearer old" } },
+    { url: "/api/session", credentials: "omit", headers: { accept: "application/json", "x-jskit-client": "app", authorization: "Bearer new" } }
+  ]);
+});

@@ -48,6 +48,25 @@ function packageRootOf(file) {
   }
 }
 
+// The name in the package.json of the package a file belongs to, or "" (a pattern's example, or no package at all).
+function packageNameOf(file) {
+  const manifest = path.join(packageRootOf(file), "package.json");
+  if (!existsSync(manifest)) {
+    return "";
+  }
+  try {
+    return String(JSON.parse(readFileSync(manifest, "utf8")).name || "");
+  } catch {
+    return "";
+  }
+}
+
+// Whether a file belongs to one of JSKIT's own packages (`@jskit-ai/*`), whose code may hold what applications reach
+// only through it.
+function isJskitPackageFile(file) {
+  return packageNameOf(file).startsWith("@jskit-ai/");
+}
+
 // The source files under a directory of a package, without entering another
 // package.
 function packageSourceFiles(directory, files = []) {
@@ -130,4 +149,14 @@ function createSourceMemo(read, unreadable) {
   };
 }
 
-export { clientSourceFiles, createSourceMemo, isGeneratedMirror, isServerOrSharedFile, packageRootOf, packageSourceFiles, toPosixPath };
+export {
+  clientSourceFiles,
+  createSourceMemo,
+  isGeneratedMirror,
+  isJskitPackageFile,
+  isServerOrSharedFile,
+  packageNameOf,
+  packageRootOf,
+  packageSourceFiles,
+  toPosixPath
+};

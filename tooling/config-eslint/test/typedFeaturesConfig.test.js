@@ -74,7 +74,8 @@ test("the size limits allow a file of 1,200 lines and a function of 600, and ref
 });
 
 // The rules that read only client code, which clientFeaturesConfig turns on.
-const CLIENT_ONLY_RULES = Object.freeze(["typed-inject", "collaborator-props", "fixed-result-shape", "released-listeners", "no-module-state", "no-frozen-vue-state", "selection-field", "search-on-server", "request-recovery-label"]);
+const CLIENT_ONLY_RULES = Object.freeze(["typed-inject", "collaborator-props", "fixed-result-shape", "released-listeners", "no-module-state", "no-frozen-vue-state", "selection-field", "search-on-server", "request-recovery-label",
+  "no-raw-network", "no-server-path-string", "server-path-binding", "no-service-worker", "no-native-plugin-import"]);
 // The rule baseConfig holds every application's Playwright configs to, outside the typed features.
 const BASE_ONLY_RULES = Object.freeze(["playwright-login-unchanged"]);
 // The data-access rules, which dataAccessConfig and baseConfig turn on.

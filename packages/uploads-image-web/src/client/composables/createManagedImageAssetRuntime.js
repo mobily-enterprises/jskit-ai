@@ -1,4 +1,5 @@
 import { computed, ref, unref } from "vue";
+import { appFetch } from "@jskit-ai/http-runtime/client";
 import { normalizeObject, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { createImageUploadRuntime } from "./createImageUploadRuntime.js";
 import { closeDashboard } from "../support/uppyPlugins.js";
@@ -111,7 +112,7 @@ function createManagedImageAssetRuntime({
   source = "uploads-image-web.managed-image-asset",
   dependencies: {
     createImageUploadRuntimeFactory = createImageUploadRuntime,
-    fetchImpl = globalThis.fetch.bind(globalThis)
+    fetchImpl = appFetch
   } = {}
 }) {
   const { t, text } = useJskitText();

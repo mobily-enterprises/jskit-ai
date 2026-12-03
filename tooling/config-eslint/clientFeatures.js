@@ -16,7 +16,9 @@ const TEST_FILES = Object.freeze([
 // and typed by their contract; results keep the shape they are built with and hold Vue state unfrozen; whatever client
 // code starts it releases; no module-level mutable state; a selection whose options are not fixed is SelectField with
 // loading; a search over a list's records runs on the server; a screen read names the request recovery banner only
-// when it asks for it; one copy of each helper per package; files under 1,200
+// when it asks for it; the server is reached through http-web (no browser network globals, no server path handed to
+// the browser or bound in a template outside serverUrl, signedUrl or frameUrl), no service worker but push-web's, and
+// no device plugin imported outside JSKIT's packages; one copy of each helper per package; files under 1,200
 // lines and functions under 600. The server's action and error rules have no client counterpart, and a composable's
 // result is never held to Object.freeze.
 function clientFeaturesRules(severity) {
@@ -45,6 +47,11 @@ function clientFeaturesRules(severity) {
     "jskit/selection-field": severity,
     "jskit/search-on-server": severity,
     "jskit/request-recovery-label": severity,
+    "jskit/no-raw-network": severity,
+    "jskit/no-server-path-string": severity,
+    "jskit/server-path-binding": severity,
+    "jskit/no-service-worker": severity,
+    "jskit/no-native-plugin-import": severity,
     ...sizeLimitRules(severity)
   });
 }

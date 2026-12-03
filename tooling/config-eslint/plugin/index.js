@@ -21,7 +21,11 @@ import { noHandScope } from "./rules/noHandScope.js";
 import { noIdempotency } from "./rules/noIdempotency.js";
 import { noModuleRegistry } from "./rules/noModuleRegistry.js";
 import { noModuleState } from "./rules/noModuleState.js";
+import { noNativePluginImport } from "./rules/noNativePluginImport.js";
 import { noPatchedError } from "./rules/noPatchedError.js";
+import { noRawNetwork } from "./rules/noRawNetwork.js";
+import { noServerPathString } from "./rules/noServerPathString.js";
+import { noServiceWorker } from "./rules/noServiceWorker.js";
 import { noSlotSetter } from "./rules/noSlotSetter.js";
 import { noTestOnlyExport } from "./rules/noTestOnlyExport.js";
 import { noTransactionReader } from "./rules/noTransactionReader.js";
@@ -32,6 +36,7 @@ import { releasedListeners } from "./rules/releasedListeners.js";
 import { requestRecoveryLabel } from "./rules/requestRecoveryLabel.js";
 import { requiredCollaborators } from "./rules/requiredCollaborators.js";
 import { selectionField } from "./rules/selectionField.js";
+import { serverPathBinding } from "./rules/serverPathBinding.js";
 import { searchOnServer } from "./rules/searchOnServer.js";
 import { noHandContext } from "./rules/noHandContext.js";
 import { sqlLiteral } from "./rules/sqlLiteral.js";
@@ -77,6 +82,11 @@ const jskitPlugin = Object.freeze({
     "selection-field": selectionField,
     "search-on-server": searchOnServer,
     "request-recovery-label": requestRecoveryLabel,
+    "no-raw-network": noRawNetwork,
+    "no-server-path-string": noServerPathString,
+    "server-path-binding": serverPathBinding,
+    "no-service-worker": noServiceWorker,
+    "no-native-plugin-import": noNativePluginImport,
     "playwright-login-unchanged": playwrightLoginUnchanged,
     "no-direct-knex": noDirectKnex,
     "no-transaction-reader": noTransactionReader,
