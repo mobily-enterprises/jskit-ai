@@ -265,7 +265,7 @@ The check fails when:
   [Package manifest](/guide/framework/typed-features#package-manifest)).
 - an app whose JSKIT packages need Capacitor is not on that Capacitor major in
   its packages, its native projects, its Capacitor config or
-  `config.mobile.android` (`capacitor/*`, see [Capacitor 8](#capacitor-8)).
+  `config.mobile.android` (`capacitor/*`, see [Capacitor 9](#capacitor-9)).
 
 Each refusal names its fix. A root without the catalog, a JSKIT pin that is
 not the installed catalog's or names a package it does not list (each with its
@@ -299,65 +299,80 @@ others marked deduped. `jskit check` refuses a direct pin at another version
 and a second copy in the lockfile, naming the version to pin;
 `npm run jskit:update` moves a direct pin with the catalog.
 
-## Capacitor 8
+## Capacitor 9
 
-`@jskit-ai/mobile-capacitor` runs on Capacitor 8 (`@capacitor/core` ^8.6.3).
-An app that uses it is on Capacitor 8 throughout: its `@capacitor/*` packages,
+`@jskit-ai/mobile-capacitor` runs on Capacitor 9 (`@capacitor/core` ^9.0.0).
+An app that uses it is on Capacitor 9 throughout: its `@capacitor/*` packages,
 one installed `@capacitor/core`, and the native projects Capacitor wrote for it.
 `android/` and `ios/` are app-owned source that `npx cap add` wrote once from
 the Capacitor of that day, so no package install moves them. Plain
-`jskit check` names each part below Capacitor 8, with its file and line, and
-`npm run jskit:update` refuses such an app before changing anything:
+`jskit check` names each part below Capacitor 9, from Capacitor 7 or 8, with its
+file and line, and `npm run jskit:update` refuses such an app before changing
+anything:
 
 - a Capacitor package (`@capacitor/core`, `cli`, `android`, `ios` and the
-  plugins `npx cap migrate` moves, such as `app` and `browser`) declared at
-  another major, a second `@capacitor/core` in `package-lock.json`, and, in an
-  app with a native project, no `@capacitor/browser` of its own: the package
-  opens sign-in with it, and `npx cap sync` builds only the plugins the app's
-  `package.json` lists (`capacitor/packages`);
-- in `android/`: `variables.gradle` below Capacitor 8's template
-  (`minSdkVersion` 24, `compileSdkVersion` and `targetSdkVersion` 36, its
+  plugins `npx cap migrate` moves with the major, such as `app` and `browser`)
+  declared at another major, a second `@capacitor/core` in
+  `package-lock.json`, and, in an app with a native project, no
+  `@capacitor/browser` of its own: the package opens sign-in with it, and
+  `npx cap sync` builds only the plugins the app's `package.json` lists
+  (`capacitor/packages`);
+- in `android/`: `variables.gradle` below Capacitor 9's template
+  (`minSdkVersion` 26, `compileSdkVersion` and `targetSdkVersion` 37, its
   AndroidX versions, and the plugin versions where the app has them), the
-  Gradle wrapper below 8.14.3, the Android Gradle Plugin below 8.13.0,
-  `google-services` below 4.4.4, Kotlin below 2.2.20, and an
-  `android:configChanges` without `density` (`capacitor/android`);
+  Gradle wrapper below 9.8.2, the Android Gradle Plugin below 9.4.1,
+  `google-services` below 4.5.0, Kotlin applied by hand (AGP 9 bundles it: the
+  Kotlin Gradle Plugin's classpath, the `kotlin-android` plugin,
+  `kotlin-stdlib`), `jcenter()`, `capacitor-cordova-android-plugins` named in
+  `settings.gradle` or `app/build.gradle`, `proguard-android.txt`, a
+  `gradle.properties` flag of the AGP Upgrade Assistant that AGP 9 removed, an
+  `android:configChanges` without `density`, and an activity extending
+  `BridgeActivity` that does not enable edge to edge (`capacitor/android`);
 - in `ios/`: `IPHONEOS_DEPLOYMENT_TARGET` or the Podfile's `platform :ios`
-  below 15.0 (`capacitor/ios`);
+  below 16.0, an app whose entry point is still `AppDelegate.swift` rather
+  than the SwiftUI `App.swift`, and `CAPACITOR_DEBUG` in `Info.plist` or
+  `debug.xcconfig` (`capacitor/ios`);
 - `android.adjustMarginsForEdgeToEdge` in the Capacitor config, which Capacitor
-  8 removed, and `config.mobile.android`'s `minSdk` below 24 or `targetSdk`
-  below 36 in `config/public.js` (`capacitor/config`).
+  8 removed, and `config.mobile.android`'s `minSdk` below 26 or `targetSdk`
+  below 37 in `config/public.js` (`capacitor/config`).
 
-Target 36 is also Google Play's: since 31 August 2026 it takes new apps and
-updates only at `targetSdkVersion` 36 or higher. Move the app with Capacitor's
-own migration ([Capacitor's 8.0 upgrade guide](https://capacitorjs.com/docs/updating/8-0)),
-with JDK 21 as `JAVA_HOME` and the Android SDK Platform 36 installed, then update
-JSKIT:
+Target 37 is above Google Play's floor: since 31 August 2026 it takes new apps
+and updates only at `targetSdkVersion` 36 or higher. Move the app with
+Capacitor's own migration
+([Capacitor's 9.0 upgrade guide](https://capacitorjs.com/docs/updating/9-0)),
+from Capacitor 7 or 8 alike, with Node.js 24 or newer, JDK 21 as `JAVA_HOME`
+and the Android SDK Platform 37 installed, then update JSKIT:
 
 ```bash
-npm install --save-dev @capacitor/cli@latest-8
-npm install @capacitor/browser@^8.0.5
+npm install --save-dev @capacitor/cli@^9.0.0
+npm install @capacitor/browser@^9.0.2
 npx cap migrate
 npx cap sync
 npm run jskit:update
 npm run jskit:check
 ```
 
-Install the CLI by `latest-8`, not by `latest` as Capacitor's guide writes it:
-npm's `latest` is now a newer Capacitor major. `npx cap migrate` moves every
-Capacitor package to ^8.0.0 and installs them, raises `variables.gradle`,
-the Android Gradle Plugin, Kotlin and the Gradle wrapper (it runs
-`./gradlew wrapper`, which needs the JDK), adds `density` to
-`android:configChanges`, and sets the iOS deployment target to 15.0. It prints
-each step it could not do; do those by hand, as the guide lists them. It never
-touches the Capacitor config, so remove `android.adjustMarginsForEdgeToEdge`
+`npx cap migrate` moves every Capacitor package to ^9.0.0 and installs them,
+raises `variables.gradle`, the Android Gradle Plugin, `google-services` and the
+Gradle wrapper (it runs `./gradlew wrapper`, which needs the JDK), removes the
+hand-named Cordova plugins module, `jcenter()`, `proguard-android.txt` and the
+AGP Upgrade Assistant's `gradle.properties` flags, adds `density` to
+`android:configChanges`, enables edge to edge in `MainActivity`, sets the iOS
+deployment target to 16.0, writes the SwiftUI entry point and removes a Swift
+Package Manager project's `debug.xcconfig`. It prints each step it could not do; do
+those by hand, as the guide lists them. It does not remove Kotlin applied by
+hand, nor touch the Capacitor config: remove `android.adjustMarginsForEdgeToEdge`
 yourself (edge-to-edge layout comes from the System Bars core plugin and CSS
 `env(safe-area-inset-*)`), and set `config.mobile.android` in
-`config/public.js` to `minSdk: 24` and `targetSdk: 36` or higher. Capacitor 8
-also renames `bridge_layout_main.xml` to `capacitor_bridge_layout_main.xml`,
-needs Xcode 26 for iOS, and makes Swift Package Manager the default for a new
-`ios/`; read the guide for an app that customises its native projects.
-`npm run jskit:check` then passes its Capacitor part, and the app builds
-(`cd android && ./gradlew assembleDebug`).
+`config/public.js` to `minSdk: 26` and `targetSdk: 37` or higher. Capacitor 9
+also changes System Bars' default to `insetsHandling: 'native'`, which no
+longer sets the `--safe-area-inset-*` CSS variables (JSKIT's screens read
+`env(safe-area-inset-*)`), the Splash Screen's `launchFadeOutDuration` default
+to 0, turns on R8 for release builds (`minifyEnabled true`), replaces
+`npx cap run`'s live-reload flags with `--url`, and needs Xcode 27 and Android
+Studio 2026.1.4 or newer; read the guide for an app that customises its native
+projects. `npm run jskit:check` then passes its Capacitor part, and the app
+builds (`cd android && ./gradlew assembleDebug`).
 
 ## Run tests within the test budget
 

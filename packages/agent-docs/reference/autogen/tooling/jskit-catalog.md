@@ -116,7 +116,8 @@ Local functions
 - `configFindings(config, { requirements })`
 - `appConfigFindings(root, { major, requirements })`
 - `hasAndroidProject(base)`
-- `androidFindings(root, directory, { major, requirements })`
+- `bridgeActivities(base)`
+- `androidFindings(root, directory, { major, requirements }, config)`
 - `iosFindings(root, directory, { major, requirements })`
 - `formatFinding({ file, line, rule, message })`
 

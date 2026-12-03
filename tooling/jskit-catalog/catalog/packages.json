@@ -2181,8 +2181,8 @@
       },
       "packageJson": {
         "dependencies": {
-          "@capacitor/browser": "^8.0.5",
-          "@capacitor/core": "^8.6.3"
+          "@capacitor/browser": "^9.0.2",
+          "@capacitor/core": "^9.0.0"
         },
         "peerDependencies": {
           "@jskit-ai/kernel": "0.2.39",

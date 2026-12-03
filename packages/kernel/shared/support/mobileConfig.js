@@ -15,12 +15,12 @@ const DEFAULT_MOBILE_AUTH_CONFIG = Object.freeze({
   customScheme: "",
   appLinkDomains: Object.freeze([])
 });
-// Capacitor 8's Android template's minSdkVersion and targetSdkVersion; 36 is also Google Play's floor for new apps and
-// updates since 31 August 2026.
+// Capacitor 9's Android template's minSdkVersion and targetSdkVersion; 37 is above Google Play's floor of 36 for new apps
+// and updates since 31 August 2026.
 const DEFAULT_MOBILE_ANDROID_CONFIG = Object.freeze({
   packageName: "",
-  minSdk: 24,
-  targetSdk: 36,
+  minSdk: 26,
+  targetSdk: 37,
   versionCode: 1,
   versionName: "1.0.0"
 });
