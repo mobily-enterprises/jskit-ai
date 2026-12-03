@@ -104,7 +104,15 @@ Exports
 
 ### migrations
 
+### `migrations/store_purchases_intents-collation.cjs`
+Exports
+- None
+
 ### `migrations/store_purchases_intents.cjs`
+Exports
+- None
+
+### `migrations/store_purchases_ledger-collation.cjs`
 Exports
 - None
 

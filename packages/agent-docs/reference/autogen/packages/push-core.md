@@ -119,7 +119,15 @@ Exports
 
 ### migrations
 
+### `migrations/push_devices_initial-collation.cjs`
+Exports
+- None
+
 ### `migrations/push_devices_initial.cjs`
+Exports
+- None
+
+### `migrations/push_settings_initial-collation.cjs`
 Exports
 - None
 
