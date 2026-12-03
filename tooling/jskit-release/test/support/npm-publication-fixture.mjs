@@ -270,6 +270,8 @@ async function publicationFixture(t, publisher = "file-linked") {
   }
   const syncLockfile = () => syncLockfileOf(repo, packages);
   const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
+  // The checkout runs the hooks a test writes into .git/hooks, whatever core.hooksPath a machine's git configuration sets.
+  git("config", "core.hooksPath", path.join(repo, ".git", "hooks"));
   const log = path.join(directory, "calls.jsonl");
   const registryFile = path.join(directory, "registry.json");
   const registry = {};

@@ -1,6 +1,6 @@
 import knexLib from "knex";
 import { after } from "node:test";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import usersInitial from "../../migrations/users_core_generic_initial.cjs";
@@ -43,32 +43,9 @@ async function migratedUsers(knex) {
   return Object.freeze({ ...owned, ownedWith: (options) => ownUsers(knex, options) });
 }
 
-async function openMysqlDatabase(suffix, cleanups) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  if (name.length > 64) throw new Error(`Test database name ${name} is longer than MySQL's 64 characters.`);
-  const server = {
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT) || 3306,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    // The mysql2 options database-runtime's connection gives an application, so records read as apps see them.
-    supportBigNumbers: true,
-    bigNumberStrings: true,
-    dateStrings: ["DATE"],
-    timezone: "Z"
-  };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name }, pool: { min: 0, max: 6 } });
-  cleanups.push(async () => {
-    try {
-      await knex.destroy();
-      await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    } finally {
-      await admin.destroy();
-    }
-  });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
+// A lettered copy of TEST_DB_NAME, claimed with createPackageTestKnex() on MySQL; its teardown is one of the file's.
+async function openMysqlDatabase(_suffix, cleanups) {
+  const knex = await createPackageTestKnex({ after: (cleanup) => cleanups.push(cleanup) }, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   return migratedUsers(knex);
 }
 

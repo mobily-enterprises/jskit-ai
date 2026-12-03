@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { startFakeStripe } from "./support/fakeStripe.js";
 import { createTopUpApp } from "./support/topUpApp.js";
 
@@ -10,22 +9,10 @@ import { createTopUpApp } from "./support/topUpApp.js";
 // top-up's row: each door moves its status to paid under that row's lock, in the transaction that writes the credit,
 // so the door that waits for the lock finds it paid.
 
-// The runtime's own MySQL connection settings (database-runtime's resolveKnexConnectionFromEnvironment).
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 
-/** A database of the test's own, beside TEST_DB_NAME, dropped after the test. */
-async function ownDatabase(context, suffix) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name, ...RUNTIME_MYSQL }, pool: { min: 0, max: 6 } });
-  context.after(async () => {
-    await knex.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.destroy();
-  });
+/** A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), empty, dropped after the test. */
+async function ownDatabase(context) {
+  const knex = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   return knex;
 }
 
@@ -40,7 +27,7 @@ function gate() {
 
 test("the webhook and the return page settling one payment at the same moment credit it once", async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "pay_top_up_race");
+  const knex = await ownDatabase(context);
   const stripe = await startFakeStripe();
   context.after(() => stripe.close());
   // The first door to credit stops inside its transaction, holding the top-up's row, until the other door has read it.

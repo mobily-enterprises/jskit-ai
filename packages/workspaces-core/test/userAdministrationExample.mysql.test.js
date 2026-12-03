@@ -7,7 +7,7 @@ import { workspacesDatabase } from "./support/mysqlWorkspaces.js";
 // users-core's workspace user administration example (users-workspace's workspaceMembersOnly) over the migrated users
 // and workspaces tables on MariaDB/MySQL: a page of the workspace's active members is chosen in SQL, so no statement
 // reads the workspace's memberships whole.
-const database = workspacesDatabase("da_ws_user_admin");
+const database = workspacesDatabase();
 
 async function teamOf(db, tag, memberNames) {
   const owner = await db.createProfile(`${tag}-owner`);

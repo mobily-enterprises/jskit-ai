@@ -12,12 +12,15 @@ import { AUTOMATION_CHANNEL, normalizePermissionSpec, resolveActionToolEntries }
 import { RESULT_READ_ACTION_ID, RESULT_READ_TOOL, createToolResultParts } from "./toolResultParts.js";
 
 const DEFAULT_MAX_DIRECT_TOOLS = 32;
-const MAX_ALWAYS_AVAILABLE_TOOLS = 8;
+// How many actions are offered directly beside discovery (always-available and unsaved ones), and the most a surface
+// may ask for.
+const DEFAULT_MAX_ALWAYS_AVAILABLE_TOOLS = 8;
+const MAX_ALWAYS_AVAILABLE_TOOLS_CEILING = 100;
 // Why a tool set leaves out an unsaved action.
 const UNSAVED_REFUSALS = Object.freeze({
   notOffered: "This assistant does not keep unsaved tool calls out of what it saves, so it is not offered here.",
   discoveryOnly: "Only the discovery tools are offered here, and an unsaved action is never discoverable.",
-  directLimit: `At most ${MAX_ALWAYS_AVAILABLE_TOOLS} actions are offered directly beside action discovery.`
+  directLimit: (slots) => `At most ${slots} actions are offered directly beside action discovery.`
 });
 const DEFAULT_DISCOVERY_PAGE_SIZE = 10;
 const MAX_DISCOVERY_PAGE_SIZE = 20;
@@ -73,12 +76,13 @@ const ACTION_SEARCH_OUTPUT_SCHEMA = Object.freeze({
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["actionId", "version", "kind", "description"],
+        required: ["actionId", "version", "kind", "description", "input"],
         properties: {
           actionId: { type: "string" },
           version: { type: "integer", minimum: 1 },
           kind: { type: "string" },
-          description: { type: "string" }
+          description: { type: "string" },
+          input: { type: "string" }
         }
       }
     },
@@ -138,19 +142,19 @@ const ACTION_EXECUTE_OUTPUT_SCHEMA = Object.freeze({
 const DISCOVERY_TOOL_DESCRIPTORS = Object.freeze([
   Object.freeze({
     name: DISCOVERY_TOOL_NAMES.search,
-    description: "Discover application actions available to the current user and surface, including list, search, and query operations for multiple records. Search before claiming a capability is unavailable. If terminology does not match, use broader terms or omit query to browse. Returns compact paged matches without schemas; follow nextCursor when more discovery is needed.",
+    description: "Discover application actions available to the current user and surface, including list, search, and query operations for multiple records. Search before claiming a capability is unavailable. If terminology does not match, use broader terms or omit query to browse. Returns compact paged matches, each with its input in one line (field: type, required ones marked); follow nextCursor when more discovery is needed.",
     parameters: ACTION_SEARCH_PARAMETERS,
     outputSchema: ACTION_SEARCH_OUTPUT_SCHEMA
   }),
   Object.freeze({
     name: DISCOVERY_TOOL_NAMES.contract,
-    description: "Load the exact input and output contract for one available action before executing it.",
+    description: "Load the exact input and output contract for one available action, when its search result's input line does not say enough.",
     parameters: ACTION_CONTRACT_PARAMETERS,
     outputSchema: ACTION_CONTRACT_OUTPUT_SCHEMA
   }),
   Object.freeze({
     name: DISCOVERY_TOOL_NAMES.execute,
-    description: "Execute one available action after loading its exact contract in this turn. The action result is returned in result.",
+    description: "Execute one available action with its input. The action result is returned in result. Input the action refuses comes back with its validation errors and the action's exact contract.",
     parameters: ACTION_EXECUTE_PARAMETERS,
     outputSchema: ACTION_EXECUTE_OUTPUT_SCHEMA
   })
@@ -194,15 +198,6 @@ function ensureToolArgumentsSize(argumentsText, maxBytes) {
       "Tool arguments exceed the assistant size limit. Narrow the request and try again."
     );
   }
-}
-
-function normalizeActionLookupKey(actionId, version) {
-  const normalizedActionId = normalizeText(actionId).toLowerCase();
-  const normalizedVersion = Number(version);
-  if (!normalizedActionId || !Number.isInteger(normalizedVersion) || normalizedVersion < 1) {
-    return "";
-  }
-  return `${normalizedActionId}@${normalizedVersion}`;
 }
 
 function normalizeDiscoveryQuery(value) {
@@ -331,6 +326,25 @@ function stripWorkspaceSlugFromSchema(schema, context = {}) {
   };
 }
 
+/** A field's type as the action declares it (json-rest-schema's castType, else the schema's), "or null" when it may be. */
+function summarizeFieldType(property = {}) {
+  const types = [property.type, ...(Array.isArray(property.anyOf) ? property.anyOf.map((branch) => branch?.type) : [])]
+    .flat().filter(Boolean);
+  const declared = property["x-json-rest-schema"]?.castType;
+  const named = declared ? [declared] : [...new Set(types.filter((type) => type !== "null"))];
+  const type = named.length ? named.join(" or ") : "any";
+  return types.includes("null") ? `${type} or null` : type;
+}
+
+/** An action's input in one line: each top-level field with its type, the required ones marked. */
+function summarizeInput(inputSchema) {
+  const properties = inputSchema?.properties && typeof inputSchema.properties === "object" ? inputSchema.properties : {};
+  const required = new Set(Array.isArray(inputSchema?.required) ? inputSchema.required : []);
+  const fields = Object.entries(properties).map(([name, property]) =>
+    `${name}: ${summarizeFieldType(property)}${required.has(name) ? " (required)" : ""}`);
+  return truncateDescription(fields.length ? fields.join(", ") : "no input");
+}
+
 function canUseToolOnSurface(entry = {}, context = {}) {
   const toolSurfaces = Array.isArray(entry.surfaces) ? entry.surfaces : [];
   if (toolSurfaces.length < 1) {
@@ -365,6 +379,7 @@ function resultOwner(context) {
  * @param {string[] | string} [options.barredActionIds]
  * @param {string[] | string} [options.skipActionPrefixes]
  * @param {number} [options.maxDirectTools]
+ * @param {number} [options.maxAlwaysAvailableTools] The actions offered directly beside discovery (8).
  * @param {number} [options.discoveryPageSize]
  * @param {number} [options.maxToolArgumentBytes]
  * @param {number} [options.maxToolResultBytes]
@@ -377,6 +392,7 @@ function createServiceToolCatalog(
     barredActionIds = [],
     skipActionPrefixes = [],
     maxDirectTools: rawMaxDirectTools = DEFAULT_MAX_DIRECT_TOOLS,
+    maxAlwaysAvailableTools = DEFAULT_MAX_ALWAYS_AVAILABLE_TOOLS,
     discoveryPageSize: rawDiscoveryPageSize = DEFAULT_DISCOVERY_PAGE_SIZE,
     maxToolArgumentBytes: rawMaxToolArgumentBytes = DEFAULT_MAX_TOOL_ARGUMENT_BYTES,
     maxToolResultBytes: rawMaxToolResultBytes = DEFAULT_MAX_TOOL_RESULT_BYTES,
@@ -397,6 +413,10 @@ function createServiceToolCatalog(
     .map((entry) => normalizeText(entry).toLowerCase())
     .filter(Boolean);
   const maxDirectTools = normalizeNonNegativeInteger(rawMaxDirectTools, DEFAULT_MAX_DIRECT_TOOLS);
+  if (!Number.isSafeInteger(maxAlwaysAvailableTools) || maxAlwaysAvailableTools < 1 ||
+    maxAlwaysAvailableTools > MAX_ALWAYS_AVAILABLE_TOOLS_CEILING) {
+    throw new TypeError(`maxAlwaysAvailableTools must be a whole number from 1 to ${MAX_ALWAYS_AVAILABLE_TOOLS_CEILING}.`);
+  }
   const discoveryPageSize = Math.min(
     MAX_DISCOVERY_PAGE_SIZE,
     normalizePositiveInteger(rawDiscoveryPageSize, { fallback: DEFAULT_DISCOVERY_PAGE_SIZE })
@@ -409,6 +429,8 @@ function createServiceToolCatalog(
   // A result over maxToolResultBytes comes as its first part, kept here for the model to read on.
   const resultParts = createToolResultParts({ maxResultBytes: maxToolResultBytes });
   const toolSetStates = new WeakMap();
+  // The contract an action's input refusal comes back with.
+  const refusalContracts = new WeakMap();
   let methodEntries = null;
 
   function resolveOrCreateMethodEntries() {
@@ -475,14 +497,14 @@ function createServiceToolCatalog(
     const directBesideDiscovery = useDiscovery && !discoveryOnly
       ? [...unsavedEntries, ...actionEntries.filter((entry) => entry.descriptor.alwaysAvailable === true)]
           .filter((entry) => !Object.values(DISCOVERY_TOOL_NAMES).includes(entry.descriptor.name))
-          .slice(0, MAX_ALWAYS_AVAILABLE_TOOLS)
+          .slice(0, maxAlwaysAvailableTools)
       : [];
     const directEntries = useDiscovery
       ? directBesideDiscovery
       : authorizedEntries.filter((entry) => entry.descriptor.unsaved !== true || offerUnsaved);
     const directEntrySet = new Set(directEntries);
     const refusal = !offerUnsaved ? normalizeText(unsavedRefusal) || UNSAVED_REFUSALS.notOffered
-      : discoveryOnly ? UNSAVED_REFUSALS.discoveryOnly : UNSAVED_REFUSALS.directLimit;
+      : discoveryOnly ? UNSAVED_REFUSALS.discoveryOnly : UNSAVED_REFUSALS.directLimit(maxAlwaysAvailableTools);
     const withheld = authorizedEntries
       .filter((entry) => entry.descriptor.unsaved === true && !directEntrySet.has(entry))
       .map((entry) => Object.freeze({ name: entry.descriptor.name, actionId: entry.descriptor.actionId, reason: refusal }));
@@ -519,8 +541,7 @@ function createServiceToolCatalog(
       offerResultReader,
       actionEntries,
       actionEntriesById,
-      directEntriesByToolName,
-      contractedActionKeys: new Set()
+      directEntriesByToolName
     });
     return toolSet;
   }
@@ -572,16 +593,16 @@ function createServiceToolCatalog(
         actionId: entry.descriptor.actionId,
         version: entry.descriptor.actionVersion,
         kind: entry.kind,
-        description: truncateDescription(entry.descriptor.description)
+        description: truncateDescription(entry.descriptor.description),
+        input: summarizeInput(entry.descriptor.parameters)
       })),
       nextCursor: nextOffset < matches.length ? encodeDiscoveryCursor(nextOffset, query) : null,
       total: matches.length
     };
   }
 
-  function resolveActionContract(state, payload = {}) {
-    const entry = requireActionEntry(state, payload);
-    const contract = {
+  function contractOf(entry) {
+    return {
       actionId: entry.descriptor.actionId,
       version: entry.descriptor.actionVersion,
       kind: entry.kind,
@@ -589,10 +610,10 @@ function createServiceToolCatalog(
       inputSchema: entry.descriptor.parameters,
       outputSchema: entry.descriptor.outputSchema
     };
-    state.contractedActionKeys.add(
-      normalizeActionLookupKey(entry.descriptor.actionId, entry.descriptor.actionVersion)
-    );
-    return contract;
+  }
+
+  function resolveActionContract(state, payload = {}) {
+    return contractOf(requireActionEntry(state, payload));
   }
 
   function createActionInput(entry, value, context = {}) {
@@ -650,17 +671,17 @@ function createServiceToolCatalog(
     return cutLongTextFields(result, entry.longText);
   }
 
+  // An action runs on the input the model sends, which the action checks as it always does: no contract read is needed
+  // first. Input it refuses comes back with the contract (refusalContracts), so the next call can be right.
   async function executeDiscoveredAction(state, payload = {}, context = {}) {
     const entry = requireActionEntry(state, payload);
-    const actionKey = normalizeActionLookupKey(entry.descriptor.actionId, entry.descriptor.actionVersion);
-    if (!state.contractedActionKeys.has(actionKey)) {
-      throw createToolError(
-        409,
-        "assistant_action_contract_required",
-        "Load this action's exact contract before executing it."
-      );
+    let result;
+    try {
+      result = await executeActionEntry(entry, payload.input, context);
+    } catch (error) {
+      if (error?.code === "ACTION_VALIDATION_FAILED") refusalContracts.set(error, contractOf(entry));
+      throw error;
     }
-    const result = await executeActionEntry(entry, payload.input, context);
     return {
       actionId: entry.descriptor.actionId,
       version: entry.descriptor.actionVersion,
@@ -673,14 +694,33 @@ function createServiceToolCatalog(
   function resolveToolFailure(error) {
     const status = resolveApiErrorStatus(error);
     const refusal = status < 500 ? applicationRefusal(error) : null;
+    const contract = refusalContracts.get(error);
     return readFailureResult(error) ?? {
       ok: false,
       error: {
         code: String(error?.code || "assistant_tool_failed").trim() || "assistant_tool_failed",
         message: refusal ? resolveValidationFailureMessage(refusal) : "Tool call failed.",
-        status
+        status,
+        ...(contract ? { contract } : {})
       }
     };
+  }
+
+  /**
+   * Refuses a surface whose actions asking to be offered directly beside discovery (always-available and unsaved
+   * ones) are more than its slots, naming them, where a tool set would otherwise leave out whichever come last. The
+   * assistant runtime checks each surface when it starts.
+   * @param {string} surfaceId
+   */
+  function checkAlwaysAvailableSlots(surfaceId) {
+    const asking = resolveOrCreateMethodEntries()
+      .filter((entry) => (entry.descriptor.alwaysAvailable || entry.descriptor.unsaved) &&
+        canUseToolOnSurface(entry, { surface: surfaceId }))
+      .map((entry) => entry.descriptor.actionId)
+      .sort();
+    if (asking.length <= maxAlwaysAvailableTools) return;
+    throw new Error(`${asking.length} actions ask to be offered directly beside action discovery on surface ${surfaceId}, ` +
+      `which has ${maxAlwaysAvailableTools} slots (maxAlwaysAvailableTools): ${asking.join(", ")}.`);
   }
 
   async function executeToolCall({ toolName = "", argumentsText = "", context = {}, toolSet = null, onFailure = reportNoToolFailure } = {}) {
@@ -745,7 +785,8 @@ function createServiceToolCatalog(
     limits,
     resolveToolSet,
     toOpenAiToolSchema,
-    executeToolCall
+    executeToolCall,
+    checkAlwaysAvailableSlots
   });
 }
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import knexLib from "knex";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { UnsupportedDatabaseError } from "../src/server/index.js";
 import { createTestResourceRuntime } from "../src/test/index.js";
 
@@ -11,7 +11,6 @@ import { createTestResourceRuntime } from "../src/test/index.js";
 // other's lock leaves the row out when it no longer matches (a compare-and-set on the filters).
 
 const WORKSPACE = Object.freeze({ workspace: { id: "1" } });
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 
 const slotResource = defineTableResource({
   name: "slots",
@@ -27,31 +26,29 @@ const slotResource = defineTableResource({
 });
 
 /**
- * A database of the test's own beside TEST_DB_NAME, with one slots table, dropped after the test. Every connection
- * runs with MariaDB's innodb_snapshot_isolation set to `snapshotIsolation` (default off). A server without the
- * setting (MySQL, older MariaDB) behaves as off, so asking it for on answers null.
+ * A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), with one slots table, dropped
+ * after the test. Every connection runs with MariaDB's innodb_snapshot_isolation set to `snapshotIsolation` (default
+ * off). A server without the setting (MySQL, older MariaDB) behaves as off, so asking it for on answers null.
  */
-async function ownDatabase(context, suffix, { snapshotIsolation = false } = {}) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
+async function ownDatabase(context, { snapshotIsolation = false } = {}) {
   const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
   const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  const [variables] = await admin.raw("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'");
-  if (snapshotIsolation && variables.length === 0) {
+  let variables;
+  try {
+    [variables] = await admin.raw("SHOW VARIABLES LIKE 'innodb_snapshot_isolation'");
+  } finally {
     await admin.destroy();
-    return null;
   }
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
+  if (snapshotIsolation && variables.length === 0) return null;
+  let knex = null;
+  // Added before the claim's, so this Knex closes before the claim's teardown drops the copy.
+  context.after(() => knex?.destroy());
+  const claimed = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   const setting = variables.length === 0 ? null : `SET SESSION innodb_snapshot_isolation = ${snapshotIsolation ? "ON" : "OFF"}`;
-  const knex = knexLib({
+  knex = knexLib({
     client: "mysql2",
-    connection: { ...server, database: name, ...RUNTIME_MYSQL },
+    connection: claimed.client.config.connection,
     pool: { min: 0, max: 6, ...(setting ? { afterCreate: (connection, done) => connection.query(setting, (error) => done(error, connection)) } : {}) }
-  });
-  context.after(async () => {
-    await knex.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.destroy();
   });
   await knex.schema.createTable("slots", (table) => {
     table.increments("id");
@@ -109,8 +106,8 @@ async function raceOnLockedRow(knex, id, writers) {
   }
 }
 
-async function takeTwice(t, suffix, options) {
-  const database = await ownDatabase(t, suffix, options);
+async function takeTwice(t, options) {
+  const database = await ownDatabase(t, options);
   if (!database) {
     t.skip("the server has no innodb_snapshot_isolation setting");
     return;
@@ -128,17 +125,17 @@ async function takeTwice(t, suffix, options) {
 
 test("of two concurrent patchWhere calls whose filters both matched one row, exactly one writes it", async (t) => {
   requireTestDatabase(process.env);
-  await takeTwice(t, "da_pw_race");
+  await takeTwice(t);
 });
 
 test("with innodb_snapshot_isolation on, the waiting patchWhere fails as changed since its read and runs again, leaving the row out", async (t) => {
   requireTestDatabase(process.env);
-  await takeTwice(t, "da_pw_snapshot", { snapshotIsolation: true });
+  await takeTwice(t, { snapshotIsolation: true });
 });
 
 test("a deleteWhere whose filter matched a row a concurrent patchWhere changed leaves it in place", async (t) => {
   requireTestDatabase(process.env);
-  const { knex, slots } = await ownDatabase(t, "da_dw_race");
+  const { knex, slots } = await ownDatabase(t);
   const [id] = await slots.createMany([{ status: "open" }], { context: WORKSPACE, returning: "ids" });
   const outcomes = await raceOnLockedRow(knex, id, [
     () => slots.patchWhere({ id, status: "open" }, { status: "taken", takenBy: "first" }, { context: WORKSPACE, returning: "ids" }),
@@ -152,7 +149,7 @@ test("a deleteWhere whose filter matched a row a concurrent patchWhere changed l
 });
 
 test("changeHorizon() throws on MySQL and MariaDB, which stamp no row with its transaction, before any statement", async (t) => {
-  const { knex, slots } = await ownDatabase(t, "horizon");
+  const { knex, slots } = await ownDatabase(t);
   const statements = [];
   knex.on("query", ({ sql }) => statements.push(sql));
   await assert.rejects(slots.changeHorizon({ context: WORKSPACE }), UnsupportedDatabaseError);

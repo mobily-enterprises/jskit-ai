@@ -21,6 +21,10 @@
         "provider": {
           "notConfigured": "Assistant provider is not configured."
         },
+        "instructions": {
+          "unavailable": "The assistant could not read its instructions, so it did not answer. Try again.",
+          "tooLong": "The assistant's instructions are too long, so it did not answer."
+        },
         "personContext": {
           "unavailable": "The assistant could not read what it needs to know about you, so it did not answer. Try again."
         },

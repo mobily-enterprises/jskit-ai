@@ -474,6 +474,7 @@ Local functions
 - `normalizeSettingsUpdatePermission(value, targetSurfaceId)`
 - `normalizeMaxToolBytes(entry, key, targetSurfaceId)`
 - `normalizeMaxToolCalls(entry, targetSurfaceId)`
+- `normalizeMaxAlwaysAvailableTools(entry, targetSurfaceId)`
 - `normalizeAnswerChecks(entry, targetSurfaceId)`
 - `normalizeEffort(value, name)`
 - `readPrefixedEnvValue(env = {}, prefix = "", key = "")`

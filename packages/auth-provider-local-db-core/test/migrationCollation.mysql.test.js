@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
 
 // Local auth's migrations on a MariaDB/MySQL database whose default collation is not its tables', as when a dump is
 // restored onto a server with another default. Knex runs them as an application does: every file of the migrations
@@ -21,39 +21,28 @@ const EARLY = Object.freeze(["auth_local_db_initial.cjs", "auth_local_db_oauth.c
 const TABLES_COLLATION = "utf8mb4_general_ci";
 const OTHER_DEFAULT = "utf8mb4_unicode_ci";
 const SECOND_FACTOR_KEY = "fk_auth_local_second_factors_user";
-// The runtime's own MySQL connection settings (database-runtime's resolveKnexConnectionFromEnvironment).
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 
 /**
- * A database of the test's own, named after TEST_DB_NAME with the suffix and dropped after the test, created with the
+ * A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), dropped after the test, with the
  * collation as its default, and a Knex on it.
  * @param {import("node:test").TestContext} context
- * @param {string} suffix
  * @param {string} collation
  */
-async function openDatabase(context, suffix, collation) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  if (name.length > 64) throw new Error(`Test database name ${name} is longer than MySQL's 64 characters.`);
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  const connect = () => knexLib({ client: "mysql2", connection: { ...server, database: name, ...RUNTIME_MYSQL }, pool: { min: 0, max: 2 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw(`CREATE DATABASE ?? CHARACTER SET utf8mb4 COLLATE ${collation}`, [name]);
-  let knex = connect();
-  context.after(async () => {
-    try {
-      await knex.destroy();
-      await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    } finally {
-      await admin.destroy();
-    }
-  });
+async function openDatabase(context, collation) {
+  let knex = null;
+  // Added before the claim's, so this Knex closes before the claim's teardown drops the copy.
+  context.after(() => knex?.destroy());
+  const claimed = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
+  const { database: name } = claimed.client.config.connection;
+  const connect = () => knexLib({ client: "mysql2", connection: claimed.client.config.connection, pool: { min: 0, max: 2 } });
+  await claimed.raw(`ALTER DATABASE ?? CHARACTER SET utf8mb4 COLLATE ${collation}`, [name]);
+  knex = connect();
   return Object.freeze({
     knex,
     // The database's default changes under its tables, as restoring a dump onto another server's default does. A
     // connection keeps the default it found when it chose the database, so the Knex it answers connects anew.
     async restoredWithDefault(other) {
-      await admin.raw(`ALTER DATABASE ?? CHARACTER SET utf8mb4 COLLATE ${other}`, [name]);
+      await claimed.raw(`ALTER DATABASE ?? CHARACTER SET utf8mb4 COLLATE ${other}`, [name]);
       await knex.destroy();
       knex = connect();
       return knex;
@@ -136,7 +125,7 @@ test("each companion sorts just before the released migration it runs, as Knex s
 });
 
 test("a database whose tables differ from its default creates each new table in its tables' collation", async (context) => {
-  const database = await openDatabase(context, "coll_behind", TABLES_COLLATION);
+  const database = await openDatabase(context, TABLES_COLLATION);
   await migrateReleased(database.knex, EARLY);
   const knex = await database.restoredWithDefault(OTHER_DEFAULT);
 
@@ -153,7 +142,7 @@ test("a database whose tables differ from its default creates each new table in 
 });
 
 test("a database the released migrations left half-migrated recovers on the next migrate", async (context) => {
-  const database = await openDatabase(context, "coll_half", TABLES_COLLATION);
+  const database = await openDatabase(context, TABLES_COLLATION);
   await migrateReleased(database.knex, EARLY);
   const knex = await database.restoredWithDefault(OTHER_DEFAULT);
   await assert.rejects(migrateReleased(knex, RELEASED), /errno: 150|incorrectly formed/u);
@@ -188,7 +177,7 @@ test("a database the released migrations left half-migrated recovers on the next
 });
 
 test("a half-migrated database the released migrations then completed gets its tables converted and its key", async (context) => {
-  const database = await openDatabase(context, "coll_retried", TABLES_COLLATION);
+  const database = await openDatabase(context, TABLES_COLLATION);
   await migrateReleased(database.knex, EARLY);
   const knex = await database.restoredWithDefault(OTHER_DEFAULT);
   await assert.rejects(migrateReleased(knex, RELEASED), /errno: 150|incorrectly formed/u);
@@ -211,7 +200,7 @@ test("a half-migrated database the released migrations then completed gets its t
 });
 
 test("a database whose tables match its default sees no change, and a new one gets the released schema", async (context) => {
-  const { knex: migrated } = await openDatabase(context, "coll_match", TABLES_COLLATION);
+  const { knex: migrated } = await openDatabase(context, TABLES_COLLATION);
   await migrateReleased(migrated, RELEASED);
   const before = await schemaOf(migrated);
 
@@ -220,7 +209,7 @@ test("a database whose tables match its default sees no change, and a new one ge
   assert.deepEqual(await schemaOf(migrated), before);
   assert.deepEqual(await recorded(migrated), readdirSync(MIGRATIONS).filter((file) => file.endsWith(".cjs")).sort());
 
-  const { knex: fresh } = await openDatabase(context, "coll_fresh", TABLES_COLLATION);
+  const { knex: fresh } = await openDatabase(context, TABLES_COLLATION);
   await migrate(fresh);
   assert.deepEqual(await schemaOf(fresh), before, "the companions change nothing on a new database");
 });

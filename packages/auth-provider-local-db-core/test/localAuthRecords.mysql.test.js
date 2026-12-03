@@ -36,7 +36,7 @@ const account = (id, email, extra = {}) => ({ id, email, displayName: `Name ${id
 
 test("accounts: create answers the account it wrote, reads find it by id and email, and an email or id is taken once", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_accounts");
+  const { backend } = await openLocalAuthDatabase(context);
   assert.deepEqual(Object.keys(backend), ["tables", "withTransaction", "withRecords"]);
   assert.deepEqual(backend.tables, {
     users: "auth_local_users",
@@ -113,7 +113,7 @@ test("accounts: create answers the account it wrote, reads find it by id and ema
 
 test("accounts: password, profile and email-proof updates answer the account after the change, or null for an unknown one", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_updates");
+  const { backend } = await openLocalAuthDatabase(context);
   const created = await backend.withTransaction((tx) => tx.users.create(account("usr_ada", "ada@example.com")));
 
   let before = thisSecond();
@@ -150,7 +150,7 @@ test("accounts: password, profile and email-proof updates answer the account aft
 
 test("sessions: create, reads, revoke once, revoke a user's live sessions but one, and delete the expired", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_sessions");
+  const { backend } = await openLocalAuthDatabase(context);
   await backend.withTransaction((tx) => tx.users.create(account("usr_ada", "ada@example.com")));
   await backend.withTransaction((tx) => tx.users.create(account("usr_bob", "bob@example.com")));
 
@@ -213,7 +213,7 @@ test("sessions: create, reads, revoke once, revoke a user's live sessions but on
 
 test("recovery: create, find by token hash, consume once, and consume a user's open tokens", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_recovery");
+  const { backend } = await openLocalAuthDatabase(context);
   await backend.withTransaction((tx) => tx.users.create(account("usr_ada", "ada@example.com")));
   const token = (id, extra = {}) => ({ id, userId: "usr_ada", tokenHash: `hash-${id}`, expiresAt: "2026-12-01T00:00:00.000Z", createdAt: CREATED, ...extra });
 
@@ -255,7 +255,7 @@ test("recovery: create, find by token hash, consume once, and consume a user's o
 
 test("identities and provider sign-in attempts: links by provider subject, and an attempt taken once", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_identities");
+  const { backend } = await openLocalAuthDatabase(context);
   await backend.withTransaction((tx) => tx.users.create(account("usr_ada", "ada@example.com")));
   const link = (provider, providerSubject) => ({ userId: "usr_ada", provider, providerSubject, email: "ada@example.com", createdAt: CREATED });
 
@@ -305,7 +305,7 @@ test("identities and provider sign-in attempts: links by provider subject, and a
 
 test("sign-in failures: save replaces the email's record, clear and deleteBefore count what they delete", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_failures");
+  const { backend } = await openLocalAuthDatabase(context);
   await backend.withTransaction(async (tx) => {
     assert.equal(await tx.signInFailures.find("ada@example.com"), null);
     assert.deepEqual(await tx.signInFailures.save({ email: "ada@example.com", failures: 1, lastFailedAt: "2026-11-08T09:00:00.000Z" }), {
@@ -332,7 +332,7 @@ test("sign-in failures: save replaces the email's record, clear and deleteBefore
 
 test("registrations: save replaces the email's waiting registration, found by email or token hash until deleted or expired", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_registrations");
+  const { backend } = await openLocalAuthDatabase(context);
   const registration = (email, tokenHash, expiresAt, extra = {}) => ({
     email, displayName: "Ada", password: PASSWORD, tokenHash, createdAt: CREATED, expiresAt, ...extra
   });
@@ -372,7 +372,7 @@ test("registrations: save replaces the email's waiting registration, found by em
 
 test("two first saves of one email's sign-in failure at once both succeed: the loser runs once more and updates the row", async (context) => {
   requireTestDatabase(process.env);
-  const { backend, knex } = await openLocalAuthDatabase(context, "da_local_first_save");
+  const { backend, knex } = await openLocalAuthDatabase(context);
   const bothRead = Promise.withResolvers();
   let reads = 0;
   let runs = 0;
@@ -394,7 +394,7 @@ test("two first saves of one email's sign-in failure at once both succeed: the l
 
 test("two first registrations of one email at once both succeed, and the row holds one of them", async (context) => {
   requireTestDatabase(process.env);
-  const { backend, knex } = await openLocalAuthDatabase(context, "da_local_first_registration");
+  const { backend, knex } = await openLocalAuthDatabase(context);
   const bothRead = Promise.withResolvers();
   let reads = 0;
   // Each finds no registration before either writes; one upsert, keyed on the email, creates or replaces the row. A
@@ -416,7 +416,7 @@ test("two first registrations of one email at once both succeed, and the row hol
 
 test("concurrent failed sign-ins for one email each count: find holds the email's record until the transaction ends", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_throttle");
+  const { backend } = await openLocalAuthDatabase(context);
   await backend.withTransaction((tx) => tx.signInFailures.save({ email: "guess@example.com", failures: 1, lastFailedAt: CREATED }));
   // Each failure reads the count, waits as a password check does, then saves one more.
   const fail = () => backend.withTransaction(async (tx) => {
@@ -430,7 +430,7 @@ test("concurrent failed sign-ins for one email each count: find holds the email'
 
 test("the owner APIs answer as the backend does and join a caller's transaction, whose rollback undoes their writes", async (context) => {
   requireTestDatabase(process.env);
-  const { accounts, sessions, recovery, backend, inCallerTransaction } = await openLocalAuthDatabase(context, "da_local_owners");
+  const { accounts, sessions, recovery, backend, inCallerTransaction } = await openLocalAuthDatabase(context);
   assert.deepEqual(Object.keys(accounts), ["create", "findById", "findByEmail", "updatePassword", "updateProfile", "markEmailVerified", "disable", "enable"]);
   assert.deepEqual(Object.keys(sessions), ["create", "update", "revoke", "revokeForUser", "listForUser", "deleteExpired"]);
   assert.deepEqual(Object.keys(recovery), ["create", "findByTokenHash", "consume", "consumeForUser"]);
@@ -477,13 +477,13 @@ test("the owner APIs answer as the backend does and join a caller's transaction,
 });
 
 test("every local sign-in table is a table resource or one of LOCAL_AUTH_INFRASTRUCTURE_TABLES", async (context) => {
-  const { knex, resourceRuntime } = await openLocalAuthDatabase(context, "da_local_tables");
+  const { knex, resourceRuntime } = await openLocalAuthDatabase(context);
   await expectEveryTableOwned({ knex, runtime: resourceRuntime, infrastructureTables: LOCAL_AUTH_INFRASTRUCTURE_TABLES, environment: process.env });
   await assert.rejects(expectEveryTableOwned({ knex, runtime: resourceRuntime, environment: process.env }), /Tables no feature owns: auth_local_identities\./u);
 });
 
 test("the local sign-in table resources declare exactly the foreign keys the migrations create", async (context) => {
-  const { knex } = await openLocalAuthDatabase(context, "da_local_keys");
+  const { knex } = await openLocalAuthDatabase(context);
   const tables = LOCAL_AUTH_RESOURCES.map((resource) => resource.tableName);
   assert.deepEqual(await checkForeignKeys({ knex, resources: LOCAL_AUTH_RESOURCES, tables }), { missing: [], undeclared: [] });
 });

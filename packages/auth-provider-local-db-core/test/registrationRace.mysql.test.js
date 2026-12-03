@@ -15,7 +15,7 @@ const registration = (tokenHash) => ({
 
 test("two first registrations of one email at once both land, and the later one stays", async (context) => {
   requireTestDatabase(process.env);
-  const { backend, knex } = await openLocalAuthDatabase(context, "da_local_registration_race");
+  const { backend, knex } = await openLocalAuthDatabase(context);
   const firstRead = Promise.withResolvers();
   const otherCommitted = Promise.withResolvers();
   let attempts = 0;

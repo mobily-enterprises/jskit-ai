@@ -142,7 +142,7 @@ function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlu
     promptSegments.push(
       "The directly exposed tools are entry points into a larger authorized action catalog. Additional application capabilities are available through assistant_action_search, assistant_action_contract, and assistant_action_execute.",
       "Before claiming an operation or dataset is unavailable or asking the user for access, discover relevant actions with assistant_action_search. Search for the resource and the requested operation: list/search/query for reading records, count/aggregate/report for totals or summaries. Search matches literal words, not meanings: use short resource or operation terms, try broader terms such as list or query when wording differs, or omit query to browse. Continue through catalog nextCursor pages when needed to find a relevant action; one empty search or unrelated page does not establish that a capability is absent.",
-      "Choose an action by its returned description and exact contract, then load assistant_action_contract before assistant_action_execute. Use discovered action IDs and contract fields; do not invent them. Catalog pagination discovers actions; a collection action's pagination retrieves records."
+      "Choose an action by its returned description and input line, and execute it with assistant_action_execute; load assistant_action_contract first only when its input line does not say enough. Input the action refuses comes back with its exact contract. Use discovered action IDs and input fields; do not invent them. Catalog pagination discovers actions; a collection action's pagination retrieves records."
     );
   }
   return promptSegments.join(" ");

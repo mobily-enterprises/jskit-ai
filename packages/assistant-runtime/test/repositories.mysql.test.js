@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { ActionProvider } from "@jskit-ai/kernel/server/actions";
 import { EventProvider } from "@jskit-ai/kernel/server/runtime";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
@@ -21,24 +20,16 @@ import { createTestAssistantStore } from "./support/assistantStore.js";
 // actor, ordering and pagination, transactions, and the errors they raise. The connection uses
 // the options database-runtime gives mysql2 (big numbers as strings, UTC).
 let knex = null;
-let admin = null;
 let store = null;
-let databaseName = "";
+// The claimed copy's teardown, run once the store is closed.
+const teardown = [];
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$/u;
 const ID = /^[1-9]\d*$/u;
 
 before(async () => {
-  databaseName = `${requireTestDatabase(process.env)}_da_assistant`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
-  await admin.raw("CREATE DATABASE ??", [databaseName]);
-  knex = knexLib({
-    client: "mysql2",
-    connection: { ...server, database: databaseName, supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" },
-    pool: { min: 0, max: 4 }
-  });
+  // A lettered copy of TEST_DB_NAME the file claims, empty, dropped after its tests.
+  knex = await createPackageTestKnex({ after: cleanup => teardown.push(cleanup) }, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   await configMigration.up(knex);
   await transcriptsMigration.up(knex);
   await withdrawnDraftColumnMigration.up(knex);
@@ -48,11 +39,7 @@ before(async () => {
 
 after(async () => {
   await store?.close();
-  await knex?.destroy();
-  if (admin) {
-    await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
-    await admin.destroy();
-  }
+  for (const cleanup of teardown) await cleanup();
 });
 
 test("the config repository keeps one record per surface and scope", async () => {

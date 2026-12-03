@@ -1,6 +1,5 @@
-import knexLib from "knex";
 import { after } from "node:test";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { UsersIdentityProvider } from "@jskit-ai/users-core/server/UsersIdentityProvider";
@@ -16,8 +15,8 @@ import { workspaceResource } from "../../src/shared/resources/workspaceResource.
 import { workspaceSettingsResource } from "../../src/shared/resources/workspaceSettingsResource.js";
 import { createWorkspaceRoleCatalog } from "../../src/shared/roles.js";
 
-// The migrated users and workspaces tables in a MariaDB/MySQL database of the test file's own, named after
-// TEST_DB_NAME with the file's suffix, so the characterization files run in parallel. The database is made on first
+// The migrated users and workspaces tables in a lettered copy of TEST_DB_NAME the test file claims, so the
+// characterization files run in parallel. The database is made on first
 // use and dropped when the file ends. Each test keeps to its own users and workspaces (names carry the test's tag).
 
 // The roles the characterization uses: an owner, and assignable admin and member roles.
@@ -32,32 +31,10 @@ const ROLE_CATALOG = createWorkspaceRoleCatalog({
   }
 });
 
-async function openDatabase(suffix, cleanups) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  if (name.length > 64) throw new Error(`Test database name ${name} is longer than MySQL's 64 characters.`);
-  const server = {
-    host: process.env.DB_HOST,
-    port: Number(process.env.DB_PORT) || 3306,
-    user: process.env.DB_USER,
-    password: process.env.DB_PASSWORD,
-    // The mysql2 options database-runtime's connection gives an application, so records read as apps see them.
-    supportBigNumbers: true,
-    bigNumberStrings: true,
-    dateStrings: ["DATE"],
-    timezone: "Z"
-  };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name }, pool: { min: 0, max: 6 } });
-  cleanups.push(async () => {
-    try {
-      await knex.destroy();
-      await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    } finally {
-      await admin.destroy();
-    }
-  });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
+async function openDatabase(cleanups) {
+  // A lettered copy of TEST_DB_NAME, claimed with createPackageTestKnex() on MySQL; its teardown is one of the file's.
+  const knex = await createPackageTestKnex({ after: (cleanup) => cleanups.push(cleanup) }, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
+  const { database: name } = knex.client.config.connection;
   for (const migration of WORKSPACES_TEST_MIGRATIONS) await migration.up(knex);
   // The users and workspaces tables, owned as UsersIdentityProvider and WorkspacesFeature own them.
   const runtime = await createTestResourceRuntime({ knex, logger: silentLogger });
@@ -110,9 +87,8 @@ async function openDatabase(suffix, cleanups) {
 /**
  * The file's database: call it at the file's top level, then `await open()` in each test after
  * requireTestDatabase(). The database is made by the first test that opens it and dropped after the file's tests.
- * @param {string} suffix A short name unique to the test file, such as "da_ws_invites".
  */
-function workspacesDatabase(suffix) {
+function workspacesDatabase() {
   const cleanups = [];
   let opening = null;
   after(async () => {
@@ -121,7 +97,7 @@ function workspacesDatabase(suffix) {
   });
   return Object.freeze({
     open() {
-      opening ??= openDatabase(suffix, cleanups);
+      opening ??= openDatabase(cleanups);
       return opening;
     }
   });

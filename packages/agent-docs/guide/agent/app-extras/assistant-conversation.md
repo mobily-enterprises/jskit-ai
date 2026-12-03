@@ -2788,8 +2788,7 @@ turn's abort `signal` in its trusted execution context.
 Applications with narrower rules for particular turns may supply
 `toolPolicy({ actionId, kind, context })`, returning a boolean. For example, an
 application notification can allow only `kind === "query"`. This policy filters
-discovery and is checked again at execution, including calls using a previously
-loaded contract. It supplements action permissions; it cannot grant an action
+discovery and is checked again at every execution. It supplements action permissions; it cannot grant an action
 that the actor otherwise cannot use. The lower-level `createServiceToolCatalog`
 accepts the same callback as `isActionAvailable`.
 

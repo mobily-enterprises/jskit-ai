@@ -17,7 +17,7 @@ signInFactsCases(openLocalAuthDatabase, { database: true });
 // ON UPDATE, and a write of their row leaves them unset.
 test("the sign-in facts migration adds no default and no ON UPDATE where timestamps default the old way (MariaDB)", async (context) => {
   requireTestDatabase(process.env);
-  const { knex, accounts } = await openLocalAuthDatabase(context, "da_local_facts_legacy");
+  const { knex, accounts } = await openLocalAuthDatabase(context);
   await accounts.create({ id: "usr_ada", email: "ada@example.com", displayName: "Ada", password: PASSWORD, createdAt: "2026-11-01T08:00:00.000Z" });
   await signInFactsMigration.down(knex);
   await knex.transaction(async (trx) => {

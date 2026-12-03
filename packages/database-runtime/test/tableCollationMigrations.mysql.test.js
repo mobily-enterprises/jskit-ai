@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import knexFactory from "knex";
-import { requireTestDatabase } from "../src/server/testDatabases.js";
+import { createPackageTestKnex } from "../src/server/testDatabases.js";
 import { migrateInExistingCollation } from "../src/server/tableCollationMigrations.js";
 
 // migrateInExistingCollation's refusals and conversions on MariaDB/MySQL, each in a database of the test's own whose
@@ -13,26 +13,19 @@ const OTHER_DEFAULT = "utf8mb4_unicode_ci";
 const KEY = { tableName: "children", columnName: "parent_id", parentTable: "parents", name: "fk_children_parent", onDelete: "CASCADE" };
 
 /**
- * A database of the test's own, named after TEST_DB_NAME with the suffix and dropped after the test, its default
- * OTHER_DEFAULT, with a `parents` table in TABLES_COLLATION.
+ * A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), dropped after the test, its
+ * default OTHER_DEFAULT, with a `parents` table in TABLES_COLLATION.
  * @param {import("node:test").TestContext} context
- * @param {string} suffix
  */
-async function openDatabase(context, suffix) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexFactory({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw(`CREATE DATABASE ?? CHARACTER SET utf8mb4 COLLATE ${OTHER_DEFAULT}`, [name]);
-  const knex = knexFactory({ client: "mysql2", connection: { ...server, database: name }, pool: { min: 0, max: 1 } });
-  context.after(async () => {
-    try {
-      await knex.destroy();
-      await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    } finally {
-      await admin.destroy();
-    }
-  });
+async function openDatabase(context) {
+  let knex = null;
+  // Added before the claim's, so this Knex closes before the claim's teardown drops the copy.
+  context.after(() => knex?.destroy());
+  const claimed = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
+  const { host, port, user, password, database } = claimed.client.config.connection;
+  await claimed.raw(`ALTER DATABASE ?? CHARACTER SET utf8mb4 COLLATE ${OTHER_DEFAULT}`, [database]);
+  // A connection of its own, which finds the new default when it chooses the database.
+  knex = knexFactory({ client: "mysql2", connection: { host, port, user, password, database }, pool: { min: 0, max: 1 } });
   await knex.raw(`CREATE TABLE parents (id VARCHAR(80) PRIMARY KEY) CHARACTER SET utf8mb4 COLLATE ${TABLES_COLLATION}`);
   await knex("parents").insert({ id: "p1" });
   return knex;
@@ -71,7 +64,7 @@ async function createChildren(knex) {
 const options = { migration: "children.cjs", up: createChildren, tables: ["children"], referenceTables: ["parents"], foreignKeys: [KEY] };
 
 test("a new table takes its reference table's collation, so its key to it is accepted", async (context) => {
-  const knex = await openDatabase(context, "tcm_create");
+  const knex = await openDatabase(context);
   await assert.rejects(createChildren(knex), /errno: 150|incorrectly formed/u, "the database's default is refused");
   await knex.schema.dropTable("children");
 
@@ -84,7 +77,7 @@ test("a new table takes its reference table's collation, so its key to it is acc
 });
 
 test("an unrecorded table left without its key is refused while it holds rows, and changes nothing", async (context) => {
-  const knex = await openDatabase(context, "tcm_rows");
+  const knex = await openDatabase(context);
   await knex.raw(`CREATE TABLE children (id VARCHAR(80) PRIMARY KEY, parent_id VARCHAR(80) NOT NULL) COLLATE ${OTHER_DEFAULT}`);
   await knex("children").insert({ id: "c1", parent_id: "p1" });
 
@@ -95,7 +88,7 @@ test("an unrecorded table left without its key is refused while it holds rows, a
 });
 
 test("a recorded table is converted when its characters fit, and refused, unchanged, when they may not", async (context) => {
-  const knex = await openDatabase(context, "tcm_convert");
+  const knex = await openDatabase(context);
   await record(knex, "children.cjs");
   await knex.raw(`CREATE TABLE children (id VARCHAR(80) PRIMARY KEY, parent_id VARCHAR(80) NOT NULL, note TEXT) CHARACTER SET latin1`);
   await knex("children").insert({ id: "c1", parent_id: "p1", note: "café" });
@@ -118,7 +111,7 @@ test("a recorded table is converted when its characters fit, and refused, unchan
 });
 
 test("everything in place and matching changes nothing, and other databases are left to the released migration", async (context) => {
-  const knex = await openDatabase(context, "tcm_match");
+  const knex = await openDatabase(context);
   await record(knex, "children.cjs");
   await knex.raw(`CREATE TABLE children (id VARCHAR(80) PRIMARY KEY, parent_id VARCHAR(80) NOT NULL,
     CONSTRAINT ${KEY.name} FOREIGN KEY (parent_id) REFERENCES parents (id) ON DELETE CASCADE) COLLATE ${TABLES_COLLATION}`);

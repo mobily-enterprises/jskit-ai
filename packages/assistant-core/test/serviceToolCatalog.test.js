@@ -523,7 +523,7 @@ test("a refusal json-rest-api throws or wraps reaches the model with the HTTP la
   }
 });
 
-test("large authorized catalogs use compact paged discovery, exact contracts, and gated execution", async () => {
+test("large authorized catalogs use compact paged discovery, exact contracts, and execution checked by the action's own input", async () => {
   const executions = [];
   let clockExecution = null;
   const workspaceInput = schema({
@@ -602,6 +602,7 @@ test("large authorized catalogs use compact paged discovery, exact contracts, an
   assert.equal(firstPage.result.total, 2);
   assert.equal(firstPage.result.items.length, 1);
   assert.equal(Object.hasOwn(firstPage.result.items[0], "inputSchema"), false);
+  assert.equal(firstPage.result.items[0].input, "q: string", "Each match says its input in one line, without the trusted workspaceSlug");
   assert.equal(typeof firstPage.result.nextCursor, "string");
 
   const secondPage = await catalog.executeToolCall({
@@ -628,24 +629,6 @@ test("large authorized catalogs use compact paged discovery, exact contracts, an
       code: "assistant_action_unknown",
       message: "Action is not available.",
       status: 404
-    }
-  });
-
-  assert.deepEqual(await catalog.executeToolCall({
-    toolName: "assistant_action_execute",
-    argumentsText: JSON.stringify({
-      actionId: "demo.books.list",
-      version: 1,
-      input: { workspaceSlug: "other", q: "octavia" }
-    }),
-    context,
-    toolSet
-  }), {
-    ok: false,
-    error: {
-      code: "assistant_action_contract_required",
-      message: "Load this action's exact contract before executing it.",
-      status: 409
     }
   });
 
@@ -682,6 +665,46 @@ test("large authorized catalogs use compact paged discovery, exact contracts, an
     q: "octavia"
   });
   assert.equal(executions[0].context.channel, "automation");
+});
+
+test("an action runs without its contract read first, and input it refuses comes back with the contract to get it right", async () => {
+  const executions = [];
+  const catalog = createServiceToolCatalog(createActions([
+    action({
+      id: "demo.tariffs.update",
+      kind: "command",
+      input: schema({
+        tariffId: { type: "string", required: true },
+        amount: { type: "number", required: true },
+        note: { type: "string", required: false, nullable: true }
+      }, "create"),
+      execute: async (input) => { executions.push(input); return { ok: true }; }
+    }),
+    action({ id: "demo.tariffs.list" })
+  ]), { maxDirectTools: 0 });
+  const context = { actor: { id: "7" }, surface: "admin" };
+  const toolSet = catalog.resolveToolSet(context);
+  const call = (toolName, payload) => catalog.executeToolCall({ toolName, argumentsText: JSON.stringify(payload), context, toolSet });
+
+  const search = await call("assistant_action_search", { query: "tariffs update" });
+  assert.deepEqual(search.result.items.map(item => [item.actionId, item.input]),
+    [["demo.tariffs.update", "tariffId: string (required), amount: number (required), note: string or null"]]);
+
+  assert.deepEqual(await call("assistant_action_execute", { actionId: "demo.tariffs.update", input: { tariffId: "t1", amount: 12 } }),
+    { ok: true, result: { actionId: "demo.tariffs.update", version: 1, result: { ok: true } } });
+  assert.deepEqual(executions, [{ tariffId: "t1", amount: 12 }], "No contract read was needed for input the model already knew");
+
+  const refused = await call("assistant_action_execute", { actionId: "demo.tariffs.update", input: { tariffId: "t1" } });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, "ACTION_VALIDATION_FAILED");
+  assert.match(refused.error.message, /amount/u);
+  const contract = await call("assistant_action_contract", { actionId: "demo.tariffs.update" });
+  assert.deepEqual(refused.error.contract, contract.result, "The refusal carries the contract the next call needs");
+  assert.equal(executions.length, 1, "Refused input never runs the action");
+
+  const unknown = await call("assistant_action_execute", { actionId: "demo.tariffs.missing", input: {} });
+  assert.equal(unknown.error.code, "assistant_action_unknown");
+  assert.equal(Object.hasOwn(unknown.error, "contract"), false);
 });
 
 test("operation search and unfiltered browsing discover collections despite different user terminology", async () => {
@@ -768,6 +791,26 @@ test("discovery mode bounds authorized always-available tools", () => {
     definitions.slice(0, 8).map((entry) => entry.id)
   );
   assert.equal(toolSet.tools.some((entry) => entry.actionId === "demo.clock-denied.read"), false);
+
+  const roomy = createServiceToolCatalog(createActions(definitions), { maxDirectTools: 0, maxAlwaysAvailableTools: 10 });
+  assert.deepEqual(roomy.resolveToolSet({ actor: { id: "7" }, surface: "admin" }).tools.slice(3).map((entry) => entry.actionId),
+    definitions.slice(0, 10).map((entry) => entry.id), "A surface can offer more actions beside discovery");
+});
+
+test("more actions asking to be offered beside discovery than a surface has slots for is refused, naming them", () => {
+  const definitions = Array.from({ length: 3 }, (_, index) => action({
+    id: `demo.inbox-${index + 1}.read`,
+    extensions: { assistant: { alwaysAvailable: true } }
+  }));
+  definitions.push(action({ id: "demo.elsewhere.read", surfaces: ["app"], extensions: { assistant: { alwaysAvailable: true } } }));
+  const catalog = (maxAlwaysAvailableTools) => createServiceToolCatalog(createActions(definitions), { maxAlwaysAvailableTools });
+  catalog(3).checkAlwaysAvailableSlots("admin");
+  assert.throws(() => catalog(2).checkAlwaysAvailableSlots("admin"), {
+    message: "3 actions ask to be offered directly beside action discovery on surface admin, which has 2 slots " +
+      "(maxAlwaysAvailableTools): demo.inbox-1.read, demo.inbox-2.read, demo.inbox-3.read."
+  });
+  assert.throws(() => createServiceToolCatalog(createActions(definitions), { maxAlwaysAvailableTools: 0 }),
+    { message: "maxAlwaysAvailableTools must be a whole number from 1 to 100." });
 });
 
 test("discovery pages stay within configured bounds, and a contract or result over the limit comes cut, not refused", async () => {

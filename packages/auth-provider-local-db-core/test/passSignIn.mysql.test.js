@@ -10,7 +10,7 @@ const usePass = (tx) => tx.passes.use({ id: "hash-of-one-pass", expiresAt: "2026
 
 test("two first uses of one pass at once, as two servers make them, record it once and only one is first", async (context) => {
   requireTestDatabase(process.env);
-  const { backend, knex } = await openLocalAuthDatabase(context, "da_local_pass_race");
+  const { backend, knex } = await openLocalAuthDatabase(context);
   const snapshotTaken = Promise.withResolvers();
   const otherCommitted = Promise.withResolvers();
   let attempts = 0;
@@ -37,7 +37,7 @@ test("two first uses of one pass at once, as two servers make them, record it on
 
 test("of one pass posted to two servers at the same moment, one signs in and the other is refused as replayed", async (context) => {
   requireTestDatabase(process.env);
-  const { backend } = await openLocalAuthDatabase(context, "da_local_pass_twice");
+  const { backend } = await openLocalAuthDatabase(context);
   const issuer = createPassIssuer();
   await backend.withTransaction((tx) => tx.users.create(passwordlessAccount({ id: "usr_ada", email: "ada@example.com", displayName: "Ada" })));
   // Each service has its own connections from the pool, as two servers do.

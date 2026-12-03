@@ -16,7 +16,7 @@ import { workspacesDatabase } from "./support/mysqlWorkspaces.js";
 // Characterization of workspaceMembersService on MariaDB/MySQL, through the functions its actions call, before the
 // invite and membership stores move onto table resources: what createInvite, revokeInvite, updateMemberRole and
 // removeMember answer and save, that each keeps to its workspace, repeated calls, transactions, and the errors.
-const database = workspacesDatabase("da_ws_members");
+const database = workspacesDatabase();
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
 function membersService(db) {

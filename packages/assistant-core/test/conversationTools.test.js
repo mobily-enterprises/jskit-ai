@@ -379,7 +379,7 @@ test("repeated calls in one admitted turn reuse receipts; interrupted reservatio
   assert.deepEqual(completed.records(), first.records(), "Restored receipts remain part of the turn's saved state");
 });
 
-test("completed-response tools retain discovery contracts only in their supplied worker catalogue set", async () => {
+test("completed-response tools run a discovered action without a contract read, once per response operation, while it stays available", async () => {
   let executions = 0, allowed = true;
   const catalog = createServiceToolCatalog(actionCatalog(async () => { executions++; return { total: 5 }; }),
     { maxDirectTools: 0, isActionAvailable: () => allowed });
@@ -388,28 +388,20 @@ test("completed-response tools retain discovery contracts only in their supplied
   const create = retainedToolSet => createConversationTools({ catalog, toolSet: retainedToolSet, context,
     signal: new AbortController().signal, authorize: async () => {},
     save: async calls => saved.push(structuredClone(calls)), emit: async () => {} });
-  const contract = { id: "contract-response:operation", name: "assistant_action_contract",
-    arguments: JSON.stringify({ actionId: "numbers.add", version: 1 }) };
   const execute = { id: "execute-response:operation", name: "assistant_action_execute",
     arguments: JSON.stringify({ actionId: "numbers.add", version: 1, input: { left: 2, right: 3 } }) };
-  assert.equal((await create(toolSet).execute(contract)).ok, true);
-  const isolated = await create().execute(execute);
-  assert.equal(isolated.error.code, "assistant_action_contract_required");
-  assert.equal(executions, 0, "A separate worker must load its own contract");
+  const expected = { ok: true, result: { actionId: "numbers.add", version: 1, result: { total: 5 } } };
+  assert.deepEqual(await create().execute(execute), expected, "A worker with a tool set of its own needs no contract read");
+  assert.equal(executions, 1);
   const nextResponse = create(toolSet);
-  const result = await nextResponse.execute(execute);
-  assert.deepEqual(result, { ok: true, result: { actionId: "numbers.add", version: 1, result: { total: 5 } } });
-  assert.deepEqual(await nextResponse.execute(execute), result);
-  assert.equal(executions, 1, "Retaining the contract does not repeat the durable response operation");
+  assert.deepEqual(await nextResponse.execute(execute), expected);
+  assert.deepEqual(await nextResponse.execute(execute), expected);
+  assert.equal(executions, 2, "A response does not repeat its durable operation");
   assert.ok(saved.every(calls => calls.length === 1), "Each response retains its own durable operation receipt");
   allowed = false;
   const revoked = await create(toolSet).execute({ ...execute, id: "revoked-response:operation" });
   assert.equal(revoked.error.code, "assistant_action_unknown");
-  assert.equal(executions, 1, "A retained contract never overrides current action availability");
-  allowed = true;
-  const reset = await create(catalog.resolveToolSet(context)).execute({ ...execute, id: "reset-response:operation" });
-  assert.equal(reset.error.code, "assistant_action_contract_required");
-  assert.equal(executions, 1, "A new worker or scope starts with no loaded contracts");
+  assert.equal(executions, 2, "A discovered action never runs once it is no longer available");
 });
 
 test("a later admitted turn can reuse a model's tool id with different arguments", async t => {

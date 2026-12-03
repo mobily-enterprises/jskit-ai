@@ -9,7 +9,7 @@ import { workspacesDatabase } from "./support/mysqlWorkspaces.js";
 // its locking reads move from Knex onto the invites table resource: the record's shape from every read path (the
 // resource reads and the locking reads), scoping to a workspace or an email, the lists' order, expiry and the
 // accepted and revoked transitions, transactions, and the errors.
-const database = workspacesDatabase("da_ws_invites");
+const database = workspacesDatabase();
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 const RECORD_KEYS = [
   "id", "workspaceId", "email", "roleSid", "status", "tokenHash", "invitedByUserId",

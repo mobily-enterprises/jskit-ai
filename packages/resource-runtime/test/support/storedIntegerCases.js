@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import knexLib from "knex";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "../../src/test/index.js";
 
 // Whole numbers stored in BIGINT columns that are not ids (a counter, a byte count, a read position), read through a
@@ -11,7 +11,6 @@ import { createTestResourceRuntime } from "../../src/test/index.js";
 // id field as text.
 
 const WORKSPACE = Object.freeze({ workspace: { id: "1" } });
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 // The largest whole number a JavaScript number holds exactly (2^53 - 1), and the next odd one past it.
 const LARGEST_SAFE = "9007199254740991";
 const PAST_SAFE = "9007199254740993";
@@ -37,20 +36,9 @@ const counterResource = defineTableResource({
 });
 const FIELDS = Object.freeze(["workspaceId", "total", "readUpTo", "hiddenCount", "lastMessageId"]);
 
-/** A MariaDB/MySQL database of the test's own beside TEST_DB_NAME, dropped after it. */
-async function mysqlKnex(context, suffix) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name, ...RUNTIME_MYSQL }, pool: { min: 0, max: 2 } });
-  context.after(async () => {
-    await knex.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.destroy();
-  });
-  return knex;
+/** A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), dropped after it. */
+function mysqlKnex(context) {
+  return createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
 }
 
 /** A PostgreSQL schema of the test's own in TEST_DB_NAME, dropped after it. */

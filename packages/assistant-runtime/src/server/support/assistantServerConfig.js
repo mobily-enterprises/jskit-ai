@@ -12,6 +12,7 @@ const SETTINGS_UPDATE_REQUIRE_MODES = Object.freeze(["authenticated", "all", "an
 const MAX_TOOL_BYTES_CEILING = 1024 * 1024;
 // The most application tool calls a surface may allow one turn.
 const MAX_TOOL_CALLS_CEILING = 1000;
+const MAX_ALWAYS_AVAILABLE_TOOLS_CEILING = 100;
 
 /**
  * Who may change a surface's assistant settings, as configured: a permission, an auth policy
@@ -82,6 +83,25 @@ function normalizeMaxToolCalls(entry, targetSurfaceId) {
 }
 
 /**
+ * The actions a surface offers directly beside action discovery (`maxAlwaysAvailableTools`), as configured, or null for
+ * the catalogue's 8. A surface whose always-available and unsaved actions outnumber them does not start.
+ * @param {Record<string, unknown>} entry
+ * @param {string} targetSurfaceId
+ */
+function normalizeMaxAlwaysAvailableTools(entry, targetSurfaceId) {
+  const value = entry.maxAlwaysAvailableTools;
+  if (value === undefined) {
+    return null;
+  }
+  if (Number.isSafeInteger(value) && value >= 1 && value <= MAX_ALWAYS_AVAILABLE_TOOLS_CEILING) {
+    return value;
+  }
+  throw new TypeError(
+    `assistantServer.${targetSurfaceId}.maxAlwaysAvailableTools must be a whole number of actions from 1 to ${MAX_ALWAYS_AVAILABLE_TOOLS_CEILING}.`
+  );
+}
+
+/**
  * Whether a surface's API replies get the answer checks (`answerChecks`), which send a reply with raw markup, one
  * that stops at announcing its next step, or one claiming actions it did not take back to the model once: true
  * when absent.
@@ -133,6 +153,7 @@ function resolveAssistantServerConfigMap(appConfig) {
       maxToolArgumentBytes: normalizeMaxToolBytes(entry, "maxToolArgumentBytes", targetSurfaceId),
       maxToolResultBytes: normalizeMaxToolBytes(entry, "maxToolResultBytes", targetSurfaceId),
       maxToolCalls: normalizeMaxToolCalls(entry, targetSurfaceId),
+      maxAlwaysAvailableTools: normalizeMaxAlwaysAvailableTools(entry, targetSurfaceId),
       answerChecks: normalizeAnswerChecks(entry, targetSurfaceId),
       settingsUpdatePermission: normalizeSettingsUpdatePermission(entry.settingsUpdatePermission, targetSurfaceId)
     });

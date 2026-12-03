@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import knexLib from "knex";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "../src/test/index.js";
 
 // Values a handle writes and compares on MySQL or MariaDB: timestamps a job sets itself, with milliseconds, on a
 // table that stores whole seconds, and a patch's onlyIf with no changes, compared in SQL.
 
 const WORKSPACE = Object.freeze({ workspace: { id: "1" } });
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 
 const eventResource = defineTableResource({
   name: "events",
@@ -27,19 +25,9 @@ const eventResource = defineTableResource({
   }
 });
 
-/** A database of the test's own beside TEST_DB_NAME, with one events table storing whole seconds, dropped after it. */
-async function ownDatabase(context, suffix) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name, ...RUNTIME_MYSQL }, pool: { min: 0, max: 2 } });
-  context.after(async () => {
-    await knex.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.destroy();
-  });
+/** A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), with one events table storing whole seconds, dropped after it. */
+async function ownDatabase(context) {
+  const knex = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   await knex.schema.createTable("events", (table) => {
     table.increments("id");
     table.integer("workspace_id").nullable();
@@ -62,7 +50,7 @@ async function storedTimes(knex, id) {
 }
 
 test("a job's own timestamps with milliseconds are stored to the whole second on a temporalPrecision 0 table", async (t) => {
-  const { knex, events, job } = await ownDatabase(t, "job_stamps");
+  const { knex, events, job } = await ownDatabase(t);
   const options = { context: job };
   // A job's Date#toISOString(): its milliseconds are cut, as the handle cuts its own stamps, never rounded up.
   const created = await events.create(
@@ -90,7 +78,7 @@ test("a job's own timestamps with milliseconds are stored to the whole second on
 });
 
 test("a patch with onlyIf and no changes compares in SQL: an id given as a number or as text, and a hidden field, match", async (t) => {
-  const { events } = await ownDatabase(t, "only_if");
+  const { events } = await ownDatabase(t);
   const options = { context: WORKSPACE };
   const event = await events.create({ title: "talk", ownerUserId: "7", secret: "s1" }, options);
   // A record never answers the hidden secret, so only SQL can compare it.

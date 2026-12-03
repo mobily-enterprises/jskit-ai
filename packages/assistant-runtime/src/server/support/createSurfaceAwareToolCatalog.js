@@ -1,6 +1,7 @@
 import { createServiceToolCatalog } from "@jskit-ai/assistant-core/server";
 import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { normalizeObject } from "@jskit-ai/kernel/shared/support/normalize";
+import { resolveAssistantSurfacesConfig } from "../../shared/assistantSurfaces.js";
 import { resolveAssistantServerConfig } from "./assistantServerConfig.js";
 
 function buildCatalogOptions(appConfig = {}, surfaceId = "") {
@@ -11,7 +12,8 @@ function buildCatalogOptions(appConfig = {}, surfaceId = "") {
     skipActionPrefixes: Object.freeze(["assistant.", ...(surfaceConfig.toolSkipActionPrefixes || [])]),
     ...(surfaceConfig.maxToolArgumentBytes ? { maxToolArgumentBytes: surfaceConfig.maxToolArgumentBytes } : {}),
     ...(surfaceConfig.maxToolResultBytes ? { maxToolResultBytes: surfaceConfig.maxToolResultBytes } : {}),
-    ...(surfaceConfig.maxToolCalls ? { maxToolCalls: surfaceConfig.maxToolCalls } : {})
+    ...(surfaceConfig.maxToolCalls ? { maxToolCalls: surfaceConfig.maxToolCalls } : {}),
+    ...(surfaceConfig.maxAlwaysAvailableTools ? { maxAlwaysAvailableTools: surfaceConfig.maxAlwaysAvailableTools } : {})
   });
 }
 
@@ -75,7 +77,18 @@ function createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog 
     return resolveCatalog(surfaceId).executeToolCall(payload);
   }
 
+  /**
+   * Refuses, naming them, the actions that ask to be offered directly beside discovery on an assistant surface with
+   * fewer slots (`maxAlwaysAvailableTools`). The assistant runtime checks every assistant surface as it starts.
+   */
+  function checkAlwaysAvailableSlots() {
+    for (const surfaceId of Object.keys(resolveAssistantSurfacesConfig(normalizedAppConfig))) {
+      resolveCatalog(surfaceId).checkAlwaysAvailableSlots(surfaceId);
+    }
+  }
+
   return Object.freeze({
+    checkAlwaysAvailableSlots,
     resolveToolSet,
     toOpenAiToolSchema,
     executeToolCall

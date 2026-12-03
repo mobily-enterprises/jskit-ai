@@ -11,7 +11,7 @@ import { workspacesDatabase } from "./support/mysqlWorkspaces.js";
 // sign-in provisioning and the request's workspace context call, before the stores under it move onto table resources:
 // what personal and created workspaces are saved with (slug, name, owner membership, settings), repeated calls, the
 // user's workspace list, the workspace context and its errors, the patch it saves, and transactions.
-const database = workspacesDatabase("da_ws_directory");
+const database = workspacesDatabase();
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 const PERSONAL = { tenancyMode: "personal" };
 const TEAMS = { tenancyMode: "workspaces", tenancyPolicy: { workspace: { allowSelfCreate: true } } };

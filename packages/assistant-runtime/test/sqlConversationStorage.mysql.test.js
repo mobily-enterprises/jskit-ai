@@ -8,17 +8,17 @@ import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_w
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import toolArgumentsMigration from "../migrations/assistant_transcripts_tool_arguments.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
+import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestAssistantStore } from "./support/assistantStore.js";
 import { largeWithdrawnDraft } from "./support/withdrawnDraft.js";
 
 test("the SQL conversation storage keeps its contract, cache and summary on MySQL", {
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
-}, async () => {
-  const environment = process.env;
-  const databaseName = `${environment.TEST_DB_NAME}_assistant_transcripts`;
-  const connection = { host: environment.DB_HOST, port: Number(environment.DB_PORT), user: environment.DB_USER,
-    password: environment.DB_PASSWORD };
-  const admin = knex({ client: "mysql2", connection });
+}, async (t) => {
+  // A lettered copy of TEST_DB_NAME the test claims, empty, dropped after it.
+  const claimed = await createPackageTestKnex(t, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
+  const { host, port, user, password, database: databaseName } = claimed.client.config.connection;
+  const connection = { host, port, user, password };
   const clients = [];
   const stores = [];
   const connect = async () => {
@@ -30,8 +30,6 @@ test("the SQL conversation storage keeps its contract, cache and summary on MySQ
     return { db, ...repositories, storage: createSqlConversationStorage(repositories) };
   };
   try {
-    await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
-    await admin.raw("CREATE DATABASE ??", [databaseName]);
     const f = await connect();
     await transcriptsMigration.up(f.db);
     await withdrawnDraftColumnMigration.up(f.db);
@@ -113,24 +111,19 @@ test("the SQL conversation storage keeps its contract, cache and summary on MySQ
   } finally {
     for (const store of stores) await store.close();
     for (const client of clients) await client.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
-    await admin.destroy();
   }
 });
 
 test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, in its own column, with every migration the package ships", {
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
-}, async () => {
-  const environment = process.env;
-  const databaseName = `${environment.TEST_DB_NAME}_assistant_drafts`;
-  const connection = { host: environment.DB_HOST, port: Number(environment.DB_PORT), user: environment.DB_USER,
-    password: environment.DB_PASSWORD };
-  const admin = knex({ client: "mysql2", connection });
+}, async (t) => {
+  // A lettered copy of TEST_DB_NAME the test claims, empty, dropped after it.
+  const claimed = await createPackageTestKnex(t, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
+  const { host, port, user, password, database: databaseName } = claimed.client.config.connection;
+  const connection = { host, port, user, password };
   let db;
   let store;
   try {
-    await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
-    await admin.raw("CREATE DATABASE ?? CHARACTER SET utf8mb4", [databaseName]);
     db = knex({ client: "mysql2", connection: { ...connection, database: databaseName } });
     // The package's migrations as an application's migrate run applies them: every file, in knex's order.
     await db.migrate.latest({ directory: fileURLToPath(new URL("../migrations", import.meta.url)), loadExtensions: [".cjs"] });
@@ -145,7 +138,5 @@ test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, in its own col
   } finally {
     await store?.close();
     await db?.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
-    await admin.destroy();
   }
 });

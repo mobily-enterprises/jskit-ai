@@ -134,6 +134,8 @@ const AssistantFeature = defineFeature({
     });
   },
   boot({ conversationRuntime, conversationAccess, realtime, events, config, env, workspaces, logger }, { outputs }) {
+    // Every action is registered by now, so a surface whose always-available actions outnumber its slots stops here.
+    outputs.assistant.toolCatalog?.checkAlwaysAvailableSlots();
     if (!conversationRuntime || !realtime) return;
     const state = subscriptionLifecycle.get(outputs.assistant);
     state.release = registerConversationSubscriptions({

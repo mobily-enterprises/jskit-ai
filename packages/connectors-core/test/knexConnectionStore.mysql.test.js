@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import test from "node:test";
-import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import migration from "../migrations/connectors_core_initial.cjs";
 import { createCredentialProtection, createKnexConnectionStore } from "../src/server/storage.js";
 
@@ -13,22 +12,10 @@ import { createCredentialProtection, createKnexConnectionStore } from "../src/se
 // answers, which parts of a scope count, rollback of a disconnect and of a failed seal, attempt keys, the newest
 // attempt, and pruning's count and boundary.
 
-// The runtime's own MySQL connection settings (database-runtime's resolveKnexConnectionFromEnvironment).
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 
-/** A migrated database of the test's own, beside TEST_DB_NAME, dropped after the test. */
-async function ownDatabase(context, suffix) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name, ...RUNTIME_MYSQL }, pool: { min: 0, max: 4 } });
-  context.after(async () => {
-    await knex.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.destroy();
-  });
+/** A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), migrated, dropped after the test. */
+async function ownDatabase(context) {
+  const knex = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   await migration.up(knex);
   return knex;
 }
@@ -40,7 +27,7 @@ const read = (store, at) => store.withConnection(at, async ({ connection }) => c
 
 test("the store needs the application's Knex and credential protection, and answers what each call's work returns", async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_conn_values");
+  const knex = await ownDatabase(context);
   assert.throws(() => createKnexConnectionStore({ knex: {}, protection }), { name: "TypeError", message: "createKnexConnectionStore requires the application's Knex instance." });
   assert.throws(() => createKnexConnectionStore({ knex }), { name: "TypeError", message: "Connector storage requires credential protection." });
   assert.throws(() => createKnexConnectionStore({ knex, protection: { seal: async () => "" } }), { name: "TypeError", message: "Connector storage requires credential protection." });
@@ -67,7 +54,7 @@ test("the store needs the application's Knex and credential protection, and answ
 
 test("a connection is the owner's application, subject and integration, and nothing else in the scope", async (context) => {
   requireTestDatabase(process.env);
-  const store = createKnexConnectionStore({ knex: await ownDatabase(context, "da_conn_scope"), protection });
+  const store = createKnexConnectionStore({ knex: await ownDatabase(context), protection });
   await store.withConnection(scope, ({ save }) => save({ account: "calendar-a" }));
   await store.withConnection({ owner, integrationId: "mail" }, ({ save }) => save({ account: "mail-a" }));
 
@@ -82,7 +69,7 @@ test("a connection is the owner's application, subject and integration, and noth
 
 test("a failed disconnect or a failed seal keeps the connection and its attempts as they were", async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_conn_rollback");
+  const knex = await ownDatabase(context);
   const store = createKnexConnectionStore({ knex, protection });
   const attempt = { state: "pending-state", codeVerifier: "verifier", expiresAt: Date.now() + 60_000 };
   await store.withConnection(scope, async ({ save, putAttempt }) => {
@@ -117,7 +104,7 @@ test("a failed disconnect or a failed seal keeps the connection and its attempts
 
 test("first uses of new connections at once each create their row once and run their work once", { timeout: 20_000 }, async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_conn_race");
+  const knex = await ownDatabase(context);
   const store = createKnexConnectionStore({ knex, protection });
   const slots = ["one", "two", "three"].map((integrationId) => ({ ...scope, integrationId }));
   let runs = 0;
@@ -138,7 +125,7 @@ test("first uses of new connections at once each create their row once and run t
 
 test("an attempt is keyed by its state alone, the newest live one is answered, and consuming takes it once", async (context) => {
   requireTestDatabase(process.env);
-  const store = createKnexConnectionStore({ knex: await ownDatabase(context, "da_conn_attempts"), protection });
+  const store = createKnexConnectionStore({ knex: await ownDatabase(context), protection });
   const now = Date.now();
   const older = { state: "older", expiresAt: now + 10_000, owner, integrationId: "calendar" };
   const newer = { state: "newer", expiresAt: now + 20_000, owner, integrationId: "calendar" };
@@ -170,7 +157,7 @@ test("an attempt is keyed by its state alone, the newest live one is answered, a
 
 test("pruning removes every connection's attempts that expired by `before`, inclusive, and answers how many", async (context) => {
   requireTestDatabase(process.env);
-  const store = createKnexConnectionStore({ knex: await ownDatabase(context, "da_conn_prune"), protection });
+  const store = createKnexConnectionStore({ knex: await ownDatabase(context), protection });
   const before = Date.now() + 60_000;
   const otherScope = { owner: { ...owner, subjectId: "user-b" }, integrationId: "mail" };
   assert.equal(await store.pruneExpiredAttempts({ before }), 0, "nothing to prune");

@@ -2187,7 +2187,7 @@ Exports
 
 ### `src/server/lib/serviceToolCatalog.js`
 Exports
-- `createServiceToolCatalog(actions, { isActionAvailable, barredActionIds = [], skipActionPrefixes = [], maxDirectTools: rawMaxDirectTools = DEFAULT_MAX_DIRECT_TOOLS, discoveryPageSize: rawDiscoveryPageSize = DEFAULT_DISCOVERY_PAGE_SIZE, maxToolArgumentBytes: rawMaxToolArgumentBytes = DEFAULT_MAX_TOOL_ARGUMENT_BYTES, maxToolResultBytes: rawMaxToolResultBytes = DEFAULT_MAX_TOOL_RESULT_BYTES, maxToolCalls: rawMaxToolCalls, includeActionsWithoutOutput = false } = {})`
+- `createServiceToolCatalog(actions, { isActionAvailable, barredActionIds = [], skipActionPrefixes = [], maxDirectTools: rawMaxDirectTools = DEFAULT_MAX_DIRECT_TOOLS, maxAlwaysAvailableTools = DEFAULT_MAX_ALWAYS_AVAILABLE_TOOLS, discoveryPageSize: rawDiscoveryPageSize = DEFAULT_DISCOVERY_PAGE_SIZE, maxToolArgumentBytes: rawMaxToolArgumentBytes = DEFAULT_MAX_TOOL_ARGUMENT_BYTES, maxToolResultBytes: rawMaxToolResultBytes = DEFAULT_MAX_TOOL_RESULT_BYTES, maxToolCalls: rawMaxToolCalls, includeActionsWithoutOutput = false } = {})`
 - `DEFAULT_MAX_TOOL_ARGUMENT_BYTES`
 - `DEFAULT_MAX_TOOL_RESULT_BYTES`
 - `DISCOVERY_TOOL_DESCRIPTORS`
@@ -2196,7 +2196,6 @@ Local functions
 - `normalizeNonNegativeInteger(value, fallback)`
 - `createToolError(status, code, message)`
 - `ensureToolArgumentsSize(argumentsText, maxBytes)`
-- `normalizeActionLookupKey(actionId, version)`
 - `normalizeDiscoveryQuery(value)`
 - `encodeDiscoveryCursor(offset, query)`
 - `decodeDiscoveryCursor(value, query)`
@@ -2206,6 +2205,8 @@ Local functions
 - `applicationRefusal(error)`
 - `canInvokeMethod(permission, context)`
 - `stripWorkspaceSlugFromSchema(schema, context = {})`
+- `summarizeFieldType(property = {})`
+- `summarizeInput(inputSchema)`
 - `canUseToolOnSurface(entry = {}, context = {})`
 - `reportNoToolFailure()`
 - `resultOwner(context)`

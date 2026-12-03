@@ -184,7 +184,8 @@ test("the auth surface pattern ships the managed-preview login as standard", () 
   const pattern = readFileSync(new URL("../patterns/auth-surface/PATTERN.md", import.meta.url), "utf8");
   const executable = new URL("../patterns/auth-surface/example/tools/preview-identity", import.meta.url);
 
-  assert.equal(statSync(executable).mode & 0o111, 0o111);
+  // Git keeps only the owner's execute bit; a checkout's umask decides the rest.
+  assert.equal(statSync(executable).mode & 0o100, 0o100);
   const source = readFileSync(executable, "utf8");
   assert.match(source, /runManagedPreviewIdentityCommand\(\{\n {2}protocol: /u);
   assert.match(source, /localHostnames: /u);

@@ -723,8 +723,8 @@ assistantServer: {
 ```
 
 A turn makes at most 32 application tool calls. A surface whose assistant works
-across a large action catalogue, where each action takes a discovery, a contract
-and an execution call, raises its own limit, from 1 to 1000:
+across a large action catalogue, where an action takes a search and an
+execution call, raises its own limit, from 1 to 1000:
 
 ```js
 assistantServer: {
@@ -749,8 +749,8 @@ assistantServer: {
 They are on when `answerChecks` is absent or `true`. The assistant's settings
 screen does not show this setting; it is configuration only.
 
-A malformed `maxToolArgumentBytes`, `maxToolResultBytes`, `maxToolCalls` or
-`answerChecks` stops the server from starting, with a message naming the key. Calls are counted one by
+A malformed `maxToolArgumentBytes`, `maxToolResultBytes`, `maxToolCalls`,
+`maxAlwaysAvailableTools` or `answerChecks` stops the server from starting, with a message naming the key. Calls are counted one by
 one, since a model may ask for several in one step. Near the limit the API engine
 runs one final step without tools, and the model answers from what it has
 gathered and says what it could not check; no call past the limit runs, and only
@@ -928,8 +928,17 @@ Applications do not need an assistant discovery or CRUD transformation bridge.
 
 Up to 32 authorized actions remain direct tools. For a larger authorized
 catalog, the runtime automatically exposes compact paged action search, exact
-one-action contract lookup, and contract-gated execution tools. Search returns
-at most 20 compact matches and never includes schemas. Tool arguments and
+one-action contract lookup, and execution tools. Search returns at most 20
+compact matches and never includes schemas: each match carries its input in one
+line instead (`input`, such as `tariffId: string (required), amount: number
+(required), note: string or null`), each top-level field with the type the
+action declares, the required ones marked. Execution needs no contract read
+first: the action checks its input as it always does, and input it refuses
+(`ACTION_VALIDATION_FAILED`) comes back with its validation errors and the
+action's exact contract in `error.contract`, so the next call can be right. The
+contract tool stays for a model that wants the whole contract first. A model that
+knows an action's input from the search result, or from the application's
+instructions, runs it in one call after the search. Tool arguments and
 results are byte-bounded; an oversized result returns a controlled error so it
 cannot overflow assistant transcript storage. Empty tool arguments mean no
 input; any other arguments must be one JSON object, so truncated JSON, arrays
@@ -937,7 +946,8 @@ and scalars return `assistant_tool_arguments_invalid` without running the action
 
 The runtime tells the model that discovery tools are entry points into the
 authorized action catalog. Before claiming a capability or dataset is missing,
-it must search or browse that catalog and inspect relevant action contracts.
+it must search or browse that catalog, and read an action's contract when its
+input line does not say enough.
 Search matches every supplied word literally against action IDs, kinds, and
 descriptions. If user terminology finds no match, the model is instructed to
 try broader resource or operation terms such as `list` or `query`, or omit
@@ -967,9 +977,22 @@ extensions: {
 ```
 
 The catalog exposes at most eight authorized `alwaysAvailable` actions beside
-the three discovery tools. Permission, surface, channel, actor, and trusted
-workspace enforcement remain unchanged. Other actions still require contract
-lookup before discovery-mode execution.
+the three discovery tools. A surface that needs more room raises its own slots,
+from 1 to 100:
+
+```js
+assistantServer: {
+  admin: { aiIntegrationId: "assistant", maxAlwaysAvailableTools: 12 }
+}
+```
+
+When more actions on an assistant surface ask for a slot (its `alwaysAvailable`
+and `unsaved` actions) than it has, the server does not start, and the error
+names them: "3 actions ask to be offered directly beside action discovery on
+surface admin, which has 2 slots (maxAlwaysAvailableTools): ...". The count
+covers every action the surface could offer, whatever a person may run, so no
+person's tool set silently leaves out whichever come last. Permission, surface,
+channel, actor, and trusted workspace enforcement remain unchanged.
 
 An action whose call must not outlive the reply declares itself unsaved. For
 example, listing the anonymous surveys open to a person: a saved "listed the
@@ -992,7 +1015,7 @@ the same way in every reply, that its call and result are kept only for this
 reply, so a later reply calls it again when it needs it. The catalogue marks the
 tool `unsaved: true`, so an app test can assert it. Only the API engine offers
 it, and only as a direct tool (ahead of `alwaysAvailable` actions beside
-discovery, within the same eight); discovery never finds it. The Claude, Codex
+discovery, within the same slots); discovery never finds it. The Claude, Codex
 and OpenCode engines save every tool call in their own history, so they never
 offer it ([unsaved tools](./assistant-conversation.md#unsaved-tools)).
 

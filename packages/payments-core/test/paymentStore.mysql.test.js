@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { migratePayments } from "./support/migrations.js";
 import { createPaymentService } from "../src/server/service.js";
 import { validatePaymentConfiguration } from "../src/shared/configuration.js";
@@ -14,22 +13,10 @@ import { createTestPaymentStore } from "./support/paymentStore.js";
 // that work on one account or catalogue runs one at a time and rolls back as a whole, its row's creation included; and
 // the errors it gives.
 
-// The runtime's own MySQL connection settings (database-runtime's resolveKnexConnectionFromEnvironment).
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 
-/** A migrated database of the test's own, beside TEST_DB_NAME, dropped after the test. */
-async function ownDatabase(context, suffix) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name, ...RUNTIME_MYSQL }, pool: { min: 0, max: 6 } });
-  context.after(async () => {
-    await knex.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.destroy();
-  });
+/** A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), migrated, dropped after the test. */
+async function ownDatabase(context) {
+  const knex = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   await migratePayments(knex);
   return knex;
 }
@@ -57,7 +44,7 @@ function gate() {
 
 test("the payment table resources declare exactly the foreign keys the migration creates", async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_payments_keys");
+  const knex = await ownDatabase(context);
   const resources = PAYMENT_TABLES.map(({ resource }) => resource);
   const tables = resources.map((resource) => resource.tableName);
   assert.deepEqual(await checkForeignKeys({ knex, resources, tables }), { missing: [], undeclared: [] });
@@ -65,7 +52,7 @@ test("the payment table resources declare exactly the foreign keys the migration
 
 test("the store refuses incomplete scopes and identities before any work runs", async (context) => {
   requireTestDatabase(process.env);
-  const store = await createTestPaymentStore(await ownDatabase(context, "da_pay_refusals"));
+  const store = await createTestPaymentStore(await ownDatabase(context));
   assert.ok(Object.isFrozen(store));
   assert.deepEqual(Object.keys(store), ["inspect", "withAccount", "bindCustomer", "resolveCustomer", "inspectCatalogue", "withCatalogue", "inspectTopUp", "createTopUp", "withTopUp"]);
 
@@ -102,7 +89,7 @@ test("the store refuses incomplete scopes and identities before any work runs", 
 
 test("an account starts empty, keeps the state its work leaves as JSON, and answers what the work returns", async (context) => {
   requireTestDatabase(process.env);
-  const store = await createTestPaymentStore(await ownDatabase(context, "da_pay_account"));
+  const store = await createTestPaymentStore(await ownDatabase(context));
   const scope = subject("tenant-a");
 
   const fresh = await store.inspect(scope);
@@ -135,7 +122,7 @@ test("an account starts empty, keeps the state its work leaves as JSON, and answ
 
 test("entries are recorded once per reference, read back by find, and belong to their own account", async (context) => {
   requireTestDatabase(process.env);
-  const store = await createTestPaymentStore(await ownDatabase(context, "da_pay_entries"));
+  const store = await createTestPaymentStore(await ownDatabase(context));
   const scope = subject("tenant-a");
 
   await store.withAccount(scope, async ({ find, record }) => {
@@ -173,7 +160,7 @@ test("entries are recorded once per reference, read back by find, and belong to 
 
 test("work that fails rolls back its state and entries, and its error reaches the caller unchanged", async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_pay_rollback");
+  const knex = await ownDatabase(context);
   const store = await createTestPaymentStore(knex);
   const scope = subject("tenant-a");
   await store.withAccount(scope, async ({ state, record }) => {
@@ -207,7 +194,7 @@ test("work that fails rolls back its state and entries, and its error reaches th
 
 test("a reference granted again answers duplicate: true, also when two first grants on a new account race", { timeout: 20_000 }, async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_pay_duplicate");
+  const knex = await ownDatabase(context);
   const store = await createTestPaymentStore(knex);
   const configuration = validatePaymentConfiguration({
     integrations: { billing: { provider: "stripe", accountMode: "shared", authentication: { method: "api-key", secretRef: "env:STRIPE_KEY" } } },
@@ -238,7 +225,7 @@ test("a reference granted again answers duplicate: true, also when two first gra
 
 test("the hot path: inspect is one read, and work on an existing account locks it once and writes only a changed state", async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_pay_statements");
+  const knex = await ownDatabase(context);
   const store = await createTestPaymentStore(knex);
   const scope = subject("tenant-a");
   await store.withAccount(scope, async ({ state, record }) => {
@@ -269,7 +256,7 @@ test("the hot path: inspect is one read, and work on an existing account locks i
 
 test("work on one account runs one at a time, while other accounts, the catalogue and plain reads go on", { timeout: 20_000 }, async (context) => {
   requireTestDatabase(process.env);
-  const store = await createTestPaymentStore(await ownDatabase(context, "da_pay_serial"));
+  const store = await createTestPaymentStore(await ownDatabase(context));
   const scope = subject("tenant-a");
   const other = subject("tenant-b");
   await store.withAccount(scope, async ({ state }) => {
@@ -313,7 +300,7 @@ test("work on one account runs one at a time, while other accounts, the catalogu
 
 test("a provider customer binds to one subject per merchant: the first binding wins and a different one is refused", { timeout: 20_000 }, async (context) => {
   requireTestDatabase(process.env);
-  const store = await createTestPaymentStore(await ownDatabase(context, "da_pay_customers"));
+  const store = await createTestPaymentStore(await ownDatabase(context));
 
   assert.equal(await store.resolveCustomer(merchant, "cus_1"), null);
   assert.equal(await store.bindCustomer(merchant, "cus_1", "tenant-a"), undefined);
@@ -353,7 +340,7 @@ test("a provider customer binds to one subject per merchant: the first binding w
 
 test("a merchant's catalogue starts empty, keeps what its work leaves, rolls back on failure and is shared by the merchant's subjects", { timeout: 20_000 }, async (context) => {
   requireTestDatabase(process.env);
-  const store = await createTestPaymentStore(await ownDatabase(context, "da_pay_catalogue"));
+  const store = await createTestPaymentStore(await ownDatabase(context));
 
   const fresh = await store.inspectCatalogue(merchant);
   assert.deepEqual(fresh, EMPTY_CATALOGUE);

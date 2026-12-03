@@ -45,6 +45,7 @@ test("assistant server config resolves per-surface AI config without app-level g
     maxToolArgumentBytes: null,
     maxToolResultBytes: null,
     maxToolCalls: null,
+    maxAlwaysAvailableTools: null,
     answerChecks: true,
     settingsUpdatePermission: null
   });
@@ -102,6 +103,20 @@ test("assistantServer.<surface>.answerChecks turns a surface's answer checks off
     assert.throws(() => resolve(invalid), {
       name: "TypeError",
       message: "assistantServer.planner.answerChecks must be true or false."
+    }, String(invalid));
+  }
+});
+
+test("assistantServer.<surface>.maxAlwaysAvailableTools sets the actions a surface offers beside discovery, from 1 to 100", () => {
+  const resolve = value => resolveAssistantServerConfig({ assistantServer: { planner: { maxAlwaysAvailableTools: value } } }, "planner");
+  assert.equal(resolve(undefined).maxAlwaysAvailableTools, null, "Absent, the surface keeps the catalogue's 8");
+  assert.equal(resolve(1).maxAlwaysAvailableTools, 1);
+  assert.equal(resolve(12).maxAlwaysAvailableTools, 12);
+  assert.equal(resolve(100).maxAlwaysAvailableTools, 100);
+  for (const invalid of [0, -1, 1.5, "8", 101, null, true]) {
+    assert.throws(() => resolve(invalid), {
+      name: "TypeError",
+      message: "assistantServer.planner.maxAlwaysAvailableTools must be a whole number of actions from 1 to 100."
     }, String(invalid));
   }
 });

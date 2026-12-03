@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import migration from "../migrations/console_core_generic_initial.cjs";
 import { createRepository } from "../src/server/consoleSettings/consoleSettingsRepository.js";
@@ -12,24 +11,12 @@ import { createConsoleRuntime } from "../src/server/consoleRuntime.js";
 // runtime's services built on it, pinned before the repository moves onto a table resource: the singleton's shape, the
 // first owner winning, its refusals and errors, and joining a caller's transaction.
 
-// The runtime's own MySQL connection settings (database-runtime's resolveKnexConnectionFromEnvironment).
-const RUNTIME_MYSQL = Object.freeze({ supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" });
 const ISO_SECONDS = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000Z$/u;
 const LONG_AGO = "2001-02-03T04:05:06.000Z";
 
-/** A migrated database of the test's own, beside TEST_DB_NAME, dropped after the test. */
-async function ownDatabase(context, suffix) {
-  const name = `${requireTestDatabase(process.env)}_${suffix}`;
-  const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
-  const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-  await admin.raw("CREATE DATABASE ??", [name]);
-  const knex = knexLib({ client: "mysql2", connection: { ...server, database: name, ...RUNTIME_MYSQL }, pool: { min: 0, max: 4 } });
-  context.after(async () => {
-    await knex.destroy();
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.destroy();
-  });
+/** A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), migrated, dropped after the test. */
+async function ownDatabase(context) {
+  const knex = await createPackageTestKnex(context, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   await migration.up(knex);
   // Seeded long ago, so the repository's own updates of updated_at show.
   await knex("console_settings").where({ id: 1 }).update({ updated_at: "2001-02-03 04:05:06" });
@@ -48,7 +35,7 @@ const thisSecond = () => Math.floor(Date.now() / 1000) * 1000;
 
 test("the singleton answers its id, owner, empty settings and ISO timestamps", async (context) => {
   requireTestDatabase(process.env);
-  const repository = await repositoryOn(await ownDatabase(context, "da_console_shape"));
+  const repository = await repositoryOn(await ownDatabase(context));
   assert.ok(Object.isFrozen(repository));
   assert.deepEqual(Object.keys(repository), ["withTransaction", "getSingleton", "ensureOwnerUserId", "updateSingleton"]);
 
@@ -73,7 +60,7 @@ test("the singleton answers its id, owner, empty settings and ISO timestamps", a
 
 test("the first owner wins, the same answer comes back after, and anything but a positive id is refused", async (context) => {
   requireTestDatabase(process.env);
-  const repository = await repositoryOn(await ownDatabase(context, "da_console_owner"));
+  const repository = await repositoryOn(await ownDatabase(context));
 
   for (const userId of [0, -1, 1.5, "abc", "007", "", null, undefined, Number.MAX_SAFE_INTEGER + 1]) {
     await assert.rejects(repository.ensureOwnerUserId(userId), {
@@ -98,7 +85,7 @@ test("the first owner wins, the same answer comes back after, and anything but a
 
 test("two first owners at once both get the same winner", async (context) => {
   requireTestDatabase(process.env);
-  const repository = await repositoryOn(await ownDatabase(context, "da_console_race"));
+  const repository = await repositoryOn(await ownDatabase(context));
   const answers = await Promise.all([repository.ensureOwnerUserId(3), repository.ensureOwnerUserId(4)]);
   assert.equal(answers[0], answers[1]);
   assert.ok(["3", "4"].includes(answers[0]));
@@ -107,7 +94,7 @@ test("two first owners at once both get the same winner", async (context) => {
 
 test("the repository joins its caller's transaction: a rollback undoes the owner and the touch", async (context) => {
   requireTestDatabase(process.env);
-  const repository = await repositoryOn(await ownDatabase(context, "da_console_trx"));
+  const repository = await repositoryOn(await ownDatabase(context));
 
   const failure = new Error("rolled back");
   await assert.rejects(repository.withTransaction({}, async (txOptions) => {
@@ -127,7 +114,7 @@ test("the repository joins its caller's transaction: a rollback undoes the owner
 
 test("without its row, every call fails with the same plain error", async (context) => {
   requireTestDatabase(process.env);
-  const knex = await ownDatabase(context, "da_console_missing");
+  const knex = await ownDatabase(context);
   const repository = await repositoryOn(knex);
   await knex("console_settings").where({ id: 1 }).del();
   const missing = (error) => {
@@ -144,7 +131,7 @@ test("without its row, every call fails with the same plain error", async (conte
 
 test("the console runtime's services make the first signed-in user the owner and refuse everyone else", async (context) => {
   requireTestDatabase(process.env);
-  const repository = await repositoryOn(await ownDatabase(context, "da_console_runtime"));
+  const repository = await repositoryOn(await ownDatabase(context));
   const { services } = createConsoleRuntime({ consoleSettingsRepository: repository });
   const refused = (status, code, message) => (error) => {
     assert.equal(error.name, "AppError");

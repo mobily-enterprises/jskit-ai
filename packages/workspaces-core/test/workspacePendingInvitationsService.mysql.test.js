@@ -15,7 +15,7 @@ import { workspacesDatabase } from "./support/mysqlWorkspaces.js";
 // bootstrap and sign-up call, before the invite and membership stores move onto table resources: the pending list and
 // the public token view in each state, the sign-up context, accepting and refusing (what they save, repeated calls,
 // a membership that existed before), and the errors.
-const database = workspacesDatabase("da_ws_pending");
+const database = workspacesDatabase();
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 
 function servicesOf(db, acceptanceParticipant = noInviteAcceptanceParticipant, { anyAccount = false, notices = [] } = {}) {

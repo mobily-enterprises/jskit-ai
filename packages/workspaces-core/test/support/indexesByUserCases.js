@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { startTestFeatures } from "@jskit-ai/resource-runtime/test";
 import { UsersExtensionsProvider } from "@jskit-ai/users-core/server/UsersExtensionsProvider";
 import { UsersIdentityProvider } from "@jskit-ai/users-core/server/UsersIdentityProvider";
@@ -224,25 +224,9 @@ function serverOf(defaultPort) {
   return { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || defaultPort, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
 }
 
-/** A MariaDB/MySQL database named after TEST_DB_NAME with `suffix`, made for the test and dropped after it. */
-function openMysql(suffix) {
-  return async (t) => {
-    const name = `${requireTestDatabase(process.env)}_${suffix}`;
-    const server = { ...serverOf(3306), supportBigNumbers: true, bigNumberStrings: true, dateStrings: ["DATE"], timezone: "Z" };
-    const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-    const knex = knexLib({ client: "mysql2", connection: { ...server, database: name }, pool: { min: 0, max: 4 } });
-    t.after(async () => {
-      try {
-        await knex.destroy();
-        await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-      } finally {
-        await admin.destroy();
-      }
-    });
-    await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
-    await admin.raw("CREATE DATABASE ??", [name]);
-    return knex;
-  };
+/** A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), dropped after it. */
+function openMysql() {
+  return (t) => createPackageTestKnex(t, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
 }
 
 /** A PostgreSQL schema in TEST_DB_NAME named after it with `suffix`, made for the test and dropped after it. */

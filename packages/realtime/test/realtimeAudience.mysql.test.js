@@ -16,7 +16,7 @@ import { workspacesDatabase } from "../../workspaces-core/test/support/mysqlWork
 // scope it reads with from the event differently: which rooms an actor's sockets join (their active workspace
 // memberships, one read for many actors), how a revalidation follows a membership change, and which users an invite's
 // bootstrap audience reaches, read in the event's own scope.
-const database = workspacesDatabase("da_rt_audience");
+const database = workspacesDatabase();
 
 function audiencesOf(db) {
   const audiences = createAudienceContributors();

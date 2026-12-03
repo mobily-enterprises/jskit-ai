@@ -288,7 +288,8 @@ test("the provider receives collection guidance in direct and discovery modes", 
         assert.match(prompt, /count\/aggregate\/report for totals or summaries/u);
         assert.match(prompt, /broader terms such as list or query.*omit query to browse/u);
         assert.match(prompt, /one empty search or unrelated page does not establish that a capability is absent/u);
-        assert.match(prompt, /load assistant_action_contract before assistant_action_execute/u);
+        assert.match(prompt, /execute it with assistant_action_execute; load assistant_action_contract first only when its input line does not say enough/u);
+        assert.doesNotMatch(prompt, /load assistant_action_contract before assistant_action_execute/u);
       } else {
         assert.doesNotMatch(prompt, /assistant_action_search|assistant_action_contract|assistant_action_execute/u);
       }
