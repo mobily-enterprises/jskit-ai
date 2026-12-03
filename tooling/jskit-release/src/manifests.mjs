@@ -106,6 +106,10 @@ async function redundantReleaseManifests(repoRoot, rootJson) {
   const missing = [];
   for (const entry of entries.filter(value => !value.startsWith("!"))) {
     const folder = String(entry).replace(/^\.\//u, "").replace(/\/$/u, "");
+    if (!/[*?]/u.test(folder) && path.resolve(root, folder) === root) {
+      throw new Error(`package.json jskitRelease.manifests names ${entry}, which is the repository's root, not a module: the ` +
+        "root is always read as the root. Remove the entry.");
+    }
     if (!/[*?]/u.test(folder) && !existsSync(path.join(root, folder, "package.json"))) {
       missing.push(folder);
       continue;

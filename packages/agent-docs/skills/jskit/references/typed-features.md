@@ -1458,7 +1458,9 @@ declares what it runs:
   modules the app's own check reads: the `--manifest` files of its
   `jskit:check` script and of each such part. A part whose script is
   `jskit check` (with only `--manifest` files) is that check, and is not run
-  again; words for the last part when every part is that check are refused.
+  again; one with its own `env`, or npm `pre`/`post` scripts, is refused, as
+  they would never run. Words for the last part when every part is that check
+  are refused.
 - `parts` are the npm scripts of the whole check, run in order as
   `npm run <part>`; the first that fails ends the run with its exit status. A
   part given as an object gets its `env` settings, and only it does.

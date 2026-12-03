@@ -105,6 +105,18 @@ export function readVerifyConfig(projectRoot) {
       `whose default export names the other checkouts the run uses (${GUIDE}).`);
   }
   const checkParts = parts.filter(({ script }) => projectCheckManifests(scripts[script]) !== null).map(({ script }) => script);
+  // jskit verify runs the check itself, never through npm: a check part's env or npm hooks would silently not run.
+  for (const { script, env } of parts.filter((part) => checkParts.includes(part.script))) {
+    const unrun = [
+      ...(Object.keys(env).length > 0 ? [`env (${Object.keys(env).join(", ")})`] : []),
+      ...[`pre${script}`, `post${script}`].filter((hook) => typeof scripts[hook] === "string").map((hook) => `${hook} script`)
+    ];
+    if (unrun.length > 0) {
+      throw new Error(`jskitVerify.parts names ${script}, which is ${PROJECT_CHECK.command}: jskit verify runs that check first ` +
+        `itself, without a part's env or npm's pre${script} and post${script} scripts, so its ${unrun.join(" and ")} would never ` +
+        `run. Remove the part from jskitVerify.parts, and give what it needs a part of its own (${GUIDE}).`);
+    }
+  }
   const checkManifests = [...new Set([scripts["jskit:check"], ...checkParts.map((script) => scripts[script])]
     .flatMap((script) => (typeof script === "string" && projectCheckManifests(script)) || []))];
   return Object.freeze({

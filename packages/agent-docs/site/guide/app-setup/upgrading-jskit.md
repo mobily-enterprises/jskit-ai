@@ -90,7 +90,9 @@ folders its root's `jskitRelease.manifests` names (a module the application
 composes itself, into another application say, rather than installing it as an
 npm workspace) and the folders its `file:` dependencies name inside it,
 followed from module to module. A pattern never matches a folder inside
-`build`, `coverage`, `dist`, `tmp`, `node_modules` or a dot folder. Each entry
+`build`, `coverage`, `dist`, `tmp`, `node_modules` or a dot folder, and an
+entry that names the root (`.`) is refused: the root is always read as the
+root. Each entry
 of `jskitRelease.manifests` is a folder or a `*` pattern:
 
 ```json

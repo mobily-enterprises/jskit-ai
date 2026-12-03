@@ -146,6 +146,10 @@ async function readReleaseManifests(projectRoot, rootManifest) {
   const missing = [];
   for (const entry of entries.filter((value) => !value.startsWith("!"))) {
     const pattern = toPosixPath(entry).replace(/^\.\//u, "").replace(/\/$/u, "");
+    if (!/[*?]/u.test(pattern) && path.resolve(root, pattern) === root) {
+      throw new Error(`package.json jskitRelease.manifests names ${entry}, which is the app's root, not a module: the root ` +
+        "is always read as the root. Remove the entry.");
+    }
     let named;
     if (/[*?]/u.test(pattern)) {
       folders ||= (await collectNestedPackageJsonPaths(root)).map((file) => toPosixPath(path.relative(root, path.dirname(file))));
