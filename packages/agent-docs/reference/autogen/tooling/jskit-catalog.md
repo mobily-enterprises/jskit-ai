@@ -311,7 +311,9 @@ Local functions
 
 ### `scripts/mobile-build.mjs`
 Exports
-- `buildMobile({ appRoot, build = runVite })`
+- `MANIFEST_FILE`
+- `ZIP_FILE`
+- `buildMobile({ appRoot, build = runVite, buildNumber = "", signingKey = "", now = Date.now })`
 - `runBuild(argv)`
 Local functions
 - `usage()`
@@ -320,6 +322,19 @@ Local functions
 - `readApiBaseUrl(appRoot)`
 - `runVite(appRoot, args)`
 - `serviceWorkersIn(directory)`
+- `filesUnder(directory)`
+- `zipFiles(files)`
+- `nativeFingerprint(appRoot, packageJson)`
+- `fingerprintChanges(recorded, current)`
+- `writeLiveBundle({ appRoot, webDir, buildNumber, signingKey, now })`
+
+### `scripts/mobile-bundle.mjs`
+Exports
+- `generateBundleKey()`
+- `runMobileBundle(argv, { env = process.env, fetchImpl = globalThis.fetch, write = (text) => process.stdout.write(text) } = {})`
+Local functions
+- `parseOptions(args)`
+- `requireOptions(options, names)`
 
 ### `scripts/navigation.mjs`
 Exports

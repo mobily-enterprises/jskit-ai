@@ -508,6 +508,8 @@ Exports
 - `DEFAULT_GUARD_EVALUATOR_KEY`
 - `isNotFoundRoute`
 - `createComponentInteractionEmitter`
+- `pageHasUnsavedEdits`
+- `registerUnsavedEdits`
 
 ### `client/logging.js`
 Exports
@@ -607,6 +609,11 @@ Exports
 - `type ClientModuleEntry`
 - `type ShellGuardOptions`
 - `type ClientBootstrapHookContext`
+
+### `client/unsavedEdits.js`
+Exports
+- `pageHasUnsavedEdits()`
+- `registerUnsavedEdits(check)`
 
 ### `client/vite/clientBootstrapPlugin.js`
 Exports

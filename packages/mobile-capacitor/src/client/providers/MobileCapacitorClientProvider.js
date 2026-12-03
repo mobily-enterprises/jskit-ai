@@ -1,10 +1,10 @@
 import { defineAsyncComponent, h, readonly, ref } from "vue";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
-import { getClientAppConfig, resolveMobileConfig } from "@jskit-ai/kernel/client";
+import { getClientAppConfig, pageHasUnsavedEdits, resolveMobileConfig } from "@jskit-ai/kernel/client";
 import { createAppShell } from "../native/appShell.js";
 import { loadCapacitorBridge, nativePlugin } from "../native/pluginInterface.js";
 import { createGlobalCapacitorAppAdapter } from "../runtime/globalCapacitorAppAdapter.js";
-import { NO_APP_HEADERS, createCapacitorAwareFetch } from "../runtime/apiRequestClient.js";
+import { NO_APP_HEADERS, createCapacitorAwareFetch, resolveCapacitorAbsoluteHttpUrl } from "../runtime/apiRequestClient.js";
 import { createMobileCapacitorRuntime } from "../runtime/mobileCapacitorRuntime.js";
 import { SHARE_TARGET, createShareIn } from "../native/shareIn.js";
 import { WIDGET_BRIDGE, createSharedStore } from "../native/sharedStore.js";
@@ -12,6 +12,8 @@ import { LIVE_ACTIVITIES, createLiveActivities } from "../native/liveActivities.
 import { APP_SHORTCUTS, createAppShortcuts } from "../native/appShortcuts.js";
 import { createShareInbox } from "../runtime/shareIn.js";
 import { createCapacitorAwareOAuthLaunchClient } from "../runtime/oauthLaunchClient.js";
+import { LIVE_UPDATE, createLiveUpdate } from "../native/liveUpdate.js";
+import { createLiveUpdateRuntime } from "../runtime/liveUpdateRuntime.js";
 
 const GLOBAL_FETCH_RESTORE_KEY = Symbol.for("jskit.mobile.capacitor.restoreFetch");
 
@@ -25,21 +27,48 @@ function keepPageFetch() {}
  * @param {typeof globalThis} [options.globalObject]
  * @returns {() => void} Puts the page's own fetch back.
  */
+/** The app's own native version: config.mobile.ios.version or android.versionName. */
+function nativeVersionOf(appShell, config) {
+  return appShell.platform === "ios" ? config.ios.version : config.android.versionName;
+}
+
 /**
- * The headers every API request from the app carries: its native version and platform, which the server's version
- * floor reads. A web page sends none.
+ * The headers every API request from the app carries: its native version and platform, and the version of the bundle
+ * it runs once read, which the server's version floors read. A web page sends none.
  * @param {import("../types.js").AppShell} appShell
  * @param {import("../types.js").MobileConfig} config
+ * @param {{ version: string }} bundle The running bundle, whose version is read at startup.
  * @returns {Record<string, string>}
  */
-function appVersionHeaders(appShell, config) {
+function appVersionHeaders(appShell, config, bundle) {
   if (!appShell.native) {
     return NO_APP_HEADERS;
   }
   return {
     "x-jskit-platform": appShell.platform,
-    "x-jskit-app-version": appShell.platform === "ios" ? config.ios.version : config.android.versionName
+    "x-jskit-app-version": nativeVersionOf(appShell, config),
+    get "x-jskit-bundle-version"() {
+      return bundle.version;
+    }
   };
+}
+
+/** `config.mobile.liveUpdate`: the channel, the bundle key's public half, and how long away before a resume applies. */
+function liveUpdateSettings() {
+  const settings = getClientAppConfig().mobile?.liveUpdate || {};
+  const minutes = Number(settings.resumeAfterMinutes);
+  return Object.freeze({
+    channel: String(settings.channel || "production"),
+    publicKey: String(settings.publicKey || ""),
+    resumeAfterMinutes: Number.isFinite(minutes) && minutes >= 0 ? minutes : 15
+  });
+}
+
+/** The running bundle's version, from the jskit-bundle.json `jskit build --mobile` puts beside its screens. */
+async function readBundleFile() {
+  // readable-check: allow no-raw-network - platform object: reads the running bundle's own jskit-bundle.json from the app's local files; no server
+  const response = await globalThis.fetch(new URL("jskit-bundle.json", globalThis.document?.baseURI).href);
+  return String((await response.json())?.version || "");
 }
 
 /**
@@ -96,12 +125,38 @@ const MobileCapacitorClientProvider = defineProvider({
     const appShell = createAppShell({ bridge });
     const config = resolveMobileConfig(getClientAppConfig());
     const updateRequired = ref(false);
+    const bundle = { version: "" };
+    const liveUpdate = createLiveUpdate({ plugin: nativePlugin(bridge, LIVE_UPDATE) });
+    const liveUpdates = createLiveUpdateRuntime({
+      liveUpdate,
+      appShell,
+      settings: liveUpdateSettings(),
+      platform: appShell.platform,
+      nativeVersion: nativeVersionOf(appShell, config),
+      async readRunningVersion() {
+        bundle.version = await readBundleFile();
+        return bundle.version;
+      },
+      // readable-check: allow no-raw-network - platform object: the app-aware fetch this provider installs, which sends a server path to the app's server with its headers
+      fetchServer: (path, init) => globalThis.fetch(path, init),
+      serverAddress: (path) => resolveCapacitorAbsoluteHttpUrl(path, config.apiBaseUrl),
+      hasUnsavedEdits: pageHasUnsavedEdits,
+      onNativeUpdateRequired: () => {
+        updateRequired.value = true;
+      },
+      now: Date.now,
+      logger: console
+    });
     const restoreFetch = installCapacitorAwareGlobalFetch({
       adapter,
       apiBaseUrl: config.apiBaseUrl,
-      appHeaders: appVersionHeaders(appShell, config),
-      onUpdateRequired: () => {
-        updateRequired.value = true;
+      appHeaders: appVersionHeaders(appShell, config, bundle),
+      onUpdateRequired: (update) => {
+        if (update === "bundle") {
+          void liveUpdates.forceUpdate();
+        } else {
+          updateRequired.value = true;
+        }
       }
     });
     // Not frozen: updateRequired is Vue state, which reactive() and proxyRefs() need extensible.
@@ -128,6 +183,10 @@ const MobileCapacitorClientProvider = defineProvider({
       }),
       liveActivities: createLiveActivities({ plugin: nativePlugin(bridge, LIVE_ACTIVITIES), platform: appShell.platform }),
       appShortcuts: createAppShortcuts({ plugin: nativePlugin(bridge, APP_SHORTCUTS) }),
+      // The app's live bundles (mobile-live-updates-core on the server): the plugin's interface, and the runtime that
+      // checks, downloads and applies them.
+      liveUpdate,
+      liveUpdates,
       config,
       updateRequired: readonly(updateRequired),
       oauthLaunch: createCapacitorAwareOAuthLaunchClient({
@@ -141,6 +200,11 @@ const MobileCapacitorClientProvider = defineProvider({
       const { default: AppUpdateRequired } = await import("../components/AppUpdateRequired.vue");
       return { render: () => h(AppUpdateRequired, { mobile }) };
     }));
+    // The "Updating…" screen while a bundle below the server's floor is replaced.
+    components.register("mobile.web.updating", defineAsyncComponent(async () => {
+      const { default: AppUpdating } = await import("../components/AppUpdating.vue");
+      return { render: () => h(AppUpdating, { mobile }) };
+    }));
     return { mobile };
   },
   /**
@@ -148,6 +212,7 @@ const MobileCapacitorClientProvider = defineProvider({
    * @param {{ outputs: { mobile: import("../types.js").MobileCapability } }} lifecycle
    */
   shutdown(_dependencies, { outputs }) {
+    outputs.mobile.liveUpdates.stop();
     outputs.mobile.restoreFetch();
   }
 });
@@ -203,8 +268,14 @@ const MobileCapacitorRuntimeProvider = defineProvider({
    * @param {unknown} _dependencies
    * @param {{ outputs: { mobileRuntime: import("../types.js").MobileCapacitorRuntime } }} lifecycle
    */
-  async boot(_dependencies, { outputs }) {
+  async boot({ mobile, router }, { outputs }) {
     await outputs.mobileRuntime.initialize();
+    // Live updates check in the background; once the first screen is up (the router's first navigation, which waited
+    // for the session check), the running bundle has started well.
+    void mobile.liveUpdates.start();
+    void router.isReady().then(() => mobile.liveUpdates.markReady()).catch((error) => {
+      console.warn("Live update ready() failed.", error);
+    });
   },
   /**
    * @param {unknown} _dependencies

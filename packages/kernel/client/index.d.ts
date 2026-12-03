@@ -101,3 +101,9 @@ export function createComponentInteractionEmitter(
   emitInteraction: (type: string, payload?: Record<string, any>) => void;
   invokeAction: (actionName: string, payload: any, callback?: () => Promise<any> | any) => Promise<void>;
 }>;
+
+/** Adds a form's unsaved-edits check to the page's; the function it answers removes it. */
+export function registerUnsavedEdits(check: () => boolean): () => void;
+
+/** Whether any form on the page holds edits the person has not saved. */
+export function pageHasUnsavedEdits(): boolean;

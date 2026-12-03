@@ -18,3 +18,4 @@ export {
 } from "./shellBootstrap.js";
 export { DEFAULT_GUARD_EVALUATOR_KEY, isNotFoundRoute } from "./shellRouting.js";
 export { createComponentInteractionEmitter } from "./componentInteraction.js";
+export { pageHasUnsavedEdits, registerUnsavedEdits } from "./unsavedEdits.js";

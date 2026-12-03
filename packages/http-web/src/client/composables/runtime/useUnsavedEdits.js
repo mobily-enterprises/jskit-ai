@@ -1,4 +1,5 @@
-import { computed, ref, shallowRef, toRaw } from "vue";
+import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, toRaw } from "vue";
+import { registerUnsavedEdits } from "@jskit-ai/kernel/client";
 
 // A list or a plain record holds field values; any other object, such as a Date or a File, is one value.
 function isPlainRecord(value) {
@@ -90,6 +91,11 @@ function useUnsavedEdits({ model }) {
     const keys = new Set([...Object.keys(model), ...Object.keys(taken.value)]);
     return [...keys].some((key) => !sameValue(model[key], taken.value[key]));
   });
+
+  // The page asks every form before anything replaces it (a live update's reload); the form answers while its scope lives.
+  if (getCurrentScope()) {
+    onScopeDispose(registerUnsavedEdits(() => hasUnsavedEdits.value));
+  }
 
   // The form's fields become `values`, with no conflict left.
   function restore(values) {

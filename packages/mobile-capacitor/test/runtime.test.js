@@ -788,6 +788,29 @@ test("app API requests carry the app's version headers and a 426 reports that an
   });
 });
 
+test("a 426 says which update it asks for: the bundle's when the server names it, the store's otherwise", async () => {
+  const updates = [];
+  let bundleVersion = "";
+  const answers = [new Headers({ "x-jskit-update-required": "bundle" }), new Headers({ "x-jskit-update-required": "native" }), new Headers()];
+  const sentVersions = [];
+  const capacitorFetch = createCapacitorAwareFetch({
+    fetchImpl: async (input, init) => {
+      sentVersions.push(new Headers(init.headers).get("x-jskit-bundle-version"));
+      return new Response("{}", { status: 426, headers: answers.shift() });
+    },
+    adapter: { available: true },
+    apiBaseUrl: "https://api.example.com",
+    appHeaders: { "x-jskit-platform": "ios", get "x-jskit-bundle-version"() { return bundleVersion; } },
+    onUpdateRequired: (update) => updates.push(update)
+  });
+  await capacitorFetch("/api/things");
+  bundleVersion = "2.3.0.7";
+  await capacitorFetch("/api/things");
+  await capacitorFetch("/api/things");
+  assert.deepEqual(updates, ["bundle", "native", "native"]);
+  assert.deepEqual(sentVersions, ["", "2.3.0.7", "2.3.0.7"], "the bundle's version once the app has read it");
+});
+
 test("the app shell opens Google Play's in-app update, else the store page, and falls back to the app launcher", async () => {
   const calls = [];
   const appUpdate = (updateAvailability) => ({

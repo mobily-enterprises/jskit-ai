@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { computed, createSSRApp, effectScope, h, nextTick, reactive, ref } from "vue";
+import { pageHasUnsavedEdits } from "@jskit-ai/kernel/client";
 import { useAddEditCore } from "../src/client/composables/runtime/useAddEditCore.js";
 import { useEndpointResource } from "../src/client/composables/runtime/useEndpointResource.js";
 
@@ -69,6 +70,7 @@ function editForm(t, { records, recordId = "1" }) {
     server,
     saves,
     model,
+    scope,
     form,
     queryClient,
     id,
@@ -298,4 +300,14 @@ test("a record another read hands the form, as a settings page's shared read doe
   assert.equal(fixture.model.title, "Dune (draft)");
   assert.equal(fixture.model.author, "Frank Herbert");
   assert.deepEqual(fixture.form.conflicts.value, [{ key: "title", value: "Dune Messiah" }]);
+});
+
+test("the page has unsaved edits while a form does, and not once the form is gone", async (t) => {
+  const { model, scope } = editForm(t, { records: { 1: DUNE } });
+  await settle();
+  assert.equal(pageHasUnsavedEdits(), false);
+  model.title = "Dune (draft)";
+  assert.equal(pageHasUnsavedEdits(), true);
+  scope.stop();
+  assert.equal(pageHasUnsavedEdits(), false);
 });

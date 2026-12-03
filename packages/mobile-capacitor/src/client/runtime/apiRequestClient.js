@@ -127,7 +127,8 @@ function withAppHeaders(input, init, appHeaders) {
  * @param {import("../types.js").CapacitorAppAdapter} options.adapter
  * @param {string} [options.apiBaseUrl]
  * @param {Record<string, string>} [options.appHeaders] Headers every API request carries, such as the app's version.
- * @param {() => void} [options.onUpdateRequired] Called when the server answers 426: this app version is too old.
+ * @param {(update: "native" | "bundle") => void} [options.onUpdateRequired] Called when the server answers 426, with
+ *   the update it asks for (`x-jskit-update-required`): a store update of the app, or its live bundle.
  */
 function createCapacitorAwareFetch({
   // readable-check: allow no-raw-network - platform object: the page's own fetch, which this wrapper sends the app's server requests through with the server's address and the app's headers
@@ -156,7 +157,7 @@ function createCapacitorAwareFetch({
     const sentInit = appHeaders === NO_APP_HEADERS ? init : withAppHeaders(input, init, appHeaders);
     const response = await fetchImpl(normalizedInput.rebuild(resolvedUrl), sentInit);
     if (response.status === 426) {
-      onUpdateRequired();
+      onUpdateRequired(response.headers.get("x-jskit-update-required") === "bundle" ? "bundle" : "native");
     }
     return response;
   };

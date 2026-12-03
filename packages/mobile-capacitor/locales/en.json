@@ -32,6 +32,10 @@
       },
       "sharedStore": {
         "tooLarge": "The value for {key} is over {maxKb} KB; widgets read small values only."
+      },
+      "updating": {
+        "title": "Updating…",
+        "body": "Getting the latest version of this app's screens. It starts again in a moment."
       }
     }
   }

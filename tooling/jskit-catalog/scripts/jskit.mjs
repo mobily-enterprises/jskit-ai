@@ -13,6 +13,7 @@ import {
 } from "./i18n.mjs";
 import { formatAgentsBlockWrite, writeAgentsBlock } from "./agents-block.mjs";
 import { runBuild } from "./mobile-build.mjs";
+import { runMobileBundle } from "./mobile-bundle.mjs";
 import { runStorePurchases } from "./store-purchases.mjs";
 import { serveBrowserTestTarget } from "./browser-test-server.mjs";
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
@@ -37,7 +38,8 @@ function usage() {
     "  jskit i18n export <locale> [--root <path>]",
     "  jskit i18n check <locale> [--root <path>]",
     "  jskit package nix [--root <path>]",
-    "  jskit build --mobile [--root <path>]",
+    "  jskit build --mobile [--root <path>] [--build-number <n>]",
+    "  jskit mobile-bundle keygen|publish|withdraw|pin|unpin|pause|resume|status ...",
     "  jskit store-purchases reconcile --source app_store|google_play --report <file> --server <url> --as <user> --from <date> --before <date>",
     "  jskit test [node options] [files or globs]",
     "  jskit test --list [node options] [files or globs]",
@@ -114,7 +116,12 @@ function usage() {
     "               writes nothing when the lock names a dependency it cannot fetch that way (git, a local file, no",
     "               integrity hash), the app has no start script, or a package.nix it did not write is there.",
     "  build        --mobile: the app's screens for its Capacitor app, with Vite's relative base and mobile mode,",
-    "               into capacitor.config.json's webDir, calling config.mobile.apiBaseUrl; no service worker.",
+    "               into capacitor.config.json's webDir, calling config.mobile.apiBaseUrl; no service worker. With",
+    "               package.json's jskit.mobile.minNativeVersion, also the live bundle: mobile-bundle.zip and",
+    "               mobile-bundle.manifest.json, signed with MOBILE_BUNDLE_SIGNING_KEY; it fails when native code changed",
+    "               and minNativeVersion was not raised.",
+    "  mobile-bundle  keygen: a new bundle key. publish, withdraw, pin, unpin, pause, resume, status: the app's live",
+    "               bundles on its server (a service key in JSKIT_SERVICE_KEY, acting as --as).",
     "  store-purchases  reconcile: sends a store's downloaded financial report to the app's server (a service key in",
     "               JSKIT_SERVICE_KEY, acting as --as), which matches it with its purchase ledger; prints the differences.",
     "  test         Run node --test with these arguments, test files in parallel within the machine's test budget:",
@@ -179,7 +186,8 @@ function parseArgs(argv = []) {
     ? "help"
     : commandArgument;
   if (command === "test" || command === "browser-test-server" || command === "migration-history" || command === "verify" ||
-    command === "verify-pass" || command === "build" || command === "store-purchases") {
+    command === "verify-pass" || command === "build" || command === "store-purchases" ||
+    command === "mobile-bundle") {
     return { command, args };
   }
   const options = {
@@ -383,6 +391,10 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (options.command === "store-purchases") {
     process.exitCode = await runStorePurchases(options.args);
+    return;
+  }
+  if (options.command === "mobile-bundle") {
+    process.exitCode = await runMobileBundle(options.args);
     return;
   }
   if (options.command === "test") {

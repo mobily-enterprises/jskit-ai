@@ -1,68 +1,90 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { compareVersions, isVersion } from "../shared/bundleManifest.js";
 
-// The oldest native app version the server still serves, per platform. An app sends its version and platform on every
-// request; one below its platform's floor is answered 426 and shows "please update". Web requests carry neither header
-// and are never refused.
+// The oldest app the server still serves. An app sends its native version and platform on every request, and the
+// version of the screens it runs (its live bundle); one below a floor is answered 426. Below the native floor
+// (APP_MIN_VERSION_IOS, APP_MIN_VERSION_ANDROID) the app shows "please update" and the person updates from the store;
+// below the bundle floor (APP_MIN_BUNDLE_VERSION) the app fetches the current bundle and starts it at once. The 426
+// says which in `x-jskit-update-required` ("native" or "bundle"). Web requests carry none of the headers and are never
+// refused.
 
 const APP_VERSION_HEADER = "x-jskit-app-version";
 const APP_PLATFORM_HEADER = "x-jskit-platform";
-const VERSION_PATTERN = /^\d+(?:\.\d+){0,3}$/u;
+const BUNDLE_VERSION_HEADER = "x-jskit-bundle-version";
+const UPDATE_REQUIRED_HEADER = "x-jskit-update-required";
 const FLOOR_VARIABLES = Object.freeze({
   ios: "APP_MIN_VERSION_IOS",
-  android: "APP_MIN_VERSION_ANDROID"
+  android: "APP_MIN_VERSION_ANDROID",
+  bundle: "APP_MIN_BUNDLE_VERSION"
 });
 
 /**
- * Compares two dotted version numbers ("2.10" is newer than "2.9"; a missing part is 0).
- * @param {string} left
- * @param {string} right
- * @returns {number} Below 0 when left is older, 0 when equal, above 0 when newer.
- */
-function compareVersions(left, right) {
-  const leftParts = left.split(".").map(Number);
-  const rightParts = right.split(".").map(Number);
-  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
-    const difference = (leftParts[index] || 0) - (rightParts[index] || 0);
-    if (difference !== 0) {
-      return difference;
-    }
-  }
-  return 0;
-}
-
-/**
- * The floors the environment sets; a platform without one has none. A floor that is not a dotted version stops startup.
+ * The floors the environment sets; one it leaves empty is none. A floor that is not a dotted version stops startup.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
- * @returns {{ ios: string, android: string }}
+ * @returns {{ ios: string, android: string, bundle: string }}
  */
 function readVersionFloors(env) {
-  const floors = { ios: "", android: "" };
-  for (const [platform, variable] of Object.entries(FLOOR_VARIABLES)) {
+  const floors = { ios: "", android: "", bundle: "" };
+  for (const [floor, variable] of Object.entries(FLOOR_VARIABLES)) {
     const value = String(env[variable] || "").trim();
-    if (value && !VERSION_PATTERN.test(value)) {
+    if (value && !isVersion(value)) {
       throw new TypeError(`${variable} must be a dotted version such as 2.4.0, not ${JSON.stringify(value)}.`);
     }
-    floors[platform] = value;
+    floors[floor] = value;
   }
   return Object.freeze(floors);
 }
 
+const below = (version, floor) => Boolean(floor) && isVersion(version) && compareVersions(version, floor) < 0;
+
 /**
- * Refuses a request from an app below its platform's floor with 426 and `mobile_update_required`.
- * @param {{ ios: string, android: string }} floors
+ * Which update an app's request needs: "native" below its platform's floor, "bundle" below the bundle floor, "" for
+ * none (and for every web request).
+ * @param {{ ios: string, android: string, bundle: string }} floors
+ * @param {Record<string, string | string[] | undefined>} headers
+ * @returns {"native" | "bundle" | ""}
+ */
+function requiredUpdate(floors, headers) {
+  const platform = String(headers[APP_PLATFORM_HEADER] || "");
+  if (platform !== "ios" && platform !== "android") {
+    return "";
+  }
+  if (below(String(headers[APP_VERSION_HEADER] || "").trim(), floors[platform])) {
+    return "native";
+  }
+  return below(String(headers[BUNDLE_VERSION_HEADER] || "").trim(), floors.bundle) ? "bundle" : "";
+}
+
+/**
+ * Refuses a request from an app below a floor with 426: `mobile_update_required` below the native floor,
+ * `mobile_bundle_update_required` below the bundle floor.
+ * @param {{ ios: string, android: string, bundle: string }} floors
  * @param {Record<string, string | string[] | undefined>} headers
  */
 function checkAppVersion(floors, headers) {
-  const platform = String(headers[APP_PLATFORM_HEADER] || "");
-  const version = String(headers[APP_VERSION_HEADER] || "").trim();
-  const floor = platform === "ios" || platform === "android" ? floors[platform] : "";
-  if (!floor || !VERSION_PATTERN.test(version) || compareVersions(version, floor) >= 0) {
-    return;
+  const update = requiredUpdate(floors, headers);
+  if (update === "native") {
+    const platform = String(headers[APP_PLATFORM_HEADER]);
+    throw new AppError(426, "This version of the app is no longer supported. Update it from the store.", {
+      code: "mobile_update_required",
+      params: { platform, minimumVersion: floors[platform] }
+    });
   }
-  throw new AppError(426, "This version of the app is no longer supported. Update it from the store.", {
-    code: "mobile_update_required",
-    params: { platform, minimumVersion: floor }
-  });
+  if (update === "bundle") {
+    throw new AppError(426, "This app's screens are out of date. It updates them now.", {
+      code: "mobile_bundle_update_required",
+      params: { minimumVersion: floors.bundle }
+    });
+  }
 }
 
-export { APP_PLATFORM_HEADER, APP_VERSION_HEADER, checkAppVersion, compareVersions, readVersionFloors };
+export {
+  APP_PLATFORM_HEADER,
+  APP_VERSION_HEADER,
+  BUNDLE_VERSION_HEADER,
+  UPDATE_REQUIRED_HEADER,
+  checkAppVersion,
+  compareVersions,
+  readVersionFloors,
+  requiredUpdate
+};

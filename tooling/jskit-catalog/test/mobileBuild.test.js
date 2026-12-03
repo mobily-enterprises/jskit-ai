@@ -31,7 +31,7 @@ test("the mobile build runs Vite with a relative base and the mobile mode into c
   const appRoot = await makeApp({ webDir: "www" });
   try {
     const vite = fakeVite(["index.html", "assets/app.js"]);
-    assert.deepEqual(await buildMobile({ appRoot, build: vite.build }), { webDir: "www", apiBaseUrl: "https://api.example.com" });
+    assert.deepEqual(await buildMobile({ appRoot, build: vite.build }), { webDir: "www", apiBaseUrl: "https://api.example.com", bundle: null });
     assert.deepEqual(vite.calls, [["--mode", "mobile", "--base", "./", "--outDir", "www", "--emptyOutDir"]]);
   } finally {
     await rm(appRoot, { recursive: true, force: true });

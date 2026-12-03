@@ -110,8 +110,16 @@ those tools in another command language.
 an App Links intent filter (`autoVerify`, each domain in
 `config.mobile.auth.appLinkDomains`) and the custom scheme
 (`config.mobile.auth.customScheme`) added, so sign-in callbacks and links open
-the app. `example/src/placement.js` places the "please update" screen. Replace
-their obvious values directly; they are not interpolation templates.
+the app. `example/src/placement.js` places the "please update" and "Updating…"
+screens. Replace their obvious values directly; they are not interpolation
+templates.
+
+`CapacitorHttp` is off in the example, as on iOS, so the app's requests leave
+from the WebView as the web's do: the token header, and CORS from the server's
+allowed app origins. With it on, `fetch` and `XMLHttpRequest` would go through
+native HTTP while `EventSource` and `WebSocket` stay in the WebView. The
+`LiveUpdate` block is the live update plugin's settings
+([Live updates](/guide/app-extras/mobile-live-updates)).
 
 ## Variation points
 

@@ -14,6 +14,7 @@ function createRouter() {
       }
     },
     async replace() {},
+    async isReady() {},
     back() {}
   };
 }

@@ -1,0 +1,89 @@
+{
+  "name": "@jskit-ai/mobile-live-updates-core",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "jskit test"
+  },
+  "exports": {
+    "./shared/liveUpdateResources": "./src/shared/liveUpdateResources.js",
+    "./server/types": "./src/server/types.js",
+    "./locales/en.json": "./locales/en.json"
+  },
+  "description": "Live updates for an app's phone screens, self-hosted: signed bundles kept and offered by the app's own server, per channel, with withdraw, pin and pause.",
+  "jskit": {
+    "kind": "runtime",
+    "capabilities": {
+      "provides": [
+        "mobile-live-updates.core"
+      ],
+      "requires": [
+        "runtime.resources",
+        "runtime.storage"
+      ]
+    },
+    "runtime": {
+      "server": {
+        "providers": [
+          {
+            "entrypoint": "src/server/LiveUpdatesFeature.js",
+            "export": "LiveUpdatesFeature"
+          }
+        ]
+      },
+      "client": {
+        "providers": []
+      }
+    },
+    "metadata": {
+      "jskit": {
+        "tableOwnership": {
+          "tables": [
+            {
+              "tableName": "mobile_bundles",
+              "providerEntrypoint": "src/server/LiveUpdatesFeature.js",
+              "ownershipFilter": "system"
+            },
+            {
+              "tableName": "mobile_bundle_channels",
+              "providerEntrypoint": "src/server/LiveUpdatesFeature.js",
+              "ownershipFilter": "system"
+            }
+          ]
+        }
+      },
+      "apiSummary": {
+        "surfaces": [
+          {
+            "subpath": "./shared/liveUpdateResources",
+            "summary": "Exports the mobile_bundles and mobile_bundle_channels table resources."
+          },
+          {
+            "subpath": "./server/types",
+            "summary": "Types of the mobile-live-updates.core capability and the app's optional mobile-live-updates.authorize."
+          }
+        ],
+        "capabilities": [
+          "mobile-live-updates.core"
+        ]
+      }
+    },
+    "migrations": {
+      "directories": [
+        "migrations"
+      ]
+    }
+  },
+  "dependencies": {
+    "@jskit-ai/resource-core": "0.1.232",
+    "json-rest-schema": "^1.0.20"
+  },
+  "peerDependencies": {
+    "@jskit-ai/database-runtime": "0.1.299",
+    "@jskit-ai/http-runtime": "0.2.43",
+    "@jskit-ai/kernel": "0.2.41",
+    "@jskit-ai/mobile-capacitor": "0.2.73",
+    "@jskit-ai/resource-runtime": "0.2.66",
+    "@jskit-ai/storage-runtime": "0.1.287"
+  }
+}

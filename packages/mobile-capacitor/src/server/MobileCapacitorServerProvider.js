@@ -1,5 +1,5 @@
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
-import { checkAppVersion, readVersionFloors } from "./versionFloor.js";
+import { UPDATE_REQUIRED_HEADER, checkAppVersion, readVersionFloors, requiredUpdate } from "./versionFloor.js";
 import { readWellKnownFiles, registerWellKnownRoutes } from "./wellKnown.js";
 
 const MobileCapacitorServerProvider = defineProvider({
@@ -17,8 +17,12 @@ const MobileCapacitorServerProvider = defineProvider({
    */
   setup({ config, env, fastify }) {
     const floors = readVersionFloors(env);
-    fastify.addHook("onRequest", async (request) => {
-      checkAppVersion(floors, request.headers);
+    fastify.addHook("onRequest", async (request, reply) => {
+      const update = requiredUpdate(floors, request.headers);
+      if (update) {
+        reply.header(UPDATE_REQUIRED_HEADER, update);
+        checkAppVersion(floors, request.headers);
+      }
     });
     // Universal Links and App Links: apple-app-site-association and assetlinks.json.
     registerWellKnownRoutes(fastify, readWellKnownFiles(config, env));

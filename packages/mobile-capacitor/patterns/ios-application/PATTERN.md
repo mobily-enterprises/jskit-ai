@@ -134,7 +134,9 @@ notifications. `example/src/placement.js` places the "please update" screen. Rep
 
 `CapacitorHttp` is off in the example, so the app's requests leave from the
 WebView as the web's do. Whether it stays off is settled by the mobile
-prototype on real phones.
+prototype on real phones. The `LiveUpdate` block is the live update plugin's
+settings ([Live updates](/guide/app-extras/mobile-live-updates)), and
+`example/src/placement.js` also places the "Updating…" screen.
 
 ## Variation points
 

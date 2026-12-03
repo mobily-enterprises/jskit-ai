@@ -72,6 +72,7 @@ apply or adapt. It does not prescribe an agent host or project orchestrator.
 ## Optional capabilities
 
 - [Mobile Capacitor](/guide/app-extras/mobile-capacitor)
+- [Live updates](/guide/app-extras/mobile-live-updates)
 - [Realtime](/guide/app-extras/realtime)
 - [Push Notifications](/guide/app-extras/push-notifications)
 - [Assistant](/guide/app-extras/assistant)

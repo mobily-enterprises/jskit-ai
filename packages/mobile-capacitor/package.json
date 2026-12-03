@@ -11,7 +11,8 @@
     "./client/runtime/globalCapacitorAppAdapter": "./src/client/runtime/globalCapacitorAppAdapter.js",
     "./locales/en.json": "./locales/en.json",
     "./server/providers/MobileCapacitorServerProvider": "./src/server/MobileCapacitorServerProvider.js",
-    "./client/native/testing": "./src/client/native/testing.js"
+    "./client/native/testing": "./src/client/native/testing.js",
+    "./shared/bundleManifest": "./src/shared/bundleManifest.js"
   },
   "dependencies": {
     "@capacitor/browser": "^9.0.2",
@@ -85,6 +86,17 @@
               "order": 1000,
               "componentToken": "mobile.web.update-required",
               "source": "patterns/ios-application/example/src/placement.js"
+            },
+            {
+              "id": "mobile.updating",
+              "target": "shell.status",
+              "kind": "component",
+              "surfaces": [
+                "*"
+              ],
+              "order": 1001,
+              "componentToken": "mobile.web.updating",
+              "source": "patterns/ios-application/example/src/placement.js"
             }
           ]
         }
@@ -99,7 +111,8 @@
     "@capgo/capacitor-share-target": "^9.0.0",
     "capacitor-widget-bridge": "^9.0.0",
     "@capgo/capacitor-live-activities": "^2.0.0",
-    "@capawesome/capacitor-app-shortcuts": "^8.0.3"
+    "@capawesome/capacitor-app-shortcuts": "^8.0.3",
+    "@capawesome/capacitor-live-update": "^8.10.0"
   },
   "peerDependenciesMeta": {
     "@capgo/capacitor-share-target": {
@@ -112,6 +125,9 @@
       "optional": true
     },
     "@capawesome/capacitor-app-shortcuts": {
+      "optional": true
+    },
+    "@capawesome/capacitor-live-update": {
       "optional": true
     }
   }

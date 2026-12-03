@@ -26,6 +26,10 @@ Exports
 Local functions
 - `openStore()`
 
+### `src/client/components/AppUpdating.vue`
+Exports
+- None
+
 ### `src/client/i18n.js`
 Exports
 - `createTextError`
@@ -63,6 +67,14 @@ Exports
 - `NO_LIVE_ACTIVITIES`
 - `createLiveActivities({ plugin, platform })`
 - `type LiveActivities`
+
+### `src/client/native/liveUpdate.js`
+Exports
+- `LIVE_UPDATE`
+- `NO_LIVE_UPDATE`
+- `createLiveUpdate({ plugin })`
+- `type LiveUpdateReady`
+- `type LiveUpdate`
 
 ### `src/client/native/pluginInterface.js`
 Exports
@@ -102,7 +114,10 @@ Exports
 - `installCapacitorAwareGlobalFetch({ adapter, apiBaseUrl = "", appHeaders, onUpdateRequired, globalObject = globalThis })`
 Local functions
 - `keepPageFetch()`
-- `appVersionHeaders(appShell, config)`
+- `nativeVersionOf(appShell, config)`
+- `appVersionHeaders(appShell, config, bundle)`
+- `liveUpdateSettings()`
+- `readBundleFile()`
 - `sharedStoreSettings()`
 
 ### `src/client/runtime/apiRequestClient.js`
@@ -128,6 +143,12 @@ Local functions
 - `removeNoListener()`
 - `subscribeToNothing()`
 - `exitNothing()`
+
+### `src/client/runtime/liveUpdateRuntime.js`
+Exports
+- `createLiveUpdateRuntime({ liveUpdate, appShell, settings, platform, nativeVersion, readRunningVersion, fetchServer, serverAddress, hasUnsavedEdits, onNativeUpdateRequired, now, logger })`
+Local functions
+- `ignore()`
 
 ### `src/client/runtime/mobileCapacitorRuntime.js`
 Exports
@@ -187,9 +208,14 @@ Exports
 Exports
 - `APP_PLATFORM_HEADER`
 - `APP_VERSION_HEADER`
+- `BUNDLE_VERSION_HEADER`
+- `UPDATE_REQUIRED_HEADER`
 - `checkAppVersion(floors, headers)`
-- `compareVersions(left, right)`
+- `compareVersions`
 - `readVersionFloors(env)`
+- `requiredUpdate(floors, headers)`
+Local functions
+- `below(version, floor)`
 
 ### `src/server/wellKnown.js`
 Exports
@@ -200,6 +226,18 @@ Exports
 Local functions
 - `appleAppSiteAssociation({ teamId, bundleId })`
 - `assetLinks({ packageName, fingerprints })`
+
+### `src/shared/bundleManifest.js`
+Exports
+- `canonicalManifest(manifest)`
+- `compareVersions(left, right)`
+- `isVersion(value)`
+- `readBundleManifest(value)`
+- `verifyBundleSignature({ manifest, signature, publicKey, subtle = globalThis.crypto.subtle })`
+- `versionKey(version)`
+- `type BundleManifest`
+Local functions
+- `base64Bytes(text)`
 
 ### patterns
 

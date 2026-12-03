@@ -93,6 +93,9 @@
  * @property {import("./native/sharedStore.js").SharedStore} sharedStore Small values for the app's widgets and intents.
  * @property {import("./native/liveActivities.js").LiveActivities} liveActivities iOS Live Activities.
  * @property {import("./native/appShortcuts.js").AppShortcuts} appShortcuts The actions on the app's icon.
+ * @property {import("./native/liveUpdate.js").LiveUpdate} liveUpdate The live update plugin's interface.
+ * @property {ReturnType<typeof import("./runtime/liveUpdateRuntime.js").createLiveUpdateRuntime>} liveUpdates Checks,
+ *   downloads and applies the app's live bundles; `updating` is true behind the "Updating…" screen.
  * @property {MobileConfig} config
  * @property {Readonly<import("vue").Ref<boolean>>} updateRequired True once the server refused this app version (426).
  * @property {CapacitorOAuthLaunchClient} oauthLaunch

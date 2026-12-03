@@ -1,0 +1,15 @@
+{
+  "jskit": {
+    "mobileLiveUpdates": {
+      "notAllowed": "You may not manage this app's live bundles.",
+      "publicKeyMissing": "Set MOBILE_BUNDLE_PUBLIC_KEY on the server before publishing bundles.",
+      "manifestInvalid": "The bundle's manifest is not valid.",
+      "signatureInvalid": "The manifest's signature does not match the app's bundle key.",
+      "zipMismatch": "The zip is not the one the manifest describes.",
+      "versionTaken": "This version is already published on this channel.",
+      "versionUnknown": "No bundle of this version is published on this channel.",
+      "versionWithdrawn": "A withdrawn bundle cannot be pinned.",
+      "bundleUnknown": "No such bundle."
+    }
+  }
+}

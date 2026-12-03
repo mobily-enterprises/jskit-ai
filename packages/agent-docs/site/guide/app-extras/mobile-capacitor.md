@@ -71,7 +71,8 @@ bundled screens: Vite with a relative base and the `mobile` mode
 (`import.meta.env.MODE`), into `capacitor.config.json`'s `webDir`, calling the
 server at `config.mobile.apiBaseUrl`. It fails when a service worker lands in
 the output, since a bundled app must not serve old screens from one. Then
-`npx cap sync`.
+`npx cap sync`. New screens can then reach the app without a store release:
+see [Live updates](/guide/app-extras/mobile-live-updates).
 
 ## Device plugins
 
@@ -150,7 +151,9 @@ it serves: an older app is answered 426 and shows a full-screen "please
 update" screen (the component `mobile.web.update-required`, placed in
 `shell.status`), whose button opens Google Play's in-app update or the store
 page through `@capawesome/capacitor-app-update`, or the store page through
-`@capacitor/app-launcher` without it. Web requests are never refused.
+`@capacitor/app-launcher` without it. Web requests are never refused. An app
+with live updates also has a floor for its screens, `APP_MIN_BUNDLE_VERSION`
+([Live updates](/guide/app-extras/mobile-live-updates#minimum-versions)).
 
 ## An app made on Capacitor 7 or 8
 
