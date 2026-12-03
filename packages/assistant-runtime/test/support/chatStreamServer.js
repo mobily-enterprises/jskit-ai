@@ -130,7 +130,7 @@ async function assistantServer(t, steps, { actions: applicationActions = [], tur
     turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig, logger
   });
   actions.register({ contributorId: "test.assistant", domain: "assistant", actions: createAssistantActions({ config, chatService, assistantConfigService: {} }) });
-  actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "1" } }) });
+  actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "1", displayName: "Ava Moretti" } }) });
   const router = createRouter();
   registerRoutes(router, { config });
   registerApiErrorHandler(app);
@@ -184,7 +184,10 @@ async function assistantServer(t, steps, { actions: applicationActions = [], tur
   function toolName(actionId) {
     return toolCatalog.resolveToolSet({ actor: { id: "1" }, surface: "assistant" }).tools.find(tool => tool.actionId === actionId).name;
   }
-  return { model, stream, stop, conversationOf, connections, toolName, turnRequests: () => db("assistant_turn_requests").orderBy("id") };
+  return { model, stream, stop, conversationOf, connections, toolName, turnRequests: () => db("assistant_turn_requests").orderBy("id"),
+    // Each saved turn's error, as the conversation keeps it on the turn's authored message.
+    savedTurnErrors: async () => (await db("assistant_messages").where({ role: "user" }).orderBy("id"))
+      .map(row => JSON.parse(row.metadata_json || "{}").conversationRuntime?.turnMetadata?.runtime?.error) };
 }
 
 export { answer, assistantServer, callsTool, eventually, slowDraftTool };

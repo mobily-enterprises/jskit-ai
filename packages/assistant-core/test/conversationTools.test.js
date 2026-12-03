@@ -1063,7 +1063,8 @@ test("bound admission guard preserves the original Stop cancellation reason", as
   await f.conversation.cancel();
   assert.equal(command.signal.aborted, true);
   assert.throws(() => admission.assertCurrent(), error => error === command.signal.reason);
-  assert.equal(command.signal.reason.message, "Work stopped.");
+  // The engine hears the shared stop's sentence: who stopped the turn, and when.
+  assert.match(command.signal.reason.message, /^Stopped by owner at \d{4}-\d\d-\d\dT[\d:.]+Z\.$/u);
   assert.equal(f.observed.executions.length, 0, "Stop and its authority guard must not execute an application effect");
 });
 

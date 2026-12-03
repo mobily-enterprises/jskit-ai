@@ -580,11 +580,13 @@ test("a native completed goal cannot certify an application tool with an unknown
 });
 
 test("native history cannot overwrite cancelled work or turn a failed answer into success", async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { context: { actor: { id: "owner" } } });
   await f.conversation.send({ messageId: "cancelled", text: "steering" });
   await f.conversation.cancel();
   await f.conversation.inspectDelivery({ messageId: "cancelled" });
-  assert.equal((await f.conversation.read()).conversationLog[0].metadata.runtime.status, "cancelled");
+  const stopped = (await f.conversation.read()).conversationLog[0].metadata.runtime;
+  assert.equal(stopped.status, "cancelled");
+  assert.match(stopped.error, /^Stopped by owner at \d{4}-\d\d-\d\dT[\d:.]+Z\.$/u, "Codex's stopped turn says who stopped it and when, as every engine's does");
   await f.conversation.send({ messageId: "failed", text: "failed" });
   await f.conversation.wait();
   await f.conversation.inspectDelivery({ messageId: "failed" });

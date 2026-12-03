@@ -384,7 +384,7 @@ test("OpenCode admits once, streams and saves native reasoning through the commo
 });
 
 test("independent common conversations share one OpenCode server and keep separate native histories", async t => {
-  const f = await fixture(t);
+  const f = await fixture(t, { context: { actor: { id: "owner" } } });
   const second = await f.first.open({ id: "second-conversation", configuration: { ...configuration, systemPrompt: "Second instructions" } });
   await f.conversation.send({ messageId: "first-work", text: "wait" });
   await second.send({ messageId: "second-work", text: "Hello second" });
@@ -396,7 +396,9 @@ test("independent common conversations share one OpenCode server and keep separa
   assert.notEqual((await f.binding()).sessionId, secondBinding.sessionId);
   assert.equal((await f.binding()).databasePath, secondBinding.databasePath);
   await f.conversation.cancel();
-  assert.equal((await f.conversation.wait()).conversationLog[0].metadata.runtime.status, "cancelled");
+  const stopped = (await f.conversation.wait()).conversationLog[0].metadata.runtime;
+  assert.equal(stopped.status, "cancelled");
+  assert.match(stopped.error, /^Stopped by owner at \d{4}-\d\d-\d\dT[\d:.]+Z\.$/u, "OpenCode's stopped turn says who stopped it and when, as every engine's does");
   await f.conversation.dispose();
   await second.send({ messageId: "second-more", text: "Continue second" });
   assert.equal((await second.wait()).conversationLog.length, 2);

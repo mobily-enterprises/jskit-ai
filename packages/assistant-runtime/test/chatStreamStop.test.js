@@ -15,6 +15,15 @@ async function* runsUntilStopped(_body, signal, model) {
   });
 }
 
+// A person's Stop: its stream error keeps the code clients branch on, and says who stopped the turn and when (the
+// signed-in person of the Stop request, and the stop's UTC moment, which the browser shows in its own time zone).
+function stoppedByAva(error, before) {
+  assert.equal(error.code, "assistant_stream_aborted");
+  const [, time] = /^Stopped by Ava Moretti at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\.$/u.exec(error.message) || [];
+  assert.ok(time && Date.parse(time) >= before && Date.parse(time) <= Date.now(), error.message);
+  assert.deepEqual([error.messageCode, error.messageParams], ["assistant.conversation.stoppedBy", { name: "Ava Moretti", time }]);
+}
+
 // Closes a stream's request in its browser, as a closed tab or a dropped connection does, and waits until the
 // server has seen it close.
 async function leaves(f, leaving, opened) {
@@ -54,11 +63,14 @@ test("Stop after its stream has closed still stops the server's turn, and its re
   const conversationId = await f.conversationOf(first);
   await leaves(f, leaving, first);
 
+  const before = Date.now();
   assert.equal((await f.stop(conversationId)).body.cancelled, true, "The closed stream's turn still runs until Stop");
   await f.model.stopped.promise;
   assert.deepEqual((await f.turnRequests()).map(row => row.status), ["aborted"]);
   const replayed = await f.stream(request).ended;
   assert.deepEqual([replayed.at(-2).code, replayed.at(-1).status], ["assistant_stream_aborted", "aborted"], JSON.stringify(replayed));
+  stoppedByAva(replayed.at(-2), before);
+  assert.match((await f.savedTurnErrors())[0], /^Stopped by Ava Moretti at /u, "The conversation's saved turn says the same");
 });
 
 test("Stop also stops a message waiting for its conversation's running turn: it never runs, and its replay says it was stopped", async t => {
@@ -110,6 +122,8 @@ test("a turn whose stream closed during a slow tool is stopped at its time limit
   assert.deepEqual(replayed.slice(-2).map(event => event.type), ["error", "done"], JSON.stringify(replayed));
   assert.deepEqual([replayed.at(-2).code, replayed.at(-2).messageCode, replayed.at(-1).status],
     ["assistant_turn_time_limit", "assistant.runtime.request.timeLimit", "aborted"]);
+  assert.deepEqual(await f.savedTurnErrors(), ["The conversation request exceeded its time limit."],
+    "The conversation's saved turn says its time limit stopped it, naming no one");
   assert.equal(f.model.requests.length, 1, "The model never hears the stopped tool's result");
 });
 
@@ -146,12 +160,14 @@ test("Stop asks the server to stop the turn while its stream stays open, and the
   await f.model.started.promise;
   const conversationId = await f.conversationOf(first);
 
+  const before = Date.now();
   const stopped = await f.stop(conversationId);
   assert.equal(stopped.status, 200, JSON.stringify(stopped.body));
   assert.deepEqual(stopped.body, { conversationId: String(conversationId), cancelled: true });
   const events = await first.ended;
   assert.deepEqual(events.filter(event => ["error", "done"].includes(event.type)).map(event => event.code || event.status),
     ["assistant_stream_aborted", "aborted"], "The open stream ends on its own as stopped");
+  stoppedByAva(events.find(event => event.type === "error"), before);
   assert.deepEqual((await f.turnRequests()).map(row => row.status), ["aborted"]);
 });
 
