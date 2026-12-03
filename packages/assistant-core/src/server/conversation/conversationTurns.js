@@ -231,6 +231,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       for (const request of active.requests.values()) {
         if (request.accepted && (nativeOwner && driver.canonicalTranscript || request.nativeTurnId === turnId)) {
           request.finished = request.sealed = true;
+          request.nativeEnding = completedStatus;
         }
       }
       streams.clear(entry.id);
@@ -510,7 +511,9 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         const metadata = await transaction.readMetadata();
         const written = [];
         for (const request of active.requests.values()) {
-          if (request.accepted && !request.finished) {
+          // A native turn the run's own cleanup interrupted, after the run failed, ends as the run did: Codex's report of
+          // that interrupt can come first, while the run is still finishing.
+          if (request.accepted && (!request.finished || status === "failed" && request.nativeEnding === "interrupted")) {
             const versions = await turnDelivery.writeProgress(active, transaction, request, status, error, stopped ? { stopped } : {});
             if (engine === "api") await turnDelivery.recordApiHistory(metadata.runtime, transaction, versions);
             else written.push(await transaction.readTurn(request.turnId));
