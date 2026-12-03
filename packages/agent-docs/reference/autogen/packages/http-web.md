@@ -624,7 +624,7 @@ Local functions
 
 ### `src/client/lib/eventStream.js`
 Exports
-- `openEventStream(path, { createEventSource = (url, init) => new globalThis.EventSource(url, init), request = requestWithPageClient } = {})`
+- `openEventStream(path, { // readable-check: allow no-raw-network - platform object: the browser's EventSource each stream opens, at the ticketed server address keepConnected builds createEventSource = (url, init) => new globalThis.EventSource(url, init), request = requestWithPageClient } = {})`
 
 ### `src/client/lib/httpClient.js`
 Exports
@@ -659,7 +659,7 @@ Exports
 
 ### `src/client/lib/webSocket.js`
 Exports
-- `openWebSocket(path, { createWebSocket = (url) => new globalThis.WebSocket(url), request = requestWithPageClient } = {})`
+- `openWebSocket(path, { // readable-check: allow no-raw-network - platform object: the browser's WebSocket each socket opens, at the ticketed server address keepConnected builds createWebSocket = (url) => new globalThis.WebSocket(url), request = requestWithPageClient } = {})`
 Local functions
 - `webSocketAddress(url)`
 

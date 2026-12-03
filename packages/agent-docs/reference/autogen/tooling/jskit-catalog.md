@@ -479,6 +479,18 @@ Local functions
 - `findImports(root, packageIds)`
 - `approveInstallScripts(manifest, declared)`
 
+### `scripts/server-paths.mjs`
+Exports
+- `checkServerPaths({ projectRoot })`
+- `formatServerPathsReport(result)`
+Local functions
+- `pageFiles(root, directory = root, files = [])`
+- `sourceFiles(root)`
+- `scriptRanges(text)`
+- `fencedRanges(text)`
+- `inside(ranges, offset)`
+- `pageFindings(file, text)`
+
 ### `scripts/server-setup.mjs`
 Exports
 - `checkServerSetup({ projectRoot })`

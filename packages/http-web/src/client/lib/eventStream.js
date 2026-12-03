@@ -10,6 +10,7 @@ import { keepConnected, requestWithPageClient } from "./connectionTicket.js";
  * @param {typeof requestWithPageClient} [options.request] Asks the server for the ticket.
  */
 function openEventStream(path, {
+  // readable-check: allow no-raw-network - platform object: the browser's EventSource each stream opens, at the ticketed server address keepConnected builds
   createEventSource = (url, init) => new globalThis.EventSource(url, init),
   request = requestWithPageClient
 } = {}) {

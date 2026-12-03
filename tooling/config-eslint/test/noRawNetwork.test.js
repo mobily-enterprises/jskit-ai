@@ -8,10 +8,10 @@ RuleTester.itOnly = it.only;
 
 const tester = new RuleTester({ languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { window: "readonly", navigator: "readonly" } } });
 const HELPERS = Object.freeze({
-  fetch: "http-web's HTTP client (useHttpClient, getHttpWebClient().request)",
+  fetch: "http-web's HTTP client (getHttpWebClient().request)",
   EventSource: "openEventStream(path) from @jskit-ai/http-web/client",
   WebSocket: "openWebSocket(path) from @jskit-ai/http-web/client",
-  XMLHttpRequest: "http-web's HTTP client (useHttpClient, getHttpWebClient().request)",
+  XMLHttpRequest: "http-web's HTTP client (getHttpWebClient().request)",
   sendBeacon: "http-web's HTTP client with keepalive"
 });
 const error = (name) => ({ messageId: "rawNetwork", data: { name, helper: HELPERS[name] } });

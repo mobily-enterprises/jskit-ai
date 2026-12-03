@@ -435,7 +435,7 @@ Exports
 - `createAsyncModuleRecoveryState({ label = "App module", message = "", retry = null } = {})`
 - `dismissAsyncModuleRecovery(state)`
 - `dynamicImportErrorMessage(error = null, { label = "App module", stale = isDynamicImportError(error) } = {})`
-- `guardedReloadApp({ browserWindow = pageWindow(), fetchFn = globalThis.fetch, state = null, label = "App", message = RELOAD_UNAVAILABLE.message, messageCode = message === RELOAD_UNAVAILABLE.message ? RELOAD_UNAVAILABLE.messageCode : "", messageParams = {} } = {})`
+- `guardedReloadApp({ browserWindow = pageWindow(), // readable-check: allow no-raw-network - platform object: asks the page's own address whether it answers before reloading it; no server data fetchFn = globalThis.fetch, state = null, label = "App", message = RELOAD_UNAVAILABLE.message, messageCode = message === RELOAD_UNAVAILABLE.message ? RELOAD_UNAVAILABLE.messageCode : "", messageParams = {} } = {})`
 - `installAsyncModuleRecoveryHandlers({ router, state, label = "App module", onNotify, windowObject = pageWindow() })`
 - `isDynamicImportError(error = null)`
 - `notifyAsyncModuleLoadError(state, error = null, { label = "App module", message = "", messageCode = "", messageParams = {}, retry = null, stale = isDynamicImportError(error) } = {})`

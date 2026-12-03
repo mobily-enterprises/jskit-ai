@@ -11,10 +11,10 @@ import { CLIENT_GUIDE_URL, createReporter, ruleMeta } from "../support.js";
 const NETWORK_GLOBALS = new Set(["fetch", "EventSource", "WebSocket", "XMLHttpRequest"]);
 const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self"]);
 const HELPERS = Object.freeze({
-  fetch: "http-web's HTTP client (useHttpClient, getHttpWebClient().request)",
+  fetch: "http-web's HTTP client (getHttpWebClient().request)",
   EventSource: "openEventStream(path) from @jskit-ai/http-web/client",
   WebSocket: "openWebSocket(path) from @jskit-ai/http-web/client",
-  XMLHttpRequest: "http-web's HTTP client (useHttpClient, getHttpWebClient().request)",
+  XMLHttpRequest: "http-web's HTTP client (getHttpWebClient().request)",
   sendBeacon: "http-web's HTTP client with keepalive"
 });
 

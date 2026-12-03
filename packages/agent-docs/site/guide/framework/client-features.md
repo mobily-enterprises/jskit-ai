@@ -626,13 +626,80 @@ another site's address.
 Why: a bundled app's page is not on the server's site, so a bare `"/api/..."`
 reaches nothing there, and only one resolver knows where the server is.
 
+`jskit/no-server-path-string` reports a server path written in the code (a
+string or template starting with `/api`) that goes to the browser as it is:
+given to `location.assign`, `location.replace` or `window.open`, assigned to
+`location`, `href`, `src` or `action`, resolved with `new URL`, set with
+`setAttribute` as an address, or joined to an address by hand
+(`${origin}/api/...`). A path given to the HTTP client, to `serverUrl()`, or
+kept in a constant is fine: http-web resolves it.
+
 ```js
 // good
 import { serverUrl } from "@jskit-ai/http-web/client";
 const href = serverUrl(`/api/invoices/${id}/pdf`);
+window.location.assign(serverUrl(`/api/exports/${id}`));
 
 // bad: works on the web, reaches nothing inside the app
 const href = `/api/invoices/${id}/pdf`;
+window.location.assign(`/api/exports/${id}`);
+```
+
+### Network calls
+
+**Client code reaches the server through http-web, never through the
+browser's own network objects: `fetch`, `EventSource`, `WebSocket`,
+`XMLHttpRequest` and `navigator.sendBeacon`.** Requests go through the HTTP
+client (`getHttpWebClient().request`), streams through
+`openEventStream` and `openWebSocket`.
+
+Why: the browser's objects send the page's cookies on the web only. Inside a
+Capacitor app the page is on another site: it sends no cookie and the
+browser's objects carry no app token, so the call works in the browser and
+fails on the phone. The HTTP client adds the app's token and refreshes it.
+
+`jskit/no-raw-network` reports those globals wherever client code reaches
+them, also read from `globalThis`, `window` or `self`, and also as a default
+value (`fetchImpl = globalThis.fetch`). JSKIT's own helpers, which wrap them,
+carry an exception with the reason. Code that must read a response itself
+(its status, its headers) takes `appFetch` from
+`@jskit-ai/http-runtime/client`: `fetch` on the web, and inside an app the
+same request with the app's headers and token, no cookie, and one retry after
+refreshing the tokens on a 401.
+
+```js
+// good
+import { getHttpWebClient, openEventStream } from "@jskit-ai/http-web/client";
+const invoice = await getHttpWebClient().request(`/api/invoices/${id}`);
+const progress = openEventStream(`/api/imports/${id}/events`);
+
+// bad: signed in on the web, signed out inside the app
+const invoice = await (await fetch(`/api/invoices/${id}`)).json();
+const progress = new EventSource(`/api/imports/${id}/events`);
+```
+
+### Server addresses in templates
+
+**A template's `src`, `href`, `action`, `poster`, `data`, `formaction` or
+`srcset` that names a server path goes through `serverUrl()`, or `signedUrl()`
+/ `frameUrl()` when the server checks who asks.**
+
+Why: the browser loads those addresses by itself, against the page's site,
+which inside an app is the app.
+
+`jskit/server-path-binding` reports such an attribute written with a server
+path (`src="/api/..."`), or bound to an expression holding a server path that
+none of the three helpers wraps. An address the script already resolved
+(`:src="photoAddress"`) is the script's to get right.
+
+```vue
+<!-- good -->
+<img :src="serverUrl(`/api/photos/${photo.id}`)" />
+<iframe :src="reportFrame" /> <!-- reportFrame = await frameUrl("/api/reports/embed") -->
+
+<!-- bad: loads from the app inside the app -->
+<img :src="`/api/photos/${photo.id}`" />
+<a href="/api/report">Report</a>
 ```
 
 ### Streams, sockets and signed links
@@ -677,6 +744,54 @@ const src = await signedUrl(`/api/photos/${id}`);
 
 // bad: signs in on the web only, and its retry never gets a new ticket
 const source = new EventSource(`/api/imports/${id}/events`);
+```
+
+### Service workers
+
+**An application registers no service worker of its own: push-web registers
+the page's one worker, which shows web push notifications.** What a worker
+must do goes into push-web's worker.
+
+Why: a page has one worker per scope, so a second registration replaces
+push-web's and notifications stop; inside a Capacitor app no worker runs at
+all.
+
+`jskit/no-service-worker` reports `serviceWorker.register(...)` anywhere but in
+`@jskit-ai/push-web`.
+
+```js
+// good: push-web registers its worker when the person turns notifications on,
+// from its settings section or usePushClient()
+import { usePushClient } from "@jskit-ai/push-web/client";
+
+// bad: replaces the worker that shows notifications
+navigator.serviceWorker.register("/offline-worker.js");
+```
+
+### Device plugins
+
+**An application reaches the phone through JSKIT's interfaces, registered as
+client services (`mobile.secureStore`, `uploads.nativeSource`, `push.device`,
+`storePurchases.device`, `mobile.sharedStore` and the rest), never by
+importing a Capacitor plugin.** Each interface loads its plugin lazily, maps
+its answers to JSKIT's shapes and errors, and answers "unavailable" on the
+web.
+
+Why: an imported plugin breaks the page on the web, answers differently from
+one plugin version to the next, and stays linked into the app when the
+feature that used it goes.
+
+`jskit/no-native-plugin-import` reports an import of `@capacitor/*`,
+`@capgo/*`, `@capawesome/*`, `@capacitor-mlkit/*` or `capacitor-widget-bridge`
+(static, dynamic or re-exported) outside JSKIT's own packages. A plugin no
+JSKIT interface wraps is imported with an exception naming what it is for.
+
+```js
+// good: an upload field offers the camera through the uploads.nativeSource service
+const [photo] = await nativeSource.pick("camera");
+
+// bad
+import { Camera } from "@capacitor/camera";
 ```
 
 ### One helper per package
@@ -747,6 +862,11 @@ client-only rules below. The server's action and error rules do not apply.
 | `jskit/selection-field` | a `v-select`, `v-autocomplete` or `v-combobox` whose items are not fixed, and a `SelectField` whose items are not fixed that binds no `loading` | [Selection fields](#selection-fields) |
 | `jskit/search-on-server` | a `computed()` that filters a list composable's items by a search ref; an autocomplete over a list's items or a lookup's options without `no-filter` or an `update:search` handler | [Search on the server](#search-on-the-server) |
 | `jskit/request-recovery-label` | `requestRecoveryLabel` given to a screen read (`useList`, `useView`, `useAddEdit`, the CRUD composables) without `requestRecovery: true` | [Screen read failures](#screen-read-failures) |
+| `jskit/no-raw-network` | `fetch`, `EventSource`, `WebSocket`, `XMLHttpRequest` or `navigator.sendBeacon` reached from client code | [Network calls](#network-calls) |
+| `jskit/no-server-path-string` | a server path (`/api...`) given to the browser as it is: navigated to, assigned as an address, resolved with `new URL`, or joined to an address by hand | [Server paths](#server-paths) |
+| `jskit/server-path-binding` | a template `src`, `href`, `action`, `poster`, `data`, `formaction` or `srcset` naming a server path outside `serverUrl()`, `signedUrl()` or `frameUrl()` | [Server addresses in templates](#server-addresses-in-templates) |
+| `jskit/no-service-worker` | `serviceWorker.register(...)` outside `@jskit-ai/push-web` | [Service workers](#service-workers) |
+| `jskit/no-native-plugin-import` | an import of a device plugin (`@capacitor/*`, `@capgo/*`, `@capawesome/*`, `@capacitor-mlkit/*`, `capacitor-widget-bridge`) outside JSKIT's packages | [Device plugins](#device-plugins) |
 | `vue/require-prop-types`, `vue/require-default-prop`, `vue/require-valid-default-prop`, `vue/no-required-prop-with-default` | a prop without a type, optional without a default, or both | [Collaborator props](#collaborator-props) |
 | `vue/require-explicit-emits` | an emitted event the component does not declare | [Declared emits](#declared-emits) |
 

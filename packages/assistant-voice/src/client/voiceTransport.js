@@ -261,6 +261,7 @@ function useVoiceTransport({ socketUrl, speechEnabled = true, interruptSpeechOnL
     if (!recovery) error.value = "";
     ready.value = false;
     connectedSocketPath = path;
+    // readable-check: allow no-raw-network - platform object: the voice socket opens the address the application's connectSpeech gives, which carries its own sign-in
     const nextSocket = new WebSocket(resolveWebSocketUrl(path));
     socket = nextSocket;
     nextSocket.binaryType = "arraybuffer";

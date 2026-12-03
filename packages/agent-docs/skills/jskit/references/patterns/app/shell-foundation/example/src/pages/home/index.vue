@@ -7,6 +7,7 @@ const paths = usePaths();
 const healthQuery = useQuery({
   queryKey: ["shell-web", "health"],
   queryFn: async () => {
+    // readable-check: allow no-raw-network - platform object: the shell's health check, on the page's own site; an application with http-web asks through its HTTP client
     const response = await fetch("/api/health");
     if (!response.ok) {
       throw new Error("Health request failed.");

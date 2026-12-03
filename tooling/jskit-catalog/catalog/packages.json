@@ -3397,10 +3397,10 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/architecture-inspector": "0.1.40",
-          "@jskit-ai/http-runtime": "0.2.43"
+          "@jskit-ai/architecture-inspector": "0.1.40"
         },
         "peerDependencies": {
+          "@jskit-ai/http-runtime": "0.2.43",
           "@jskit-ai/kernel": "0.2.41",
           "pinia": "^4.0.3",
           "vue": "^3.5.44",
@@ -3676,7 +3676,6 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/http-runtime": "0.2.43",
           "@jskit-ai/uploads-runtime": "0.2.41",
           "@uppy/compressor": "^3.1.0",
           "@uppy/core": "^5.2.0",
@@ -3685,6 +3684,7 @@
           "@uppy/xhr-upload": "^5.1.1"
         },
         "peerDependencies": {
+          "@jskit-ai/http-runtime": "0.2.43",
           "@jskit-ai/kernel": "0.2.41",
           "vue": "^3.5.13"
         }

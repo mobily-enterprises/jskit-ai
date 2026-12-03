@@ -130,6 +130,7 @@ function withAppHeaders(input, init, appHeaders) {
  * @param {() => void} [options.onUpdateRequired] Called when the server answers 426: this app version is too old.
  */
 function createCapacitorAwareFetch({
+  // readable-check: allow no-raw-network - platform object: the page's own fetch, which this wrapper sends to the app's server with the app's headers
   fetchImpl = globalThis.fetch,
   adapter,
   apiBaseUrl = "",

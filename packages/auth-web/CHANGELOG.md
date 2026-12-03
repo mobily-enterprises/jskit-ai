@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The guard's session read uses `appFetch` unless given `fetchImplementation`, so inside an app it sends the app's token. Before, it used the global fetch, which inside an app carried no token, so a signed-in app read itself as signed out.
 - The launch client's `reauthorizeNatively(provider)` answers a fresh authorization code from the phone's own sheet ("" on the web), and `useAuthOAuthLaunchClient` is exported.
 - `addSignOutStep(step)` (`@jskit-ai/auth-web/client/runtime/useSignOut`): a step every sign-out runs first, while the session still holds; a failing step stops the sign-out, which shows its error and **Try again**. `@jskit-ai/push-web` uses it to forget this device's notifications.
 - Each field of `DefaultLoginView` (sign in, register, forgot password, one-time code, setup code and the email confirmation's password and code) and of `DefaultResetPasswordView` has a leading icon: the mail glyph for the email address, the lock for a password and the key for a code. Both views take `fieldIcons`, an object naming the fields whose icon the app changes (`email`, `password`, `confirmPassword`, `otpCode`, `confirmationCode`, `setupCode`) as an icon alias, `""` for none; a field it leaves out keeps JSKIT's, and a name no field has is refused by the prop's validator. An app that passes nothing gets the icons (#504).

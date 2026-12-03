@@ -27,6 +27,7 @@ function createCapacitorAwareOAuthLaunchClient({
   browserPlugin = Browser,
   location = pageLocation(),
   apiBaseUrl = "",
+  // readable-check: allow no-raw-network - platform object: the sign-in start, at the absolute server address resolveCapacitorLaunchUrl gives, before any session exists
   fetchImpl = (...args) => globalThis.fetch(...args)
 }) {
   let heldAttempt = "";

@@ -114,6 +114,7 @@ const MobileCapacitorClientProvider = defineProvider({
       shareIn: createShareIn({
         plugin: nativePlugin(CAPACITOR_BRIDGE, SHARE_TARGET),
         fileUrl: (path) => CAPACITOR_BRIDGE.convertFileSrc(path),
+        // readable-check: allow no-raw-network - platform object: reads a shared file at the local address convertFileSrc gives; no server
         fetchImpl: (url) => globalThis.fetch(url),
         logger: console
       }),

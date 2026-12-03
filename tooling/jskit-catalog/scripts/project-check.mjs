@@ -9,6 +9,7 @@ import { checkManifestCapabilities, formatManifestCapabilitiesReport } from "./m
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
 import { checkPackageNix, formatPackageNixReport } from "./package-nix.mjs";
 import { checkProject } from "./project-packages.mjs";
+import { checkServerPaths, formatServerPathsReport } from "./server-paths.mjs";
 import { checkServerSetup, formatServerSetupReport } from "./server-setup.mjs";
 import { checkTestRuns, formatTestRunsReport } from "./testing/runs.mjs";
 import { checkTestSources, formatTestSourcesReport } from "./testing/sources.mjs";
@@ -42,6 +43,7 @@ export async function runProjectCheck({ projectRoot, additionalManifests }) {
   const nixPackage = await checkPackageNix({ projectRoot });
   const agents = await checkAgentsBlock({ projectRoot });
   const server = await checkServerSetup({ projectRoot });
+  const pages = await checkServerPaths({ projectRoot });
   const capacitor = await checkCapacitor({
     projectRoot,
     catalog,
@@ -62,8 +64,9 @@ export async function runProjectCheck({ projectRoot, additionalManifests }) {
     formatPackageNixReport(nixPackage),
     formatAgentsBlockReport(agents),
     formatServerSetupReport(server),
+    formatServerPathsReport(pages),
     formatCapacitorReport(capacitor)
   ].filter(Boolean);
-  const ok = [result, ui, tests, sources, data, capabilities, nixPackage, agents, server, capacitor].every(({ ok: passed }) => passed);
+  const ok = [result, ui, tests, sources, data, capabilities, nixPackage, agents, server, pages, capacitor].every(({ ok: passed }) => passed);
   return { ok, report: reports.join("\n") };
 }

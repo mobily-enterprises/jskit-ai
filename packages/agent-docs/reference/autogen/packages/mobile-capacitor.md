@@ -105,7 +105,7 @@ Local functions
 ### `src/client/runtime/apiRequestClient.js`
 Exports
 - `NO_APP_HEADERS`
-- `createCapacitorAwareFetch({ fetchImpl = globalThis.fetch, adapter, apiBaseUrl = "", appHeaders = NO_APP_HEADERS, onUpdateRequired = ignoreUpdateRequired })`
+- `createCapacitorAwareFetch({ // readable-check: allow no-raw-network - platform object: the page's own fetch, which this wrapper sends to the app's server with the app's headers fetchImpl = globalThis.fetch, adapter, apiBaseUrl = "", appHeaders = NO_APP_HEADERS, onUpdateRequired = ignoreUpdateRequired })`
 - `isCapacitorApiRequestTarget(url = "")`
 - `resolveCapacitorAbsoluteHttpUrl(url = "", apiBaseUrl = "", messages = {})`
 Local functions
@@ -148,7 +148,7 @@ Local functions
 
 ### `src/client/runtime/oauthLaunchClient.js`
 Exports
-- `createCapacitorAwareOAuthLaunchClient({ adapter, browserPlugin = Browser, location = pageLocation(), apiBaseUrl = "", fetchImpl = (...args) => globalThis.fetch(...args) })`
+- `createCapacitorAwareOAuthLaunchClient({ adapter, browserPlugin = Browser, location = pageLocation(), apiBaseUrl = "", // readable-check: allow no-raw-network - platform object: the sign-in start, at the absolute server address resolveCapacitorLaunchUrl gives, before any session exists fetchImpl = (...args) => globalThis.fetch(...args) })`
 - `resolveCapacitorLaunchUrl(url = "", apiBaseUrl = "")`
 
 ### `src/client/runtime/shareIn.js`

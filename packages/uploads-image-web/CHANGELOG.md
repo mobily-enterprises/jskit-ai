@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A managed image's default delete uses `appFetch` from `@jskit-ai/http-runtime` (a new peer dependency), so inside an app it sends the app's token.
 - `createImageUploadRuntime` takes the phone's sources inside an app: `nativeSources` lists them and `pickFrom(source)` adds the chosen files to the same Uppy, so the field's checks, editor and upload are unchanged; `nativeSource` defaults to the page's.
 - The image dialog (Uppy's dashboard and image editor) takes the app's Material 3 roles and typeface, in light and dark: its panel is `surface-container-high` with 28dp corners and no outline, text `on-surface`, "browse files" a `primary` link underlined only under the pointer, filled buttons primary and full-shape, all in the theme's `--v-font-body`, instead of Uppy's light grey panel, blue underlined link and system font in both schemes. `@jskit-ai/uploads-image-web/client/styles` loads it after Uppy's stylesheets.
 - The image dialog is modal over the whole app: its `scrim` covers the top app bar, navigation and Vuetify's own overlays (Uppy's z-index 1001 sat under the app bar), and its close button sits inside the dialog in a 56dp header row, an `on-surface-variant` 48dp icon button, instead of above the container (hidden under the app bar at 390 and 768) or beside it (at 1280). At compact width (below 600dp) it is a full-screen dialog with the close button at the leading edge; at medium width it keeps 24dp from every edge. Its hint text is `on-surface-variant` (Uppy's #757575 on its grey panel was 4.2:1).

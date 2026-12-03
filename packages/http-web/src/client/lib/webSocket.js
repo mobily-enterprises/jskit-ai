@@ -16,6 +16,7 @@ function webSocketAddress(url) {
  * @param {typeof requestWithPageClient} [options.request] Asks the server for the ticket.
  */
 function openWebSocket(path, {
+  // readable-check: allow no-raw-network - platform object: the browser's WebSocket each socket opens, at the ticketed server address keepConnected builds
   createWebSocket = (url) => new globalThis.WebSocket(url),
   request = requestWithPageClient
 } = {}) {

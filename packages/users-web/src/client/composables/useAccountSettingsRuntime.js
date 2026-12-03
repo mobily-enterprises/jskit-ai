@@ -426,6 +426,7 @@ function useAccountSettingsRuntime() {
   // Linking leaves the app for the provider and returns to this page.
   function linkSignInMethod(provider) {
     const params = new URLSearchParams({ returnTo: route?.fullPath || accountSettingsPath.value });
+    // readable-check: allow no-server-path-string - platform object: linking leaves this page for the server's OAuth start, which redirects to the provider and back
     window.location.assign(`/api/settings/security/oauth/${encodeURIComponent(provider)}/start?${params}`);
   }
 
