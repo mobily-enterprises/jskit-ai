@@ -288,6 +288,15 @@ Wrap a JSKIT web application in a Capacitor Android shell using native Capacitor
 - Owner: `@jskit-ai/mobile-capacitor@0.2.71`
 - Requires: `@capacitor/android`, `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@jskit-ai/mobile-capacitor`
 
+## [Capacitor iOS application](/patterns/mobile/ios-application)
+
+Wrap a JSKIT web application in a Capacitor iOS shell using native Capacitor and Xcode commands.
+
+- Id: `mobile/ios-application`
+- Keywords: `apple`, `capacitor`, `device`, `ios`, `iphone`, `mobile`, `native`, `shell`, `webview`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.71`
+- Requires: `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@capacitor/ios`, `@jskit-ai/mobile-capacitor`
+
 ## [Realtime application](/patterns/realtime/realtime-application)
 
 Add JSKIT realtime events with an optional Redis backplane and an explicit shell status contribution.

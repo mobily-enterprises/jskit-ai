@@ -1,6 +1,7 @@
 import { AUTH_TEXTS, createAuthError } from "@jskit-ai/auth-core/server/authTexts";
+import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { hostOnlyCookieName } from "@jskit-ai/auth-core/server/utils";
-import { buildSessionAuthPayload, isAuthenticatingSession } from "./authPayloads.js";
+import { FRAME_SESSION_PURPOSE, buildSessionAuthPayload, isAuthenticatingSession } from "./authPayloads.js";
 import { createId, isExpiredIso, isoFromNow, randomToken, sha256Base64url, signToken, verifySignedToken } from "./tokens.js";
 import { SERVICE_KEY_PURPOSE, resolveServiceKeyCall, serviceKeyRefusal } from "./serviceKeys.js";
 
@@ -120,6 +121,18 @@ function buildAccessToken({ user, session, secret, ttlSeconds = ACCESS_TTL_SECON
     },
     secret
   );
+}
+
+/**
+ * What an app receives for a session: its tokens, in the answer's body.
+ * @param {{ access_token: string, refresh_token: string, expires_in: number }} session
+ */
+function appSessionTokens(session) {
+  return {
+    accessToken: String(session.access_token || ""),
+    refreshToken: String(session.refresh_token || ""),
+    expiresIn: Number(session.expires_in || ACCESS_TTL_SECONDS)
+  };
 }
 
 /** @param {{ user: object, session: object, refreshToken: string, secret: string }} input */
@@ -274,7 +287,128 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
    * route by its service key and the user it acts as alone, every other route by its cookies alone.
    */
   function authenticateFromCredentials(request, options) {
-    return request?.authCredentials === "bearer" ? authenticateFromServiceKey(request, options) : authenticateFromCookies(request, options);
+    if (request?.authCredentials === "bearer") return authenticateFromServiceKey(request, options);
+    if (request?.authCredentials === "app") return authenticateFromAppToken(request, options);
+    if (request?.authCredentials === "link") return authenticateFromLinkedSession(request, options);
+    return authenticateFromCookies(request, options);
+  }
+
+  /**
+   * An app's request: its access token in the Authorization header, and nothing else. It never refreshes on its own;
+   * the app refreshes with its refresh token (refreshAppSession) when an access token is refused.
+   */
+  async function authenticateFromAppToken(request, { syncProfile }) {
+    const accessToken = /^Bearer\s+(.+)$/iu.exec(String(request?.headers?.authorization || ""))?.[1]?.trim() || "";
+    const answer = accessToken ? await authenticateAccessToken(accessToken, request, { syncProfile }) : null;
+    return answer ? { ...answer, credentials: "app" } : unauthenticatedAuthResult();
+  }
+
+  /**
+   * A signed link's request (auth-core checked its signature and path): signed in through the session that asked for
+   * the link, while that session lives and its user is the link's.
+   */
+  async function authenticateFromLinkedSession(request, { syncProfile }) {
+    const { sessionId, userId } = request.linkedSession || {};
+    const answer = sessionId && userId ? await authenticateSession(sessionId, userId, request, { syncProfile }) : null;
+    return answer ? { ...answer, credentials: "link" } : unauthenticatedAuthResult();
+  }
+
+  /**
+   * A frame's own session, for a signed link's request (credentials "link"): a new session of the link's user, which
+   * lasts no longer than the session that asked for the link, written as the frame's cookies. Refused (401) when the
+   * request did not come by a signed link or its session has ended.
+   * @param {object} request
+   */
+  async function startFrameSession(request) {
+    const { sessionId, userId } = request?.authCredentials === "link" ? request.linkedSession || {} : {};
+    const session = sessionId && userId
+      ? await backend.withRecords(async (tx) => {
+        const origin = await tx.sessions.findById(sessionId);
+        if (!origin || origin.revokedAt || isExpiredIso(origin.expiresAt) || String(origin.userId) !== userId ||
+            !isAuthenticatingSession(origin)) {
+          return null;
+        }
+        const user = await tx.users.findById(userId);
+        if (!user || user.disabled) {
+          return null;
+        }
+        const remaining = Math.floor((Date.parse(origin.expiresAt) - Date.now()) / 1000);
+        return createSessionForUser(tx, user, {
+          purpose: FRAME_SESSION_PURPOSE,
+          ttlSeconds: Math.min(REFRESH_TTL_SECONDS, remaining),
+          request
+        });
+      })
+      : null;
+    if (!session) {
+      throw new AppError(401, "This link has expired or is not valid.", { code: "auth.local.frame.linkInvalid" });
+    }
+    return { session };
+  }
+
+  /**
+   * The answer an access token signs in with, or null when it is not valid: its session alive, its user enabled.
+   * @param {string} accessToken
+   * @param {object | null} request
+   * @param {{ syncProfile: boolean }} options
+   */
+  async function authenticateAccessToken(accessToken, request, { syncProfile }) {
+    const payload = verifySignedToken(accessToken, config.sessionSecret);
+    if (!payload?.sid || !payload?.sub) {
+      return null;
+    }
+    return authenticateSession(String(payload.sid), String(payload.sub), request, { syncProfile });
+  }
+
+  /**
+   * The answer a session signs its user in with, or null when the session is not alive or not that user's.
+   * @param {string} sessionId
+   * @param {string} userId
+   * @param {object | null} request
+   * @param {{ syncProfile: boolean }} options
+   */
+  async function authenticateSession(sessionId, userId, request, { syncProfile }) {
+    const resolved = await backend.withRecords(async (tx) => {
+      const session = await tx.sessions.findById(sessionId);
+      if (!session || session.revokedAt || isExpiredIso(session.expiresAt) || String(session.userId) !== userId) {
+        return null;
+      }
+      const user = await tx.users.findById(userId);
+      if (!user || user.disabled) {
+        return null;
+      }
+      await noteSessionSeen(tx, session, request);
+      return { user, session };
+    });
+    if (!resolved || !isAuthenticatingSession(resolved.session)) {
+      return null;
+    }
+    // An ordinary request: its session and user are read above; the profile is synchronized only when it changed.
+    const authPayload = await buildSessionAuthPayload({
+      appProfileProjection,
+      devAuth,
+      profileProjector,
+      request,
+      session: resolved.session,
+      user: resolved.user,
+      syncProfile,
+      onlyWhenChanged: true
+    });
+    if (!authPayload) {
+      return unauthenticatedAuthResult(true);
+    }
+    return {
+      authenticated: true,
+      ...authPayload,
+      session: null,
+      sessionId: resolved.session.id,
+      secondFactorAt: resolved.session.secondFactorAt || "",
+      sessionPurpose: resolved.session.purpose || "normal",
+      signIn: sessionSignIn(resolved.session),
+      credentialsChangedAt: credentialsChangedAt(resolved.user),
+      clearSession: false,
+      transientFailure: false
+    };
   }
 
   /**
@@ -318,48 +452,9 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
     const refreshToken = String(cookies[REFRESH_TOKEN_COOKIE] || "").trim();
 
     if (accessToken) {
-      const payload = verifySignedToken(accessToken, config.sessionSecret);
-      if (payload?.sid && payload?.sub) {
-        const resolved = await backend.withRecords(async (tx) => {
-          const session = await tx.sessions.findById(String(payload.sid));
-          if (!session || session.revokedAt || isExpiredIso(session.expiresAt)) {
-            return null;
-          }
-          const user = await tx.users.findById(String(payload.sub));
-          if (!user || user.disabled) {
-            return null;
-          }
-          await noteSessionSeen(tx, session, request);
-          return { user, session };
-        });
-        if (resolved && isAuthenticatingSession(resolved.session)) {
-          // An ordinary request: its session and user are read above; the profile is synchronized only when it changed.
-          const authPayload = await buildSessionAuthPayload({
-            appProfileProjection,
-            devAuth,
-            profileProjector,
-            request,
-            session: resolved.session,
-            user: resolved.user,
-            syncProfile,
-            onlyWhenChanged: true
-          });
-          if (!authPayload) {
-            return unauthenticatedAuthResult(true);
-          }
-          return {
-            authenticated: true,
-            ...authPayload,
-            session: null,
-            sessionId: resolved.session.id,
-            secondFactorAt: resolved.session.secondFactorAt || "",
-            sessionPurpose: resolved.session.purpose || "normal",
-            signIn: sessionSignIn(resolved.session),
-            credentialsChangedAt: credentialsChangedAt(resolved.user),
-            clearSession: false,
-            transientFailure: false
-          };
-        }
+      const answer = await authenticateAccessToken(accessToken, request, { syncProfile });
+      if (answer) {
+        return answer;
       }
     }
 
@@ -434,26 +529,33 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
     if (!reply || !session) {
       return;
     }
+    // An app keeps its tokens itself: they go in the answer's body (auth-core adds request.appSession to it), never
+    // in cookies, which an app's requests do not carry.
+    if (reply.request?.authCredentials === "app") {
+      reply.request.appSession = appSessionTokens(session);
+      return;
+    }
     const accessToken = String(session.access_token || "");
     const refreshToken = String(session.refresh_token || "");
     const purpose = String(session.purpose || "normal");
     const isRecoverySession = purpose === "recovery";
     const accessMaxAge = Number(session.expires_in || ACCESS_TTL_SECONDS);
     const refreshMaxAge = isRecoverySession ? accessMaxAge : REFRESH_TTL_SECONDS;
+    // A frame's session lives in a frame of another site's page (an app's screens): its cookies go with that frame's
+    // requests only as SameSite=None, Secure, and Partitioned keeps them in the frame's own cookie jar.
+    const options = (maxAge) => (purpose === FRAME_SESSION_PURPOSE
+      ? { ...cookieOptions(config, maxAge), sameSite: "none", secure: true, partitioned: true }
+      : cookieOptions(config, maxAge));
     if (accessToken) {
-      reply.setCookie(
-        isRecoverySession ? RECOVERY_TOKEN_COOKIE : ACCESS_TOKEN_COOKIE,
-        accessToken,
-        cookieOptions(config, accessMaxAge)
-      );
+      reply.setCookie(isRecoverySession ? RECOVERY_TOKEN_COOKIE : ACCESS_TOKEN_COOKIE, accessToken, options(accessMaxAge));
     }
     if (refreshToken) {
-      reply.setCookie(REFRESH_TOKEN_COOKIE, refreshToken, cookieOptions(config, refreshMaxAge));
+      reply.setCookie(REFRESH_TOKEN_COOKIE, refreshToken, options(refreshMaxAge));
     }
   }
 
   function clearSessionCookies(reply) {
-    if (!reply) {
+    if (!reply || reply.request?.authCredentials === "app") {
       return;
     }
     for (const options of clearCookieOptions(config)) {
@@ -486,6 +588,64 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
       ok: true,
       clearSession: true
     };
+  }
+
+  /**
+   * An app's new tokens for its refresh token, which rotates: the token given is spent, and the session keeps its hash
+   * as the previous one. A spent token presented again means a copy of it is in other hands, so the whole session is
+   * revoked. A revoked or expired session, or an unknown token, is refused.
+   * @param {string} refreshToken
+   * @param {object | null} request
+   * @returns {Promise<{ accessToken: string, refreshToken: string, expiresIn: number }>}
+   */
+  async function refreshAppSession(refreshToken, request) {
+    const presented = String(refreshToken || "").trim();
+    if (!presented) {
+      throw createAuthError(AUTH_TEXTS.sessionRequired);
+    }
+    const tokenHash = sha256Base64url(presented);
+    const payload = await backend.withTransaction(async (tx) => {
+      const session = await tx.sessions.findByTokenHash(tokenHash);
+      if (!session) {
+        const reused = await tx.sessions.findByPreviousTokenHash(tokenHash);
+        if (reused && !reused.revokedAt) {
+          await tx.sessions.revoke(reused.id);
+        }
+        return null;
+      }
+      if (session.revokedAt || isExpiredIso(session.expiresAt) || !isAuthenticatingSession(session)) {
+        return null;
+      }
+      const user = await tx.users.findById(session.userId);
+      if (!user || user.disabled) {
+        return null;
+      }
+      const nextRefreshToken = randomToken(36);
+      await tx.sessions.rotateToken(session.id, { tokenHash: sha256Base64url(nextRefreshToken), previousTokenHash: tokenHash });
+      await noteSessionSeen(tx, session, request);
+      return buildSessionPayload({ user, session, refreshToken: nextRefreshToken, secret: config.sessionSecret });
+    });
+    if (!payload) {
+      throw createAuthError(AUTH_TEXTS.sessionRequired);
+    }
+    return appSessionTokens(payload);
+  }
+
+  /**
+   * Ends the app session the refresh token belongs to (sign-out). An unknown token ends nothing.
+   * @param {string} refreshToken
+   */
+  async function revokeAppSession(refreshToken) {
+    const presented = String(refreshToken || "").trim();
+    if (presented) {
+      await backend.withTransaction(async (tx) => {
+        const session = await tx.sessions.findByTokenHash(sha256Base64url(presented));
+        if (session) {
+          await tx.sessions.revoke(session.id);
+        }
+      });
+    }
+    return { ok: true };
   }
 
   async function signOutOtherSessions(request) {
@@ -534,6 +694,9 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
     hasSessionCookie,
     writeSessionCookies,
     clearSessionCookies,
+    refreshAppSession,
+    revokeAppSession,
+    startFrameSession,
     logout,
     signOutOtherSessions
   });

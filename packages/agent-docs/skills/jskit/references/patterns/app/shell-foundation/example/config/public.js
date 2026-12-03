@@ -17,7 +17,8 @@ config.mobile = {
   auth: {
     callbackPath: "/auth/login",
     customScheme: "",
-    appLinkDomains: []
+    appLinkDomains: [],
+    biometricUnlock: false
   },
   android: {
     packageName: "",
@@ -25,6 +26,13 @@ config.mobile = {
     targetSdk: 37,
     versionCode: 1,
     versionName: "1.0.0"
+  },
+  ios: {
+    bundleId: "",
+    appStoreId: "",
+    deploymentTarget: "16.0",
+    version: "1.0.0",
+    build: 1
   }
 };
 config.surfaceDefinitions = {};

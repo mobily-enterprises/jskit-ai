@@ -67,6 +67,17 @@
           "codeUsed": "That code was already used. Wait for the next code from your authenticator app.",
           "recoveryCodeInvalid": "That recovery code is not right, or it was already used.",
           "locked": "Too many wrong codes. Try again in {count} minute. | Too many wrong codes. Try again in {count} minutes."
+        },
+        "native": {
+          "appOnly": "This sign-in is for the app.",
+          "expired": "This sign-in took too long. Start again."
+        },
+        "frame": {
+          "linkInvalid": "This link has expired or is not valid."
+        },
+        "apple": {
+          "notificationUnverified": "This notification could not be verified.",
+          "unconfigured": "Sign in with Apple is not configured."
         }
       }
     }

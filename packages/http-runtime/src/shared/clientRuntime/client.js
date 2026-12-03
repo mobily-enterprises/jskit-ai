@@ -141,6 +141,71 @@ function appendRequestQueryToUrl(url, query = null, transport = null) {
  */
 
 /**
+ * A Capacitor app's session, which it keeps itself instead of in cookies: what each request carries, how to get new
+ * tokens when one is refused, and where a sign-in's tokens go.
+ * @typedef {object} AppCredentials
+ * @property {boolean} active True inside an app; a web page has none.
+ * @property {() => Promise<string>} authorization The Authorization header value, or "" when signed out.
+ * @property {() => Promise<boolean>} refresh New tokens for the refresh token; false when there are none to get.
+ * @property {(appSession: { accessToken: string, refreshToken: string, expiresIn: number }) => Promise<void>} save
+ * @property {() => Promise<void>} signOut Ends the session on the server, then forgets its tokens.
+ */
+
+/** A web page's: cookies and CSRF, as ever. */
+const NO_APP_CREDENTIALS = Object.freeze({
+  active: false,
+  async authorization() {
+    return "";
+  },
+  async refresh() {
+    return false;
+  },
+  async save() {},
+  async signOut() {}
+});
+
+// readable-check: allow module-state - shared resource: every HTTP client on the page sends the app's one session
+let pageAppCredentials = NO_APP_CREDENTIALS;
+
+/**
+ * Sets the page's app credentials, which every HTTP client made without its own uses from its next request on: auth
+ * sets them once inside a Capacitor app. NO_APP_CREDENTIALS puts the web's cookies and CSRF back.
+ * @param {AppCredentials} credentials
+ */
+function configureAppCredentials(credentials) {
+  pageAppCredentials = credentials;
+}
+
+/** The page's app credentials, read at each request, so a client made before they were set uses them too. */
+const PAGE_APP_CREDENTIALS = Object.freeze({
+  get active() {
+    return pageAppCredentials.active;
+  },
+  authorization: () => pageAppCredentials.authorization(),
+  refresh: () => pageAppCredentials.refresh(),
+  save: (appSession) => pageAppCredentials.save(appSession),
+  signOut: () => pageAppCredentials.signOut()
+});
+
+/** Signs the page's app session out (revoked on the server, then forgotten); on the web it does nothing. */
+function signOutAppCredentials() {
+  return pageAppCredentials.signOut();
+}
+
+/**
+ * An app's request says it is one, and carries its token when it has one.
+ * @param {AppCredentials} appCredentials
+ * @param {Record<string, string>} headers
+ */
+async function addAppHeaders(appCredentials, headers) {
+  headers["x-jskit-client"] = "app";
+  const authorization = await appCredentials.authorization();
+  if (authorization) {
+    headers.authorization = authorization;
+  }
+}
+
+/**
  * An HTTP client that sends JSON and JSON:API requests, keeps a CSRF token for
  * unsafe methods and reads NDJSON streams.
  * @param {object} [options]
@@ -151,6 +216,8 @@ function appendRequestQueryToUrl(url, query = null, transport = null) {
  * @param {{ enabled?: boolean, sessionPath?: string, headerName?: string, tokenField?: string, retryableErrorCodes?: string[] }} [options.csrf]
  * @param {RequestCredentials} [options.credentials]
  * @param {number} [options.readTimeoutMs]
+ * @param {AppCredentials} [options.appCredentials] Inside a Capacitor app: requests carry its token, no cookie and no
+ *   CSRF token, a 401 refreshes the tokens once and tries again, and a sign-in's `appSession` is kept.
  */
 function createHttpClient({
   fetchImpl = fetchWithGlobalFetch,
@@ -165,7 +232,8 @@ function createHttpClient({
     retryableErrorCodes: csrfRetryableErrorCodes
   } = {},
   credentials = "same-origin",
-  readTimeoutMs = DEFAULT_READ_TIMEOUT_MS
+  readTimeoutMs = DEFAULT_READ_TIMEOUT_MS,
+  appCredentials = PAGE_APP_CREDENTIALS
 } = {}) {
   const {
     decorateHeaders: decorateConfiguredHeaders = keepHeaders,
@@ -325,7 +393,7 @@ function createHttpClient({
     if (file && stream) {
       throw new TypeError("requestStream() reads NDJSON: ask request() for a file.");
     }
-    const csrfEnabled = csrf.enabled && requestCsrf !== false;
+    const csrfEnabled = csrf.enabled && requestCsrf !== false && !appCredentials.active;
     const requestUrl = appendRequestQueryToUrl(url, requestQuery, transport);
     const resolvedRequestUrl = await resolveRequestUrl(requestUrl, {
       originalUrl: url,
@@ -347,8 +415,12 @@ function createHttpClient({
       stream: Boolean(stream)
     });
 
+    if (appCredentials.active) {
+      await addAppHeaders(appCredentials, headers);
+    }
+
     const config = {
-      credentials,
+      credentials: appCredentials.active ? "omit" : credentials,
       ...forwardedRequestOptions,
       method,
       headers
@@ -416,6 +488,9 @@ function createHttpClient({
     const { contentType, isJson, data } = await parseJsonSafely(response, config.signal);
     config.signal?.throwIfAborted();
     updateCsrfTokenFromPayload(data);
+    if (appCredentials.active && response.ok && data?.appSession) {
+      await appCredentials.save(data.appSession);
+    }
 
     return {
       response,
@@ -439,6 +514,13 @@ function createHttpClient({
     csrfEnabled,
     retryRequest
   }) {
+    // An app's access token was refused: new tokens, then the same request once more.
+    if (appCredentials.active && Number(response.status) === 401 && !state.appTokensRefreshed) {
+      state.appTokensRefreshed = true;
+      if (await appCredentials.refresh()) {
+        return retryRequest();
+      }
+    }
     if (
       await maybeRetry({
         response,
@@ -738,4 +820,4 @@ function createHttpClient({
   });
 }
 
-export { createHttpClient };
+export { NO_APP_CREDENTIALS, configureAppCredentials, createHttpClient, signOutAppCredentials };

@@ -14,6 +14,20 @@ const AUTH_PATHS = Object.freeze({
   DEV_LOGIN_AS: "/api/dev-auth/login-as",
   LOGOUT: "/api/logout",
   SESSION: "/api/session",
+  // An app's session, kept by the app: new tokens for its refresh token, and sign-out.
+  APP_SESSION_REFRESH: "/api/session/app/refresh",
+  APP_SESSION_REVOKE: "/api/session/app/revoke",
+  // What a connection that cannot send headers asks for first: a ticket for one stream, or a signed link to one path.
+  SESSION_TICKET: "/api/session/ticket",
+  SESSION_LINK: "/api/session/link",
+  // A signed link to this path starts a frame's own session, then goes on to the path in `to`.
+  SESSION_FRAME: "/api/session/frame",
+  // Sign-in from the phone's own Apple or Google sheet: a nonce first, then the sheet's identity token.
+  APP_NATIVE_SIGN_IN_NONCE: "/api/session/app/native-nonce",
+  APP_NATIVE_SIGN_IN: "/api/session/app/native-sign-in",
+  // Sign in with Apple answers by form_post here, and Apple's server-to-server notifications arrive here.
+  APPLE_CALLBACK: "/api/oauth/apple/callback",
+  APPLE_NOTIFICATIONS: "/api/oauth/apple/notifications",
   SECOND_FACTOR: "/api/second-factor",
   SECOND_FACTOR_SETUP: "/api/second-factor/setup",
   SECOND_FACTOR_SETUP_CONFIRM: "/api/second-factor/setup/confirm",

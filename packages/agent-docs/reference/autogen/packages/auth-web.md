@@ -76,6 +76,8 @@ Local functions
 ### `src/client/composables/loginView/useLoginViewActions.js`
 Exports
 - `useLoginViewActions({ state, validation, queryClient, errorRuntime, oauthLaunchClient })`
+Local functions
+- `signInNativelyIfOffered(oauthLaunchClient, provider)`
 
 ### `src/client/composables/loginView/useLoginViewState.js`
 Exports
@@ -185,9 +187,30 @@ Exports
 Exports
 - `resolveSurfaceLinkTarget({ context = null, surface = "", explicitTo = "", scopedSuffix = "", unscopedSuffix = "" } = {})`
 
+### `src/client/native/secureStore.js`
+Exports
+- `NATIVE_BIOMETRIC`
+- `createSecureStore({ plugin, server, biometric })`
+- `type NativeBiometricPlugin`
+
+### `src/client/native/socialSignIn.js`
+Exports
+- `NO_SOCIAL_SIGN_IN`
+- `SOCIAL_LOGIN`
+- `createSocialSignIn({ plugin, settings })`
+- `signInWithNativeSheet({ provider, socialSignIn, request })`
+- `type SocialLoginPlugin`
+
 ### `src/client/providers/AuthWebClientProvider.js`
 Exports
 - `AuthWebClientProvider`
+Local functions
+- `startAppSessionInsideApp(mobile)`
+
+### `src/client/runtime/appTokenStore.js`
+Exports
+- `TOKENLESS_APP_CREDENTIALS`
+- `createAppTokenStore({ secureStore, client })`
 
 ### `src/client/runtime/authCallbackUrlParams.js`
 Exports
@@ -200,10 +223,12 @@ Exports
 ### `src/client/runtime/authClient.js`
 Exports
 - `createAuthClient({ mobile, pinia, realtime, shell, vueApp })`
-- `createMobileCallbackCompleter()`
+- `createMobileCallbackCompleter({ takeAttempt = noHeldAttempt } = {})`
 - `NO_AUTH_REALTIME`
 Local functions
 - `releaseNothing()`
+- `socketTicketAuth()`
+- `noHeldAttempt()`
 
 ### `src/client/runtime/authGuardRuntime.js`
 Exports
@@ -261,13 +286,13 @@ Local functions
 Exports
 - `OAUTH_COMPLETE_TIMEOUT_MS`
 - `completeOAuthCallbackFromCurrentLocation(options = {})`
-- `completeOAuthCallbackFromUrl({ url = "", fallbackReturnTo = "/", allowedReturnToOrigins = [], defaultProvider = "", request = authHttpRequest, refreshSession = noRefreshedSession, timeoutMs = OAUTH_COMPLETE_TIMEOUT_MS } = {})`
+- `completeOAuthCallbackFromUrl({ url = "", fallbackReturnTo = "/", allowedReturnToOrigins = [], defaultProvider = "", request = authHttpRequest, refreshSession = noRefreshedSession, timeoutMs = OAUTH_COMPLETE_TIMEOUT_MS, attempt = "" } = {})`
 - `readOAuthCallbackParamsFromUrl(url = "")`
 Local functions
 - `noRefreshedSession()`
 - `withinTimeLimit(timeoutMs, work)`
 - `readErrorParams(value = "")`
-- `buildOAuthCompletePayload({ callbackParams = null, provider = "", hasSessionPair = false } = {})`
+- `buildOAuthCompletePayload({ callbackParams = null, provider = "", hasSessionPair = false, attempt = "" } = {})`
 
 ### `src/client/runtime/oauthLaunchClient.js`
 Exports
@@ -450,19 +475,30 @@ Local functions
 - `developmentExchange(env)`
 - `signedInIdentity(answered, asked)`
 
+### `src/server/routes/appleRoutes.js`
+Exports
+- `registerAppleRoutes(fastify, { service })`
+
 ### `src/server/routes/authRoutes.js`
 Exports
 - `buildRoutes(controller, { includeDevLoginAs = false, rateLimits = DEFAULT_AUTH_RATE_LIMITS } = {})`
+
+### `src/server/routes/connectionRoutes.js`
+Exports
+- `registerConnectionRoutes(router, { rateLimits, service })`
 
 ### `src/server/routes/emailChangeRoutes.js`
 Exports
 - `registerEmailChangeRoutes(router, { rateLimits })`
 
+### `src/server/routes/formBody.js`
+Exports
+- `FORM_CONTENT_TYPE`
+- `parseForm(_request, body, done)`
+
 ### `src/server/routes/passSignInRoutes.js`
 Exports
 - `registerPassSignInRoutes(fastify, { service, rateLimit })`
-Local functions
-- `parseForm(_request, body, done)`
 
 ### `src/server/routes/secondFactorRoutes.js`
 Exports

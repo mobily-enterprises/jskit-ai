@@ -1112,3 +1112,86 @@ test("a file answer that names no file has a null file name", async () => {
     assert.equal(await fileNameOf(disposition), null, String(disposition));
   }
 });
+
+test("with app credentials, requests carry the app's token instead of cookies and CSRF, refresh once on 401, and keep new tokens", async () => {
+  const sent = [];
+  const saved = [];
+  let token = "old";
+  let refreshes = 0;
+  const appCredentials = {
+    active: true,
+    async authorization() {
+      return `Bearer ${token}`;
+    },
+    async refresh() {
+      refreshes += 1;
+      token = "new";
+      return true;
+    },
+    async save(appSession) {
+      saved.push(appSession);
+    }
+  };
+  const responses = [
+    [401, { error: "expired" }],
+    [200, { ok: true }],
+    [200, { ok: true, appSession: { accessToken: "a", refreshToken: "r", expiresIn: 900 } }],
+    [401, { error: "still refused" }],
+    [401, { error: "refused again" }]
+  ];
+  const client = createHttpClient({
+    appCredentials,
+    fetchImpl: async (url, config) => {
+      sent.push({ url, credentials: config.credentials, headers: { ...config.headers } });
+      const [status, body] = responses.shift();
+      return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    }
+  });
+
+  assert.deepEqual(await client.request("/api/notes", { method: "POST", body: {} }), { ok: true });
+  assert.equal(refreshes, 1, "a 401 refreshes the tokens once");
+  assert.deepEqual(sent.map(({ url, credentials, headers }) => [url, credentials, headers.authorization, headers["x-jskit-client"], headers["csrf-token"]]), [
+    ["/api/notes", "omit", "Bearer old", "app", undefined],
+    ["/api/notes", "omit", "Bearer new", "app", undefined]
+  ], "no cookie, no CSRF session read, no CSRF token: the app's token alone");
+
+  await client.request("/api/login", { method: "POST", body: {} });
+  assert.deepEqual(saved, [{ accessToken: "a", refreshToken: "r", expiresIn: 900 }], "a sign-in's tokens are kept");
+
+  await assert.rejects(client.request("/api/notes"), { status: 401 });
+  assert.equal(refreshes, 2, "a request refreshes at most once, then fails");
+});
+
+test("the page's app credentials, once configured, reach every HTTP client made with none of its own", async () => {
+  const { NO_APP_CREDENTIALS, configureAppCredentials } = await import("../src/shared/clientRuntime/client.js");
+  const sent = [];
+  const client = createHttpClient({
+    fetchImpl: async (url, config) => {
+      sent.push(config.headers.authorization || "");
+      return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+    },
+    csrf: { enabled: false }
+  });
+  await client.request("/api/notes");
+  configureAppCredentials({ active: true, authorization: async () => "Bearer page", refresh: async () => false, save: async () => {} });
+  try {
+    await client.request("/api/notes");
+  } finally {
+    configureAppCredentials(NO_APP_CREDENTIALS);
+  }
+  await client.request("/api/notes");
+  assert.deepEqual(sent, ["", "Bearer page", ""]);
+});
+
+test("signing the page's app credentials out ends the app's session, and does nothing on the web", async () => {
+  const { NO_APP_CREDENTIALS, configureAppCredentials, signOutAppCredentials } = await import("../src/shared/clientRuntime/client.js");
+  await signOutAppCredentials();
+  let signedOut = 0;
+  configureAppCredentials({ ...NO_APP_CREDENTIALS, active: true, signOut: async () => { signedOut += 1; } });
+  try {
+    await signOutAppCredentials();
+  } finally {
+    configureAppCredentials(NO_APP_CREDENTIALS);
+  }
+  assert.equal(signedOut, 1);
+});

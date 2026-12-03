@@ -1,7 +1,8 @@
 {
   "jskit": {
     "errors": {
-      "SESSION_REFRESH_REQUIRED": "Session refresh required."
+      "SESSION_REFRESH_REQUIRED": "Session refresh required.",
+      "TICKET_INVALID": "This connection's ticket is not valid. Ask for a new one."
     },
     "realtime": {
       "indicator": {

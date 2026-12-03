@@ -111,7 +111,7 @@ defaults, per minute: `login`, `register`, `registerConfirm`,
 `loginOtpRequest`, `loginOtpVerify` and `emailChangeConfirm` 10;
 `registerConfirmationResend`, `passwordForgot` and `emailChange` 5;
 `oauthStart`, `oauthComplete`, `passSignIn`, `passwordRecovery` and `passwordReset` 20;
-`devLoginAs` 30. Change one in the application's server configuration;
+`devLoginAs` and `appSessionRefresh` 30; `sessionTicket` and `sessionLink` 60. Change one in the application's server configuration;
 `false` removes it:
 
 ```js
@@ -1037,6 +1037,98 @@ sign-in methods section offers both.
 
 With `@jskit-ai/auth-provider-local-db-core`, run `npm run db:migrate` to create
 the `auth_local_identities` and `auth_local_oauth_attempts` tables.
+
+## Sessions in a phone app (local auth)
+
+A Capacitor app's screens load from the app itself (`capacitor://localhost`
+on iOS, `https://localhost` on Android), not from the server's site, so its
+requests carry no cookies. It keeps its own session instead, and the server
+accepts both kinds:
+
+- **What makes a request an app's:** `x-jskit-client: app`, from one of the
+  app origins: Capacitor's two, plus the comma-separated `AUTH_APP_ORIGINS`.
+  Any other origin is refused (403, `auth.app.originRefused`). An app's
+  request takes no CSRF token, since it sends no cookie, and is signed in only
+  by its access token in `Authorization: Bearer`. CORS answers the app origins
+  alone, never with credentials.
+- **Signing in:** a sign-in from an app answers its tokens in the body,
+  `appSession: { accessToken, refreshToken, expiresIn }`, instead of setting
+  cookies. The access token lives 15 minutes, as a browser's does.
+- **Refreshing:** `POST /api/session/app/refresh { refreshToken }` answers
+  new tokens. The refresh token rotates on every use; a spent one presented
+  again means a copy is in other hands, so the whole session is revoked.
+- **Signing out:** `POST /api/session/app/revoke { refreshToken }` ends the
+  session. `auth-web`'s sign-out does it, then forgets the tokens.
+
+Streams, sockets, images, downloads and frames sign in with a single-use
+ticket (`POST /api/session/ticket`) or a signed link (`POST
+/api/session/link`), on the web and in an app alike; `client-features.md`'s
+"Streams, sockets and signed links" shows the helpers. Signed links are signed
+with `AUTH_LINK_SECRET`; staging and production without it sign none (503,
+`auth.link.unconfigured`), and development and tests make a key per process.
+A frame's signed link to `/api/session/frame?to=<path>` starts the frame's own
+session (a `frame` session, in `SameSite=None; Secure; Partitioned` cookies,
+lasting no longer than the session that asked), then redirects to `path`.
+
+On the phone, `auth-web` does this for every HTTP client on the page (through
+`http-runtime`'s `configureAppCredentials`): the access token stays in memory,
+the refresh token goes to the Keychain (iOS) or the Keystore (Android) through
+`@capgo/capacitor-native-biometric` (^9), which the app installs, and a refused
+request refreshes once and goes again. With
+`config.mobile.auth.biometricUnlock: true`, the stored token is itself behind
+Face ID, Touch ID or the Android biometric prompt; a cancelled prompt shows the
+sign-in screen and keeps the session. A web page is unchanged: cookies and
+CSRF, as below.
+
+## Sign in with Apple and sign-in on the phone (local auth)
+
+**Sign in with Apple** sits beside Google, Microsoft and GitHub, first in the
+list, and an app in the App Store that offers another social sign-in must offer
+it too (App Store guideline 4.8). Four settings turn it on, together:
+
+- `AUTH_APPLE_CLIENT_ID`: the Services ID;
+- `AUTH_APPLE_TEAM_ID`;
+- `AUTH_APPLE_KEY_ID`;
+- `AUTH_APPLE_PRIVATE_KEY`: the `.p8` key's text, whose line breaks may be
+  written `\n`.
+
+Some but not all of them stops startup. Local auth signs a fresh ES256 client
+secret for each token request, so no secret expires. Register two addresses
+with Apple:
+
+- `<APP_PUBLIC_URL>/api/oauth/apple/callback` as the return URL. Apple answers
+  there by `form_post`, and the route sends the browser on to `/auth/login`,
+  which completes the sign-in as for any provider.
+- `<APP_PUBLIC_URL>/api/oauth/apple/notifications` for server-to-server
+  notifications. When the person stops using Sign in with Apple for the app,
+  their sessions end; when they delete their Apple account, Apple is also
+  unlinked.
+
+Apple shares the person's name only on the first sign-in, and local auth keeps
+it then. A private relay address (`@privaterelay.appleid.com`) is the
+account's email.
+
+**Inside a phone app**, sign-in never uses the browser's cookies:
+
+- **Apple and Google** sign in from the phone's own sheet when the app
+  installs `@capgo/capacitor-social-login@^9.0.0`, initialized from
+  `config.mobile.auth.socialLogin`. The app asks
+  `POST /api/session/app/native-nonce` for a nonce, the sheet signs in with it,
+  and `POST /api/session/app/native-sign-in` checks the sheet's identity token:
+  Apple's or Google's keys, the issuer, the token's age, the nonce (Apple may
+  send its SHA-256) and the audience. Allowed audiences are
+  `AUTH_APPLE_CLIENT_ID` plus the bundle ids in `AUTH_APPLE_APP_AUDIENCES`, and
+  `AUTH_GOOGLE_CLIENT_ID` plus the ids in `AUTH_GOOGLE_APP_AUDIENCES`. The
+  sheet only collects; the server decides who signed in. A nonce works once,
+  within ten minutes.
+- **Every other provider** starts in JSON from the app: the start route answers
+  the provider's address and an attempt key, which the app holds instead of a
+  cookie. The provider opens in the system browser, its return opens the app
+  again through the app's links (`config.mobile.auth.appLinkDomains`), and the
+  completion sends the key back. An attempt completes once.
+
+Either way the answer carries the app's tokens, as in
+[Sessions in a phone app](#sessions-in-a-phone-app-local-auth).
 
 ## Browser boundary
 

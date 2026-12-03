@@ -60,7 +60,10 @@ const RealtimeProvider = defineProvider({
       events,
       appRoot,
       audienceScope,
-      redis: { redisUrl: resolveRealtimeRedisUrl(env), redisNamespace: resolveRealtimeRedisNamespace(env) }
+      redis: { redisUrl: resolveRealtimeRedisUrl(env), redisNamespace: resolveRealtimeRedisNamespace(env) },
+      // auth-core's auth policy issues the tickets (POST /api/session/ticket); without it no ticket is valid.
+      takeTicket: (ticket, purpose) =>
+        (fastify.hasDecorator("takeConnectionTicket") ? fastify.takeConnectionTicket(ticket, purpose) : null)
     });
     return { realtime };
   },

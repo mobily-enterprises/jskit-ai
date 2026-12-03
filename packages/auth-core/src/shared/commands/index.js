@@ -13,6 +13,12 @@ export { authPasswordResetCommand } from "./authPasswordResetCommand.js";
 export { authLogoutCommand } from "./authLogoutCommand.js";
 export { authSessionReadCommand } from "./authSessionReadCommand.js";
 export {
+  authAppNativeNonceCommand,
+  authAppNativeSignInCommand,
+  authAppSessionRefreshCommand,
+  authAppSessionRevokeCommand
+} from "./authAppSessionCommands.js";
+export {
   authSecondFactorReadCommand,
   authSecondFactorRecoveryCodesReplaceCommand,
   authSecondFactorRemoveCommand,
@@ -21,3 +27,4 @@ export {
   authSecondFactorVerifyCommand
 } from "./authSecondFactorCommands.js";
 export { authEmailChangeConfirmCommand, authEmailChangeRequestCommand } from "./authEmailChangeCommands.js";
+export { authSessionFrameCommand, authSessionLinkCommand, authSessionTicketCommand } from "./authConnectionCommands.js";

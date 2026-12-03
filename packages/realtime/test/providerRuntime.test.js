@@ -680,7 +680,7 @@ async function startRealtimeClient(t, { mobile = null, appConfig = {} } = {}) {
 test("RealtimeClientProvider publishes one explicit client capability", async (t) => {
   const fixture = await startRealtimeClient(t);
   assert.deepEqual(Object.keys(fixture.realtime).sort(), [
-    "config", "dispose", "initialize", "onServedClientBuild", "setBeforeReconnect", "socket"
+    "config", "dispose", "initialize", "onServedClientBuild", "setBeforeReconnect", "setHandshakeAuth", "socket"
   ]);
   assert.equal(fixture.realtime.config.url, "");
   assert.equal(fixture.registrations.has("realtime.web.connection.indicator"), true);

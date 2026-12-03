@@ -12,8 +12,11 @@ function isDevAuthSession(session) {
   return session?.purpose === DEV_AUTH_SESSION_PURPOSE;
 }
 
+// A frame's own session, started by a signed link (startFrameSession): it signs the frame's requests in by its cookies.
+const FRAME_SESSION_PURPOSE = "frame";
+
 function isAuthenticatingSession(session) {
-  return isNormalSession(session) || isDevAuthSession(session);
+  return isNormalSession(session) || isDevAuthSession(session) || session?.purpose === FRAME_SESSION_PURPOSE;
 }
 
 function buildProfile(user) {
@@ -117,6 +120,7 @@ async function buildSessionAuthPayload({ appProfileProjection, devAuth, profileP
 
 export {
   DEV_AUTH_SESSION_PURPOSE,
+  FRAME_SESSION_PURPOSE,
   PROVIDER_ID,
   buildAuthPayload,
   buildAuthResult,

@@ -12,6 +12,7 @@ import {
   formatExportSummary
 } from "./i18n.mjs";
 import { formatAgentsBlockWrite, writeAgentsBlock } from "./agents-block.mjs";
+import { runBuild } from "./mobile-build.mjs";
 import { serveBrowserTestTarget } from "./browser-test-server.mjs";
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
 import { packageNix } from "./package-nix.mjs";
@@ -35,6 +36,7 @@ function usage() {
     "  jskit i18n export <locale> [--root <path>]",
     "  jskit i18n check <locale> [--root <path>]",
     "  jskit package nix [--root <path>]",
+    "  jskit build --mobile [--root <path>]",
     "  jskit test [node options] [files or globs]",
     "  jskit test --list [node options] [files or globs]",
     "  jskit migration-history",
@@ -108,6 +110,8 @@ function usage() {
     "               <name>-migrate. The file is the same for every app, so a changed lock file needs no new one. It",
     "               writes nothing when the lock names a dependency it cannot fetch that way (git, a local file, no",
     "               integrity hash), the app has no start script, or a package.nix it did not write is there.",
+    "  build        --mobile: the app's screens for its Capacitor app, with Vite's relative base and mobile mode,",
+    "               into capacitor.config.json's webDir, calling config.mobile.apiBaseUrl; no service worker.",
     "  test         Run node --test with these arguments, test files in parallel within the machine's test budget:",
     "               V64_TEST_CONCURRENCY when it is a positive whole number, otherwise half of the machine's CPUs",
     "               (at least 1). A file whose first line is `// jskit-test: alone - <reason>` runs after the others,",
@@ -165,7 +169,7 @@ function parseArgs(argv = []) {
     ? "help"
     : commandArgument;
   if (command === "test" || command === "browser-test-server" || command === "migration-history" || command === "verify" ||
-    command === "verify-pass") {
+    command === "verify-pass" || command === "build") {
     return { command, args };
   }
   const options = {
@@ -361,6 +365,10 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (options.command === "package-nix") {
     await runPackageNix(options);
+    return;
+  }
+  if (options.command === "build") {
+    process.exitCode = await runBuild(options.args);
     return;
   }
   if (options.command === "test") {

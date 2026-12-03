@@ -19,6 +19,7 @@ test("readOAuthCallbackParamsFromUrl reads query and hash callback params", () =
       code: "abc",
       state: "",
       iss: "",
+      user: "",
       accessToken: "",
       refreshToken: "",
       hasSessionPair: false,
@@ -37,6 +38,7 @@ test("readOAuthCallbackParamsFromUrl reads query and hash callback params", () =
       code: "",
       state: "",
       iss: "",
+      user: "",
       accessToken: "access",
       refreshToken: "refresh",
       hasSessionPair: true,
@@ -298,4 +300,18 @@ test("completeOAuthCallbackFromUrl stops a completion that takes too long, the r
     request: async () => { throw new Error("This sign-in took too long or started in another browser. Start again."); }
   });
   assert.equal(refused.timedOut, false, "a refusal in time is not a time-out");
+});
+
+test("an app's completion sends the attempt key it holds, and Apple's first-sign-in name when the callback carries it", async () => {
+  const bodies = [];
+  await completeOAuthCallbackFromUrl({
+    url: "/auth/login?oauthProvider=apple&code=abc&state=s1&user=%7B%22name%22%3A%7B%22firstName%22%3A%22Ada%22%7D%7D",
+    attempt: "key-1",
+    request: async (_path, options) => {
+      bodies.push(options.body);
+      return { username: "Ada", email: "ada@example.com" };
+    },
+    refreshSession: async () => ({ authenticated: true })
+  });
+  assert.deepEqual(bodies, [{ provider: "apple", code: "abc", state: "s1", user: '{"name":{"firstName":"Ada"}}', attempt: "key-1" }]);
 });

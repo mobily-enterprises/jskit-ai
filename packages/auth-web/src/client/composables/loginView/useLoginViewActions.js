@@ -25,6 +25,16 @@ import { useJskitText } from "../../i18n.js";
 const SESSION_QUERY_KEY = Object.freeze(["auth-web", "session"]);
 
 /**
+ * Signs in from the phone's own Apple or Google sheet when the launch client offers it; false when it does not.
+ * @param {import("../../types.js").AuthOAuthLaunchClient} oauthLaunchClient
+ * @param {string} provider
+ */
+async function signInNativelyIfOffered(oauthLaunchClient, provider) {
+  // readable-check: allow method-probe - optional operation: a launch client without the phone's own sheets signs in through the browser
+  return typeof oauthLaunchClient.signInNatively === "function" && await oauthLaunchClient.signInNatively(provider);
+}
+
+/**
  * @param {{
  *   state: import("../../types.js").LoginViewState,
  *   validation: import("../../types.js").LoginViewValidation,
@@ -542,6 +552,16 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
         queryPayload,
         t("jskit.auth.login.error.oauthReturnToInvalid")
       );
+    } catch (error) {
+      setErrorMessage(serverMessage(error, t("jskit.auth.login.error.oauthStartFailed")));
+      return;
+    }
+
+    try {
+      if (await signInNativelyIfOffered(oauthLaunchClient, provider)) {
+        await completeLogin();
+        return;
+      }
     } catch (error) {
       setErrorMessage(serverMessage(error, t("jskit.auth.login.error.oauthStartFailed")));
       return;

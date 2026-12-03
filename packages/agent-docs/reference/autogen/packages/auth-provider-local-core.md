@@ -29,9 +29,19 @@ Local functions
 - `devLoginAsUserNotFound({ email = "", userId = "" } = {})`
 - `normalizeInvitationInput(value)`
 
+### `src/server/lib/appleSignIn.js`
+Exports
+- `APPLE_ISSUER`
+- `appleKeySet()`
+- `createAppleClientSecret({ teamId, keyId, clientId, privateKey })`
+- `readAppleNotification(payload, { clientIds, keySet })`
+Local functions
+- `unverifiedNotification()`
+
 ### `src/server/lib/authPayloads.js`
 Exports
 - `DEV_AUTH_SESSION_PURPOSE`
+- `FRAME_SESSION_PURPOSE`
 - `PROVIDER_ID`
 - `buildAuthPayload({ user, session, profileProjector, profileOptions = {} })`
 - `buildAuthResult({ user, session, appProfile })`
@@ -58,6 +68,8 @@ Local functions
 - `resolveConfirmationDelivery(env, { emailConfirmationSender, isStagingOrProduction, selfRegistration })`
 - `resolveEmailChangeDelivery({ emailChangeSender, isStagingOrProduction })`
 - `resolvePasswordMinLength(env)`
+- `listSetting(value)`
+- `resolveNativeSignInAudiences(env)`
 
 ### `src/server/lib/deliveries.js`
 Exports
@@ -168,18 +180,30 @@ Exports
 - `scryptPasswordStrategy`
 - `verifyPassword`
 
+### `src/server/lib/nativeSignIn.js`
+Exports
+- `NATIVE_PROVIDERS`
+- `PUBLISHED_IDENTITY_KEYS`
+- `createNativeIdentityVerifier({ audiences, keySets = PUBLISHED_IDENTITY_KEYS })`
+Local functions
+- `unverifiedSignIn()`
+- `sha256Hex(text)`
+- `isVerified(value)`
+
 ### `src/server/lib/oauth.js`
 Exports
 - `createOAuthClients({ logger })`
 - `resolveOAuthProviders(env = {})`
 Local functions
+- `resolveAppleProvider(env)`
 - `signInError(statusCode, message, { code, provider = null })`
 - `unverifiedSignIn()`
 - `displayNameFrom(source = {})`
+- `appleFirstSignInName(user)`
 
 ### `src/server/lib/oauthFlows.js`
 Exports
-- `createLocalOAuthFlows({ backend, config, firstAccountSetup, invitationContextResolver, logger, oauthProvidersById, profileProjector, securityStatus, sessions })`
+- `createLocalOAuthFlows({ backend, config, firstAccountSetup, invitationContextResolver, logger, oauthProvidersById, profileProjector, securityStatus, sessions, identityKeySets = PUBLISHED_IDENTITY_KEYS })`
 
 ### `src/server/lib/passSignIn.js`
 Exports
@@ -247,7 +271,7 @@ Exports
 
 ### `src/server/lib/service.js`
 Exports
-- `createLocalAuthService({ backend, config, confirmationMode = confirmEveryRegistrationByLink, confirmationSender, deliveries: givenDeliveries = null, emailChangeSender, firstAccountSetup: givenFirstAccountSetup = null, invitationContextResolver, logger, passIdentity = noPassIdentities, passwordStrategy, profileProjector, recoverySender, secondFactorEvents, signInEvents })`
+- `createLocalAuthService({ backend, config, confirmationMode = confirmEveryRegistrationByLink, confirmationSender, deliveries: givenDeliveries = null, emailChangeSender, firstAccountSetup: givenFirstAccountSetup = null, invitationContextResolver, logger, passIdentity = noPassIdentities, passwordStrategy, profileProjector, recoverySender, secondFactorEvents, signInEvents, identityKeySets = PUBLISHED_IDENTITY_KEYS })`
 
 ### `src/server/lib/serviceKeys.js`
 Exports
@@ -273,6 +297,7 @@ Local functions
 - `unauthenticatedAuthResult(clearSession = false)`
 - `clearCookieOptions(config)`
 - `buildAccessToken({ user, session, secret, ttlSeconds = ACCESS_TTL_SECONDS })`
+- `appSessionTokens(session)`
 - `buildSessionPayload({ user, session, refreshToken, secret })`
 
 ### `src/server/lib/signInThrottle.js`
@@ -333,6 +358,14 @@ Exports
 - `type AuthLocalSessions`
 
 ### test-support
+
+### `test-support/appSessionScenario.js`
+Exports
+- `appRequest(accessToken = "")`
+- `exerciseAppSessions({ service })`
+Local functions
+- `linkRequest(linkedSession)`
+- `recordingReply(request)`
 
 ### `test-support/emailChangeScenario.js`
 Exports

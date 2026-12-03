@@ -31,6 +31,23 @@
  */
 
 /**
+ * A native plugin's event subscription, as Capacitor plugins have it.
+ * @typedef {object} CapacitorListenerPlugin
+ * @property {(eventName: string, handler: (event: Record<string, unknown>) => void) => Promise<CapacitorListenerHandle> | CapacitorListenerHandle} addListener
+ * @property {() => Promise<void>} [exitApp] The App plugin's.
+ */
+
+/**
+ * The part of `@capawesome/capacitor-app-update` the app shell calls.
+ * @typedef {object} AppUpdatePlugin
+ * @property {() => Promise<{ updateAvailability: number, immediateUpdateAllowed?: boolean }>} getAppUpdateInfo
+ * @property {() => Promise<unknown>} performImmediateUpdate
+ * @property {(options: { appId?: string, androidPackageName?: string }) => Promise<void>} openAppStore
+ */
+
+/** @typedef {ReturnType<typeof import("./native/appShell.js").createAppShell>} AppShell */
+
+/**
  * The page's location, as far as OAuth launching and launch routing use it.
  * @typedef {object} PageLocation
  * @property {string} origin
@@ -68,7 +85,11 @@
  * What `client.mobile` provides.
  * @typedef {object} MobileCapability
  * @property {CapacitorAppAdapter} adapter
+ * @property {AppShell} appShell
+ * @property {<T>(name: string) => T | null} nativePlugin A device plugin the app installed, by its native name, for
+ *   another package's interface; null on the web and when the app has not installed it.
  * @property {MobileConfig} config
+ * @property {Readonly<import("vue").Ref<boolean>>} updateRequired True once the server refused this app version (426).
  * @property {CapacitorOAuthLaunchClient} oauthLaunch
  * @property {() => void} restoreFetch Puts the page's own fetch back; does nothing when it was never replaced.
  */

@@ -26,6 +26,23 @@ const CAPACITOR_PACKAGES = Object.freeze([
   "@capacitor/status-bar", "@capacitor/text-zoom", "@capacitor/toast"
 ]);
 
+// The device plugins JSKIT's native interfaces are built and tested with, each at its major line for Capacitor 9: an
+// app that installs one on another line gets a recommendation to move it. Three have no Capacitor 9 release yet and stay
+// on their 8.x line, whose peer range admits Capacitor 9.
+const SUPPORTED_PLUGINS = Object.freeze({
+  "@capawesome/capacitor-app-shortcuts": 8,
+  "@capawesome/capacitor-app-update": 8,
+  "@capawesome/capacitor-live-update": 8,
+  "@capgo/capacitor-document-scanner": 9,
+  "@capgo/capacitor-file-picker": 9,
+  "@capgo/capacitor-live-activities": 2,
+  "@capgo/capacitor-native-biometric": 9,
+  "@capgo/capacitor-share-target": 9,
+  "@capgo/capacitor-social-login": 9,
+  "@capgo/native-purchases": 9,
+  "capacitor-widget-bridge": 9
+});
+
 // What the Capacitor major JSKIT's packages need asks of an app, from its upgrade guide and its CLI's templates. Each
 // version is the least the app may have.
 const REQUIREMENTS = Object.freeze({
@@ -282,6 +299,17 @@ function packageFindings({ manifests, root, lockPackages, requirement, native })
           required: true,
           message: `${field}.${name} is ${spec}; JSKIT's packages need Capacitor ${major} (${CORE_PACKAGE} ${range}), and ` +
             `every Capacitor package of an app moves with its major.`
+        });
+      }
+      for (const [name, supportedMajor] of Object.entries(SUPPORTED_PLUGINS)) {
+        const spec = manifest.value?.[field]?.[name];
+        if (spec === undefined || specMajor(spec) === supportedMajor) continue;
+        findings.push({
+          file: source,
+          rule: "capacitor/plugins",
+          required: false,
+          message: `${field}.${name} is ${spec}; JSKIT's native interfaces support its ${supportedMajor}.x line. ` +
+            `Run npm install ${name}@^${supportedMajor}.`
         });
       }
     }

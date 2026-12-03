@@ -78,8 +78,9 @@ function parseSessions(content) {
     const parts = splitLine(line, "session");
     // A session written before second factors has no tenth field: it has not proved one. One written before sessions
     // kept where they were seen has no eleventh to thirteenth: nobody knows where or when it was last seen. One written
-    // before sessions kept where they were signed in from has no fourteenth and fifteenth: nobody knows.
-    if (parts.length !== 9 && parts.length !== 10 && parts.length !== 13 && parts.length !== 15) {
+    // before sessions kept where they were signed in from has no fourteenth and fifteenth: nobody knows. One written
+    // before app sessions rotated their refresh token has no sixteenth: it never rotated.
+    if (![9, 10, 13, 15, 16].includes(parts.length)) {
       throw new Error("Invalid session record field count.");
     }
     sessions.push({
@@ -95,7 +96,8 @@ function parseSessions(content) {
       userAgent: decodeField(parts[11] || ""),
       lastSeenAt: decodeField(parts[12] || ""),
       signInIp: decodeField(parts[13] || ""),
-      signInUserAgent: decodeField(parts[14] || "")
+      signInUserAgent: decodeField(parts[14] || ""),
+      previousTokenHash: decodeField(parts[15] || "")
     });
   }
   return sessions;
@@ -120,7 +122,8 @@ function serializeSessions(sessions) {
         encodeField(session.userAgent || ""),
         encodeField(session.lastSeenAt || ""),
         encodeField(session.signInIp || ""),
-        encodeField(session.signInUserAgent || "")
+        encodeField(session.signInUserAgent || ""),
+        encodeField(session.previousTokenHash || "")
       ].join(":")
     )
     .join("\n") + (sessions.length > 0 ? "\n" : "");

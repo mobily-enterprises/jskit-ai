@@ -1,9 +1,12 @@
 import * as client from "openid-client";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { normalizeEmail } from "@jskit-ai/auth-core/server/utils";
+import { APPLE_ISSUER, createAppleClientSecret } from "./appleSignIn.js";
 
 const OIDC_SCOPE = "openid email profile";
 const GITHUB_SCOPE = "read:user user:email";
+// Apple shares the name and email only when asked for these, and then answers by form_post.
+const APPLE_SCOPE = "name email";
 // Personal Microsoft accounts sign in through this tenant; their address is the account itself.
 const MICROSOFT_CONSUMER_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
@@ -27,9 +30,39 @@ const OAUTH_PROVIDER_DEFINITIONS = Object.freeze([
   })
 ]);
 
-/** The providers whose client id and secret are both set, in catalog order. */
+// Sign in with Apple: OpenID Connect from appleid.apple.com, with a client secret signed from the team's .p8 key
+// instead of a fixed one, so it is configured by four settings together.
+const APPLE_DEFINITION = Object.freeze({ id: "apple", label: "Apple", envPrefix: "AUTH_APPLE", issuer: APPLE_ISSUER });
+const APPLE_SETTINGS = Object.freeze({
+  clientId: "AUTH_APPLE_CLIENT_ID",
+  teamId: "AUTH_APPLE_TEAM_ID",
+  keyId: "AUTH_APPLE_KEY_ID",
+  privateKey: "AUTH_APPLE_PRIVATE_KEY"
+});
+
+/** The Apple provider when its four settings are set, null when none is; some but not all stops startup. */
+function resolveAppleProvider(env) {
+  const values = Object.fromEntries(Object.entries(APPLE_SETTINGS).map(([field, name]) => [field, String(env[name] || "").trim()]));
+  const set = Object.values(values).filter(Boolean).length;
+  if (set === 0) {
+    return null;
+  }
+  if (set < Object.keys(APPLE_SETTINGS).length) {
+    throw new Error(`${Object.values(APPLE_SETTINGS).join(", ")} must be set together.`);
+  }
+  // An environment variable often carries the .p8 key's line breaks as \n.
+  return Object.freeze({
+    ...APPLE_DEFINITION,
+    ...values,
+    privateKey: values.privateKey.replace(/\\n/gu, "\n"),
+    clientSecret: ""
+  });
+}
+
+/** Apple first when it is configured, then the providers whose client id and secret are both set, in catalog order. */
 function resolveOAuthProviders(env = {}) {
-  const providers = [];
+  const apple = resolveAppleProvider(env);
+  const providers = apple ? [apple] : [];
   for (const definition of OAUTH_PROVIDER_DEFINITIONS) {
     const clientId = String(env[`${definition.envPrefix}_CLIENT_ID`] || "").trim();
     const clientSecret = String(env[`${definition.envPrefix}_CLIENT_SECRET`] || "").trim();
@@ -60,8 +93,28 @@ function displayNameFrom(source = {}) {
   return String(source.name || [source.given_name, source.family_name].filter(Boolean).join(" ") || "").trim();
 }
 
+/** Apple's first-sign-in name, the JSON it posts once as `user` ({ name: { firstName, lastName } }). */
+function appleFirstSignInName(user) {
+  try {
+    const name = JSON.parse(String(user || "{}"))?.name || {};
+    return [name.firstName, name.lastName].filter(Boolean).join(" ").trim();
+  } catch {
+    return "";
+  }
+}
+
 // Each reader returns { subject, email, emailVerified, name } from what the provider vouches for.
 const IDENTITY_READERS = Object.freeze({
+  // Apple's ID token says "true" or true; the name comes only once, from the form Apple posted.
+  async apple(_configuration, tokens, _provider, extra) {
+    const claims = tokens.claims() || {};
+    return {
+      subject: claims.sub,
+      email: claims.email,
+      emailVerified: claims.email_verified === true || claims.email_verified === "true",
+      name: appleFirstSignInName(extra.user)
+    };
+  },
   async google(configuration, tokens) {
     const claims = tokens.claims() || {};
     const source = claims.email || !tokens.access_token
@@ -116,7 +169,13 @@ function createOAuthClients({ logger }) {
   const configurations = new Map();
 
   async function createConfiguration(provider) {
-    const clientAuthentication = client.ClientSecretPost(provider.clientSecret);
+    const clientAuthentication = provider.id === "apple"
+      // Each token request carries a freshly signed client secret.
+      ? async (_server, _client, body) => {
+        body.set("client_id", provider.clientId);
+        body.set("client_secret", await createAppleClientSecret(provider));
+      }
+      : client.ClientSecretPost(provider.clientSecret);
     const address = new URL(provider.issuer || provider.authorizationEndpoint);
     // Real providers are https; only a local test provider is plain http.
     const insecure = address.protocol === "http:";
@@ -162,7 +221,8 @@ function createOAuthClients({ logger }) {
     const configuration = await configurationFor(provider);
     return client.buildAuthorizationUrl(configuration, {
       redirect_uri: redirectUri,
-      scope: provider.issuer ? OIDC_SCOPE : GITHUB_SCOPE,
+      scope: provider.id === "apple" ? APPLE_SCOPE : provider.issuer ? OIDC_SCOPE : GITHUB_SCOPE,
+      ...(provider.id === "apple" ? { response_mode: "form_post" } : {}),
       state,
       ...(provider.issuer ? { nonce } : {}),
       code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
@@ -175,7 +235,7 @@ function createOAuthClients({ logger }) {
    * email, or refuses: wrong state, nonce, issuer, audience, signature or an
    * unverified email never reach an account.
    */
-  async function verifiedIdentity(provider, { callbackUrl, attempt }) {
+  async function verifiedIdentity(provider, { callbackUrl, attempt, user = "" }) {
     const configuration = await configurationFor(provider);
     let tokens;
     try {
@@ -189,7 +249,7 @@ function createOAuthClients({ logger }) {
         "OAuth sign-in was rejected.");
       throw unverifiedSignIn();
     }
-    const identity = await IDENTITY_READERS[provider.id](configuration, tokens, provider);
+    const identity = await IDENTITY_READERS[provider.id](configuration, tokens, provider, { user });
     const email = normalizeEmail(identity.email);
     if (!email || !identity.subject) {
       throw signInError(401, `${provider.label} did not share an email address.`,

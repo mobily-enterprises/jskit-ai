@@ -11,9 +11,14 @@ test("realtime English catalog matches its source", () => {
   const { problems } = evaluateI18nCatalogContract({
     repoRoot: REPO_ROOT,
     packageDir: path.join(REPO_ROOT, "packages", "realtime"),
-    // The client socket's injection key and the server socket's two Symbol keys (realtimeAudience.js) share the
+    // The client socket's injection key and the server socket's three Symbol keys (realtimeAudience.js) share the
     // jskit.realtime prefix but are not message keys.
-    nonMessageLiterals: ["jskit.realtime.runtime.client.socket", "jskit.realtime.handshakeActor", "jskit.realtime.heldActor"]
+    nonMessageLiterals: [
+      "jskit.realtime.runtime.client.socket",
+      "jskit.realtime.handshakeActor",
+      "jskit.realtime.heldActor",
+      "jskit.realtime.ticketCredentials"
+    ]
   });
   assert.deepEqual(problems, []);
 });

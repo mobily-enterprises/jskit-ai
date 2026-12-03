@@ -3,6 +3,8 @@ import { hostOnlyCookieName, normalizeReturnToPath } from "@jskit-ai/auth-core/s
 import { AUTH_TEXTS, createAuthError } from "@jskit-ai/auth-core/server/authTexts";
 import { NO_PASSWORD, accountDisabledError, hasPassword, normalizeDisplayName } from "./accounts.js";
 import { buildAuthPayload } from "./authPayloads.js";
+import { appleKeySet, readAppleNotification } from "./appleSignIn.js";
+import { PUBLISHED_IDENTITY_KEYS, createNativeIdentityVerifier } from "./nativeSignIn.js";
 import { createOAuthClients } from "./oauth.js";
 import { cookieOptions, safeRequestCookies } from "./sessions.js";
 import { createId, isExpiredIso, isoFromNow, randomToken, sha256Base64url } from "./tokens.js";
@@ -11,6 +13,9 @@ const OAUTH_ATTEMPT_COOKIE_NAME = "jskit_local_oauth_attempt";
 const OAUTH_ATTEMPT_TTL_SECONDS = 10 * 60;
 /** Every provider returns to the login page, which completes a sign-in or a link. */
 const OAUTH_REDIRECT_PATH = "/auth/login";
+/** Apple answers by form_post, to this route, which sends the browser on to the login page. */
+const APPLE_REDIRECT_PATH = "/api/oauth/apple/callback";
+const NATIVE_NONCE_TTL_SECONDS = 10 * 60;
 
 /**
  * Signing in with a configured OAuth provider, and linking or unlinking one.
@@ -24,6 +29,8 @@ const OAUTH_REDIRECT_PATH = "/auth/login";
  * @param {import("@jskit-ai/auth-core/server/types").AuthProfileProjector} dependencies.profileProjector
  * @param {ReturnType<typeof import("./securityStatus.js").createLocalSecurityStatus>} dependencies.securityStatus
  * @param {import("../types.js").AuthLocalSessions} dependencies.sessions
+ * @param {Record<string, object>} [dependencies.identityKeySets] Keys in place of Apple's and Google's published ones,
+ *   by provider; for tests.
  */
 function createLocalOAuthFlows({
   backend,
@@ -34,13 +41,22 @@ function createLocalOAuthFlows({
   oauthProvidersById,
   profileProjector,
   securityStatus,
-  sessions
+  sessions,
+  identityKeySets = PUBLISHED_IDENTITY_KEYS
 }) {
   const { isStagingOrProduction, oauthEnabled } = config;
   const OAUTH_ATTEMPT_COOKIE = hostOnlyCookieName(OAUTH_ATTEMPT_COOKIE_NAME, isStagingOrProduction);
   const oauthRedirectUri = oauthEnabled ? `${config.appPublicUrl.replace(/\/$/u, "")}${OAUTH_REDIRECT_PATH}` : "";
   const appOrigin = oauthEnabled ? new URL(config.appPublicUrl).origin : "";
   const oauthClients = createOAuthClients({ logger });
+  const appleRedirectUri = oauthEnabled ? `${config.appPublicUrl.replace(/\/$/u, "")}${APPLE_REDIRECT_PATH}` : "";
+  const nativeIdentities = createNativeIdentityVerifier({ audiences: config.nativeSignInAudiences, keySets: identityKeySets });
+  let appleKeys = identityKeySets.apple || null;
+
+  /** @param {{ id: string }} provider */
+  function redirectUriFor(provider) {
+    return provider.id === "apple" ? appleRedirectUri : oauthRedirectUri;
+  }
 
   function requireOAuthProvider(value) {
     const provider = oauthProvidersById.get(String(value || "").trim().toLowerCase());
@@ -69,7 +85,7 @@ function createLocalOAuthFlows({
       invitationToken: String(invitationToken || "").trim(),
       expiresAt: isoFromNow(OAUTH_ATTEMPT_TTL_SECONDS)
     };
-    const url = await oauthClients.authorizationUrl(provider, { ...attempt, redirectUri: oauthRedirectUri });
+    const url = await oauthClients.authorizationUrl(provider, { ...attempt, redirectUri: redirectUriFor(provider) });
     await backend.withTransaction(async (tx) => {
       await tx.oauthAttempts.deleteExpired(new Date().toISOString());
       await tx.oauthAttempts.create(attempt);
@@ -214,7 +230,10 @@ function createLocalOAuthFlows({
         ? new AppError(401, "Sign-in was cancelled.", { code: "auth.local.oauth.cancelled" })
         : new AppError(401, "Sign-in was not completed. Start again.", { code: "auth.local.oauth.incomplete" });
     }
-    const browserKey = String(safeRequestCookies(request)[OAUTH_ATTEMPT_COOKIE] || "").trim();
+    // A browser holds its attempt's key in a cookie; an app, which sends no cookies, holds it itself and sends it back.
+    const browserKey = request?.authCredentials === "app"
+      ? String(input.attempt || "").trim()
+      : String(safeRequestCookies(request)[OAUTH_ATTEMPT_COOKIE] || "").trim();
     // Taking an attempt deletes it, so each one completes at most once.
     const attempt = browserKey
       ? await backend.withTransaction((tx) => tx.oauthAttempts.take(sha256Base64url(browserKey)))
@@ -231,17 +250,92 @@ function createLocalOAuthFlows({
     if (!code) {
       throw new AppError(400, "OAuth code is required.", { code: "auth.local.oauth.codeRequired" });
     }
-    const callbackUrl = new URL(oauthRedirectUri);
+    const callbackUrl = new URL(redirectUriFor(provider));
     callbackUrl.searchParams.set("code", code);
     callbackUrl.searchParams.set("state", state);
     if (input.iss) {
       callbackUrl.searchParams.set("iss", String(input.iss));
     }
-    const identity = await oauthClients.verifiedIdentity(provider, { callbackUrl, attempt });
+    const identity = await oauthClients.verifiedIdentity(provider, { callbackUrl, attempt, user: input.user });
     const result = attempt.intent === "link"
       ? await linkOAuthIdentity(request, attempt, identity, provider)
       : await signInWithOAuthIdentity(identity, request, attempt.invitationToken);
     return { ...result, provider: provider.id, returnTo: attempt.returnTo };
+  }
+
+  /**
+   * A nonce for one sign-in from the phone's own Apple or Google sheet: single use, ten minutes. The app passes it to
+   * the sheet, and the identity token must carry it (or, from Apple, its SHA-256).
+   */
+  async function nativeSignInNonce() {
+    const nonce = randomToken(32);
+    await backend.withTransaction(async (tx) => {
+      await tx.oauthAttempts.deleteExpired(new Date().toISOString());
+      await tx.oauthAttempts.create({
+        browserKeyHash: sha256Base64url(nonce),
+        provider: "native",
+        intent: "native",
+        userId: "",
+        state: "",
+        nonce,
+        codeVerifier: "",
+        returnTo: "/",
+        invitationToken: "",
+        expiresAt: isoFromNow(NATIVE_NONCE_TTL_SECONDS)
+      });
+    });
+    return { nonce };
+  }
+
+  /**
+   * Signs an app in with the identity token the phone's Apple or Google sheet gave it: the server checks it (keys,
+   * issuer, audience, age, nonce) and signs the verified subject in as a provider sign-in, with the app's tokens.
+   * The plugin never decides who the person is. Apple's sheet gives the name only on the first sign-in, as `name`.
+   * @param {{ provider: string, idToken: string, nonce: string, name?: string }} input
+   * @param {object} request
+   */
+  async function nativeSignIn(input, request) {
+    if (request?.authCredentials !== "app") {
+      throw new AppError(400, "This sign-in is for the app.", { code: "auth.local.native.appOnly" });
+    }
+    const nonce = String(input.nonce || "");
+    const issued = nonce ? await backend.withTransaction((tx) => tx.oauthAttempts.take(sha256Base64url(nonce))) : null;
+    if (!issued || issued.intent !== "native" || isExpiredIso(issued.expiresAt)) {
+      throw new AppError(400, "This sign-in took too long. Start again.", { code: "auth.local.native.expired" });
+    }
+    const identity = await nativeIdentities.verify(String(input.provider || ""), String(input.idToken || ""), nonce);
+    const name = identity.name || String(input.name || "").trim().slice(0, 160);
+    const result = await signInWithOAuthIdentity({ ...identity, name }, request);
+    return { ...result, provider: identity.provider };
+  }
+
+  /**
+   * Apple's server-to-server notification: when the person stops using Sign in with Apple for the app, or deletes
+   * their Apple account, every session of the account it signed in ends; a deleted Apple account is also unlinked.
+   * @param {string} payload The notification's signed `payload`.
+   */
+  async function appleNotification(payload) {
+    const apple = oauthProvidersById.get("apple");
+    const clientIds = [...new Set([...(apple ? [apple.clientId] : []), ...config.nativeSignInAudiences.apple])];
+    if (clientIds.length < 1) {
+      throw new AppError(404, "Sign in with Apple is not configured.", { code: "auth.local.apple.unconfigured" });
+    }
+    appleKeys ??= appleKeySet();
+    const event = await readAppleNotification(payload, { clientIds, keySet: appleKeys });
+    if (event.type !== "consent-revoked" && event.type !== "account-delete") {
+      return { ok: true };
+    }
+    await backend.withTransaction(async (tx) => {
+      const identity = await tx.identities.findByProviderSubject("apple", event.sub);
+      if (!identity) {
+        return;
+      }
+      await tx.sessions.revokeForUser(identity.userId);
+      if (event.type === "account-delete") {
+        await tx.identities.deleteForUser(identity.userId, "apple");
+      }
+    });
+    return { ok: true };
   }
 
   async function unlinkProvider(request, input) {
@@ -275,6 +369,9 @@ function createLocalOAuthFlows({
     writeOAuthStartCookies,
     clearOAuthStartCookies,
     oauthComplete,
+    nativeSignInNonce,
+    nativeSignIn,
+    appleNotification,
     unlinkProvider
   });
 }

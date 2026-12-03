@@ -16,7 +16,15 @@ Use this on demand; do not load the full index at startup.
 
 ### `src/client/browser.js`
 Exports
+- `browserShare(content)`
 - `pageLocation()`
+- `subscribeToPageVisibility(handler)`
+
+### `src/client/components/AppUpdateRequired.vue`
+Exports
+- None
+Local functions
+- `openStore()`
 
 ### `src/client/i18n.js`
 Exports
@@ -32,22 +40,45 @@ Exports
 - `createNoopCapacitorAppAdapter`
 - `resolveCapacitorAppPlugin`
 
+### `src/client/native/appShell.js`
+Exports
+- `createAppShell({ bridge = CAPACITOR_BRIDGE, systemBars = SystemBars } = {})`
+Local functions
+- `removeNothing()`
+- `doNothing()`
+
+### `src/client/native/pluginInterface.js`
+Exports
+- `CAPACITOR_BRIDGE`
+- `nativePlugin(bridge, name)`
+- `pluginNotInstalled(packageName)`
+- `type CapacitorBridge`
+
+### `src/client/native/testing.js`
+Exports
+- `createFakeCapacitorBridge({ platform = "ios", plugins = {} } = {})`
+- `createFakeListenerPlugin(methods = {})`
+
 ### `src/client/providers/MobileCapacitorClientProvider.js`
 Exports
 - `MobileCapacitorClientProvider`
 - `MobileCapacitorRuntimeProvider`
-- `installCapacitorAwareGlobalFetch({ adapter, apiBaseUrl = "", globalObject = globalThis })`
+- `installCapacitorAwareGlobalFetch({ adapter, apiBaseUrl = "", appHeaders, onUpdateRequired, globalObject = globalThis })`
 Local functions
 - `keepPageFetch()`
+- `appVersionHeaders(appShell, config)`
 
 ### `src/client/runtime/apiRequestClient.js`
 Exports
-- `createCapacitorAwareFetch({ fetchImpl = globalThis.fetch, adapter, apiBaseUrl = "" })`
+- `NO_APP_HEADERS`
+- `createCapacitorAwareFetch({ fetchImpl = globalThis.fetch, adapter, apiBaseUrl = "", appHeaders = NO_APP_HEADERS, onUpdateRequired = ignoreUpdateRequired })`
 - `isCapacitorApiRequestTarget(url = "")`
 - `resolveCapacitorAbsoluteHttpUrl(url = "", apiBaseUrl = "", messages = {})`
 Local functions
 - `parseAbsoluteHttpUrl(url = "", { apiBaseUrl = "", emptyUrlMessage = "jskit.mobile.apiRequest.urlRequired", missingApiBaseUrlMessage = "jskit.mobile.apiRequest.apiBaseUrlRequired", invalidApiBaseUrlMessage = "jskit.mobile.apiRequest.apiBaseUrlInvalid", invalidApiBaseUrlProtocolMessage = "jskit.mobile.apiRequest.apiBaseUrlProtocol", invalidUrlProtocolMessage = "jskit.mobile.apiRequest.urlProtocol" } = {})`
 - `normalizeFetchInput(input = "")`
+- `ignoreUpdateRequired()`
+- `withAppHeaders(input, init, appHeaders)`
 
 ### `src/client/runtime/globalCapacitorAppAdapter.js`
 Exports
@@ -63,7 +94,7 @@ Local functions
 
 ### `src/client/runtime/mobileCapacitorRuntime.js`
 Exports
-- `createMobileCapacitorRuntime({ router, mobileConfig, adapter, placementRuntime = NO_PLACEMENT_RUNTIME, authCallbackCompleter = NO_AUTH_CALLBACK_COMPLETER, authGuardRuntime = NO_AUTH_GUARD_RUNTIME, logger })`
+- `createMobileCapacitorRuntime({ router, mobileConfig, adapter, appShell, placementRuntime = NO_PLACEMENT_RUNTIME, authCallbackCompleter = NO_AUTH_CALLBACK_COMPLETER, authGuardRuntime = NO_AUTH_GUARD_RUNTIME, logger })`
 Local functions
 - `extractPathname(value = "")`
 - `isAuthCallbackTargetPath(targetPath, mobileConfig)`
@@ -80,7 +111,7 @@ Local functions
 
 ### `src/client/runtime/oauthLaunchClient.js`
 Exports
-- `createCapacitorAwareOAuthLaunchClient({ adapter, browserPlugin = Browser, location = pageLocation(), apiBaseUrl = "" })`
+- `createCapacitorAwareOAuthLaunchClient({ adapter, browserPlugin = Browser, location = pageLocation(), apiBaseUrl = "", fetchImpl = (...args) => globalThis.fetch(...args) })`
 - `resolveCapacitorLaunchUrl(url = "", apiBaseUrl = "")`
 
 ### `src/client/types.js`
@@ -93,9 +124,34 @@ Exports
 - `type CapacitorAppAdapter`
 - `type CapacitorListenerHandle`
 - `type CapacitorAppPlugin`
+- `type CapacitorListenerPlugin`
+- `type AppUpdatePlugin`
+- `type AppShell`
 - `type PageLocation`
 - `type MobilePlacementRuntime`
 - `type MobileAuthCallbackCompleter`
 - `type MobileAuthGuardRuntime`
 - `type MobileLaunchLogger`
 - `type MobileCapability`
+
+### `src/server/MobileCapacitorServerProvider.js`
+Exports
+- `MobileCapacitorServerProvider`
+
+### `src/server/versionFloor.js`
+Exports
+- `APP_PLATFORM_HEADER`
+- `APP_VERSION_HEADER`
+- `checkAppVersion(floors, headers)`
+- `compareVersions(left, right)`
+- `readVersionFloors(env)`
+
+### patterns
+
+### `patterns/android-application/example/src/placement.js`
+Exports
+- `getPlacements()`
+
+### `patterns/ios-application/example/src/placement.js`
+Exports
+- `getPlacements()`

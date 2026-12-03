@@ -56,6 +56,8 @@
  * @typedef {object} AuthRealtime
  * @property {AuthRealtimeSocket} socket
  * @property {(prepare: () => unknown) => () => void} setBeforeReconnect Sets the step recovery runs before reconnecting; returns the function that removes it.
+ * @property {(provide: () => object | Promise<object>) => () => void} setHandshakeAuth Sets what each handshake sends
+ *   as its auth (a ticket inside an app); returns the function that removes it.
  */
 
 /**
@@ -70,12 +72,18 @@
  * browser.
  * @typedef {object} AuthOAuthLaunchClient
  * @property {(request: { url: string }) => Promise<unknown>} open
+ * @property {() => string} [takeAttempt] Inside an app: the key of the sign-in it started, once.
+ * @property {(provider: string) => Promise<boolean>} [signInNatively] Signs in from the phone's own Apple or Google
+ *   sheet; false when this provider does not sign in that way here.
  */
 
 /**
  * The part of the optional `client.mobile` capability auth-web uses.
  * @typedef {object} AuthMobile
  * @property {AuthOAuthLaunchClient} [oauthLaunch] Present when the application signs in through its own browser.
+ * @property {{ native: boolean }} appShell Whether the page runs inside a native app.
+ * @property {<T>(name: string) => T | null} nativePlugin A device plugin the app installed, by its native name.
+ * @property {{ appId: string, auth: { biometricUnlock: boolean } }} config The app's config.mobile.
  */
 
 /**

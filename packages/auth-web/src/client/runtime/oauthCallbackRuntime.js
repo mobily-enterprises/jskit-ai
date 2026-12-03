@@ -71,6 +71,8 @@ function readOAuthCallbackParamsFromUrl(url = "") {
   const code = readAuthCallbackParam(callbackUrlParams, "code");
   const state = readAuthCallbackParam(callbackUrlParams, "state");
   const iss = readAuthCallbackParam(callbackUrlParams, "iss");
+  // Sign in with Apple's first-sign-in name, which its form_post carries on once.
+  const user = readAuthCallbackParam(callbackUrlParams, "user");
   const accessToken = readAuthCallbackParam(callbackUrlParams, "access_token");
   const refreshToken = readAuthCallbackParam(callbackUrlParams, "refresh_token");
   const errorCode = String(
@@ -91,6 +93,7 @@ function readOAuthCallbackParamsFromUrl(url = "") {
     code,
     state,
     iss,
+    user,
     accessToken,
     refreshToken,
     hasSessionPair,
@@ -103,7 +106,11 @@ function readOAuthCallbackParamsFromUrl(url = "") {
   });
 }
 
-function buildOAuthCompletePayload({ callbackParams = null, provider = "", hasSessionPair = false } = {}) {
+/**
+ * @param {{ callbackParams?: object | null, provider?: string, hasSessionPair?: boolean, attempt?: string }} [options]
+ *   `attempt` is the key an app holds for its sign-in, instead of the browser's attempt cookie.
+ */
+function buildOAuthCompletePayload({ callbackParams = null, provider = "", hasSessionPair = false, attempt = "" } = {}) {
   const payload = {};
   if (provider) {
     payload.provider = provider;
@@ -116,6 +123,12 @@ function buildOAuthCompletePayload({ callbackParams = null, provider = "", hasSe
   }
   if (callbackParams?.iss) {
     payload.iss = callbackParams.iss;
+  }
+  if (callbackParams?.user) {
+    payload.user = callbackParams.user;
+  }
+  if (attempt) {
+    payload.attempt = attempt;
   }
   if (hasSessionPair) {
     payload.accessToken = callbackParams?.accessToken;
@@ -131,7 +144,8 @@ async function completeOAuthCallbackFromUrl({
   defaultProvider = "",
   request = authHttpRequest,
   refreshSession = noRefreshedSession,
-  timeoutMs = OAUTH_COMPLETE_TIMEOUT_MS
+  timeoutMs = OAUTH_COMPLETE_TIMEOUT_MS,
+  attempt = ""
 } = {}) {
   const callbackParams = readOAuthCallbackParamsFromUrl(url);
   if (!callbackParams) {
@@ -182,7 +196,8 @@ async function completeOAuthCallbackFromUrl({
     const payload = buildOAuthCompletePayload({
       callbackParams,
       provider,
-      hasSessionPair
+      hasSessionPair,
+      attempt
     });
     ensureCommandSectionValid(
       authLoginOAuthCompleteCommand,

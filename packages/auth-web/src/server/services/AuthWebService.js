@@ -135,6 +135,71 @@ class AuthWebService {
     return authService.signInWithPass(input, request);
   }
 
+  /**
+   * @param {object} request
+   * @param {string} refreshToken
+   */
+  async refreshAppSession(request, refreshToken) {
+    const { authService } = this;
+    // readable-check: allow method-probe - optional operation: refreshAppSession is an optional auth.service operation
+    if (typeof authService.refreshAppSession !== "function") {
+      return throwUnsupportedAuthOperation("refreshAppSession");
+    }
+    return authService.refreshAppSession(refreshToken, request);
+  }
+
+  async nativeSignInNonce() {
+    const { authService } = this;
+    // readable-check: allow method-probe - optional operation: nativeSignInNonce is an optional auth.service operation
+    if (typeof authService.nativeSignInNonce !== "function") {
+      return throwUnsupportedAuthOperation("nativeSignInNonce");
+    }
+    return authService.nativeSignInNonce();
+  }
+
+  /**
+   * @param {object} request
+   * @param {{ provider: string, idToken: string, nonce: string, name?: string }} input
+   */
+  async nativeSignIn(request, input) {
+    const { authService } = this;
+    // readable-check: allow method-probe - optional operation: nativeSignIn is an optional auth.service operation
+    if (typeof authService.nativeSignIn !== "function") {
+      return throwUnsupportedAuthOperation("nativeSignIn");
+    }
+    return authService.nativeSignIn(input, request);
+  }
+
+  /** @param {string} payload Apple's signed notification. */
+  async appleNotification(payload) {
+    const { authService } = this;
+    // readable-check: allow method-probe - optional operation: appleNotification is an optional auth.service operation
+    if (typeof authService.appleNotification !== "function") {
+      return throwUnsupportedAuthOperation("appleNotification");
+    }
+    return authService.appleNotification(payload);
+  }
+
+  /** @param {object} request A signed link's request. */
+  async startFrameSession(request) {
+    const { authService } = this;
+    // readable-check: allow method-probe - optional operation: startFrameSession is an optional auth.service operation
+    if (typeof authService.startFrameSession !== "function") {
+      return throwUnsupportedAuthOperation("startFrameSession");
+    }
+    return authService.startFrameSession(request);
+  }
+
+  /** @param {string} refreshToken */
+  async revokeAppSession(refreshToken) {
+    const { authService } = this;
+    // readable-check: allow method-probe - optional operation: revokeAppSession is an optional auth.service operation
+    if (typeof authService.revokeAppSession !== "function") {
+      return throwUnsupportedAuthOperation("revokeAppSession");
+    }
+    return authService.revokeAppSession(refreshToken);
+  }
+
   writeSessionCookies(reply, session) {
     if (session && reply) {
       this.authService.writeSessionCookies(reply, session);

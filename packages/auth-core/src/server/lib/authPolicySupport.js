@@ -79,8 +79,11 @@ function normalizeActorResolution(result) {
     sessionSignIn: normalizeSessionSignIn(source.signIn),
     credentialsChangedAt: normalizeCredentialsChangedAt(source.credentialsChangedAt),
     transientFailure: Boolean(source.transientFailure),
-    // "bearer" when the provider signed the request in by its Authorization header, as a bearer route requires.
-    credentials: source.credentials === "bearer" ? "bearer" : "cookies",
+    // "bearer" when the provider signed the request in by a service key, as a bearer route requires; "app" by an app's
+    // access token, as an app's request requires; "cookies" otherwise.
+    credentials: ["bearer", "app", "link"].includes(source.credentials) ? source.credentials : "cookies",
+    // The signed-in session's id, which signed links are bound to; "" when the provider names none.
+    sessionId: textOr(source.sessionId),
     // The service key a bearer request acts through, `{ userId, name }`, while `actor` is the user it acts as.
     via: normalizeVia(source.via),
     // Why a bearer request is refused, in words: `{ status, code, message }`.

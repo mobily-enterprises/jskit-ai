@@ -1,14 +1,20 @@
 import { createTransientRetryHttpClient } from "@jskit-ai/http-runtime/client";
+import { appServerAddress, serverUrl } from "./serverUrl.js";
 
 function normalizeOptions(value = null) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
+/**
+ * The page's HTTP client: cookies and CSRF as the web needs them, and every server path sent to the app's server.
+ * @param {Record<string, unknown> & { serverAddress?: string }} [options] serverAddress defaults to the app's.
+ */
 function createHttpWebClient(options = {}) {
-  const source = normalizeOptions(options);
+  const { serverAddress = appServerAddress(), ...source } = normalizeOptions(options);
   const sourceCsrf = normalizeOptions(source.csrf);
 
   return createTransientRetryHttpClient({
+    resolveRequestUrl: (url) => (url.startsWith("/") ? serverUrl(url, { address: serverAddress }) : url),
     ...source,
     credentials: source.credentials ?? "include",
     csrf: {

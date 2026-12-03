@@ -309,6 +309,18 @@ Local functions
 - `checkDarkScheme(projectRoot, checkedFiles, wholeApp)`
 - `formatFindings(result)`
 
+### `scripts/mobile-build.mjs`
+Exports
+- `buildMobile({ appRoot, build = runVite })`
+- `runBuild(argv)`
+Local functions
+- `usage()`
+- `parseBuildArgs(argv)`
+- `readWebDir(appRoot)`
+- `readApiBaseUrl(appRoot)`
+- `runVite(appRoot, args)`
+- `serviceWorkersIn(directory)`
+
 ### `scripts/navigation.mjs`
 Exports
 - `NAVIGATION_RULES`

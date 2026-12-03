@@ -1,12 +1,8 @@
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
+import { FORM_CONTENT_TYPE, parseForm } from "./formBody.js";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 
-const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 const MAX_FORM_BYTES = 8 * 1024;
-
-function parseForm(_request, body, done) {
-  done(null, Object.fromEntries(new URLSearchParams(String(body || ""))));
-}
 
 /**
  * Registers `POST /api/login/pass`, where the issuer's page makes the browser POST a one-time signed pass as the form

@@ -1,5 +1,7 @@
 import fastifyCookie from "@fastify/cookie";
 import fastifyCsrfProtection from "@fastify/csrf-protection";
+import { createConnectionTickets } from "./connectionTickets.js";
+import { LINK_PARAM, createSignedLinks } from "./signedLinks.js";
 import { safeRequestUrl } from "@jskit-ai/kernel/server/runtime/requestUrl";
 import { isStagingOrProduction } from "@jskit-ai/kernel/shared/support/appEnvironment";
 import { SECOND_FACTOR_REQUIRED } from "../../shared/authSecondFactor.js";
@@ -71,6 +73,49 @@ function resolveOwnerValue(meta, request) {
   return null;
 }
 
+// The headers an app's requests carry across origins, which CORS allows.
+const APP_REQUEST_HEADERS = "authorization, content-type, x-jskit-client, x-jskit-platform, x-jskit-app-version, x-jskit-bundle-version";
+const APP_REQUEST_METHODS = "GET, HEAD, POST, PUT, PATCH, DELETE";
+
+/** Whether the request says it is a Capacitor app's: `x-jskit-client: app`. */
+function isAppRequest(request) {
+  return String(request.headers?.["x-jskit-client"] || "") === "app";
+}
+
+/**
+ * CORS for an app's origins alone: its screens load from capacitor://localhost or https://localhost, a different origin
+ * from the server's. Credentials are never allowed, so no cookie crosses; an app signs in with its token.
+ * @param {import("fastify").FastifyRequest} request
+ * @param {import("fastify").FastifyReply} reply
+ * @param {Set<string>} appOrigins
+ * @returns {boolean} True when the request was a preflight, answered here.
+ */
+function answerAppCors(request, reply, appOrigins) {
+  const origin = String(request.headers.origin || "");
+  if (!appOrigins.has(origin)) {
+    return false;
+  }
+  reply.header("access-control-allow-origin", origin);
+  reply.header("vary", "Origin");
+  if (request.method !== "OPTIONS" || !request.headers["access-control-request-method"]) {
+    return false;
+  }
+  reply.header("access-control-allow-methods", APP_REQUEST_METHODS);
+  reply.header("access-control-allow-headers", APP_REQUEST_HEADERS);
+  reply.header("access-control-max-age", "600");
+  reply.code(204).send();
+  return true;
+}
+
+/** The tokens an app's sign-in answers, added to its JSON body (local auth sets request.appSession). */
+function withAppSession(request, reply, payload) {
+  const isJson = String(reply.getHeader("content-type") || "").includes("application/json");
+  if (request.authCredentials !== "app" || !request.appSession || typeof payload !== "string" || !isJson) {
+    return payload;
+  }
+  return JSON.stringify({ ...JSON.parse(payload), appSession: request.appSession });
+}
+
 function authPolicyPlugin(deps = {}, options = {}) {
   const { resolveActor, resolveContext, hasPermission, onPolicyDenied } = assertAuthPolicyDeps(deps);
   const apiPrefix = normalizeApiPrefix(options.apiPrefix);
@@ -92,6 +137,45 @@ function authPolicyPlugin(deps = {}, options = {}) {
     secure: csrfCookieSecure
   };
   const csrfCookieHostOnly = csrfCookieSecure && csrfCookieOptions.path === "/" && !csrfCookieOptions.domain;
+  const appOrigins = new Set(options.appOrigins || []);
+  const tickets = createConnectionTickets();
+  const links = options.linkSecret ? createSignedLinks({ secret: options.linkSecret }) : null;
+
+  /**
+   * A stream's request (EventSource, WebSocket) takes the credentials of the request that asked for its ticket; a
+   * signed link's request is signed in through its session. Both only for GET, and before anything reads credentials.
+   */
+  function applyConnectionCredentials(fastify, request) {
+    const query = request.method === "GET" && request.query && typeof request.query === "object" ? request.query : {};
+    if (query.jskit_ticket) {
+      const purpose = String(request.headers?.upgrade || "").toLowerCase() === "websocket" ? "socket" : "events";
+      const credentials = tickets.take(String(query.jskit_ticket), purpose);
+      // Spent here, so a route's own query validation never sees it.
+      delete query.jskit_ticket;
+      if (!credentials) {
+        throw createError(401, "This connection's ticket is not valid. Ask for a new one.", { code: "auth.ticket.invalid" });
+      }
+      if (credentials.app) {
+        request.headers.authorization = credentials.authorization;
+        request.headers["x-jskit-client"] = "app";
+      } else {
+        request.headers.cookie = credentials.cookie;
+        request.cookies = fastify.parseCookie(credentials.cookie);
+      }
+      return "";
+    }
+    if (query[LINK_PARAM]) {
+      const pathname = String(request.raw.url || request.url || "/").split("?")[0];
+      const linked = links ? links.verify(String(query[LINK_PARAM]), pathname) : null;
+      delete query[LINK_PARAM];
+      if (!linked) {
+        throw createError(401, "This link has expired or is not valid.", { code: "auth.link.invalid" });
+      }
+      request.linkedSession = linked;
+      return "link";
+    }
+    return "";
+  }
 
   return async function registerAuthPolicyPlugin(fastify) {
     await fastify.register(fastifyCookie);
@@ -112,6 +196,37 @@ function authPolicyPlugin(deps = {}, options = {}) {
     fastify.decorateRequest("authCredentials", "cookies");
     // On a bearer route, the service key the request acts through ({ userId, name }); `user` is who it acts as.
     fastify.decorateRequest("actingVia", null);
+    // An app's sign-in: the tokens its answer's body carries ({ accessToken, refreshToken, expiresIn }).
+    fastify.decorateRequest("appSession", null);
+    // The signed-in session's id, which a signed link is bound to; "" when signed out.
+    fastify.decorateRequest("authSessionId", "");
+    // A signed link's session and user ({ sessionId, userId }), which signs its request in.
+    fastify.decorateRequest("linkedSession", null);
+    // A ticket's credentials, once (`{ app, authorization, cookie }`), or null: for a connection Fastify's hooks never
+    // see, such as the realtime socket's handshake.
+    fastify.decorate("takeConnectionTicket", (ticket, purpose) => tickets.take(String(ticket || ""), purpose));
+    // A ticket for one stream (purpose "events" or "socket") carrying this request's credentials.
+    fastify.decorateRequest("issueConnectionTicket", function issueConnectionTicket(purpose) {
+      return tickets.issue(this, purpose);
+    });
+    // A link to one of the server's paths that opens it as this request's signed-in person for a few minutes.
+    fastify.decorateRequest("signLink", function signLink(path, ttlSeconds) {
+      if (!links) {
+        throw createError(503, "Signed links need AUTH_LINK_SECRET.", { code: "auth.link.unconfigured" });
+      }
+      if (!this.authSessionId || !this.user?.id) {
+        throw createError(401, "Sign in to make a signed link.", { code: "auth.link.signedOut" });
+      }
+      return links.sign({ path, sessionId: this.authSessionId, userId: String(this.user?.id || ""), ttlSeconds });
+    });
+
+    fastify.addHook("onRequest", async (request, reply) => {
+      if (String(request.raw.url || request.url || "/").startsWith(apiPrefix) && answerAppCors(request, reply, appOrigins)) {
+        return reply;
+      }
+      return undefined;
+    });
+    fastify.addHook("onSend", async (request, reply, payload) => withAppSession(request, reply, payload));
 
     // Authorization is decided before validation answers: the policy runs before Fastify validates a route's query and
     // path and before the route reads its body, so a caller who may not use a route never learns what it accepts. It
@@ -123,9 +238,16 @@ function authPolicyPlugin(deps = {}, options = {}) {
       }
 
       const meta = resolveAuthPolicyMeta(resolveRouteConfig(request));
-      request.authCredentials = meta.credentials;
       const bearer = meta.credentials === "bearer";
-      if (meta.csrfProtection && !bearer && unsafeMethods.has(String(request.method || "").toUpperCase())) {
+      const linked = bearer ? "" : applyConnectionCredentials(fastify, request);
+      // An app's request on a route that takes cookies: it carries its token instead, from an app's origin only. It
+      // sends no cookie, so a forged cross-site request has nothing to ride on, and it takes no CSRF token.
+      const app = !bearer && isAppRequest(request);
+      if (app && !appOrigins.has(String(request.headers?.origin || ""))) {
+        throw createError(403, "This app's origin is not allowed.", { code: "auth.app.originRefused" });
+      }
+      request.authCredentials = linked || (app ? "app" : meta.credentials);
+      if (meta.csrfProtection && !bearer && !app && unsafeMethods.has(String(request.method || "").toUpperCase())) {
         await enforceCsrfProtection(fastify, request, reply);
       }
 
@@ -134,9 +256,10 @@ function authPolicyPlugin(deps = {}, options = {}) {
       }
 
       const resolution = normalizeActorResolution(await resolveActor(request, reply, meta));
-      // A route is signed in only by the credentials it takes: a cookie answer never signs in a bearer route's caller,
-      // and a bearer answer (a service key's) never signs in a route that takes cookies, whatever the provider does.
-      const actorResolution = resolution.authenticated && (resolution.credentials === "bearer") !== bearer
+      // A request is signed in only by the credentials it carries: a cookie answer never signs in a bearer route's caller
+      // or an app's request, a bearer answer (a service key's) never signs in a route that takes cookies, and an app's
+      // answer only an app's request, whatever the provider does.
+      const actorResolution = resolution.authenticated && resolution.credentials !== request.authCredentials
         ? { ...resolution, authenticated: false, actor: null, refusal: null }
         : resolution;
       if (actorResolution.transientFailure) {
@@ -165,7 +288,7 @@ function authPolicyPlugin(deps = {}, options = {}) {
           actor: actorResolution.actor,
           context: null
         });
-        if (bearer && statusCode === 401) {
+        if ((bearer || app) && statusCode === 401) {
           const presented = /^Bearer /iu.test(String(request.headers.authorization || ""));
           reply.header("www-authenticate", presented ? 'Bearer error="invalid_token"' : "Bearer");
         }
@@ -176,6 +299,7 @@ function authPolicyPlugin(deps = {}, options = {}) {
       request.secondFactorAt = actorResolution.secondFactorAt;
       request.sessionSignIn = actorResolution.sessionSignIn;
       request.credentialsChangedAt = actorResolution.credentialsChangedAt;
+      request.authSessionId = actorResolution.sessionId;
       request.actingVia = bearer ? actorResolution.via : null;
       request.workspace = null;
       request.membership = null;

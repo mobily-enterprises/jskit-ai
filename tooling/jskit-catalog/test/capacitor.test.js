@@ -596,3 +596,41 @@ test("the mobile guide and pattern install Capacitor 9 packages by range, with t
     assert.match(text, /Node\.js 24/u, `${document} names the Node.js Capacitor 9's CLI needs`);
   }
 });
+
+test("the iOS pattern installs Capacitor 9 by range and keeps Capacitor 9's SwiftUI entry", async () => {
+  const pattern = "packages/mobile-capacitor/patterns/ios-application";
+  const text = await readFile(path.join(REPOSITORY, pattern, "PATTERN.md"), "utf8");
+  const install = /npm install[^`]*?(?=\n```)/u.exec(text)?.[0] || "";
+  const packages = [...install.matchAll(/@capacitor\/[\w-]+(@\S+)?/gu)];
+  assert.ok(packages.length >= 4, "the iOS pattern installs Capacitor's packages");
+  assert.match(install, /@capacitor\/browser@/u, "the iOS pattern installs @capacitor/browser");
+  for (const [spec, version] of packages) {
+    assert.match(version || "", /^@\^9\.\d+\.\d+$/u, `the iOS pattern: ${spec}`);
+  }
+  assert.match(text, /Node\.js 24/u, "the iOS pattern names the Node.js Capacitor 9's CLI needs");
+  const entry = await readFile(path.join(REPOSITORY, pattern, "example/ios/App/App/App.swift"), "utf8");
+  assert.match(entry, CAPACITOR_REQUIREMENTS[9].ios.swiftUiEntry, "the example keeps Capacitor 9's @main SwiftUI App");
+  const example = JSON.parse(await readFile(path.join(REPOSITORY, pattern, "example/package.json"), "utf8"));
+  for (const [name, range] of Object.entries({ ...example.dependencies, ...example.devDependencies })) {
+    if (name.startsWith("@capacitor/")) assert.match(range, /^\^9\.\d+\.\d+$/u, `the example's ${name}`);
+  }
+});
+
+test("jskit check names a device plugin outside the line JSKIT's native interfaces support, as a recommendation", async () => {
+  const withPlugins = (plugins) => {
+    const files = capacitorApp(9, { configPublic: FOUNDATION_CONFIG });
+    const manifest = JSON.parse(files["package.json"]);
+    Object.assign(manifest.dependencies, plugins);
+    files["package.json"] = `${JSON.stringify(manifest, null, 2)}\n`;
+    return files;
+  };
+  await withApp(withPlugins({ "@capgo/capacitor-native-biometric": "^8.9.3", "@capgo/capacitor-live-activities": "^2.0.0" }), async (root) => {
+    const result = await check(root);
+    assert.deepEqual(findingIds(result), ["package.json capacitor/plugins"]);
+    assert.equal(result.findings[0].required, false, "a plugin line is a recommendation, not an update blocker");
+    assert.match(result.findings[0].message, /@capgo\/capacitor-native-biometric is \^8\.9\.3.*\^9/u);
+  });
+  await withApp(withPlugins({ "@capgo/capacitor-native-biometric": "^9.0.0", "@capawesome/capacitor-app-update": "^8.1.1" }), async (root) => {
+    assert.deepEqual(findingIds(await check(root)), []);
+  });
+});

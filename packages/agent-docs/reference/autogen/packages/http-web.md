@@ -608,6 +608,23 @@ Exports
 - `createHttpWebClient`
 - `getHttpWebClient`
 - `httpWebClient`
+- `openEventStream`
+- `serverUrl`
+- `frameUrl`
+- `signedUrl`
+- `openWebSocket`
+
+### `src/client/lib/connectionTicket.js`
+Exports
+- `keepConnected({ path, purpose, open, droppedEvent, request, document, window })`
+- `requestWithPageClient(path, options)`
+Local functions
+- `requestConnectionTicket(purpose, request)`
+- `ticketedUrl(path, ticket)`
+
+### `src/client/lib/eventStream.js`
+Exports
+- `openEventStream(path, { createEventSource = (url, init) => new globalThis.EventSource(url, init), request = requestWithPageClient } = {})`
 
 ### `src/client/lib/httpClient.js`
 Exports
@@ -626,6 +643,25 @@ Exports
 - `hasPermission`
 Local functions
 - `toPermissionSet(values)`
+
+### `src/client/lib/serverUrl.js`
+Exports
+- `appServerAddress()`
+- `serverUrl(path, { address = appServerAddress() } = {})`
+Local functions
+- `runsInNativeApp()`
+- `pageOrigin()`
+
+### `src/client/lib/signedUrl.js`
+Exports
+- `frameUrl(path, options = {})`
+- `signedUrl(path, { ttl = 0, request = (linkPath, options) => getHttpWebClient().request(linkPath, options) } = {})`
+
+### `src/client/lib/webSocket.js`
+Exports
+- `openWebSocket(path, { createWebSocket = (url) => new globalThis.WebSocket(url), request = requestWithPageClient } = {})`
+Local functions
+- `webSocketAddress(url)`
 
 ### `src/client/rowActions.js`
 Exports

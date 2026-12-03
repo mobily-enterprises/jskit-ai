@@ -616,6 +616,71 @@ watch(() => query.data.value, (payload) => { form.prompt = payload.prompt; });
 
 ## Helpers and sizes
 
+### Server paths
+
+**Every call and address on the app's own server goes through `http-web`: its
+HTTP client for requests, and `serverUrl(path)` for anything else that names a
+server path (a link, an image, a download).** On the web `serverUrl` returns the
+path as it is; inside a Capacitor app, whose screens load from the app itself,
+it joins the path to `config.mobile.apiBaseUrl`. It refuses a relative path and
+another site's address.
+
+Why: a bundled app's page is not on the server's site, so a bare `"/api/..."`
+reaches nothing there, and only one resolver knows where the server is.
+
+```js
+// good
+import { serverUrl } from "@jskit-ai/http-web/client";
+const href = serverUrl(`/api/invoices/${id}/pdf`);
+
+// bad: works on the web, reaches nothing inside the app
+const href = `/api/invoices/${id}/pdf`;
+```
+
+### Streams, sockets and signed links
+
+**What cannot send the page's credentials signs in another way, through
+`http-web`: `openEventStream(path)` and `openWebSocket(path)` for a stream,
+`signedUrl(path, { ttl })` for an address, and `frameUrl(path)` for a frame.**
+An `EventSource`, a `WebSocket`, an `<img>`, a download and an `<iframe>` send
+no `Authorization` header, and inside a Capacitor app no cookie either.
+
+- `openEventStream(path)` and `openWebSocket(path)` ask `POST
+  /api/session/ticket` for a ticket (purpose `events` or `socket`: single use,
+  30 seconds, carrying the page's credentials, an app's token or the browser's
+  cookies), connect to `serverUrl(path)` with it in `jskit_ticket`, and keep
+  the connection open: a dropped one reconnects with a fresh ticket after a
+  delay that doubles up to 30 seconds, at once when the page comes back (an
+  app's resume, a tab shown again, the network back). Each answers `on(event,
+  handler)`, whose listeners stay across reconnections and which returns the
+  function that stops, `connection` (the open one, or null), and `close()`;
+  the socket's `send(data)` answers false while it reconnects. Signed out, a
+  stream goes without a ticket, as a public one does. Tickets live in the
+  server's process, so a deployment of several servers routes a stream to the
+  server that issued its ticket (sticky routing).
+- `signedUrl(path, { ttl })` asks `POST /api/session/link` for a link to that
+  server path, signed (HMAC) for this session and user: 5 minutes, at most an
+  hour (`ttl` in seconds). It opens that path alone, by GET, and only while the
+  session lives; the server checks it before the route's own authorization.
+- `frameUrl(path)` is the signed link for a frame showing one of the server's
+  pages: it starts the frame's own session, in cookies a frame inside another
+  site's page keeps (`SameSite=None`, `Secure`, `Partitioned`), lasting no
+  longer than the session that asked, then goes on to `path`.
+
+Why: a token in an address is in every log that keeps the address; a ticket is
+spent the moment it is used, and a signed link opens one path for minutes.
+
+```js
+// good
+import { openEventStream, signedUrl } from "@jskit-ai/http-web/client";
+const stream = openEventStream(`/api/imports/${id}/events`);
+const stop = stream.on("message", (event) => progress.push(JSON.parse(event.data)));
+const src = await signedUrl(`/api/photos/${id}`);
+
+// bad: signs in on the web only, and its retry never gets a new ticket
+const source = new EventSource(`/api/imports/${id}/events`);
+```
+
 ### One helper per package
 
 **A pure helper exists once in a package and is imported; one the kernel owns

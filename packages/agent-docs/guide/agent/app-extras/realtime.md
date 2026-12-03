@@ -217,6 +217,17 @@ by listening to it, so a route that checks access first answers, or listens to
 the connection, within those 30 seconds. Socket.IO's `destroyUpgradeTimeout`
 option, given to `createSocketIoServer`, sets them.
 
+Inside a Capacitor app the socket carries no cookies, so `auth-web` signs each
+connection in with a ticket: the realtime client's `setHandshakeAuth(provide)`
+sets what every handshake sends as its `auth`, which Socket.IO asks for on each
+connection and reconnection, and inside an app `auth-web` sets it to a fresh
+`socket` ticket from `POST /api/session/ticket`. The server takes the ticket
+once at the handshake (`TICKET_INVALID` when it is spent, unknown or expired)
+and keeps its credentials on the socket, so every later check of that socket,
+the 30-second pass and each delivery's, reads the same app token; when the
+token expires the socket is dropped and reconnects with a new ticket. A web
+page's socket sends its cookies as before.
+
 Whatever runs in front of the application, a proxy, load balancer or edge,
 must pass WebSocket upgrades on `/socket.io`; the realtime package's Vite
 development proxy does (`ws: true`). Where a network blocks WebSockets,

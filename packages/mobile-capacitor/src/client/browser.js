@@ -18,4 +18,33 @@ function pageLocation() {
   return typeof window === "object" && window.location ? window.location : NO_PAGE_LOCATION;
 }
 
-export { pageLocation };
+/**
+ * Calls `handler(true)` when the page becomes visible and `handler(false)` when it is hidden: the web's foreground and
+ * background. Outside a browser nothing changes.
+ * @param {(visible: boolean) => void} handler
+ * @returns {() => void}
+ */
+function subscribeToPageVisibility(handler) {
+  if (typeof document !== "object") {
+    return () => {};
+  }
+  const onChange = () => handler(document.visibilityState === "visible");
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+/**
+ * Opens the browser's share sheet where it has one.
+ * @param {{ title?: string, text?: string, url?: string }} content
+ * @returns {Promise<boolean>} Whether a share sheet opened.
+ */
+async function browserShare(content) {
+  // readable-check: allow method-probe - platform object: navigator.share exists only in some browsers
+  if (typeof navigator !== "object" || typeof navigator.share !== "function") {
+    return false;
+  }
+  await navigator.share(content);
+  return true;
+}
+
+export { browserShare, pageLocation, subscribeToPageVisibility };

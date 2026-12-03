@@ -35,7 +35,8 @@ test("resolveMobileConfig and resolveClientAssetMode read normalized client mobi
       auth: {
         callbackPath: "/auth/login",
         customScheme: "convict",
-        appLinkDomains: []
+        appLinkDomains: [],
+        biometricUnlock: false
       },
       android: {
         packageName: "",
@@ -43,6 +44,13 @@ test("resolveMobileConfig and resolveClientAssetMode read normalized client mobi
         targetSdk: 37,
         versionCode: 1,
         versionName: "1.0.0"
+      },
+      ios: {
+        bundleId: "",
+        appStoreId: "",
+        deploymentTarget: "16.0",
+        version: "1.0.0",
+        build: 1
       }
     });
     assert.equal(resolveClientAssetMode(), "dev_server");

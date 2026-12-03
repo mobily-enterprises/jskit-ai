@@ -49,7 +49,7 @@ test("a session and an account the file backend stored before it kept these fact
   // The visit rewrote the records in the current form; where it was signed in from stays unknown.
   const stored = await backend.withTransaction((tx) => tx.sessions.findById("ses_old"));
   assert.deepEqual([stored.ip, stored.userAgent, stored.signInIp, stored.signInUserAgent], ["203.0.113.7", FIREFOX, "", ""]);
-  assert.equal((await fs.readFile(path.join(storeDir, "sessions.passwd"), "utf8")).trim().split(":").length, 15);
+  assert.equal((await fs.readFile(path.join(storeDir, "sessions.passwd"), "utf8")).trim().split(":").length, 16);
   assert.deepEqual((await visit()).signIn, first.signIn);
 });
 

@@ -6,6 +6,10 @@ import {
   resolveCapacitorAppPlugin
 } from "../src/client/runtime/globalCapacitorAppAdapter.js";
 import { createMobileCapacitorRuntime } from "../src/client/runtime/mobileCapacitorRuntime.js";
+import { createAppShell } from "../src/client/native/appShell.js";
+import { createFakeCapacitorBridge, createFakeListenerPlugin } from "../src/client/native/testing.js";
+
+const WEB_APP_SHELL = createAppShell({ bridge: createFakeCapacitorBridge({ platform: "web" }) });
 import {
   createCapacitorAwareFetch,
   isCapacitorApiRequestTarget,
@@ -156,8 +160,9 @@ test("createGlobalCapacitorAppAdapter removes a listener that arrives after its 
   assert.deepEqual(removed, ["appUrlOpen"]);
 });
 
-test("createCapacitorAwareOAuthLaunchClient uses Capacitor Browser inside the shell", async () => {
+test("inside the shell a sign-in starts in JSON, opens the provider in Capacitor Browser and holds the attempt key once", async () => {
   const openCalls = [];
+  const fetched = [];
   const launchClient = createCapacitorAwareOAuthLaunchClient({
     adapter: {
       available: true
@@ -167,6 +172,10 @@ test("createCapacitorAwareOAuthLaunchClient uses Capacitor Browser inside the sh
       async open(input = {}) {
         openCalls.push(input);
       }
+    },
+    fetchImpl: async (url, init) => {
+      fetched.push([url, init.headers["x-jskit-client"]]);
+      return new Response(JSON.stringify({ provider: "google", returnTo: "/w/acme", url: "https://accounts.example.com/authorize?state=s", attempt: "key-1" }), { status: 200 });
     }
   });
 
@@ -175,11 +184,18 @@ test("createCapacitorAwareOAuthLaunchClient uses Capacitor Browser inside the sh
   });
 
   assert.equal(opened, true);
-  assert.deepEqual(openCalls, [
-    {
-      url: "https://api.example.com/api/oauth/google/start?returnTo=%2Fw%2Facme"
-    }
-  ]);
+  assert.deepEqual(fetched, [["https://api.example.com/api/oauth/google/start?returnTo=%2Fw%2Facme", "app"]]);
+  assert.deepEqual(openCalls, [{ url: "https://accounts.example.com/authorize?state=s" }]);
+  assert.equal(launchClient.takeAttempt(), "key-1");
+  assert.equal(launchClient.takeAttempt(), "", "the key is handed over once");
+
+  const refused = createCapacitorAwareOAuthLaunchClient({
+    adapter: { available: true },
+    apiBaseUrl: "https://api.example.com",
+    browserPlugin: { async open() { assert.fail("nothing opens when the start is refused"); } },
+    fetchImpl: async () => new Response(JSON.stringify({ error: "This sign-in provider is not available." }), { status: 400 })
+  });
+  await assert.rejects(refused.open({ url: "/api/oauth/nope/start" }), { status: 400 });
 });
 
 test("resolveCapacitorLaunchUrl requires apiBaseUrl for relative shell launches", () => {
@@ -272,6 +288,7 @@ test("createCapacitorAwareOAuthLaunchClient falls back to browser navigation out
 
 test("createCapacitorAwareOAuthLaunchClient refuses to navigate outside a browser", async () => {
   const launchClient = createCapacitorAwareOAuthLaunchClient({
+    appShell: WEB_APP_SHELL,
     adapter: createNoopCapacitorAppAdapter()
   });
 
@@ -329,6 +346,7 @@ test("mobile capacitor runtime routes an initial launch URL through kernel mobil
         customScheme: "convict"
       }
     },
+    appShell: WEB_APP_SHELL,
     adapter: {
       available: true,
       async getInitialLaunchUrl() {
@@ -376,6 +394,7 @@ test("mobile capacitor runtime waits for auth guard initialization before applyi
         customScheme: "convict"
       }
     },
+    appShell: WEB_APP_SHELL,
     adapter: {
       available: true,
       async getInitialLaunchUrl() {
@@ -445,6 +464,7 @@ test("mobile capacitor runtime resolves successful auth callbacks to the returne
         callbackPath: "/auth/login"
       }
     },
+    appShell: WEB_APP_SHELL,
     adapter: {
       available: true,
       async getInitialLaunchUrl() {
@@ -521,6 +541,7 @@ test("mobile capacitor runtime falls back to the normalized callback route when 
         callbackPath: "/auth/login"
       }
     },
+    appShell: WEB_APP_SHELL,
     adapter: {
       available: true,
       async getInitialLaunchUrl() {
@@ -572,6 +593,7 @@ test("mobile capacitor runtime uses the Capacitor back button to go back or exit
         customScheme: "convict"
       }
     },
+    appShell: WEB_APP_SHELL,
     adapter: {
       available: true,
       async getInitialLaunchUrl() {
@@ -607,4 +629,184 @@ test("mobile capacitor runtime uses the Capacitor back button to go back or exit
 
   runtime.dispose();
   assert.equal(backButtonHandler, null);
+});
+
+function createRuntimeWithBack({ appShell = WEB_APP_SHELL } = {}) {
+  const calls = [];
+  let backButtonHandler = null;
+  const runtime = createMobileCapacitorRuntime({
+    router: {
+      currentRoute: { value: { fullPath: "/home" } },
+      async replace() {},
+      back() {
+        calls.push("history.back");
+      }
+    },
+    mobileConfig: { enabled: true, auth: { customScheme: "convict" } },
+    appShell,
+    adapter: {
+      available: true,
+      async getInitialLaunchUrl() {
+        return "";
+      },
+      subscribeToLaunchUrls() {
+        return () => {};
+      },
+      subscribeToBackButton(handler) {
+        backButtonHandler = handler;
+        return () => {};
+      },
+      async exitApp() {
+        calls.push("exit");
+        return true;
+      }
+    }
+  });
+  return { runtime, calls, pressBack: (canGoBack) => backButtonHandler({ canGoBack }) };
+}
+
+test("the back button closes the newest open dialog first, then goes back, then leaves the app", async () => {
+  const { runtime, calls, pressBack } = createRuntimeWithBack();
+  await runtime.initialize();
+  const removeOuter = runtime.onBack(() => calls.push("close outer dialog"));
+  const removeInner = runtime.onBack(() => calls.push("close inner dialog"));
+
+  await pressBack(true);
+  removeInner();
+  await pressBack(true);
+  removeOuter();
+  await pressBack(true);
+  await pressBack(false);
+
+  assert.deepEqual(calls, ["close inner dialog", "close outer dialog", "history.back", "exit"]);
+});
+
+test("resume handlers catch up when the app returns to the foreground, pause handlers when it leaves", async () => {
+  const app = createFakeListenerPlugin({ async exitApp() {} });
+  const splashScreen = { hidden: 0, async hide() { this.hidden += 1; } };
+  const appShell = createAppShell({
+    bridge: createFakeCapacitorBridge({ platform: "android", plugins: { App: app, SplashScreen: splashScreen } }),
+    systemBars: { async setStyle() {} }
+  });
+  const { runtime } = createRuntimeWithBack({ appShell });
+  const events = [];
+  runtime.onResume(() => events.push("resume"));
+  const removePause = runtime.onPause(() => events.push("pause"));
+
+  await runtime.initialize();
+  await Promise.resolve();
+  assert.equal(splashScreen.hidden, 1, "the splash screen goes once the first route is in place");
+
+  app.emit("appStateChange", { isActive: true });
+  app.emit("appStateChange", { isActive: false });
+  app.emit("appStateChange", { isActive: false });
+  app.emit("appStateChange", { isActive: true });
+  removePause();
+  app.emit("appStateChange", { isActive: false });
+  app.emit("appStateChange", { isActive: true });
+
+  assert.deepEqual(events, ["pause", "resume", "resume"]);
+  runtime.dispose();
+  await Promise.resolve();
+  assert.equal(app.listens("appStateChange"), false);
+});
+
+test("the app shell maps the phone's plugins and does the web's thing on the web", async () => {
+  const calls = [];
+  const keyboard = createFakeListenerPlugin();
+  const shell = createAppShell({
+    bridge: createFakeCapacitorBridge({
+      platform: "ios",
+      plugins: {
+        Keyboard: keyboard,
+        Haptics: { async impact(options) { calls.push(["impact", options]); } },
+        Share: { async share(content) { calls.push(["share", content]); } }
+      }
+    }),
+    systemBars: { async setStyle(options) { calls.push(["bars", options]); } }
+  });
+  const heights = [];
+  shell.onKeyboard((height) => heights.push(height));
+  await Promise.resolve();
+  keyboard.emit("keyboardWillShow", { keyboardHeight: 300 });
+  keyboard.emit("keyboardWillHide");
+  await shell.haptic("medium");
+  assert.equal(await shell.share({ text: "hi" }), true);
+  await shell.setBarsContent("light");
+
+  assert.equal(shell.native, true);
+  assert.deepEqual(heights, [300, 0]);
+  assert.deepEqual(calls, [["impact", { style: "MEDIUM" }], ["share", { text: "hi" }], ["bars", { style: "DARK" }]]);
+  assert.equal(await shell.exit(), false, "without the App plugin the app cannot leave itself");
+
+  const missingShare = createAppShell({ bridge: createFakeCapacitorBridge({ platform: "android" }), systemBars: { async setStyle() {} } });
+  await assert.rejects(missingShare.share({ text: "hi" }), /@capacitor\/share/u, "a missing plugin names the package to install");
+
+  assert.equal(WEB_APP_SHELL.native, false);
+  assert.equal(await WEB_APP_SHELL.share({ text: "hi" }), false, "outside a browser with a share sheet nothing opens");
+  await WEB_APP_SHELL.setBarsContent("dark");
+  await WEB_APP_SHELL.hideSplash();
+});
+
+test("app API requests carry the app's version headers and a 426 reports that an update is required", async () => {
+  const sent = [];
+  let updateRequired = 0;
+  const fetchImpl = async (input, init) => {
+    sent.push({ url: String(input), headers: Object.fromEntries(new Headers(init.headers)) });
+    return new Response("{}", { status: sent.length === 2 ? 426 : 200 });
+  };
+  const capacitorFetch = createCapacitorAwareFetch({
+    fetchImpl,
+    adapter: { available: true },
+    apiBaseUrl: "https://api.example.com",
+    appHeaders: { "x-jskit-platform": "ios", "x-jskit-app-version": "2.3.0" },
+    onUpdateRequired: () => {
+      updateRequired += 1;
+    }
+  });
+
+  await capacitorFetch("/api/session", { headers: { accept: "application/json" } });
+  const refused = await capacitorFetch("/api/things");
+
+  assert.equal(refused.status, 426);
+  assert.equal(updateRequired, 1);
+  assert.deepEqual(sent[0], {
+    url: "https://api.example.com/api/session",
+    headers: { accept: "application/json", "x-jskit-app-version": "2.3.0", "x-jskit-platform": "ios" }
+  });
+});
+
+test("the app shell opens Google Play's in-app update, else the store page, and falls back to the app launcher", async () => {
+  const calls = [];
+  const appUpdate = (updateAvailability) => ({
+    async getAppUpdateInfo() {
+      return { updateAvailability, immediateUpdateAllowed: true };
+    },
+    async performImmediateUpdate() {
+      calls.push("play in-app update");
+    },
+    async openAppStore(options) {
+      calls.push(["store", options]);
+    }
+  });
+  const shellOn = (platform, plugins) => createAppShell({
+    bridge: createFakeCapacitorBridge({ platform, plugins }),
+    systemBars: { async setStyle() {} }
+  });
+  const store = { appStoreId: "123456789", packageName: "com.example.app" };
+
+  await shellOn("android", { AppUpdate: appUpdate(2) }).openStore(store);
+  await shellOn("android", { AppUpdate: appUpdate(1) }).openStore(store);
+  await shellOn("ios", { AppUpdate: appUpdate(0) }).openStore(store);
+  await shellOn("ios", { AppLauncher: { async openUrl(options) { calls.push(["launch", options.url]); } } }).openStore(store);
+  await shellOn("android", { AppLauncher: { async openUrl(options) { calls.push(["launch", options.url]); } } }).openStore(store);
+  await assert.rejects(shellOn("ios", {}).openStore(store), /@capawesome\/capacitor-app-update/u);
+
+  assert.deepEqual(calls, [
+    "play in-app update",
+    ["store", { androidPackageName: "com.example.app" }],
+    ["store", { appId: "123456789" }],
+    ["launch", "itms-apps://apps.apple.com/app/id123456789"],
+    ["launch", "market://details?id=com.example.app"]
+  ]);
 });

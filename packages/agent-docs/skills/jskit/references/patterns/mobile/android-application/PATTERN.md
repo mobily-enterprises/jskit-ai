@@ -61,6 +61,44 @@ the Android Gradle Plugin 9.4.1 (which bundles Kotlin), an edge-to-edge
 8 wrote moves with `npx cap migrate` first: `npm run jskit:check` names what is
 left (`capacitor/*`), and `npm run jskit:update` refuses until then.
 
+### Building the screens for the app
+
+`npm run build` stays the web build. The app's bundled screens come from
+`jskit build --mobile`, which runs Vite with a relative base and the `mobile`
+mode (`import.meta.env.MODE`) into `capacitor.config.json`'s `webDir`, calling
+the server at `config.mobile.apiBaseUrl`. It fails when a service worker lands
+in the output. Then `npx cap sync` copies the screens into the native project.
+
+### Device plugins through JSKIT
+
+JSKIT reaches each device plugin through Capacitor's bridge and its own
+interface, so the app installs a plugin and never imports it: `jskit check`
+recommends moving a plugin that is outside the line JSKIT supports
+(`capacitor/plugins`). The `mobile` capability's `appShell` covers the app's
+lifecycle, the back button, the keyboard, haptics, the share sheet, the splash
+screen and the system bars; install `@capacitor/keyboard`, `@capacitor/haptics`,
+`@capacitor/share` and `@capacitor/splash-screen` (^9) for the parts the app
+uses. With `@capacitor/splash-screen`, set `launchAutoHide` to `false`: JSKIT
+hides the splash once the first screen's route is in place.
+
+### Please update
+
+Each request from the app carries its version (`config.mobile.ios.version` or
+`config.mobile.android.versionName`) and platform. The server's
+`APP_MIN_VERSION_IOS` and `APP_MIN_VERSION_ANDROID` set the oldest version it
+serves; an older app is answered 426 and shows a full-screen "please update"
+screen, which the app places with `example/src/placement.js`. Its button
+opens Google Play's in-app update or the store page through
+`@capawesome/capacitor-app-update` (^8.1.1), or, without it, the store page
+through `@capacitor/app-launcher` (^9.0.2). On iOS it needs
+`config.mobile.ios.appStoreId`, the app's numeric App Store id.
+
+Release builds sign with the upload key the build service keeps in its
+secrets, by name: the keystore file, its password, the key alias and the key's
+password. `android/app/build.gradle` reads them from the environment in a
+`signingConfigs.release` block, and `./gradlew bundleRelease` writes the
+`.aab` Google Play takes. The keystore is never committed.
+
 Use `adb devices`, `adb reverse`, Android Studio, and Gradle directly for device
 selection, tunnelling, diagnostics, and release builds. JSKIT does not wrap
 those tools in another command language.
@@ -68,7 +106,12 @@ those tools in another command language.
 ## Example files
 
 `example/capacitor.config.json` shows the small Capacitor configuration shape.
-Replace its obvious values directly; it is not an interpolation template.
+`example/android/app/src/main/AndroidManifest.xml` is Capacitor 9's file with
+an App Links intent filter (`autoVerify`, each domain in
+`config.mobile.auth.appLinkDomains`) and the custom scheme
+(`config.mobile.auth.customScheme`) added, so sign-in callbacks and links open
+the app. `example/src/placement.js` places the "please update" screen. Replace
+their obvious values directly; they are not interpolation templates.
 
 ## Variation points
 
@@ -94,6 +137,6 @@ external links, then build the native release variant.
 ## Avoid
 
 - hidden device selection
-- checking secrets or signing keys into source
+- checking secrets, keystores or signing keys into source
 - a JSKIT-specific wrapper around Capacitor, adb, or Gradle
 - generated-operation receipts

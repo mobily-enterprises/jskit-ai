@@ -23,9 +23,13 @@
  *   auth policy sets it as `request.credentialsChangedAt`. A provider that keeps neither leaves it out.
  * @property {boolean} [refreshRequired] True when the session must be refreshed first, which a caller
  *   that asked for no refresh (`refreshSession: false`), such as a realtime socket, cannot do.
- * @property {"cookies" | "bearer"} [credentials] What signed the request in: "bearer" when its Authorization header
- *   did, on a route that declares `credentials: "bearer"`; the auth policy treats any other answer on such a route as
- *   signed out.
+ * @property {"cookies" | "bearer" | "app" | "link"} [credentials] What signed the request in: "bearer" when a service
+ *   key's Authorization header did, on a route that declares `credentials: "bearer"`; "app" when an app's access token
+ *   did, on an app's request (`x-jskit-client: app` from an allowed app origin); "link" when a signed link's session
+ *   did (`request.linkedSession`, `{ sessionId, userId }`); "cookies" otherwise. The auth policy treats an answer that
+ *   does not match the request's credentials as signed out.
+ * @property {string} [sessionId] The signed-in session's id, which the auth policy sets as `request.authSessionId` and
+ *   binds signed links to. A provider that names none leaves it out, and signs no links.
  * @property {{ userId: string, name: string }} [via] The service key a bearer request acts through (its service user),
  *   while `actor` is the user it acts as.
  * @property {{ status: 400 | 401 | 403, code: string, message: string }} [refusal] Why a bearer request is refused, in
@@ -162,6 +166,14 @@
  * @property {(request: object) => boolean} hasSessionCookie
  * @property {(reply: object, session: object) => void} writeSessionCookies
  * @property {(reply: object) => void} clearSessionCookies
+ * @property {(refreshToken: string, request?: object | null) => Promise<{ accessToken: string, refreshToken: string, expiresIn: number }>} [refreshAppSession]
+ *   An app's new tokens for its refresh token, which rotates; a spent token presented again revokes its session. A
+ *   provider without app sessions has none, and an app's refresh is refused.
+ * @property {(request: object) => Promise<{ session: object }>} [startFrameSession] A frame's own session, for a
+ *   signed link's request (`request.authCredentials === "link"`), no longer than the session that asked for the link;
+ *   its caller writes it with writeSessionCookies(). Refused when the request did not come by a signed link.
+ * @property {(refreshToken: string) => Promise<{ ok: true }>} [revokeAppSession] Ends the app session the refresh
+ *   token belongs to.
  * @property {(request: object) => Promise<AuthLogoutResult>} logout
  * @property {() => boolean} isDevAuthBootstrapEnabled
  * @property {(input: object, request?: object | null) => Promise<object>} register The request, when there is one,

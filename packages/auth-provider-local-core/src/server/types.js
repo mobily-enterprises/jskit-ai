@@ -32,6 +32,8 @@
  *   create(input: object): Promise<object>,
  *   findById(sessionId: string): Promise<object | null>,
  *   findByTokenHash(tokenHash: string): Promise<object | null>,
+ *   findByPreviousTokenHash(tokenHash: string): Promise<object | null>,
+ *   rotateToken(sessionId: string, hashes: { tokenHash: string, previousTokenHash: string }): Promise<object | null>,
  *   revoke(sessionId: string): Promise<object | null>,
  *   revokeForUser(userId: string, options?: object): Promise<number>,
  *   markSecondFactorProved(sessionId: string, secondFactorAt: string): Promise<object | null>,

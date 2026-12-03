@@ -13,7 +13,11 @@ import {
   authPasswordRecoveryCompleteCommand,
   authPasswordResetCommand,
   authLogoutCommand,
-  authSessionReadCommand
+  authSessionReadCommand,
+  authAppSessionRefreshCommand,
+  authAppSessionRevokeCommand,
+  authAppNativeNonceCommand,
+  authAppNativeSignInCommand
 } from "@jskit-ai/auth-core/shared/commands";
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
 import { DEFAULT_AUTH_RATE_LIMITS } from "../authRateLimits.js";
@@ -150,6 +154,7 @@ function buildRoutes(controller, { includeDevLoginAs = false, rateLimits = DEFAU
       query: authLoginOAuthStartCommand.operation.query,
       responses: withStandardErrorResponses(
         {
+          200: authLoginOAuthStartCommand.operation.appResponse,
           302: authLoginOAuthStartCommand.operation.response
         },
         { includeValidation400: true }
@@ -259,6 +264,65 @@ function buildRoutes(controller, { includeDevLoginAs = false, rateLimits = DEFAU
         200: authLogoutCommand.operation.response
       }),
       handler: (request, reply) => controller.logout(request, reply)
+    },
+    {
+      path: AUTH_PATHS.APP_SESSION_REFRESH,
+      method: "POST",
+      auth: "public",
+      meta: {
+        tags: ["auth"],
+        summary: "Give an app new tokens for its refresh token, which rotates"
+      },
+      body: authAppSessionRefreshCommand.operation.body,
+      responses: withStandardErrorResponses(
+        { 200: authAppSessionRefreshCommand.operation.response },
+        { includeValidation400: true }
+      ),
+      rateLimit: rateLimits.appSessionRefresh,
+      handler: (request, reply) => controller.refreshAppSession(request, reply)
+    },
+    {
+      path: AUTH_PATHS.APP_NATIVE_SIGN_IN_NONCE,
+      method: "POST",
+      auth: "public",
+      meta: {
+        tags: ["auth"],
+        summary: "A nonce for one sign-in from the phone's own Apple or Google sheet"
+      },
+      responses: withStandardErrorResponses({ 200: authAppNativeNonceCommand.operation.response }),
+      rateLimit: rateLimits.oauthStart,
+      handler: (request, reply) => controller.nativeSignInNonce(request, reply)
+    },
+    {
+      path: AUTH_PATHS.APP_NATIVE_SIGN_IN,
+      method: "POST",
+      auth: "public",
+      meta: {
+        tags: ["auth"],
+        summary: "Sign an app in with the identity token from the phone's own Apple or Google sheet"
+      },
+      body: authAppNativeSignInCommand.operation.body,
+      responses: withStandardErrorResponses(
+        { 200: authAppNativeSignInCommand.operation.response },
+        { includeValidation400: true }
+      ),
+      rateLimit: rateLimits.oauthComplete,
+      handler: (request, reply) => controller.nativeSignIn(request, reply)
+    },
+    {
+      path: AUTH_PATHS.APP_SESSION_REVOKE,
+      method: "POST",
+      auth: "public",
+      meta: {
+        tags: ["auth"],
+        summary: "End an app's session (sign-out)"
+      },
+      body: authAppSessionRevokeCommand.operation.body,
+      responses: withStandardErrorResponses(
+        { 200: authAppSessionRevokeCommand.operation.response },
+        { includeValidation400: true }
+      ),
+      handler: (request, reply) => controller.revokeAppSession(request, reply)
     },
     {
       path: AUTH_PATHS.SESSION,

@@ -771,6 +771,7 @@
       "packageJson": {
         "dependencies": {
           "@jskit-ai/auth-pass": "0.1.14",
+          "jose": "6.2.12",
           "openid-client": "6.8.8"
         },
         "peerDependencies": {
@@ -1370,6 +1371,8 @@
           "uqr": "0.1.3"
         },
         "peerDependencies": {
+          "@capgo/capacitor-native-biometric": "^9.0.0",
+          "@capgo/capacitor-social-login": "^9.0.0",
           "@jskit-ai/auth-core": "0.2.45",
           "@jskit-ai/http-runtime": "0.2.41",
           "@jskit-ai/kernel": "0.2.40",
@@ -2146,7 +2149,12 @@
         },
         "runtime": {
           "server": {
-            "providers": []
+            "providers": [
+              {
+                "entrypoint": "src/server/MobileCapacitorServerProvider.js",
+                "export": "MobileCapacitorServerProvider"
+              }
+            ]
           },
           "client": {
             "providers": [
@@ -2176,6 +2184,24 @@
           },
           "client": {
             "singleton": true
+          },
+          "ui": {
+            "placements": {
+              "outlets": [],
+              "contributions": [
+                {
+                  "id": "mobile.update-required",
+                  "target": "shell.status",
+                  "kind": "component",
+                  "surfaces": [
+                    "*"
+                  ],
+                  "order": 1000,
+                  "componentToken": "mobile.web.update-required",
+                  "source": "patterns/ios-application/example/src/placement.js"
+                }
+              ]
+            }
           }
         }
       },
@@ -2186,7 +2212,9 @@
         },
         "peerDependencies": {
           "@jskit-ai/kernel": "0.2.40",
-          "@jskit-ai/shell-web": "0.2.71"
+          "@jskit-ai/shell-web": "0.2.71",
+          "vue": "^3.5.44",
+          "vuetify": "^4.3.0"
         }
       }
     },
@@ -5189,7 +5217,44 @@
       "documentPath": "patterns/android-application/PATTERN.md",
       "examplePath": "patterns/android-application/example",
       "files": [
-        "capacitor.config.json"
+        "android/app/src/main/AndroidManifest.xml",
+        "capacitor.config.json",
+        "src/placement.js"
+      ]
+    },
+    {
+      "id": "mobile/ios-application",
+      "title": "Capacitor iOS application",
+      "summary": "Wrap a JSKIT web application in a Capacitor iOS shell using native Capacitor and Xcode commands.",
+      "keywords": [
+        "apple",
+        "capacitor",
+        "device",
+        "ios",
+        "iphone",
+        "mobile",
+        "native",
+        "shell",
+        "webview"
+      ],
+      "requires": [
+        "@capacitor/app",
+        "@capacitor/browser",
+        "@capacitor/cli",
+        "@capacitor/ios",
+        "@jskit-ai/mobile-capacitor"
+      ],
+      "packageId": "@jskit-ai/mobile-capacitor",
+      "packageVersion": "0.2.71",
+      "documentPath": "patterns/ios-application/PATTERN.md",
+      "examplePath": "patterns/ios-application/example",
+      "files": [
+        "capacitor.config.json",
+        "ios/App/App/App.entitlements",
+        "ios/App/App/App.swift",
+        "ios/App/App/Info.plist",
+        "package.json",
+        "src/placement.js"
       ]
     },
     {

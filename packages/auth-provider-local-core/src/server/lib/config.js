@@ -207,6 +207,23 @@ function resolvePasswordMinLength(env) {
  * @param {boolean} [input.emailConfirmationSender] True when an `auth.local.confirmation-sender` is installed.
  * @param {boolean} [input.emailChangeSender] True when an `auth.local.email-change-sender` is installed.
  */
+function listSetting(value) {
+  return String(value || "").split(",").map((entry) => entry.trim()).filter(Boolean);
+}
+
+/**
+ * The ids an identity token from the phone's own sign-in sheet may be issued to: for Apple, the web client id and the
+ * app bundle ids in AUTH_APPLE_APP_AUDIENCES; for Google, the client id and the ids in AUTH_GOOGLE_APP_AUDIENCES. A
+ * provider with none has no native sign-in.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
+ */
+function resolveNativeSignInAudiences(env) {
+  return Object.freeze({
+    apple: Object.freeze([...listSetting(env.AUTH_APPLE_CLIENT_ID), ...listSetting(env.AUTH_APPLE_APP_AUDIENCES)]),
+    google: Object.freeze([...listSetting(env.AUTH_GOOGLE_CLIENT_ID), ...listSetting(env.AUTH_GOOGLE_APP_AUDIENCES)])
+  });
+}
+
 function resolveLocalAuthConfig({ appRoot, env, fileBackend, emailRecovery, emailConfirmationSender = false, emailChangeSender = false }) {
   const devAuth = resolveDevAuthPolicyFromEnv(env);
   const { isStagingOrProduction } = devAuth;
@@ -241,6 +258,7 @@ function resolveLocalAuthConfig({ appRoot, env, fileBackend, emailRecovery, emai
     appPublicUrl,
     oauthProviders,
     oauthEnabled,
+    nativeSignInAudiences: resolveNativeSignInAudiences(env),
     sessionSecret,
     // "" when the server has no second factor.
     secondFactorKey,

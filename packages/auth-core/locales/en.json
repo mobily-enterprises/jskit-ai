@@ -45,6 +45,9 @@
         "oauthIssuerInvalid": "OAuth issuer is invalid.",
         "accessTokenInvalid": "Access token is invalid.",
         "refreshTokenInvalid": "Refresh token is invalid.",
+        "ticketPurposeInvalid": "A ticket is for \"events\" or \"socket\".",
+        "linkPathInvalid": "A signed link is for a server path starting with \"/\".",
+        "linkTtlInvalid": "A signed link lasts between 1 and 3600 seconds.",
         "returnToInvalid": "Return target must be an absolute path or URL.",
         "otpCodeRequired": "One-time code is required.",
         "otpTokenHashInvalid": "One-time token hash is invalid.",
@@ -74,6 +77,17 @@
       },
       "secondFactor": {
         "required": "Confirm it's you with a code from your authenticator app."
+      },
+      "app": {
+        "originRefused": "This app's origin is not allowed."
+      },
+      "ticket": {
+        "invalid": "This connection's ticket is not valid. Ask for a new one."
+      },
+      "link": {
+        "invalid": "This link has expired or is not valid.",
+        "unconfigured": "Signed links need AUTH_LINK_SECRET.",
+        "signedOut": "Sign in to make a signed link."
       }
     }
   }

@@ -99,7 +99,8 @@ class AuthController {
     try {
       result = await this.service.oauthStart(request, { provider, returnTo, ...(invitationToken ? { invitationToken } : {}) });
     } catch (error) {
-      if (!(error instanceof AppError) || error.statusCode === 500) {
+      // An app asked for JSON, so it is answered in JSON; only a browser's navigation is redirected.
+      if (!(error instanceof AppError) || error.statusCode === 500 || request.authCredentials === "app") {
         throw error;
       }
       // The browser navigated here, so the login page explains instead of a JSON body,
@@ -112,6 +113,10 @@ class AuthController {
         explained.set("error_params", JSON.stringify(error.params));
       }
       reply.redirect(`/auth/login?${explained}`);
+      return;
+    }
+    if (request.authCredentials === "app") {
+      reply.code(200).send({ provider: result.provider, returnTo: result.returnTo, url: result.url, attempt: result.attempt });
       return;
     }
     this.service.writeOAuthStartCookies(reply, result);
@@ -208,6 +213,30 @@ class AuthController {
       csrfToken,
       ...oauthCatalogPayload
     });
+  }
+
+  /** An app's new tokens for its refresh token, which rotates (a spent one revokes the session). */
+  async refreshAppSession(request, reply) {
+    const tokens = await this.service.refreshAppSession(request, request.body.refreshToken);
+    reply.code(200).send(tokens);
+  }
+
+  /** A nonce for one sign-in from the phone's own Apple or Google sheet. */
+  async nativeSignInNonce(_request, reply) {
+    reply.code(200).send(await this.service.nativeSignInNonce());
+  }
+
+  /** Signs an app in with the identity token the phone's Apple or Google sheet gave it; its tokens go in the body. */
+  async nativeSignIn(request, reply) {
+    const result = await this.service.nativeSignIn(request, request.body);
+    this.service.writeSessionCookies(reply, result.session);
+    reply.code(200).send({ ok: true, provider: result.provider, username: result.actor.displayName, email: result.actor.email });
+  }
+
+  /** Ends an app's session: its sign-out. */
+  async revokeAppSession(request, reply) {
+    const result = await this.service.revokeAppSession(request.body.refreshToken);
+    reply.code(200).send(result);
   }
 
   async requestPasswordReset(request, reply) {

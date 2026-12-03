@@ -1,6 +1,8 @@
 import { defineFeature } from "@jskit-ai/kernel/server/features";
 import { createAuthWeb } from "./authWeb.js";
+import { registerConnectionRoutes } from "./routes/connectionRoutes.js";
 import { registerEmailChangeRoutes } from "./routes/emailChangeRoutes.js";
+import { registerAppleRoutes } from "./routes/appleRoutes.js";
 import { registerPassSignInRoutes } from "./routes/passSignInRoutes.js";
 import { registerSecondFactorRoutes } from "./routes/secondFactorRoutes.js";
 
@@ -31,17 +33,19 @@ const AuthWebFeature = defineFeature({
     }
     registerSecondFactorRoutes(http.router, { rateLimits: authWeb.rateLimits });
     registerEmailChangeRoutes(http.router, { rateLimits: authWeb.rateLimits });
+    registerConnectionRoutes(http.router, { rateLimits: authWeb.rateLimits, service: authWeb.service });
     return { authWeb };
   },
   /**
-   * The pass sign-in route takes a form body, so it has a Fastify scope of its own, registered once runtime.http has
-   * started: the routes' rate limiter is registered by then, and limits it too.
+   * The pass sign-in route and Sign in with Apple's routes take form bodies, so they have Fastify scopes of their own,
+   * registered once runtime.http has started: the routes' rate limiter is registered by then, and limits them too.
    * @param {object} capabilities
    * @param {import("@jskit-ai/kernel/server/types").RuntimeFastify} capabilities.fastify
    * @param {{ outputs: { authWeb: import("./types.js").AuthWeb } }} lifecycle
    */
   async boot({ fastify }, { outputs }) {
     const { authWeb } = outputs;
+    await registerAppleRoutes(fastify, { service: authWeb.service });
     if (authWeb.passSignIn) {
       await registerPassSignInRoutes(fastify, { service: authWeb.service, rateLimit: authWeb.rateLimits.passSignIn });
     }

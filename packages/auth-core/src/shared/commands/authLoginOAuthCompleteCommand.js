@@ -45,7 +45,11 @@ const authLoginOAuthCompleteBodyValidator = deepFreeze({
     error: { type: "string", required: false, minLength: 1, maxLength: 128 },
     errorDescription: { type: "string", required: false, minLength: 1, maxLength: 1024 },
     error_code: { type: "string", required: false, minLength: 1, maxLength: 128 },
-    error_description: { type: "string", required: false, minLength: 1, maxLength: 1024 }
+    error_description: { type: "string", required: false, minLength: 1, maxLength: 1024 },
+    // An app's attempt key, which it holds instead of the attempt cookie.
+    attempt: { type: "string", required: false, minLength: 1, maxLength: 256 },
+    // Sign in with Apple's first-sign-in name, the JSON Apple posts once as `user`.
+    user: { type: "string", required: false, minLength: 1, maxLength: 2048 }
   }),
   mode: "create",
   messages: AUTH_LOGIN_OAUTH_COMPLETE_MESSAGES

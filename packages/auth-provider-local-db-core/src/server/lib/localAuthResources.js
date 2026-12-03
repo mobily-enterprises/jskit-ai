@@ -65,6 +65,8 @@ const localAuthSessionResource = defineTableResource({
   schema: {
     userId: searchableText,
     tokenHash: searchableText,
+    // The refresh token's hash before its last rotation (app sessions): null until it rotates.
+    previousTokenHash: { ...searchableText, nullable: true },
     purpose: text,
     expiresAt: dateTime,
     revokedAt: optionalDateTime,

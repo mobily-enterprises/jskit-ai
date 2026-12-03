@@ -438,3 +438,92 @@ test("a route that takes cookies is never signed in by a bearer answer, whatever
   const bearerRoute = await app.inject({ method: "GET", url: "/api/mcp", headers: { authorization: "Bearer good" } });
   assert.equal(bearerRoute.statusCode, 200, "the same answer signs in the route that takes it");
 });
+
+test("a ticket signs one stream in with its issuer's cookies, and a signed link only through its session and path", async (t) => {
+  const app = Fastify();
+  t.after(() => app.close());
+  await authPolicyPlugin({
+    async resolveActor(request) {
+      if (request.authCredentials === "link") {
+        const { sessionId, userId } = request.linkedSession;
+        return sessionId === "s1"
+          ? { authenticated: true, actor: { id: userId }, credentials: "link", sessionId }
+          : { authenticated: false, actor: null };
+      }
+      return request.cookies.sid === "s1"
+        ? { authenticated: true, actor: { id: "u1" }, credentials: "cookies", sessionId: "s1" }
+        : { authenticated: false, actor: null };
+    },
+    hasPermission() {
+      return true;
+    }
+  }, { appEnv: "test", linkSecret: "test-link-secret" })(app);
+
+  app.get("/api/ticket", { config: { authPolicy: "required" } }, (request) => ({
+    ticket: request.issueConnectionTicket("events")
+  }));
+  app.get("/api/link", { config: { authPolicy: "required" } }, (request) => ({
+    url: request.signLink("/api/files/7")
+  }));
+  app.get("/api/events", { config: { authPolicy: "required" } }, (request) => ({ user: request.user.id }));
+  app.get("/api/files/:id", { config: { authPolicy: "required" } }, (request) => ({
+    user: request.user.id,
+    credentials: request.authCredentials
+  }));
+  app.get("/api/files-public", { config: { authPolicy: "public" } }, () => ({ ok: true }));
+
+  const { ticket } = (await app.inject({ method: "GET", url: "/api/ticket", cookies: { sid: "s1" } })).json();
+  const stream = await app.inject({ method: "GET", url: `/api/events?jskit_ticket=${ticket}` });
+  assert.equal(stream.statusCode, 200);
+  assert.deepEqual(stream.json(), { user: "u1" });
+  const reused = await app.inject({ method: "GET", url: `/api/events?jskit_ticket=${ticket}` });
+  assert.equal(reused.statusCode, 401);
+  assert.equal(reused.json().code, "auth.ticket.invalid");
+
+  const signedOut = await app.inject({ method: "GET", url: "/api/files/7" });
+  assert.equal(signedOut.statusCode, 401);
+
+  const { url } = (await app.inject({ method: "GET", url: "/api/link", cookies: { sid: "s1" } })).json();
+  const opened = await app.inject({ method: "GET", url });
+  assert.equal(opened.statusCode, 200);
+  assert.deepEqual(opened.json(), { user: "u1", credentials: "link" });
+
+  const token = new URL(url, "http://local").searchParams.get("jskit_link");
+  const otherPath = await app.inject({ method: "GET", url: `/api/files/8?jskit_link=${token}` });
+  assert.equal(otherPath.statusCode, 401);
+  assert.equal(otherPath.json().code, "auth.link.invalid");
+  const tampered = await app.inject({ method: "GET", url: `/api/files/7?jskit_link=${token.slice(0, -2)}xx` });
+  assert.equal(tampered.statusCode, 401);
+});
+
+test("signed links need a secret and a signed-in session", async (t) => {
+  const app = Fastify();
+  t.after(() => app.close());
+  await authPolicyPlugin({
+    async resolveActor() {
+      return { authenticated: false, actor: null };
+    },
+    hasPermission() {
+      return true;
+    }
+  }, { appEnv: "test" })(app);
+  app.get("/api/link", { config: { authPolicy: "public" } }, (request) => ({ url: request.signLink("/api/x") }));
+  const unconfigured = await app.inject({ method: "GET", url: "/api/link" });
+  assert.equal(unconfigured.statusCode, 503);
+  assert.equal(unconfigured.json().code, "auth.link.unconfigured");
+
+  const configured = Fastify();
+  t.after(() => configured.close());
+  await authPolicyPlugin({
+    async resolveActor() {
+      return { authenticated: false, actor: null };
+    },
+    hasPermission() {
+      return true;
+    }
+  }, { appEnv: "test", linkSecret: "test-link-secret" })(configured);
+  configured.get("/api/link", { config: { authPolicy: "public" } }, (request) => ({ url: request.signLink("/api/x") }));
+  const signedOut = await configured.inject({ method: "GET", url: "/api/link" });
+  assert.equal(signedOut.statusCode, 401);
+  assert.equal(signedOut.json().code, "auth.link.signedOut");
+});

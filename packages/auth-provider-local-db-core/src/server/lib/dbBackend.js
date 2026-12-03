@@ -117,6 +117,7 @@ function mapSession(record) {
     id: text(record.id),
     userId: text(record.userId),
     tokenHash: text(record.tokenHash),
+    previousTokenHash: text(record.previousTokenHash),
     purpose: String(record.purpose || "normal"),
     createdAt: readDateTime(record.createdAt),
     expiresAt: readDateTime(record.expiresAt),
@@ -372,6 +373,14 @@ function sessionRecords(sessions, options) {
     },
     async findByTokenHash(tokenHash) {
       return mapSession(await findOne(sessions, "tokenHash", tokenHash, options));
+    },
+    async findByPreviousTokenHash(tokenHash) {
+      return mapSession(await findOne(sessions, "previousTokenHash", tokenHash, options));
+    },
+    // An app session's refresh token rotates: the new hash replaces the current one, which becomes the previous.
+    async rotateToken(sessionId, { tokenHash, previousTokenHash }) {
+      const updatedAt = new Date().toISOString();
+      return mapSession(await patchExisting(sessions, sessionId, { tokenHash, previousTokenHash, updatedAt }, options));
     },
     // Only a session's purpose and expiry change, as when a magic-link session becomes a normal one.
     // updateOptions.onlyIf changes it only while it still has those values (userId, purpose, revokedAt: null), in

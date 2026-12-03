@@ -6,7 +6,7 @@ function passCsrfProtection(_request, _reply, done) {
 /**
  * A Fastify stand-in for policy plugin tests. It records the plugins
  * registered (and the CSRF plugin's options), the request decorators and the
- * hooks by name, and runs csrfProtection through `csrfHandler`.
+ * hooks by name, sets the instance's own decorations on itself, and runs csrfProtection through `csrfHandler`.
  * @param {object} [options]
  * @param {(request: unknown, reply: unknown, done: (error?: Error) => void) => void} [options.csrfHandler]
  */
@@ -29,6 +29,9 @@ function createFakeFastifyPolicyRuntime({ csrfHandler = passCsrfProtection } = {
       if (options && typeof options.getToken === "function") {
         state.csrfOptions = options;
       }
+    },
+    decorate(name, value) {
+      fastify[name] = value;
     },
     decorateRequest(name) {
       state.requestDecorators.add(name);

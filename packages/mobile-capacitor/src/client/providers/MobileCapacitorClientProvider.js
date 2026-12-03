@@ -1,7 +1,10 @@
+import { defineAsyncComponent, h, readonly, ref } from "vue";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { getClientAppConfig, resolveMobileConfig } from "@jskit-ai/kernel/client";
+import { createAppShell } from "../native/appShell.js";
+import { CAPACITOR_BRIDGE, nativePlugin } from "../native/pluginInterface.js";
 import { createGlobalCapacitorAppAdapter } from "../runtime/globalCapacitorAppAdapter.js";
-import { createCapacitorAwareFetch } from "../runtime/apiRequestClient.js";
+import { NO_APP_HEADERS, createCapacitorAwareFetch } from "../runtime/apiRequestClient.js";
 import { createMobileCapacitorRuntime } from "../runtime/mobileCapacitorRuntime.js";
 import { createCapacitorAwareOAuthLaunchClient } from "../runtime/oauthLaunchClient.js";
 
@@ -17,7 +20,32 @@ function keepPageFetch() {}
  * @param {typeof globalThis} [options.globalObject]
  * @returns {() => void} Puts the page's own fetch back.
  */
-function installCapacitorAwareGlobalFetch({ adapter, apiBaseUrl = "", globalObject = globalThis }) {
+/**
+ * The headers every API request from the app carries: its native version and platform, which the server's version
+ * floor reads. A web page sends none.
+ * @param {import("../types.js").AppShell} appShell
+ * @param {import("../types.js").MobileConfig} config
+ * @returns {Record<string, string>}
+ */
+function appVersionHeaders(appShell, config) {
+  if (!appShell.native) {
+    return NO_APP_HEADERS;
+  }
+  return {
+    "x-jskit-platform": appShell.platform,
+    "x-jskit-app-version": appShell.platform === "ios" ? config.ios.version : config.android.versionName
+  };
+}
+
+/**
+ * @param {object} options
+ * @param {import("../types.js").CapacitorAppAdapter} options.adapter
+ * @param {string} [options.apiBaseUrl]
+ * @param {Record<string, string>} [options.appHeaders]
+ * @param {() => void} [options.onUpdateRequired]
+ * @param {typeof globalThis} [options.globalObject]
+ */
+function installCapacitorAwareGlobalFetch({ adapter, apiBaseUrl = "", appHeaders, onUpdateRequired, globalObject = globalThis }) {
   if (adapter.available !== true) {
     return keepPageFetch;
   }
@@ -29,7 +57,9 @@ function installCapacitorAwareGlobalFetch({ adapter, apiBaseUrl = "", globalObje
   const wrappedFetch = createCapacitorAwareFetch({
     fetchImpl: (...args) => originalFetch(...args),
     adapter,
-    apiBaseUrl
+    apiBaseUrl,
+    appHeaders,
+    onUpdateRequired
   });
   globalObject.fetch = wrappedFetch;
 
@@ -47,27 +77,46 @@ function installCapacitorAwareGlobalFetch({ adapter, apiBaseUrl = "", globalObje
 
 const MobileCapacitorClientProvider = defineProvider({
   id: "mobile.capacitor.client",
+  requires: {
+    components: "client.components"
+  },
   provides: {
     mobile: "client.mobile"
   },
-  setup() {
+  /** @param {{ components: import("@jskit-ai/kernel/client/types").ClientComponents }} capabilities */
+  setup({ components }) {
     const adapter = createGlobalCapacitorAppAdapter();
+    const appShell = createAppShell();
     const config = resolveMobileConfig(getClientAppConfig());
+    const updateRequired = ref(false);
     const restoreFetch = installCapacitorAwareGlobalFetch({
       adapter,
-      apiBaseUrl: config.apiBaseUrl
+      apiBaseUrl: config.apiBaseUrl,
+      appHeaders: appVersionHeaders(appShell, config),
+      onUpdateRequired: () => {
+        updateRequired.value = true;
+      }
     });
-    return {
-      mobile: Object.freeze({
+    // Not frozen: updateRequired is Vue state, which reactive() and proxyRefs() need extensible.
+    const mobile = {
+      adapter,
+      appShell,
+      // A device plugin the app installed, by its native name, for other packages' interfaces; null on the web.
+      nativePlugin: (name) => nativePlugin(CAPACITOR_BRIDGE, name),
+      config,
+      updateRequired: readonly(updateRequired),
+      oauthLaunch: createCapacitorAwareOAuthLaunchClient({
         adapter,
-        config,
-        oauthLaunch: createCapacitorAwareOAuthLaunchClient({
-          adapter,
-          apiBaseUrl: config.apiBaseUrl
-        }),
-        restoreFetch
-      })
+        apiBaseUrl: config.apiBaseUrl
+      }),
+      restoreFetch
     };
+    // Loaded only when it first renders, so the screen and Vuetify's dialog stay out of every page's first load.
+    components.register("mobile.web.update-required", defineAsyncComponent(async () => {
+      const { default: AppUpdateRequired } = await import("../components/AppUpdateRequired.vue");
+      return { render: () => h(AppUpdateRequired, { mobile }) };
+    }));
+    return { mobile };
   },
   /**
    * @param {unknown} _dependencies
@@ -104,6 +153,7 @@ const MobileCapacitorRuntimeProvider = defineProvider({
         router,
         mobileConfig: getClientAppConfig().mobile || {},
         adapter: mobile.adapter,
+        appShell: mobile.appShell,
         placementRuntime: shell?.placement,
         authCallbackCompleter: auth?.mobileCallback,
         authGuardRuntime: auth?.guard

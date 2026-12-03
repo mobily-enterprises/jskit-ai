@@ -33,8 +33,10 @@ import {
  * @param {import("./types.js").RealtimeAudienceScope | null} dependencies.audienceScope The contexts an
  *   audience's audienceUsers reads in; absent when no feature provides `realtime.audience-scope`.
  * @param {{ redisUrl: string, redisNamespace: string }} dependencies.redis
+ * @param {(ticket: string, purpose: "socket") => object | null} dependencies.takeTicket A handshake ticket's
+ *   credentials, once; null for every ticket when nothing issues them.
  */
-function createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis }) {
+function createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis, takeTicket }) {
   const audiences = createAudienceContributors();
   const connectionListeners = new Set();
   let authenticationRequired = false;
@@ -125,7 +127,7 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
   async function start() {
     delivery = createRealtimeDelivery({ io, logger, authService, audiences, audienceScope });
     authenticationRequired = realtimeAuthenticationRequired(authService);
-    registerSocketAudienceBootstrap({ io, logger, authService, audiences });
+    registerSocketAudienceBootstrap({ io, logger, authService, audiences, takeTicket });
     announceServedClientBuild({ io, appRoot, logger });
     redisConnection = await configureSocketIoRedisAdapter(io, { logger, ...redis });
     delivery.start({ redisConfigured: redisConnection.enabled });

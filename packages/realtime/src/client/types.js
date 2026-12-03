@@ -40,6 +40,8 @@
  * @property {(vueApp: import("@jskit-ai/kernel/client/types").ClientVueApp) => void} initialize
  * @property {(listener: (buildId: string) => void) => () => void} onServedClientBuild Calls the listener with each client build a server names, and at once with the latest one; returns the unsubscribe.
  * @property {(prepare: () => unknown) => () => void} setBeforeReconnect Sets the step recovery runs before reconnecting; returns the function that removes it.
+ * @property {(provide: () => object | Promise<object>) => () => void} setHandshakeAuth Sets what each handshake sends as
+ *   its auth, asked for on every connection (auth's ticket inside an app); returns the function that removes it.
  * @property {import("socket.io-client").Socket} socket
  */
 

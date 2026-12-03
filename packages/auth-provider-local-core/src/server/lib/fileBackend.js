@@ -307,7 +307,8 @@ function createTx(state, touched) {
           userAgent: input.userAgent || "",
           lastSeenAt: input.lastSeenAt || "",
           signInIp: input.signInIp || "",
-          signInUserAgent: input.signInUserAgent || ""
+          signInUserAgent: input.signInUserAgent || "",
+          previousTokenHash: input.previousTokenHash || ""
         };
         state.sessions.push(session);
         mark("sessions");
@@ -318,6 +319,20 @@ function createTx(state, touched) {
       },
       async findByTokenHash(tokenHash) {
         return clone(state.sessions.find((session) => session.tokenHash === tokenHash) || null);
+      },
+      async findByPreviousTokenHash(tokenHash) {
+        return clone(state.sessions.find((session) => tokenHash && session.previousTokenHash === tokenHash) || null);
+      },
+      // An app session's refresh token rotates: the new hash replaces the current one, which becomes the previous.
+      async rotateToken(sessionId, { tokenHash, previousTokenHash }) {
+        const session = state.sessions.find((entry) => entry.id === sessionId);
+        if (!session) {
+          return null;
+        }
+        session.tokenHash = tokenHash;
+        session.previousTokenHash = previousTokenHash;
+        mark("sessions");
+        return clone(session);
       },
       async revoke(sessionId) {
         const session = state.sessions.find((entry) => entry.id === sessionId);

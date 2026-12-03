@@ -10,6 +10,10 @@ import { SERVED_CLIENT_BUILD_EVENT } from "../shared/servedClientBuild.js";
 
 function skipReconnectPreparation() {}
 
+function noHandshakeAuth() {
+  return {};
+}
+
 /**
  * @param {object} [capabilities]
  * @param {import("@jskit-ai/kernel/client/types").ClientEnv} [capabilities.env]
@@ -60,9 +64,18 @@ function createRealtimeClient({ config, logger: appLogger }) {
   const logger = createProviderLogger(appLogger, {
     debugEnabled: config.debugEnabled
   });
+  let handshakeAuth = noHandshakeAuth;
   const socket = createSocketIoClient({
     url: config.url,
-    options: config.options
+    // Socket.IO asks for the handshake's auth on every connection and reconnection, so each gets a fresh ticket.
+    options: {
+      ...config.options,
+      auth: (send) => {
+        Promise.resolve()
+          .then(() => handshakeAuth())
+          .then((auth) => send(auth || {}), () => send({}));
+      }
+    }
   });
   const servedClientBuild = trackServedClientBuild(socket, logger);
   const detach = [];
@@ -138,12 +151,25 @@ function createRealtimeClient({ config, logger: appLogger }) {
     };
   }
 
+  /**
+   * What each handshake sends as its auth, asked for on every connection, such as auth's ticket inside an app, whose
+   * socket carries no cookies; returns the function that removes it.
+   * @param {() => object | Promise<object>} provide
+   */
+  function setHandshakeAuth(provide) {
+    handshakeAuth = provide;
+    return () => {
+      if (handshakeAuth === provide) handshakeAuth = noHandshakeAuth;
+    };
+  }
+
   return Object.freeze({
     config,
     dispose,
     initialize,
     onServedClientBuild: servedClientBuild.subscribe,
     setBeforeReconnect,
+    setHandshakeAuth,
     socket
   });
 }

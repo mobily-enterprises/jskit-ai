@@ -67,6 +67,7 @@ test("mobile providers publish, boot, and dispose their declared capabilities", 
 
   const runtime = createCapabilityRuntime({
     inputs: {
+      "client.components": { register() {} },
       "client.router": createRouter()
     },
     providers: [
@@ -111,6 +112,7 @@ test("mobile providers start and stop on a page with no Capacitor, leaving fetch
 
   const runtime = createCapabilityRuntime({
     inputs: {
+      "client.components": { register() {} },
       "client.router": createRouter()
     },
     providers: [
@@ -169,6 +171,7 @@ test("mobile provider installs and restores the Capacitor-aware fetch wrapper", 
 
   const runtime = createCapabilityRuntime({
     inputs: {
+      "client.components": { register() {} },
       "client.router": createRouter()
     },
     providers: [MobileCapacitorClientProvider, MobileCapacitorRuntimeProvider]

@@ -361,11 +361,17 @@ function parseCookieHeader(value = "") {
   return cookies;
 }
 
+// The credentials a socket's handshake ticket carried (auth-core's connection tickets: `{ app, authorization, cookie }`),
+// kept for the socket's life, since every later check of the socket reads its request again and the ticket is spent.
+const TICKET_CREDENTIALS = Symbol("jskit.realtime.ticketCredentials");
+
 /**
- * The request a socket's handshake stands for, as the auth service reads one.
+ * The request a socket's handshake stands for, as the auth service reads one: its cookies, or the credentials its
+ * ticket carried, an app's token among them.
  * @param {import("socket.io").Socket} socket
  */
 function createSocketRequest(socket) {
+  const ticketCredentials = socket[TICKET_CREDENTIALS];
   const handshakeHeaders = socket.handshake.headers;
   const requestHeaders = socket.request.headers;
   const host = normalizeText(handshakeHeaders.host || requestHeaders.host);
@@ -373,9 +379,13 @@ function createSocketRequest(socket) {
     socket.request.socket.remoteAddress || socket.conn.remoteAddress || socket.handshake.address
   );
   const request = {
-    cookies: parseCookieHeader(handshakeHeaders.cookie || requestHeaders.cookie)
+    cookies: ticketCredentials?.app ? {} : parseCookieHeader(ticketCredentials?.cookie || handshakeHeaders.cookie || requestHeaders.cookie)
   };
   const headers = host ? { host } : {};
+  if (ticketCredentials?.app) {
+    headers.authorization = ticketCredentials.authorization;
+    request.authCredentials = "app";
+  }
   for (const name of ["origin", "x-forwarded-proto"]) {
     const value = handshakeHeaders[name] ?? requestHeaders[name];
     if (value !== undefined) headers[name] = value;
@@ -440,6 +450,25 @@ function authenticationRequiredError() {
   return new RealtimeAuthenticationError("Authentication required.", { code: "AUTHENTICATION_REQUIRED" });
 }
 
+function ticketInvalidError() {
+  return new RealtimeAuthenticationError("This connection's ticket is not valid. Ask for a new one.", { code: "TICKET_INVALID" });
+}
+
+/**
+ * Takes the ticket a handshake carries (`auth.ticket`), once, and keeps its credentials on the socket; true when there
+ * is none, false when it is not valid.
+ * @param {import("socket.io").Socket} socket
+ * @param {(ticket: string, purpose: "socket") => object | null} takeTicket
+ */
+function takeHandshakeTicket(socket, takeTicket) {
+  const ticket = String(socket.handshake.auth?.ticket || "");
+  if (!ticket) return true;
+  const credentials = takeTicket(ticket, "socket");
+  if (!credentials) return false;
+  socket[TICKET_CREDENTIALS] = credentials;
+  return true;
+}
+
 function sessionRefreshRequiredError() {
   return new RealtimeAuthenticationError("Session refresh required.", { code: "SESSION_REFRESH_REQUIRED" });
 }
@@ -486,12 +515,18 @@ function holdUntilLoginEnds(socket, actor, holdSocket, logger) {
  * @param {import("socket.io").Server} dependencies.io
  * @param {RuntimeLogger} dependencies.logger
  * @param {AuthService | null} dependencies.authService Absent when no auth.service is installed.
+ * @param {(ticket: string, purpose: "socket") => object | null} dependencies.takeTicket A handshake ticket's
+ *   credentials, once (auth-core's `fastify.takeConnectionTicket`).
  */
-function registerSocketAuthentication({ io, logger, authService }) {
+function registerSocketAuthentication({ io, logger, authService, takeTicket }) {
   if (!authService) return;
   const required = realtimeAuthenticationRequired(authService);
   io.use(async (socket, next) => {
     try {
+      if (!takeHandshakeTicket(socket, takeTicket)) {
+        next(ticketInvalidError());
+        return;
+      }
       const { actor, refreshRequired } = await resolveSocketAuthentication(authService, socket);
       if (refreshRequired) {
         next(sessionRefreshRequiredError());
@@ -533,9 +568,10 @@ async function joinContributedRooms(socket, actorId, audiences) {
  * @param {RuntimeLogger} dependencies.logger
  * @param {AuthService | null} dependencies.authService Absent when no auth.service is installed.
  * @param {AudienceContributors} dependencies.audiences
+ * @param {(ticket: string, purpose: "socket") => object | null} dependencies.takeTicket
  */
-function registerSocketAudienceBootstrap({ io, logger, authService, audiences }) {
-  registerSocketAuthentication({ io, logger, authService });
+function registerSocketAudienceBootstrap({ io, logger, authService, audiences, takeTicket }) {
+  registerSocketAuthentication({ io, logger, authService, takeTicket });
   const holdSocket = authService?.realtime?.holdSocket ?? null;
   // readable-check: allow method-probe - input validation: an auth provider's realtime policy may name holdSocket()
   if (holdSocket !== null && typeof holdSocket !== "function") {

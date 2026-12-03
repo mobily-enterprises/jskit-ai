@@ -76,3 +76,41 @@ test("auth client refreshes the session over HTTP before realtime reconnects", a
   assert.equal(typeof createMobileCallbackCompleter().completeFromUrl, "function");
   assert.equal(provided.size, 0);
 });
+
+test("inside an app each realtime handshake signs in with a fresh socket ticket; on the web it sets none", async (t) => {
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (path, init = {}) => {
+    asked.push([String(path), init.body ? JSON.parse(init.body).purpose : ""]);
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "content-type": "application/json" }),
+      async json() {
+        return { csrfToken: "c1", ticket: `t${asked.length}` };
+      }
+    };
+  });
+  let handshakeAuth = null;
+  let released = false;
+  const realtime = {
+    socket: { on() {}, off() {} },
+    setBeforeReconnect: () => () => {},
+    setHandshakeAuth(provide) {
+      handshakeAuth = provide;
+      return () => { released = true; };
+    }
+  };
+  const mobile = { appShell: { native: true }, nativePlugin: () => null };
+  const auth = createAuthClient({ mobile, pinia: createPinia(), realtime, shell: createShell(), vueApp: { provide() {} } });
+  assert.equal(typeof handshakeAuth, "function", "set before the socket's first handshake");
+  const first = await handshakeAuth();
+  const second = await handshakeAuth();
+  assert.ok(first.ticket && second.ticket && first.ticket !== second.ticket, "a fresh ticket each time");
+  assert.deepEqual(asked.filter(([path]) => path === "/api/session/ticket").map(([, purpose]) => purpose), ["socket", "socket"]);
+  auth.dispose();
+  assert.equal(released, true);
+
+  handshakeAuth = null;
+  createAuthClient({ pinia: createPinia(), realtime, shell: createShell(), vueApp: { provide() {} } }).dispose();
+  assert.equal(handshakeAuth, null, "on the web the socket sends the page's cookies");
+});

@@ -156,6 +156,10 @@ Local functions
 - `normalizeVia(value)`
 - `normalizeRefusal(value)`
 
+### `src/server/lib/connectionTickets.js`
+Exports
+- `createConnectionTickets({ now = Date.now } = {})`
+
 ### `src/server/lib/errors.js`
 Exports
 - `AUTH_POLICY_DENY_REASONS`
@@ -188,6 +192,9 @@ Local functions
 - `enforceCsrfProtection(fastify, request, reply)`
 - `resolveCsrfToken(request)`
 - `resolveOwnerValue(meta, request)`
+- `isAppRequest(request)`
+- `answerAppCors(request, reply, appOrigins)`
+- `withAppSession(request, reply, payload)`
 
 ### `src/server/lib/routeMeta.js`
 Exports
@@ -203,6 +210,11 @@ Local functions
 ### `src/server/lib/routeVisibilityResolver.js`
 Exports
 - `createAuthRouteVisibilityResolver()`
+
+### `src/server/lib/signedLinks.js`
+Exports
+- `LINK_PARAM`
+- `createSignedLinks({ secret, now = Date.now })`
 
 ### `src/server/membershipAccess.js`
 Exports
@@ -382,6 +394,13 @@ Local functions
 - `normalizeAuthMethodStatus(entry)`
 - `normalizeSecurityActions(value = {})`
 
+### `src/shared/commands/authAppSessionCommands.js`
+Exports
+- `authAppNativeNonceCommand`
+- `authAppNativeSignInCommand`
+- `authAppSessionRefreshCommand`
+- `authAppSessionRevokeCommand`
+
 ### `src/shared/commands/authCommandValidators.js`
 Exports
 - `authEmailFieldDefinition`
@@ -422,6 +441,12 @@ Exports
 - `AUTH_FIELD_MESSAGES`
 - `createCommandMessages({ fields = {}, defaultMessage = AUTH_FIELD_MESSAGES.invalidValue } = {})`
 
+### `src/shared/commands/authConnectionCommands.js`
+Exports
+- `authSessionFrameCommand`
+- `authSessionLinkCommand`
+- `authSessionTicketCommand`
+
 ### `src/shared/commands/authDevLoginAsCommand.js`
 Exports
 - `AUTH_DEV_LOGIN_AS_MESSAGES`
@@ -445,6 +470,7 @@ Exports
 - `authLoginOAuthStartParamsValidator`
 - `authLoginOAuthStartQueryValidator`
 - `authLoginOAuthStartOutputValidator`
+- `authLoginOAuthStartAppOutputValidator`
 - `AUTH_LOGIN_OAUTH_START_MESSAGES`
 - `authLoginOAuthStartCommand`
 
@@ -547,6 +573,10 @@ Exports
 - `authPasswordResetCommand`
 - `authLogoutCommand`
 - `authSessionReadCommand`
+- `authAppNativeNonceCommand`
+- `authAppNativeSignInCommand`
+- `authAppSessionRefreshCommand`
+- `authAppSessionRevokeCommand`
 - `authSecondFactorReadCommand`
 - `authSecondFactorRecoveryCodesReplaceCommand`
 - `authSecondFactorRemoveCommand`
@@ -555,6 +585,9 @@ Exports
 - `authSecondFactorVerifyCommand`
 - `authEmailChangeConfirmCommand`
 - `authEmailChangeRequestCommand`
+- `authSessionFrameCommand`
+- `authSessionLinkCommand`
+- `authSessionTicketCommand`
 
 ### `src/shared/index.js`
 Exports

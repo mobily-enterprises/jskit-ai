@@ -35,6 +35,7 @@ test("a session the file backend stored before it kept where sessions are seen r
     userAgent: "",
     lastSeenAt: "",
     signInIp: "",
-    signInUserAgent: ""
+    signInUserAgent: "",
+    previousTokenHash: ""
   });
 });

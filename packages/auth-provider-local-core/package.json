@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@jskit-ai/auth-pass": "0.1.14",
+    "jose": "6.2.12",
     "openid-client": "6.8.8"
   },
   "description": "Local auth provider with a file backend default, no database requirement, and optional Google, Microsoft and GitHub sign-in.",

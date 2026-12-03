@@ -103,16 +103,38 @@ function normalizeFetchInput(input = "") {
   });
 }
 
+const NO_APP_HEADERS = Object.freeze({});
+
+function ignoreUpdateRequired() {}
+
+/**
+ * The request's init with the app's headers added to the headers it already has (from `init`, or the Request).
+ * @param {RequestInfo | URL} input
+ * @param {RequestInit | undefined} init
+ * @param {Record<string, string>} appHeaders
+ */
+function withAppHeaders(input, init, appHeaders) {
+  const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+  for (const [name, value] of Object.entries(appHeaders)) {
+    headers.set(name, value);
+  }
+  return { ...init, headers };
+}
+
 /**
  * @param {object} options
  * @param {typeof fetch} [options.fetchImpl]
  * @param {import("../types.js").CapacitorAppAdapter} options.adapter
  * @param {string} [options.apiBaseUrl]
+ * @param {Record<string, string>} [options.appHeaders] Headers every API request carries, such as the app's version.
+ * @param {() => void} [options.onUpdateRequired] Called when the server answers 426: this app version is too old.
  */
 function createCapacitorAwareFetch({
   fetchImpl = globalThis.fetch,
   adapter,
-  apiBaseUrl = ""
+  apiBaseUrl = "",
+  appHeaders = NO_APP_HEADERS,
+  onUpdateRequired = ignoreUpdateRequired
 }) {
   return async function capacitorAwareFetch(input, init) {
     if (adapter.available !== true) {
@@ -130,11 +152,17 @@ function createCapacitorAwareFetch({
       invalidUrlProtocolMessage: "jskit.mobile.apiRequest.requestUrlProtocol"
     });
 
-    return fetchImpl(normalizedInput.rebuild(resolvedUrl), init);
+    const sentInit = appHeaders === NO_APP_HEADERS ? init : withAppHeaders(input, init, appHeaders);
+    const response = await fetchImpl(normalizedInput.rebuild(resolvedUrl), sentInit);
+    if (response.status === 426) {
+      onUpdateRequired();
+    }
+    return response;
   };
 }
 
 export {
+  NO_APP_HEADERS,
   createCapacitorAwareFetch,
   isCapacitorApiRequestTarget,
   resolveCapacitorAbsoluteHttpUrl

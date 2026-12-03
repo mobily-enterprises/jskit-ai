@@ -200,6 +200,12 @@
       },
       "password": {
         "minLengthHint": "Use at least {min} characters."
+      },
+      "app": {
+        "secureStoreMissing": "This app keeps its sign-in with {packageName}. Install it, then run npx cap sync."
+      },
+      "frame": {
+        "linkRequired": "A frame's session starts from a signed link."
       }
     }
   }

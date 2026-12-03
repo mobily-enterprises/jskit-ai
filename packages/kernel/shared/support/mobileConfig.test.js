@@ -25,7 +25,8 @@ test("normalizeMobileConfig normalizes the mobile config contract", () => {
     auth: {
       callbackPath: "auth/login",
       customScheme: " Convict ",
-      appLinkDomains: ["App.Example.com", " app.example.com "]
+      appLinkDomains: ["App.Example.com", " app.example.com "],
+      biometricUnlock: "true"
     },
     android: {
       packageName: "com.example.convict",
@@ -33,6 +34,13 @@ test("normalizeMobileConfig normalizes the mobile config contract", () => {
       targetSdk: "36",
       versionCode: "4",
       versionName: "2.0.0"
+    },
+    ios: {
+      bundleId: " com.example.convict ",
+      appStoreId: " 1234567890 ",
+      deploymentTarget: " 17.2 ",
+      version: "2.0.0",
+      build: "7"
     }
   });
 
@@ -47,7 +55,8 @@ test("normalizeMobileConfig normalizes the mobile config contract", () => {
     auth: {
       callbackPath: "/auth/login",
       customScheme: "convict",
-      appLinkDomains: ["app.example.com"]
+      appLinkDomains: ["app.example.com"],
+      biometricUnlock: true
     },
     android: {
       packageName: "com.example.convict",
@@ -55,13 +64,20 @@ test("normalizeMobileConfig normalizes the mobile config contract", () => {
       targetSdk: 36,
       versionCode: 4,
       versionName: "2.0.0"
+    },
+    ios: {
+      bundleId: "com.example.convict",
+      appStoreId: "1234567890",
+      deploymentTarget: "17.2",
+      version: "2.0.0",
+      build: 7
     }
   });
 });
 
-// Capacitor 9's Android template builds for minSdkVersion 26 and targetSdkVersion 37, above Google Play's floor of 36 for
+// Capacitor 9's iOS template builds for iOS 16.0. Capacitor 9's Android template builds for minSdkVersion 26 and targetSdkVersion 37, above Google Play's floor of 36 for
 // new apps and updates since 31 August 2026.
-test("normalizeMobileConfig applies Capacitor 9's Android defaults, and the other defaults, for missing fields", () => {
+test("normalizeMobileConfig applies Capacitor 9's iOS and Android defaults, and the other defaults, for missing fields", () => {
   const mobileConfig = normalizeMobileConfig({
     auth: {
       appLinkDomains: "app.example.com"
@@ -71,6 +87,10 @@ test("normalizeMobileConfig applies Capacitor 9's Android defaults, and the othe
       targetSdk: 0,
       versionCode: "",
       versionName: ""
+    },
+    ios: {
+      deploymentTarget: "",
+      build: "bad"
     }
   });
 
@@ -85,7 +105,8 @@ test("normalizeMobileConfig applies Capacitor 9's Android defaults, and the othe
     auth: {
       callbackPath: "/auth/login",
       customScheme: "",
-      appLinkDomains: ["app.example.com"]
+      appLinkDomains: ["app.example.com"],
+      biometricUnlock: false
     },
     android: {
       packageName: "",
@@ -93,6 +114,13 @@ test("normalizeMobileConfig applies Capacitor 9's Android defaults, and the othe
       targetSdk: 37,
       versionCode: 1,
       versionName: "1.0.0"
+    },
+    ios: {
+      bundleId: "",
+      appStoreId: "",
+      deploymentTarget: "16.0",
+      version: "1.0.0",
+      build: 1
     }
   });
 });

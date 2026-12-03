@@ -25,6 +25,15 @@ const DEFAULT_MOBILE_ANDROID_CONFIG = Object.freeze({
   versionName: "1.0.0"
 });
 
+// Capacitor 9's iOS template's deployment target.
+const DEFAULT_MOBILE_IOS_CONFIG = Object.freeze({
+  bundleId: "",
+  appStoreId: "",
+  deploymentTarget: "16.0",
+  version: "1.0.0",
+  build: 1
+});
+
 function normalizeMobileStrategy(value = "", { fallback = "" } = {}) {
   const normalized = normalizeLowerText(value);
   return MOBILE_STRATEGIES.includes(normalized) ? normalized : normalizeLowerText(fallback);
@@ -58,6 +67,7 @@ function normalizeMobileConfig(source = {}) {
   const mobile = normalizeObject(source);
   const auth = normalizeObject(mobile.auth);
   const android = normalizeObject(mobile.android);
+  const ios = normalizeObject(mobile.ios);
 
   return Object.freeze({
     enabled: hasValue(mobile.enabled) ? normalizeBoolean(mobile.enabled) : false,
@@ -78,7 +88,9 @@ function normalizeMobileConfig(source = {}) {
             acceptSingle: true
           }).map((entry) => normalizeLowerText(entry))
         )
-      ])
+      ]),
+      // Whether reading the app's stored session asks for Face ID, Touch ID or the Android biometric prompt.
+      biometricUnlock: hasValue(auth.biometricUnlock) ? normalizeBoolean(auth.biometricUnlock) : false
     }),
     android: Object.freeze({
       packageName: normalizeText(android.packageName),
@@ -93,6 +105,20 @@ function normalizeMobileConfig(source = {}) {
       }),
       versionName: normalizeText(android.versionName, {
         fallback: DEFAULT_MOBILE_ANDROID_CONFIG.versionName
+      })
+    }),
+    ios: Object.freeze({
+      bundleId: normalizeText(ios.bundleId),
+      // The app's numeric App Store id, which the "please update" screen opens.
+      appStoreId: normalizeText(ios.appStoreId),
+      deploymentTarget: normalizeText(ios.deploymentTarget, {
+        fallback: DEFAULT_MOBILE_IOS_CONFIG.deploymentTarget
+      }),
+      version: normalizeText(ios.version, {
+        fallback: DEFAULT_MOBILE_IOS_CONFIG.version
+      }),
+      build: normalizePositiveInteger(ios.build, {
+        fallback: DEFAULT_MOBILE_IOS_CONFIG.build
       })
     })
   });

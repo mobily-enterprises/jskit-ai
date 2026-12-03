@@ -8,7 +8,7 @@ first: no store, push notifications and sharing in, from the same app. This
 page is that recipe's other option, a native app in the stores.
 
 Use `@jskit-ai/mobile-capacitor` when the web application should run inside a
-Capacitor Android shell. It runs on Capacitor 9 (`@capacitor/core` ^9.0.0), and
+Capacitor app for Android, iPhone or both, with its screens bundled in the app. It runs on Capacitor 9 (`@capacitor/core` ^9.0.0), and
 every Capacitor package of the app is on the same major. Install them by range,
 so that a later Capacitor major never joins them unasked.
 
@@ -50,6 +50,63 @@ longer sets `--safe-area-inset-*` CSS variables, and JSKIT's screens use CSS
 
 JSKIT does not wrap Capacitor, `adb`, Android Studio, or Gradle in another CLI.
 
+## iPhone and iPad
+
+The `mobile/ios-application` pattern is the iOS side: `@capacitor/ios@^9.0.0`
+instead of `@capacitor/android`, `npx cap add ios` (which runs anywhere, so the
+project can be made and committed before a Mac is involved), and a Mac with the
+Xcode Capacitor 9 names to build, run and archive. Capacitor 9's iOS project
+targets iOS 16.0, uses the Swift Package Manager, and needs its SwiftUI entry
+point, `ios/App/App/App.swift`, which `npm run jskit:check` looks for. The
+pattern adds the custom scheme to `Info.plist` and Associated Domains to the
+entitlements, and archives and exports with `xcodebuild`, signing from the
+build service's secrets. `config.mobile.ios` holds the bundle id, the numeric
+App Store id, the deployment target, the version and the build number.
+
+Each app commits its own `android/` and `ios/` projects, as Capacitor does;
+`npm run lint` leaves them alone.
+
+## Building the screens for the app
+
+`npm run build` stays the web build. `jskit build --mobile` builds the app's
+bundled screens: Vite with a relative base and the `mobile` mode
+(`import.meta.env.MODE`), into `capacitor.config.json`'s `webDir`, calling the
+server at `config.mobile.apiBaseUrl`. It fails when a service worker lands in
+the output, since a bundled app must not serve old screens from one. Then
+`npx cap sync`.
+
+## Device plugins
+
+JSKIT reaches each device plugin through Capacitor's bridge and its own
+interface, so an app installs a plugin and never imports it, and installs only
+the plugins for the features it uses. The `mobile` capability's `appShell`
+covers the app's lifecycle, the back button, the keyboard, haptics, the share
+sheet, the splash screen and the system bars; `mobileRuntime.onBack`,
+`onResume` and `onPause` let a dialog close on back and a screen catch up when
+the app returns. `npm run jskit:check` recommends moving a plugin outside the
+line JSKIT supports (`capacitor/plugins`).
+
+## Signing in
+
+An app keeps its own session, with tokens instead of cookies; the server
+accepts both. Install `@capgo/capacitor-native-biometric@^9.0.0` for the
+Keychain and Keystore, and see
+[Sessions in a phone app](/guide/app-setup/authentication#sessions-in-a-phone-app-local-auth).
+Apple and Google sign in from the phone's own sheet with
+`@capgo/capacitor-social-login@^9.0.0`; other providers open in the system
+browser and return through the app's links
+([Sign in with Apple and sign-in on the phone](/guide/app-setup/authentication#sign-in-with-apple-and-sign-in-on-the-phone-local-auth)).
+
+## Please update
+
+Every request from the app carries its version and platform. The server's
+`APP_MIN_VERSION_IOS` and `APP_MIN_VERSION_ANDROID` set the oldest app version
+it serves: an older app is answered 426 and shows a full-screen "please
+update" screen (the component `mobile.web.update-required`, placed in
+`shell.status`), whose button opens Google Play's in-app update or the store
+page through `@capawesome/capacitor-app-update`, or the store page through
+`@capacitor/app-launcher` without it. Web requests are never refused.
+
 ## An app made on Capacitor 7 or 8
 
 `android/` and `ios/` are app-owned source that `npx cap add` wrote once, so a
@@ -63,7 +120,7 @@ anything. Move it with Capacitor's own migration first
 
 Choose the stable application id, display name, built web directory, callback
 URLs, development server policy, native permissions, and signing/release
-ownership before creating the Android project.
+ownership before creating the native projects.
 
 ## Invariants
 
@@ -72,8 +129,10 @@ ownership before creating the Android project.
 - Deep links and auth callbacks enter through explicit application routes.
 - Navigation leaving the application uses the package's public mobile routing
   capability.
-- The Android project and signing configuration are ordinary app-owned source;
-  signing secrets remain outside Git.
+- The Android and iOS projects are ordinary app-owned source, committed with
+  the app; signing secrets remain in the build service, outside Git.
+- The release app's screens are bundled (`webDir`), never loaded from
+  `server.url`.
 
 ## Verification
 

@@ -3,6 +3,10 @@ import {
   resolveSurfaceNavigationTargetFromPlacementContext
 } from "@jskit-ai/shell-web/client/placement";
 
+import { getClientAppConfig } from "@jskit-ai/kernel/client";
+import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
+import { NO_SOCIAL_SIGN_IN, SOCIAL_LOGIN, createSocialSignIn, signInWithNativeSheet } from "../native/socialSignIn.js";
+import { authHttpRequest } from "./authHttpClient.js";
 import { createAuthGuardRuntime } from "./authGuardRuntime.js";
 import { completeOAuthCallbackFromUrl } from "./oauthCallbackRuntime.js";
 import { createPopupOAuthLaunchClient } from "./popupOAuthLaunchClient.js";
@@ -25,10 +29,34 @@ const NO_AUTH_REALTIME = Object.freeze({
   }),
   setBeforeReconnect() {
     return releaseNothing;
+  },
+  setHandshakeAuth() {
+    return releaseNothing;
   }
 });
 
-function createMobileCallbackCompleter() {
+/**
+ * Inside an app the realtime socket carries no cookies, so each of its connections signs in with a fresh ticket
+ * (purpose "socket"); signed out there is none, and the socket connects signed out.
+ */
+async function socketTicketAuth() {
+  try {
+    const { ticket } = await authHttpRequest(AUTH_PATHS.SESSION_TICKET, { method: "POST", body: { purpose: "socket" } });
+    return { ticket };
+  } catch {
+    return {};
+  }
+}
+
+function noHeldAttempt() {
+  return "";
+}
+
+/**
+ * @param {{ takeAttempt?: () => string }} [launch] The app's launch client: inside an app it holds the key of the
+ *   sign-in it started, which the completion sends instead of the browser's attempt cookie.
+ */
+function createMobileCallbackCompleter({ takeAttempt = noHeldAttempt } = {}) {
   /**
    * @param {{
    *   url?: string,
@@ -53,7 +81,8 @@ function createMobileCallbackCompleter() {
       allowedReturnToOrigins: resolveAllowedOriginsFromPlacementContext(placementContext),
       defaultProvider,
       request,
-      refreshSession
+      refreshSession,
+      attempt: takeAttempt()
     });
   }
 
@@ -82,10 +111,20 @@ function createAuthClient({ mobile, pinia, realtime, shell, vueApp }) {
     placementRuntime,
     realtimeSocket: realtime.socket
   });
-  const mobileCallback = createMobileCallbackCompleter();
-  const oauthLaunch = mobile?.oauthLaunch || createPopupOAuthLaunchClient();
+  const mobileCallback = createMobileCallbackCompleter({ takeAttempt: mobile?.oauthLaunch?.takeAttempt });
+  // Inside an app, Apple and Google sign in from the phone's own sheet when the app installed the plugin; every other
+  // sign-in goes through the browser launch, as on the web.
+  const socialSignIn = mobile?.appShell?.native === true
+    ? createSocialSignIn({ plugin: mobile.nativePlugin(SOCIAL_LOGIN), settings: getClientAppConfig().mobile?.auth?.socialLogin || {} })
+    : NO_SOCIAL_SIGN_IN;
+  const oauthLaunch = Object.freeze({
+    ...(mobile?.oauthLaunch || createPopupOAuthLaunchClient()),
+    signInNatively: (provider) => signInWithNativeSheet({ provider, socialSignIn, request: authHttpRequest })
+  });
   let stopAuthRefresh = releaseNothing;
   let releaseBeforeReconnect = releaseNothing;
+  // Set before the socket's first handshake, which may come before initialize().
+  let releaseHandshakeAuth = mobile?.appShell?.native === true ? realtime.setHandshakeAuth(socketTicketAuth) : releaseNothing;
 
   async function initialize() {
     const authStore = useAuthStore(pinia);
@@ -106,6 +145,8 @@ function createAuthClient({ mobile, pinia, realtime, shell, vueApp }) {
     stopAuthRefresh = releaseNothing;
     releaseBeforeReconnect();
     releaseBeforeReconnect = releaseNothing;
+    releaseHandshakeAuth();
+    releaseHandshakeAuth = releaseNothing;
     guard.dispose();
   }
 

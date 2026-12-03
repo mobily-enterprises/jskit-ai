@@ -8,6 +8,7 @@ import { createLocalDeliveries } from "./deliveries.js";
 import { createLocalEmailChange } from "./emailChange.js";
 import { confirmEveryRegistrationByLink, createLocalEmailConfirmation } from "./emailConfirmation.js";
 import { createFirstAccountSetup } from "./firstAccountSetup.js";
+import { PUBLISHED_IDENTITY_KEYS } from "./nativeSignIn.js";
 import { createLocalOAuthFlows } from "./oauthFlows.js";
 import { createLocalPassSignIn, noPassIdentities } from "./passSignIn.js";
 import { createLocalPasswordFlows } from "./passwordFlows.js";
@@ -64,6 +65,8 @@ const NO_PASS_SIGN_IN = Object.freeze({
  *   `auth.local.recovery-sender`, or one made by createLoggedRecoverySender.
  * @param {import("../types.js").AuthLocalSecondFactorEvents} dependencies.secondFactorEvents The
  *   `auth.local.second-factor-events`, or one made by createLoggedSecondFactorEvents.
+ * @param {Record<string, object>} [dependencies.identityKeySets] Keys in place of Apple's and Google's published
+ *   ones, by provider, for tests.
  * @param {import("../types.js").AuthLocalSignInEvents} dependencies.signInEvents The `auth.local.sign-in-events`, or
  *   one made by createLoggedSignInEvents; it is given each event through `deliveries`.
  */
@@ -82,7 +85,8 @@ function createLocalAuthService({
   profileProjector,
   recoverySender,
   secondFactorEvents,
-  signInEvents
+  signInEvents,
+  identityKeySets = PUBLISHED_IDENTITY_KEYS
 }) {
   const passwords = normalizePasswordStrategy(passwordStrategy);
   const firstAccountSetup = givenFirstAccountSetup ?? createFirstAccountSetup({ backend, config, logger });
@@ -195,7 +199,8 @@ function createLocalAuthService({
     oauthProvidersById,
     profileProjector,
     securityStatus,
-    sessions
+    sessions,
+    identityKeySets
   });
 
   const secondFactor = config.secondFactorKey
@@ -248,6 +253,9 @@ function createLocalAuthService({
     hasSessionCookie: sessions.hasSessionCookie,
     writeSessionCookies: sessions.writeSessionCookies,
     clearSessionCookies: sessions.clearSessionCookies,
+    refreshAppSession: sessions.refreshAppSession,
+    revokeAppSession: sessions.revokeAppSession,
+    startFrameSession: sessions.startFrameSession,
     register: accounts.register,
     resendRegisterConfirmation,
     confirmRegistration,
@@ -259,6 +267,9 @@ function createLocalAuthService({
     clearOAuthStartCookies: oauthFlows.clearOAuthStartCookies,
     oauthStart: oauthFlows.oauthStart,
     oauthComplete: oauthFlows.oauthComplete,
+    nativeSignInNonce: oauthFlows.nativeSignInNonce,
+    nativeSignIn: oauthFlows.nativeSignIn,
+    appleNotification: oauthFlows.appleNotification,
     requestPasswordReset: passwordFlows.requestPasswordReset,
     completePasswordRecovery: passwordFlows.completePasswordRecovery,
     resetPassword: passwordFlows.resetPassword,

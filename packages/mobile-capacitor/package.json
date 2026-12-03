@@ -9,7 +9,9 @@
     "./client": "./src/client/index.js",
     "./client/runtime/mobileCapacitorRuntime": "./src/client/runtime/mobileCapacitorRuntime.js",
     "./client/runtime/globalCapacitorAppAdapter": "./src/client/runtime/globalCapacitorAppAdapter.js",
-    "./locales/en.json": "./locales/en.json"
+    "./locales/en.json": "./locales/en.json",
+    "./server/providers/MobileCapacitorServerProvider": "./src/server/MobileCapacitorServerProvider.js",
+    "./client/native/testing": "./src/client/native/testing.js"
   },
   "dependencies": {
     "@capacitor/browser": "^9.0.2",
@@ -26,7 +28,12 @@
     },
     "runtime": {
       "server": {
-        "providers": []
+        "providers": [
+          {
+            "entrypoint": "src/server/MobileCapacitorServerProvider.js",
+            "export": "MobileCapacitorServerProvider"
+          }
+        ]
       },
       "client": {
         "providers": [
@@ -56,11 +63,31 @@
       },
       "client": {
         "singleton": true
+      },
+      "ui": {
+        "placements": {
+          "outlets": [],
+          "contributions": [
+            {
+              "id": "mobile.update-required",
+              "target": "shell.status",
+              "kind": "component",
+              "surfaces": [
+                "*"
+              ],
+              "order": 1000,
+              "componentToken": "mobile.web.update-required",
+              "source": "patterns/ios-application/example/src/placement.js"
+            }
+          ]
+        }
       }
     }
   },
   "peerDependencies": {
     "@jskit-ai/kernel": "0.2.40",
-    "@jskit-ai/shell-web": "0.2.71"
+    "@jskit-ai/shell-web": "0.2.71",
+    "vue": "^3.5.44",
+    "vuetify": "^4.3.0"
   }
 }

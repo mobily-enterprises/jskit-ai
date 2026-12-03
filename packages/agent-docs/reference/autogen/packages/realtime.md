@@ -45,6 +45,7 @@ Exports
 - `resolveRealtimeClientConfig({ env = {}, mobile = null } = {})`
 Local functions
 - `skipReconnectPreparation()`
+- `noHandshakeAuth()`
 - `createRealtimeClient({ config, logger: appLogger })`
 - `trackServedClientBuild(socket, logger)`
 
@@ -71,7 +72,7 @@ Exports
 - `createSocketRequest(socket)`
 - `realtimeAuthenticationRequired(authService)`
 - `revalidateSocket({ socket, authService, audiences, request, authenticateRequest, reuseHeld = false })`
-- `registerSocketAudienceBootstrap({ io, logger, authService, audiences })`
+- `registerSocketAudienceBootstrap({ io, logger, authService, audiences, takeTicket })`
 - `resolveAudienceTargets(audience, event, { logger, audienceScope })`
 - `type AuthService`
 - `type RuntimeLogger`
@@ -95,10 +96,12 @@ Local functions
 - `parseCookieHeader(value = "")`
 - `authenticateWithoutRefresh(authService)`
 - `resolveSocketAuthentication(authService, socket, request = createSocketRequest(socket), authenticateRequest = authenticateWithoutRefresh(authService))`
+- `ticketInvalidError()`
+- `takeHandshakeTicket(socket, takeTicket)`
 - `sessionRefreshRequiredError()`
 - `rememberSocketActorId(socket, actorId)`
 - `holdUntilLoginEnds(socket, actor, holdSocket, logger)`
-- `registerSocketAuthentication({ io, logger, authService })`
+- `registerSocketAuthentication({ io, logger, authService, takeTicket })`
 - `joinContributedRooms(socket, actorId, audiences)`
 
 ### `src/server/RealtimeAudienceScopeFeature.js`
@@ -110,7 +113,7 @@ Local functions
 
 ### `src/server/realtimeCapability.js`
 Exports
-- `createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis })`
+- `createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis, takeTicket })`
 - `type AuthService`
 - `type RuntimeAppRoot`
 - `type RuntimeEvents`

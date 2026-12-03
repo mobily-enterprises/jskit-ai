@@ -16,6 +16,16 @@
         "browserUnavailable": "Browser location.assign() is unavailable for OAuth launch.",
         "urlProtocol": "OAuth launch URL must use http or https.",
         "urlRequired": "OAuth launch URL is required."
+      },
+      "native": {
+        "pluginNotInstalled": "This feature needs {packageName} in the app. Install it, then run npx cap sync."
+      },
+      "update": {
+        "title": "Update to keep going",
+        "body": "This version of the app is no longer supported. Get the latest version from the store to carry on.",
+        "action": "Update",
+        "opening": "Opening the store…",
+        "failed": "The store didn't open. Open it yourself and update the app."
       }
     }
   }

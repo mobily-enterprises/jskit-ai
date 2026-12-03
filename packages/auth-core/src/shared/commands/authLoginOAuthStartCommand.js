@@ -48,6 +48,18 @@ const authLoginOAuthStartOutputValidator = deepFreeze({
   mode: "replace"
 });
 
+// An app's start: no redirect, since the app opens the provider in the phone's sign-in sheet itself, and the
+// attempt's key, which the app holds instead of a cookie and sends back to complete.
+const authLoginOAuthStartAppOutputValidator = deepFreeze({
+  schema: createSchema({
+    provider: { ...oauthProviderFieldDefinition, required: true },
+    returnTo: { ...oauthReturnToFieldDefinition, required: true },
+    url: { type: "string", required: true, minLength: 1, maxLength: 4096 },
+    attempt: { type: "string", required: true, minLength: 1, maxLength: 256 }
+  }),
+  mode: "replace"
+});
+
 const authLoginOAuthStartCommand = deepFreeze({
   command: "auth.login.oauth.start",
   operation: {
@@ -55,6 +67,7 @@ const authLoginOAuthStartCommand = deepFreeze({
     params: authLoginOAuthStartParamsValidator,
     query: authLoginOAuthStartQueryValidator,
     response: authLoginOAuthStartOutputValidator,
+    appResponse: authLoginOAuthStartAppOutputValidator,
     messages: AUTH_LOGIN_OAUTH_START_MESSAGES,
     idempotent: true,
     invalidates: []
@@ -65,6 +78,7 @@ export {
   authLoginOAuthStartParamsValidator,
   authLoginOAuthStartQueryValidator,
   authLoginOAuthStartOutputValidator,
+  authLoginOAuthStartAppOutputValidator,
   AUTH_LOGIN_OAUTH_START_MESSAGES,
   authLoginOAuthStartCommand
 };

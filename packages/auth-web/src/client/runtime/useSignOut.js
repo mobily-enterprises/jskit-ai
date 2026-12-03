@@ -1,5 +1,6 @@
 import { runAuthSignOutFlow } from "@jskit-ai/auth-core/client/signOutFlow";
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
+import { signOutAppCredentials } from "@jskit-ai/http-runtime/client";
 import { authHttpRequest, clearAuthCsrfTokenCache } from "./authHttpClient.js";
 import { useRequiredAuthGuardRuntime } from "./inject.js";
 import { normalizeAuthReturnToPath } from "../lib/returnToPath.js";
@@ -34,6 +35,8 @@ async function waitForSignedOutState({ attempts = 4, delayMs = 120 } = {}) {
 
 function createHttpLogoutApi() {
   async function logout() {
+    // Inside an app its session is revoked on the server, then forgotten; on the web this does nothing.
+    await signOutAppCredentials();
     const initialSession = await readSessionState();
     const wasAuthenticated = Boolean(initialSession?.authenticated);
     await authHttpRequest(SIGN_OUT_ENDPOINT, { method: "POST" });
