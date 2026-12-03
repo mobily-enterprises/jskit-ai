@@ -14,7 +14,14 @@ const execute = promisify(execFile);
 // used, past the automatic compaction limit, so Codex compacts its context before its next turn.
 async function localCodex(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-codex-instructions-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  // Codex's processes end before their home is removed: a live one still writes into it, so removing it then failed
+  // with ENOTEMPTY.
+  const children = [];
+  t.after(async () => {
+    await Promise.all(children.map(child => child.exitCode !== null || child.signalCode !== null ? null
+      : new Promise(resolve => { child.once("exit", resolve); child.kill(); })));
+    await rm(root, { recursive: true, force: true });
+  });
   const env = { PATH: process.env.PATH, HOME: path.join(root, "home"), CODEX_HOME: path.join(root, "codex"), FIXTURE_KEY: "local-test" };
   try { await execute("codex", ["--version"], { env }); }
   catch (error) { if (error.code === "ENOENT") { t.skip("Codex is not installed."); return null; } throw error; }
@@ -46,7 +53,7 @@ async function localCodex(t) {
   // One app-server process, with JSON-RPC requests and a wait for the current turn's end.
   function start() {
     const child = spawn("codex", ["app-server"], { cwd: root, env, stdio: ["pipe", "pipe", "ignore"] });
-    t.after(() => child.kill());
+    children.push(child);
     const answers = new Map();
     let turnEnded = () => {};
     let pending = "";
