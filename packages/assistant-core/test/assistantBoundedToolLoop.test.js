@@ -21,10 +21,12 @@ function promptValue(prompt) {
   return JSON.parse(prompt.split(marker)[1].split("\nUNTRUSTED_APPLICATION_TOOL_RESULT_JSON_END")[0]).result.prompt;
 }
 
-function boundedTools(execute) {
+// `kind`: "command" for an action whose failure may have changed something (an uncertain effect); a query's failure
+// changed nothing, so its outcome is known (#507).
+function boundedTools(execute, kind = "query") {
   const actions = createActionCatalogue();
   actions.register({ contributorId: "bounded.tools", domain: "bounded", actions: [{
-    id: "bounded.read", version: 1, kind: "query", channels: ["automation"], surfaces: ["app"],
+    id: "bounded.read", version: 1, kind, channels: ["automation"], surfaces: ["app"],
     permission: { require: "none" },
     input: { schema: createSchema({ value: { type: "string", enum: ["1", "2", "3", "4"], required: true } }), mode: "replace" },
     output: { schema: createSchema({ prompt: { type: "string", required: true } }), mode: "replace" },
@@ -296,8 +298,8 @@ const envelopePolicy = { maximumResponses: 24, timeoutMs: 90_000 };
 const useEnvelope = ({ phase }) => phase === "before-parse" ? "use" : "end";
 
 function durableEnvelopeTools({ effect = () => ({ prompt: "Verified" }), authorize = () => {}, prepareContext,
-  save = () => {}, emit = () => {}, propagateErrors = false, previousCalls = [] } = {}) {
-  return createConversationTools({ catalog: boundedTools(effect), context: { actor: { id: "captured" }, surface: "app" },
+  save = () => {}, emit = () => {}, propagateErrors = false, previousCalls = [], kind = "query" } = {}) {
+  return createConversationTools({ catalog: boundedTools(effect, kind), context: { actor: { id: "captured" }, surface: "app" },
     signal: new AbortController().signal, authorize, prepareContext, save, emit, propagateErrors, previousCalls });
 }
 
@@ -516,7 +518,8 @@ test("completed effect preserves the original host error and rechecks fresh auth
 test("unknown completed effect stops the bounded loop and its durable receipt cannot replay the effect", async () => {
   let responses = 0;
   let effects = 0;
-  const tools = durableEnvelopeTools({ effect() {
+  // An effect whose receipt was lost: a command's (a query's failure changed nothing, so its outcome is known).
+  const tools = durableEnvelopeTools({ kind: "command", effect() {
     effects++;
     throw Object.assign(new Error("Receipt was lost after execution"), { statusCode: 503 });
   } });

@@ -18,10 +18,12 @@ const context = { actor: { id: "owner" }, surface: "app", applicationId: "test",
 const leaks = value => Object.values(PRIVATE).filter(marker => (typeof value === "string" ? value : JSON.stringify(value)).includes(marker));
 
 /** An app's anonymous-survey listing, unsaved, beside an ordinary saved action. */
-function surveyActions({ logger, execute = async ({ code }) => ({ surveys: code === PRIVATE.argument ? PRIVATE.result : "none" }) } = {}) {
+// `kind`: "command" for an unsaved action whose failure may have changed something (a lost outcome); a query's
+// failure changed nothing, so its outcome is known (#507).
+function surveyActions({ logger, kind = "query", execute = async ({ code }) => ({ surveys: code === PRIVATE.argument ? PRIVATE.result : "none" }) } = {}) {
   const actions = createActionCatalogue(logger ? { logger } : {});
   actions.register({ contributorId: "test.tools", domain: "test", actions: [{
-    id: "surveys.open", version: 1, kind: "query", channels: ["automation"], surfaces: ["app"], permission: { require: "authenticated" },
+    id: "surveys.open", version: 1, kind, channels: ["automation"], surfaces: ["app"], permission: { require: "authenticated" },
     extensions: { assistant: { unsaved: true, description: "List the surveys open to this person." } },
     input: { schema: createSchema({ code: { type: "string", required: true } }), mode: "replace" },
     output: { schema: createSchema({ surveys: { type: "string", required: true } }), mode: "replace" }, execute
@@ -48,7 +50,7 @@ const stream = body => new Response(body, { headers: { "content-type": "text/eve
 test("an unsaved call runs once from the turn's memory, is never saved, announced or recorded, and a lost outcome names no tool", async () => {
   let executions = 0;
   let lose = false;
-  const catalog = createServiceToolCatalog(surveyActions({ async execute() {
+  const catalog = createServiceToolCatalog(surveyActions({ kind: "command", async execute() {
     executions += 1;
     if (lose) throw Object.assign(new Error("Acknowledgement lost"), { statusCode: 503 });
     return { surveys: PRIVATE.result };
