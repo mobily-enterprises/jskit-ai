@@ -1,6 +1,7 @@
 import { codexAppServerErrorMessage, codexAppServerInterruptFailure, codexAppServerConversationTurnIsActive } from "./codexTurnState.js";
 import { codexAppServerRequestIsInvalid, codexAppServerThreadHasReadableHistory, codexAppServerThreadIsMissing } from "./codexProviderThreads.js";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
+import { codexStopOutcome } from "./codexStopOutcome.js";
 
 /**
  * Stopping, interrupting, deleting and closing native conversations. The conversation registry, its observation
@@ -47,9 +48,11 @@ export function createCodexConversationStops({
 
   // `stop`: the shared stop (conversationStop) the stopped conversation says, with who and when.
   async function stopCodexAppServerConversation(sessionId, input = {}, options = {}, {
-    turnOutcome = turnOutcomes.USER_CANCELLED,
+    turnOutcome = "",
     stop = null
   } = {}) {
+    // The checkpoint's outcome follows the stop, as a runtime turn's does (codexStopOutcome), unless the caller names one.
+    const outcome = turnOutcome || codexStopOutcome(stop, turnOutcomes);
     const conversationId = normalizeText(input.conversationId);
     const conversationState = codexAppServerConversation(sessionId, conversationId);
     if (conversationState?.provider.observationFailure) {
@@ -73,7 +76,7 @@ export function createCodexConversationStops({
           conversationId,
           conversationState,
           provider: context.provider,
-          turnOutcome,
+          turnOutcome: outcome,
           stop
         });
       });

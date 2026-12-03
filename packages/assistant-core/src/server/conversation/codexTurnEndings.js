@@ -321,9 +321,11 @@ export function createCodexTurnEndings({
     const key = output.resultFinalizationKey(normalizedSessionId, normalizedThreadId, normalizedTurnId);
     const pendingTimer = journal.finalizingTimers.get(key);
     const pendingDetail = pendingTimer?.failureDetail;
-    // A Stop's own ending is never held for a failure's details.
-    if (failureDetailGraceMs > 0 && !failureDetailReady && !stopped && (deferFailureDetails || pendingDetail) &&
-        ![turnOutcomes.USER_CANCELLED, turnOutcomes.CONTROL_RECONFIGURATION].includes(resolvedOutcome)) {
+    // A Stop's ending is never held for a failure's details: its own, or Codex's report of a turn a Stop was asked of;
+    // nor is a restart's.
+    const stopAsked = stopped || journal.requestedStop(normalizedSessionId, normalizedThreadId, normalizedTurnId)?.stopped;
+    if (failureDetailGraceMs > 0 && !failureDetailReady && !stopAsked && (deferFailureDetails || pendingDetail) &&
+        ![turnOutcomes.USER_CANCELLED, turnOutcomes.CONTROL_RECONFIGURATION, turnOutcomes.SERVICE_RESTART].includes(resolvedOutcome)) {
       if (!pendingDetail) {
         scheduleCodexAppServerFinalizingRecovery(normalizedSessionId, normalizedThreadId, normalizedTurnId, {
           failureDetail: { error, ok, outcome: resolvedOutcome, provider, status: normalizedStatus,

@@ -2782,10 +2782,12 @@ for (const [kind, stop] of [["the application", conversationStop({ surface: "app
     const f = await receiptFixture({ failureDetailGraceMs: 500, checkpoint: async (_id, input) => { checkpoints.push(input); } });
     t.after(() => f.owner.clearSessionRecoveryTimers(f.sessionId));
     f.observe();
-    f.provider.readThreadStatus = async () => ({ status: "active", turnId: f.turnId });
+    let interrupted = false;
+    f.provider.readThreadStatus = async () => ({ status: interrupted ? "idle" : "active", turnId: f.turnId });
     f.provider.interruptionOutcome = () => "interrupted";
     let atReport = -1;
     f.provider.interruptTurn = async () => {
+      interrupted = true;
       f.run.providerStatus = "interrupted";
       f.history = [turn(f.turnId, "interrupted")];
       f.emit({ method: "turn/completed", params: { threadId: f.threadId, turn: { id: f.turnId, status: "interrupted" } } });

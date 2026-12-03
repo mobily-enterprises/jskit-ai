@@ -1068,6 +1068,10 @@ Exports
 Exports
 - `createCodexSessionReconciliation({ readiness, recoverSessionObservationLoss, providerSessions, helperLifecycle, lifecycle, createRuntime, namespace, turnState, sessionIdRequiredError, debugLog, debugError })`
 
+### `src/server/conversation/codexStopOutcome.js`
+Exports
+- `codexStopOutcome(ending, turnOutcomes)`
+
 ### `src/server/conversation/codexThreadReadiness.js`
 Exports
 - `createCodexThreadReadiness({ providerSessions, selection, observer, threadStatus, recovery, turnState, debugLog, debugError })`

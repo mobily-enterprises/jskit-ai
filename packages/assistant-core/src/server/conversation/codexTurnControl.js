@@ -2,6 +2,7 @@ import { codexAppServerTurnStatusIsComplete, codexAppServerTurnStatusIsProviderF
 import { codexAppServerRequestIsInvalid } from "./codexProviderThreads.js";
 import { codexAppServerThreadTurnId } from "./codexThreadSnapshot.js";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
+import { codexStopOutcome } from "./codexStopOutcome.js";
 
 /**
  * The person's Stop of a running turn, including its preflight and bounded successor races. The journal, recovery and
@@ -31,15 +32,7 @@ export function createCodexTurnControl({
   turnState
 }) {
 
-  // Codex's own turn outcome, which a host's checkpoint shows, follows who or what ended the turn: only a person's Stop
-  // is a user's cancel; the application's shutdown is a restart (SERVICE_RESTART); the application's own Stop, its time
-  // limit and a failure (a turn ending with no `stopped`, see turnEnding) interrupt it. A Stop with no stop given (an
-  // owner's caller that passes none) stays a user's cancel.
-  function stopOutcome(stop) {
-    if (!stop) return turnOutcomes.USER_CANCELLED;
-    if (stop.stopped?.by === "person") return turnOutcomes.USER_CANCELLED;
-    return stop.stopped?.by === "shutdown" ? turnOutcomes.SERVICE_RESTART : turnOutcomes.INTERRUPTED;
-  }
+  const stopOutcome = stop => codexStopOutcome(stop, turnOutcomes);
 
   async function interruptCodexAppServerTurn(sessionId, input, context = {}) {
     const { runtime } = context;

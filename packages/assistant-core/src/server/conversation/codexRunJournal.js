@@ -104,6 +104,10 @@ function createRequestedStops() {
   function record(sessionId = "", threadId = "", turnId = "", stop = null) {
     if (stop) stops.set(key(sessionId, threadId, turnId), stop);
   }
+  // The stop asked of a turn that is still ending.
+  function peek(sessionId = "", threadId = "", turnId = "") {
+    return stops.get(key(sessionId, threadId, turnId)) || null;
+  }
   // The stop asked of a turn that has ended, which is then forgotten.
   function take(sessionId = "", threadId = "", turnId = "") {
     const stop = stops.get(key(sessionId, threadId, turnId)) || null;
@@ -112,6 +116,7 @@ function createRequestedStops() {
   }
   return Object.freeze({
     record,
+    peek,
     take
   });
 }
@@ -721,6 +726,7 @@ export function createCodexRunJournal({
     markTurnFinalizing: markCodexAppServerTurnFinalizing,
     markTurnIdle: markCodexAppServerTurnIdle,
     recordRequestedStop: requestedStops.record,
+    requestedStop: requestedStops.peek,
     resolveTurnId: resolveCodexAppServerTurnId,
     finalizingExpired: codexAppServerFinalizingExpired,
     finalizingRemainingMs: codexAppServerFinalizingRemainingMs,
