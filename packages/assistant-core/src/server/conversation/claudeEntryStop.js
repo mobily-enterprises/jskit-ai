@@ -56,6 +56,10 @@ export async function stopClaudeEntryProcess(turn, reason = "", { preparing = fa
   // Retained host entries keep their original post-proof checkpoint order.
   if (entry.stopPending) return entry.stopPending;
   const active = read().active;
+  // A Stop's sentence, or a failure's (see turnEnding), says why the turn stopped, never what became of Claude's
+  // process or of a prompt it never acknowledged: those keep their own words.
+  const ending = Boolean(reason) && entry.stop?.message === reason;
+  const own = ending ? "" : reason;
   if (!bound) entry.stopping = true;
   const operation = async () => {
     const startup = entry.startupCleanup?.executionId === entry.executionId ? entry.startupCleanup : null;
@@ -69,7 +73,7 @@ export async function stopClaudeEntryProcess(turn, reason = "", { preparing = fa
       }
     } catch (error) {
       if (bound || error.code !== "claude_stop_unconfirmed") throw error;
-      entry.observationError = reason || "Claude process exit has not been confirmed. Try Stop again.";
+      entry.observationError = own || "Claude process exit has not been confirmed. Try Stop again.";
       await onEvent({ type: "save" });
       await onEvent({ type: "stop-unconfirmed" });
       throw error;
@@ -78,7 +82,7 @@ export async function stopClaudeEntryProcess(turn, reason = "", { preparing = fa
     entry.process = null;
     entry.executionId = "";
     entry.exitProof = proof;
-    stop(bound ? reason : reason || "Claude stopped before acknowledging the prompt.");
+    stop(bound ? reason : own || "Claude stopped before acknowledging the prompt.");
     if (bound) {
       if (entry.startupCleanup === startup) entry.startupCleanup = null;
       if (active) entry.completion?.resolve({ status: "interrupted", error: reason || "Work stopped." });
