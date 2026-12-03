@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@capacitor/browser": "^8.0.5",
-    "@capacitor/core": "^8.5.3"
+    "@capacitor/core": "^8.6.3"
   },
   "description": "Thin Capacitor client integration for JSKIT mobile-shell launch routing and auth callback completion.",
   "jskit": {

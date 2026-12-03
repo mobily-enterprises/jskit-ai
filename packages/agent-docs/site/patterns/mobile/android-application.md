@@ -25,15 +25,38 @@ Android project.
 
 ## Framework APIs
 
-Install the declared npm packages normally. Adapt `example/capacitor.config.json`
-into valid JSON, then use Capacitor directly:
+The package runs on Capacitor 8, and every Capacitor package of the app is on
+that major. Install them by range, since npm's `latest` Capacitor is a newer
+major:
+
+```bash
+npm install @jskit-ai/mobile-capacitor \
+  @capacitor/android@^8.6.3 @capacitor/app@^8.1.2 @capacitor/browser@^8.0.5 \
+  @capacitor/cli@^8.6.3
+```
+
+`@capacitor/browser` is a dependency of `@jskit-ai/mobile-capacitor`, which
+opens sign-in with it, but `npx cap sync` builds only the native plugins the
+app's own `package.json` lists, so the app installs it too.
+
+Capacitor 8 builds Android with JDK 21 (as `JAVA_HOME`) and the Android SDK
+Platform 36. Adapt `example/capacitor.config.json` into valid JSON, then use
+Capacitor directly:
 
 ```text
-npx cap add android
 npm run build
+npx cap add android
 npx cap sync android
+npx cap doctor android
 npx cap run android
 ```
+
+`npx cap add android` writes Capacitor 8's project: `compileSdkVersion` and
+`targetSdkVersion` 36 (Google Play's floor for new apps and updates) and
+`minSdkVersion` 24 in `android/variables.gradle`, Gradle 8.14.3 and the Android
+Gradle Plugin 8.13.0. An `android/` that Capacitor 7 wrote moves with
+`npx cap migrate` first: `npm run jskit:check` names what is left
+(`capacitor/*`), and `npm run jskit:update` refuses until then.
 
 Use `adb devices`, `adb reverse`, Android Studio, and Gradle directly for device
 selection, tunnelling, diagnostics, and release builds. JSKIT does not wrap
@@ -56,11 +79,14 @@ plugins, native permissions, and platform-specific release configuration.
 - Browser navigation that leaves the app uses the package's public mobile
   routing capability.
 - Native projects and signing configuration are ordinary app-owned source.
+- Every `@capacitor/*` package of the app is on Capacitor 8, with one
+  `@capacitor/core`.
 
 ## Verification
 
-Build the web application, sync Android, launch on an explicit device, test
-callback routing and external links, then build the native release variant.
+Build the web application, sync Android, run `npx cap doctor android` and
+`npm run jskit:check`, launch on an explicit device, test callback routing and
+external links, then build the native release variant.
 
 ## Avoid
 

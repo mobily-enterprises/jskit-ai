@@ -10,10 +10,14 @@ const DATA_ACCESS_SOURCES = Object.freeze(["**"]);
 
 const baseConfig = Object.freeze([
   {
+    // android/ and ios/ are the native projects Capacitor makes: its bridge script, the web build `npx cap sync` copies
+    // in, and Gradle's and Xcode's build output, none of them the app's source.
     ignores: [
       ".jskit/**",
+      "android/**",
       "coverage/**",
       "dist/**",
+      "ios/**",
       "node_modules/**",
       "test-results/**"
     ]

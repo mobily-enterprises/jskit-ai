@@ -286,7 +286,7 @@ Wrap a JSKIT web application in a Capacitor Android shell using native Capacitor
 - Id: `mobile/android-application`
 - Keywords: `android`, `capacitor`, `device`, `mobile`, `native`, `shell`, `webview`
 - Owner: `@jskit-ai/mobile-capacitor@0.2.70`
-- Requires: `@capacitor/android`, `@capacitor/app`, `@capacitor/cli`, `@jskit-ai/mobile-capacitor`
+- Requires: `@capacitor/android`, `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@jskit-ai/mobile-capacitor`
 
 ## [Realtime application](/patterns/realtime/realtime-application)
 

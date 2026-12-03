@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkAgentsBlock, formatAgentsBlockReport } from "./agents-block.mjs";
+import { checkCapacitor, formatCapacitorReport } from "./capacitor.mjs";
 import { checkDataAccess, formatDataAccessReport } from "./data-access.mjs";
 import { checkManifestCapabilities, formatManifestCapabilitiesReport } from "./manifest-capabilities.mjs";
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
@@ -41,6 +42,12 @@ export async function runProjectCheck({ projectRoot, additionalManifests }) {
   const nixPackage = await checkPackageNix({ projectRoot });
   const agents = await checkAgentsBlock({ projectRoot });
   const server = await checkServerSetup({ projectRoot });
+  const capacitor = await checkCapacitor({
+    projectRoot,
+    catalog,
+    manifests: result.manifests,
+    declaredPackageIds: new Set(result.declarations.map((entry) => entry.packageId))
+  });
   // The data rules first: a graph that fails on many pin versions would otherwise bury them.
   const reports = [
     formatDataAccessReport(data),
@@ -54,8 +61,9 @@ export async function runProjectCheck({ projectRoot, additionalManifests }) {
     formatManifestCapabilitiesReport(capabilities),
     formatPackageNixReport(nixPackage),
     formatAgentsBlockReport(agents),
-    formatServerSetupReport(server)
-  ];
-  const ok = [result, ui, tests, sources, data, capabilities, nixPackage, agents, server].every(({ ok: passed }) => passed);
+    formatServerSetupReport(server),
+    formatCapacitorReport(capacitor)
+  ].filter(Boolean);
+  const ok = [result, ui, tests, sources, data, capabilities, nixPackage, agents, server, capacitor].every(({ ok: passed }) => passed);
   return { ok, report: reports.join("\n") };
 }

@@ -17,7 +17,7 @@ const HAND_WRITTEN_SOURCES = ["packages/*/src/**", "src/**", "config/**", "serve
 
 export default [
   {
-    ignores: ["dist/**", "node_modules/**", "coverage/**", "test-results/**", ".jskit/**"]
+    ignores: ["dist/**", "node_modules/**", "coverage/**", "test-results/**", ".jskit/**", "android/**", "ios/**"]
   },
   {
     files: ["src/pages/**/*.vue"],

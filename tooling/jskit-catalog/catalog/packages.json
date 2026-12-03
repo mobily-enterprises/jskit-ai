@@ -2182,7 +2182,7 @@
       "packageJson": {
         "dependencies": {
           "@capacitor/browser": "^8.0.5",
-          "@capacitor/core": "^8.5.3"
+          "@capacitor/core": "^8.6.3"
         },
         "peerDependencies": {
           "@jskit-ai/kernel": "0.2.39",
@@ -5180,6 +5180,7 @@
       "requires": [
         "@capacitor/android",
         "@capacitor/app",
+        "@capacitor/browser",
         "@capacitor/cli",
         "@jskit-ai/mobile-capacitor"
       ],

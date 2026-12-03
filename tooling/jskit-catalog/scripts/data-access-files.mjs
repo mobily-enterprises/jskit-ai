@@ -14,11 +14,12 @@ const VUE_FILE = /\.vue$/u;
 const APP_FILE = /\.(?:[cm]?js|vue)$/u;
 const SKIPPED_FILE = /\.(?:test|spec|vitest)\.[cm]?js$/u;
 // Code that defines no table resource or system scope an app runs: dependencies, anywhere; and, at the root of the app or
-// of one of its packages (PACKAGE_DIRECTORY), build output, tests and fixtures, migrations and seeds, and the examples,
-// templates and documentation JSKIT packages carry.
+// of one of its packages (PACKAGE_DIRECTORY), build output, tests and fixtures, migrations and seeds, the examples,
+// templates and documentation JSKIT packages carry, and the native projects Capacitor makes (android/, ios/: its bridge
+// script, the web build `npx cap sync` copies in, and Gradle's and Xcode's build output).
 const SKIPPED_ROOT_DIRECTORIES = new Set([
   "dist", "build", "coverage", "test", "tests", "__tests__", "e2e", "fixtures", "test-results", "migrations", "seed",
-  "seeds", "templates", "patterns", "examples", "docs", "site", "skills", "test-support", "src/test"
+  "seeds", "templates", "patterns", "examples", "docs", "site", "skills", "test-support", "src/test", "android", "ios"
 ]);
 const PACKAGE_DIRECTORY = /^(?:packages|tooling)\/[^/]+\/(.+)$/u;
 const skipsDirectory = (name) => path.posix.basename(name) === "node_modules" ||

@@ -1,5 +1,6 @@
 import { readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { capacitorMigrationSteps, checkCapacitor, formatCapacitorFinding } from "./capacitor.mjs";
 import { fileExists, toPosixPath } from "./files.mjs";
 import { readOptionalFile, restoreProjectFiles, runNpmInstall, writeManifestUpdates } from "./project-install.mjs";
 import { installedPackageMigrations, packageMigrationChanges } from "./project-migrations.mjs";
@@ -642,6 +643,18 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
   const declaredPackageIds = new Set(
     declarations.map((entry) => entry.packageId).filter((packageId) => !retiredPackageIds.includes(packageId))
   );
+  // An app on another Capacitor major than its JSKIT packages need moves with Capacitor's own migration first: its native
+  // projects are its own source, which no package install changes.
+  const capacitor = await checkCapacitor({ projectRoot: root, catalog, manifests, declaredPackageIds });
+  if (!capacitor.ok) {
+    const { major, range } = capacitor.requirement;
+    throw new Error(
+      `Cannot update while the application is not on Capacitor ${major}, which ${capacitor.needing.join(", ")} ` +
+      `need${capacitor.needing.length > 1 ? "" : "s"} (@capacitor/core ${range}); nothing was changed:\n` +
+      `${capacitor.findings.map((finding) => `- ${formatCapacitorFinding(finding)}`).join("\n")}\n` +
+      capacitorMigrationSteps(capacitor.requirement)
+    );
+  }
   const catalogVersion = normalizedCatalog.versions.get(CATALOG_PACKAGE_ID);
   if (!catalogVersion) {
     throw new Error(`Coordinated catalog is missing ${CATALOG_PACKAGE_ID}.`);

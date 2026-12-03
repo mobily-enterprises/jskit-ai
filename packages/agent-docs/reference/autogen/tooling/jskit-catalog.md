@@ -97,6 +97,29 @@ Local functions
 - `buildCatalog({ repoRoot, packagesRoot, outputPath })`
 - `main()`
 
+### `scripts/capacitor.mjs`
+Exports
+- `CAPACITOR_PACKAGES`
+- `CAPACITOR_REQUIREMENTS`
+- `capacitorMigrationSteps(requirement)`
+- `capacitorRequirement(catalog)`
+- `checkCapacitor({ projectRoot, catalog, manifests, declaredPackageIds })`
+- `formatCapacitorReport(result)`
+- `formatCapacitorFinding`
+Local functions
+- `compareVersions(left, right)`
+- `specMajor(spec)`
+- `lineAt(text, index)`
+- `readOptional(absolutePath)`
+- `readCapacitorConfig(root)`
+- `packageFindings({ manifests, root, lockPackages, requirement, native })`
+- `configFindings(config, { requirements })`
+- `appConfigFindings(root, { major, requirements })`
+- `hasAndroidProject(base)`
+- `androidFindings(root, directory, { major, requirements })`
+- `iosFindings(root, directory, { major, requirements })`
+- `formatFinding({ file, line, rule, message })`
+
 ### `scripts/data-access-files.mjs`
 Exports
 - `sourceFiles(root)`
