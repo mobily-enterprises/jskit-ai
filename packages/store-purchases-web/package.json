@@ -57,8 +57,8 @@
   },
   "peerDependencies": {
     "@capgo/native-purchases": "^9.0.0",
-    "@jskit-ai/http-web": "0.2.82",
-    "@jskit-ai/kernel": "0.2.40",
+    "@jskit-ai/http-web": "0.2.83",
+    "@jskit-ai/kernel": "0.2.41",
     "vue": "^3.5.44"
   },
   "peerDependenciesMeta": {

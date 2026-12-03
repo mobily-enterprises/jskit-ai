@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/mobile-capacitor",
-  "version": "0.2.71",
+  "version": "0.2.72",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -86,8 +86,8 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.40",
-    "@jskit-ai/shell-web": "0.2.71",
+    "@jskit-ai/kernel": "0.2.41",
+    "@jskit-ai/shell-web": "0.2.72",
     "vue": "^3.5.44",
     "vuetify": "^4.3.0",
     "@capgo/capacitor-share-target": "^9.0.0",
