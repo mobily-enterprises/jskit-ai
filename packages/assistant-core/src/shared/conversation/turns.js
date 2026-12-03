@@ -9,6 +9,16 @@ export function conversationTurnMessages(turn) {
   ].filter(Boolean);
 }
 
+/**
+ * A message's withdrawn draft as `{ text, check }`, or null: the words of an answer a check sent back, which the
+ * message replaced (the API engine's redo), and the check's name (`markup`, `stoppedShort`, `unsupported`).
+ * @param {unknown} value
+ */
+export function conversationWithdrawnDraft(value) {
+  if (!value || typeof value !== "object" || typeof value.text !== "string" || !value.text.trim() || typeof value.check !== "string") return null;
+  return { text: value.text, check: value.check };
+}
+
 // A finished turn without text shows its status. The English stays in text; textCode
 // lets a client show it in the user's language.
 const STATUS_TEXTS = Object.freeze({

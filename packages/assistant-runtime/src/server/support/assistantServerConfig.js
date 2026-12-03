@@ -82,6 +82,19 @@ function normalizeMaxToolCalls(entry, targetSurfaceId) {
 }
 
 /**
+ * Whether a surface's API replies get the answer checks (`answerChecks`), which send a reply with raw markup, one
+ * that stops at announcing its next step, or one claiming actions it did not take back to the model once: true
+ * when absent.
+ * @param {Record<string, unknown>} entry
+ * @param {string} targetSurfaceId
+ */
+function normalizeAnswerChecks(entry, targetSurfaceId) {
+  const value = entry.answerChecks;
+  if (value === undefined || typeof value === "boolean") return value !== false;
+  throw new TypeError(`assistantServer.${targetSurfaceId}.answerChecks must be true or false.`);
+}
+
+/**
  * A surface's reasoning effort, as configured (`effort`, or its `<prefix>_AI_EFFORT`), or "" for the
  * engine's default, which asks for reasoning in the DeepSeek and Anthropic formats.
  * @param {unknown} value
@@ -120,6 +133,7 @@ function resolveAssistantServerConfigMap(appConfig) {
       maxToolArgumentBytes: normalizeMaxToolBytes(entry, "maxToolArgumentBytes", targetSurfaceId),
       maxToolResultBytes: normalizeMaxToolBytes(entry, "maxToolResultBytes", targetSurfaceId),
       maxToolCalls: normalizeMaxToolCalls(entry, targetSurfaceId),
+      answerChecks: normalizeAnswerChecks(entry, targetSurfaceId),
       settingsUpdatePermission: normalizeSettingsUpdatePermission(entry.settingsUpdatePermission, targetSurfaceId)
     });
   }

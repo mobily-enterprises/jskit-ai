@@ -361,12 +361,18 @@ function createChatService({
         output.sendToolResult(event);
       },
       sendMeta(event) { response.meta = event; output.sendMeta(event); },
+      // A replay shows the answer as the stream left it, with the withdrawn draft it carried.
       sendAssistantDelta(event) {
         response.answer = { type: ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_MESSAGE,
-          text: `${response.answer?.text || ""}${event.delta || ""}`, status: "streaming" };
+          text: `${response.answer?.text || ""}${event.delta || ""}`, status: "streaming",
+          ...(response.answer?.withdrawn ? { withdrawn: response.answer.withdrawn } : {}) };
         output.sendAssistantDelta(event);
       },
-      sendAssistantMessage(event) { response.answer = event; output.sendAssistantMessage(event); },
+      sendAssistantMessage(event) {
+        const withdrawn = event.withdrawn || response.answer?.withdrawn;
+        response.answer = { ...event, ...(withdrawn ? { withdrawn } : {}) };
+        output.sendAssistantMessage(event);
+      },
       sendError(event) { response.error = event; output.sendError(event); },
       sendDone(event) { response.done = event; }
     };
@@ -541,6 +547,7 @@ function createChatService({
         let turnId = null;
         let displayedId = null;
         let displayedText = "";
+        let shownDraft = false;
         const release = await handle.subscribe(event => {
           if (event.type === "accepted" && event.messageId === source.messageId) turnId = event.turnId;
           if (!turnId || event.turnId !== turnId) return;
@@ -549,6 +556,14 @@ function createChatService({
               if (displayedText) streamWriter.sendAssistantMessage({ type: ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_MESSAGE, text: "", status: "streaming" });
               displayedId = event.messageId;
               displayedText = "";
+            }
+            // The message shown in place of an answer a check sent back brings that answer as its withdrawn draft.
+            if (event.withdrawn && !shownDraft) {
+              shownDraft = true;
+              streamWriter.sendAssistantMessage({ type: ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_MESSAGE, text: event.text, status: "streaming",
+                withdrawn: event.withdrawn });
+              displayedText = event.text;
+              return;
             }
             if (event.text === displayedText) return;
             if (event.text.startsWith(displayedText)) streamWriter.sendAssistantDelta({ type: ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_DELTA, delta: event.text.slice(displayedText.length) });

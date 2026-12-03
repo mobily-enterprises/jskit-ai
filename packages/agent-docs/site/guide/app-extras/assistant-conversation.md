@@ -2575,8 +2575,24 @@ engine's own account of where it got to is never sent back as stopping short.
 The reply a check sends back has already streamed, so its redo takes its place:
 the redo's first message, the progress of a step that calls actions or the
 answer itself, is published under the sent-back answer's id, and the runtime
-replaces that text where it is. The person never sees the sent-back answer
-beside its redo, and the saved turn does not keep it.
+replaces that text where it is. That message, and every later one under the same
+id, carries `withdrawn: { text, check }`: the words the person saw and the check
+that sent them back. The runtime keeps it on that message in the live stream,
+its events and the saved turn (on the answer instead, when the conversation does
+not keep progress), never as a message of its own, so nothing counts it as an
+answer, and no later turn's model input reads it. The transcript shows it as a
+collapsed "Withdrawn draft" line the person can open, above the rewrite, with
+why it was rewritten in plain words: raw markup, stopping at announcing what the
+assistant would do next, or saying things the assistant had not looked up. A
+reply the person never saw, such as one that was only markup, carries none.
+
+The checks are on by default. An application's API client turns them off with
+`answerChecks: false` on the client its `apiClientFactory.resolveClient`
+returns, beside its `effort` (an assistant surface's
+`assistantServer.<surface>.answerChecks`): each reply is then shown as the model
+wrote it, with no check, no extra model call, no redo and no withdrawn draft. A
+value other than `true` or `false` fails the reply before any model call, with
+"An API client's answerChecks must be true or false."
 
 A reply counts its application tool calls one by one, since a model may ask for
 several in one step (DeepSeek usually asks for two). Its limit is the turn's

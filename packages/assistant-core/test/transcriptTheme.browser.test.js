@@ -122,7 +122,12 @@ test("a withdrawn draft's line opens, is readable in light and dark at phone and
           return box.left >= bubble.left && box.right <= bubble.right + 0.5 && body.scrollWidth <= body.clientWidth;
         });
         assert.equal(fits, true, `${theme} ${width}px: the open draft stays inside its message, with no sideways scrolling`);
-        assert.ok((await toggle.boundingBox()).height >= 32, `${theme} ${width}px: the line is a button to press`);
+        const target = await toggle.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const middle = box.top + box.height / 2;
+          return [middle - 23, middle + 23].every((y) => document.elementFromPoint(box.left + box.width / 2, y)?.closest(".v-btn") === element);
+        });
+        assert.equal(target, true, `${theme} ${width}px: the line answers a press anywhere in its 48px touch target`);
         await page.reload();
         await expect(page.getByRole("button", { name: "Withdrawn draft" })).toHaveAttribute("aria-expanded", "false");
         await expect(page.getByText(draft)).toHaveCount(0);

@@ -3,7 +3,7 @@ import {
   isAssistantProgressOnlyText,
   parseJsonObject
 } from "@jskit-ai/assistant-core/shared";
-import { conversationTurnsFromMessages } from "@jskit-ai/assistant-core/shared/conversation";
+import { conversationTurnsFromMessages, conversationWithdrawnDraft } from "@jskit-ai/assistant-core/shared/conversation";
 import { useJskitText } from "../i18n.js";
 
 const CONVERSATION_MESSAGE_STATUS = Object.freeze({
@@ -72,6 +72,8 @@ function mapTranscriptEntriesToAssistantState(entries) {
   let latestUserId = null;
   let currentAssistantId = null;
   const pendingAssociation = [];
+  // A withdrawn draft saved on the redo's progress, which is not shown, waits for its turn's answer.
+  let progressDraft = null;
 
   function ensureToolEvent(toolCallId, toolName) {
     const key = normalizeText(toolCallId) || buildId("tool_call");
@@ -98,11 +100,15 @@ function mapTranscriptEntriesToAssistantState(entries) {
     const transcriptId = normalizeRecordId(entry?.id, { fallback: null });
     const messageId = transcriptId ? `transcript_${transcriptId}` : buildId("transcript");
 
+    if (role === "user") progressDraft = null;
+    if (kind === "commentary") progressDraft ||= conversationWithdrawnDraft(metadata.withdrawn);
     if (kind === "chat" && (role === "user" || role === "assistant")) {
       const text = entry?.contentText == null ? "" : String(entry.contentText);
       if (role === "assistant" && isAssistantProgressOnlyText(text)) {
         continue;
       }
+      const withdrawn = role === "assistant" ? conversationWithdrawnDraft(metadata.withdrawn) || progressDraft : null;
+      if (role === "assistant") progressDraft = null;
 
       messages.push({
         id: messageId,
@@ -111,6 +117,7 @@ function mapTranscriptEntriesToAssistantState(entries) {
         kind: "chat",
         text,
         ...(Array.isArray(metadata.attachments) ? { attachments: metadata.attachments } : {}),
+        ...(withdrawn ? { withdrawn } : {}),
         status: "done"
       });
       if (role === "user") {

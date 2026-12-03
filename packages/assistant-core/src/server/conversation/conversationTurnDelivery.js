@@ -66,11 +66,17 @@ function createConversationTurnDelivery({ storage, streams, events, reads, deliv
   async function writeProgress(active, transaction, request, status, error = "", extra = {}) {
     if (request.tools) await transaction.updateTurnMetadata(request.turnId, { applicationTools: request.tools.records() });
     if (!active.driver.canonicalTranscript) {
+      let unsavedDraft;
       for (const message of request.progress.values()) {
-        if (!persistCommentary && message.role === "commentary") continue;
+        if (!persistCommentary && message.role === "commentary") {
+          unsavedDraft ||= message.withdrawn;
+          continue;
+        }
         if (!await transaction.hasMessage(message.messageId)) await transaction.appendMessage(request.turnId, message);
       }
-      if (request.answer?.text.trim()) await transaction.replaceAssistant(request.turnId, request.answer);
+      // A withdrawn draft on progress the conversation does not keep is saved on the answer.
+      const answer = unsavedDraft && request.answer && !request.answer.withdrawn ? { ...request.answer, withdrawn: unsavedDraft } : request.answer;
+      if (answer?.text.trim()) await transaction.replaceAssistant(request.turnId, answer);
     }
     const saved = active.driver.canonicalTranscript ? await transaction.readTurn(request.turnId) : null;
     await transaction.updateTurnMetadata(request.turnId, { runtime: { ...saved?.metadata?.runtime, status, ...turnAttribution(active, request, {

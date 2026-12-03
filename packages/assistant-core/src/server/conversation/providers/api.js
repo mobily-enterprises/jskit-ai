@@ -98,7 +98,9 @@ function turnMessages(turn) {
  * The application passes the conversation runtime its authorized AI connection resolver, or its own API client factory.
  * @param {object} dependencies
  * @param {{ resolve(request: { context: object, integrationId: string }): Promise<object> }} [dependencies.connections]
- * @param {{ resolveClient(request: { context: object, configuration: object }): Promise<{ enabled: boolean, model: object, defaultModel: string }> }} [dependencies.apiClientFactory]
+ * The client an API client factory resolves may carry `effort`, and `answerChecks: false` to show each reply as the
+ * model wrote it, with no check that sends it back (they run when it is absent or true).
+ * @param {{ resolveClient(request: { context: object, configuration: object }): Promise<{ enabled: boolean, model: object, defaultModel: string, effort?: string, answerChecks?: boolean }> }} [dependencies.apiClientFactory]
  * @param {typeof fetch} [dependencies.fetch]
  * @param {Record<string, number>} [dependencies.limits]
  */
@@ -149,17 +151,21 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
         return stop.signal.reason;
       };
 
-      // The model, and the reasoning effort its connection (or the application's client) declares.
+      // The model, the reasoning effort its connection (or the application's client) declares, and whether the
+      // application's client turns the answer checks off.
       async function resolveModel() {
         if (apiClientFactory) {
           const client = await apiClientFactory.resolveClient({ context, configuration });
           if (!client?.enabled || !client.model) throw new Error("Assistant provider is not configured.");
           validateConnectionModel(configuration, { model: client.defaultModel });
-          return { model: client.model, effort: client.effort };
+          if (client.answerChecks !== undefined && typeof client.answerChecks !== "boolean") {
+            throw new TypeError("An API client's answerChecks must be true or false.");
+          }
+          return { model: client.model, effort: client.effort, answerChecks: client.answerChecks !== false };
         }
         const connection = await connections.resolve({ context, integrationId: configuration.integrationId });
         validateConnectionModel(configuration, connection);
-        return { model: createAiConnectionClient(connection, { fetch }).model, effort: connection.effort };
+        return { model: createAiConnectionClient(connection, { fetch }).model, effort: connection.effort, answerChecks: true };
       }
       async function authorize() {
         const resolved = await resolveModel();
@@ -220,14 +226,16 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       // An answer a check sends back is replaced on screen by its redo, never left beside it: the
       // redo's first message is shown under the sent-back answer's id, so the runtime replaces that
       // text where it is, instead of keeping it as progress once the redo answers under another id.
-      let replacing = { id: "", step: "" };
+      // Each message shown there carries the words the person saw and the check, `withdrawn`, so the
+      // answer is not replaced silently: the transcript folds them into a line the person can open.
+      let replacing = { id: "", step: "", withdrawn: null };
       function shownId(step) {
         if (replacing.id && !replacing.step) replacing.step = step;
         return replacing.step === step ? replacing.id : step;
       }
       async function publish(message) {
         const id = shownId(message.id);
-        await onMessage({ ...message, id, outputId: id });
+        await onMessage({ ...message, id, outputId: id, ...(id === replacing.id ? { withdrawn: replacing.withdrawn } : {}) });
       }
       async function say(message) {
         stepShows = true;
@@ -303,6 +311,8 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       // step's actions run, or when it ends: aborting a stream mid-way leaves Node 26
       // an unhandled rejection.
       let answer = "";
+      // The words the person sees under `answer`.
+      let answerText = "";
       let overLimit = false;
       // The engine's reply joins every step's words; the answer leaves out those
       // already shown as commentary, unless they are all there is.
@@ -331,6 +341,7 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
         // Words streamed after their step's progress was shown are already in it.
         if (!visible || overLimit || progress.id === label()) return;
         answer = label();
+        answerText = visible;
         await say({ id: answer, role: "assistant", text: visible, complete: false });
       }
       async function onStep(result) {
@@ -380,18 +391,19 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
 
       let { text, transcript, unfinished, account } = await pass(messages);
       // A check sends the reply back once, carrying on from its own steps. Its streamed answer stays on
-      // screen until the redo's first message takes its place.
+      // screen until the redo's first message takes its place, carrying it as the withdrawn draft.
       let check = "";
       async function carryOn(name, note) {
         check = name;
-        if (answer) replacing = { id: answer, step: "" };
+        if (answer) replacing = { id: answer, step: "", withdrawn: Object.freeze({ text: answerText, check: name }) };
         answer = "";
         const steps = withoutClosingWords(transcript);
         const next = await pass([...messages, ...steps.map(clipOldResult), { role: "user", content: note }]);
         ({ text, unfinished } = next);
         transcript = [...steps, ...next.transcript];
       }
-      const working = Object.keys(engineTools).length > 0;
+      // The checks need the reply's tools to carry on with, and the application's leave to run.
+      const working = connected.answerChecks && Object.keys(engineTools).length > 0;
       if (working && LEAKED_MARKUP.test(text)) await carryOn("markup", CHECKS.markup);
       // The engine's own account of a reply that stopped early already says where it got to.
       else if (working && !account && stoppedShort(text.trim())) await carryOn("stoppedShort", CHECKS.stoppedShort);

@@ -121,6 +121,9 @@ Local functions
 - `userMessageCollapsible(message = null)`
 - `userMessageExpanded(turn = {})`
 - `toggleExpandedKey(expandedKeys, key)`
+- `draftKey(entry)`
+- `draftExpanded(entry)`
+- `toggleDraft(entry)`
 - `toggleUserMessage(turn = {})`
 
 ### `src/client/conversation/attachmentFiles.js`
@@ -2403,6 +2406,7 @@ Exports
 ### `src/shared/conversation/turns.js`
 Exports
 - `conversationTurnMessages(turn)`
+- `conversationWithdrawnDraft(value)`
 - `conversationTurnsFromMessages(messages = [])`
 
 ### `src/shared/index.js`

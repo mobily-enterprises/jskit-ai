@@ -254,6 +254,26 @@
             </div>
           </div>
           <div class="assistant-transcript__message assistant-transcript__message--assistant">
+            <div v-if="entry.message.withdrawnDraft" class="assistant-transcript__withdrawn">
+              <v-btn
+                :aria-expanded="draftExpanded(entry)"
+                :append-icon="draftExpanded(entry) ? '$collapse' : '$expand'"
+                class="assistant-transcript__withdrawn-toggle"
+                prepend-icon="$history"
+                size="small"
+                type="button"
+                variant="text"
+                @click="toggleDraft(entry)"
+              >
+                {{ t("jskit.assistant.transcript.withdrawn.draft") }}
+              </v-btn>
+              <div v-if="draftExpanded(entry)" class="assistant-transcript__withdrawn-draft">
+                <LongTextPreviewBlocks :blocks="entry.message.withdrawnDraft.blocks" @link-click="handleLongTextLinkClick" />
+              </div>
+              <p class="assistant-transcript__withdrawn-reason">
+                {{ t(entry.message.withdrawnDraft.reason, { name: entry.message.assistantLabel || entry.turn.assistantLabel || assistantName }) }}
+              </p>
+            </div>
             <LongTextPreviewBlocks
               v-if="entry.message.blocks.length"
               :blocks="entry.message.blocks"
@@ -419,6 +439,8 @@ const reloadLabel = computed(() => props.reloading ? t("jskit.assistant.transcri
 const bodyElement = ref(null);
 const bottomElement = ref(null);
 const expandedUserMessages = ref(new Set());
+// The withdrawn drafts the person opened, by turn and message.
+const expandedDrafts = ref(new Set());
 const isWorking = computed(() => props.working ?? props.turns.some(turn => turn.pending));
 const { clearDisplayCache, displayEntries } = useTranscriptEntries(props);
 
@@ -450,6 +472,18 @@ function toggleExpandedKey(expandedKeys, key) {
   expandedKeys.value = next;
 }
 
+function draftKey(entry) {
+  return `${entry.turn.turnId}:${entry.message.messageId}`;
+}
+
+function draftExpanded(entry) {
+  return expandedDrafts.value.has(draftKey(entry));
+}
+
+function toggleDraft(entry) {
+  toggleExpandedKey(expandedDrafts, draftKey(entry));
+}
+
 function toggleUserMessage(turn = {}) {
   const key = String(turn.turnId || "");
   if (!key) {
@@ -461,6 +495,7 @@ function toggleUserMessage(turn = {}) {
 // Created before the scroll-following watchers, so a new conversation's expansion and cache reset run first.
 watch(() => props.scrollKey, () => {
   expandedUserMessages.value = new Set();
+  expandedDrafts.value = new Set();
   clearDisplayCache();
 });
 

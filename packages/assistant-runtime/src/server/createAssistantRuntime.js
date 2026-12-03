@@ -28,6 +28,7 @@ import { createTurnAdmission } from "./support/turnGuard.js";
 /**
  * The AI client of each assistant surface: the authorized connection its
  * configuration names, or one client per surface built from its configuration.
+ * Either carries the surface's `answerChecks`, which the API engine reads.
  * @param {{ appConfig?: Record<string, any>, env?: Record<string, string | undefined>, aiConnections?: AiConnectionResolver | null }} config
  */
 function createAssistantAiClientFactory(config = {}) {
@@ -49,7 +50,10 @@ function createAssistantAiClientFactory(config = {}) {
       }
       if (!config.aiConnections?.resolve) throw new Error("The assistant requires an authorized AI connection resolver.");
       const connection = await config.aiConnections.resolve({ context, integrationId: selected });
-      return createAiConnectionClient(connection, { timeoutMs: surfaceConfig.timeoutMs });
+      return Object.freeze({
+        ...createAiConnectionClient(connection, { timeoutMs: surfaceConfig.timeoutMs }),
+        answerChecks: surfaceConfig.answerChecks
+      });
     }
     if (integrationId) throw new AppError(403, "This assistant does not allow selecting an AI connection.", {
       code: "assistant.runtime.connection.selectionNotAllowed"
@@ -66,7 +70,10 @@ function createAssistantAiClientFactory(config = {}) {
       },
       normalizedTargetSurfaceId
     );
-    const client = createAiClient(assistantAiConfig.ai);
+    const client = Object.freeze({
+      ...createAiClient(assistantAiConfig.ai),
+      answerChecks: surfaceConfig.answerChecks
+    });
     cache.set(normalizedTargetSurfaceId, client);
     return client;
   }

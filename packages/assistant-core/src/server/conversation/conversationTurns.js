@@ -247,8 +247,10 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       const previous = request.answer?.messageId === messageId ? request.answer : request.progress.get(messageId);
       const outputOwner = message.outputId && messageOwners.get(message.outputId) || request;
       const outputId = previous?.outputId || (message.outputId ? `${outputOwner.turnId}:${message.outputId}` : "");
+      // An answer a check sent back is kept on the message shown in its place, never as a message of its own.
+      const withdrawn = message.withdrawn || previous?.withdrawn;
       const value = { messageId, ...(outputId ? { outputId } : {}),
-        role: message.role, text: message.text, at: previous?.at || new Date().toISOString() };
+        role: message.role, text: message.text, at: previous?.at || new Date().toISOString(), ...(withdrawn ? { withdrawn } : {}) };
       const authorship = request.completedEnvelope ? { authorship: { messageId: request.input.messageId,
         turnId: request.turnId, origin: request.input.origin, completedEnvelope: true } } : {};
       // Some native streams have temporary block identities. Only their final
@@ -270,7 +272,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         else streams.update(entry.id, { turnId: request.turnId, origin: request.input.origin, ...value, ...authorship });
       }
       await events.emit(entry, { type: "message", turnId: request.turnId, messageId, origin: request.input.origin, role: message.role,
-        ...(outputId ? { outputId } : {}),
+        ...(outputId ? { outputId } : {}), ...(withdrawn ? { withdrawn } : {}),
         text: message.text, status: message.complete ? "complete" : "inProgress", streaming: streams.read(entry.id) });
     }
 

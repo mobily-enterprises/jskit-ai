@@ -13,6 +13,7 @@ import {
   normalizeConversationStatus as normalizeAssistantConversationStatus,
   toPositiveInteger
 } from "@jskit-ai/assistant-core/shared";
+import { conversationWithdrawnDraft } from "@jskit-ai/assistant-core/shared/conversation";
 import {
   assistantHttpClient,
   createAssistantApi
@@ -556,9 +557,11 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
 
       if (eventType === ASSISTANT_STREAM_EVENT_TYPES.ASSISTANT_MESSAGE) {
         const text = String(event?.text || "");
+        const withdrawn = conversationWithdrawnDraft(event?.withdrawn);
         updateMessage(assistantMessageId, {
           text,
-          status: event.status === "streaming" ? "streaming" : "done"
+          status: event.status === "streaming" ? "streaming" : "done",
+          ...(withdrawn ? { withdrawn } : {})
         });
         return;
       }

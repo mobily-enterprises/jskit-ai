@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The conversation guide's application tools say that a reply a check sends back stays with its redo as `withdrawn: { text, check }`, shown as a collapsed "Withdrawn draft" line with why it was rewritten, never an answer of its own or in a later turn's model input, and that an API client's `answerChecks: false` turns the checks off. The assistant guide shows `assistantServer.<surface>.answerChecks`.
+
 - The assistant guide's tool limits name `assistantServer.<surface>.maxToolCalls` (1 to 1000, 32 by default), and the conversation guide says how a turn near its tool-call limit ends: calls counted one by one, one final step without tools that answers from what the model gathered, no call past the limit run, and how Claude, OpenCode and Codex hold their calls past it, Codex's refused up to `REFUSALS_WITHOUT_STEP` (8) before its next call fails the turn (jskit-ai#506). The API engine's step limit is described as one more than the call limit, no longer 40.
 
 - The realtime guide's WebSocket only section and the `realtime/realtime-application` pattern say Socket.IO takes the upgrades on `/socket.io/` and leaves every other one to the application's own WebSocket routes however long their access checks take, that every upgrade's connection gets an error listener so a client that resets one ends that connection alone, never the process, and that realtime refuses with a 404 an upgrade no listener takes: at once when the application has no `upgrade` listener of its own, or else after 30 seconds, so a route answers its upgrade, or listens to its socket, within them; Socket.IO's `destroyUpgradeTimeout`, given to `createSocketIoServer`, sets them.

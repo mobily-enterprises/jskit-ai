@@ -196,7 +196,14 @@
         "reloadingShort": "Reloading…",
         "reviewMessage": "Review your message",
         "showLess": "Show less",
-        "status": "Status"
+        "status": "Status",
+        "withdrawn": {
+          "draft": "Withdrawn draft",
+          "markup": "Rewritten after checking: the first version showed raw markup instead of a readable answer.",
+          "rewritten": "Rewritten after checking.",
+          "stoppedShort": "Rewritten after checking: the first version stopped at saying what {name} would do next, without doing it.",
+          "unsupported": "Rewritten after checking: the first version said things {name} hadn't looked up."
+        }
       },
       "turn": {
         "failed": "Assistant stopped with an error.",

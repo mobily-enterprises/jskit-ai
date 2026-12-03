@@ -15,7 +15,8 @@ export function createConversationStreams({ clock = () => new Date() } = {}) {
     };
   }
 
-  function update(scope, { turnId, messageId, role = "assistant", text, delta, at, origin, nativeIdentity, outputId, authorship, metadata } = {}) {
+  function update(scope, { turnId, messageId, role = "assistant", text, delta, at, origin, nativeIdentity, outputId, authorship, metadata,
+    withdrawn } = {}) {
     if (!turnId || !messageId || !["assistant", "commentary"].includes(role)) return null;
     let stream = streams.get(scope);
     if (!stream || stream.turnId !== turnId) {
@@ -34,6 +35,8 @@ export function createConversationStreams({ clock = () => new Date() } = {}) {
       messageId,
       ...(capturedMetadata ? { metadata: capturedMetadata } : {}),
       ...((previous?.outputId || outputId) ? { outputId: previous?.outputId || outputId } : {}),
+      // The answer a check sent back, which this message replaced (the API engine's redo).
+      ...((previous?.withdrawn || withdrawn) ? { withdrawn: previous?.withdrawn || withdrawn } : {}),
       // Native grouping is private even when its authored origin is known.
       // Ordinary runtime output already carries the exact authored row identity.
       ...(["user", "application"].includes(origin || previous?.origin)
@@ -46,7 +49,7 @@ export function createConversationStreams({ clock = () => new Date() } = {}) {
       status: "inProgress"
     };
     if (previous?.text === next.text && previous.role === next.role && previous.outputId === next.outputId &&
-        previous.completedEnvelope === next.completedEnvelope && previous.metadata === next.metadata) return null;
+        previous.completedEnvelope === next.completedEnvelope && previous.metadata === next.metadata && previous.withdrawn === next.withdrawn) return null;
     stream.messages.set(messageId, next);
     revision += 1;
     return read(scope);

@@ -217,8 +217,8 @@ test("a reply a check sends back is replaced on screen by its redo, which carrie
     const firstShown = f.messages.findIndex(message => message.text !== draft && message.id === "reply-1");
     assert.deepEqual(f.messages.slice(0, firstShown).map(message => message.withdrawn), f.messages.slice(0, firstShown).map(() => undefined),
       `${check}: the reply carries no draft while the person reads it`);
-    assert.deepEqual([...new Set(f.messages.slice(firstShown).map(message => [message.id, JSON.stringify(message.withdrawn)].join(" ")))],
-      [`reply-1 ${JSON.stringify({ text: draft, check })}`, ...shown.slice(1).map(([id]) => `${id} undefined`)],
+    assert.deepEqual([...new Set(f.messages.slice(firstShown).map(message => `${message.id} ${JSON.stringify(message.withdrawn ?? null)}`))],
+      [`reply-1 ${JSON.stringify({ text: draft, check })}`, ...shown.slice(1).map(([id]) => `${id} null`)],
       `${check}: every message shown in the reply's place carries the words the person saw and the check, and no other does`);
   }
   const hidden = fixture({ reply: round => ({ text: round === 1 ? "<invoke name=\"action_execute\"></invoke>" : "The booking is in." }) });

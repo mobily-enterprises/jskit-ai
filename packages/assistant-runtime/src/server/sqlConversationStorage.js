@@ -13,7 +13,8 @@ function messageFromRow(row) {
   const { turnId: _turnId, turnMetadata: _turnMetadata, ...fields } = rowLink(row) || {};
   return { ...fields, role: row.role, text: row.contentText || "", at: row.createdAt,
     messageId: authored(row) ? row.clientMessageSid : fields.messageId || "",
-    ...(row.metadata?.attachments ? { attachments: structuredClone(row.metadata.attachments) } : {}) };
+    ...(row.metadata?.attachments ? { attachments: structuredClone(row.metadata.attachments) } : {}),
+    ...(row.metadata?.withdrawn ? { withdrawn: structuredClone(row.metadata.withdrawn) } : {}) };
 }
 
 /** Read-only projection. Historical ambiguities are reported, never repaired. */
@@ -179,9 +180,11 @@ function createSqlConversationStorage({ conversationsRepository, messagesReposit
       for (const message of turn.messages) {
         const previous = group?.messages.find(row => row.role === message.role &&
           (message.role === "assistant" || messageFromRow(row).messageId === message.messageId && row.createdAt === message.at));
-        const { role, text, at, attachments, messageId, ...fields } = message;
+        const { role, text, at, attachments, withdrawn, messageId, ...fields } = message;
         const isAuthored = ["user", "system"].includes(role);
+        // Attachments and a withdrawn draft are the row's own metadata, as the conversation's message list reads them.
         const metadata = { ...previous?.metadata, ...(isAuthored ? { surfaceId: conversation.surfaceId } : {}), ...(attachments ? { attachments } : {}),
+          ...(withdrawn ? { withdrawn } : {}),
           conversationRuntime: { turnId, ...fields, ...(!isAuthored && messageId ? { messageId } : {}),
             ...(isAuthored ? { turnMetadata } : {}) } };
         await persist(previous, { role, kind: ["commentary", "thinking"].includes(role) ? role : "chat",

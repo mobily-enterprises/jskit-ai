@@ -268,6 +268,7 @@ function subscribeAssistantConversation({
             ...(event.outputId ? { outputId: event.outputId } : {}),
             ...(event.turnId ? { turnId: event.turnId } : {}),
             ...(event.origin ? { origin: event.origin } : {}),
+            ...(event.withdrawn ? { withdrawn: event.withdrawn } : {}),
             ...((event.at || previous?.at) ? { at: event.at || previous.at } : {})
           } });
         }

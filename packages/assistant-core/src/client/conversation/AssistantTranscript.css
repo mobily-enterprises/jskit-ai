@@ -388,6 +388,33 @@
   min-width: 0;
 }
 
+/* A withdrawn draft: the answer a check sent back, folded into one line above the rewrite that replaced it. */
+.assistant-transcript__withdrawn {
+  display: grid;
+  gap: 0.25rem;
+  justify-items: start;
+  margin-bottom: 0.5rem;
+  min-width: 0;
+}
+
+.assistant-transcript__withdrawn-draft {
+  background: rgb(var(--v-theme-surface-container-high));
+  border-radius: 12px;
+  color: rgb(var(--v-theme-on-surface-variant));
+  justify-self: stretch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 0.5rem 0.75rem;
+}
+
+.assistant-transcript__withdrawn-reason {
+  color: rgb(var(--v-theme-on-surface-variant));
+  font-size: 0.88rem;
+  line-height: 1.35;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .assistant-transcript__user-content-toggle {
   align-self: flex-start;
   font-size: 0.78rem;

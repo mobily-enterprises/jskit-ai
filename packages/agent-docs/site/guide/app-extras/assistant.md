@@ -613,8 +613,25 @@ assistantServer: {
 }
 ```
 
-A malformed `maxToolArgumentBytes`, `maxToolResultBytes` or `maxToolCalls` stops
-the server from starting, with a message naming the key. Calls are counted one by
+The API engine checks each finished reply, and sends one back to the model once
+when it holds raw markup, stops at announcing its next step, or says it did
+something no action in it did; the rewrite takes its place, and the person can
+open the first version from a "Withdrawn draft" line above it
+([application tools](./assistant-conversation.md#application-tools)). A surface
+turns the checks off, so each reply shows as the model wrote it, with no extra
+model call:
+
+```js
+assistantServer: {
+  assistant: { aiIntegrationId: "assistant", answerChecks: false }
+}
+```
+
+They are on when `answerChecks` is absent or `true`. The assistant's settings
+screen does not show this setting; it is configuration only.
+
+A malformed `maxToolArgumentBytes`, `maxToolResultBytes`, `maxToolCalls` or
+`answerChecks` stops the server from starting, with a message naming the key. Calls are counted one by
 one, since a model may ask for several in one step. Near the limit the API engine
 runs one final step without tools, and the model answers from what it has
 gathered and says what it could not check; no call past the limit runs, and only

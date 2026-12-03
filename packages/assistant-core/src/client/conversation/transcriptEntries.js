@@ -2,12 +2,21 @@ import { computed } from "vue";
 import { parseNumberedQuestionPrompt } from "../../shared/conversation/numberedQuestionSugar.js";
 import { parseLongTextReviewBlocks } from "../../shared/conversation/longTextBlocks.js";
 import { normalizeThinkingMessageText } from "../../shared/conversation/thinkingText.js";
+import { conversationWithdrawnDraft } from "../../shared/conversation/turns.js";
 import { useJskitText } from "../i18n.js";
 
 const USER_MESSAGE_COLLAPSE_MIN_CHARACTERS = 360;
 const USER_MESSAGE_PREVIEW_MAX_CHARACTERS = 280;
 const USER_MESSAGE_PREVIEW_MAX_LINES = 4;
 const DISPLAY_MESSAGE_CACHE_LIMIT = 500;
+// Why a withdrawn draft was rewritten, by the check that sent it back; a check this client does not know says only
+// that it was rewritten.
+const WITHDRAWN_REASONS = Object.freeze({
+  markup: "jskit.assistant.transcript.withdrawn.markup",
+  stoppedShort: "jskit.assistant.transcript.withdrawn.stoppedShort",
+  unsupported: "jskit.assistant.transcript.withdrawn.unsupported"
+});
+const WITHDRAWN_REASON = "jskit.assistant.transcript.withdrawn.rewritten";
 const TIME_FORMAT = Object.freeze({
   year: "numeric",
   month: "short",
@@ -87,6 +96,7 @@ function useTranscriptEntries(props) {
     const cached = normalizedCacheKey ? displayMessageCache.get(normalizedCacheKey) : null;
     // Times and status texts follow the active locale, so a locale change re-renders them.
     const activeLocale = jskitText.locale;
+    const withdrawn = conversationWithdrawnDraft(message.withdrawn);
     if (
       cached &&
       cached.locale === activeLocale &&
@@ -97,7 +107,9 @@ function useTranscriptEntries(props) {
       cached.preserveParagraphLineBreaks === preserveParagraphLineBreaks &&
       cached.previewUserMessage === previewUserMessage &&
       cached.role === message.role &&
-      cached.text === message.text
+      cached.text === message.text &&
+      cached.withdrawnText === withdrawn?.text &&
+      cached.withdrawnCheck === withdrawn?.check
     ) {
       return { ...message, ...cached.value };
     }
@@ -122,6 +134,11 @@ function useTranscriptEntries(props) {
         ? parseLongTextReviewBlocks(previewText, { preserveParagraphLineBreaks: true })
         : null,
       questions: hasQuestions ? questionInput.questions : [],
+      // The answer a check sent back, which this message replaced: its words, and the key of why it was rewritten.
+      withdrawnDraft: withdrawn ? {
+        blocks: parseLongTextReviewBlocks(withdrawn.text),
+        reason: WITHDRAWN_REASONS[withdrawn.check] || WITHDRAWN_REASON
+      } : null,
       displayAt: displayTime(message.at)
     };
     if (normalizedCacheKey) {
@@ -141,6 +158,8 @@ function useTranscriptEntries(props) {
         previewUserMessage,
         role: message.role,
         text: message.text,
+        withdrawnText: withdrawn?.text,
+        withdrawnCheck: withdrawn?.check,
         value
       });
     }

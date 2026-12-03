@@ -1,5 +1,6 @@
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeThinkingMessageText } from "./thinkingText.js";
+import { conversationWithdrawnDraft } from "./turns.js";
 import { conversationLogPageStart, normalizeConversationLogPagination } from "./pagination.js";
 
 function normalizeConversationMessage(message = {}, { normalizeAttachments = value => Array.isArray(value) ? value : [] } = {}) {
@@ -14,6 +15,7 @@ function normalizeConversationMessage(message = {}, { normalizeAttachments = val
     return null;
   }
   const attachments = normalizeAttachments(message.attachments);
+  const withdrawn = conversationWithdrawnDraft(message.withdrawn);
   return {
     at: String(message.at || "").trim(),
     ...(attachments.length ? { attachments } : {}),
@@ -22,7 +24,8 @@ function normalizeConversationMessage(message = {}, { normalizeAttachments = val
       : {}),
     role,
     text,
-    ...(message.receipt === false ? { receipt: false } : {})
+    ...(message.receipt === false ? { receipt: false } : {}),
+    ...(withdrawn ? { withdrawn } : {})
   };
 }
 
