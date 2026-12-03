@@ -797,18 +797,34 @@ test("discovery mode bounds authorized always-available tools", () => {
     definitions.slice(0, 10).map((entry) => entry.id), "A surface can offer more actions beside discovery");
 });
 
-test("more actions asking to be offered beside discovery than a surface has slots for is refused, naming them", () => {
-  const definitions = Array.from({ length: 3 }, (_, index) => action({
-    id: `demo.inbox-${index + 1}.read`,
-    extensions: { assistant: { alwaysAvailable: true } }
+// A surface's slots (maxAlwaysAvailableTools) only say which actions are listed beside discovery: one with more
+// always-available actions starts, lists the priority ones first and the rest by id, so its prompt stays the same
+// byte for byte, and its other actions stay reachable through discovery's search and execute.
+test("always-available actions beyond a surface's slots stay reachable through discovery, priority ones listed first, in a stable order", async () => {
+  const ran = [];
+  const definitions = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].map((letter) => action({
+    id: `demo.inbox-${letter}.read`,
+    extensions: { assistant: { alwaysAvailable: true } },
+    execute: async () => { ran.push(letter); return { ok: true }; }
   }));
-  definitions.push(action({ id: "demo.elsewhere.read", surfaces: ["app"], extensions: { assistant: { alwaysAvailable: true } } }));
-  const catalog = (maxAlwaysAvailableTools) => createServiceToolCatalog(createActions(definitions), { maxAlwaysAvailableTools });
-  catalog(3).checkAlwaysAvailableSlots("admin");
-  assert.throws(() => catalog(2).checkAlwaysAvailableSlots("admin"), {
-    message: "3 actions ask to be offered directly beside action discovery on surface admin, which has 2 slots " +
-      "(maxAlwaysAvailableTools): demo.inbox-1.read, demo.inbox-2.read, demo.inbox-3.read."
-  });
+  definitions.push(action({ id: "demo.urgent.read", extensions: { assistant: { alwaysAvailable: true, priority: true } } }));
+  const listed = (registered) => createServiceToolCatalog(createActions(registered), { maxDirectTools: 0 })
+    .resolveToolSet({ actor: { id: "7" }, surface: "admin" }).tools.slice(3).map((entry) => entry.actionId);
+  const expected = ["demo.urgent.read", ...["a", "b", "c", "d", "e", "f", "g"].map((letter) => `demo.inbox-${letter}.read`)];
+  assert.deepEqual(listed(definitions), expected, "The priority action, then the rest by id, in 8 slots");
+  assert.deepEqual(listed([...definitions].reverse()), expected, "The same, whatever order the actions were registered in");
+
+  const catalog = createServiceToolCatalog(createActions(definitions), { maxDirectTools: 0 });
+  const context = { actor: { id: "7" }, surface: "admin" };
+  const toolSet = catalog.resolveToolSet(context);
+  assert.deepEqual(catalog.discoveryOnlyActions("admin"), ["demo.inbox-h.read", "demo.inbox-i.read", "demo.inbox-j.read"]);
+  const search = await catalog.executeToolCall({ toolName: "assistant_action_search",
+    argumentsText: JSON.stringify({ query: "inbox-j" }), context, toolSet });
+  assert.ok(search.result.items.some((item) => item.actionId === "demo.inbox-j.read"), "Discovery finds an action beyond the slots");
+  const run = await catalog.executeToolCall({ toolName: "assistant_action_execute",
+    argumentsText: JSON.stringify({ actionId: "demo.inbox-j.read", version: 1, input: {} }), context, toolSet });
+  assert.equal(run.ok, true);
+  assert.deepEqual(ran, ["j"]);
   assert.throws(() => createServiceToolCatalog(createActions(definitions), { maxAlwaysAvailableTools: 0 }),
     { message: "maxAlwaysAvailableTools must be a whole number from 1 to 100." });
 });

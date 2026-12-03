@@ -345,11 +345,13 @@ test("AssistantFeature reads assistant.instructions, and fixed instructions past
   await assert.rejects(start({}), { message: /^assistant\.instructions must be a string or resolve/u });
 });
 
-test("AssistantFeature refuses to start when a surface's always-available actions outnumber its slots, naming them", async () => {
+test("AssistantFeature starts when a surface's always-available actions outnumber its slots, and logs those reached through discovery", async () => {
   const definition = id => ({ id, version: 1, kind: "query", channels: ["automation"], surfaces: ["home"],
     permission: { require: "authenticated" }, input: { schema: createSchema({}), mode: "patch" },
     output: { schema: createSchema({ ok: { type: "boolean", required: true } }), mode: "patch" },
     extensions: { assistant: { alwaysAvailable: true } }, execute: async () => ({ ok: true }) });
+  const logged = [];
+  const logger = { ...silentLogger, info: (...entry) => logged.push(entry) };
   const start = slots => createCapabilityRuntime({ providers: [EventProvider, ActionProvider, defineProvider({
     id: "test.inbox",
     requires: { actions: "runtime.actions" },
@@ -358,15 +360,15 @@ test("AssistantFeature refuses to start when a surface's always-available action
       return {};
     }
   }), AssistantFeature], inputs: {
-    "runtime.logger": silentLogger, "runtime.env": {}, "runtime.http": { router: { register() {} } },
+    "runtime.logger": logger, "runtime.env": {}, "runtime.http": { router: { register() {} } },
     "runtime.config": { surfaceDefinitions: { home: { enabled: true, requiresWorkspace: false } },
       assistantSurfaces: { home: { settingsSurfaceId: "home", configScope: "global" } },
       assistantServer: { home: { maxAlwaysAvailableTools: slots } } },
     "assistant.repositories": { config: {}, conversations: {}, messages: {}, turnRequests: {} }
   } }).start();
   await start(3);
-  await assert.rejects(start(2), {
-    message: "3 actions ask to be offered directly beside action discovery on surface home, which has 2 slots " +
-      "(maxAlwaysAvailableTools): inbox.a.read, inbox.b.read, inbox.c.read."
-  });
+  assert.deepEqual(logged, [], "Nothing to report when every always-available action has a slot");
+  await start(2);
+  assert.equal(logged.length, 1);
+  assert.match(JSON.stringify(logged[0]), /inbox\.c\.read/u, "The action beyond the slots is named as reached through discovery");
 });
