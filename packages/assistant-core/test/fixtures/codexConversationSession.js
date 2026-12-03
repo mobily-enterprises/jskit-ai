@@ -239,6 +239,14 @@ export async function fixture(t, options = {}) {
         }
         if (state.runningTurn?.id === params.turnId) state.runningTurn.status = "interrupted";
         save();
+        const answerAfterMs = ${JSON.stringify(options.interruptAnsweredAfterMs ?? null)};
+        if (answerAfterMs !== null && state.runningTurn?.id === params.turnId) {
+          // Codex reports the interrupted turn before it answers the interrupt request.
+          emit("turn/completed", { turn: { ...state.runningTurn } });
+          // jskit-test: fixed-wait - the delay this stand-in app server answers an interrupt whose completion it sent, before or after the failure-detail grace
+          await new Promise(resolve => setTimeout(resolve, answerAfterMs));
+          return reply({});
+        }
         reply({});
         if (state.runningTurn?.id === params.turnId) {
           const interruptedTurn = { ...state.runningTurn };
@@ -325,6 +333,8 @@ export async function fixture(t, options = {}) {
           emitTurn("error", { error: { message: "Temporarily unavailable" }, willRetry: true });
         }
         if (text === "failed") { turn.status = "failed"; save(); emitTurn("turn/completed", { turn: { ...turn, error: { message: "Model unavailable" } } }); return; }
+        // A provider error that Codex will not retry, while its turn is still active: the run's cleanup interrupts it.
+        if (text === "error-only-active") { emitTurn("error", { error: { message: "Model unavailable" }, willRetry: false }); return; }
         if (text === "disconnect") { setTimeout(() => ws.close(), 50); return; }
         if (delayedFinal) {
           // The REAL query-contract request joins active.inputReady; it never

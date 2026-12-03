@@ -603,6 +603,19 @@ test("a Codex turn the time limit stops says the time limit in Codex's own run s
   assert.deepEqual([run.error, run.stopped?.by], ["The conversation request exceeded its time limit.", "timeLimit"]);
 });
 
+// A provider error with no person's Stop fails its turn, whenever Codex answers the interrupt that cleans it up: before
+// or after the 500 ms grace for a failure's details. Codex reports the interrupted turn first; its answer to the
+// interrupt comes 300 ms or 700 ms later.
+for (const answeredAfterMs of [300, 700]) {
+  test(`a provider error fails its Codex turn when its cleanup interrupt is answered after ${answeredAfterMs} ms`, async t => {
+    const f = await fixture(t, { limits: { codexFailureDetailGraceMs: 500 }, interruptAnsweredAfterMs: answeredAfterMs });
+    await f.conversation.send({ messageId: "failing", text: "error-only-active" });
+    const settled = await f.conversation.wait();
+    assert.deepEqual([settled.conversationLog[0].metadata.runtime.status, settled.conversationLog[0].metadata.runtime.stopped],
+      ["failed", undefined]);
+  });
+}
+
 test("native history cannot overwrite cancelled work or turn a failed answer into success", async t => {
   const f = await fixture(t, { context: { actor: { id: "owner" } } });
   await f.conversation.send({ messageId: "cancelled", text: "steering" });
