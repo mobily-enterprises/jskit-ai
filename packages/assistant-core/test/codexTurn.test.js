@@ -22,6 +22,7 @@ import {
   codexAppServerTurnStateFromAgentRun,
   CODEX_APP_SERVER_RUN_STATE
 } from "../src/server/conversation/codexTurn.js";
+import { conversationStop } from "../src/server/conversation/index.js";
 
 // A new chat turn claims its client message id through the run journal, which keeps the outer turn id.
 test("a new chat turn claims its client message id and preserves the stable outer identity", async () => {
@@ -2716,6 +2717,27 @@ for (const [status, cause, explicit, expected] of [
       assert.equal(provider.interruptionOutcome(f.threadId, f.turnId), "");
       f.owner.clearSessionRecoveryTimers(f.sessionId);
     }
+  });
+}
+
+// Codex's own turn outcome, which its host's checkpoint shows ("You stopped Codex" for user_cancelled), follows who or
+// what stopped the turn: only a person's Stop is a user's cancel.
+for (const [kind, stop, expected] of [
+  ["a person", conversationStop({ actor: { id: "kim", displayName: "Kim Ito" } }), "user_cancelled"],
+  ["the application", conversationStop({ surface: "app" }), "interrupted"],
+  ["the time limit", conversationStop(undefined, { timeLimit: true }), "interrupted"],
+  ["the shutdown", conversationStop(undefined), "service_restart"]
+]) {
+  test(`a Stop by ${kind} gives Codex's turn the ${expected} outcome`, async t => {
+    const checkpoints = [];
+    const f = await receiptFixture({ checkpoint(sessionId, value) { checkpoints.push({ sessionId, ...value }); } });
+    t.after(() => f.owner.clearSessionRecoveryTimers(f.sessionId));
+    f.provider.readThreadStatus = async () => ({ status: "active", turnId: f.turnId });
+    f.provider.interruptTurn = async () => ({});
+    f.provider.interruptionOutcome = () => "";
+    await f.owner.interruptTurn(f.sessionId, {}, controlContext(f, { stop }));
+    assert.deepEqual(checkpoints.map(checkpoint => checkpoint.turnOutcome), [expected]);
+    assert.deepEqual([f.run.error, f.run.stopped?.by], [stop.message, stop.stopped.by], "Codex's run says the stop");
   });
 }
 
