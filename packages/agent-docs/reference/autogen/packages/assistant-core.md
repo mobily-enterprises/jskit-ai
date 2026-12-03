@@ -2205,6 +2205,7 @@ Local functions
 - `applicationRefusal(error)`
 - `canInvokeMethod(permission, context)`
 - `stripWorkspaceSlugFromSchema(schema, context = {})`
+- `slotted(entries, count)`
 - `summarizeFieldType(property = {})`
 - `summarizeInput(inputSchema)`
 - `canUseToolOnSurface(entry = {}, context = {})`

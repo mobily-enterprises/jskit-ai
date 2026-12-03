@@ -137,7 +137,7 @@ const AssistantFeature = defineFeature({
     // Every action is registered by now: a surface whose always-available actions outnumber its slots lists the first
     // ones beside discovery, and the dev log names the rest, which discovery finds and runs.
     for (const [surfaceId, actionIds] of Object.entries(outputs.assistant.toolCatalog?.discoveryOnlyActions() || {})) {
-      logger?.info?.({ surfaceId, actionIds },
+      logger.info({ surfaceId, actionIds },
         `Assistant surface ${surfaceId} lists its first ${actionIds.length > 1 ? "always-available actions" : "always-available action"} ` +
         `beside discovery (maxAlwaysAvailableTools); ${actionIds.join(", ")} ${actionIds.length > 1 ? "are" : "is"} reached through discovery.`);
     }

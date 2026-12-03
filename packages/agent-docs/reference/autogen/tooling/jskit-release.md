@@ -49,7 +49,8 @@ Local functions
 
 ### `src/npm-publication.mjs`
 Exports
-- `createPublicationInspection({ directory, registry, configPath = "", env = process.env })`
+- `assertGitModes(tarball, spec)`
+- `createPublicationInspection({ directory, registry, configPath = "", env = process.env, gitModes = false })`
 - `fileState(file)`
 - `inParallel(items, work, limit = REGISTRY_CONCURRENCY)`
 - `npmEnvironment(env = process.env)`
@@ -61,6 +62,8 @@ Local functions
 - `archiveContents(file)`
 - `archiveManifest(file)`
 - `runPackCommand(record, env)`
+- `gitMode(mode)`
+- `withGitModes(root)`
 - `listFiles(root, relative, names)`
 - `sameSnapshot(left, right)`
 
