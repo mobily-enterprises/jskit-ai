@@ -37,8 +37,22 @@ const SETTING_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*\*?$/u;
 const COMMIT_ID = /^[0-9a-f]{40}$/u;
 const CHECKOUT_NAME = /^[A-Za-z0-9][\w.-]*$/u;
 const RUNS_ITSELF = /\bjskit\s+verify\b/u;
-// A script that is plain `jskit check`, which jskit verify has already run.
-const PROJECT_CHECK_SCRIPT = /^\s*jskit\s+check\s*$/u;
+
+/**
+ * The --manifest files of a script that is plain `jskit check` (its words `jskit check`, then only `--manifest <file>`
+ * pairs, as the CLI takes them), or null for any other script: one that runs something else, or the check elsewhere.
+ * @param {string} script
+ */
+export function projectCheckManifests(script) {
+  const [command, subcommand, ...rest] = String(script).trim().split(/\s+/u);
+  if (command !== "jskit" || subcommand !== "check" || rest.length % 2 !== 0) return null;
+  const manifests = [];
+  for (let index = 0; index < rest.length; index += 2) {
+    if (rest[index] !== "--manifest" || rest[index + 1].startsWith("-")) return null;
+    manifests.push(rest[index + 1]);
+  }
+  return manifests;
+}
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const short = (id) => String(id || "").slice(0, 12);
@@ -53,8 +67,9 @@ function git(root, args) {
 
 /**
  * package.json's jskitVerify: the parts (npm scripts, each with the settings only it gets), the settings that are
- * inputs, and the module naming the other checkouts; and the parts that are the JSKIT check itself (`checkParts`). It
- * throws, naming the fix, on a declaration it can't run.
+ * inputs, and the module naming the other checkouts; the parts that are the JSKIT check itself (`checkParts`), and the
+ * --manifest files the app's own check reads (`checkManifests`: its jskit:check script's and those parts'). It throws,
+ * naming the fix, on a declaration it can't run.
  * @param {string} projectRoot
  */
 export function readVerifyConfig(projectRoot) {
@@ -89,9 +104,12 @@ export function readVerifyConfig(projectRoot) {
     throw new Error(`jskitVerify.checkouts is ${JSON.stringify(checkouts)}: name the module, relative to package.json, ` +
       `whose default export names the other checkouts the run uses (${GUIDE}).`);
   }
-  const checkParts = parts.filter(({ script }) => PROJECT_CHECK_SCRIPT.test(scripts[script])).map(({ script }) => script);
+  const checkParts = parts.filter(({ script }) => projectCheckManifests(scripts[script]) !== null).map(({ script }) => script);
+  const checkManifests = [...new Set([scripts["jskit:check"], ...checkParts.map((script) => scripts[script])]
+    .flatMap((script) => (typeof script === "string" && projectCheckManifests(script)) || []))];
   return Object.freeze({
-    parts: Object.freeze(parts), checkParts: Object.freeze(checkParts), settings: Object.freeze([...settings]), checkouts
+    parts: Object.freeze(parts), checkParts: Object.freeze(checkParts), checkManifests: Object.freeze(checkManifests),
+    settings: Object.freeze([...settings]), checkouts
   });
 }
 
@@ -215,7 +233,8 @@ export async function verifyInputs({ projectRoot, config, env, nodeVersion }) {
     if ("problem" in input) return input;
     settings[name] = input;
   }
-  const inputs = { schema: SCHEMA, command: "jskit verify", check: PROJECT_CHECK, parts: config.parts, node: nodeVersion,
+  const check = { ...PROJECT_CHECK, manifests: config.checkManifests };
+  const inputs = { schema: SCHEMA, command: "jskit verify", check, parts: config.parts, node: nodeVersion,
     project: { ...project, dependencies: installedDependencies(projectRoot) }, checkouts, settings };
   // The key is the trees', not the commits': a rebase or an empty commit keeps the tree, and so the pass.
   const tree = ({ tree: id, path: inside, dependencies }) => ({ tree: id, path: inside, dependencies });
@@ -274,7 +293,8 @@ function passedAlready(pass, file, projectRoot) {
  * @param {Record<string, string | undefined>} [tools.env]
  * @param {string} [tools.nodeVersion]
  * @param {string} [tools.host] the machine, as the record names it
- * @param {(app: { projectRoot: string }) => Promise<{ ok: boolean, report: string }>} [tools.runCheck] the JSKIT check
+ * @param {(app: { projectRoot: string, additionalManifests: string[] }) => Promise<{ ok: boolean, report: string }>}
+ *   [tools.runCheck] the JSKIT check
  * @param {(part: { script: string, args: string[], cwd: string, env: object }) => number} [tools.runPart]
  * @param {(line: string) => void} [tools.print]
  * @param {() => number} [tools.now]
@@ -285,6 +305,12 @@ export async function runVerify({
 } = {}) {
   const config = readVerifyConfig(projectRoot);
   const log = (line) => print(`jskit verify: ${line}`);
+  const last = config.parts.findLastIndex(({ script }) => !config.checkParts.includes(script));
+  if (argv.length > 0 && last < 0) {
+    throw new Error(`jskit verify ${argv.join(" ")}: the words go to the last part that runs, but every part in ` +
+      `jskitVerify.parts is ${PROJECT_CHECK.command}, which takes no files and which jskit verify runs first: run ` +
+      "npm run verify without them.");
+  }
   // The record only spares a second run: inputs it can't read never stop the check, which then runs whole.
   const read = async () => {
     try {
@@ -313,7 +339,7 @@ export async function runVerify({
   // The JSKIT check first, whatever the parts: a check that fails, or can't run, fails the run before any part.
   let check;
   try {
-    check = await runCheck({ projectRoot });
+    check = await runCheck({ projectRoot, additionalManifests: [...config.checkManifests] });
   } catch (error) {
     check = { ok: false, report: error instanceof Error ? error.message : String(error) };
   }
@@ -322,7 +348,6 @@ export async function runVerify({
     log(`the JSKIT check (${PROJECT_CHECK.command}) failed: no part ran, nothing recorded.`);
     return 1;
   }
-  const last = config.parts.findLastIndex(({ script }) => !config.checkParts.includes(script));
   for (const [index, part] of config.parts.entries()) {
     if (config.checkParts.includes(part.script)) {
       log(`npm run ${part.script} is ${PROJECT_CHECK.command}, which ran first: not run again.`);
