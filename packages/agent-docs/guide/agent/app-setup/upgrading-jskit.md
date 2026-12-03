@@ -229,6 +229,13 @@ For example:
 }
 ```
 
+An application whose `npm run verify` is `jskit verify` has it already:
+`jskit verify` runs the JSKIT check first, before its `jskitVerify.parts`, and
+a failing check fails the run with its findings and their fixes before any
+part runs ([A check runs once per tree](/guide/framework/typed-features#a-check-runs-once-per-tree)).
+A part whose script is `jskit check` is not run again, so such an application
+may drop it from its parts.
+
 The check fails when:
 
 - the root declares no `@jskit-ai/jskit-catalog`, the application's one JSKIT

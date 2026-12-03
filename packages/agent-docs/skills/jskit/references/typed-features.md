@@ -1451,6 +1451,11 @@ declares what it runs:
 }
 ```
 
+- Before any part, `jskit verify` runs the app's JSKIT check, the rules plain
+  `jskit check` runs (`npm run jskit:check`), so no app's Verification leaves
+  its JSKIT drift out. A check that fails ends the run with its findings and
+  their fixes, before any part runs, and records nothing. A part whose script
+  is `jskit check` is that check, and is not run again.
 - `parts` are the npm scripts of the whole check, run in order as
   `npm run <part>`; the first that fails ends the run with its exit status. A
   part given as an object gets its `env` settings, and only it does.
@@ -1469,8 +1474,8 @@ A whole run that passes records exactly what it checked in
 the installed dependencies of the project and of each checkout (every file's
 path, size and modification time under `node_modules`, so an `npm ci` or a
 package laid over by hand is another input), the declared settings, Node's
-version and the parts. The next `jskit verify` with the same inputs prints the
-record and runs nothing:
+version, the JSKIT check (its catalog's version) and the parts. The next
+`jskit verify` with the same inputs prints the record and runs nothing:
 
 ```text
 jskit verify: it passed on this exact tree at 2026-12-01T10:00:00.000Z on desktop (the project 36545a948a1b, tree f14b03f42888; public 6ffe6eb08fc3; Node v26.5.0): not run again. Its record is node_modules/.cache/jskit/verify-passes/<key>.json; remove it to run the check again.

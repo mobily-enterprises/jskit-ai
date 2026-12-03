@@ -379,6 +379,12 @@ Local functions
 - `directoryExists(directoryPath)`
 - `collectFiles(rootDirectory)`
 
+### `scripts/project-check.mjs`
+Exports
+- `runProjectCheck({ projectRoot, additionalManifests })`
+- `CATALOG_PATH`
+- `PROJECT_CHECK`
+
 ### `scripts/project-install.mjs`
 Exports
 - `readOptionalFile(absolutePath)`
@@ -646,7 +652,7 @@ Exports
 - `verifyInputs({ projectRoot, config, env, nodeVersion })`
 - `readPass(root, key)`
 - `writePass(root, pass)`
-- `runVerify({ projectRoot = process.cwd(), argv = [], env = process.env, nodeVersion = process.version, host = os.hostname(), runPart = npmPart, print = (line) => process.stdout.write(`${line}\n`), now = Date.now } = {})`
+- `runVerify({ projectRoot = process.cwd(), argv = [], env = process.env, nodeVersion = process.version, host = os.hostname(), runCheck = runProjectCheck, runPart = npmPart, print = (line) => process.stdout.write(`${line}\n`), now = Date.now } = {})`
 - `ciPassName({ tree, commits })`
 - `recordedCiPass({ name, repository, token, fetch = globalThis.fetch })`
 - `runVerifyPass({ projectRoot = process.cwd(), argv = [], env = process.env, fetch = globalThis.fetch, print = (line) => process.stdout.write(`${line}\n`) } = {})`
