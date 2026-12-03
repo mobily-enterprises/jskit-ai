@@ -216,9 +216,11 @@ async function checkProject({ projectRoot = process.cwd(), catalog, additionalMa
   const issues = [];
   const catalogVersion = normalizedCatalog.versions.get(CATALOG_PACKAGE_ID);
 
-  // The app's JSKIT version is the one exact catalog version its root declares; every other JSKIT entry copies it.
+  // The app's JSKIT version is the one exact catalog version its root declares; every other JSKIT entry copies it. A
+  // project that declares no JSKIT package has no version to keep.
   const rootManifest = manifests[0].value;
-  if (!CATALOG_FIELDS.some((field) => Object.hasOwn(rootManifest?.[field] || {}, CATALOG_PACKAGE_ID))) {
+  const declaresCatalog = CATALOG_FIELDS.some((field) => Object.hasOwn(rootManifest?.[field] || {}, CATALOG_PACKAGE_ID));
+  if (declarations.length > 0 && !declaresCatalog) {
     issues.push(
       `package.json declares no ${CATALOG_PACKAGE_ID}: an app's JSKIT version is that package's exact version in its root ` +
       `manifest, and each other @jskit-ai/* entry is that catalog's version of its package. ${UPDATE_FIX}`
