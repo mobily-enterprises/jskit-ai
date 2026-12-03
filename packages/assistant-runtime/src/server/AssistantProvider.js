@@ -4,7 +4,7 @@ import { createAssistantActions } from "./actions.js";
 import { createHostedAssistant } from "./hostedAssistant.js";
 import { registerRoutes } from "./registerRoutes.js";
 import { registerConversationSubscriptions } from "./registerConversationSubscriptions.js";
-import { NO_PERSON_CONTEXT } from "./support/personContext.js";
+import { NO_INSTRUCTIONS, NO_PERSON_CONTEXT } from "./support/personContext.js";
 import { NO_TURN_GUARD } from "./support/turnGuard.js";
 
 /** @typedef {import("./types.js").AssistantRuntime} AssistantRuntime */
@@ -57,6 +57,7 @@ const AssistantFeature = defineFeature({
     aiConnections: "integrations.ai",
     attachments: "assistant.attachments",
     personContext: "assistant.personContext",
+    instructions: "assistant.instructions",
     turnGuard: "assistant.turnGuard",
     consoleRuntime: "console.core",
     workspaces: "workspaces.core"
@@ -76,7 +77,8 @@ const AssistantFeature = defineFeature({
         throw new TypeError("assistant.conversations requires createConversationRuntime().");
       }
       // A host that supplies its conversations builds their instructions, so it
-      // composes assistant.personContext into them itself, with createPersonContextPrompt;
+      // composes assistant.instructions and assistant.personContext into them itself,
+      // with createPersonContextPrompt;
       // assistant.turnGuard guards only the database-backed assistant's turns.
       assistant = createHostedAssistant({ conversationRuntime, assistantConfigService: assistantConfigService || null });
     } else {
@@ -96,6 +98,7 @@ const AssistantFeature = defineFeature({
         aiConnections: dependencies.aiConnections || null,
         attachments: dependencies.attachments || null,
         personContext: dependencies.personContext ?? NO_PERSON_CONTEXT,
+        instructions: dependencies.instructions ?? NO_INSTRUCTIONS,
         turnGuard: dependencies.turnGuard ?? NO_TURN_GUARD,
         logger: dependencies.logger,
         workspaces: dependencies.workspaces || null,

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The assistant guide has an "Application instructions" section for the new `assistant.instructions` capability (#508): what goes there (rules, identity, environment, ways of working) and what stays in `assistant.personContext` (facts about the person), the order of the system prompt's sections, the 20,000-character limit that is never cut, `assertAssistantInstructions` and `assertPersonContextFits`, compaction on every engine, how a host that supplies its own conversations composes both with `createPersonContextPrompt`, and a note on moving rules out of `assistant.personContext`. The facts section says facts cut at 4,000 characters carry a note saying so.
+
 - The conversation guide's stop section says each engine's own record says the stop, the time limit stops a turn with its own stop, a person is named only by their display name ("someone" without one), `failureText` shows a stop's time in every client, a turn a failure ends records that failure, a logical conversation's `commands.cancel` hears the stop, and Codex's turn outcome follows the stop's kind.
 
 - The conversation guide's stop section says a stop carries who and when as `stopped: { by, name?, at }`, lists each kind's sentence and code, and says every engine's own Stop says the same.

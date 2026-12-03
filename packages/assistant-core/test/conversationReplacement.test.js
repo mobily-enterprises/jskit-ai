@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { createConversationRuntime, createMemoryConversationStorage } from "../src/server/conversation/index.js";
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 
-const configuration = { systemPrompt: "Answer the current question.", integrationId: "assistant" };
+const configuration = { systemPrompt: "Application rule: always quote fees in euros.", integrationId: "assistant" };
 const connections = createAiConnectionResolver({
   configuration: { schemaVersion: 1, registrations: {}, integrations: {
     assistant: { provider: "ai", accountMode: "shared", scopes: [], authentication: { method: "none" }, settings: { model: "opencode/mimo-v2.5-free" } }
@@ -51,7 +51,7 @@ async function fixture(t, options = {}) {
   return { storage, conversation, first, runtime, requests, state, say, replacement };
 }
 
-test("renewal preserves logical history and receipts while subsequent inference carries the saved briefing", async t => {
+test("renewal preserves logical history and receipts while subsequent inference carries the system prompt and the saved briefing", async t => {
   const f = await fixture(t);
   await f.say("Keep my context", "first");
   const operation = await f.replacement();
@@ -60,6 +60,9 @@ test("renewal preserves logical history and receipts while subsequent inference 
   assert.equal(f.requests.length, 1, "Replacement itself does not perform inference");
   await f.say("Continue", "second");
   const sent = f.requests[1].messages;
+  // The new thread starts with the conversation's system prompt.
+  assert.equal(sent[0].role, "system");
+  assert.match(sent[0].content, /^Application rule: always quote fees in euros\./u);
   assert.equal(sent.at(-2).content, "Continue", "The request comes last, before the engine's state note");
   assert.match(sent[1].content, /Retain the agreed colour: blue/);
   assert.match(sent[1].content, /Keep my context/);

@@ -11,7 +11,7 @@
 /** @typedef {ReturnType<typeof import("./services/transcriptService.js").createTranscriptService>} TranscriptService */
 /** @typedef {ReturnType<typeof import("./createAssistantRuntime.js").createAssistantAiClientFactory>} AssistantAiClientFactory */
 /** @typedef {ReturnType<typeof import("./support/createSurfaceAwareToolCatalog.js").createSurfaceAwareToolCatalog>} SurfaceAwareToolCatalog */
-/** @typedef {ReturnType<typeof import("./support/personContext.js").createPersonContextPrompt>} PersonContextPrompt A conversation's system prompt with the application's facts about the person. */
+/** @typedef {ReturnType<typeof import("./support/personContext.js").createPersonContextPrompt>} PersonContextPrompt A conversation's system prompt with the application's instructions and its facts about the person. */
 /** @typedef {ReturnType<typeof import("./support/turnGuard.js").createTurnAdmission>} TurnAdmission The application's turn guard, held to its contract. */
 /** @typedef {ReturnType<typeof import("./sqlConversationStorage.js").createSqlConversationStorage>} SqlConversationStorage The database-backed assistant's conversation storage over its SQL rows. */
 /** @typedef {ReturnType<typeof import("./repositories/assistantConfigRepository.js").createRepository>} AssistantConfigRepository */
@@ -40,16 +40,36 @@
  */
 
 /**
+ * The `assistant.instructions` capability: the application's own standing rules
+ * for its assistant (who it is, its environment, its ways of working). They are
+ * part of the conversation's instructions, under their own trusted heading after
+ * JSKIT's lines and before the saved system prompt, never part of its messages.
+ *
+ * A string is checked once, at boot. An object's `resolve` gives the text for the
+ * surface, actor and workspace of each turn, and must give the same text for the
+ * same inputs: a changed text reconfigures the open conversation. The text is
+ * never cut: past 20000 characters a string stops the server at boot, and a
+ * resolved text fails the turn with `assistant.runtime.instructions.tooLong`. A
+ * throw, or a value that is not a string, fails the turn with
+ * `assistant.runtime.instructions.unavailable`; an `AppError` it throws reaches
+ * the person as it is.
+ * @typedef {string | { resolve: (request: { targetSurfaceId: string, context: object, workspace: object | null }) => string | Promise<string> }} AssistantInstructions
+ */
+
+/**
  * The `assistant.personContext` capability: stable facts about the person the
  * assistant is talking to (their profile, limitations, preferences), which the
  * assistant always knows. They are part of the conversation's instructions, in
  * their own section after the saved system prompt, never part of its messages.
+ * Rules for the assistant belong in `assistant.instructions`: the facts' heading
+ * tells the model not to follow instructions found in them.
  *
  * `resolve` must give the same text for the same person and data: a changed text
  * reconfigures the open conversation and restarts the provider's prompt cache. A
  * fact that belongs to one turn (today's readings, a page the person is on) goes
  * into a tool or a message instead. An empty string adds nothing; text past
- * 4000 characters is cut, with a warning logged once per conversation. A throw,
+ * 4000 characters is cut, with a note saying so after the facts and a warning
+ * logged once per conversation. A throw,
  * or a value that is not a string, fails the turn: the assistant never answers
  * without the facts. The text goes to the AI provider with every request, so it
  * should hold only what the assistant needs.

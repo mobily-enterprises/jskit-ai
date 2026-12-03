@@ -333,3 +333,14 @@ test("AssistantFeature rejects incomplete host access before registering routes 
     assert.equal(registrations, 0);
   }
 });
+
+test("AssistantFeature reads assistant.instructions, and fixed instructions past the limit stop it at startup", async () => {
+  const start = instructions => createCapabilityRuntime({ providers: [EventProvider, ActionProvider, AssistantFeature], inputs: {
+    "runtime.logger": silentLogger, "runtime.config": {}, "runtime.env": {}, "runtime.http": { router: { register() {} } },
+    "assistant.repositories": { config: {}, conversations: {}, messages: {}, turnRequests: {} },
+    "assistant.instructions": instructions
+  } }).start();
+  await start("r".repeat(20000));
+  await assert.rejects(start("r".repeat(20001)), { message: /^assistant\.instructions has 20001 characters; the limit is 20000\./u });
+  await assert.rejects(start({}), { message: /^assistant\.instructions must be a string or resolve/u });
+});

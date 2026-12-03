@@ -16,6 +16,7 @@ import { createTurnAdmission } from "./support/turnGuard.js";
 /** @typedef {import("./types.js").AssistantAttachments} AssistantAttachments */
 /** @typedef {import("./types.js").AssistantAiClientFactory} AssistantAiClientFactory */
 /** @typedef {import("./types.js").AssistantPersonContext} AssistantPersonContext */
+/** @typedef {import("./types.js").AssistantInstructions} AssistantInstructions */
 /** @typedef {import("./types.js").AssistantTurnGuard} AssistantTurnGuard */
 /** @typedef {import("./types.js").AssistantConfigRepository} AssistantConfigRepository */
 /** @typedef {import("./types.js").ConversationsRepository} ConversationsRepository */
@@ -95,6 +96,7 @@ function createAssistantAiClientFactory(config = {}) {
  * @param {AiConnectionResolver | null} dependencies.aiConnections
  * @param {AssistantAttachments | null} dependencies.attachments
  * @param {AssistantPersonContext} dependencies.personContext
+ * @param {AssistantInstructions} dependencies.instructions
  * @param {AssistantTurnGuard} dependencies.turnGuard
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
  * @param {import("@jskit-ai/workspaces-core/server/types").WorkspacesCore | null} dependencies.workspaces
@@ -108,6 +110,7 @@ function createAssistantRuntime({
   aiConnections,
   attachments,
   personContext,
+  instructions,
   turnGuard,
   logger,
   workspaces
@@ -142,7 +145,7 @@ function createAssistantRuntime({
     transcriptService,
     serviceToolCatalog: toolCatalog,
     assistantConfigService: configService,
-    personContextPrompt: createPersonContextPrompt({ personContext, logger }),
+    personContextPrompt: createPersonContextPrompt({ personContext, instructions, logger }),
     turnAdmission: createTurnAdmission({ turnGuard, logger }),
     appConfig: config,
     workspaceScopeSupport,

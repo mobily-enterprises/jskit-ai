@@ -8,4 +8,12 @@ export { registerRoutes as registerAssistantRoutes } from "./registerRoutes.js";
 export { registerConversationSubscriptions } from "./registerConversationSubscriptions.js";
 export { registerFastifyConversations } from "./registerFastifyConversations.js";
 export { createSurfaceAwareToolCatalog } from "./support/createSurfaceAwareToolCatalog.js";
-export { NO_PERSON_CONTEXT, PERSON_CONTEXT_MAX_CHARACTERS, createPersonContextPrompt } from "./support/personContext.js";
+export {
+  ASSISTANT_INSTRUCTIONS_MAX_CHARACTERS,
+  NO_INSTRUCTIONS,
+  NO_PERSON_CONTEXT,
+  PERSON_CONTEXT_MAX_CHARACTERS,
+  assertAssistantInstructions,
+  assertPersonContextFits,
+  createPersonContextPrompt
+} from "./support/personContext.js";

@@ -231,11 +231,12 @@ Local functions
 ### `src/server/createAssistantRuntime.js`
 Exports
 - `createAssistantAiClientFactory(config = {})`
-- `createAssistantRuntime({ actionCatalogue, config, consoleRuntime, repositories, env, aiConnections, attachments, personContext, turnGuard, logger, workspaces })`
+- `createAssistantRuntime({ actionCatalogue, config, consoleRuntime, repositories, env, aiConnections, attachments, personContext, instructions, turnGuard, logger, workspaces })`
 - `createAssistantConversationRuntime({ storage, conversationsRepository, aiClientFactory, toolCatalog, attachments })`
 - `type AssistantAttachments`
 - `type AssistantAiClientFactory`
 - `type AssistantPersonContext`
+- `type AssistantInstructions`
 - `type AssistantTurnGuard`
 - `type AssistantConfigRepository`
 - `type ConversationsRepository`
@@ -274,8 +275,12 @@ Exports
 - `registerConversationSubscriptions`
 - `registerFastifyConversations`
 - `createSurfaceAwareToolCatalog`
+- `ASSISTANT_INSTRUCTIONS_MAX_CHARACTERS`
+- `NO_INSTRUCTIONS`
 - `NO_PERSON_CONTEXT`
 - `PERSON_CONTEXT_MAX_CHARACTERS`
+- `assertAssistantInstructions`
+- `assertPersonContextFits`
 - `createPersonContextPrompt`
 
 ### `src/server/inputSchemas.js`
@@ -417,7 +422,7 @@ Local functions
 - `isAbortError(error)`
 - `toCompactJson(value, fallback = "{}")`
 - `buildToolContractLine(toolDescriptor = {})`
-- `buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "", customSystemPrompt = "" })`
+- `buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "" })`
 - `buildAssistantActionContext(context = {}, assistantSurface = {})`
 
 ### `src/server/services/transcriptService.js`
@@ -497,9 +502,13 @@ Local functions
 
 ### `src/server/support/personContext.js`
 Exports
+- `ASSISTANT_INSTRUCTIONS_MAX_CHARACTERS`
+- `NO_INSTRUCTIONS`
 - `NO_PERSON_CONTEXT`
 - `PERSON_CONTEXT_MAX_CHARACTERS`
-- `createPersonContextPrompt({ personContext, logger })`
+- `assertAssistantInstructions(instructions)`
+- `assertPersonContextFits(facts)`
+- `createPersonContextPrompt({ personContext, instructions = NO_INSTRUCTIONS, logger })`
 Local functions
 - `truncateFacts(facts)`
 
@@ -532,6 +541,7 @@ Exports
 - `type WorkspaceScopeSupport`
 - `type ConversationAccess`
 - `type AssistantAttachments`
+- `type AssistantInstructions`
 - `type AssistantPersonContext`
 - `type AssistantTurnDecision`
 - `type AssistantTurnGuard`

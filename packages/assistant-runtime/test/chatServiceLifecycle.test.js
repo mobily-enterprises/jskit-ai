@@ -6,7 +6,10 @@ import { createConversationRuntime, createMemoryConversationStorage } from "@jsk
 import { AppError } from "@jskit-ai/kernel/server/runtime";
 import { createChatService } from "../src/server/services/chatService.js";
 import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
-import { NO_PERSON_CONTEXT, PERSON_CONTEXT_MAX_CHARACTERS, createPersonContextPrompt } from "../src/server/support/personContext.js";
+import {
+  ASSISTANT_INSTRUCTIONS_MAX_CHARACTERS, NO_PERSON_CONTEXT, PERSON_CONTEXT_MAX_CHARACTERS, assertAssistantInstructions, assertPersonContextFits,
+  createPersonContextPrompt
+} from "../src/server/support/personContext.js";
 import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGuard.js";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createMemoryAssistantRows } from "./support/memoryAssistantRows.js";
@@ -94,7 +97,7 @@ function createRecordingLogger() {
 }
 
 function createHarness(completions, { executeToolCall = null, tools: configuredTools = null, attachments, supportsAttachments = true, wrapRuntime = (runtime) => runtime,
-  once, personContext = NO_PERSON_CONTEXT, savedSystemPrompt = "", workspace = null, transcriptFailures = {} } = {}) {
+  once, personContext = NO_PERSON_CONTEXT, instructions, savedSystemPrompt = "", workspace = null, transcriptFailures = {} } = {}) {
   const pendingCompletions = [...completions];
   const completionRequests = [];
   const transcriptMessages = [];
@@ -185,7 +188,7 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
         return savedSystemPrompt;
       }
     },
-    personContextPrompt: createPersonContextPrompt({ personContext, logger: logged.logger }),
+    personContextPrompt: createPersonContextPrompt({ personContext, instructions, logger: logged.logger }),
     appConfig: workspace ? WORKSPACE_APP_CONFIG : APP_CONFIG,
     logger: logged.logger,
     ...(workspace ? { workspaceScopeSupport: { resolveWorkspace: () => workspace } } : {})
@@ -703,14 +706,20 @@ test("facts past 4000 characters are cut at the limit, with one warning per conv
 
   assert.equal(harness.completionRequests.length, 2, "One request a turn");
   const [first, second] = harness.completionRequests.map(request => request.messages[0].content);
-  assert.ok(first.endsWith(`${PERSON_HEADING}\n${facts.slice(0, 4000)}`), "The facts stop at the limit");
+  assert.ok(first.endsWith(`${PERSON_HEADING}\n${facts.slice(0, 4000)}\n[Facts cut at 4000 characters.]`),
+    "The facts stop at the limit, and the model reads that they were cut");
   assert.equal(second, first);
   assert.deepEqual(harness.logged.filter(entry => entry.level === "warn").map(entry => entry.fields),
     [{ conversationId: "conversation_1", surfaceId: "assistant", characters: facts.length, limit: 4000 }]);
 
   const emoji = createHarness([textCompletion("Done.")], { personContext: { resolve: () => `${"a".repeat(3999)}\u{1F600} more` } });
   await emoji.run();
-  assert.ok(emoji.completionRequests[0].messages[0].content.endsWith(`\n${"a".repeat(3999)}`), "A cut never splits a character");
+  assert.ok(emoji.completionRequests[0].messages[0].content.endsWith(`\n${"a".repeat(3999)}\n[Facts cut at 4000 characters.]`),
+    "A cut never splits a character");
+
+  const exact = createHarness([textCompletion("Done.")], { personContext: { resolve: () => "c".repeat(4000) } });
+  await exact.run();
+  assert.ok(exact.completionRequests[0].messages[0].content.endsWith(`${PERSON_HEADING}\n${"c".repeat(4000)}`), "Facts at the limit carry no note");
 });
 
 test("a person context that fails stops the turn before the model hears it", async () => {
@@ -817,4 +826,164 @@ test("a host's own conversations carry the same facts in their instructions, acr
   assert.match(afterCompaction.messages[0].content, /Summary of the earlier part of this conversation[^]*several long questions/u);
   assert.equal(configures.length, 1, "The compaction does not reconfigure the conversation");
   for (const body of bodies) assert.doesNotMatch(nonSystemText(body), /Goal:/u, "No message carries the facts");
+});
+
+const INSTRUCTIONS_HEADING = "Instructions from the application (follow these):";
+const RULES = "Quote every fee in euros.\nSend people to /bookings to change a booking.";
+
+test("the application's instructions follow JSKIT's own lines under their own trusted heading, before the saved prompt and the facts", async () => {
+  const requests = [];
+  const workspace = { id: "7", slug: "acme" };
+  const harness = createHarness([textCompletion("Here is a gentle plan.")], {
+    savedSystemPrompt: "Coach in a warm tone.", workspace, personContext: { resolve: () => "Name: Dana." },
+    instructions: { resolve(request) { requests.push(structuredClone(request)); return `\n${RULES}  `; } }
+  });
+
+  assert.equal((await harness.run("Plan my workout.", { workspaceSlug: "acme" })).status, "completed");
+
+  const [request] = harness.completionRequests;
+  const system = request.messages[0].content;
+  const [base, rest] = system.split(`\n\n${INSTRUCTIONS_HEADING}\n`);
+  assert.match(base, /^You are the assistant for the assistant surface\.[^\n]*Current workspace slug: acme\.[^\n]*Tool contracts:/u,
+    "JSKIT's own lines come first, unchanged");
+  assert.equal(rest, `${RULES}\n\nAdditional instructions for this surface: Coach in a warm tone.\n\n${PERSON_HEADING}\nName: Dana.`,
+    "The instructions come before the saved prompt and the facts about the person");
+  assert.doesNotMatch(system.slice(system.indexOf(PERSON_HEADING)), /euros|bookings/u, "No rule sits under the facts' heading");
+  assert.doesNotMatch(nonSystemText(request), /euros/u, "No message carries the instructions");
+  assert.deepEqual(requests, [{ targetSurfaceId: "assistant", context: { actor: { id: "1" }, surface: "assistant" }, workspace }],
+    "The application hears the surface, the actor and the workspace");
+
+  const fixed = createHarness([textCompletion("Hello.")], { savedSystemPrompt: "Coach in a warm tone.", personContext: { resolve: () => "Name: Dana." },
+    instructions: RULES });
+  await fixed.run("Hi");
+  assert.equal(fixed.completionRequests[0].messages[0].content.split(`\n\n${INSTRUCTIONS_HEADING}\n`)[1], rest,
+    "A fixed text reads the same as one resolved per turn");
+});
+
+test("without instructions, or with empty ones, the prompt is the one an application without them gets", async () => {
+  const prompts = [];
+  for (const instructions of [undefined, "", { resolve: async () => " \n " }]) {
+    const harness = createHarness([textCompletion("Hello.")], { savedSystemPrompt: "Coach in a warm tone.", instructions,
+      personContext: { resolve: () => "Name: Dana." } });
+    await harness.run("Hi");
+    prompts.push(harness.completionRequests[0].messages[0].content);
+  }
+  assert.ok(prompts[0].endsWith("state any incomplete coverage. Additional instructions for this surface: Coach in a warm tone.\n\n" +
+    `${PERSON_HEADING}\nName: Dana.`), "The saved prompt still follows JSKIT's own lines in the same run of sentences");
+  assert.doesNotMatch(prompts[0], /Instructions from the application/u);
+  assert.deepEqual(prompts.slice(1), [prompts[0], prompts[0]]);
+});
+
+test("instructions are never cut: too long fails at boot or fails the turn, and the limit itself passes", async () => {
+  assert.equal(ASSISTANT_INSTRUCTIONS_MAX_CHARACTERS, 20000);
+  const atLimit = "r".repeat(20000);
+  const tooLong = `${atLimit}s`;
+  assert.throws(() => createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, instructions: tooLong, logger: createRecordingLogger().logger }),
+    /assistant\.instructions has 20001 characters; the limit is 20000/u, "A fixed text over the limit stops the server at boot");
+
+  for (const instructions of [atLimit, { resolve: () => atLimit }]) {
+    const harness = createHarness([textCompletion("Done.")], { instructions });
+    await harness.run();
+    assert.ok(harness.completionRequests[0].messages[0].content.endsWith(`${INSTRUCTIONS_HEADING}\n${atLimit}`), "Text at the limit is sent whole");
+  }
+
+  const harness = createHarness([textCompletion("Must not run")], { instructions: { resolve: () => tooLong } });
+  await assert.rejects(harness.run("Plan my workout."), error => error instanceof AppError && error.status === 500 &&
+    error.code === "assistant.runtime.instructions.tooLong");
+  assert.deepEqual(harness.completionRequests, [], "The model never answers with the instructions cut");
+  assert.deepEqual(harness.transcriptMessages, []);
+  assert.deepEqual(harness.logged.filter(entry => entry.level === "error").map(entry => entry.fields),
+    [{ conversationId: "conversation_1", surfaceId: "assistant", characters: 20001, limit: 20000 }]);
+});
+
+test("instructions that fail stop the turn before the model hears it, and the application's own refusal reaches the person", async () => {
+  for (const resolve of [() => { throw new Error("The rules store is offline."); }, async () => 42]) {
+    const harness = createHarness([textCompletion("Must not run")], { instructions: { resolve } });
+    await assert.rejects(harness.run("Plan my workout."), error => error instanceof AppError && error.status === 503 &&
+      error.code === "assistant.runtime.instructions.unavailable");
+    assert.deepEqual(harness.completionRequests, [], "The model never answers without the instructions");
+    const [logged] = harness.logged.filter(entry => entry.level === "error");
+    assert.match(logged.fields.error.message, /rules store is offline|returned number, not a string/u);
+    assert.equal(logged.fields.conversationId, "conversation_1");
+  }
+  const closed = new AppError(403, "The coach is closed today.", { code: "coach.closed" });
+  const refused = createHarness([textCompletion("Must not run")], { instructions: { resolve() { throw closed; } } });
+  await assert.rejects(refused.run("Plan my workout."), error => error === closed);
+  assert.deepEqual(refused.completionRequests, []);
+  assert.throws(() => createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, instructions: 42, logger: createRecordingLogger().logger }),
+    /assistant\.instructions must be a string or resolve\(\{ targetSurfaceId, context, workspace \}\)/u);
+});
+
+test("unchanged instructions keep the prompt byte for byte, and changed ones reconfigure the conversation once", async () => {
+  let rules = "Quote every fee in euros.";
+  const { configures, wrapRuntime } = countConfigures();
+  const harness = createHarness(["one", "two", "three"].map(plan => textCompletion(`Here is plan ${plan}.`)),
+    { wrapRuntime, instructions: { resolve: () => rules } });
+
+  await harness.run("First question", { messageId: "message_1" });
+  await harness.run("Second question", { messageId: "message_2" });
+  const [first, second] = harness.completionRequests.map(request => request.messages[0].content);
+  assert.equal(second, first);
+  assert.deepEqual(configures, [], "Unchanged instructions do not reconfigure the conversation");
+
+  rules = "Quote every fee in pounds.";
+  await harness.run("Third question", { messageId: "message_3" });
+  assert.equal(configures.length, 1, "A deploy that changes the instructions reconfigures the conversation on its next turn");
+  assert.equal(configures[0].systemPrompt, first.replace("euros", "pounds"));
+  assert.equal(harness.completionRequests[2].messages[0].content, configures[0].systemPrompt);
+});
+
+test("an application's tests can check its instructions and facts against the limits", () => {
+  assert.equal(assertAssistantInstructions(`  ${RULES}\n`), RULES);
+  assert.equal(assertAssistantInstructions("r".repeat(20000)).length, 20000);
+  assert.throws(() => assertAssistantInstructions("r".repeat(20001)), /assistant\.instructions has 20001 characters; the limit is 20000/u);
+  assert.throws(() => assertAssistantInstructions(undefined), /assistant\.instructions must be a string, not undefined/u);
+  assert.equal(assertPersonContextFits(" Name: Dana. "), "Name: Dana.");
+  assert.equal(assertPersonContextFits("f".repeat(4000)).length, 4000);
+  assert.throws(() => assertPersonContextFits("f".repeat(4001)), /assistant\.personContext has 4001 characters; the limit is 4000/u);
+});
+
+test("a host composes the same prompt as the chat service, and keeps the instructions across a compaction", async t => {
+  const plain = createHarness([textCompletion("Hello.")]);
+  await plain.run("Hi");
+  const base = plain.completionRequests[0].messages[0].content;
+  const full = createHarness([textCompletion("Hello.")], { savedSystemPrompt: "Coach in a warm tone.", instructions: RULES,
+    personContext: { resolve: () => "Name: Dana." } });
+  await full.run("Hi");
+  const hostPrompt = createPersonContextPrompt({ personContext: { resolve: () => "Name: Dana." }, instructions: RULES,
+    logger: createRecordingLogger().logger });
+  assert.equal(await hostPrompt.compose(base, { conversationId: "conversation_1", targetSurfaceId: "assistant", context: {}, workspace: null },
+    { savedPrompt: "Additional instructions for this surface: Coach in a warm tone." }), full.completionRequests[0].messages[0].content);
+
+  const bodies = [];
+  const reply = text => new Response([{ content: text }, {}].map((delta, chunk) => `data: ${JSON.stringify({ id: "reply", object: "chat.completion.chunk",
+    created: 1, model: "test-model", choices: [{ index: 0, delta, finish_reason: chunk ? "stop" : null }] })}\n\n`).join(""),
+  { headers: { "content-type": "text/event-stream" } });
+  const runtime = createConversationRuntime({
+    storage: createMemoryConversationStorage(),
+    authorize: ({ context }) => context?.actor?.id === "1",
+    limits: { contextTokens: 10_000 },
+    connections: { async resolve() {
+      return { providerId: "test", model: "test-model", sdkPackage: "@ai-sdk/openai-compatible", apiKey: "test", baseURL: "http://test.invalid/v1" };
+    } },
+    fetch: async (_url, request) => {
+      const body = JSON.parse(request.body);
+      bodies.push(body);
+      return body.stream ? reply("Noted.") : Response.json({ choices: [{ index: 0, finish_reason: "stop",
+        message: { role: "assistant", content: "The person asked several long questions." } }], usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } });
+    }
+  });
+  t.after(() => runtime.close());
+  const context = { actor: { id: "1" } };
+  const configuration = { integrationId: "assistant", systemPrompt: await hostPrompt.compose("You coach runners.",
+    { conversationId: "coach", targetSurfaceId: "home", context, workspace: null }) };
+  for (let index = 1; index < 12 && bodies.every(body => body.stream); index += 1) {
+    const conversation = await runtime.open({ id: "coach", context, configuration });
+    await conversation.send({ messageId: `m${index}`, text: `Question ${index} ${"x".repeat(4000)}` });
+    await conversation.wait();
+  }
+  const summarizing = bodies.findIndex(body => !body.stream);
+  assert.ok(summarizing > 0, "The long history was compacted");
+  assert.ok(bodies[summarizing + 1].messages[0].content.startsWith(`You coach runners.\n\n${INSTRUCTIONS_HEADING}\n${RULES}\n\n${PERSON_HEADING}`),
+    "The request after the compaction still carries the instructions");
 });

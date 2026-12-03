@@ -107,9 +107,9 @@ function buildToolContractLine(toolDescriptor = {}) {
 /**
  * The system prompt of a surface's turn: the surface, its workspace, the tools it
  * offers and the surface's own instructions.
- * @param {{ targetSurfaceId?: string, toolDescriptors: Array<{ name: string, parameters?: unknown, outputSchema?: unknown }>, workspaceSlug?: string, customSystemPrompt?: string }} prompt
+ * @param {{ targetSurfaceId?: string, toolDescriptors: Array<{ name: string, parameters?: unknown, outputSchema?: unknown }>, workspaceSlug?: string }} prompt
  */
-function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "", customSystemPrompt = "" }) {
+function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "" }) {
   const toolSummary = toolDescriptors.length > 0
     ? `Available tools: ${toolDescriptors.map((entry) => entry.name).join(", ")}.`
     : "No tools are currently available for this user/session.";
@@ -120,7 +120,6 @@ function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlu
   const workspaceLine = normalizedWorkspaceSlug
     ? `Current workspace slug: ${normalizedWorkspaceSlug}.`
     : "No workspace context is active for this assistant.";
-  const normalizedCustomSystemPrompt = String(customSystemPrompt || "").trim();
 
   const promptSegments = [
     `You are the assistant for the ${normalizeText(targetSurfaceId) || "assistant"} surface.`,
@@ -146,10 +145,6 @@ function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlu
       "Choose an action by its returned description and exact contract, then load assistant_action_contract before assistant_action_execute. Use discovered action IDs and contract fields; do not invent them. Catalog pagination discovers actions; a collection action's pagination retrieves records."
     );
   }
-  if (normalizedCustomSystemPrompt) {
-    promptSegments.push(`Additional instructions for this surface: ${normalizedCustomSystemPrompt}`);
-  }
-
   return promptSegments.join(" ");
 }
 
@@ -529,13 +524,15 @@ function createChatService({
         assistantSurface, workspace, { surface: assistantSurface.targetSurfaceId },
         { context: assistantContext, input: payload }
       );
-      // The facts about the person follow the saved prompt in the conversation's
-      // instructions. Unchanged facts give the same configuration, so only a real
-      // change reconfigures the conversation below.
+      // The application's instructions follow JSKIT's own lines, then come the saved
+      // prompt and the facts about the person. Unchanged text gives the same
+      // configuration, so only a real change reconfigures the conversation below.
+      const savedPrompt = String(customSystemPrompt || "").trim();
       const systemPrompt = await personContextPrompt.compose(buildSystemPrompt({
         targetSurfaceId: assistantSurface.targetSurfaceId, toolDescriptors: toolSet.tools,
-        workspaceSlug: resolveWorkspaceSlug(assistantContext, payload), customSystemPrompt
-      }), { conversationId, targetSurfaceId: assistantSurface.targetSurfaceId, context: assistantContext, workspace });
+        workspaceSlug: resolveWorkspaceSlug(assistantContext, payload)
+      }), { conversationId, targetSurfaceId: assistantSurface.targetSurfaceId, context: assistantContext, workspace },
+      { savedPrompt: savedPrompt ? `Additional instructions for this surface: ${savedPrompt}` : "" });
       const configuration = { systemPrompt, ...(request.integrationId ? { integrationId: request.integrationId } : {}) };
       // The page the person had open reaches the model with this turn's message alone: it is in
       // neither the saved message, the turn request nor the conversation's instructions.

@@ -303,13 +303,14 @@ test("a provider failure before anything was done is the reply's error, after th
   assert.equal(f.messages.length, 0);
 });
 
-test("a long history is compacted: the summary and its last turn are saved, and only later turns are read", async () => {
+test("a long history is compacted: the summary and its last turn are saved, only later turns are read, and the system prompt still leads", async () => {
   const turns = Array.from({ length: 6 }, (_, index) => ({ turnId: String(index + 1).padStart(6, "0"),
     user: { role: "user", messageId: `m${index}`, text: `Question ${index} ${"x".repeat(4000)}` },
     assistant: { role: "assistant", text: `Answer ${index}` }, messages: [] }));
   const saved = [], phases = [];
   const f = fixture({ descriptors: null, limits: { contextTokens: 10_000 }, once: () => "The person asked six long questions." });
-  await f.run("Next question", { history: turns, summary: "Earlier: hello.",
+  const systemPrompt = "Application rule: always quote fees in euros.";
+  await f.run("Next question", { configuration: { systemPrompt, integrationId: "assistant" }, history: turns, summary: "Earlier: hello.",
     saveSummary: async value => { saved.push(value); }, onEvent: async event => { phases.push(event.phase); } });
   assert.equal(saved.length, 1);
   assert.equal(saved[0].text, "The person asked six long questions.");
@@ -318,6 +319,9 @@ test("a long history is compacted: the summary and its last turn are saved, and 
   const kept = turns.slice(turns.findIndex(turn => turn.turnId === saved[0].throughTurnId) + 1);
   assert.ok(kept.length > 0 && kept.length < turns.length);
   const [request] = f.streamed;
+  // The conversation's system prompt still leads the model's instructions after the compaction.
+  assert.equal(request.messages[0].role, "system");
+  assert.ok(request.messages[0].content.startsWith(`${systemPrompt}\n\n`), "The system prompt survives compaction");
   assert.match(request.messages[0].content, /Summary of the earlier part of this conversation[^]*The person asked six long questions\./u);
   assert.deepEqual(request.messages.slice(0, -1).filter(message => message.role === "user").map(message => message.content),
     [...kept.map(turn => turn.user.text), "Next question"]);
