@@ -2741,6 +2741,64 @@ for (const [kind, stop, expected] of [
   });
 }
 
+// With a real grace for a failure's details (500 ms, as a host sets it), a stop's ending is never held for them.
+test("a stop's own ending is not held for the details of a failure Codex reported before it", { timeout: 3000 }, async t => {
+  const checkpoints = [];
+  const f = await receiptFixture({ failureDetailGraceMs: 500, checkpoint: async (_id, input) => { checkpoints.push(input); } });
+  t.after(() => f.owner.clearSessionRecoveryTimers(f.sessionId));
+  f.run.providerStatus = "failed";
+  f.history = [turn(f.turnId, "failed")];
+  f.observe();
+  f.emit({ method: "turn/completed", params: { threadId: f.threadId, turn: { id: f.turnId, status: "failed" } } });
+  await f.drain();
+  assert.equal(f.owner.finalizingTimers.size, 1, "The failure's details are awaited");
+  const stop = conversationStop({ surface: "app" });
+  f.provider.readThreadStatus = async () => ({ status: "active", turnId: f.turnId });
+  f.provider.interruptTurn = async () => ({});
+  f.provider.interruptionOutcome = () => "";
+  await f.owner.interruptTurn(f.sessionId, {}, controlContext(f, { stop }));
+  assert.deepEqual(checkpoints.map(checkpoint => checkpoint.turnOutcome), ["interrupted"], "The stop settles at once");
+  assert.equal(f.run.error, stop.message);
+});
+
+test("Codex's report of a turn the shutdown stopped keeps service_restart and is not held for failure details", { timeout: 3000 }, async t => {
+  const checkpoints = [];
+  const f = await receiptFixture({ failureDetailGraceMs: 500, checkpoint: async (_id, input) => { checkpoints.push(input); } });
+  t.after(() => f.owner.clearSessionRecoveryTimers(f.sessionId));
+  f.run.providerStatus = "interrupted";
+  f.history = [turn(f.turnId, "interrupted")];
+  f.provider.interruptionOutcome = () => "service_restart";
+  f.observe();
+  f.emit({ method: "turn/completed", params: { threadId: f.threadId, turn: { id: f.turnId, status: "interrupted" } } });
+  await f.drain();
+  assert.deepEqual(checkpoints.map(checkpoint => checkpoint.turnOutcome), ["service_restart"]);
+  assert.equal(f.owner.finalizingTimers.size, 0);
+});
+
+for (const [kind, stop] of [["the application", conversationStop({ surface: "app" })],
+  ["the time limit", conversationStop(undefined, { timeLimit: true })]]) {
+  test(`Codex's report of a turn ${kind} stopped settles it at once, not held for failure details`, { timeout: 3000 }, async t => {
+    const checkpoints = [];
+    const f = await receiptFixture({ failureDetailGraceMs: 500, checkpoint: async (_id, input) => { checkpoints.push(input); } });
+    t.after(() => f.owner.clearSessionRecoveryTimers(f.sessionId));
+    f.observe();
+    f.provider.readThreadStatus = async () => ({ status: "active", turnId: f.turnId });
+    f.provider.interruptionOutcome = () => "interrupted";
+    let atReport = -1;
+    f.provider.interruptTurn = async () => {
+      f.run.providerStatus = "interrupted";
+      f.history = [turn(f.turnId, "interrupted")];
+      f.emit({ method: "turn/completed", params: { threadId: f.threadId, turn: { id: f.turnId, status: "interrupted" } } });
+      await f.drain();
+      atReport = checkpoints.length;
+      return {};
+    };
+    await f.owner.interruptTurn(f.sessionId, {}, controlContext(f, { stop }));
+    assert.equal(atReport, 1, "Codex's own report of the stopped turn settles it");
+    assert.deepEqual([checkpoints[0]?.turnOutcome, f.run.error, f.run.stopped?.by], ["interrupted", stop.message, stop.stopped.by]);
+  });
+}
+
 test("a native stop outcome rereads the run after its history read and leaves an adopted successor running", async () => {
   const notices = [];
   const checkpoints = [];

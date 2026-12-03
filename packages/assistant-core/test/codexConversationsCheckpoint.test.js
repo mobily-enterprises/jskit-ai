@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createCodexConversationCommands } from "../src/server/conversation/codexConversations.js";
+import { conversationStop } from "../src/server/conversation/index.js";
 
-const turnOutcomes = { USER_CANCELLED: "user_cancelled" };
+const turnOutcomes = { USER_CANCELLED: "user_cancelled", INTERRUPTED: "interrupted", SERVICE_RESTART: "service_restart" };
 
 function persistentConversationFixture() {
   const checkpoints = [];
@@ -46,6 +47,22 @@ test("a temporary turn the person stops reaches its checkpoint as user cancelled
   f.completed("completed");
   assert.equal(f.checkpoints[1].turnOutcome, "");
 });
+
+// The checkpoint's outcome follows who or what stopped the turn, as a runtime turn's does: only a person's Stop is a
+// user's cancel.
+for (const [kind, stop, expected] of [
+  ["a person", conversationStop({ actor: { id: "kim", displayName: "Kim Ito" } }), "user_cancelled"],
+  ["the application", conversationStop({ surface: "app" }), "interrupted"],
+  ["the time limit", conversationStop(undefined, { timeLimit: true }), "interrupted"],
+  ["the shutdown", conversationStop(undefined), "service_restart"]
+]) {
+  test(`a temporary turn stopped by ${kind} reaches its checkpoint as ${expected}`, async () => {
+    const f = persistentConversationFixture();
+    f.startTurn();
+    await f.commands.stopCodexAppServerConversation("session", { conversationId: "thread", persistent: true }, {}, { stop });
+    assert.deepEqual(f.checkpoints.map(checkpoint => checkpoint.turnOutcome), [expected]);
+  });
+}
 
 test("closing temporary conversations leaves the turn outcome to its status", async () => {
   const f = persistentConversationFixture();
