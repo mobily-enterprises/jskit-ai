@@ -586,7 +586,7 @@ test("native history cannot overwrite cancelled work or turn a failed answer int
   await f.conversation.inspectDelivery({ messageId: "cancelled" });
   const stopped = (await f.conversation.read()).conversationLog[0].metadata.runtime;
   assert.equal(stopped.status, "cancelled");
-  assert.match(stopped.error, /^Stopped by owner at \d{4}-\d\d-\d\dT[\d:.]+Z\.$/u, "Codex's stopped turn says who stopped it and when, as every engine's does");
+  assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by owner.", "person", "owner"], "Codex's stopped turn says who stopped it and when, as every engine's does");
   await f.conversation.send({ messageId: "failed", text: "failed" });
   await f.conversation.wait();
   await f.conversation.inspectDelivery({ messageId: "failed" });

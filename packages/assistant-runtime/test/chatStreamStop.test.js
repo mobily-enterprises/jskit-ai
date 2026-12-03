@@ -15,13 +15,16 @@ async function* runsUntilStopped(_body, signal, model) {
   });
 }
 
-// A person's Stop: its stream error keeps the code clients branch on, and says who stopped the turn and when (the
-// signed-in person of the Stop request, and the stop's UTC moment, which the browser shows in its own time zone).
+// A person's Stop: its stream error keeps the code clients branch on, says who stopped the turn, and carries who and
+// when as fields (the signed-in person of the Stop request, and the stop's UTC moment, which the browser shows in its
+// own time zone). Its sentence holds no time.
 function stoppedByAva(error, before) {
   assert.equal(error.code, "assistant_stream_aborted");
-  const [, time] = /^Stopped by Ava Moretti at (\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)\.$/u.exec(error.message) || [];
-  assert.ok(time && Date.parse(time) >= before && Date.parse(time) <= Date.now(), error.message);
-  assert.deepEqual([error.messageCode, error.messageParams], ["assistant.conversation.stoppedBy", { name: "Ava Moretti", time }]);
+  assert.deepEqual([error.message, error.messageCode, error.messageParams], ["Stopped by Ava Moretti.", "assistant.conversation.stoppedBy",
+    { name: "Ava Moretti" }]);
+  const { by, name, at } = error.stopped || {};
+  assert.deepEqual([by, name], ["person", "Ava Moretti"]);
+  assert.ok(Date.parse(at) >= before && Date.parse(at) <= Date.now(), at);
 }
 
 // Closes a stream's request in its browser, as a closed tab or a dropped connection does, and waits until the
@@ -70,7 +73,7 @@ test("Stop after its stream has closed still stops the server's turn, and its re
   const replayed = await f.stream(request).ended;
   assert.deepEqual([replayed.at(-2).code, replayed.at(-1).status], ["assistant_stream_aborted", "aborted"], JSON.stringify(replayed));
   stoppedByAva(replayed.at(-2), before);
-  assert.match((await f.savedTurnErrors())[0], /^Stopped by Ava Moretti at /u, "The conversation's saved turn says the same");
+  assert.deepEqual(await f.savedTurnErrors(), ["Stopped by Ava Moretti."], "The conversation's saved turn says the same");
 });
 
 test("Stop also stops a message waiting for its conversation's running turn: it never runs, and its replay says it was stopped", async t => {

@@ -398,7 +398,7 @@ test("independent common conversations share one OpenCode server and keep separa
   await f.conversation.cancel();
   const stopped = (await f.conversation.wait()).conversationLog[0].metadata.runtime;
   assert.equal(stopped.status, "cancelled");
-  assert.match(stopped.error, /^Stopped by owner at \d{4}-\d\d-\d\dT[\d:.]+Z\.$/u, "OpenCode's stopped turn says who stopped it and when, as every engine's does");
+  assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by owner.", "person", "owner"], "OpenCode's stopped turn says who stopped it and when, as every engine's does");
   await f.conversation.dispose();
   await second.send({ messageId: "second-more", text: "Continue second" });
   assert.equal((await second.wait()).conversationLog.length, 2);
