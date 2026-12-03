@@ -26,7 +26,7 @@ import {
   updatePatternPackageJsonContents,
   validateReleaseState
 } from "./manifests.mjs";
-import { createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles } from "./npm-publication.mjs";
+import { assertGitModes, createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles } from "./npm-publication.mjs";
 
 // The release target is the working directory (or --cwd). Its publishable
 // packages are every non-private package among the root, its workspaces and
@@ -238,7 +238,8 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     const versions = new Map(current);
     const selected = new Map();
     const configPath = String(process.env.NPM_TOKEN || "").trim() ? await createNpmUserConfig(registry, directory, staged) : "";
-    const inspection = createPublicationInspection({ directory, registry, configPath });
+    // The staged copy packs with Git's modes, so a checkout's umask neither changes a package nor what it publishes.
+    const inspection = createPublicationInspection({ directory, registry, configPath, gitModes: true });
 
     await assertNoNewerVersions(staged, inspection);
 
@@ -322,8 +323,12 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
             await rm(destination, { force: true });
             await symlink(await readlink(stagedFile), destination);
           } else {
+            // A file the checkout has keeps its mode there, as its umask made it, with the staged file's executable bits
+            // (the one part of a mode Git records); a new one takes the staged one's.
+            const kept = await lstat(destination).then(existing => existing.isFile() ? existing.mode & 0o7777 : null, () => null);
+            const executable = (info.mode & 0o100) !== 0;
             await cp(stagedFile, destination);
-            await chmod(destination, info.mode & 0o7777);
+            await chmod(destination, kept === null ? info.mode & 0o7777 : executable ? kept | (kept & 0o444) >> 2 : kept & ~0o111);
           }
         }
       }
@@ -561,6 +566,7 @@ async function publishRelease(records, { cwd: repoRoot, registry }, carried = nu
     await assertNoNewerVersions(records, inspection);
     const tarballs = carried ? await committedTarballs(repoRoot, records, carried) : new Map();
     const plan = await planPublication(order.map(name => recordsByName.get(name)), { inspection, tarballs });
+    for (const entry of plan.filter(entry => entry.state !== "skip")) await assertGitModes(entry.tarball, `${entry.name}@${entry.version}`);
     const upload = (entry, tag) => runNpm(["publish", entry.tarball, "--access", "public", "--tag", tag, ...npmArgs]);
     await uploadInDependencyOrder(plan.filter(entry => entry.state !== "skip" && entry.name !== CATALOG_PACKAGE), recordsByName,
       entry => upload(entry, "latest"));

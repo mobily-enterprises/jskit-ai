@@ -1,6 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFile, lstat, mkdtemp, readdir, readFile, readlink } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdtemp, readdir, readFile, readlink } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { list } from "tar";
@@ -129,11 +129,42 @@ async function inParallel(items, work, limit = REGISTRY_CONCURRENCY) {
   return results;
 }
 
-// A file's state as snapshots record it: a link's target, or a file's permission bits and SHA-512.
+// A file's mode as Git records it, and as a release packs it: 755 when its owner may run it, else 644, whatever the
+// checkout's umask made it (a Vibe64 session's 0007 leaves files 640).
+function gitMode(mode) {
+  return mode & 0o100 ? 0o755 : 0o644;
+}
+
+// A file's state as snapshots record it: a link's target, or a file's Git mode and SHA-512.
 async function fileState(file) {
   const info = await lstat(file);
   return info.isSymbolicLink() ? `link:${await readlink(file)}`
-    : `${info.mode & 0o7777}:${createHash("sha512").update(await readFile(file)).digest("base64")}`;
+    : `${gitMode(info.mode)}:${createHash("sha512").update(await readFile(file)).digest("base64")}`;
+}
+
+// Gives every file under `root` (its installed dependencies and Git's own files left out) its Git mode, so a pack of
+// a staged copy holds the modes Git records.
+async function withGitModes(root) {
+  for (const name of await listFiles(root, "", [])) {
+    const file = path.join(root, name);
+    const info = await lstat(file);
+    if (info.isFile() && (info.mode & 0o7777) !== gitMode(info.mode)) await chmod(file, gitMode(info.mode));
+  }
+}
+
+/**
+ * Refuses a tarball holding a file whose mode is not one Git records (644, or 755 for an executable): a package
+ * packed from a checkout with another umask would publish files others cannot read.
+ * @param {string} tarball
+ * @param {string} spec The package and version, for the refusal.
+ */
+async function assertGitModes(tarball, spec) {
+  for (const [name, entry] of await archiveContents(tarball)) {
+    if (entry.type !== "SymbolicLink" && ![0o644, 0o755].includes(entry.mode)) {
+      throw new Error(`${spec}: ${name} would be published with mode ${entry.mode.toString(8)}, not 644 or 755. Publish from ` +
+        "the release preparation (jskit-release publish prepares and packs it), or give the checkout's files Git's modes.");
+    }
+  }
 }
 
 // Directory snapshots invalidate only invocation-local pack reuse. Equality with
@@ -160,7 +191,8 @@ function sameSnapshot(left, right) {
   return left.size === right.size && [...left].every(([name, value]) => right.get(name) === value);
 }
 
-function createPublicationInspection({ directory, registry, configPath = "", env = process.env }) {
+// `gitModes`: the packages are in a staged copy, whose files are given their Git modes before each pack.
+function createPublicationInspection({ directory, registry, configPath = "", env = process.env, gitModes = false }) {
   const registryArgs = ["--registry", registry, "--workspaces=false", "--cache", path.join(directory, "npm-cache"), "--offline=false"];
   if (configPath) registryArgs.push("--userconfig", configPath);
   const metadata = new Map();
@@ -218,6 +250,7 @@ function createPublicationInspection({ directory, registry, configPath = "", env
   }
 
   async function pack(record) {
+    if (gitModes) await withGitModes(record.dir);
     const snapshot = await snapshotFiles(record.dir);
     const previous = candidates.get(record.dir);
     if (previous && sameSnapshot(previous.snapshot, snapshot)) {
@@ -251,6 +284,7 @@ function createPublicationInspection({ directory, registry, configPath = "", env
     const pending = [];
     for (const record of records) {
       if (record.packageJson.jskitRelease?.pack) continue;
+      if (gitModes) await withGitModes(record.dir);
       const previous = candidates.get(record.dir);
       if (!previous || !sameSnapshot(previous.snapshot, await snapshotFiles(record.dir))) pending.push(record);
     }
@@ -332,4 +366,4 @@ async function planPublication(records, options) {
   return plan;
 }
 
-export { createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles };
+export { assertGitModes, createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles };
