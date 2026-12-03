@@ -1682,7 +1682,10 @@ record says it too. `cancel()` names the signed-in person of the handle's
 their email or id, which everyone who sees the conversation would read: a person
 without one is "someone". The name comes from the server's context, never from
 `cancel()`'s input. The application's time limit stops a turn with its own stop,
-and a turn a failure ends records that failure, never anyone's stop. Who and when are fields, never read back from the
+and a turn a failure ends records that failure, never anyone's stop. Codex's own
+turn outcome, which a host's checkpoint receives, follows the stop: only a
+person's Stop is `user_cancelled`; the application's Stop, its time limit and a
+failure are `interrupted`, and its shutdown is `service_restart`. Who and when are fields, never read back from the
 sentence: the turn's `metadata.runtime`, the snapshot and the `settled` event
 carry `stopped: { by, name?, at }`, with the sentence as `error` and its code:
 

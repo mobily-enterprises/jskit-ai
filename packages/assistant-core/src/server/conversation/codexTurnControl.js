@@ -31,9 +31,14 @@ export function createCodexTurnControl({
   turnState
 }) {
 
-  // A Stop cancels the turn; a failure that ends it (a turn ending with no `stopped`, see turnEnding) interrupts it.
+  // Codex's own turn outcome, which a host's checkpoint shows, follows who or what ended the turn: only a person's Stop
+  // is a user's cancel; the application's shutdown is a restart (SERVICE_RESTART); the application's own Stop, its time
+  // limit and a failure (a turn ending with no `stopped`, see turnEnding) interrupt it. A Stop with no stop given (an
+  // owner's caller that passes none) stays a user's cancel.
   function stopOutcome(stop) {
-    return stop && !stop.stopped ? turnOutcomes.INTERRUPTED : turnOutcomes.USER_CANCELLED;
+    if (!stop) return turnOutcomes.USER_CANCELLED;
+    if (stop.stopped?.by === "person") return turnOutcomes.USER_CANCELLED;
+    return stop.stopped?.by === "shutdown" ? turnOutcomes.SERVICE_RESTART : turnOutcomes.INTERRUPTED;
   }
 
   async function interruptCodexAppServerTurn(sessionId, input, context = {}) {

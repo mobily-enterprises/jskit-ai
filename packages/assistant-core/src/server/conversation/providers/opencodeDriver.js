@@ -162,8 +162,8 @@ export function createOpenCodeConversationDriver({
         sendNative: async (input, context) => owner.runPreparedConversationTurn(await preparation.turn(input, context)),
         readNative: async (input, context) => owner.readPreparedConversation(await preparation.existing(input, context), input),
         waitNative: async (input, context) => owner.waitPreparedConversationTurn(await preparation.existing(input, context), input),
-        cancel: async (input, context) => owner.stopPreparedConversation(await preparation.existing(input, context), input,
-          conversationStop(context)),
+        cancel: async (input, context, stop) => owner.stopPreparedConversation(await preparation.existing(input, context), input,
+          stop || conversationStop(context)),
         deleteConversation: async (input, context) => owner.deletePreparedConversation(
           await preparation.existing(input, context, { operation: "delete" }), input),
         disposeOpening: () => disposeNative({ native: supplied, options: openingContext })

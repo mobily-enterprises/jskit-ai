@@ -96,7 +96,8 @@ export function unsupportedScopedConversation() {
  * @param {ScopedNativeCall} owner.sendNative
  * @param {ScopedNativeCall} owner.readNative
  * @param {ScopedNativeCall} owner.waitNative
- * @param {ScopedNativeCall} owner.cancel
+ * @param {(input: Record<string, any>, context: Record<string, any>, stop?: object) => Promise<any>} owner.cancel The run
+ *   owner's stop, given the stop the runtime gives (conversationStop).
  * @param {ScopedNativeCall} owner.deleteConversation
  * @param {() => Promise<any>} owner.disposeOpening
  */
@@ -119,9 +120,9 @@ export function createScopedConversationHandle({ conversationId, sendNative, rea
     return waitNative(inputFor(input), context);
   }
 
-  /** Stops the native conversation's turn. */
-  async function cancelScoped({ input, context }) {
-    return cancel(inputFor(input), context);
+  /** Stops the native conversation's turn, with the stop the runtime gives (conversationStop). */
+  async function cancelScoped({ input, context, stop }) {
+    return cancel(inputFor(input), context, stop);
   }
 
   /** Deletes the conversation when given its input, or releases only the opening. */

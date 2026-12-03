@@ -283,7 +283,8 @@ export function createCodexTurnEndings({
     if (!resolvedOutcome) {
       if (normalizedStatus === "interrupted") {
         const recorded = provider ? provider.interruptionOutcome(normalizedThreadId, normalizedTurnId) : "";
-        if ([turnOutcomes.USER_CANCELLED, turnOutcomes.CONTROL_RECONFIGURATION].includes(recorded)) resolvedOutcome = recorded;
+        // A Stop's own outcome (see the turn control's stopOutcome) holds, including the shutdown's restart.
+        if ([turnOutcomes.USER_CANCELLED, turnOutcomes.CONTROL_RECONFIGURATION, turnOutcomes.SERVICE_RESTART].includes(recorded)) resolvedOutcome = recorded;
         // The previous server's shutdown stopped this turn: a restart, not a failure.
         else if (codexAppServerAgentRun(await runtime.getSession(normalizedSessionId))?.stoppedByShutdownTurnId === normalizedTurnId) {
           resolvedOutcome = turnOutcomes.SERVICE_RESTART;
@@ -320,7 +321,8 @@ export function createCodexTurnEndings({
     const key = output.resultFinalizationKey(normalizedSessionId, normalizedThreadId, normalizedTurnId);
     const pendingTimer = journal.finalizingTimers.get(key);
     const pendingDetail = pendingTimer?.failureDetail;
-    if (failureDetailGraceMs > 0 && !failureDetailReady && (deferFailureDetails || pendingDetail) &&
+    // A Stop's own ending is never held for a failure's details.
+    if (failureDetailGraceMs > 0 && !failureDetailReady && !stopped && (deferFailureDetails || pendingDetail) &&
         ![turnOutcomes.USER_CANCELLED, turnOutcomes.CONTROL_RECONFIGURATION].includes(resolvedOutcome)) {
       if (!pendingDetail) {
         scheduleCodexAppServerFinalizingRecovery(normalizedSessionId, normalizedThreadId, normalizedTurnId, {

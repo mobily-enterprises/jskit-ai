@@ -315,7 +315,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
         sendNative: (input, context) => owner.startConversationTurn(sessionId, input, context),
         readNative: (input, context) => owner.readConversation(sessionId, input, context),
         waitNative: (input, context) => owner.waitForConversationTurn(sessionId, input, context),
-        cancel: (input, context) => owner.stopConversation(sessionId, input, context, { stop: conversationStop(context) }),
+        cancel: (input, context, stop) => owner.stopConversation(sessionId, input, context, { stop: stop || conversationStop(context) }),
         deleteConversation: (input, context) => owner.deleteConversation(sessionId, input, context),
         // Runtime shutdown retains the parent's cleanup receipt. Explicit
         // scoped deletion above owns native deletion and its proof.
