@@ -11,8 +11,9 @@ const scheduler = { surface: "jobs" };
 
 // A conversation whose model never answers, so its turn works until something stops it. Every context given may
 // open it.
-async function workingTurn(t, sender, ...others) {
+async function workingTurn(t, sender, others = [], { limits } = {}) {
   const allowed = new Set([sender, ...others]);
+  const reasons = [];
   const storage = createMemoryConversationStorage();
   const started = Promise.withResolvers();
   const connections = createAiConnectionResolver({
@@ -21,10 +22,13 @@ async function workingTurn(t, sender, ...others) {
     } },
     authorize: context => allowed.has(context) ? { applicationId: "test-app", subjectId: "owner" } : null
   });
-  const runtime = createConversationRuntime({ storage, connections, authorize: ({ context }) => allowed.has(context),
+  const runtime = createConversationRuntime({ storage, connections, authorize: ({ context }) => allowed.has(context), ...(limits ? { limits } : {}),
     fetch: (_url, init) => {
       started.resolve();
-      return new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true }));
+      return new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => {
+        reasons.push(init.signal.reason);
+        reject(init.signal.reason);
+      }, { once: true }));
     } });
   let closed = false;
   t.after(() => closed || runtime.close());
@@ -33,7 +37,7 @@ async function workingTurn(t, sender, ...others) {
   await conversation.subscribe(event => events.push(event));
   const receipt = await conversation.send({ messageId: "book", text: "Book Friday at ten." });
   await started.promise;
-  return { runtime, storage, conversation, events, turnId: receipt.turnId, close: async () => { closed = true; await runtime.close(); } };
+  return { runtime, storage, conversation, events, reasons, turnId: receipt.turnId, close: async () => { closed = true; await runtime.close(); } };
 }
 
 // A stop's moment: a UTC instant from the stop itself, between `before` and now, carried as a field for a client to
@@ -48,7 +52,7 @@ const shown = state => ({ error: state.error, errorMessageCode: state.errorMessa
   stopped: state.stopped });
 
 test("a person's Stop says who stopped the turn, and carries who and when as fields, from the Stop's own signed-in person", async t => {
-  const f = await workingTurn(t, ava, ben);
+  const f = await workingTurn(t, ava, [ben]);
   const before = Date.now();
   // Ben stops Ava's turn: the stop names Ben, the person its request was signed in as, never a name it was sent.
   const stopper = await f.runtime.open({ id: "one", context: ben });
@@ -74,8 +78,37 @@ test("a person named like the application is still a person: who stopped a turn 
     ["Stopped by the application.", "assistant.conversation.stoppedBy", "person", "the application"]);
 });
 
+test("a person with no display name is someone: no email or id is ever shown to the others who see the conversation", async t => {
+  const unnamed = { actor: { id: "user-7", email: "kim@example.test" }, surface: "app" };
+  const f = await workingTurn(t, unnamed);
+  await f.conversation.cancel();
+  const snapshot = await f.conversation.read();
+  assert.deepEqual([snapshot.error, snapshot.errorMessageCode, snapshot.stopped.by, snapshot.stopped.name],
+    ["Stopped by someone.", "assistant.conversation.stoppedBySomeone", "person", undefined]);
+  const saved = JSON.stringify(snapshot);
+  assert.equal(saved.includes("kim@example.test") || saved.includes("user-7"), false, "Neither the email nor the id is shown");
+});
+
+test("the application's time limit ends the turn with the time limit's stop, which its engine hears", async t => {
+  const timeoutMs = 10_000;
+  const setTimer = globalThis.setTimeout;
+  let deadline = null;
+  t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
+    if (deadline || delay !== timeoutMs) return setTimer(callback, delay, ...args);
+    deadline = () => callback(...args);
+    return setTimer(() => {}, 0);
+  });
+  const f = await workingTurn(t, ava, [], { limits: { timeoutMs } });
+  deadline();
+  await f.conversation.wait();
+  // The engine's call ends with the time limit's stop, never a plain error an engine would read as its sender's Stop.
+  assert.deepEqual([f.reasons[0]?.message, f.reasons[0]?.stopped?.by], ["The conversation request exceeded its time limit.", "timeLimit"]);
+  const runtime = (await f.conversation.read()).conversationLog[0].metadata.runtime;
+  assert.deepEqual([runtime.error, runtime.stopped?.by], ["The conversation request exceeded its time limit.", "timeLimit"]);
+});
+
 test("a stop no person made says what stopped it: the application, its time limit, or its shutdown", async t => {
-  const byApplication = await workingTurn(t, ava, scheduler);
+  const byApplication = await workingTurn(t, ava, [scheduler]);
   const before = Date.now();
   await (await byApplication.runtime.open({ id: "one", context: scheduler })).cancel();
   const application = await byApplication.conversation.read();

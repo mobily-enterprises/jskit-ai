@@ -11,6 +11,8 @@ test("a stopped turn shows who stopped it and when, in the viewer's own time zon
   assert.match(shown, /^Dec 3, 2026, 6:41\sPM$/u, "Tokyo reads 09:41 UTC as 6:41 PM");
   assert.equal(failureMessage({ message: "Stopped by Ava Moretti.", messageCode: "assistant.conversation.stoppedBy",
     messageParams: { name: "Ava Moretti" }, stopped: { by: "person", name: "Ava Moretti", at } }), `Stopped by Ava Moretti at ${shown}.`);
+  assert.equal(failureMessage({ message: "Stopped by someone.", messageCode: "assistant.conversation.stoppedBySomeone",
+    stopped: { by: "person", at } }), `Stopped by someone at ${shown}.`, "A person with no display name is someone");
   assert.equal(failureMessage({ message: "Stopped by the application.", messageCode: "assistant.conversation.stoppedByApplication",
     stopped: { by: "application", at } }), `Stopped by the application at ${shown}.`);
   assert.equal(failureMessage({ message: "Stopped when the application shut down.", messageCode: "assistant.conversation.stoppedOnClose",

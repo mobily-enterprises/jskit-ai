@@ -358,7 +358,7 @@ test("Cancel stops observed Codex work without implicitly pausing its standalone
   assert.equal(stopped.status, "ready");
   // Work no turn of this runtime runs (Codex's own goal turn) stops with the same sentence and fields as any turn.
   assert.deepEqual([stopped.error, stopped.errorMessageCode, stopped.stopped?.by, stopped.stopped?.name],
-    ["Stopped by owner.", "assistant.conversation.stoppedBy", "person", "owner"]);
+    ["Stopped by someone.", "assistant.conversation.stoppedBySomeone", "person", undefined]);
   assert.equal((await f.conversation.readGoal()).status, "active");
   assert.equal((await f.conversation.read()).conversationLog.some(turn => turn.user || turn.system), false);
   assert.deepEqual((await f.trace()).filter(row => row.method === "thread/goal/set").map(row => row.params.status), ["active"]);
@@ -583,6 +583,26 @@ test("a native completed goal cannot certify an application tool with an unknown
   assert.equal(trace.some(row => row.method === "thread/inject_items" || row.method === "thread/goal/set"), false);
 });
 
+// The runtime's time limit stops a Codex turn: Codex's own saved run state says so, never a person or the shutdown.
+test("a Codex turn the time limit stops says the time limit in Codex's own run state", async t => {
+  const timeoutMs = 10_000;
+  const setTimer = globalThis.setTimeout;
+  let deadline = null;
+  t.mock.method(globalThis, "setTimeout", (callback, delay, ...args) => {
+    if (deadline || delay !== timeoutMs) return setTimer(callback, delay, ...args);
+    deadline = () => callback(...args);
+    return setTimer(() => {}, 0);
+  });
+  const f = await fixture(t, { context: { actor: { id: "owner", displayName: "Ava Moretti" } }, limits: { timeoutMs } });
+  await f.conversation.send({ messageId: "limited", text: "steering" });
+  assert.equal(typeof deadline, "function", "The request armed its deadline with the configured time limit");
+  deadline();
+  const snapshot = await f.conversation.wait();
+  assert.equal(snapshot.conversationLog[0].metadata.runtime.stopped?.by, "timeLimit");
+  const run = await f.storage.read("conversation", async transaction => (await transaction.readMetadata()).runtime.binding.codexAppServerRun);
+  assert.deepEqual([run.error, run.stopped?.by], ["The conversation request exceeded its time limit.", "timeLimit"]);
+});
+
 test("native history cannot overwrite cancelled work or turn a failed answer into success", async t => {
   const f = await fixture(t, { context: { actor: { id: "owner" } } });
   await f.conversation.send({ messageId: "cancelled", text: "steering" });
@@ -590,7 +610,10 @@ test("native history cannot overwrite cancelled work or turn a failed answer int
   await f.conversation.inspectDelivery({ messageId: "cancelled" });
   const stopped = (await f.conversation.read()).conversationLog[0].metadata.runtime;
   assert.equal(stopped.status, "cancelled");
-  assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by owner.", "person", "owner"], "Codex's stopped turn says who stopped it and when, as every engine's does");
+  assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by someone.", "person", undefined], "Codex's stopped turn says who stopped it and when, as every engine's does");
+  // Codex's own saved run state says the same: a person's Stop through the runtime's handle, never the shutdown.
+  const run = await f.storage.read("conversation", async transaction => (await transaction.readMetadata()).runtime.binding.codexAppServerRun);
+  assert.deepEqual([run.error, run.stopped?.by], ["Stopped by someone.", "person"], "Codex's run state names the Stop's person");
   await f.conversation.send({ messageId: "failed", text: "failed" });
   await f.conversation.wait();
   await f.conversation.inspectDelivery({ messageId: "failed" });

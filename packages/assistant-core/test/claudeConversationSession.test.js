@@ -802,7 +802,7 @@ test("Claude cancellation waits for an application effect after closing the nati
   await stopping;
   const result = await f.conversation.read();
   assert.equal(result.conversationLog[0].metadata.runtime.status, "cancelled");
-  assert.deepEqual([result.conversationLog[0].metadata.runtime.error, result.conversationLog[0].metadata.runtime.stopped?.by, result.conversationLog[0].metadata.runtime.stopped?.name], ["Stopped by owner.", "person", "owner"], "Claude's stopped turn says who stopped it and when, as every engine's does");
+  assert.deepEqual([result.conversationLog[0].metadata.runtime.error, result.conversationLog[0].metadata.runtime.stopped?.by, result.conversationLog[0].metadata.runtime.stopped?.name], ["Stopped by someone.", "person", undefined], "Claude's stopped turn says who stopped it and when, as every engine's does");
   assert.equal(result.conversationLog[0].metadata.applicationTools.at(-1).result.result.result.value, 42);
   assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
 });

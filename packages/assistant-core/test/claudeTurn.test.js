@@ -2847,6 +2847,24 @@ test("a person's Stop of a running command keeps Claude's process and its backgr
   assert.deepEqual([f.entry.turn.error, f.entry.turn.stopped?.by, f.entry.turn.stopped?.name], ["Stopped by Kim Ito.", "person", "Kim Ito"]);
 });
 
+// The runtime ends a command it runs by aborting it: a stop's reason (its time limit) says that stop on Claude's own
+// turn record, and a reason that is no stop (a failure) says no one stopped it, never the command's person.
+test("Claude records the time limit's stop, and no one's stop for a failure, on its own turn record", async t => {
+  const limit = { message: "The conversation request exceeded its time limit.", stopped: { by: "timeLimit", at: new Date().toISOString() } };
+  for (const [name, reason, expected] of [
+    ["limited", Object.assign(new Error(limit.message), { stopped: limit.stopped }), [limit.message, "timeLimit"]],
+    ["failed", new Error("An application effect failed."), ["", undefined]]
+  ]) {
+    const f = await claudeSuppliedToolFixture(t);
+    const command = { ...f.command(name), context: { ...f.context, actor: { id: "kim", displayName: "Kim Ito" } } };
+    const running = f.owner.run(f.control, command, f.options);
+    while (!f.accepted.length) await new Promise(resolve => setImmediate(resolve));
+    f.signal.abort(reason);
+    await running.catch(() => {});
+    assert.deepEqual([f.entry.turn.error, f.entry.turn.stopped?.by], expected, `${name}: Claude's turn record`);
+  }
+});
+
 test("Claude failed Stop retains cleanup for an explicit retry without a hidden second attempt", async t => {
   const f = await claudeSuppliedToolFixture(t);
   const running = f.owner.run(f.control, f.command("stop-retry"), f.options);

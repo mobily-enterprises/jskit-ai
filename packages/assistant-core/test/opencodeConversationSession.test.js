@@ -398,7 +398,7 @@ test("independent common conversations share one OpenCode server and keep separa
   await f.conversation.cancel();
   const stopped = (await f.conversation.wait()).conversationLog[0].metadata.runtime;
   assert.equal(stopped.status, "cancelled");
-  assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by owner.", "person", "owner"], "OpenCode's stopped turn says who stopped it and when, as every engine's does");
+  assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by someone.", "person", undefined], "OpenCode's stopped turn says who stopped it and when, as every engine's does");
   await f.conversation.dispose();
   await second.send({ messageId: "second-more", text: "Continue second" });
   assert.equal((await second.wait()).conversationLog.length, 2);
@@ -1332,10 +1332,10 @@ async function boundToolFixture(t, { runInContext, monitorRunInContext, monitorC
       }
     } });
     handles.push(handle);
-    function send(messageId, message, tools = true, steering = false) {
+    function send(messageId, message, tools = true, steering = false, { signal = new AbortController().signal, context = {} } = {}) {
       const accepted = Promise.withResolvers(), committed = Promise.withResolvers();
-      const command = { input: { messageId, nativeMessage: { messageId, message } }, context: {},
-        signal: new AbortController().signal, deliveryCommitted: committed.promise,
+      const command = { input: { messageId, nativeMessage: { messageId, message } }, context,
+        signal, deliveryCommitted: committed.promise,
         beforeDispatch: async identity => { assert.equal(identity.threadId, threadId); assert.ok(threadId); },
         accept: async value => { assert.equal(value.conversationTurn.turnId, messageId); accepted.resolve(value); committed.resolve(); },
         ...(tools ? { tools: { schemas: openCodeApplicationToolSchemas, maximumArgumentBytes: 32000,
@@ -1397,6 +1397,27 @@ test("opted bound OpenCode refuses foreign and retired tool callbacks without in
   assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by Kim Ito.", "person", "Kim Ito"]);
 });
 
+
+// The runtime ends a turn it runs by aborting the command: a stop's reason (its time limit) says that stop on OpenCode's
+// own turn record, and a reason that is no stop (a failure) says no one stopped it, never the command's person.
+test("opted bound OpenCode records the time limit's stop, and no one's stop for a failure, on its own turn record", async t => {
+  const f = await boundToolFixture(t);
+  const person = { actor: { id: "kim", displayName: "Kim Ito" } };
+  const limit = { message: "The conversation request exceeded its time limit.", stopped: { by: "timeLimit", at: new Date().toISOString() } };
+  for (const [name, reason, expected] of [
+    ["limited", Object.assign(new Error(limit.message), { stopped: limit.stopped }), [limit.message, "timeLimit"]],
+    ["failed", new Error("An application effect failed."), ["", undefined]]
+  ]) {
+    const main = await f.open(name, async () => ({}));
+    const abort = new AbortController();
+    const running = main.send(`${name}-words`, "wait", true, false, { signal: abort.signal, context: person });
+    await running.accepted;
+    abort.abort(reason);
+    await running.completion.catch(() => {});
+    const turn = f.owner.turns.get(main.key);
+    assert.deepEqual([turn.error, turn.stopped?.by], expected, `${name}: OpenCode's turn record`);
+  }
+});
 
 test("opted bound OpenCode owned tool failure stops its native turn and preserves the shared peer", async t => {
   const f = await boundToolFixture(t);
