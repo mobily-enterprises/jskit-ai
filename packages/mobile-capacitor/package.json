@@ -22,9 +22,15 @@
     "kind": "runtime",
     "capabilities": {
       "provides": [
-        "mobile.capacitor"
+        "client.mobile",
+        "client.mobile-runtime",
+        "client.mobile-share-in"
       ],
-      "requires": []
+      "requires": [
+        "runtime.config",
+        "runtime.env",
+        "runtime.fastify"
+      ]
     },
     "runtime": {
       "server": {

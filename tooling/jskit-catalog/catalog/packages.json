@@ -2147,9 +2147,15 @@
         "kind": "runtime",
         "capabilities": {
           "provides": [
-            "mobile.capacitor"
+            "client.mobile",
+            "client.mobile-runtime",
+            "client.mobile-share-in"
           ],
-          "requires": []
+          "requires": [
+            "runtime.config",
+            "runtime.env",
+            "runtime.fastify"
+          ]
         },
         "runtime": {
           "server": {
@@ -2432,6 +2438,8 @@
             "push.core"
           ],
           "requires": [
+            "runtime.env",
+            "runtime.logger",
             "runtime.resources"
           ]
         },
@@ -2520,6 +2528,9 @@
             "client.push"
           ],
           "requires": [
+            "push.core"
+          ],
+          "installRequires": [
             "push.core"
           ]
         },
@@ -3476,6 +3487,8 @@
             "store-purchases.core"
           ],
           "requires": [
+            "runtime.env",
+            "runtime.logger",
             "runtime.resources",
             "store-purchases.billing"
           ],

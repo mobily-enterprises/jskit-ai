@@ -20,6 +20,8 @@
         "push.core"
       ],
       "requires": [
+        "runtime.env",
+        "runtime.logger",
         "runtime.resources"
       ]
     },

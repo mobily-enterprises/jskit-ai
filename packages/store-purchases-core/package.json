@@ -19,6 +19,8 @@
         "store-purchases.core"
       ],
       "requires": [
+        "runtime.env",
+        "runtime.logger",
         "runtime.resources",
         "store-purchases.billing"
       ],
