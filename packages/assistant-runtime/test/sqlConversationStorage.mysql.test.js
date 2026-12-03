@@ -116,7 +116,7 @@ test("the SQL conversation storage keeps its contract, cache and summary on MySQ
   }
 });
 
-test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, with every migration the package ships", {
+test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, in its own column, with every migration the package ships", {
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
 }, async () => {
   const environment = process.env;
@@ -132,6 +132,12 @@ test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, with every mig
     db = knex({ client: "mysql2", connection: { ...connection, database: databaseName } });
     // The package's migrations as an application's migrate run applies them: every file, in knex's order.
     await db.migrate.latest({ directory: fileURLToPath(new URL("../migrations", import.meta.url)), loadExtensions: [".cjs"] });
+    // The draft has a column of its own, added at the end of the table: widening metadata_json copied the whole table
+    // and held its writes (85 s for 500,000 rows on MariaDB 11.4), while adding a nullable column is instant.
+    const [columns] = await db.raw("SELECT column_name AS name, data_type AS type FROM information_schema.columns " +
+      "WHERE table_schema = ? AND table_name = 'assistant_messages' AND column_name IN ('metadata_json', 'withdrawn_json') ORDER BY column_name",
+    [databaseName]);
+    assert.deepEqual(columns.map(column => [column.name, column.type]), [["metadata_json", "text"], ["withdrawn_json", "longtext"]]);
     store = await createTestAssistantStore(db);
     await largeWithdrawnDraft(store);
   } finally {
