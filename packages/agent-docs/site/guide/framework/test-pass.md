@@ -49,7 +49,9 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   states once.
 - `jskit test --list` prints the files a run takes and their total, and runs
   nothing: the total matches the test files under `tests/`, or a file is named
-  so that node's default pattern leaves it out.
+  so that node's default pattern leaves it out. `npm run verify --list [files]`
+  does the same for the whole Verification
+  ([A check runs once per tree](/guide/framework/typed-features#a-check-runs-once-per-tree)).
 - `jskit test` starts by saying how many files it runs at a time and where that
   number came from (the host's `V64_TEST_CONCURRENCY`, else half the CPUs), and
   ends with its 10 slowest files and tests; each file's time is kept in

@@ -403,9 +403,19 @@ function runNode(args, env) {
  */
 const LIST_OPTION = "--list";
 
+/**
+ * The files a run of `args` in `cwd` would take, without running them or preparing a database (`jskit test --list`'s,
+ * and `jskit verify --list`'s for a part that is `jskit test`).
+ * @param {string[]} args
+ * @param {{ cwd?: string }} [where]
+ */
+export function testFilesOf(args, { cwd = process.cwd() } = {}) {
+  return planTestRuns(args.filter((argument) => argument !== LIST_OPTION && argument !== DATABASES_OPTION), { cwd }).paths;
+}
+
 /** The files a run of `args` would take, and their count, without running them or preparing a database. */
 function listTestFiles(args) {
-  const { paths } = planTestRuns(args.filter((argument) => argument !== LIST_OPTION && argument !== DATABASES_OPTION));
+  const paths = testFilesOf(args);
   process.stdout.write(`${[...paths, `Total: ${paths.length} ${paths.length === 1 ? "file" : "files"}`].join("\n")}\n`);
   return 0;
 }

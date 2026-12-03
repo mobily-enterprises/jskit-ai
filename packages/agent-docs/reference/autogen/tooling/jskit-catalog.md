@@ -503,6 +503,7 @@ Local functions
 
 ### `scripts/testing/command.mjs`
 Exports
+- `testFilesOf(args, { cwd = process.cwd() } = {})`
 - `defaultTestFiles(cwd)`
 - `findTestFiles(patterns, cwd)`
 - `missedTestFiles(defaultFiles, cwd)`
@@ -698,7 +699,8 @@ Exports
 - `verifyInputs({ projectRoot, config, env, nodeVersion })`
 - `readPass(root, key)`
 - `writePass(root, pass)`
-- `runVerify({ projectRoot = process.cwd(), argv = [], env = process.env, nodeVersion = process.version, host = os.hostname(), runCheck = runProjectCheck, runPart = npmPart, print = (line) => process.stdout.write(`${line}\n`), now = Date.now } = {})`
+- `runVerify({ projectRoot = process.cwd(), argv = [], env = process.env, nodeVersion = process.version, host = os.hostname(), runCheck = runProjectCheck, runPart = npmPart, listPart = listPartFiles, print = (line) => process.stdout.write(`${line}\n`), printError = (line) => process.stderr.write(`${line}\n`), now = Date.now } = {})`
+- `listPartFiles({ projectRoot, script, command, files, env })`
 - `ciPassName({ tree, commits })`
 - `recordedCiPass({ name, repository, token, fetch = globalThis.fetch })`
 - `runVerifyPass({ projectRoot = process.cwd(), argv = [], env = process.env, fetch = globalThis.fetch, print = (line) => process.stdout.write(`${line}\n`) } = {})`
@@ -714,4 +716,6 @@ Local functions
 - `namedCheckouts({ projectRoot, config, env })`
 - `npmPart({ script, args, cwd, env })`
 - `passedAlready(pass, file, projectRoot)`
+- `toPosix(file)`
+- `listVerify({ projectRoot, config, words, env, listPart, print, printError })`
 - `parseCommits(argv)`

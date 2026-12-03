@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PROJECT_CHECK, runProjectCheck } from "./project-check.mjs";
+import { testFilesOf } from "./testing/command.mjs";
 
 // `jskit verify`: an app's whole check (its Verification): first the app's JSKIT check (plain `jskit check`'s rules, run
 // here, so no app can leave its JSKIT drift out), then the npm scripts package.json's jskitVerify.parts names, run in
@@ -121,6 +122,7 @@ export function readVerifyConfig(projectRoot) {
     .flatMap((script) => (typeof script === "string" && projectCheckManifests(script)) || []))];
   return Object.freeze({
     parts: Object.freeze(parts), checkParts: Object.freeze(checkParts), checkManifests: Object.freeze(checkManifests),
+    commands: Object.freeze(Object.fromEntries(parts.map(({ script }) => [script, scripts[script]]))),
     settings: Object.freeze([...settings]), checkouts
   });
 }
@@ -308,14 +310,21 @@ function passedAlready(pass, file, projectRoot) {
  * @param {(app: { projectRoot: string, additionalManifests: string[] }) => Promise<{ ok: boolean, report: string }>}
  *   [tools.runCheck] the JSKIT check
  * @param {(part: { script: string, args: string[], cwd: string, env: object }) => number} [tools.runPart]
+ * @param {typeof listPartFiles} [tools.listPart] the files a part would take, or null for a part that can't list them
  * @param {(line: string) => void} [tools.print]
+ * @param {(line: string) => void} [tools.printError]
  * @param {() => number} [tools.now]
  */
 export async function runVerify({
   projectRoot = process.cwd(), argv = [], env = process.env, nodeVersion = process.version, host = os.hostname(),
-  runCheck = runProjectCheck, runPart = npmPart, print = (line) => process.stdout.write(`${line}\n`), now = Date.now
+  runCheck = runProjectCheck, runPart = npmPart, listPart = listPartFiles, print = (line) => process.stdout.write(`${line}\n`),
+  printError = (line) => process.stderr.write(`${line}\n`), now = Date.now
 } = {}) {
   const config = readVerifyConfig(projectRoot);
+  // `npm run verify --list <files>` hands npm's --list to the script as npm_config_list, and only the files as words.
+  if (argv.includes(LIST_OPTION) || env.npm_config_list === "true") {
+    return listVerify({ projectRoot, config, words: argv.filter((word) => word !== LIST_OPTION), env, listPart, print, printError });
+  }
   const log = (line) => print(`jskit verify: ${line}`);
   const last = config.parts.findLastIndex(({ script }) => !config.checkParts.includes(script));
   if (argv.length > 0 && last < 0) {
@@ -382,6 +391,76 @@ export async function runVerify({
   const file = writePass(projectRoot, { key: before.key, host, startedAt, finishedAt: new Date(now()).toISOString(), inputs: before.inputs });
   log(`every part passed: recorded in ${path.relative(projectRoot, file)}, so jskit verify on this tree and inputs runs ` +
     "nothing again.");
+  return 0;
+}
+
+const LIST_OPTION = "--list";
+const JSKIT_TEST = /^jskit\s+test(?:\s|$)/u;
+const PLAYWRIGHT_TEST = /^(?:npx\s+)?playwright\s+test(?:\s|$)/u;
+const toPosix = (file) => file.split(path.sep).join("/");
+
+/**
+ * The files a part would take, relative to the project, without running it: a `jskit test` part's as `jskit test --list`
+ * finds them, a `playwright test` part's from Playwright's own --list; null for a part that can't list them.
+ * @param {{ projectRoot: string, script: string, command: string, files: string[], env: object }} part
+ * @returns {Promise<string[] | null>}
+ */
+export async function listPartFiles({ projectRoot, script, command, files, env }) {
+  const text = String(command).trim();
+  if (JSKIT_TEST.test(text)) return testFilesOf([...text.split(/\s+/u).slice(2), ...files], { cwd: projectRoot });
+  if (!PLAYWRIGHT_TEST.test(text)) return null;
+  const ran = spawnSync("npm", ["run", "--silent", script, "--", "--list", "--pass-with-no-tests", "--reporter=json", ...files],
+    { cwd: projectRoot, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  let report;
+  try {
+    report = JSON.parse(ran.stdout);
+  } catch {
+    throw new Error(`npm run ${script} -- --list could not list its files (exit ${ran.status ?? ran.signal}): ` +
+      `${String(ran.stderr || ran.error?.message || "").trim().slice(-2000)}`);
+  }
+  const rootDir = report.config?.rootDir || projectRoot;
+  const found = new Set();
+  const walk = (suites = []) => {
+    for (const suite of suites) {
+      if (suite.file) found.add(toPosix(path.relative(projectRoot, path.resolve(rootDir, suite.file))));
+      walk(suite.suites);
+    }
+  };
+  walk(report.suites);
+  return [...found];
+}
+
+/**
+ * `jskit verify --list [files]`: the files `jskit verify [files]` would run, one per line, then `Total: <n> file(s)`, as
+ * `jskit test --list` prints them, running nothing, not even the JSKIT check; the files go to the last part that runs,
+ * as in a run. Exit 2, saying why on stderr, for an option, a file no part takes, or a part that can't list its files.
+ */
+async function listVerify({ projectRoot, config, words, env, listPart, print, printError }) {
+  const refuse = (reason) => {
+    printError(`jskit verify --list: ${reason}`);
+    return 2;
+  };
+  const option = words.find((word) => word.startsWith("-"));
+  if (option) return refuse(`${option} is not a file: --list takes only the files to list.`);
+  const running = config.parts.filter(({ script }) => !config.checkParts.includes(script));
+  const listed = new Set();
+  for (const [index, part] of running.entries()) {
+    const command = config.commands[part.script];
+    const files = index === running.length - 1 ? words : [];
+    const paths = await listPart({ projectRoot, script: part.script, command, files, env: { ...env, ...part.env } });
+    if (paths === null) {
+      return refuse(`npm run ${part.script} runs \`${command}\`, which can't list the files it takes (only jskit test and ` +
+        "playwright test can), so --list lists nothing and runs nothing.");
+    }
+    for (const file of paths) listed.add(file);
+  }
+  const untaken = words.filter((file) => !listed.has(toPosix(path.relative(projectRoot, path.resolve(projectRoot, file)))));
+  if (untaken.length > 0) {
+    const them = untaken.length === 1 ? "it" : "them";
+    return refuse(`no part of jskitVerify.parts takes ${untaken.join(", ")}, so a run of ${them} would run none of ${them}.`);
+  }
+  const files = [...listed].sort();
+  print([...files, `Total: ${files.length} ${files.length === 1 ? "file" : "files"}`].join("\n"));
   return 0;
 }
 

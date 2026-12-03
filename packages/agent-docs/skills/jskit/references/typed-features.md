@@ -1495,6 +1495,16 @@ that is interrupted, or a tree or input that changed while it ran. Words after
 such a run checks part of the suite, so it neither reads nor writes a pass. A
 fresh `npm ci` empties the records; each machine keeps its own.
 
+`npm run verify --list [files]` (or `jskit verify --list [files]`) runs
+nothing, not even the JSKIT check: it prints the files `npm run verify --
+[files]` would run, one per line, then `Total: <n> file(s)`, as
+`jskit test --list` does, so a host can see that a check of named files runs
+exactly them before sending it anywhere. It asks each part: a `jskit test …`
+part lists as `jskit test --list` (the files going to the last part that runs,
+as in a run), and a `playwright test` part with Playwright's own `--list`. It
+exits 2, saying why, for an option among the files, a file no part takes, or a
+part that can't list its files (any other script), which it never runs.
+
 A CI run installs everything afresh, so its record is an artifact GitHub keeps,
 named for the project's tree and the commits of the other repositories the run
 checks out. `jskit verify-pass` is the run's first step: it names the pass,
