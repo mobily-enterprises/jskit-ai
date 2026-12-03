@@ -44,7 +44,7 @@ async function fixture(t, options = {}) {
     fetch: (_url, request) => {
       const body = JSON.parse(request.body);
       observed.requests.push(body);
-      return options.response?.(body, observed.requests.length, name) || response(observed.requests.length === 1 ? { name } : {});
+      return options.response?.(body, observed.requests.length, name, request.signal) || response(observed.requests.length === 1 ? { name } : {});
     }
   });
   t.after(() => runtime.close());
@@ -613,6 +613,70 @@ test("a reply a check sends back is replaced by its redo, which keeps it as a wi
     "No later request carries the withdrawn draft");
   assert.deepEqual(next.conversationLog.map(saved => saved.messages.filter(entry => entry.role === "assistant").length), [1, 1],
     "Each turn has one answer");
+});
+
+// A turn's saved answer and later model input never hold a reply a check sent back, or one still being checked: when
+// no rewrite takes its place, the turn saves its failure instead.
+async function noDraftSaved(f, draftText, status) {
+  const turn = (await f.conversation.read()).conversationLog[0];
+  assert.equal(turn.metadata.runtime.status, status);
+  assert.equal(turn.assistant, null, `A ${status} turn keeps no answer`);
+  assert.equal(JSON.stringify(turn.messages).includes(draftText), false, "Nor the draft as a message of its own");
+  const before = f.observed.requests.length;
+  await f.conversation.send({ messageId: "next", text: "What was the total?" });
+  await f.conversation.wait();
+  assert.equal(f.observed.requests.slice(before).some(body => JSON.stringify(body.messages).includes(draftText)), false,
+    "No later request carries the draft");
+}
+
+const onceAnswer = content => Response.json({ id: "once", object: "chat.completion", created: 0, model: "exact-model",
+  choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }] });
+
+test("a reply stopped while its claims are checked is not saved as the turn's answer", async t => {
+  const claimed = "I've added the numbers: the total is five.";
+  const checking = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let turnSignal;
+  const f = await fixture(t, { response: (body, round, _name, signal) => {
+    if (round === 1) { turnSignal = signal; return response({ text: claimed }); }
+    if (round === 2) { checking.resolve(); return release.promise.then(() => onceAnswer('{"unsupported": []}')); }
+    return response({ text: "It was five." });
+  } });
+  await f.conversation.send(message);
+  await checking.promise;
+  const stopping = f.conversation.cancel();
+  await new Promise(resolve => turnSignal.aborted ? resolve() : turnSignal.addEventListener("abort", resolve, { once: true }));
+  release.resolve();
+  await stopping;
+  await noDraftSaved(f, claimed, "cancelled");
+});
+
+test("a reply sent back whose rewrite call fails ends with the engine's account, never the draft as its answer", async t => {
+  const draft = "Let me check that.";
+  const f = await fixture(t, { response: (body, round) => round === 1 ? response({ text: draft })
+    : round === 2 ? new Response(JSON.stringify({ error: { message: "The model refused the request." } }), { status: 400, headers: { "content-type": "application/json" } })
+      : response({ text: "I could not finish checking the numbers." }) });
+  await f.conversation.send(message);
+  const turn = (await f.conversation.wait()).conversationLog[0];
+  // A failed call after the reply's first steps ends the reply with the engine's account of where it got to.
+  assert.match(turn.assistant.text, /^I stopped before finishing/u);
+  assert.deepEqual(turn.assistant.withdrawn, { text: draft, check: "stoppedShort" }, "The draft stays withdrawn on the account");
+  const before = f.observed.requests.length;
+  await f.conversation.send({ messageId: "next", text: "What was the total?" });
+  await f.conversation.wait();
+  assert.equal(f.observed.requests.slice(before).some(body => JSON.stringify(body.messages).includes(draft)), false,
+    "No later request carries the draft");
+});
+
+test("a reply sent back whose rewrite has no readable words fails clearly, not with the draft as its answer", async t => {
+  const draft = "Let me check that.";
+  const f = await fixture(t, { response: (body, round) => round === 1 ? response({ text: draft })
+    : round === 2 ? response({ text: '<invoke name="action_execute"></invoke>' }) : response({ text: "It was five." }) });
+  await f.conversation.send(message);
+  const failed = await f.conversation.wait();
+  assert.deepEqual([failed.error, failed.errorMessageCode], ["The answer a check sent back was rewritten without any words to show.",
+    "assistant.conversation.rewriteEmpty"]);
+  await noDraftSaved(f, draft, "failed");
 });
 
 test("a withdrawn draft on the redo's progress is saved on the answer when the conversation keeps no progress", async t => {

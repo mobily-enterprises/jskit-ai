@@ -64,6 +64,8 @@ test("a withdrawn draft shows as a collapsed line above the rewrite, which says 
   }
   const plain = await render(transcript, { messageId: "1:reply-1", role: "assistant", text: "Friday at ten is booked." });
   assert.equal(plain.includes("assistant-transcript__withdrawn"), false, "An answer no check sent back has no draft line");
+  const rewriting = await render(transcript, { messageId: "1:reply-1", role: "assistant", text: "", withdrawn: { text: draft, check: "unsupported" } });
+  assert.equal(visibleText(rewriting).includes("Rewritten after checking"), false, "Until a rewrite has words, nothing says it was rewritten");
   const unknown = await render(transcript, { messageId: "1:reply-1", role: "assistant", text: "Booked.", withdrawn: { text: draft, check: "later" } });
   assert.ok(visibleText(unknown).includes("Withdrawn draft Rewritten after checking. Booked."), "A check this client does not know still says it was rewritten");
 });

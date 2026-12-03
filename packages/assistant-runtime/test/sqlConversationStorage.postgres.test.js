@@ -7,6 +7,7 @@ import transcriptsMigration from "../migrations/assistant_transcripts_initial.cj
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
+import { largeWithdrawnDraft } from "./support/withdrawnDraft.js";
 
 // A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
 const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
@@ -84,4 +85,9 @@ test("the SQL conversation storage keeps its contract and its revisions on Postg
   assert.deepEqual(there, here);
   assert.deepEqual(there.turns.map(turn => [turn.turnId, turn.assistant.transcriptRevision, turn.metadata.transcriptRevision]),
     [["000001", { added: before, changed: before + 1 }, before], ["000002", { added: before, changed: before }, before + 2]]);
+});
+
+test("an answer keeps a 1 MiB multibyte withdrawn draft on PostgreSQL", { skip: POSTGRES_ELSEWHERE }, async t => {
+  const f = await openPostgresAssistant(t);
+  await largeWithdrawnDraft({ conversations: f.conversationsRepository, messages: f.messagesRepository });
 });

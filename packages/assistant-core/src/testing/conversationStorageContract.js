@@ -164,6 +164,23 @@ export async function verifyConversationStorageContract(storage, { runtime = fal
     assert.deepEqual(await storage.read(scope, transaction => transaction.readSummary()), summary,
       "Failed runtime writes must preserve the summary.");
     await verifyRevisions(storage, scope);
+    // An answer keeps the withdrawn draft it replaced, and an answer that replaces it later carries only its own (in the
+    // other scope, whose checks are done, so the first keeps the turns its callers count).
+    const draft = { text: "I've booked Friday at ten.", check: "unsupported" };
+    const drafted = await storage.write(other, async transaction => {
+      const turnId = await transaction.nextTurnId();
+      await transaction.appendMessage(turnId, { role: "user", messageId: "request-draft", text: "Book Friday.", at: "2026-01-01T00:00:02Z" });
+      await transaction.replaceAssistant(turnId, { role: "assistant", messageId: "request-draft:reply-1", text: "Friday is booked.",
+        at: "2026-01-01T00:00:03Z", withdrawn: draft });
+      return turnId;
+    });
+    const answerOf = turn => turn.messages.find(message => message.role === "assistant");
+    assert.deepEqual(answerOf(await storage.read(other, transaction => transaction.readTurn(drafted))).withdrawn, draft,
+      "An answer keeps its withdrawn draft.");
+    await transcript.upsertConversationAssistantMessage(other, { turnId: drafted, text: "Friday at ten is booked." });
+    const replaced = answerOf(await storage.read(other, transaction => transaction.readTurn(drafted)));
+    assert.equal(replaced.text, "Friday at ten is booked.");
+    assert.equal(Object.hasOwn(replaced, "withdrawn"), false, "A replaced answer carries only its own withdrawn draft.");
   }
   return { scope, other, transcript };
 }

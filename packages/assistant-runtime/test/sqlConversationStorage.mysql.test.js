@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import knex from "knex";
 import { verifyConversationStorageContract } from "@jskit-ai/assistant-core/testing/conversation-storage";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
@@ -7,6 +8,7 @@ import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import toolArgumentsMigration from "../migrations/assistant_transcripts_tool_arguments.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
+import { largeWithdrawnDraft } from "./support/withdrawnDraft.js";
 
 test("the SQL conversation storage keeps its contract, cache and summary on MySQL", {
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
@@ -109,6 +111,32 @@ test("the SQL conversation storage keeps its contract, cache and summary on MySQ
   } finally {
     for (const store of stores) await store.close();
     for (const client of clients) await client.destroy();
+    await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
+    await admin.destroy();
+  }
+});
+
+test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, with every migration the package ships", {
+  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+}, async () => {
+  const environment = process.env;
+  const databaseName = `${environment.TEST_DB_NAME}_assistant_drafts`;
+  const connection = { host: environment.DB_HOST, port: Number(environment.DB_PORT), user: environment.DB_USER,
+    password: environment.DB_PASSWORD };
+  const admin = knex({ client: "mysql2", connection });
+  let db;
+  let store;
+  try {
+    await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
+    await admin.raw("CREATE DATABASE ?? CHARACTER SET utf8mb4", [databaseName]);
+    db = knex({ client: "mysql2", connection: { ...connection, database: databaseName } });
+    // The package's migrations as an application's migrate run applies them: every file, in knex's order.
+    await db.migrate.latest({ directory: fileURLToPath(new URL("../migrations", import.meta.url)), loadExtensions: [".cjs"] });
+    store = await createTestAssistantStore(db);
+    await largeWithdrawnDraft(store);
+  } finally {
+    await store?.close();
+    await db?.destroy();
     await admin.raw("DROP DATABASE IF EXISTS ??", [databaseName]);
     await admin.destroy();
   }

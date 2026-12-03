@@ -129,9 +129,24 @@ test("a withdrawn draft's line opens, is readable in light and dark at phone and
         });
         assert.equal(target, true, `${theme} ${width}px: the line answers a press anywhere in its 48px touch target`);
         await page.reload();
-        await expect(page.getByRole("button", { name: "Withdrawn draft" })).toHaveAttribute("aria-expanded", "false");
+        const folded = page.getByRole("button", { name: "Withdrawn draft" });
+        await expect(folded).toHaveAttribute("aria-expanded", "false");
         await expect(page.getByText(draft)).toHaveCount(0);
         await expect(page.locator(".assistant-transcript__withdrawn-reason")).toBeVisible();
+        // The keyboard opens and folds it, and a screen reader hears each: the focused button says whether it is
+        // expanded and names the region it opens, which is labelled by it.
+        await folded.focus();
+        await page.keyboard.press("Enter");
+        await expect(folded).toHaveAttribute("aria-expanded", "true");
+        const region = page.getByRole("region", { name: "Withdrawn draft" });
+        await expect(region).toContainText(draft);
+        assert.equal(await folded.getAttribute("aria-controls"), await region.getAttribute("id"),
+          `${theme} ${width}px: the line names the region it opens`);
+        await expect(folded).toBeFocused();
+        await page.keyboard.press("Space");
+        await expect(folded).toHaveAttribute("aria-expanded", "false");
+        await expect(page.getByText(draft)).toHaveCount(0);
+        await expect(folded).toBeFocused();
       } finally {
         await page.close();
       }

@@ -156,13 +156,14 @@ test("cancelling ends the reply with the signal's reason and no answer", async (
   assert.equal(f.messages.some(message => message.complete), false);
 });
 
-test("raw markup in a reply carries on once, told that nothing in it ran", async () => {
+test("raw markup in a reply carries on once, told that nothing in it ran, and a rewrite of markup alone fails the reply", async () => {
   const f = fixture({ reply: () => ({ text: "<invoke name=\"action_execute\"></invoke>" }) });
-  const result = await f.run();
+  // It completed with no answer at all, which left the turn's last shown words, a draft a check had sent back, as its
+  // answer: now it fails, saying why.
+  await assert.rejects(f.run(), { message: "The answer a check sent back was rewritten without any words to show." });
   assert.equal(f.streamed.length, 2, "The check sends the reply back once");
   assert.equal(lastText(f.streamed[1]), CHECKS.markup);
   assert.equal(f.messages.some(message => message.complete && message.role === "assistant"), false, "People never see the markup");
-  assert.equal(result.metadata.check, "markup");
 });
 
 test("a reply that stops at announcing its next step carries on once", async () => {

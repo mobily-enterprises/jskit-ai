@@ -78,11 +78,13 @@ test("the existing runtime storage contract uses the original SQL rows and rolls
     write: (scope, callback) => f.storage.write(scopes.get(scope), callback)
   }, { runtime: true });
   const saved = await rows(f.db);
-  assert.equal(saved.conversations[0].message_count, saved.messages.length);
+  // The first conversation's rows: the contract's last check writes a turn of the other's.
+  const firstRows = saved.messages.filter(row => String(row.conversation_id) === String(first.id));
+  assert.equal(saved.conversations[0].message_count, firstRows.length);
   assert.equal(saved.conversations[0].title, "First question");
-  assert.equal(saved.messages.filter(row => row.role === "assistant").length, 1);
-  assert.equal(saved.messages.find(row => row.role === "assistant").content_text, "Final answer");
-  assert.equal(saved.messages[0].client_message_sid, "request-a");
+  assert.equal(firstRows.filter(row => row.role === "assistant").length, 1);
+  assert.equal(firstRows.find(row => row.role === "assistant").content_text, "Final answer");
+  assert.equal(firstRows[0].client_message_sid, "request-a");
 
   const failing = createSqlConversationStorage({ conversationsRepository: f.conversationsRepository,
     messagesRepository: { ...f.messagesRepository, async create(input, options) {
