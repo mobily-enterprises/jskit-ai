@@ -568,7 +568,6 @@
       "assistant_tool_arguments_too_large": "Tool arguments exceed the assistant size limit. Narrow the request and try again.",
       "assistant_action_cursor_invalid": "Action search cursor is invalid for this query.",
       "assistant_action_unknown": "Action is not available.",
-      "assistant_action_contract_required": "Load this action's exact contract before executing it.",
       "assistant_tool_output_invalid": "Assistant tool output validation failed.",
       "assistant_tool_unknown": "Unknown tool.",
       "assistant_claude_control_timeout": "Claude {request} timed out."
