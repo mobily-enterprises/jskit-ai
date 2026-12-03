@@ -78,17 +78,18 @@ function createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog 
   }
 
   /**
-   * Refuses, naming them, the actions that ask to be offered directly beside discovery on an assistant surface with
-   * fewer slots (`maxAlwaysAvailableTools`). The assistant runtime checks every assistant surface as it starts.
+   * Each assistant surface's always-available actions that its slots (`maxAlwaysAvailableTools`) cannot list beside
+   * discovery, which discovery still finds and runs; surfaces with none are left out.
+   * @returns {Record<string, string[]>}
    */
-  function checkAlwaysAvailableSlots() {
-    for (const surfaceId of Object.keys(resolveAssistantSurfacesConfig(normalizedAppConfig))) {
-      resolveCatalog(surfaceId).checkAlwaysAvailableSlots(surfaceId);
-    }
+  function discoveryOnlyActions() {
+    return Object.fromEntries(Object.keys(resolveAssistantSurfacesConfig(normalizedAppConfig))
+      .map((surfaceId) => [surfaceId, resolveCatalog(surfaceId).discoveryOnlyActions(surfaceId)])
+      .filter(([, actionIds]) => actionIds.length));
   }
 
   return Object.freeze({
-    checkAlwaysAvailableSlots,
+    discoveryOnlyActions,
     resolveToolSet,
     toOpenAiToolSchema,
     executeToolCall

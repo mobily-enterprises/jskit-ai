@@ -24,6 +24,8 @@ function normalizeAssistantExtension(value) {
     description: normalizeText(source.description),
     exclude: normalizeText(source.exclude),
     alwaysAvailable: source.alwaysAvailable === true,
+    // An always-available action listed ahead of the others when a surface's slots cannot list them all.
+    priority: source.priority === true,
     // Its calls and results stay in the live turn: nothing saves, sends or logs them.
     unsaved: source.unsaved === true,
     // What a client that asks before changes reads: the action removes or overwrites what cannot be had back, or it
@@ -166,7 +168,7 @@ function normalizeSurfaceList(value) {
  * @param {{ listDefinitions(): object[] }} actions The action runtime the tool catalogue has validated.
  */
 // The hints an action may declare in extensions.assistant, each true or false.
-const DECLARED_HINTS = Object.freeze(["unsaved", "destructive", "sendsOutside"]);
+const DECLARED_HINTS = Object.freeze(["unsaved", "destructive", "sendsOutside", "priority"]);
 
 function resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput = false } = {}) {
   const entriesByActionId = new Map();
@@ -234,6 +236,7 @@ function resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput =
       // The model learns from the tool itself how its long text comes and how to read on.
       description: longText.length ? `${description} ${longTextNote(longText)}` : description,
       alwaysAvailable: assistantExtension.alwaysAvailable,
+      priority: assistantExtension.priority,
       unsaved: assistantExtension.unsaved,
       hints: Object.freeze({
         readOnly: kind === "query",
@@ -294,6 +297,7 @@ function resolveActionToolEntries(
           // Later replies never see an unsaved call, so the model learns that from the tool itself.
           description: actionEntry.unsaved ? `${description} ${UNSAVED_TOOL_NOTE}` : description,
           alwaysAvailable: actionEntry.alwaysAvailable === true,
+          priority: actionEntry.priority === true,
           unsaved: actionEntry.unsaved === true,
           hints: actionEntry.hints,
           parameters: actionEntry.inputSchema,

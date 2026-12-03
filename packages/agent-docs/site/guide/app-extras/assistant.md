@@ -974,9 +974,9 @@ extensions: {
 }
 ```
 
-The catalog exposes at most eight authorized `alwaysAvailable` actions beside
-the three discovery tools. A surface that needs more room raises its own slots,
-from 1 to 100:
+The catalog lists at most eight authorized `alwaysAvailable` actions beside the
+three discovery tools. A surface that needs more room raises its own slots, from
+1 to 100:
 
 ```js
 assistantServer: {
@@ -984,13 +984,24 @@ assistantServer: {
 }
 ```
 
-When more actions on an assistant surface ask for a slot (its `alwaysAvailable`
-and `unsaved` actions) than it has, the server does not start, and the error
-names them: "3 actions ask to be offered directly beside action discovery on
-surface admin, which has 2 slots (maxAlwaysAvailableTools): ...". The count
-covers every action the surface could offer, whatever a person may run, so no
-person's tool set silently leaves out whichever come last. Permission, surface,
-channel, actor, and trusted workspace enforcement remain unchanged.
+The slots only decide which actions are listed; they never drop one, and a
+surface with more always-available actions starts as usual. Those marked
+`priority` take the slots first, then the others by id, so the list, and the
+prompt, are the same from one reply to the next:
+
+```js
+extensions: {
+  assistant: {
+    alwaysAvailable: true,
+    priority: true
+  }
+}
+```
+
+The rest stay reachable through discovery's search and execute, as any other
+action. The server names them in an info line of its log as it starts ("...
+is reached through discovery"). Permission, surface, channel, actor, and trusted
+workspace enforcement remain unchanged.
 
 An action whose call must not outlive the reply declares itself unsaved. For
 example, listing the anonymous surveys open to a person: a saved "listed the
@@ -1013,7 +1024,7 @@ the same way in every reply, that its call and result are kept only for this
 reply, so a later reply calls it again when it needs it. The catalogue marks the
 tool `unsaved: true`, so an app test can assert it. Only the API engine offers
 it, and only as a direct tool (ahead of `alwaysAvailable` actions beside
-discovery, within the same slots); discovery never finds it. The Claude, Codex
+discovery, always, as discovery never finds it; they take the slots it leaves). The Claude, Codex
 and OpenCode engines save every tool call in their own history, so they never
 offer it ([unsaved tools](./assistant-conversation.md#unsaved-tools)).
 

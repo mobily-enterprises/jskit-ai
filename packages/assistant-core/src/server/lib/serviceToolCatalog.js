@@ -12,15 +12,14 @@ import { AUTOMATION_CHANNEL, normalizePermissionSpec, resolveActionToolEntries }
 import { RESULT_READ_ACTION_ID, RESULT_READ_TOOL, createToolResultParts } from "./toolResultParts.js";
 
 const DEFAULT_MAX_DIRECT_TOOLS = 32;
-// How many actions are offered directly beside discovery (always-available and unsaved ones), and the most a surface
-// may ask for.
+// How many always-available actions are listed beside discovery (after the unsaved ones, which discovery never finds),
+// and the most a surface may ask for. The others stay reachable through discovery.
 const DEFAULT_MAX_ALWAYS_AVAILABLE_TOOLS = 8;
 const MAX_ALWAYS_AVAILABLE_TOOLS_CEILING = 100;
 // Why a tool set leaves out an unsaved action.
 const UNSAVED_REFUSALS = Object.freeze({
   notOffered: "This assistant does not keep unsaved tool calls out of what it saves, so it is not offered here.",
-  discoveryOnly: "Only the discovery tools are offered here, and an unsaved action is never discoverable.",
-  directLimit: (slots) => `At most ${slots} actions are offered directly beside action discovery.`
+  discoveryOnly: "Only the discovery tools are offered here, and an unsaved action is never discoverable."
 });
 const DEFAULT_DISCOVERY_PAGE_SIZE = 10;
 const MAX_DISCOVERY_PAGE_SIZE = 20;
@@ -326,6 +325,19 @@ function stripWorkspaceSlugFromSchema(schema, context = {}) {
   };
 }
 
+/**
+ * The always-available actions that take a surface's `count` slots: those marked priority first, then the others, each
+ * by id, so the same actions in the same order whatever order they were registered in.
+ * @param {readonly { descriptor: { actionId: string, alwaysAvailable?: boolean, priority?: boolean } }[]} entries
+ * @param {number} count
+ */
+function slotted(entries, count) {
+  const byId = (left, right) => left.descriptor.actionId.localeCompare(right.descriptor.actionId);
+  const asking = entries.filter((entry) => entry.descriptor.alwaysAvailable === true);
+  return [...asking.filter((entry) => entry.descriptor.priority === true).sort(byId),
+    ...asking.filter((entry) => entry.descriptor.priority !== true).sort(byId)].slice(0, count);
+}
+
 /** A field's type as the action declares it (json-rest-schema's castType, else the schema's), "or null" when it may be. */
 function summarizeFieldType(property = {}) {
   const types = [property.type, ...(Array.isArray(property.anyOf) ? property.anyOf.map((branch) => branch?.type) : [])]
@@ -493,18 +505,17 @@ function createServiceToolCatalog(
       ? authorizedEntries.filter((entry) => entry.descriptor.unsaved === true) : [];
     // The mode follows what this caller could be offered, so a withheld action never tips it into discovery.
     const useDiscovery = discoveryOnly || actionEntries.length + unsavedEntries.length > maxDirectTools;
-    // Beside discovery, the unsaved actions come first among the few offered directly.
+    // Beside discovery, every unsaved action, which discovery never finds, then the always-available ones the slots
+    // hold: the priority ones first, each group by id, so the tool list is the same from one reply to the next.
     const directBesideDiscovery = useDiscovery && !discoveryOnly
-      ? [...unsavedEntries, ...actionEntries.filter((entry) => entry.descriptor.alwaysAvailable === true)]
+      ? [...unsavedEntries, ...slotted(actionEntries, Math.max(0, maxAlwaysAvailableTools - unsavedEntries.length))]
           .filter((entry) => !Object.values(DISCOVERY_TOOL_NAMES).includes(entry.descriptor.name))
-          .slice(0, maxAlwaysAvailableTools)
       : [];
     const directEntries = useDiscovery
       ? directBesideDiscovery
       : authorizedEntries.filter((entry) => entry.descriptor.unsaved !== true || offerUnsaved);
     const directEntrySet = new Set(directEntries);
-    const refusal = !offerUnsaved ? normalizeText(unsavedRefusal) || UNSAVED_REFUSALS.notOffered
-      : discoveryOnly ? UNSAVED_REFUSALS.discoveryOnly : UNSAVED_REFUSALS.directLimit(maxAlwaysAvailableTools);
+    const refusal = !offerUnsaved ? normalizeText(unsavedRefusal) || UNSAVED_REFUSALS.notOffered : UNSAVED_REFUSALS.discoveryOnly;
     const withheld = authorizedEntries
       .filter((entry) => entry.descriptor.unsaved === true && !directEntrySet.has(entry))
       .map((entry) => Object.freeze({ name: entry.descriptor.name, actionId: entry.descriptor.actionId, reason: refusal }));
@@ -707,20 +718,18 @@ function createServiceToolCatalog(
   }
 
   /**
-   * Refuses a surface whose actions asking to be offered directly beside discovery (always-available and unsaved
-   * ones) are more than its slots, naming them, where a tool set would otherwise leave out whichever come last. The
-   * assistant runtime checks each surface when it starts.
+   * The always-available actions of a surface that its slots cannot list beside discovery (counting its unsaved actions
+   * first), by id: discovery still finds and runs them. The assistant runtime logs them when it starts; nothing refuses.
    * @param {string} surfaceId
+   * @returns {string[]}
    */
-  function checkAlwaysAvailableSlots(surfaceId) {
-    const asking = resolveOrCreateMethodEntries()
-      .filter((entry) => (entry.descriptor.alwaysAvailable || entry.descriptor.unsaved) &&
-        canUseToolOnSurface(entry, { surface: surfaceId }))
-      .map((entry) => entry.descriptor.actionId)
-      .sort();
-    if (asking.length <= maxAlwaysAvailableTools) return;
-    throw new Error(`${asking.length} actions ask to be offered directly beside action discovery on surface ${surfaceId}, ` +
-      `which has ${maxAlwaysAvailableTools} slots (maxAlwaysAvailableTools): ${asking.join(", ")}.`);
+  function discoveryOnlyActions(surfaceId) {
+    const onSurface = resolveOrCreateMethodEntries().filter((entry) => canUseToolOnSurface(entry, { surface: surfaceId }));
+    const unsaved = onSurface.filter((entry) => entry.descriptor.unsaved === true).length;
+    const saved = onSurface.filter((entry) => entry.descriptor.unsaved !== true);
+    const listed = new Set(slotted(saved, Math.max(0, maxAlwaysAvailableTools - unsaved)));
+    return saved.filter((entry) => entry.descriptor.alwaysAvailable === true && !listed.has(entry))
+      .map((entry) => entry.descriptor.actionId).sort();
   }
 
   async function executeToolCall({ toolName = "", argumentsText = "", context = {}, toolSet = null, onFailure = reportNoToolFailure } = {}) {
@@ -786,7 +795,7 @@ function createServiceToolCatalog(
     resolveToolSet,
     toOpenAiToolSchema,
     executeToolCall,
-    checkAlwaysAvailableSlots
+    discoveryOnlyActions
   });
 }
 

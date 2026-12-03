@@ -1093,10 +1093,10 @@ test("unsaved actions say so, are offered directly only to a caller that keeps t
     "A withheld action does not tip a caller into discovery");
   const many = createServiceToolCatalog(createActions(Array.from({ length: 9 }, (_, index) => action({
     id: `demo.private-${index + 1}.read`, extensions: { assistant: { unsaved: true } } }))), { maxDirectTools: 0 });
+  // Discovery never finds an unsaved action, so the slots never hold one back: all nine are offered directly.
   const bounded = many.resolveToolSet(context, { offerUnsaved: true });
-  assert.equal(bounded.tools.length, discoveryNames.length + 8);
-  assert.deepEqual(bounded.withheld.map((entry) => [entry.actionId, entry.reason]),
-    [["demo.private-9.read", "At most 8 actions are offered directly beside action discovery."]]);
+  assert.equal(bounded.tools.length, discoveryNames.length + 9);
+  assert.deepEqual(bounded.withheld, []);
 
   const misdeclared = createServiceToolCatalog(createActions([action({ id: "demo.surveys.open", extensions: { assistant: { unsaved: "yes" } } })]));
   assert.throws(() => misdeclared.resolveToolSet(context), {

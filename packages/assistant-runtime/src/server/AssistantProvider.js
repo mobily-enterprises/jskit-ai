@@ -134,8 +134,13 @@ const AssistantFeature = defineFeature({
     });
   },
   boot({ conversationRuntime, conversationAccess, realtime, events, config, env, workspaces, logger }, { outputs }) {
-    // Every action is registered by now, so a surface whose always-available actions outnumber its slots stops here.
-    outputs.assistant.toolCatalog?.checkAlwaysAvailableSlots();
+    // Every action is registered by now: a surface whose always-available actions outnumber its slots lists the first
+    // ones beside discovery, and the dev log names the rest, which discovery finds and runs.
+    for (const [surfaceId, actionIds] of Object.entries(outputs.assistant.toolCatalog?.discoveryOnlyActions() || {})) {
+      logger?.info?.({ surfaceId, actionIds },
+        `Assistant surface ${surfaceId} lists its first ${actionIds.length > 1 ? "always-available actions" : "always-available action"} ` +
+        `beside discovery (maxAlwaysAvailableTools); ${actionIds.join(", ")} ${actionIds.length > 1 ? "are" : "is"} reached through discovery.`);
+    }
     if (!conversationRuntime || !realtime) return;
     const state = subscriptionLifecycle.get(outputs.assistant);
     state.release = registerConversationSubscriptions({
