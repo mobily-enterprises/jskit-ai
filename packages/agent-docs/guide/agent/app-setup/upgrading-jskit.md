@@ -336,6 +336,21 @@ anything:
   8 removed, and `config.mobile.android`'s `minSdk` below 26 or `targetSdk`
   below 37 in `config/public.js` (`capacitor/config`).
 
+`npm run jskit:update` waits only for what Capacitor 9's upgrade guide
+requires: the Capacitor packages' major, `variables.gradle`'s "new minimums",
+Gradle and the Android Gradle Plugin, what it says breaks the build (Kotlin
+applied by hand, `jcenter()`, the hand-named Cordova plugins module,
+`proguard-android.txt`, `android.builtInKotlin=false` and
+`android.sdk.defaultTargetSdkToCompileSdkIfUnset=false`), edge to edge, which
+System Bars' insets rely on, the iOS deployment target and the SwiftUI entry
+point every app needs. `jskit check` names the rest without stopping the
+update: what the guide only updates or calls deprecated or unused
+(`google-services`, the plugins' variables, the other `gradle.properties`
+flags, `CAPACITOR_DEBUG`), `density`, which the 8.0 guide added, and JSKIT's
+own (`@capacitor/browser`, a second `@capacitor/core`, the Capacitor config and
+`config.mobile.android`). A second `@capacitor/core` inside a JSKIT package is
+that package's own dependency, which the update replaces.
+
 Target 37 is above Google Play's floor: since 31 August 2026 it takes new apps
 and updates only at `targetSdkVersion` 36 or higher. Move the app with
 Capacitor's own migration

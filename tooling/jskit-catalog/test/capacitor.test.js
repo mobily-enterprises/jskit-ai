@@ -311,7 +311,7 @@ test("jskit check names each part of a mobile app still on Capacitor 7, and the 
     assert.match(report, /^android\/app\/src\/main\/AndroidManifest\.xml:4 {2}capacitor\/android {2}android:configChanges lacks density/mu);
     assert.match(report, /MainActivity\.java:5 {2}capacitor\/android {2}MainActivity does not enable edge to edge/mu);
     assert.match(report, /^ios\/App\/App\.xcodeproj\/project\.pbxproj:2 {2}capacitor\/ios {2}IPHONEOS_DEPLOYMENT_TARGET is 14\.0 in 3 place\(s\); Capacitor 9 needs 16\.0/mu);
-    assert.match(report, /^ios\/App\/App\/AppDelegate\.swift:4 {2}capacitor\/ios {2}AppDelegate\.swift is the app's entry point; Capacitor 9's is a SwiftUI App in App\.swift/mu);
+    assert.match(report, /^ios\/App\/App\/AppDelegate\.swift:4 {2}capacitor\/ios {2}AppDelegate\.swift is the app's entry point; Capacitor 9's is an @main SwiftUI App \(App\.swift/mu);
     assert.match(report, /^capacitor\.config\.json:6 {2}capacitor\/config {2}android\.adjustMarginsForEdgeToEdge is gone since Capacitor 8/mu);
     // Google Play's own floor is lower than Capacitor 9's: it is named only for a value below it.
     assert.match(report, /config\.mobile\.android\.targetSdk is 35; Capacitor 9 needs 37 or higher, and Google Play takes new apps and updates only at 36 or higher\.$/mu);
@@ -394,7 +394,7 @@ test("jskit check names each part of a mobile app on Capacitor 8 that Capacitor 
     assert.match(report, /^android\/variables\.gradle:2 {2}capacitor\/android {2}minSdkVersion is 24; Capacitor 9 needs 26 or higher\.$/mu);
     assert.match(report, /^android\/build\.gradle:5 {2}capacitor\/android {2}The Kotlin Gradle Plugin is applied by hand; AGP 9 bundles Kotlin/mu);
     assert.match(report, /^android\/app\/build\.gradle:2 {2}capacitor\/android {2}The kotlin-android plugin is applied by hand; AGP 9 bundles Kotlin/mu);
-    assert.match(report, /^android\/gradle\.properties:3 {2}capacitor\/android {2}android\.defaults\.buildfeatures\.resvalues is set; AGP 9 removed it/mu);
+    assert.match(report, /^android\/gradle\.properties:3 {2}capacitor\/android {2}android\.defaults\.buildfeatures\.resvalues is set; AGP 9 deprecated it/mu);
     assert.match(report, /^ios\/App\/App\/Info\.plist:3 {2}capacitor\/ios {2}CAPACITOR_DEBUG is set; Capacitor 9 no longer reads it/mu);
     assert.match(report, /^android\/gradle\.properties:5 {2}capacitor\/android {2}android\.builtInKotlin=false breaks a Capacitor 9 build/mu);
     assert.match(report, /^JSKIT Capacitor: 31 error\(s\), 24 of them required by Capacitor 9's upgrade guide/mu);

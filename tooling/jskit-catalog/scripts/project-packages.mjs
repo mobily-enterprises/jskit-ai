@@ -644,14 +644,18 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
     declarations.map((entry) => entry.packageId).filter((packageId) => !retiredPackageIds.includes(packageId))
   );
   // An app on another Capacitor major than its JSKIT packages need moves with Capacitor's own migration first: its native
-  // projects are its own source, which no package install changes.
+  // projects are its own source, which no package install changes. The update waits only for what that major's upgrade
+  // guide requires; the rest, such as a second @capacitor/core inside a JSKIT package this update replaces, jskit check
+  // names after it.
   const capacitor = await checkCapacitor({ projectRoot: root, catalog, manifests, declaredPackageIds });
-  if (!capacitor.ok) {
+  if (capacitor.applies && capacitor.required.length > 0) {
     const { major, range } = capacitor.requirement;
+    const others = capacitor.findings.length - capacitor.required.length;
     throw new Error(
       `Cannot update while the application is not on Capacitor ${major}, which ${capacitor.needing.join(", ")} ` +
       `need${capacitor.needing.length > 1 ? "" : "s"} (@capacitor/core ${range}); nothing was changed:\n` +
-      `${capacitor.findings.map((finding) => `- ${formatCapacitorFinding(finding)}`).join("\n")}\n` +
+      `${capacitor.required.map((finding) => `- ${formatCapacitorFinding(finding)}`).join("\n")}\n` +
+      (others > 0 ? `jskit check also names ${others} item(s) that do not stop the update.\n` : "") +
       capacitorMigrationSteps(capacitor.requirement, capacitor.fromMajor)
     );
   }

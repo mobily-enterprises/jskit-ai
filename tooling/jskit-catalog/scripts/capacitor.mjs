@@ -34,8 +34,8 @@ const REQUIREMENTS = Object.freeze({
     node: 24,
     jdk: 21,
     android: Object.freeze({
-      // android/variables.gradle: the template's values, then the plugins' (checked where the app has them).
-      // targetSdkVersion 37 is above Google Play's floor of 36 for new apps and updates since 31 August 2026.
+      // android/variables.gradle, the guide's "new minimums" (required). targetSdkVersion 37 is above Google Play's floor
+      // of 36 for new apps and updates since 31 August 2026.
       variables: Object.freeze({
         minSdkVersion: "26",
         compileSdkVersion: "37",
@@ -50,7 +50,10 @@ const REQUIREMENTS = Object.freeze({
         junitVersion: "4.13.2",
         androidxJunitVersion: "1.3.0",
         androidxEspressoCoreVersion: "3.7.0",
-        cordovaAndroidVersion: "15.1.0",
+        cordovaAndroidVersion: "15.1.0"
+      }),
+      // The plugins' variables, which the guide says "has been updated to" (recommended), where the app has them.
+      pluginVariables: Object.freeze({
         androidxBrowserVersion: "1.10.0",
         androidxMaterialVersion: "1.14.0",
         androidxExifInterfaceVersion: "1.4.2",
@@ -63,11 +66,14 @@ const REQUIREMENTS = Object.freeze({
         googleMapsUtilsKtxVersion: "6.0.1",
         kotlinxCoroutinesVersion: "1.11.0"
       }),
+      // Gradle and AGP are the guide's upgrade steps, which Capacitor 9's plugins need (required); google-services is an
+      // update the guide gives no reason for (recommended).
       gradle: "9.8.2",
       androidGradlePlugin: "9.4.1",
       googleServices: "4.5.0",
       configChange: "density",
-      // Lines AGP 9 and Gradle 9 refuse or no longer need, each with where it is read and what replaces it.
+      // Lines that break a Capacitor 9 build, as the guide says of each (required), with where each is read and what
+      // replaces it.
       removedLines: Object.freeze([
         Object.freeze({
           file: "build.gradle",
@@ -105,21 +111,27 @@ const REQUIREMENTS = Object.freeze({
           message: "proguard-android.txt is gone in AGP 9: use proguard-android-optimize.txt."
         })
       ]),
-      // gradle.properties flags the AGP Upgrade Assistant added, which AGP 9 removed.
+      // gradle.properties flags the AGP Upgrade Assistant added, which the guide calls deprecated (recommended) but for two
+      // values that "actively break a Capacitor 9 build" (breakingProperties, required).
+      breakingProperties: Object.freeze({
+        "android.builtInKotlin": "false",
+        "android.sdk.defaultTargetSdkToCompileSdkIfUnset": "false"
+      }),
       removedProperties: Object.freeze([
         "android.builtInKotlin", "android.defaults.buildfeatures.resvalues", "android.dependency.useConstraints",
         "android.enableAppCompileTimeRClass", "android.newDsl", "android.r8.optimizedResourceShrinking",
         "android.r8.strictFullModeForKeepRules", "android.sdk.defaultTargetSdkToCompileSdkIfUnset",
         "android.uniquePackageNames", "android.usesSdkInManifest.disallowed"
       ]),
-      // The activity calls EdgeToEdge.enable(this) (Java) or enableEdgeToEdge() (Kotlin) after super.onCreate, which
-      // System Bars' insets need, unless the Capacitor config turns its insets handling off.
+      // The bridge activity calls EdgeToEdge.enable(this) (Java) or enableEdgeToEdge() (Kotlin) after super.onCreate,
+      // which System Bars' insets "rely on" (required), unless the Capacitor config turns its insets handling off.
       edgeToEdge: /\bEdgeToEdge\.enable\s*\(|\benableEdgeToEdge\s*\(/u
     }),
     ios: Object.freeze({
       deploymentTarget: "16.0",
-      // Capacitor 9's entry point is a SwiftUI App in App/App.swift; CAPACITOR_DEBUG is no longer read.
-      swiftUiEntry: "App/App.swift",
+      // "Every app needs" a SwiftUI entry point (required): a file of the app target that declares an @main SwiftUI App.
+      // CAPACITOR_DEBUG is "unused" (recommended).
+      swiftUiEntry: /@main\s+(?:@\w+\s+)*struct\s+\w+\s*:\s*(?:SwiftUI\.)?App\b/u,
       debugSetting: "CAPACITOR_DEBUG"
     }),
     // Capacitor config options a major removed, with what replaces them.
@@ -250,6 +262,7 @@ function packageFindings({ manifests, root, lockPackages, requirement, native })
       findings.push({
         file: "package.json",
         rule: "capacitor/packages",
+        required: false,
         message: `${name} is not a dependency of the app; ${usedBy} calls its native plugin, and npx cap sync builds only ` +
           `the plugins the app's package.json lists. Run npm install ${name}@${pluginRange}.`
       });
@@ -266,6 +279,7 @@ function packageFindings({ manifests, root, lockPackages, requirement, native })
         findings.push({
           file: source,
           rule: "capacitor/packages",
+          required: true,
           message: `${field}.${name} is ${spec}; JSKIT's packages need Capacitor ${major} (${CORE_PACKAGE} ${range}), and ` +
             `every Capacitor package of an app moves with its major.`
         });
@@ -276,12 +290,19 @@ function packageFindings({ manifests, root, lockPackages, requirement, native })
     .filter(([packagePath, record]) => record && !record.link &&
       (packagePath === `node_modules/${CORE_PACKAGE}` || packagePath.endsWith(`/node_modules/${CORE_PACKAGE}`)));
   if (copies.length > 1) {
+    // A copy inside an @jskit-ai package is that package's own dependency, which JSKIT's update replaces.
+    const nested = copies.filter(([packagePath]) => packagePath !== `node_modules/${CORE_PACKAGE}`);
+    const insideJskit = nested.every(([packagePath]) => packagePath.startsWith("node_modules/@jskit-ai/"));
     findings.push({
       file: "package-lock.json",
       rule: "capacitor/packages",
+      required: false,
       message: `${CORE_PACKAGE} is installed ${copies.length} times (${copies.map(([packagePath, record]) =>
-        `${record.version} at ${packagePath}`).join(", ")}); Capacitor's bridge and plugins need one copy. Run ` +
-        `npm install ${CORE_PACKAGE}@${range}.`
+        `${record.version} at ${packagePath}`).join(", ")}); Capacitor's bridge and plugins need one copy. ` +
+        (insideJskit
+          ? "The copies inside @jskit-ai packages go when npm run jskit:update installs the JSKIT release that needs " +
+            `Capacitor ${major}.`
+          : `Run npm install ${CORE_PACKAGE}@${range}.`)
     });
   }
   return findings;
@@ -292,7 +313,9 @@ function configFindings(config, { requirements }) {
   if (!config.file) return findings;
   for (const [option, message] of Object.entries(requirements.removedConfig)) {
     const index = config.text.search(new RegExp(String.raw`\b${option}\b`, "u"));
-    if (index >= 0) findings.push({ file: config.file, line: lineAt(config.text, index), rule: "capacitor/config", message });
+    if (index >= 0) {
+      findings.push({ file: config.file, line: lineAt(config.text, index), rule: "capacitor/config", required: false, message });
+    }
   }
   return findings;
 }
@@ -310,6 +333,7 @@ async function appConfigFindings(root, { major, requirements }) {
         file,
         line: lineAt(text, match.index),
         rule: "capacitor/config",
+        required: false,
         message: `config.mobile.android.${key} is ${match[1]}; Capacitor ${major} needs ${least} or higher` +
           (key === "targetSdk" && compareVersions(match[1], requirements.playTargetSdk) < 0
             ? `, and Google Play takes new apps and updates only at ${requirements.playTargetSdk} or higher.`
@@ -357,13 +381,19 @@ async function androidFindings(root, directory, { major, requirements }, config)
   const relative = (file) => toPosixPath(path.join(directory, file));
   if (!(await hasAndroidProject(base))) return [];
   const byFile = new Map();
-  const add = (file, text, index, message) => {
+  const add = (file, text, index, required, message) => {
     const list = byFile.get(file) || [];
-    list.push({ file: relative(file), line: index === null ? undefined : lineAt(text, index), rule: "capacitor/android", message });
+    list.push({
+      file: relative(file),
+      line: index === null ? undefined : lineAt(text, index),
+      rule: "capacitor/android",
+      required,
+      message
+    });
     byFile.set(file, list);
   };
-  const below = (file, text, index, what, found, least) =>
-    add(file, text, index, `${what} is ${found}; Capacitor ${major} needs ${least} or higher.`);
+  const below = (file, text, index, required, what, found, least) =>
+    add(file, text, index, required, `${what} is ${found}; Capacitor ${major} needs ${least} or higher.`);
   const texts = new Map();
   const read = async (file) => {
     if (!texts.has(file)) texts.set(file, await readOptional(path.join(base, file)));
@@ -373,8 +403,11 @@ async function androidFindings(root, directory, { major, requirements }, config)
   const variables = await read("variables.gradle");
   if (variables !== null) {
     for (const match of variables.matchAll(/^[ \t]*(\w+)[ \t]*=[ \t]*['"]?(\d+(?:\.\d+)*)['"]?[ \t]*$/gmu)) {
-      const least = android.variables[match[1]];
-      if (least && compareVersions(match[2], least) < 0) below("variables.gradle", variables, match.index, match[1], match[2], least);
+      const required = Object.hasOwn(android.variables, match[1]);
+      const least = required ? android.variables[match[1]] : android.pluginVariables[match[1]];
+      if (least && compareVersions(match[2], least) < 0) {
+        below("variables.gradle", variables, match.index, required, match[1], match[2], least);
+      }
     }
   }
 
@@ -382,18 +415,18 @@ async function androidFindings(root, directory, { major, requirements }, config)
   const wrapper = await read(wrapperFile);
   const gradle = wrapper === null ? null : /gradle-(\d+(?:\.\d+)*)-(?:all|bin)\.zip/u.exec(wrapper);
   if (gradle && compareVersions(gradle[1], android.gradle) < 0) {
-    below(wrapperFile, wrapper, gradle.index, "The Gradle wrapper", gradle[1], android.gradle);
+    below(wrapperFile, wrapper, gradle.index, true, "The Gradle wrapper", gradle[1], android.gradle);
   }
 
   const build = await read("build.gradle");
   if (build !== null) {
     const pins = [
-      [/com\.android\.tools\.build:gradle:(\d+(?:\.\d+)*)/gu, "The Android Gradle Plugin", android.androidGradlePlugin],
-      [/com\.google\.gms:google-services:(\d+(?:\.\d+)*)/gu, "com.google.gms:google-services", android.googleServices]
+      [/com\.android\.tools\.build:gradle:(\d+(?:\.\d+)*)/gu, true, "The Android Gradle Plugin", android.androidGradlePlugin],
+      [/com\.google\.gms:google-services:(\d+(?:\.\d+)*)/gu, false, "com.google.gms:google-services", android.googleServices]
     ];
-    for (const [pattern, what, least] of pins) {
+    for (const [pattern, required, what, least] of pins) {
       for (const match of build.matchAll(pattern)) {
-        if (compareVersions(match[1], least) < 0) below("build.gradle", build, match.index, what, match[1], least);
+        if (compareVersions(match[1], least) < 0) below("build.gradle", build, match.index, required, what, match[1], least);
       }
     }
   }
@@ -401,34 +434,48 @@ async function androidFindings(root, directory, { major, requirements }, config)
   for (const { file, pattern, message } of android.removedLines) {
     const text = await read(file);
     const match = text === null ? null : pattern.exec(text);
-    if (match) add(file, text, match.index, message);
+    if (match) add(file, text, match.index, true, message);
   }
 
   const properties = await read("gradle.properties");
   if (properties !== null) {
     for (const name of android.removedProperties) {
-      const match = new RegExp(String.raw`^[ \t]*${name.replace(/\./gu, "\\.")}[ \t]*=`, "mu").exec(properties);
-      if (match) add("gradle.properties", properties, match.index, `${name} is set; AGP 9 removed it: remove the line.`);
+      const match = new RegExp(String.raw`^[ \t]*${name.replace(/\./gu, "\\.")}[ \t]*=[ \t]*(\S*)`, "mu").exec(properties);
+      if (!match) continue;
+      const breaking = android.breakingProperties[name] === match[1];
+      add("gradle.properties", properties, match.index, breaking, breaking
+        ? `${name}=${match[1]} breaks a Capacitor ${major} build: remove the line.`
+        : `${name} is set; AGP 9 deprecated it and a Capacitor app needs none of these flags: remove the line.`);
     }
   }
 
+  const activities = await bridgeActivities(base);
+  // Capacitor's bridge activity: the manifest's activity whose class extends BridgeActivity (its template's MainActivity
+  // when no source says). Other activities, such as a sign-in SDK's, keep the configChanges their own library sets.
+  const bridgeNames = new Set(activities.length > 0
+    ? activities.map(({ file }) => path.basename(file).replace(/\.(?:java|kt)$/u, ""))
+    : ["MainActivity"]);
   const manifestFile = "app/src/main/AndroidManifest.xml";
   const manifest = await read(manifestFile);
   if (manifest !== null) {
-    for (const match of manifest.matchAll(/android:configChanges\s*=\s*"([^"]*)"/gu)) {
-      if (match[1].split("|").includes(android.configChange)) continue;
-      add(manifestFile, manifest, match.index, `android:configChanges lacks ${android.configChange}; Capacitor adds it so ` +
-        "that the WebView does not reload when the screen's density changes.");
+    for (const element of manifest.matchAll(/<activity\b[^>]*>/gu)) {
+      const name = /android:name\s*=\s*"([^"]*)"/u.exec(element[0])?.[1] || "";
+      const changes = /android:configChanges\s*=\s*"([^"]*)"/u.exec(element[0]);
+      if (!changes || !bridgeNames.has(name.slice(name.lastIndexOf(".") + 1))) continue;
+      if (changes[1].split("|").includes(android.configChange)) continue;
+      add(manifestFile, manifest, element.index + changes.index, false, `android:configChanges lacks ${android.configChange}; ` +
+        "Capacitor adds it so that the WebView does not reload when the screen's density changes.");
     }
   }
 
   if (!/insetsHandling["']?\s*:\s*["']disable["']/u.test(config.text)) {
-    for (const { file, text } of await bridgeActivities(base)) {
+    for (const { file, text } of activities) {
       if (android.edgeToEdge.test(text)) continue;
       const name = path.basename(file).replace(/\.(?:java|kt)$/u, "");
       const declaration = /\bclass\s+\w+/u.exec(text);
-      add(file, text, declaration ? declaration.index : null, `${name} does not enable edge to edge; Capacitor ${major}'s ` +
-        "System Bars insets need EdgeToEdge.enable(this) (Java) or enableEdgeToEdge() (Kotlin) after super.onCreate.");
+      add(file, text, declaration ? declaration.index : null, true, `${name} does not enable edge to edge; Capacitor ` +
+        `${major}'s System Bars insets need EdgeToEdge.enable(this) (Java) or enableEdgeToEdge() (Kotlin) after ` +
+        "super.onCreate.");
     }
   }
 
@@ -437,6 +484,23 @@ async function androidFindings(root, directory, { major, requirements }, config)
   const rank = (file) => (order.includes(file) ? order.indexOf(file) : order.length);
   return [...byFile].sort(([left], [right]) => rank(left) - rank(right) || left.localeCompare(right))
     .flatMap(([, list]) => list.sort((left, right) => (left.line || 0) - (right.line || 0)));
+}
+
+// Whether a Swift file of the app target (ios/App/App and its folders) declares the @main SwiftUI App.
+async function declaresSwiftUiApp(directory, pattern) {
+  let entries;
+  try {
+    entries = await readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === "ENOENT" || error?.code === "ENOTDIR") return false;
+    throw error;
+  }
+  for (const entry of entries) {
+    const absolute = path.join(directory, entry.name);
+    if (entry.isDirectory() && !entry.name.endsWith(".xcassets") && await declaresSwiftUiApp(absolute, pattern)) return true;
+    if (entry.isFile() && entry.name.endsWith(".swift") && pattern.test(await readFile(absolute, "utf8"))) return true;
+  }
+  return false;
 }
 
 async function iosFindings(root, directory, { major, requirements }) {
@@ -452,6 +516,7 @@ async function iosFindings(root, directory, { major, requirements }) {
       file: projectFile,
       line: lineAt(project, lower[0].index),
       rule: "capacitor/ios",
+      required: true,
       message: `IPHONEOS_DEPLOYMENT_TARGET is ${[...new Set(lower.map((match) => match[1]))].join(", ")} in ${lower.length} ` +
         `place(s); Capacitor ${major} needs ${least} for the project and every target.`
     });
@@ -464,19 +529,21 @@ async function iosFindings(root, directory, { major, requirements }) {
       file: podfileFile,
       line: lineAt(podfile, platform.index),
       rule: "capacitor/ios",
+      required: true,
       message: `platform :ios is ${platform[1]}; Capacitor ${major} needs ${least}.`
     });
   }
-  if (!(await fileExists(path.join(root, directory, "App", swiftUiEntry)))) {
+  if (!(await declaresSwiftUiApp(path.join(root, directory, "App", "App"), swiftUiEntry))) {
     const delegateFile = toPosixPath(path.join(directory, "App/App/AppDelegate.swift"));
     const delegate = await readOptional(path.join(root, delegateFile));
     const entry = delegate === null ? null : /@(?:main|UIApplicationMain)\b/u.exec(delegate);
     findings.push({
-      file: delegate === null ? toPosixPath(path.join(directory, "App", swiftUiEntry)) : delegateFile,
+      file: delegate === null ? toPosixPath(path.join(directory, "App/App")) : delegateFile,
       line: entry ? lineAt(delegate, entry.index) : undefined,
       rule: "capacitor/ios",
-      message: `AppDelegate.swift is the app's entry point; Capacitor ${major}'s is a SwiftUI App in App.swift, with ` +
-        "CapacitorView.swift, which npx cap migrate writes."
+      required: true,
+      message: `AppDelegate.swift is the app's entry point; Capacitor ${major}'s is an @main SwiftUI App (App.swift, with ` +
+        "CapacitorView.swift, which npx cap migrate writes)."
     });
   }
   for (const file of ["App/App/Info.plist", "debug.xcconfig"]) {
@@ -488,6 +555,7 @@ async function iosFindings(root, directory, { major, requirements }) {
         file: name,
         line: lineAt(text, setting.index),
         rule: "capacitor/ios",
+        required: false,
         message: `${debugSetting} is set; Capacitor ${major} no longer reads it (debug builds keep web inspection): remove it.`
       });
     }
@@ -524,7 +592,9 @@ async function checkCapacitor({ projectRoot, catalog, manifests, declaredPackage
   const declaredMajors = manifests.flatMap((manifest) => DEPENDENCY_FIELDS.flatMap((field) =>
     CAPACITOR_LIBRARIES.map((name) => specMajor(manifest.value?.[field]?.[name])))).filter(Number.isInteger);
   const fromMajor = declaredMajors.length > 0 ? Math.min(...declaredMajors) : null;
-  return { ok: findings.length < 1, applies: true, findings, requirement, needing, fromMajor };
+  // jskit update waits only for what the major's upgrade guide requires; jskit check names every finding.
+  const required = findings.filter((finding) => finding.required);
+  return { ok: findings.length < 1, applies: true, findings, required, requirement, needing, fromMajor };
 }
 
 // What the app does to move, in order: Capacitor's own migration first, then JSKIT's update.
@@ -566,10 +636,19 @@ function formatCapacitorReport(result) {
   const { major, range } = result.requirement;
   const needs = `${result.needing.join(", ")} need${result.needing.length > 1 ? "" : "s"} Capacitor ${major} (${CORE_PACKAGE} ${range})`;
   if (result.ok) return `JSKIT Capacitor: the app's Capacitor packages and native projects are on Capacitor ${major}; ${needs}.`;
+  const required = result.findings.filter((finding) => finding.required);
+  const others = result.findings.filter((finding) => !finding.required);
   return [
-    ...result.findings.map(formatFinding),
-    `JSKIT Capacitor: ${result.findings.length} error(s). ${needs}.`,
-    capacitorMigrationSteps(result.requirement, result.fromMajor)
+    ...required.map(formatFinding),
+    ...(others.length > 0
+      ? [`Not required by Capacitor ${major}'s upgrade guide, so jskit update does not wait for them (${others.length}):`,
+        ...others.map(formatFinding)]
+      : []),
+    `JSKIT Capacitor: ${result.findings.length} error(s), ${required.length} of them required by Capacitor ${major}'s ` +
+      `upgrade guide, which jskit update waits for. ${needs}.`,
+    required.length > 0
+      ? capacitorMigrationSteps(result.requirement, result.fromMajor)
+      : "Change what each finding says; npm run jskit:check repeats this check."
   ].join("\n");
 }
 

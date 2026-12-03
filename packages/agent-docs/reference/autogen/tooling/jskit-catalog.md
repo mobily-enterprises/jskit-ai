@@ -118,6 +118,7 @@ Local functions
 - `hasAndroidProject(base)`
 - `bridgeActivities(base)`
 - `androidFindings(root, directory, { major, requirements }, config)`
+- `declaresSwiftUiApp(directory, pattern)`
 - `iosFindings(root, directory, { major, requirements })`
 - `formatFinding({ file, line, rule, message })`
 
