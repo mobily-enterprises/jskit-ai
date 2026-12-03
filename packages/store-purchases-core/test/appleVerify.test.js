@@ -13,7 +13,7 @@ test("an App Store transaction verified to the root and read again from Apple gr
   assert.equal(await balance("own-1"), 100);
   assert.deepEqual(published.map((event) => [event.type, event.subjectId, event.units]), [["storePurchases.confirmed", "own-1", 100]]);
   const [row] = await knex("store_purchase_ledger");
-  assert.deepEqual([row.id, row.environment, row.price_milli, row.currency, row.storefront, Number(row.commission_milli), Number(row.proceeds_milli), row.money_status, row.buyer_user_id],
+  assert.deepEqual([row.id, row.environment, Number(row.price_milli), row.currency, row.storefront, Number(row.commission_milli), Number(row.proceeds_milli), row.money_status, row.buyer_user_id],
     ["app_store:sandbox:2000000000000001", "sandbox", 4990, "EUR", "ITA", 749, 4241, "estimated", "1"]);
 });
 
