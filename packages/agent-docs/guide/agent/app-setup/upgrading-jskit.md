@@ -87,11 +87,13 @@ and in each of the application's modules, stays an exact version in its
 ordinary `dependencies`, `devDependencies` or `optionalDependencies`, and is
 that catalog's version of the package: a copy nobody edits by hand.
 
-An application's modules are the folders its root's `workspaces` name and the
-folders its root's `jskitRelease.manifests` names: a module the application
+An application's modules are the folders its root's `workspaces` name, the
+folders its root's `jskitRelease.manifests` names (a module the application
 composes itself, into another application say, rather than installing it as an
-npm workspace. Each entry of `jskitRelease.manifests` is a folder or a `*`
-pattern:
+npm workspace) and the folders its `file:` dependencies name inside it,
+followed from module to module. A pattern never matches a folder inside
+`build`, `coverage`, `dist`, `tmp`, `node_modules` or a dot folder. Each entry
+of `jskitRelease.manifests` is a folder or a `*` pattern:
 
 ```json
 {
@@ -109,9 +111,9 @@ on a repository whose root declares the catalog. `jskit check` checks every
 module ([Enforce the graph in CI](#enforce-the-graph-in-ci)); a module named
 only by `jskitRelease.manifests` has no entry in the root's `package-lock.json`,
 which the check does not expect, as for an additional manifest
-([Separately composed packages](#separately-composed-packages)). Such a module
-loads only inside the application that composes it, so the check reads only its
-JSKIT entries: the check's other rules (its test runs, its packages'
+([Separately composed packages](#separately-composed-packages)). Such a module,
+like one only a `file:` dependency names, loads only through the application,
+so the check reads only its JSKIT entries: the check's other rules (its test runs, its packages'
 capabilities) read the root, its workspaces and the files `--manifest` names,
 as the composing application's own check passes them. The update and
 the pin name the `jskitRelease.manifests` entries the root's `workspaces`
@@ -233,8 +235,9 @@ An application whose `npm run verify` is `jskit verify` has it already:
 `jskit verify` runs the JSKIT check first, before its `jskitVerify.parts`, and
 a failing check fails the run with its findings and their fixes before any
 part runs ([A check runs once per tree](/guide/framework/typed-features#a-check-runs-once-per-tree)).
-A part whose script is `jskit check` is not run again, so such an application
-may drop it from its parts.
+It reads the `--manifest` files the application's `jskit:check` script passes.
+A part whose script is `jskit check` (with only `--manifest` files) is not run
+again, so such an application may drop it from its parts.
 
 The check fails when:
 

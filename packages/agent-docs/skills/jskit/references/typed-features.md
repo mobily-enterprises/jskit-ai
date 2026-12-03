@@ -1454,8 +1454,11 @@ declares what it runs:
 - Before any part, `jskit verify` runs the app's JSKIT check, the rules plain
   `jskit check` runs (`npm run jskit:check`), so no app's Verification leaves
   its JSKIT drift out. A check that fails ends the run with its findings and
-  their fixes, before any part runs, and records nothing. A part whose script
-  is `jskit check` is that check, and is not run again.
+  their fixes, before any part runs, and records nothing. It reads the
+  modules the app's own check reads: the `--manifest` files of its
+  `jskit:check` script and of each such part. A part whose script is
+  `jskit check` (with only `--manifest` files) is that check, and is not run
+  again; words for the last part when every part is that check are refused.
 - `parts` are the npm scripts of the whole check, run in order as
   `npm run <part>`; the first that fails ends the run with its exit status. A
   part given as an object gets its `env` settings, and only it does.

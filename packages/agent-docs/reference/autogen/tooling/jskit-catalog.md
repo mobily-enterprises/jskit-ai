@@ -398,6 +398,7 @@ Local functions
 Exports
 - `discoverProjectManifests(projectRoot, additionalManifests = [])`
 - `formatRedundantReleaseManifests(entries)`
+- `linkedManifests(projectRoot, records)`
 - `readJsonRecord(absolutePath)`
 - `readReleaseManifests(projectRoot, rootManifest)`
 - `serializePackageJson(value, originalContents = "")`
@@ -418,6 +419,7 @@ Exports
 - `CHECK_SCRIPT`
 - `DEPENDENCY_FIELDS`
 - `UPDATE_SCRIPT`
+- `appManifests(projectRoot = process.cwd(), givenManifests = [])`
 - `checkProject({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [], checkInstalled = false, sourcePackages = {} } = {})`
 - `checkInstalledGraph({ catalog, manifestPaths = [], sourcePackages = {} } = {})`
 - `resolveInstalledPackage(consumerDirectory, packageId)`
@@ -646,6 +648,7 @@ Local functions
 
 ### `scripts/verify.mjs`
 Exports
+- `projectCheckManifests(script)`
 - `readVerifyConfig(projectRoot)`
 - `exactTree(folder, label)`
 - `installedDependencies(root)`

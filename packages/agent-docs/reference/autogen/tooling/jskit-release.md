@@ -39,9 +39,11 @@ Exports
 - `validateReleaseState(records, repoRoot)`
 Local functions
 - `followVersion(declared, version)`
-- `expandWorkspacePattern(repoRoot, pattern)`
+- `packageFolders(root, directory = root, found = [])`
 - `workspacePatterns(rootJson)`
 - `globMatcher(pattern)`
+- `patternsMatcher(patterns)`
+- `namedFolders(entry, folders)`
 - `localDependencyPath(spec)`
 - `versionFilePaths(record)`
 
