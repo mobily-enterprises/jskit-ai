@@ -278,20 +278,28 @@ test("jskit check names each part of a mobile app still on Capacitor 7, and the 
     assert.match(report, /^ios\/App\/App\.xcodeproj\/project\.pbxproj:2 {2}capacitor\/ios {2}IPHONEOS_DEPLOYMENT_TARGET is 14\.0 in 3 place\(s\); Capacitor 9 needs 16\.0/mu);
     assert.match(report, /^ios\/App\/App\/AppDelegate\.swift:4 {2}capacitor\/ios {2}AppDelegate\.swift is the app's entry point; Capacitor 9's is a SwiftUI App in App\.swift/mu);
     assert.match(report, /^capacitor\.config\.json:6 {2}capacitor\/config {2}android\.adjustMarginsForEdgeToEdge is gone since Capacitor 8/mu);
-    assert.match(report, /config\.mobile\.android\.targetSdk is 35; Capacitor 9 needs 37 or higher/u);
+    // Google Play's own floor is lower than Capacitor 9's: it is named only for a value below it.
+    assert.match(report, /config\.mobile\.android\.targetSdk is 35; Capacitor 9 needs 37 or higher, and Google Play takes new apps and updates only at 36 or higher\.$/mu);
     assert.match(report, /^JSKIT Capacitor: 32 error\(s\)\. @jskit-ai\/mobile-capacitor needs Capacitor 9/mu);
     assert.match(report, /with Node\.js 24 or newer and JDK 21 or newer as JAVA_HOME:$/mu);
-    assert.match(report, /^ {2}1\. npm install --save-dev @capacitor\/cli@\^9\.\d+\.\d+$/mu);
-    assert.match(report, /^ {2}2\. npm install @capacitor\/browser@\^9\.\d+\.\d+ {3}\(the native plugins JSKIT's packages call/mu);
-    assert.match(report, /^ {2}3\. npx cap migrate$/mu);
-    assert.match(report, /^ {2}5\. npx cap sync$/mu);
-    assert.match(report, /^ {2}6\. npm run jskit:update/mu);
+    // Capacitor 9's npx cap migrate takes only a Capacitor 8 app: a Capacitor 7 app moves to 8 with Capacitor 8's first. The
+    // plugins JSKIT's packages call are installed once the app's own @capacitor/core is the major they peer on.
+    assert.match(report, new RegExp([
+      "^ {2}1\\. npm install --save-dev @capacitor/cli@\\^8\\.0\\.0 {3}\\(Capacitor 9's npx cap migrate takes only a Capacitor 8 app\\)$",
+      " {2}2\\. npx cap migrate$",
+      " {2}3\\. npm install --save-dev @capacitor/cli@\\^9\\.\\d+\\.\\d+$",
+      " {2}4\\. npx cap migrate$",
+      " {2}5\\. npm install @capacitor/browser@\\^9\\.\\d+\\.\\d+ {3}\\(the native plugins JSKIT's packages call, .*$",
+      " {2}6\\. Change by hand .*$",
+      " {2}7\\. npx cap sync$",
+      " {2}8\\. npm run jskit:update, then npm run jskit:check, which repeats this check\\.$"
+    ].join("\n"), "mu"));
     assert.match(report, /https:\/\/capacitorjs\.com\/docs\/updating\/9-0/u);
 
     const failure = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]).then(() => null, (error) => error);
     assert.equal(failure?.code, 1);
     assert.match(failure.stderr, /^android\/variables\.gradle:4 {2}capacitor\/android {2}targetSdkVersion is 35/mu);
-    assert.match(failure.stderr, /^ {2}3\. npx cap migrate$/mu);
+    assert.match(failure.stderr, /^ {2}4\. npx cap migrate$/mu);
   });
 });
 
@@ -324,7 +332,8 @@ test("jskit check names each part of a mobile app on Capacitor 8 that Capacitor 
     ]);
     const report = formatCapacitorReport(result);
     assert.match(report, /^package\.json {2}capacitor\/packages {2}dependencies\.@capacitor\/browser is \^8\.0\.5; JSKIT's packages need Capacitor 9/mu);
-    assert.match(report, /config\.mobile\.android\.minSdk is 24; Capacitor 9 needs 26 or higher\./u);
+    assert.match(report, /config\.mobile\.android\.minSdk is 24; Capacitor 9 needs 26 or higher\.$/mu);
+    assert.match(report, /config\.mobile\.android\.targetSdk is 36; Capacitor 9 needs 37 or higher\.$/mu);
     assert.match(report, /^android\/variables\.gradle:2 {2}capacitor\/android {2}minSdkVersion is 24; Capacitor 9 needs 26 or higher\.$/mu);
     assert.match(report, /^android\/build\.gradle:5 {2}capacitor\/android {2}The Kotlin Gradle Plugin is applied by hand; AGP 9 bundles Kotlin/mu);
     assert.match(report, /^android\/app\/build\.gradle:2 {2}capacitor\/android {2}The kotlin-android plugin is applied by hand; AGP 9 bundles Kotlin/mu);
@@ -387,8 +396,13 @@ test("jskit update refuses a mobile app on Capacitor 7 or 8 before changing anyt
           assert.match(error.message, /^Cannot update while the application is not on Capacitor 9, which @jskit-ai\/mobile-capacitor needs \(@capacitor\/core \^9\.\d+\.\d+\); nothing was changed:$/mu);
           assert.match(error.message, new RegExp(`^- android/variables\\.gradle:3 {2}capacitor/android {2}compileSdkVersion is ${major === 7 ? 35 : 36}; Capacitor 9 needs 37 or higher\\.$`, "mu"));
           assert.match(error.message, new RegExp(`^- package\\.json {2}capacitor/packages {2}devDependencies\\.@capacitor/cli is \\^${major}\\.`, "mu"));
-          assert.match(error.message, /^ {2}1\. npm install --save-dev @capacitor\/cli@\^9\.\d+\.\d+$/mu);
-          assert.match(error.message, /^ {2}3\. npx cap migrate$/mu);
+          // From Capacitor 8 one migration; from 7, Capacitor 8's first.
+          const cli9 = major === 8 ? 1 : 3;
+          assert.match(error.message, new RegExp(`^ {2}${cli9}\\. npm install --save-dev @capacitor/cli@\\^9\\.\\d+\\.\\d+$`, "mu"));
+          assert.match(error.message, new RegExp(`^ {2}${cli9 + 1}\\. npx cap migrate$`, "mu"));
+          assert.match(error.message, new RegExp(`^ {2}${cli9 + 2}\\. npm install @capacitor/browser@\\^9\\.`, "mu"));
+          if (major === 7) assert.match(error.message, /^ {2}1\. npm install --save-dev @capacitor\/cli@\^8\.0\.0 /mu);
+          else assert.doesNotMatch(error.message, /@capacitor\/cli@\^8/u);
           return true;
         }
       );
