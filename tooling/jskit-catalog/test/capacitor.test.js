@@ -58,7 +58,7 @@ const NATIVE = {
     buildExtra: "        classpath \"org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version\"\n",
     buildTail: "",
     appPlugin: "apply plugin: 'kotlin-android'",
-    gradleProperties: "android.defaults.buildfeatures.resvalues=true\nandroid.newDsl=false\n",
+    gradleProperties: "android.defaults.buildfeatures.resvalues=true\nandroid.newDsl=false\nandroid.builtInKotlin=false\n",
     configChanges: "orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density",
     ios: "15.0",
     pods: false
@@ -108,7 +108,9 @@ function nativeFiles(major) {
       `    implementation project(':${before9 ? "capacitor-cordova-android-plugins" : "capacitor-android"}')\n}\n`,
     "android/app/src/main/AndroidManifest.xml": "<manifest>\n    <application>\n        <activity\n" +
       `            android:configChanges="${native.configChanges}"\n            android:name=".MainActivity">\n` +
-      "        </activity>\n    </application>\n</manifest>\n",
+      "        </activity>\n        <activity\n" +
+      "            android:configChanges=\"keyboard|keyboardHidden|screenLayout|screenSize|orientation\"\n" +
+      "            android:name=\"com.facebook.FacebookActivity\" />\n    </application>\n</manifest>\n",
     [MAIN_ACTIVITY]: before9
       ? "package com.example.fieldnotes;\n\nimport com.getcapacitor.BridgeActivity;\n\npublic class MainActivity extends BridgeActivity {}\n"
       : "package com.example.fieldnotes;\n\nimport android.os.Bundle;\nimport androidx.activity.EdgeToEdge;\n" +
@@ -202,6 +204,19 @@ async function check(root, catalog = BUNDLED_CATALOG) {
 }
 
 const findingIds = (result) => result.findings.map(({ file, line, rule }) => `${file}${line ? `:${line}` : ""} ${rule}`);
+// The findings Capacitor 9's upgrade guide requires, which jskit update waits for.
+const requiredIds = (result) => findingIds({ findings: result.findings.filter(({ required }) => required) });
+
+// The JSKIT release after this one, as a catalog: mobile-capacitor and the catalog at their next patch versions, as a
+// release moves them.
+function nextPatch(version) {
+  const [major, minor, patch] = version.split(".").map(Number);
+  return `${major}.${minor}.${patch + 1}`;
+}
+const RELEASE_CATALOG = structuredClone(BUNDLED_CATALOG);
+for (const packageId of [MOBILE, "@jskit-ai/jskit-catalog"]) {
+  RELEASE_CATALOG.release.packages[packageId] = nextPatch(BUNDLED_CATALOG.release.packages[packageId]);
+}
 const lineOf = (text, needle) => text.split("\n").findIndex((line) => line.includes(needle)) + 1;
 
 const FOUNDATION_CONFIG = await readFile(
@@ -237,10 +252,30 @@ test("jskit check names each part of a mobile app still on Capacitor 7, and the 
   await withApp(capacitorApp(7, {
     configPublic: CAPACITOR_7_CONFIG,
     capacitorConfig: { android: { adjustMarginsForEdgeToEdge: "auto" } },
-    coreCopies: [[`node_modules/${MOBILE}/node_modules/@capacitor/core`, "9.0.0"]]
+    // The installed JSKIT's mobile-capacitor needs Capacitor 8, so npm nests its own core beside the app's 7.
+    coreCopies: [[`node_modules/${MOBILE}/node_modules/@capacitor/core`, "8.6.3"]]
   }), async (root) => {
     const result = await check(root);
     assert.equal(result.applies, true);
+    // Of them, what Capacitor 9's upgrade guide requires: the packages' major, variables.gradle's minimums, Gradle, AGP,
+    // jcenter(), the hand-named Cordova module, proguard-android.txt, edge to edge, the deployment target and the SwiftUI
+    // entry point.
+    assert.deepEqual(requiredIds(result), [
+      "package.json capacitor/packages",
+      "package.json capacitor/packages",
+      "package.json capacitor/packages",
+      ...[2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15].map((line) => `android/variables.gradle:${line} capacitor/android`),
+      "android/gradle/wrapper/gradle-wrapper.properties:2 capacitor/android",
+      "android/build.gradle:3 capacitor/android",
+      "android/build.gradle:7 capacitor/android",
+      "android/settings.gradle:2 capacitor/android",
+      "android/app/build.gradle:7 capacitor/android",
+      "android/app/build.gradle:13 capacitor/android",
+      `${MAIN_ACTIVITY}:5 capacitor/android`,
+      "ios/App/App.xcodeproj/project.pbxproj:2 capacitor/ios",
+      "ios/App/Podfile:3 capacitor/ios",
+      "ios/App/App/AppDelegate.swift:4 capacitor/ios"
+    ]);
     assert.deepEqual(findingIds(result), [
       "package.json capacitor/packages",
       "package.json capacitor/packages",
@@ -266,7 +301,7 @@ test("jskit check names each part of a mobile app still on Capacitor 7, and the 
     const report = formatCapacitorReport(result);
     assert.match(report, /^package\.json {2}capacitor\/packages {2}@capacitor\/browser is not a dependency of the app; @jskit-ai\/mobile-capacitor calls its native plugin, and npx cap sync builds only the plugins the app's package\.json lists\. Run npm install @capacitor\/browser@\^9\.\d+\.\d+\.$/mu);
     assert.match(report, /^package\.json {2}capacitor\/packages {2}dependencies\.@capacitor\/android is \^7\.4\.4; JSKIT's packages need Capacitor 9 \(@capacitor\/core \^9\.\d+\.\d+\)/mu);
-    assert.match(report, /^package-lock\.json {2}capacitor\/packages {2}@capacitor\/core is installed 2 times \(7\.4\.4 at node_modules\/@capacitor\/core, 9\.0\.0 at node_modules\/@jskit-ai\/mobile-capacitor\/node_modules\/@capacitor\/core\)/mu);
+    assert.match(report, /^package-lock\.json {2}capacitor\/packages {2}@capacitor\/core is installed 2 times \(7\.4\.4 at node_modules\/@capacitor\/core, 8\.6\.3 at node_modules\/@jskit-ai\/mobile-capacitor\/node_modules\/@capacitor\/core\); Capacitor's bridge and plugins need one copy\. The copies inside @jskit-ai packages go when npm run jskit:update installs the JSKIT release that needs Capacitor 9\.$/mu);
     assert.match(report, /^android\/variables\.gradle:4 {2}capacitor\/android {2}targetSdkVersion is 35; Capacitor 9 needs 37 or higher\.$/mu);
     assert.match(report, /^android\/gradle\/wrapper\/gradle-wrapper\.properties:2 {2}capacitor\/android {2}The Gradle wrapper is 8\.11\.1; Capacitor 9 needs 9\.8\.2 or higher\.$/mu);
     assert.match(report, /^android\/build\.gradle:3 {2}capacitor\/android {2}The Android Gradle Plugin is 8\.7\.2; Capacitor 9 needs 9\.4\.1 or higher\.$/mu);
@@ -280,7 +315,8 @@ test("jskit check names each part of a mobile app still on Capacitor 7, and the 
     assert.match(report, /^capacitor\.config\.json:6 {2}capacitor\/config {2}android\.adjustMarginsForEdgeToEdge is gone since Capacitor 8/mu);
     // Google Play's own floor is lower than Capacitor 9's: it is named only for a value below it.
     assert.match(report, /config\.mobile\.android\.targetSdk is 35; Capacitor 9 needs 37 or higher, and Google Play takes new apps and updates only at 36 or higher\.$/mu);
-    assert.match(report, /^JSKIT Capacitor: 32 error\(s\)\. @jskit-ai\/mobile-capacitor needs Capacitor 9/mu);
+    assert.match(report, /^Not required by Capacitor 9's upgrade guide, so jskit update does not wait for them \(6\):$/mu);
+    assert.match(report, /^JSKIT Capacitor: 32 error\(s\), 26 of them required by Capacitor 9's upgrade guide, which jskit update waits for\. @jskit-ai\/mobile-capacitor needs Capacitor 9/mu);
     assert.match(report, /with Node\.js 24 or newer and JDK 21 or newer as JAVA_HOME:$/mu);
     // Capacitor 9's npx cap migrate takes only a Capacitor 8 app: a Capacitor 7 app moves to 8 with Capacitor 8's first. The
     // plugins JSKIT's packages call are installed once the app's own @capacitor/core is the major they peer on.
@@ -324,11 +360,32 @@ test("jskit check names each part of a mobile app on Capacitor 8 that Capacitor 
       "android/app/build.gradle:13 capacitor/android",
       "android/gradle.properties:3 capacitor/android",
       "android/gradle.properties:4 capacitor/android",
+      "android/gradle.properties:5 capacitor/android",
       `${MAIN_ACTIVITY}:5 capacitor/android`,
       "ios/App/App.xcodeproj/project.pbxproj:2 capacitor/ios",
       "ios/App/App/AppDelegate.swift:4 capacitor/ios",
       "ios/App/App/Info.plist:3 capacitor/ios",
       "ios/debug.xcconfig:1 capacitor/ios"
+    ]);
+    // google-services, the gradle.properties flags the guide calls deprecated, CAPACITOR_DEBUG and config.mobile.android
+    // do not stop the update; Kotlin by hand, and android.builtInKotlin=false, break the build, so they do.
+    assert.deepEqual(requiredIds(result), [
+      "package.json capacitor/packages",
+      "package.json capacitor/packages",
+      "package.json capacitor/packages",
+      "package.json capacitor/packages",
+      ...[2, 3, 4, 5, 6, 8, 9, 11, 15].map((line) => `android/variables.gradle:${line} capacitor/android`),
+      "android/gradle/wrapper/gradle-wrapper.properties:2 capacitor/android",
+      "android/build.gradle:3 capacitor/android",
+      "android/build.gradle:5 capacitor/android",
+      "android/settings.gradle:2 capacitor/android",
+      "android/app/build.gradle:2 capacitor/android",
+      "android/app/build.gradle:7 capacitor/android",
+      "android/app/build.gradle:13 capacitor/android",
+      "android/gradle.properties:5 capacitor/android",
+      `${MAIN_ACTIVITY}:5 capacitor/android`,
+      "ios/App/App.xcodeproj/project.pbxproj:2 capacitor/ios",
+      "ios/App/App/AppDelegate.swift:4 capacitor/ios"
     ]);
     const report = formatCapacitorReport(result);
     assert.match(report, /^package\.json {2}capacitor\/packages {2}dependencies\.@capacitor\/browser is \^8\.0\.5; JSKIT's packages need Capacitor 9/mu);
@@ -339,7 +396,8 @@ test("jskit check names each part of a mobile app on Capacitor 8 that Capacitor 
     assert.match(report, /^android\/app\/build\.gradle:2 {2}capacitor\/android {2}The kotlin-android plugin is applied by hand; AGP 9 bundles Kotlin/mu);
     assert.match(report, /^android\/gradle\.properties:3 {2}capacitor\/android {2}android\.defaults\.buildfeatures\.resvalues is set; AGP 9 removed it/mu);
     assert.match(report, /^ios\/App\/App\/Info\.plist:3 {2}capacitor\/ios {2}CAPACITOR_DEBUG is set; Capacitor 9 no longer reads it/mu);
-    assert.match(report, /^JSKIT Capacitor: 30 error\(s\)\./mu);
+    assert.match(report, /^android\/gradle\.properties:5 {2}capacitor\/android {2}android\.builtInKotlin=false breaks a Capacitor 9 build/mu);
+    assert.match(report, /^JSKIT Capacitor: 31 error\(s\), 24 of them required by Capacitor 9's upgrade guide/mu);
   });
 });
 
@@ -401,6 +459,11 @@ test("jskit update refuses a mobile app on Capacitor 7 or 8 before changing anyt
           assert.match(error.message, new RegExp(`^ {2}${cli9}\\. npm install --save-dev @capacitor/cli@\\^9\\.\\d+\\.\\d+$`, "mu"));
           assert.match(error.message, new RegExp(`^ {2}${cli9 + 1}\\. npx cap migrate$`, "mu"));
           assert.match(error.message, new RegExp(`^ {2}${cli9 + 2}\\. npm install @capacitor/browser@\\^9\\.`, "mu"));
+          // Only what the guide requires stops the update; jskit check names the rest.
+          const listed = error.message.split("\n").filter((line) => line.startsWith("- "));
+          assert.equal(listed.length, major === 7 ? 26 : 24);
+          assert.doesNotMatch(listed.join("\n"), /google-services|configChanges|Info\.plist|config\/public\.js|is not a dependency of the app/u);
+          assert.match(error.message, new RegExp(`^jskit check also names ${major === 7 ? 4 : 7} item\\(s\\) that do not stop the update\\.$`, "mu"));
           if (major === 7) assert.match(error.message, /^ {2}1\. npm install --save-dev @capacitor\/cli@\^8\.0\.0 /mu);
           else assert.doesNotMatch(error.message, /@capacitor\/cli@\^8/u);
           return true;
@@ -410,6 +473,101 @@ test("jskit update refuses a mobile app on Capacitor 7 or 8 before changing anyt
       assert.deepEqual(await Promise.all(["package.json", "package-lock.json"].map((file) => readFile(path.join(root, file), "utf8"))), before);
     });
   }
+});
+
+test("an app in the state the printed steps leave it updates, and then passes jskit check", async () => {
+  // After npx cap migrate, the plugin install and cap sync: the app's own packages and native projects are on Capacitor
+  // 9, while the JSKIT it has installed still nests the Capacitor 8 core and browser its mobile-capacitor needed.
+  const files = capacitorApp(9, {
+    configPublic: FOUNDATION_CONFIG,
+    coreCopies: [
+      [`node_modules/${MOBILE}/node_modules/@capacitor/core`, "8.6.3"],
+      [`node_modules/${MOBILE}/node_modules/@capacitor/browser`, "8.0.5"]
+    ]
+  });
+  await withApp(files, async (root) => {
+    const before = await check(root, RELEASE_CATALOG);
+    assert.deepEqual(findingIds(before), ["package-lock.json capacitor/packages"]);
+    assert.deepEqual(requiredIds(before), []);
+    let installed = false;
+    await updateProject({
+      projectRoot: root,
+      catalog: RELEASE_CATALOG,
+      async installProject() {
+        installed = true;
+        const manifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+        assert.equal(manifest.dependencies[MOBILE], RELEASE_CATALOG.release.packages[MOBILE]);
+        // npm install with the release's mobile-capacitor, which needs Capacitor 9: one core, the app's.
+        const lock = JSON.parse(await readFile(path.join(root, "package-lock.json"), "utf8"));
+        const packages = Object.fromEntries(Object.entries(lock.packages).filter(([packagePath]) => !packagePath.startsWith(`node_modules/${MOBILE}`)));
+        packages[""] = { name: "field-notes", dependencies: manifest.dependencies, devDependencies: manifest.devDependencies };
+        packages[`node_modules/${MOBILE}`] = { version: RELEASE_CATALOG.release.packages[MOBILE] };
+        packages["node_modules/@jskit-ai/jskit-catalog"] = { version: RELEASE_CATALOG.release.packages["@jskit-ai/jskit-catalog"] };
+        await writeFile(path.join(root, "package-lock.json"), `${JSON.stringify({ ...lock, packages }, null, 2)}\n`);
+        return { async commit() {}, async rollback() {} };
+      }
+    });
+    assert.equal(installed, true);
+    const after = await check(root, RELEASE_CATALOG);
+    assert.deepEqual(findingIds(after), []);
+  });
+});
+
+test("only what Capacitor 9's upgrade guide requires stops the update; jskit check names the rest", async () => {
+  const files = capacitorApp(9, { configPublic: CAPACITOR_8_CONFIG });
+  files["android/build.gradle"] = files["android/build.gradle"].replace("google-services:4.5.0", "google-services:4.4.4");
+  files["android/app/src/main/AndroidManifest.xml"] = files["android/app/src/main/AndroidManifest.xml"].replace("|density\"", "\"");
+  files["android/variables.gradle"] = files["android/variables.gradle"].replace("}", "    androidxBrowserVersion = '1.9.0'\n}");
+  files["android/gradle.properties"] += "android.newDsl=false\n";
+  files["ios/App/App/Info.plist"] = "<plist>\n<dict>\n\t<key>CAPACITOR_DEBUG</key>\n</dict>\n</plist>\n";
+  await withApp(files, async (root) => {
+    const result = await check(root);
+    assert.deepEqual(findingIds(result), [
+      `config/public.js:${lineOf(CAPACITOR_8_CONFIG, "minSdk:")} capacitor/config`,
+      `config/public.js:${lineOf(CAPACITOR_8_CONFIG, "targetSdk:")} capacitor/config`,
+      "android/variables.gradle:16 capacitor/android",
+      "android/build.gradle:4 capacitor/android",
+      "android/gradle.properties:3 capacitor/android",
+      "android/app/src/main/AndroidManifest.xml:4 capacitor/android",
+      "ios/App/App/Info.plist:3 capacitor/ios"
+    ]);
+    assert.deepEqual(requiredIds(result), []);
+    let installed = false;
+    await updateProject({
+      projectRoot: root,
+      catalog: BUNDLED_CATALOG,
+      install: false,
+      async installProject() { installed = true; }
+    });
+    assert.equal(installed, false);
+  });
+});
+
+test("density is Capacitor's bridge activity's alone, and the SwiftUI entry point is found by what it declares", async () => {
+  // The other activity of every fixture (com.facebook.FacebookActivity) has no density, and no finding names it.
+  await withApp(capacitorApp(9, { configPublic: FOUNDATION_CONFIG }), async (root) => {
+    assert.deepEqual(findingIds(await check(root)), []);
+  });
+  // A Kotlin bridge activity, with the SwiftUI App in a file of another name.
+  const files = capacitorApp(9, { configPublic: FOUNDATION_CONFIG });
+  delete files[MAIN_ACTIVITY];
+  delete files["ios/App/App/App.swift"];
+  files["android/app/src/main/java/com/example/fieldnotes/MainActivity.kt"] =
+    "package com.example.fieldnotes\n\nclass MainActivity : BridgeActivity() {\n}\n";
+  files["ios/App/App/FieldNotesApp.swift"] = "import SwiftUI\n\n@main\nstruct FieldNotesApp: App {\n}\n";
+  files["android/app/src/main/AndroidManifest.xml"] = files["android/app/src/main/AndroidManifest.xml"].replace("|density\"", "\"");
+  await withApp(files, async (root) => {
+    assert.deepEqual(findingIds(await check(root)), [
+      "android/app/src/main/AndroidManifest.xml:4 capacitor/android",
+      "android/app/src/main/java/com/example/fieldnotes/MainActivity.kt:3 capacitor/android"
+    ]);
+  });
+  // A file named App.swift that declares no SwiftUI App is not the entry point.
+  const named = capacitorApp(9, { configPublic: FOUNDATION_CONFIG });
+  named["ios/App/App/App.swift"] = "import UIKit\n\nenum App {}\n";
+  await withApp(named, async (root) => {
+    assert.deepEqual(requiredIds(await check(root)), ["ios/App/App/AppDelegate.swift capacitor/ios"]);
+  });
 });
 
 test("the mobile guide and pattern install Capacitor 9 packages by range, with the Node.js and JDK it needs", async () => {
