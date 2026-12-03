@@ -59,9 +59,9 @@ test("normalizeMobileConfig normalizes the mobile config contract", () => {
   });
 });
 
-// Capacitor 8's Android template builds for minSdkVersion 24 and targetSdkVersion 36, which is also Google Play's floor for
+// Capacitor 9's Android template builds for minSdkVersion 26 and targetSdkVersion 37, above Google Play's floor of 36 for
 // new apps and updates since 31 August 2026.
-test("normalizeMobileConfig applies Capacitor 8's Android defaults, and the other defaults, for missing fields", () => {
+test("normalizeMobileConfig applies Capacitor 9's Android defaults, and the other defaults, for missing fields", () => {
   const mobileConfig = normalizeMobileConfig({
     auth: {
       appLinkDomains: "app.example.com"
@@ -89,8 +89,8 @@ test("normalizeMobileConfig applies Capacitor 8's Android defaults, and the othe
     },
     android: {
       packageName: "",
-      minSdk: 24,
-      targetSdk: 36,
+      minSdk: 26,
+      targetSdk: 37,
       versionCode: 1,
       versionName: "1.0.0"
     }
