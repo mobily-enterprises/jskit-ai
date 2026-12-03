@@ -90,6 +90,8 @@ Local functions
 - `timestamp(value)`
 - `unexpired(lot, now)`
 - `available(lots, now)`
+- `deficitOf(state)`
+- `takeFromLots(lots, quantity, now)`
 - `once(tx, key, input, work)`
 - `grant(tx, { reference: id, units: quantity, expiresAt }, now)`
 

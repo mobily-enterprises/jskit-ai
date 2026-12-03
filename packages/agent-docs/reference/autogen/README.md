@@ -54,6 +54,8 @@ AI-first source patterns are indexed in `PATTERN_INDEX.md`.
 - [rewarded-web](/packages/agent-docs/reference/autogen/packages/rewarded-web.md)
 - [shell-web](/packages/agent-docs/reference/autogen/packages/shell-web.md)
 - [storage-runtime](/packages/agent-docs/reference/autogen/packages/storage-runtime.md)
+- [store-purchases-core](/packages/agent-docs/reference/autogen/packages/store-purchases-core.md)
+- [store-purchases-web](/packages/agent-docs/reference/autogen/packages/store-purchases-web.md)
 - [uploads-image-web](/packages/agent-docs/reference/autogen/packages/uploads-image-web.md)
 - [uploads-runtime](/packages/agent-docs/reference/autogen/packages/uploads-runtime.md)
 - [users-core](/packages/agent-docs/reference/autogen/packages/users-core.md)

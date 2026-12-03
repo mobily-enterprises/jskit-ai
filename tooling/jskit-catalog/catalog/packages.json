@@ -51,6 +51,8 @@
       "@jskit-ai/rewarded-web": "0.2.100",
       "@jskit-ai/shell-web": "0.2.71",
       "@jskit-ai/storage-runtime": "0.1.286",
+      "@jskit-ai/store-purchases-core": "0.1.0",
+      "@jskit-ai/store-purchases-web": "0.1.0",
       "@jskit-ai/uploads-image-web": "0.2.40",
       "@jskit-ai/uploads-runtime": "0.2.40",
       "@jskit-ai/users-core": "0.2.83",
@@ -3454,6 +3456,153 @@
         },
         "peerDependencies": {
           "@jskit-ai/kernel": "0.2.40"
+        }
+      }
+    },
+    {
+      "packageId": "@jskit-ai/store-purchases-core",
+      "version": "0.1.0",
+      "description": "App Store and Google Play purchases confirmed by JSKIT's own server, recorded in a money ledger and granted into payments-core, with refunds taken back and reports reconciled.",
+      "jskit": {
+        "kind": "runtime",
+        "capabilities": {
+          "provides": [
+            "store-purchases.core"
+          ],
+          "requires": [
+            "runtime.resources",
+            "store-purchases.billing"
+          ],
+          "applicationRequires": [
+            "store-purchases.billing"
+          ]
+        },
+        "runtime": {
+          "server": {
+            "providers": [
+              {
+                "entrypoint": "src/server/StorePurchasesFeature.js",
+                "export": "StorePurchasesFeature"
+              }
+            ]
+          },
+          "client": {
+            "providers": []
+          }
+        },
+        "metadata": {
+          "jskit": {
+            "tableOwnership": {
+              "tables": [
+                {
+                  "tableName": "store_purchase_intents",
+                  "providerEntrypoint": "src/server/StorePurchasesFeature.js",
+                  "ownershipFilter": "user"
+                },
+                {
+                  "tableName": "store_purchase_ledger",
+                  "providerEntrypoint": "src/server/StorePurchasesFeature.js",
+                  "ownershipFilter": "system"
+                }
+              ]
+            }
+          },
+          "apiSummary": {
+            "surfaces": [
+              {
+                "subpath": "./shared",
+                "summary": "Exports validateStoreProducts() and the store product kinds."
+              },
+              {
+                "subpath": "./server/types",
+                "summary": "Types of the store-purchases.core capability and the store-purchases.billing slot the application provides."
+              },
+              {
+                "subpath": "./server/reconcile",
+                "summary": "Exports the report parsers and matching that jskit store-purchases reconcile runs."
+              }
+            ],
+            "capabilities": [
+              "store-purchases.core"
+            ]
+          }
+        },
+        "migrations": {
+          "directories": [
+            "migrations"
+          ]
+        }
+      },
+      "packageJson": {
+        "dependencies": {
+          "@apple/app-store-server-library": "3.1.0",
+          "@jskit-ai/resource-core": "0.1.231",
+          "jose": "6.2.12",
+          "json-rest-schema": "^1.0.20"
+        },
+        "peerDependencies": {
+          "@jskit-ai/database-runtime": "0.1.298",
+          "@jskit-ai/http-runtime": "0.2.41",
+          "@jskit-ai/kernel": "0.2.40",
+          "@jskit-ai/payments-core": "0.2.57",
+          "@jskit-ai/resource-runtime": "0.2.65"
+        }
+      }
+    },
+    {
+      "packageId": "@jskit-ai/store-purchases-web",
+      "version": "0.1.0",
+      "description": "App Store and Google Play purchases in the app: the store's own prices, buying with the server's intent, restoring, and every transaction confirmed by the server before it is finished.",
+      "jskit": {
+        "kind": "runtime",
+        "capabilities": {
+          "provides": [
+            "client.storePurchases"
+          ],
+          "requires": [
+            "store-purchases.core"
+          ]
+        },
+        "runtime": {
+          "server": {
+            "providers": []
+          },
+          "client": {
+            "providers": [
+              {
+                "entrypoint": "src/client/StorePurchasesClientProvider.js",
+                "export": "StorePurchasesClientProvider"
+              }
+            ]
+          }
+        },
+        "metadata": {
+          "apiSummary": {
+            "surfaces": [
+              {
+                "subpath": "./client",
+                "summary": "Exports StorePurchasesClientProvider, useStoreProducts() and the storePurchases.device interface (createStoreDevice, NO_STORE_DEVICE)."
+              },
+              {
+                "subpath": "./client/types",
+                "summary": "Types of the client.storePurchases capability, store products, offers and transactions."
+              }
+            ],
+            "capabilities": [
+              "client.storePurchases"
+            ]
+          }
+        }
+      },
+      "packageJson": {
+        "dependencies": {
+          "@jskit-ai/store-purchases-core": "0.1.0"
+        },
+        "peerDependencies": {
+          "@capgo/native-purchases": "^9.0.0",
+          "@jskit-ai/http-web": "0.2.82",
+          "@jskit-ai/kernel": "0.2.40",
+          "vue": "^3.5.44"
         }
       }
     },

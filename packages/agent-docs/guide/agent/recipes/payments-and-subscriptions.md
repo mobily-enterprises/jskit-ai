@@ -31,7 +31,8 @@ takes real money."
 Then say: "There are other options if you want to discuss." They are Paddle
 instead of Stripe (Paddle sells as the merchant of record and handles sales
 tax), prepaid top-ups that add credit to a balance, usage credits debited per
-operation, and in-app purchases in store apps, which JSKIT does not cover.
+operation, and in-app purchases in the App Store and Google Play for an app built
+with Mobile Capacitor, which grant into the same plans and credits (below).
 
 ## Product decisions (defaults)
 
@@ -129,6 +130,31 @@ one:
 - **Top-ups**, when chosen: `topUps` in the configuration, `PaymentTopUp`, and
   `checkout.topUp` and `checkout.confirmTopUp` with the app's own
   `credit` function, as the README's "Prepaid top-ups" shows.
+- **Store apps**, when chosen: the web keeps paying through its provider, and
+  the iPhone and Android apps pay through the stores, as Apple and Google
+  require for digital goods. `@jskit-ai/store-purchases-core` (server) and
+  `@jskit-ai/store-purchases-web` (in the app, over `@capgo/native-purchases`)
+  grant into the same `payments-core` accounts, so a subject has one balance
+  and one access check whatever it bought through:
+  - Declare each store product at `extensions.storePurchases` beside
+    `extensions.payments`, with the same grant as its web counterpart (a plan,
+    or a number of credits), whatever its store price; the store keeps 15–30%,
+    which the store price covers, never the grant.
+  - Provide `store-purchases.billing` with the payment service and
+    configuration, the products document, `merchantScope(environment)` and the
+    same `authorize` as the web checkout (`action: "checkout"` before a
+    purchase, `"reconcile"` for importing reports).
+  - A purchase counts only once the store's own server confirms it, carrying a
+    purchase intent this server issued for that product and account. It is
+    recorded once in the money ledger and granted once.
+  - A store refund takes the grant back even when it was spent: the balance
+    goes negative (`payments.revokeGrant`), later grants pay it off first, and
+    every debit is refused meanwhile. Decide what else the app does on
+    `storePurchases.refunded` (block spending, tell the person, contact them).
+  - Reconcile the ledger monthly with the stores' financial reports
+    (`jskit store-purchases reconcile`), as the package's
+    `docs/reconciliation.md` shows; `docs/sandbox-and-test-tracks.md` sets up
+    the stores' test environments.
 
 ## Proof
 
@@ -154,3 +180,6 @@ and never against Stripe itself.
   signing secret, the customer portal's settings, and tax registration.
 - One real test-mode payment end to end on a deployed staging app, then the
   live keys in production only.
+- Store apps: the App Store Connect and Play Console products, keys and
+  notification addresses, sandbox and license testers, and a sandbox purchase,
+  restore and refund on real phones.

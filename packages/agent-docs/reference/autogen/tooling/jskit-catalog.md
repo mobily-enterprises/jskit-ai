@@ -487,6 +487,12 @@ Local functions
 - `fastifyNames(code)`
 - `fastifyCalls({ code, masked, position })`
 
+### `scripts/store-purchases.mjs`
+Exports
+- `runStorePurchases(argv, { env = process.env, fetchImpl = globalThis.fetch, write = (text) => process.stdout.write(text) } = {})`
+Local functions
+- `parseReconcileArgs(args)`
+
 ### `scripts/testing/budget.mjs`
 Exports
 - `BUDGET_VARIABLE`
