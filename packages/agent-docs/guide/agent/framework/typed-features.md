@@ -1504,11 +1504,13 @@ fresh `npm ci` empties the records; each machine keeps its own.
 nothing, not even the JSKIT check: it prints the files `npm run verify --
 [files]` would run, one per line, then `Total: <n> file(s)`, as
 `jskit test --list` does, so a host can see that a check of named files runs
-exactly them before sending it anywhere. It asks each part: a `jskit test …`
-part lists as `jskit test --list` (the files going to the last part that runs,
-as in a run), and a `playwright test` part with Playwright's own `--list`. It
-exits 2, saying why, for an option among the files, a file no part takes, or a
-part that can't list its files (any other script), which it never runs.
+exactly them before sending it anywhere. It lists the part the files go to,
+the last that runs, as in a run: a `jskit test …` part as `jskit test --list`
+does (a script that runs a glob lists the glob's files beside the named ones),
+a `playwright test` part with Playwright's own `--list`. The parts before it
+(lint, checks) take no files and are not listed. It exits 2, saying why, for an
+option among the files, a file that part doesn't take, or that part being one
+that can't list its files (any other script), which it never runs.
 
 A CI run installs everything afresh, so its record is an artifact GitHub keeps,
 named for the project's tree and the commits of the other repositories the run

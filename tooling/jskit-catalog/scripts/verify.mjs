@@ -431,9 +431,10 @@ export async function listPartFiles({ projectRoot, script, command, files, env }
 }
 
 /**
- * `jskit verify --list [files]`: the files `jskit verify [files]` would run, one per line, then `Total: <n> file(s)`, as
- * `jskit test --list` prints them, running nothing, not even the JSKIT check; the files go to the last part that runs,
- * as in a run. Exit 2, saying why on stderr, for an option, a file no part takes, or a part that can't list its files.
+ * `jskit verify --list [files]`: the test files `jskit verify [files]` would run, one per line, then `Total: <n>
+ * file(s)`, as `jskit test --list` prints them, running nothing, not even the JSKIT check: those of the part the files go
+ * to, the last that runs, as in a run; the parts before it (lint, checks) take no files and are not listed. Exit 2,
+ * saying why on stderr, for an option, a file that part doesn't take, or that part being one that can't list its files.
  */
 async function listVerify({ projectRoot, config, words, env, listPart, print, printError }) {
   const refuse = (reason) => {
@@ -442,12 +443,11 @@ async function listVerify({ projectRoot, config, words, env, listPart, print, pr
   };
   const option = words.find((word) => word.startsWith("-"));
   if (option) return refuse(`${option} is not a file: --list takes only the files to list.`);
-  const running = config.parts.filter(({ script }) => !config.checkParts.includes(script));
+  const part = config.parts.findLast(({ script }) => !config.checkParts.includes(script));
   const listed = new Set();
-  for (const [index, part] of running.entries()) {
+  if (part) {
     const command = config.commands[part.script];
-    const files = index === running.length - 1 ? words : [];
-    const paths = await listPart({ projectRoot, script: part.script, command, files, env: { ...env, ...part.env } });
+    const paths = await listPart({ projectRoot, script: part.script, command, files: words, env: { ...env, ...part.env } });
     if (paths === null) {
       return refuse(`npm run ${part.script} runs \`${command}\`, which can't list the files it takes (only jskit test and ` +
         "playwright test can), so --list lists nothing and runs nothing.");
