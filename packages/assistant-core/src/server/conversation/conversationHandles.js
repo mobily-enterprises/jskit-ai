@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { normalizeConversationConfiguration } from "./configuration.js";
-import { failure } from "./conversationRefusals.js";
+import { conversationStop, failure } from "./conversationRefusals.js";
 import { serial } from "./conversationEvents.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
@@ -172,7 +172,8 @@ function createConversationHandles({ entries, storage, defaultHost, events, read
       async cancel(input, { timeLimit = false } = {}) {
         if (typeof timeLimit !== "boolean") throw new TypeError("A stop's timeLimit must be true or false.");
         await events.access(context, id, "cancel", entry);
-        if (entry.conversation?.commands) return entry.conversation.commands.cancel(input, context);
+        // A host's own logical conversation records the stop itself: the handle's person, or the time limit's.
+        if (entry.conversation?.commands) return entry.conversation.commands.cancel(input, context, { stop: conversationStop(context, { timeLimit }) });
         await entry.pending;
         await events.access(context, id, "cancel", entry);
         return stopping.stop(entry, context, input, representation, { timeLimit });

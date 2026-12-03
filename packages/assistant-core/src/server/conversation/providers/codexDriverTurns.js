@@ -2,7 +2,7 @@ import { codexAppServerFrozenTurnInterruptResponse } from "../codexTurn.js";
 import { assertCodexApplicationToolSchemaIdentity, codexApplicationToolConfiguration } from "../codexProviderThreads.js";
 import { codexLocalImageInput } from "../codexProviderTurns.js";
 import { jsonHash as hash } from "../normalize.js";
-import { conversationStop, stopFromReason } from "../conversationRefusals.js";
+import { conversationStop, turnEnding } from "../conversationRefusals.js";
 
 /** The goal a conversation reports, from Codex's native goal. */
 export const goalValue = goal => goal ? {
@@ -367,7 +367,7 @@ export function createCodexDriverTurns({
     };
     function abort() {
       if (cancellation) return;
-      cancellation = interrupt({ stop: stopFromReason(signal.reason) });
+      cancellation = interrupt({ stop: turnEnding(signal.reason) });
       cancellation.then(() => active.completion.reject(signal.reason), error => active.completion.reject(error));
     }
     async function submit(command, operation) {
@@ -424,7 +424,8 @@ export function createCodexDriverTurns({
       // Account invalidation already owns this stop attempt. Its failed
       // proof stays available for explicit cleanup through the same owner.
       if ((!supplied && problem || supplied && active.toolFailure || signal.aborted) && problem?.code !== "codex_runtime_invalidated") {
-        await (cancellation || interrupt({ stop: stopFromReason(signal.reason) }));
+        // The turn's ending is the runtime's abort, or the failure that ended it, which Codex's run records.
+        await (cancellation || interrupt({ stop: turnEnding(signal.aborted ? signal.reason : supplied ? active.toolFailure : problem) }));
       }
     } catch (error) {
       problem = error;

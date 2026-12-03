@@ -31,6 +31,11 @@ export function createCodexTurnControl({
   turnState
 }) {
 
+  // A Stop cancels the turn; a failure that ends it (a turn ending with no `stopped`, see turnEnding) interrupts it.
+  function stopOutcome(stop) {
+    return stop && !stop.stopped ? turnOutcomes.INTERRUPTED : turnOutcomes.USER_CANCELLED;
+  }
+
   async function interruptCodexAppServerTurn(sessionId, input, context = {}) {
     const { runtime } = context;
     const controlRequestId = normalizeText(input?.controlRequestId);
@@ -127,7 +132,7 @@ export function createCodexTurnControl({
             error: context.stop?.message || "",
             stopped: context.stop?.stopped || null,
             ok: true,
-            outcome: turnOutcomes.USER_CANCELLED,
+            outcome: stopOutcome(context.stop),
             status: "interrupted",
             verifyInactive: false
           }
@@ -182,7 +187,7 @@ export function createCodexTurnControl({
       }
       try {
         journal.recordRequestedStop(sessionId, threadId, turnId, context.stop);
-        result = await provider.interruptTurn(threadId, turnId, { outcome: turnOutcomes.USER_CANCELLED });
+        result = await provider.interruptTurn(threadId, turnId, { outcome: stopOutcome(context.stop) });
       } catch (error) {
         if (error?.code === `${provider?.errorPrefix ?? errorPrefix}codex_command_stop_unconfirmed`) throw error;
         requestError = error;
@@ -278,7 +283,7 @@ export function createCodexTurnControl({
         error: context.stop?.message || "",
         stopped: context.stop?.stopped || null,
         ok: true,
-        outcome: turnOutcomes.USER_CANCELLED,
+        outcome: stopOutcome(context.stop),
         status: "interrupted",
         verifyInactive: false
       });

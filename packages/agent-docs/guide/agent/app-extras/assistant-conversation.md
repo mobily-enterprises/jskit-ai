@@ -1684,7 +1684,7 @@ record says it too. `cancel()` names the signed-in person of the handle's
 their email or id, which everyone who sees the conversation would read: a person
 without one is "someone". The name comes from the server's context, never from
 `cancel()`'s input. The application's time limit stops a turn with its own stop,
-and an abort that is no stop (a failure) records no one's. Who and when are fields, never read back from the
+and a turn a failure ends records that failure, never anyone's stop. Who and when are fields, never read back from the
 sentence: the turn's `metadata.runtime`, the snapshot and the `settled` event
 carry `stopped: { by, name?, at }`, with the sentence as `error` and its code:
 
@@ -1705,9 +1705,9 @@ both show failures through it. `conversationStop(context, { timeLimit })`
 from `@jskit-ai/assistant-core/server/conversation` gives the same
 `{ message, messageCode, messageParams, stopped }`; a host that calls an engine
 owner's stop itself, without a JSKIT handle, passes it as `stop`. A host's own
-logical conversation commands (`conversation.commands`) receive the Stop's
-`context` and say what their own code records; one built on an engine owner's
-`cancel` says the shared stop.
+logical conversation (`conversation.commands`) records the stop itself:
+`commands.cancel(input, context, { stop })` hears it, the handle's person or the
+time limit's.
 
 `engine` and `host` on the runtime are defaults. `open({ id, context, engine, host,
 configuration })` may choose them per conversation. A saved conversation resumes

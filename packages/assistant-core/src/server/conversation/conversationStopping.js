@@ -31,7 +31,8 @@ function createConversationStopping({ storage, entries, events, delivery }) {
     if (representation === "native") return entry.provider.cancel({ context, input, representation, stop: why });
     const active = entry.active;
     if (!active && entry.executionFailure) {
-      await entry.provider.cancel();
+      // The engine's turn may still run after a cleanup that was not confirmed: its record says this Stop too.
+      await entry.provider.cancel({ context, stop: why });
       await retrySave(entry);
       if (entry.cleanupTurnId && !entry.conversation) await storage.write(entry.id, async transaction => {
         const turn = await transaction.readTurn(entry.cleanupTurnId);

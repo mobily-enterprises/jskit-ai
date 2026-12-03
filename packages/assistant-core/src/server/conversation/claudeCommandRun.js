@@ -1,4 +1,4 @@
-import { conversationStop, stopFromReason } from "./conversationRefusals.js";
+import { conversationStop, turnEnding } from "./conversationRefusals.js";
 
 /**
  * Runs an application command on a Claude conversation: its dispatch,
@@ -112,12 +112,12 @@ export function createClaudeCommandRun({ bound, preparation, send, interrupt }) 
       if (cancellation) return;
       if (bound) {
         // The runtime's own abort: its stop (a Stop or the time limit) is the turn's, with who and when.
-        const stop = stopFromReason(signal.reason);
+        const stop = turnEnding(signal.reason);
         if (stop) entry.stop = stop;
         cancellation = entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess(signal.reason?.message || "Work stopped."));
         cancellation.then(() => completion.reject(signal.reason), error => completion.reject(error));
       } else {
-        cancellation = cancel(control, { context, acquire, reportFailure, stop: stopFromReason(signal.reason) })
+        cancellation = cancel(control, { context, acquire, reportFailure, stop: turnEnding(signal.reason) })
           .then(() => { throw signal.reason; });
         cancellation.catch(active.failure.reject);
       }

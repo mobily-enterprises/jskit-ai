@@ -10,7 +10,7 @@ export function setClaudeTurnState(entry, state, message = "") {
   const active = ["starting", "active", "finalizing"].includes(state);
   Object.assign(entry.turn, { active, state, error: message, updatedAt: new Date().toISOString(),
     phase: active && !entry.observationError ? String(entry.turn.phase ?? "").trim() : "" });
-  if (message && entry.stop?.message === message) entry.turn.stopped = entry.stop.stopped;
+  if (message && entry.stop?.message === message && entry.stop.stopped) entry.turn.stopped = entry.stop.stopped;
   else delete entry.turn.stopped;
 }
 

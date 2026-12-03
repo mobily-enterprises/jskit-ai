@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The conversation guide's stop section says each engine's own record says the stop, the time limit stops a turn with its own stop, a person is named only by their display name ("someone" without one), and `failureText` shows a stop's time in every client.
+- The conversation guide's stop section says each engine's own record says the stop, the time limit stops a turn with its own stop, a person is named only by their display name ("someone" without one), `failureText` shows a stop's time in every client, a turn a failure ends records that failure, and a logical conversation's `commands.cancel` hears the stop.
 
 - The conversation guide's stop section says a stop carries who and when as `stopped: { by, name?, at }`, lists each kind's sentence and code, and says every engine's own Stop says the same.
 

@@ -384,7 +384,7 @@ export function createOpenCodeTurnMonitor({ processes, monitors, turns, processO
         const stop = finalState === "interrupted" && !failure ? turn.stop : null;
         if (stop) failure = stop.message;
         turn.error = failure;
-        if (stop) turn.stopped = stop.stopped;
+        if (stop?.stopped) turn.stopped = stop.stopped;
         else delete turn.stopped;
         turn.state = finalState;
         turn.finalAssistantResult = finalState === "completed" && !failure ? finalAssistantResult : null;

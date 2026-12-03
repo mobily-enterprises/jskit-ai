@@ -1342,8 +1342,8 @@ Exports
 - `deliveryFailure(delivered)`
 - `failure(message, code, statusCode = 409, { messageCode, messageParams } = {})`
 - `stateErrorFields(error, stopped = null)`
-- `stopFromReason(reason)`
 - `stopReason(stop)`
+- `turnEnding(reason)`
 Local functions
 - `stopKind(stopped)`
 

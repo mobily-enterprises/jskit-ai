@@ -1136,9 +1136,9 @@ test("an owned bound tool failure interrupts only its native thread and preserve
   const failed = await f.one.wait();
   const native = codexAppServerTurnState(await f.bindings.get("bound-one").runtime.getSession("bound-one"));
   assert.equal(native.active, false);
-  // Codex's own run state records the failure that ended its turn, and no one's stop.
-  assert.match(native.error, /Owned action result unavailable/u);
-  assert.equal(native.stopped, undefined);
+  // Codex's own run state records the failure that ended its turn, as the conversation says it, and no one's stop.
+  assert.deepEqual([native.error, native.stopped], [failed.error, undefined]);
+  assert.match(native.error, /did not return a verified result/u);
   assert.equal(f.effects.length, 1);
   assert.equal(failed.conversationLog[0].metadata.applicationTools.at(-1).status, "unknown");
   assert.equal((await f.two.read()).status, "working");

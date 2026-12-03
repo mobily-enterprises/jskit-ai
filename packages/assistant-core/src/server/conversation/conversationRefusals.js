@@ -113,12 +113,16 @@ function stopReason(stop) {
 }
 
 /**
- * The stop an abort reason carries (see stopReason), or null: a reason that is no stop, such as a failure, says none,
- * and an engine records no one's stop for it.
- * @param {unknown} reason
+ * What an engine records for the end of a turn the runtime stopped running: a stop's sentence and fields (see
+ * stopReason), or a failure's message with no `stopped`, which an engine records as that failure, never as anyone's
+ * stop. None when there is no reason.
+ * @param {unknown} reason The runtime's abort reason, or the failure that ended the turn.
+ * @returns {{ message: string, stopped?: { by: string, name?: string, at: string } } | null}
  */
-function stopFromReason(reason) {
-  return reason?.stopped ? { message: reason.message, stopped: reason.stopped } : null;
+function turnEnding(reason) {
+  if (reason?.stopped) return { message: reason.message, stopped: reason.stopped };
+  const message = String(reason?.message || "").trim();
+  return message ? { message } : null;
 }
 
-export { conversationStop, deliveryFailure, failure, stateErrorFields, stopFromReason, stopReason };
+export { conversationStop, deliveryFailure, failure, stateErrorFields, stopReason, turnEnding };

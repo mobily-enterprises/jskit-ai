@@ -10,7 +10,7 @@ import { createOpenCodeToolBridge } from "../openCodeTools.js";
 import { validateConversationConfiguration } from "../configuration.js";
 import { createScopedConversationHandle } from "./scoped.js";
 import { executeOpenCodeApplicationTool, openStandaloneOpenCodeConversation } from "./opencodeStandalone.js";
-import { conversationStop, stopFromReason } from "../conversationRefusals.js";
+import { conversationStop, turnEnding } from "../conversationRefusals.js";
 
 /** A runtime given no host runs OpenCode in the process's working directory, with local execution and the `opencode` command. */
 const LOCAL_HOST = Object.freeze({});
@@ -291,7 +291,7 @@ export function createOpenCodeConversationDriver({
           current = active;
           let cancellation;
           const abort = () => {
-            cancellation ||= interrupt(command.context, stopFromReason(command.signal.reason))
+            cancellation ||= interrupt(command.context, turnEnding(command.signal.reason))
               .then(() => { throw command.signal.reason; });
             cancellation.catch(active.failure.reject);
           };
