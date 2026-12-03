@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/http-runtime",
-  "version": "0.2.40",
+  "version": "0.2.41",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -50,6 +50,6 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.39"
+    "@jskit-ai/kernel": "0.2.40"
   }
 }
