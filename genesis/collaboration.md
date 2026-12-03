@@ -16,6 +16,10 @@
 
 - `concise`
 
+## Long checks
+
+- `normal`
+
 ## Project requirements
 
 - Nothing.
