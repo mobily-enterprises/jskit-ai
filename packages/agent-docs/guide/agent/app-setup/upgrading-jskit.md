@@ -232,7 +232,9 @@ For example:
 The check fails when:
 
 - the root declares no `@jskit-ai/jskit-catalog`, the application's one JSKIT
-  version ([One JSKIT version](#one-jskit-version));
+  version ([One JSKIT version](#one-jskit-version)), while it or a module
+  declares a JSKIT package (a project that declares none has no JSKIT version
+  to keep);
 - a root or module JSKIT declaration differs from the installed coordinated
   catalog, or names a JSKIT package the catalog does not list;
 - resolved JSKIT packages use stale, unknown, or multiple release versions;
