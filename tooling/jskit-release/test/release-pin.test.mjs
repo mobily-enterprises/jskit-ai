@@ -592,6 +592,14 @@ test("the release's manifests are the catalog's modules of the same repository",
   assert.deepEqual(catalog, ["apps/web/client/package.json", "apps/web/package.json", "composed/z/package.json", "package.json",
     "packages/a/package.json", "vendor/deeper/package.json", "vendor/local-lib/package.json"]);
   assert.deepEqual((await discoverManifests(root)).map(manifest => relative(manifest.packageJsonPath)).sort(), catalog);
+
+  // An entry that names the root is refused by both, as the root is always read as the root.
+  const rootJson = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+  rootJson.jskitRelease.manifests.push(".");
+  await writeFile(path.join(root, "package.json"), JSON.stringify(rootJson) + "\n");
+  const refusal = /package\.json jskitRelease\.manifests names \., which is the repository's root, not a module: the root is always read as the root\. Remove the entry\./u;
+  await assert.rejects(discoverManifests(root), refusal);
+  await assert.rejects(appManifests(root), /jskitRelease\.manifests names \., which is the app's root, not a module/u);
 });
 
 test("pin refuses a catalog app's JSKIT package the released catalog does not list, before changing anything", async t => {

@@ -1206,6 +1206,24 @@ test("the check refuses each JSKIT entry that is not a copy of the root's catalo
   });
 });
 
+// The root is always read as the root: a jskitRelease.manifests entry that names it would make it a composed module,
+// whose test runs and package capabilities the check's other rules then skip.
+test("a jskitRelease.manifests entry that names the root is refused, naming the fix", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "modules/a/package.json"), { name: "a", private: true });
+    for (const entry of [".", "./", "modules/.."]) {
+      await writeJson(path.join(projectRoot, "package.json"), {
+        name: "example-app", private: true, jskitRelease: { manifests: ["modules/a", entry] },
+        devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" }
+      });
+      const refusal = new RegExp(`package\\.json jskitRelease\\.manifests names ${entry.replace(/[./]/gu, "\\$&")}, which is the app's ` +
+        "root, not a module: the root is always read as the root\\. Remove the entry\\.", "u");
+      await assert.rejects(checkProject({ projectRoot, catalog: CATALOG }), refusal, entry);
+      await assert.rejects(planProjectUpdate({ projectRoot, catalog: CATALOG }), refusal, entry);
+    }
+  });
+});
+
 // A folder the app installs through a `file:` dependency inside it is one of its modules, as a workspace is: the check
 // reads its JSKIT entries and the update writes them, followed from module to module; a `file:` outside the app is not.
 test("a module only a file: dependency names is one of the app's modules, checked and written like a workspace", async () => {

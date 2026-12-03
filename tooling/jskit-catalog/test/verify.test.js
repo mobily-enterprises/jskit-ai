@@ -185,6 +185,25 @@ test("the JSKIT check verify runs reads the modules the app's own jskit check re
   }
 });
 
+test("a part that is the JSKIT check with its own env or npm pre/post scripts is refused, naming the fix", async (t) => {
+  const where = await project(t);
+  const scripts = { ...SCRIPTS, "jskit:check": "jskit check" };
+  const refused = async (parts, extra, what) => {
+    await writeFile(path.join(where.app, "package.json"), manifest({ parts }, { ...scripts, ...extra }));
+    const message = new RegExp(`jskitVerify\\.parts names jskit:check, which is jskit check: jskit verify runs that check first ` +
+      `itself, without a part's env or npm's prejskit:check and postjskit:check scripts, so its ${what} would never run\\. ` +
+      "Remove the part from jskitVerify\\.parts, and give", "u");
+    assert.throws(() => readVerifyConfig(where.app), message);
+    await assert.rejects(verify(where), message);
+  };
+  await refused([{ script: "jskit:check", env: { APP_FLAG: "1" } }, "lint"], {}, "env \\(APP_FLAG\\)");
+  await refused(["jskit:check", "lint"], { "prejskit:check": "node tooling/before.mjs" }, "prejskit:check script");
+  await refused(["jskit:check", "lint"], { "postjskit:check": "node tooling/after.mjs" }, "postjskit:check script");
+  // The same check named without env or hooks is the check, run once.
+  await writeFile(path.join(where.app, "package.json"), manifest({ parts: ["jskit:check", "lint"] }, scripts));
+  assert.deepEqual((await verify(where)).order, ["jskit check .", "lint"]);
+});
+
 test("words for the last part, when every part is the JSKIT check, are refused before anything runs", async (t) => {
   const where = await project(t);
   await writeFile(path.join(where.app, "package.json"), manifest({ parts: ["jskit:check"] }, { ...SCRIPTS, "jskit:check": "jskit check" }));
