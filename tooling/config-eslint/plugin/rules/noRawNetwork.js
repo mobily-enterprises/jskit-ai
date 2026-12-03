@@ -12,11 +12,11 @@ import { CLIENT_GUIDE_URL, createReporter, ruleMeta } from "../support.js";
 const NETWORK_GLOBALS = new Set(["fetch", "EventSource", "WebSocket", "XMLHttpRequest"]);
 const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self"]);
 const HELPERS = Object.freeze({
-  fetch: "http-web's HTTP client (getHttpWebClient().request)",
+  fetch: "getHttpWebClient().request(path) from @jskit-ai/http-web/client",
   EventSource: "openEventStream(path) from @jskit-ai/http-web/client",
   WebSocket: "openWebSocket(path) from @jskit-ai/http-web/client",
-  XMLHttpRequest: "http-web's HTTP client (getHttpWebClient().request)",
-  sendBeacon: "http-web's HTTP client with keepalive"
+  XMLHttpRequest: "getHttpWebClient().request(path) from @jskit-ai/http-web/client",
+  sendBeacon: "getHttpWebClient().request(path, { method: \"POST\", keepalive: true }) from @jskit-ai/http-web/client"
 });
 
 // The references in a module to a global name that nothing in the module declares: those ESLint resolved to a

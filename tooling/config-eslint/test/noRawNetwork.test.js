@@ -8,11 +8,11 @@ RuleTester.itOnly = it.only;
 
 const tester = new RuleTester({ languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { window: "readonly", navigator: "readonly" } } });
 const HELPERS = Object.freeze({
-  fetch: "http-web's HTTP client (getHttpWebClient().request)",
+  fetch: "getHttpWebClient().request(path) from @jskit-ai/http-web/client",
   EventSource: "openEventStream(path) from @jskit-ai/http-web/client",
   WebSocket: "openWebSocket(path) from @jskit-ai/http-web/client",
-  XMLHttpRequest: "http-web's HTTP client (getHttpWebClient().request)",
-  sendBeacon: "http-web's HTTP client with keepalive"
+  XMLHttpRequest: "getHttpWebClient().request(path) from @jskit-ai/http-web/client",
+  sendBeacon: "getHttpWebClient().request(path, { method: \"POST\", keepalive: true }) from @jskit-ai/http-web/client"
 });
 const error = (name) => ({ messageId: "rawNetwork", data: { name, helper: HELPERS[name] } });
 
@@ -31,7 +31,15 @@ tester.run("jskit/no-raw-network", noRawNetwork, {
     "// readable-check: allow no-raw-network - platform object: the browser's EventSource every stream opens\nexport const open = (url) => new EventSource(url);"
   ],
   invalid: [
-    { code: "export const load = () => fetch(\"/api/items\");", errors: [error("fetch")] },
+    {
+      // The whole message: the helper http-web exports, and the guide section that explains it.
+      code: "export const load = () => fetch(\"/api/items\");",
+      errors: [{
+        message: "fetch reaches the server on the web only: inside an app the page is on another site, with no cookie and no token. " +
+          "Use getHttpWebClient().request(path) from @jskit-ai/http-web/client. " +
+          "See https://mobily-enterprises.github.io/jskit-ai/guide/framework/client-features#network-calls"
+      }]
+    },
     { code: "export function open(url) {\n  return [new EventSource(url), new WebSocket(url), new XMLHttpRequest()];\n}", errors: [error("EventSource"), error("WebSocket"), error("XMLHttpRequest")] },
     { code: "export function createLoader({ request = globalThis.fetch } = {}) {\n  return request;\n}", errors: [error("fetch")] },
     { code: "export const open = (url) => new window.WebSocket(url);", errors: [error("WebSocket")] },
