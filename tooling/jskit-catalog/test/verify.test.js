@@ -1,11 +1,12 @@
-// `jskit verify` runs an app's declared parts in order, stops at the first failure, and keeps a whole pass once per
-// exact tree: the same check on the same tree and inputs runs nothing again, while another tree of the project or of a
+// `jskit verify` runs the app's JSKIT check (the rules `jskit check` runs) first, then its declared parts in order,
+// stops at the first failure, and keeps a whole pass once per exact tree: the same check on the same tree and inputs runs nothing again, while another tree of the project or of a
 // named checkout, other installed dependencies, declared settings or Node, working changes, a failed or interrupted run,
 // a tree that changed while it ran, and a run of named files run and record nothing. `jskit verify-pass` keeps the
 // same rule for a CI run, through an artifact GitHub keeps.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -14,8 +15,10 @@ import { parseArgs } from "../scripts/jskit.mjs";
 import { ciPassName, PASS_FOLDER, readVerifyConfig, recordedCiPass, runVerify, runVerifyPass } from "../scripts/verify.mjs";
 
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
-const PARTS = ["lint", "check", "test"];
-const SCRIPTS = { lint: "eslint .", check: "jskit check", test: "jskit test", verify: "jskit verify" };
+const { version: CATALOG_VERSION } = createRequire(import.meta.url)("../package.json");
+const PARTS = ["lint", "build", "test"];
+const SCRIPTS = { lint: "eslint .", build: "vite build", test: "jskit test", verify: "jskit verify" };
+const CHECK_PASSED = { ok: true, report: "JSKIT project graph is coordinated across 1 manifest(s) and 0 resolved package installation(s)." };
 
 function git(cwd, ...args) {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -58,20 +61,29 @@ async function project(t, jskitVerify = { parts: PARTS, settings: ["APP_*"], che
   return { root, app, other };
 }
 
-/** `jskit verify` on stand-in parts: what ran, in order, with what, and what it printed. */
-async function verify(where, { argv = [], env = {}, node = "v26.5.0", fail = "", during = () => {} } = {}) {
+/**
+ * `jskit verify` on a stand-in JSKIT check and stand-in parts: the parts that ran, in order, with what; everything that
+ * ran, the check included, in order; and what it printed.
+ */
+async function verify(where, { argv = [], env = {}, node = "v26.5.0", fail = "", during = () => {}, check = () => CHECK_PASSED } = {}) {
   const calls = [];
+  const order = [];
   const lines = [];
   const status = await runVerify({
     projectRoot: where.app, argv, env, nodeVersion: node, host: "test-host",
+    runCheck: async ({ projectRoot }) => {
+      order.push(`jskit check ${path.relative(where.app, projectRoot) || "."}`);
+      return check();
+    },
     runPart: (part) => {
       calls.push(part);
+      order.push(part.script);
       during(part.script);
       return part.script === fail ? 1 : 0;
     },
     print: (line) => lines.push(line)
   });
-  return { status, ran: calls.map(({ script }) => script), calls, output: lines.join("\n") };
+  return { status, ran: calls.map(({ script }) => script), calls, order, output: lines.join("\n") };
 }
 
 const records = async (where) => (await readdir(path.join(where.app, PASS_FOLDER)).catch(() => []))
@@ -93,11 +105,56 @@ test("jskit verify runs the declared parts in order, each with its own settings,
   };
   await refused(undefined, /declares no jskitVerify\.parts, the npm scripts jskit verify runs in order/u);
   await refused({ parts: [] }, /declares no jskitVerify\.parts/u);
-  await refused({ parts: ["lint", "build"] }, /jskitVerify\.parts names build, which package\.json's scripts lack/u);
+  await refused({ parts: ["lint", "deploy"] }, /jskitVerify\.parts names deploy, which package\.json's scripts lack/u);
   await refused({ parts: ["verify"] }, /names verify, which runs jskit verify itself/u);
   await refused({ parts: [{ script: "lint", env: { A: 1 } }] }, /a part is a script's name, or \{ "script"/u);
   await refused({ parts: ["lint"], settings: ["APP-*"] }, /jskitVerify\.settings is \["APP-\*"\]/u);
   await refused({ parts: ["lint"], checkouts: 7 }, /jskitVerify\.checkouts is 7/u);
+});
+
+
+test("jskit verify runs the app's JSKIT check first, and a failing check fails it with its findings, before any part", async (t) => {
+  const where = await project(t);
+  const passed = await verify(where);
+  assert.equal(passed.status, 0);
+  assert.deepEqual(passed.order, ["jskit check .", ...PARTS], "the check runs first, on the project's root");
+  assert.match(passed.output, /^JSKIT project graph is coordinated across 1 manifest\(s\)/mu, "with its own report");
+  await rm(path.join(where.app, PASS_FOLDER), { recursive: true, force: true });
+
+  const drift = "JSKIT project graph is inconsistent:\n- packages/billing/package.json#dependencies.@jskit-ai/kernel is 0.2.100; " +
+    "expected 0.2.101. Run npm run jskit:update, which moves every JSKIT pin to this catalog and installs it.";
+  const failed = await verify(where, { check: () => ({ ok: false, report: drift }) });
+  assert.equal(failed.status, 1);
+  assert.deepEqual(failed.order, ["jskit check ."], "no part runs after a failing check");
+  assert.ok(failed.output.includes(drift), "the check's own findings and fix");
+  assert.match(failed.output, /^jskit verify: the JSKIT check \(jskit check\) failed: no part ran, nothing recorded\.$/mu);
+  assert.deepEqual(await records(where), []);
+
+  const unread = await verify(where, { check: () => { throw new Error("package.json is not valid JSON"); } });
+  assert.equal(unread.status, 1, "a check that can't run fails too");
+  assert.deepEqual(unread.ran, []);
+  assert.match(unread.output, /^package\.json is not valid JSON$/mu);
+
+  const named = await verify(where, { argv: ["tests/one.test.js"], check: () => ({ ok: false, report: drift }) });
+  assert.equal(named.status, 1, "a run of named files runs the check too");
+  assert.deepEqual(named.ran, []);
+});
+
+test("an app that lists the JSKIT check as a part runs it once, first; a part that runs another command runs", async (t) => {
+  const scripts = { ...SCRIPTS, "jskit:check": "jskit  check ", "packages:check": "node tooling/packages.mjs check" };
+  const where = await project(t, { parts: ["lint", "jskit:check", "packages:check", "test"] });
+  await writeFile(path.join(where.app, "package.json"), manifest({ parts: ["lint", "jskit:check", "packages:check", "test"] }, scripts));
+  commit(where.app, "the JSKIT check listed as a part");
+  const run = await verify(where);
+  assert.equal(run.status, 0);
+  assert.deepEqual(run.order, ["jskit check .", "lint", "packages:check", "test"]);
+  assert.match(run.output, /^jskit verify: npm run jskit:check is jskit check, which ran first: not run again\.$/mu);
+
+  await writeFile(path.join(where.app, "package.json"), manifest({ parts: ["lint", "jskit:check"] }, scripts));
+  commit(where.app, "the JSKIT check listed last");
+  const named = await verify(where, { argv: ["tests/one.test.js"] });
+  assert.deepEqual(named.calls.map(({ script, args }) => [script, args]), [["lint", ["tests/one.test.js"]]],
+    "the words go to the last part that runs");
 });
 
 test("a whole run that passed on an exact tree runs nothing again on the same tree and inputs", async (t) => {
@@ -109,7 +166,7 @@ test("a whole run that passed on an exact tree runs nothing again on the same tr
 
   const second = await verify(where);
   assert.equal(second.status, 0);
-  assert.deepEqual(second.ran, [], "the second run on the same tree runs nothing");
+  assert.deepEqual(second.order, [], "the second run on the same tree runs nothing, not even the JSKIT check");
   assert.match(second.output, /^jskit verify: it passed on this exact tree at \S+ on test-host \(the project [0-9a-f]{12}, tree [0-9a-f]{12}; other [0-9a-f]{12}; Node v26\.5\.0\): not run again\. Its record is node_modules\/\.cache\/jskit\/verify-passes\/[0-9a-f]{64}\.json; remove it/u);
 
   commit(where.app, "same tree, another commit");
@@ -204,10 +261,10 @@ test("inputs it can't tell run the whole check and record nothing", async (t) =>
 
 test("a failed or interrupted run, or a tree that changed while it ran, records nothing", async (t) => {
   const where = await project(t);
-  const failed = await verify(where, { fail: "check" });
+  const failed = await verify(where, { fail: "build" });
   assert.equal(failed.status, 1);
-  assert.deepEqual(failed.ran, ["lint", "check"], "it stops at the first failure");
-  assert.match(failed.output, /npm run check failed \(exit 1\): nothing recorded/u);
+  assert.deepEqual(failed.ran, ["lint", "build"], "it stops at the first failure");
+  assert.match(failed.output, /npm run build failed \(exit 1\): nothing recorded/u);
 
   await assert.rejects(verify(where, { during: (script) => {
     if (script === "test") throw new Error("interrupted");
@@ -229,7 +286,7 @@ test("named files run every part, the words going to the last, and neither read 
   assert.equal((await records(where)).length, 1);
   const named = await verify(where, { argv: ["tests/one.test.js"] });
   assert.equal(named.status, 0);
-  assert.deepEqual(named.ran, PARTS, "a recorded whole pass doesn't stand for a run of named files");
+  assert.deepEqual(named.order, ["jskit check .", ...PARTS], "a recorded whole pass doesn't stand for a run of named files");
   assert.deepEqual(named.calls.map(({ args }) => args), [[], [], ["tests/one.test.js"]]);
   assert.match(named.output, /tests\/one\.test\.js narrows the run to part of the check: no pass is read or recorded/u);
   assert.equal((await records(where)).length, 1);
@@ -245,7 +302,8 @@ test("the record names what it checked, and no setting's value", async (t) => {
   assert.doesNotMatch(text, /s3cret-value/u);
   const record = JSON.parse(text);
   assert.equal(`${record.key}.json`, file);
-  assert.equal(record.schema, "jskit.verify-pass.v1");
+  assert.equal(record.schema, "jskit.verify-pass.v2");
+  assert.deepEqual(record.inputs.check, { command: "jskit check", catalog: CATALOG_VERSION }, "the JSKIT check is part of the pass");
   assert.equal(record.host, "test-host");
   assert.deepEqual(record.inputs.parts.map(({ script }) => script), PARTS);
   assert.equal(record.inputs.node, "v26.5.0");
@@ -264,13 +322,15 @@ test("the jskit verify command runs each part as npm run <part>, and the second 
   const app = await repository(root, "app", {
     ".gitignore": "node_modules/\n",
     "package.json": manifest({ parts: ["first", { script: "second", env: { PART_ONLY: "yes" } }] },
-      { first: part("first"), second: part("second"), verify: "jskit verify" })
+      { first: part("first"), second: part("second"), verify: "jskit verify" }),
+    "package-lock.json": `${JSON.stringify({ name: "app", lockfileVersion: 3, packages: { "": { name: "app" } } }, null, 2)}\n`
   });
   const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, "verify", ...args], {
     cwd: app, encoding: "utf8", env: { ...process.env, PARTS_LOG: log }
   });
   const first = cli();
   assert.equal(first.status, 0, first.stderr);
+  assert.match(first.stdout, /^JSKIT project graph is coordinated across 1 manifest\(s\)/mu, "the real JSKIT check ran first");
   assert.match(first.stdout, /jskit verify: every part passed: recorded in /u);
   assert.equal(await readFile(log, "utf8"), "first - \nsecond yes \n");
   const second = cli();
@@ -280,6 +340,17 @@ test("the jskit verify command runs each part as npm run <part>, and the second 
   const named = cli("tests/a.test.js");
   assert.equal(named.status, 0, named.stderr);
   assert.equal(await readFile(log, "utf8"), "first - \nsecond yes \nfirst - \nsecond yes tests/a.test.js\n");
+
+  // A JSKIT entry the app's catalog doesn't name fails the real check, and no part runs.
+  const drifted = JSON.parse(await readFile(path.join(app, "package.json"), "utf8"));
+  await writeFile(path.join(app, "package.json"), `${JSON.stringify({ ...drifted, dependencies: { "@jskit-ai/kernel": "0.0.1" } }, null, 2)}\n`);
+  commit(app, "a JSKIT entry without the catalog");
+  const failed = cli();
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stdout, /package\.json declares no @jskit-ai\/jskit-catalog: .* Run npm run jskit:update/u);
+  assert.match(failed.stdout, /package\.json#dependencies\.@jskit-ai\/kernel is 0\.0\.1; expected \d+\.\d+\.\d+\. Run npm run jskit:update/u);
+  assert.match(failed.stdout, /jskit verify: the JSKIT check \(jskit check\) failed: no part ran, nothing recorded\./u);
+  assert.equal(await readFile(log, "utf8"), "first - \nsecond yes \nfirst - \nsecond yes tests/a.test.js\n", "no part ran");
 
   await writeFile(path.join(app, "package.json"), manifest({ parts: ["first", "missing"] }, { first: part("first") }));
   commit(app, "a part that is no script");
