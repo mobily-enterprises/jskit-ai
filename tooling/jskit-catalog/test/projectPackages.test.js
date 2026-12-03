@@ -1192,6 +1192,16 @@ test("the check refuses each JSKIT entry that is not a copy of the root's catalo
       name: "reports", private: true, dependencies: { "@jskit-ai/shell-web": "0.1.4" }
     });
     assert.deepEqual((await checkProject({ projectRoot, catalog: CATALOG })).issues.filter((entry) => /package\.json/u.test(entry)), []);
+
+    // A project that declares no JSKIT package has no JSKIT version to keep, and so needs no catalog.
+    await writeJson(path.join(projectRoot, "package.json"), { name: "example-app", private: true, workspaces: ["modules/*"] });
+    await writeJson(path.join(projectRoot, "modules/reports/package.json"), { name: "reports", private: true });
+    assert.deepEqual((await checkProject({ projectRoot, catalog: CATALOG })).issues.filter((entry) => /package\.json/u.test(entry)), []);
+    // One JSKIT entry, in a module alone, needs the root's catalog.
+    await writeJson(path.join(projectRoot, "modules/reports/package.json"), {
+      name: "reports", private: true, dependencies: { "@jskit-ai/shell-web": "0.1.4" }
+    });
+    assert.match((await checkProject({ projectRoot, catalog: CATALOG })).issues.join("\n"), /^package\.json declares no @jskit-ai\/jskit-catalog/mu);
   });
 });
 
