@@ -2883,6 +2883,46 @@ test("Claude records the time limit's stop, and a failure as that failure, on it
   }
 });
 
+// A Stop's sentence says why the turn stopped, never what became of Claude's process: a Stop whose process exit is not
+// confirmed says so, and its turn is never recorded as a completed stop, as the process may still run.
+test("a person's Stop whose Claude process exit is not confirmed says so, never that the turn stopped", async t => {
+  const f = await claudeSuppliedToolFixture(t);
+  const running = f.owner.run(f.control, f.command("stop-unconfirmed"), f.options);
+  const failedRun = assert.rejects(running, error => error.cleanupFailed === true);
+  while (!f.accepted.length) await new Promise(resolve => setImmediate(resolve));
+  // Claude answers the interrupt without ending its turn, so the Stop stops the process, whose exit is not confirmed.
+  f.entry.process.client.interrupt = async () => ({});
+  let allowed = false;
+  t.after(() => { allowed = true; });
+  f.entry.process.stop = async () => ({ scopeEmpty: allowed, exited: allowed });
+  const deadlines = holdDeadlines(t, stopDeadlineMs);
+  const person = { ...f.context, actor: { id: "kim", displayName: "Kim Ito" } };
+  await deadlines.expire(assert.rejects(f.owner.cancel(f.control, { ...f.options, context: person }), { code: "claude_stop_unconfirmed" }));
+  await failedRun;
+  assert.equal(f.entry.observationError, "Claude process exit has not been confirmed. Try Stop again.");
+  assert.equal(f.entry.turn.stopped, undefined, "The turn is not recorded as stopped");
+  assert.notEqual(f.entry.turn.error, "Stopped by Kim Ito.");
+  allowed = true;
+  await f.owner.cancel(f.control, { ...f.options, context: person });
+});
+
+// A prompt Claude never acknowledged fails as such when a Stop ends it: its sender sees it was not delivered.
+test("a prompt Claude never acknowledged fails as unacknowledged when a person's Stop ends it", async t => {
+  const f = await claudeSuppliedToolFixture(t);
+  const admitted = Promise.withResolvers();
+  const hold = Promise.withResolvers();
+  t.after(() => hold.resolve());
+  f.behavior.beforeAdmit = async () => { admitted.resolve(); await hold.promise; };
+  const running = f.owner.run(f.control, f.command("unacknowledged"), f.options);
+  const refused = assert.rejects(running, { message: "Claude stopped before acknowledging the prompt." });
+  await admitted.promise;
+  f.entry.process.client.interrupt = async () => ({});
+  const deadlines = holdDeadlines(t, stopDeadlineMs);
+  const person = { ...f.context, actor: { id: "kim", displayName: "Kim Ito" } };
+  await deadlines.expire(f.owner.cancel(f.control, { ...f.options, context: person }).catch(() => {}));
+  await refused;
+});
+
 test("Claude failed Stop retains cleanup for an explicit retry without a hidden second attempt", async t => {
   const f = await claudeSuppliedToolFixture(t);
   const running = f.owner.run(f.control, f.command("stop-retry"), f.options);
