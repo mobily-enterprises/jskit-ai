@@ -18,6 +18,8 @@ const ACCOUNT_SETTINGS_SECTION_ICONS = Object.freeze({
   profile: "$person",
   preferences: "$tune",
   notifications: "$notifications",
+  // push-web's notifications on phones and browsers (push.web.settings.section).
+  push: "$notifications",
   "sign-in-methods": "$key"
 });
 const ACCOUNT_SETTINGS_SECTION_ICON = "$settings";
@@ -27,6 +29,7 @@ const ACCOUNT_SETTINGS_SECTION_SUMMARIES = Object.freeze({
   profile: "jskit.users.accountSettings.summary.profile",
   preferences: "jskit.users.accountSettings.summary.preferences",
   notifications: "jskit.users.accountSettings.summary.notifications",
+  push: "jskit.users.accountSettings.summary.push",
   "sign-in-methods": "jskit.users.accountSettings.summary.signInMethods"
 });
 

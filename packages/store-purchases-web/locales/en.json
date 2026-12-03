@@ -1,0 +1,9 @@
+{
+  "jskit": {
+    "storePurchases": {
+      "device": {
+        "unavailable": "Purchases are made in the app from the App Store or Google Play."
+      }
+    }
+  }
+}

@@ -13,6 +13,7 @@ import {
 } from "./i18n.mjs";
 import { formatAgentsBlockWrite, writeAgentsBlock } from "./agents-block.mjs";
 import { runBuild } from "./mobile-build.mjs";
+import { runStorePurchases } from "./store-purchases.mjs";
 import { serveBrowserTestTarget } from "./browser-test-server.mjs";
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
 import { packageNix } from "./package-nix.mjs";
@@ -37,6 +38,7 @@ function usage() {
     "  jskit i18n check <locale> [--root <path>]",
     "  jskit package nix [--root <path>]",
     "  jskit build --mobile [--root <path>]",
+    "  jskit store-purchases reconcile --source app_store|google_play --report <file> --server <url> --as <user> --from <date> --before <date>",
     "  jskit test [node options] [files or globs]",
     "  jskit test --list [node options] [files or globs]",
     "  jskit migration-history",
@@ -112,6 +114,8 @@ function usage() {
     "               integrity hash), the app has no start script, or a package.nix it did not write is there.",
     "  build        --mobile: the app's screens for its Capacitor app, with Vite's relative base and mobile mode,",
     "               into capacitor.config.json's webDir, calling config.mobile.apiBaseUrl; no service worker.",
+    "  store-purchases  reconcile: sends a store's downloaded financial report to the app's server (a service key in",
+    "               JSKIT_SERVICE_KEY, acting as --as), which matches it with its purchase ledger; prints the differences.",
     "  test         Run node --test with these arguments, test files in parallel within the machine's test budget:",
     "               V64_TEST_CONCURRENCY when it is a positive whole number, otherwise half of the machine's CPUs",
     "               (at least 1). A file whose first line is `// jskit-test: alone - <reason>` runs after the others,",
@@ -169,7 +173,7 @@ function parseArgs(argv = []) {
     ? "help"
     : commandArgument;
   if (command === "test" || command === "browser-test-server" || command === "migration-history" || command === "verify" ||
-    command === "verify-pass" || command === "build") {
+    command === "verify-pass" || command === "build" || command === "store-purchases") {
     return { command, args };
   }
   const options = {
@@ -369,6 +373,10 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (options.command === "build") {
     process.exitCode = await runBuild(options.args);
+    return;
+  }
+  if (options.command === "store-purchases") {
+    process.exitCode = await runStorePurchases(options.args);
     return;
   }
   if (options.command === "test") {

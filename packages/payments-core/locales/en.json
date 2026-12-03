@@ -84,6 +84,12 @@
         "recoveryReviewChanged": "The recovery review changed. Inspect the current pending operation first.",
         "pendingRequestChanged": "The pending request changed.",
         "objectMismatch": "The provider object does not match the pending operation."
+      },
+      "grant": {
+        "missing": "No grant exists for this reference."
+      },
+      "store": {
+        "subscriptionInvalid": "Check the store subscription's plan and state."
       }
     }
   }

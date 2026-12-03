@@ -1,0 +1,32 @@
+{
+  "jskit": {
+    "push": {
+      "device": {
+        "unavailable": "This device can't receive notifications.",
+        "permissionDenied": "Notifications are blocked for this app. Allow them in the device's settings, then try again.",
+        "registrationFailed": "The device's notification service didn't answer. Try again in a moment."
+      },
+      "settings": {
+        "save": "Save notifications",
+        "thisDevice": "Notifications on this device",
+        "thisDeviceUnavailable": "This browser can't receive notifications.",
+        "kinds": "What to notify you about",
+        "showText": "Show message text in notifications",
+        "quietHours": "Quiet hours",
+        "quietFrom": "From",
+        "quietTo": "To",
+        "quietHint": "No notifications between these times, in {timeZone}.",
+        "devices": "Your devices",
+        "noDevices": "No device gets notifications yet.",
+        "remove": "Remove {label}",
+        "loadFailed": "Your notification settings didn't load.",
+        "tryAgain": "Try again",
+        "kind": {
+          "webpush": "Browser",
+          "apns": "iPhone or iPad",
+          "fcm": "Android"
+        }
+      }
+    }
+  }
+}

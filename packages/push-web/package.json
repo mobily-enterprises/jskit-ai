@@ -1,0 +1,87 @@
+{
+  "name": "@jskit-ai/push-web",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "jskit test"
+  },
+  "exports": {
+    "./client": "./src/client/index.js",
+    "./client/types": "./src/client/types.js",
+    "./client/components/PushSettingsSection": "./src/client/components/PushSettingsSection.vue",
+    "./server/PushWebFeature": "./src/server/PushWebFeature.js",
+    "./locales/en.json": "./locales/en.json"
+  },
+  "description": "Notifications on the client: registers this browser or phone with push-core, shows the notification settings, and opens a tapped notification's page.",
+  "jskit": {
+    "kind": "runtime",
+    "capabilities": {
+      "provides": [
+        "client.push"
+      ],
+      "requires": [
+        "push.core"
+      ]
+    },
+    "runtime": {
+      "server": {
+        "providers": [
+          {
+            "entrypoint": "src/server/PushWebFeature.js",
+            "export": "PushWebFeature"
+          }
+        ]
+      },
+      "client": {
+        "providers": [
+          {
+            "entrypoint": "src/client/PushClientProvider.js",
+            "export": "PushClientProvider"
+          }
+        ]
+      }
+    },
+    "metadata": {
+      "apiSummary": {
+        "surfaces": [
+          {
+            "subpath": "./client",
+            "summary": "Exports PushClientProvider, usePushClient() and the push.device interfaces (createNativePushDevice, createWebPushDevice, NO_PUSH_DEVICE)."
+          },
+          {
+            "subpath": "./client/types",
+            "summary": "Types of the client.push capability: PushClient, PushTap and the PushNotifications plugin."
+          },
+          {
+            "subpath": "./client/components/PushSettingsSection",
+            "summary": "The account settings section for notifications on phones and browsers."
+          },
+          {
+            "subpath": "./server/PushWebFeature",
+            "summary": "Serves JSKIT's service worker at /jskit-sw.js."
+          }
+        ],
+        "capabilities": [
+          "client.push"
+        ]
+      }
+    }
+  },
+  "dependencies": {
+    "@jskit-ai/push-core": "0.1.0"
+  },
+  "peerDependencies": {
+    "@capacitor/push-notifications": "^9.0.2",
+    "@jskit-ai/auth-web": "0.2.79",
+    "@jskit-ai/http-web": "0.2.82",
+    "@jskit-ai/kernel": "0.2.40",
+    "@jskit-ai/shell-web": "0.2.71",
+    "vue": "^3.5.44",
+    "vuetify": "^4.3.0"
+  },
+  "peerDependenciesMeta": {
+    "@capacitor/push-notifications": {
+      "optional": true
+    }
+  }
+}

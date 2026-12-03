@@ -1,0 +1,25 @@
+{
+  "jskit": {
+    "storePurchases": {
+      "intent": {
+        "forbidden": "You can't buy for this account."
+      },
+      "product": {
+        "unknown": "This product is not for sale."
+      },
+      "purchase": {
+        "productionOnly": "Only production takes real store purchases."
+      },
+      "store": {
+        "unconfigured": "Purchases from this store are not configured on this server."
+      },
+      "notification": {
+        "unverified": "This notification could not be verified."
+      },
+      "reconcile": {
+        "forbidden": "You can't reconcile store purchases.",
+        "periodInvalid": "The report's period needs two dates, such as 2026-11-01."
+      }
+    }
+  }
+}

@@ -1,0 +1,97 @@
+{
+  "name": "@jskit-ai/push-core",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "jskit test"
+  },
+  "exports": {
+    "./shared": "./src/shared/pushKinds.js",
+    "./shared/pushResources": "./src/shared/pushResources.js",
+    "./server/pushActions": "./src/server/pushActions.js",
+    "./server/types": "./src/server/types.js",
+    "./locales/en.json": "./locales/en.json"
+  },
+  "description": "Notifications to people's browsers and phones: one device registry, one send through web push, APNs and FCM, and each person's notification settings.",
+  "jskit": {
+    "kind": "runtime",
+    "capabilities": {
+      "provides": [
+        "push.core"
+      ],
+      "requires": [
+        "runtime.resources"
+      ]
+    },
+    "runtime": {
+      "server": {
+        "providers": [
+          {
+            "entrypoint": "src/server/PushFeature.js",
+            "export": "PushFeature"
+          }
+        ]
+      },
+      "client": {
+        "providers": []
+      }
+    },
+    "metadata": {
+      "jskit": {
+        "tableOwnership": {
+          "tables": [
+            {
+              "tableName": "push_devices",
+              "providerEntrypoint": "src/server/PushFeature.js",
+              "ownershipFilter": "user"
+            },
+            {
+              "tableName": "push_settings",
+              "providerEntrypoint": "src/server/PushFeature.js",
+              "ownershipFilter": "user"
+            }
+          ]
+        }
+      },
+      "apiSummary": {
+        "surfaces": [
+          {
+            "subpath": "./shared",
+            "summary": "Exports the device kinds, APNs environments, the notification kind pattern and the devices kept per person."
+          },
+          {
+            "subpath": "./shared/pushResources",
+            "summary": "Exports the push_devices and push_settings table resources."
+          },
+          {
+            "subpath": "./server/pushActions",
+            "summary": "Exports the push action identifiers and createPushActions()."
+          },
+          {
+            "subpath": "./server/types",
+            "summary": "Types of the push.core capability: Push, PushNotification and the senders."
+          }
+        ],
+        "capabilities": [
+          "push.core"
+        ]
+      }
+    },
+    "migrations": {
+      "directories": [
+        "migrations"
+      ]
+    }
+  },
+  "dependencies": {
+    "@jskit-ai/resource-core": "0.1.231",
+    "json-rest-schema": "^1.0.20",
+    "web-push": "4.0.0"
+  },
+  "peerDependencies": {
+    "@jskit-ai/database-runtime": "0.1.298",
+    "@jskit-ai/http-runtime": "0.2.41",
+    "@jskit-ai/kernel": "0.2.40",
+    "@jskit-ai/resource-runtime": "0.2.65"
+  }
+}

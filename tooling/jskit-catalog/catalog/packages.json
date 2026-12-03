@@ -40,6 +40,8 @@
       "@jskit-ai/oidc-issuer-core": "0.1.68",
       "@jskit-ai/payments-core": "0.2.57",
       "@jskit-ai/payments-web": "0.2.41",
+      "@jskit-ai/push-core": "0.1.0",
+      "@jskit-ai/push-web": "0.1.0",
       "@jskit-ai/realtime": "0.2.75",
       "@jskit-ai/release": "0.1.21",
       "@jskit-ai/resource-core": "0.1.231",
@@ -2409,6 +2411,167 @@
           "@jskit-ai/kernel": "0.2.40",
           "vue": "^3.5.13",
           "vuetify": "^4.0.0"
+        }
+      }
+    },
+    {
+      "packageId": "@jskit-ai/push-core",
+      "version": "0.1.0",
+      "description": "Notifications to people's browsers and phones: one device registry, one send through web push, APNs and FCM, and each person's notification settings.",
+      "jskit": {
+        "kind": "runtime",
+        "capabilities": {
+          "provides": [
+            "push.core"
+          ],
+          "requires": [
+            "runtime.resources"
+          ]
+        },
+        "runtime": {
+          "server": {
+            "providers": [
+              {
+                "entrypoint": "src/server/PushFeature.js",
+                "export": "PushFeature"
+              }
+            ]
+          },
+          "client": {
+            "providers": []
+          }
+        },
+        "metadata": {
+          "jskit": {
+            "tableOwnership": {
+              "tables": [
+                {
+                  "tableName": "push_devices",
+                  "providerEntrypoint": "src/server/PushFeature.js",
+                  "ownershipFilter": "user"
+                },
+                {
+                  "tableName": "push_settings",
+                  "providerEntrypoint": "src/server/PushFeature.js",
+                  "ownershipFilter": "user"
+                }
+              ]
+            }
+          },
+          "apiSummary": {
+            "surfaces": [
+              {
+                "subpath": "./shared",
+                "summary": "Exports the device kinds, APNs environments, the notification kind pattern and the devices kept per person."
+              },
+              {
+                "subpath": "./shared/pushResources",
+                "summary": "Exports the push_devices and push_settings table resources."
+              },
+              {
+                "subpath": "./server/pushActions",
+                "summary": "Exports the push action identifiers and createPushActions()."
+              },
+              {
+                "subpath": "./server/types",
+                "summary": "Types of the push.core capability: Push, PushNotification and the senders."
+              }
+            ],
+            "capabilities": [
+              "push.core"
+            ]
+          }
+        },
+        "migrations": {
+          "directories": [
+            "migrations"
+          ]
+        }
+      },
+      "packageJson": {
+        "dependencies": {
+          "@jskit-ai/resource-core": "0.1.231",
+          "json-rest-schema": "^1.0.20",
+          "web-push": "4.0.0"
+        },
+        "peerDependencies": {
+          "@jskit-ai/database-runtime": "0.1.298",
+          "@jskit-ai/http-runtime": "0.2.41",
+          "@jskit-ai/kernel": "0.2.40",
+          "@jskit-ai/resource-runtime": "0.2.65"
+        }
+      }
+    },
+    {
+      "packageId": "@jskit-ai/push-web",
+      "version": "0.1.0",
+      "description": "Notifications on the client: registers this browser or phone with push-core, shows the notification settings, and opens a tapped notification's page.",
+      "jskit": {
+        "kind": "runtime",
+        "capabilities": {
+          "provides": [
+            "client.push"
+          ],
+          "requires": [
+            "push.core"
+          ]
+        },
+        "runtime": {
+          "server": {
+            "providers": [
+              {
+                "entrypoint": "src/server/PushWebFeature.js",
+                "export": "PushWebFeature"
+              }
+            ]
+          },
+          "client": {
+            "providers": [
+              {
+                "entrypoint": "src/client/PushClientProvider.js",
+                "export": "PushClientProvider"
+              }
+            ]
+          }
+        },
+        "metadata": {
+          "apiSummary": {
+            "surfaces": [
+              {
+                "subpath": "./client",
+                "summary": "Exports PushClientProvider, usePushClient() and the push.device interfaces (createNativePushDevice, createWebPushDevice, NO_PUSH_DEVICE)."
+              },
+              {
+                "subpath": "./client/types",
+                "summary": "Types of the client.push capability: PushClient, PushTap and the PushNotifications plugin."
+              },
+              {
+                "subpath": "./client/components/PushSettingsSection",
+                "summary": "The account settings section for notifications on phones and browsers."
+              },
+              {
+                "subpath": "./server/PushWebFeature",
+                "summary": "Serves JSKIT's service worker at /jskit-sw.js."
+              }
+            ],
+            "capabilities": [
+              "client.push"
+            ]
+          }
+        }
+      },
+      "packageJson": {
+        "dependencies": {
+          "@jskit-ai/push-core": "0.1.0"
+        },
+        "peerDependencies": {
+          "@capacitor/push-notifications": "^9.0.2",
+          "@jskit-ai/auth-web": "0.2.79",
+          "@jskit-ai/http-web": "0.2.82",
+          "@jskit-ai/kernel": "0.2.40",
+          "@jskit-ai/shell-web": "0.2.71",
+          "vue": "^3.5.44",
+          "vuetify": "^4.3.0"
         }
       }
     },

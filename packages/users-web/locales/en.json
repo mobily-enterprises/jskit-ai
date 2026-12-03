@@ -79,6 +79,7 @@
           "profile": "Name, avatar and email",
           "preferences": "Theme, language and formats",
           "notifications": "Updates and alerts we send you",
+          "push": "Notifications on your phones and browsers",
           "signInMethods": "Password and linked accounts"
         }
       },

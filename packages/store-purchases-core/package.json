@@ -1,0 +1,98 @@
+{
+  "name": "@jskit-ai/store-purchases-core",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "jskit test"
+  },
+  "exports": {
+    "./shared": "./src/shared/storeProducts.js",
+    "./server/types": "./src/server/types.js",
+    "./server/reconcile": "./src/server/reconcile.js",
+    "./locales/en.json": "./locales/en.json"
+  },
+  "description": "App Store and Google Play purchases confirmed by JSKIT's own server, recorded in a money ledger and granted into payments-core, with refunds taken back and reports reconciled.",
+  "jskit": {
+    "kind": "runtime",
+    "capabilities": {
+      "provides": [
+        "store-purchases.core"
+      ],
+      "requires": [
+        "runtime.resources",
+        "store-purchases.billing"
+      ],
+      "applicationRequires": [
+        "store-purchases.billing"
+      ]
+    },
+    "runtime": {
+      "server": {
+        "providers": [
+          {
+            "entrypoint": "src/server/StorePurchasesFeature.js",
+            "export": "StorePurchasesFeature"
+          }
+        ]
+      },
+      "client": {
+        "providers": []
+      }
+    },
+    "metadata": {
+      "jskit": {
+        "tableOwnership": {
+          "tables": [
+            {
+              "tableName": "store_purchase_intents",
+              "providerEntrypoint": "src/server/StorePurchasesFeature.js",
+              "ownershipFilter": "user"
+            },
+            {
+              "tableName": "store_purchase_ledger",
+              "providerEntrypoint": "src/server/StorePurchasesFeature.js",
+              "ownershipFilter": "system"
+            }
+          ]
+        }
+      },
+      "apiSummary": {
+        "surfaces": [
+          {
+            "subpath": "./shared",
+            "summary": "Exports validateStoreProducts() and the store product kinds."
+          },
+          {
+            "subpath": "./server/types",
+            "summary": "Types of the store-purchases.core capability and the store-purchases.billing slot the application provides."
+          },
+          {
+            "subpath": "./server/reconcile",
+            "summary": "Exports the report parsers and matching that jskit store-purchases reconcile runs."
+          }
+        ],
+        "capabilities": [
+          "store-purchases.core"
+        ]
+      }
+    },
+    "migrations": {
+      "directories": [
+        "migrations"
+      ]
+    }
+  },
+  "dependencies": {
+    "@apple/app-store-server-library": "3.1.0",
+    "@jskit-ai/resource-core": "0.1.231",
+    "jose": "6.2.12",
+    "json-rest-schema": "^1.0.20"
+  },
+  "peerDependencies": {
+    "@jskit-ai/database-runtime": "0.1.298",
+    "@jskit-ai/http-runtime": "0.2.41",
+    "@jskit-ai/kernel": "0.2.40",
+    "@jskit-ai/payments-core": "0.2.57",
+    "@jskit-ai/resource-runtime": "0.2.65"
+  }
+}

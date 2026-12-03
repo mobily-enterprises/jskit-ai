@@ -1,0 +1,15 @@
+{
+  "jskit": {
+    "push": {
+      "device": {
+        "endpointRefused": "This browser's push service is not one the server sends to.",
+        "keysRequired": "A browser's subscription needs its keys.",
+        "taken": "This browser's subscription belongs to another account."
+      },
+      "settings": {
+        "quietHoursIncomplete": "Quiet hours need both a start and an end.",
+        "timeZoneInvalid": "This time zone is not one the server knows."
+      }
+    }
+  }
+}

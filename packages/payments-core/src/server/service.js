@@ -15,6 +15,21 @@ function timestamp(value) {
 }
 const unexpired = (lot, now) => lot.expiresAt === null || lot.expiresAt > now;
 const available = (lots, now) => lots.reduce((sum, lot) => sum + (unexpired(lot, now) ? lot.remaining : 0), 0);
+// Credits a refunded grant took back after they were spent: the balance shows them as negative, and later grants pay
+// them off first. While there is a deficit no unexpired credits remain, so every debit is refused.
+const deficitOf = (state) => Number(state.deficit || 0);
+
+/** Takes `quantity` from the unexpired lots, soonest expiring first; answers what it could not take. */
+function takeFromLots(lots, quantity, now) {
+  let remaining = quantity;
+  for (const lot of lots.filter((item) => unexpired(item, now)).sort((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity))) {
+    const taken = Math.min(remaining, lot.remaining);
+    lot.remaining -= taken;
+    remaining -= taken;
+    if (!remaining) break;
+  }
+  return remaining;
+}
 
 async function once(tx, key, input, work) {
   const digest = fingerprint(input);
@@ -34,8 +49,10 @@ async function grant(tx, { reference: id, units: quantity, expiresAt }, now) {
   return once(tx, `grant:${id}`, [quantity, expiresAt], async () => {
     if (!Number.isSafeInteger(available(tx.state.lots, now) + quantity)) fail("payment_balance_limit", "Credit balance exceeds the supported integer range.");
     tx.state.lots = tx.state.lots.filter((lot) => unexpired(lot, now));
-    tx.state.lots.push({ id, remaining: quantity, expiresAt });
-    return { granted: quantity, expiresAt };
+    const paidOff = Math.min(deficitOf(tx.state), quantity);
+    tx.state.deficit = deficitOf(tx.state) - paidOff;
+    tx.state.lots.push({ id, remaining: quantity - paidOff, expiresAt });
+    return { granted: quantity, expiresAt, ...(paidOff ? { paidOff } : {}) };
   });
 }
 
@@ -77,7 +94,7 @@ function createPaymentService({ store, configuration, clock = Date.now }) {
     const features = [...new Set(subscriptions.filter((subscription) =>
       subscription.status === "active" && subscription.periodEnd > now && plans[subscription.planId])
       .flatMap((subscription) => plans[subscription.planId].features))];
-    return { balance: available(state.lots, now), features, subscriptions };
+    return { balance: available(state.lots, now) - deficitOf(state), features, subscriptions };
   }
 
   async function requireFeature(scope, feature) {
@@ -130,6 +147,53 @@ function createPaymentService({ store, configuration, clock = Date.now }) {
     }));
   }
 
+  /**
+   * Takes a grant back, as a store refund or revocation does: what is left of it is removed, the part already spent
+   * comes out of the subject's other credits, and what they cannot cover becomes a deficit, shown as a negative
+   * balance and paid off first by later grants. Once per grant.
+   * @param {object} scope
+   * @param {{ reference: string }} input The grant's own reference.
+   */
+  async function revokeGrant(scope, { reference: id }) {
+    checkScope(scope);
+    reference(id);
+    return store.withAccount(scope, (tx) => once(tx, `revoke:${id}`, [id], async () => {
+      const granted = await tx.find(`grant:${id}`);
+      if (!granted) fail("payment_grant_missing", "No grant exists for this reference.", 404, { messageCode: "payments.grant.missing" });
+      const now = timestamp(clock());
+      const total = granted.result.granted;
+      const lot = tx.state.lots.find((item) => item.id === id);
+      const removed = lot ? lot.remaining : 0;
+      tx.state.lots = tx.state.lots.filter((item) => item.id !== id);
+      const uncovered = takeFromLots(tx.state.lots, total - removed - Number(granted.result.paidOff || 0), now);
+      tx.state.deficit = deficitOf(tx.state) + uncovered;
+      return { revoked: total, removed, deficit: uncovered, balance: available(tx.state.lots, now) - deficitOf(tx.state) };
+    }));
+  }
+
+  /**
+   * Sets a store subscription's state from the store's own renewal facts, once per store event: "active" and "grace"
+   * (the store's billing retry period) grant the plan's features until `periodEnd`; "expired" and "revoked" grant none.
+   * Web and store subscriptions of a subject combine in `inspect`.
+   * @param {object} scope
+   * @param {{ id: string, planId: string, status: "active" | "grace" | "expired" | "revoked", periodEnd: number, reference: string }} input
+   */
+  async function applyStoreSubscription(scope, { id, planId, status, periodEnd, reference: eventId }) {
+    checkScope(scope);
+    reference(id);
+    reference(eventId);
+    timestamp(periodEnd);
+    if (!["active", "grace", "expired", "revoked"].includes(status) || !Object.hasOwn(plans, planId)) {
+      fail("payment_provider_result_invalid", "Check the store subscription's plan and state.", 502, { messageCode: "payments.store.subscriptionInvalid" });
+    }
+    return store.withAccount(scope, (tx) => once(tx, `store-event:${eventId}`, [id, planId, status, periodEnd], async () => {
+      const key = `store:${id}`;
+      const granting = status === "active" || status === "grace";
+      tx.state.subscriptions[key] = { id: key, status: granting ? "active" : "canceled", planId, periodEnd, source: "store", storeStatus: status };
+      return { subscriptionId: key, status };
+    }));
+  }
+
   // Called only after provider signature/account verification. Resolve customer
   // from a server-created binding; never use a subject ID from webhook metadata.
   // Load fresh provider facts under the account lock, so reordered events cannot
@@ -170,6 +234,8 @@ function createPaymentService({ store, configuration, clock = Date.now }) {
     grantCredits,
     debitCredits,
     refundDebit,
+    revokeGrant,
+    applyStoreSubscription,
     reconcileEvent
   });
 }

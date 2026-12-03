@@ -195,3 +195,21 @@ carries `messageCode` and `messageParams` naming a `jskit.payments.*` message,
 and binding field errors carry `code` and `params`, so a JSKIT application can
 show them in the user's language. Other implementations may ignore these
 fields.
+
+## Store purchases
+
+`@jskit-ai/store-purchases-core` grants App Store and Google Play purchases into the same accounts, so a subject has
+one balance and one access check whatever it bought through.
+
+- A store credit pack calls `grantCredits(scope, { reference: "store:<source>:<transactionId>", units })`, with the
+  units its product declares: the same units as its web counterpart.
+- A store subscription calls `applyStoreSubscription(scope, { id, planId, status, periodEnd, reference })` once per
+  store event. `active` and `grace` (the store's billing retry period) grant the plan's features until `periodEnd`;
+  `expired` and `revoked` grant none. It sits beside web subscriptions in `inspect().subscriptions` as
+  `store:<id>`.
+- A store refund or revocation calls `revokeGrant(scope, { reference })`, once per grant. What is left of the grant is
+  removed; the part already spent comes out of the subject's other unexpired credits, soonest expiring first; what they
+  cannot cover becomes a deficit. `inspect().balance` shows the deficit as a negative number, the next grants pay it
+  off before adding credits, and every debit is refused while the balance is not above zero. The application decides
+  what else follows a negative balance.
+

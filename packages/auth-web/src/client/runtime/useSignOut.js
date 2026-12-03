@@ -7,6 +7,21 @@ import { normalizeAuthReturnToPath } from "../lib/returnToPath.js";
 import { useJskitText } from "../i18n.js";
 
 const SIGN_OUT_ENDPOINT = AUTH_PATHS.LOGOUT;
+// readable-check: allow module-state - shared resource: the page's one sign-out runs the steps every package added
+const signOutSteps = new Set();
+
+/**
+ * Adds a step every sign-out runs first, while the session still holds, such as forgetting this device's notifications
+ * so the next person on it gets none of them. A step that fails stops the sign-out, which says so and offers to try
+ * again. Returns the function that removes it.
+ * @param {() => Promise<unknown>} step
+ */
+function addSignOutStep(step) {
+  signOutSteps.add(step);
+  return () => {
+    signOutSteps.delete(step);
+  };
+}
 const SESSION_ENDPOINT = AUTH_PATHS.SESSION;
 
 async function readSessionState() {
@@ -35,6 +50,7 @@ async function waitForSignedOutState({ attempts = 4, delayMs = 120 } = {}) {
 
 function createHttpLogoutApi() {
   async function logout() {
+    for (const step of [...signOutSteps]) await step();
     // Inside an app its session is revoked on the server, then forgotten; on the web this does nothing.
     await signOutAppCredentials();
     const initialSession = await readSessionState();
@@ -131,4 +147,4 @@ function useSignOut({ currentSurface, goToEntry, authGuardRuntime = useRequiredA
   };
 }
 
-export { useSignOut, createSignOutAction, performSignOutRequest };
+export { addSignOutStep, useSignOut, createSignOutAction, performSignOutRequest };

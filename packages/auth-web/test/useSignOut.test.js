@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSignOutAction } from "../src/client/runtime/useSignOut.js";
+import { addSignOutStep, createSignOutAction, performSignOutRequest } from "../src/client/runtime/useSignOut.js";
 
 function createJsonResponse(payload = {}, { status = 200 } = {}) {
   return {
@@ -93,4 +93,30 @@ test("createSignOutAction clears the session cleanly and routes back to login wi
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("a sign-out runs each added step first, while the session holds, and a failing step stops it", async (t) => {
+  const order = [];
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    order.push(`${String(options.method || "GET").toUpperCase()} ${url}`);
+    return createJsonResponse(String(url) === "/api/session" ? { authenticated: false, csrfToken: "c" } : { ok: true });
+  });
+  const authGuardRuntime = { async refresh() { return { authenticated: false }; } };
+  let fail = true;
+  const remove = addSignOutStep(async () => {
+    order.push("step");
+    if (fail) throw new Error("offline");
+  });
+  t.after(remove);
+
+  await assert.rejects(performSignOutRequest({ authGuardRuntime }), /offline/u);
+  assert.deepEqual(order, ["step"], "nothing signs out while a step fails");
+  fail = false;
+  await performSignOutRequest({ authGuardRuntime });
+  assert.equal(order[1], "step");
+  assert.ok(order.includes("POST /api/logout"));
+  remove();
+  order.length = 0;
+  await performSignOutRequest({ authGuardRuntime });
+  assert.ok(!order.includes("step"), "a removed step no longer runs");
 });

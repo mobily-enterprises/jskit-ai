@@ -44,6 +44,8 @@ AI-first source patterns are indexed in `PATTERN_INDEX.md`.
 - [oidc-issuer-core](/packages/agent-docs/reference/autogen/packages/oidc-issuer-core.md)
 - [payments-core](/packages/agent-docs/reference/autogen/packages/payments-core.md)
 - [payments-web](/packages/agent-docs/reference/autogen/packages/payments-web.md)
+- [push-core](/packages/agent-docs/reference/autogen/packages/push-core.md)
+- [push-web](/packages/agent-docs/reference/autogen/packages/push-web.md)
 - [realtime](/packages/agent-docs/reference/autogen/packages/realtime.md)
 - [resource-core](/packages/agent-docs/reference/autogen/packages/resource-core.md)
 - [resource-crud-core](/packages/agent-docs/reference/autogen/packages/resource-crud-core.md)

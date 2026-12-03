@@ -1,0 +1,69 @@
+{
+  "name": "@jskit-ai/store-purchases-web",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "jskit test"
+  },
+  "exports": {
+    "./client": "./src/client/index.js",
+    "./client/types": "./src/client/types.js",
+    "./locales/en.json": "./locales/en.json"
+  },
+  "description": "App Store and Google Play purchases in the app: the store's own prices, buying with the server's intent, restoring, and every transaction confirmed by the server before it is finished.",
+  "jskit": {
+    "kind": "runtime",
+    "capabilities": {
+      "provides": [
+        "client.storePurchases"
+      ],
+      "requires": [
+        "store-purchases.core"
+      ]
+    },
+    "runtime": {
+      "server": {
+        "providers": []
+      },
+      "client": {
+        "providers": [
+          {
+            "entrypoint": "src/client/StorePurchasesClientProvider.js",
+            "export": "StorePurchasesClientProvider"
+          }
+        ]
+      }
+    },
+    "metadata": {
+      "apiSummary": {
+        "surfaces": [
+          {
+            "subpath": "./client",
+            "summary": "Exports StorePurchasesClientProvider, useStoreProducts() and the storePurchases.device interface (createStoreDevice, NO_STORE_DEVICE)."
+          },
+          {
+            "subpath": "./client/types",
+            "summary": "Types of the client.storePurchases capability, store products, offers and transactions."
+          }
+        ],
+        "capabilities": [
+          "client.storePurchases"
+        ]
+      }
+    }
+  },
+  "dependencies": {
+    "@jskit-ai/store-purchases-core": "0.1.0"
+  },
+  "peerDependencies": {
+    "@capgo/native-purchases": "^9.0.0",
+    "@jskit-ai/http-web": "0.2.82",
+    "@jskit-ai/kernel": "0.2.40",
+    "vue": "^3.5.44"
+  },
+  "peerDependenciesMeta": {
+    "@capgo/native-purchases": {
+      "optional": true
+    }
+  }
+}

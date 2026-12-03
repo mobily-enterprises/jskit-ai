@@ -329,6 +329,7 @@ Exports
 
 ### `src/client/runtime/useSignOut.js`
 Exports
+- `addSignOutStep(step)`
 - `useSignOut({ currentSurface, goToEntry, authGuardRuntime = useRequiredAuthGuardRuntime(), returnTo, resolveReturnToPath })`
 - `createSignOutAction({ currentSurface, goToEntry, authGuardRuntime, returnTo = "", resolveReturnToPath = noReturnToPath })`
 - `performSignOutRequest({ authGuardRuntime })`

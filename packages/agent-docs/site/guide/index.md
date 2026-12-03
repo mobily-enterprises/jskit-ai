@@ -73,6 +73,7 @@ apply or adapt. It does not prescribe an agent host or project orchestrator.
 
 - [Mobile Capacitor](/guide/app-extras/mobile-capacitor)
 - [Realtime](/guide/app-extras/realtime)
+- [Push Notifications](/guide/app-extras/push-notifications)
 - [Assistant](/guide/app-extras/assistant)
 - [Embeddable assistant conversations](/guide/app-extras/assistant-conversation)
 - [Voice conversations](/guide/app-extras/assistant-voice)

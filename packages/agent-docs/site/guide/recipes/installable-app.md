@@ -116,9 +116,12 @@ changes.
 
 ## Technical details
 
-JSKIT has no installable-app, service-worker or push package. Everything below
-that this page does not name as JSKIT's is the app's own code, built on the
-JSKIT owners it links.
+JSKIT has no installable-app package. Push notifications come from
+`@jskit-ai/push-core` and `@jskit-ai/push-web`
+([Push notifications](/guide/app-extras/push-notifications)): the device
+registry, the keys, sending, the settings section and JSKIT's service worker.
+Everything else below that this page does not name as JSKIT's is the app's own
+code, built on the JSKIT owners it links.
 
 ### 1. Manifest and icons
 
@@ -148,8 +151,12 @@ JSKIT owners it links.
 
 ### 2. Service worker (`/sw.js`, scope `/`, `Service-Worker-Allowed: /`)
 
-- JSKIT installs no service worker; this one is the app's own, written by hand
-  in `public/sw.js`, and follows the rules in
+- The site has one service worker. Push comes from JSKIT's, `/jskit-sw.js`
+  (served by `push-web`), which shows notifications and caches nothing. This
+  app's own worker, for its offline page and cached build files, is written by
+  hand in `public/sw.js`, loads JSKIT's first with
+  `importScripts("/jskit-sw.js")`, and is the one registered:
+  `config.push.serviceWorker: "/sw.js"`. It follows the rules in
   [Development modules and service-worker caching](/guide/app-setup/initial-scaffolding#development-modules-and-service-worker-caching).
   Register it only from a production build. The server sends `/sw.js` with
   `Service-Worker-Allowed: /` and without long caching.
@@ -171,8 +178,9 @@ JSKIT owners it links.
   installed, JSKIT's own client update offer still asks the person to reload
   when a new build is served
   ([Client updates](/guide/app-extras/realtime#client-updates)).
-- A notification click may open **only the app's own pages**, never another
-  site or scheme.
+- A notification click opens **only the app's own pages**, never another site
+  or scheme: JSKIT's worker does it, focus-existing first (it focuses an open
+  window of the app and tells it the page, or opens one).
 - Browser tests that intercept scripts with `page.route` run with Playwright's
   `test.use({ serviceWorkers: "block" })`, because the worker answers built
   files itself.
@@ -218,33 +226,31 @@ JSKIT owners it links.
 
 ### 5. Push notifications (server)
 
-- **Keys:** derive the VAPID P-256 key pair from one generated secret
-  (`PUSH_SECRET`, named as the app's other settings are) with HKDF, so every
-  server agrees and there is no manual key setup. Read it from the
-  `runtime.env` capability, never a request
-  ([Environment from the caller](/guide/framework/typed-features#environment-from-the-caller)).
-  Name it in the project's environment contract and `.env.example` without a
-  value; in a Genesis project add it to the Deployment's `Generated secrets`
-  beside `AUTH_LOCAL_SESSION_SECRET`, so every deployment has its own, and give
-  development a value of its own. Without it, push is off and Settings says
-  so. Use `web-push`, pinned.
-- **Tables:** one table resource each (`defineTableResource`), owned by one
-  feature, created by an add-only Knex migration
+- **Packages:** install `@jskit-ai/push-core` and `@jskit-ai/push-web` and run
+  `npm run db:migrate`. `push-core` owns the device registry
+  (`push_devices`, at most 20 a person, the oldest going) and each person's
+  settings (`push_settings`: kinds switched off, show text, quiet hours and
+  time zone), and sends with `push.send()`. Never write these tables, the
+  VAPID handling or the endpoint checks again in the app.
+- **Keys:** `PUSH_VAPID_PUBLIC_KEY`, `PUSH_VAPID_PRIVATE_KEY` and
+  `PUSH_VAPID_SUBJECT`, generated once with `npx web-push generate-vapid-keys`,
+  named in the project's environment contract and `.env.example` without
+  values, and kept as each deployment's own secrets. Without them web push is
+  off and Settings says so.
+- **The app's kinds:** `config.push.kinds` lists **results**, **waiting** and
+  **messages** with their labels; each is a `kind` of `push.send()`, which
+  skips a person who switched it off or is in their quiet hours.
+- **Queue (the app's own):** `push_queue`: workspace (or the scope unread is
+  counted in), user, chat, kind, message, send_after, claimed_at. One table
+  resource (`defineTableResource`), owned by one feature, created by an
+  add-only Knex migration
   ([Data access, Layer 1](/guide/framework/data-access#layer-1-the-table-resource)).
-  Ownership `user` (`workspace_user` where the app has workspaces) keeps each
-  person to their own rows on every statement. In a Genesis project, put each
-  table in its owning package's subsystem.
-  - `push_devices`: user, endpoint (unique), p256dh, auth, label, created and
-    last sent, failures. At most 20 a person, the oldest going.
-  - `push_settings`: user, per-kind switches, show_text, quiet_from and
-    quiet_to, time_zone. One row a person who changed theirs.
-  - `push_queue`: workspace (or the scope unread is counted in), user, chat,
-    kind, message, send_after, claimed_at.
-- **Queueing:** beside the code that marks messages unread, insert one queue
-  row per person the message concerns: the other person in a one-person or
-  direct chat, the mentioned people and the person the background work was for
-  in a room, never the author, never anyone who muted the chat. One
+  Beside the code that marks messages unread, insert one queue row per person
+  the message concerns: the other person in a one-person or direct chat, the
+  mentioned people and the person the background work was for in a room,
+  never the author, never anyone who muted the chat. One
   `createMany(rows, options)` per write, not one insert per person.
+  `send_after` is 15 seconds later.
 - **Sweep:** a feature with a `systemScope` whose `boot()` starts the timer
   (`setInterval(runOnce, 5000).unref()`) and whose `shutdown()` stops it and
   awaits a run in progress; tests call `runOnce()` itself. JSKIT ships no
@@ -254,11 +260,11 @@ JSKIT owners it links.
   holds ([Layer 4: locks](/guide/framework/data-access#layer-4-locks)), batch
   after batch until a batch comes back short (at most about 20 batches): one
   batch of 100 a tick falls minutes behind a burst of 250. Per row: skip it if
-  read, in quiet hours (across midnight, in the person's time zone) or that
-  kind is off. Fold a person's rows for one chat into one notification about
-  the newest message at the most pressing kind. Claim exact (person, chat)
-  pairs, never a capped cross-product narrowed in code
+  the message is read by now. Fold a person's rows for one chat into one
+  notification about the newest message at the most pressing kind. Claim exact
+  (person, chat) pairs, never a capped cross-product narrowed in code
   ([Narrow in the query](/guide/framework/data-access#narrow-in-the-query)).
+  Then one `push.send()` per folded notification.
 - **Queue rows carry their workspace id** to the sweep. A sweep that reads it
   as `undefined` sends nothing at all, and a test stand-in that reads ids
   differently from the real table resource hides it: test on the real handle on
@@ -266,41 +272,26 @@ JSKIT owners it links.
   ([Doubles use documented seams](/guide/framework/typed-features#doubles-use-documented-seams)).
 - A direct message's title is **the other person's** name, both ways round;
   test it with both orders of the two people's ids.
-- Payload: chat title, kind, short text (or "New message" when text is
-  hidden), the chat's URL, the unread count (counted per person **and
-  workspace**, matching what the open app shows), tag `chat-<id>` with
-  `renotify`.
-- Sending: 10 devices at a time, a few statements per batch whatever the
-  number of devices. A 404 or 410 forgets the device, and so do 5 consecutive
-  failures. Outside production, `logSideEffect()` with
-  `kind: "push notification"` replaces the send.
-- **Security, all required:**
-  - A device's endpoint must be a known push service (FCM, Mozilla, Apple,
-    WNS) on its default port with no credentials, because the server POSTs
-    there. Refuse anything else with 400 (localhost, metadata IPs and internal
-    hosts must all be refused). An address stored before the check is never
-    called and is forgotten at the next send.
-  - Re-posting another person's endpoint moves the device only with that
-    device's own keys (the same browser). Otherwise 409.
-  - Non-object bodies give 400, not a 500: the kernel's body validation already
-    answers a body that is not a JSON object with 400
-    ([Routes](/guide/framework/typed-features#routes)); keep it. Device labels
-    are one line, with no control characters.
-  - **Sign-out forgets this browser's device:** a signed-in
-    `POST /api/push/devices/forget { endpoint }` (a locked delete by address
-    and person), then unsubscribe in the browser, waiting at most 3 s.
-    Otherwise the next person on a shared browser gets the last person's
-    notifications. JSKIT has no step before sign-out: the app's own
-    `src/views/auth/SignOutView.vue` (from the
-    [auth surface pattern](/patterns/auth/auth-surface)) runs both steps first
-    and renders `DefaultSignOutView`, which signs out as it mounts, only after
-    them. While they run it shows a pending card ("Signing you out"); offline
-    it says so and **Try again** retries both steps.
-- **Routes**, `auth: "required"`, each running an action on the caller's own
-  rows: get settings, devices and the public key; put settings; add device;
-  delete device; forget device. Test them through `app.inject` signed out
-  (401), without CSRF (403), as another member (404) and with malformed input
-  (400) ([Security pass](/guide/framework/security-pass#try-each-refusal)).
+- What `push.send()` gets: the chat's title, the kind, the short text (which
+  `push-core` leaves out for a person who hides text), the chat's URL, the
+  unread count as `badge` (counted per person **and workspace**, matching what
+  the open app shows), and `group: "chat-<id>"`, so a newer one replaces the
+  last.
+- What `push-core` does for every send: a few statements whatever the number of
+  devices; ten devices at a time; a 404 or 410 forgets the device, and so do 5
+  consecutive failures; outside production it logs with `logSideEffect()` as a
+  "push notification" instead of sending.
+- **What `push-core` refuses, which the app's tests still try:** a browser
+  endpoint that is not a known push service's (400; localhost, metadata IPs and
+  internal hosts included); another person's browser subscription without its
+  own keys (409); a body that is not a JSON object (400); a signed-out call
+  (401), one without CSRF (403) and another member's device (404)
+  ([Security pass](/guide/framework/security-pass#try-each-refusal)).
+- **Sign-out forgets this browser's device:** `push-web` adds the step to every
+  sign-out (`addSignOutStep` in `@jskit-ai/auth-web`): it forgets the device on
+  the server while the session holds, then unsubscribes in the browser, waiting
+  at most 3 s. A failure stops the sign-out: `DefaultSignOutView` shows its
+  error ("offline", in the app's words) with **Try again**, which retries.
 
 ### 6. Sharing in
 
@@ -318,16 +309,18 @@ JSKIT owners it links.
 
 ### 7. Settings and permission (client)
 
-- A **Notifications** group in the account settings, in the
-  [account settings pattern](/patterns/users/account-settings)'s notifications
-  section or a section of the app's own (an `account-settings:sections`
-  placement at `/account/<section>`), with Material skeleton rows in the card's
-  shape and `aria-busy` while it loads (not "Loading…" that jumps to nine
-  rows), and **Try again** on failure.
-- `Notification.requestPermission()` only from those controls or the one-time
-  offer. Explain a refusal. When the server's push secret changed, replace the
-  browser's old subscription instead of reusing it. When the push service
-  doesn't answer, say why, in the same words in both places.
+- A **Notifications** section in the account settings: place `push-web`'s
+  `push.web.settings.section` at `account-settings:sections` with
+  `value: "push"`
+  ([Push notifications](/guide/app-extras/push-notifications#the-client)). It
+  shows Material skeleton rows while it loads, **Try again** on failure, this
+  device on or off, the kinds, text shown or not, quiet hours and the devices.
+  Add a **Send a test notification** button beside it that shows one on the
+  device itself through the worker, everywhere.
+- Permission is asked only by `usePushClient().enable()`, from those controls
+  or the one-time offer. Explain a refusal. `push-web` replaces a browser's old
+  subscription when the server's key changed, instead of reusing it. When the
+  push service doesn't answer, say why, in the same words in both places.
 - Text comes through `useJskitText()` and the app's message keys
   ([Translation](/guide/framework/translation)).
 
@@ -356,7 +349,8 @@ real push service. Each fix is seen failing first.
 - **Server tests** (`jskit test`, on `TEST_DB_NAME`): own rows only; folding
   per chat; the 15-second read check; quiet hours across midnight in the
   person's zone; muted chats; kinds switched off; 410 forgets a device;
-  production-only sending (a stubbed `web-push`, `APP_ENV: "production"`);
+  production-only sending (`push.send()` with `APP_ENV: "production"` and a
+  stubbed `fetch`);
   the endpoint allow-list and device takeover refusals; sign-out forget; the
   direct-message title both ways round. Query counts must be **equal** at two
   sizes with `expectFlatQueries()` from `@jskit-ai/resource-runtime/test`
