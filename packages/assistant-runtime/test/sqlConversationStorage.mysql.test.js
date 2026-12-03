@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import knex from "knex";
 import { verifyConversationStorageContract } from "@jskit-ai/assistant-core/testing/conversation-storage";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
+import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import toolArgumentsMigration from "../migrations/assistant_transcripts_tool_arguments.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
@@ -33,6 +34,7 @@ test("the SQL conversation storage keeps its contract, cache and summary on MySQ
     await admin.raw("CREATE DATABASE ??", [databaseName]);
     const f = await connect();
     await transcriptsMigration.up(f.db);
+    await withdrawnDraftColumnMigration.up(f.db);
     await summaryMigration.up(f.db);
     await summaryMigration.up(f.db);
     const conversation = actor => f.conversationsRepository.create({ createdByUserId: actor, surfaceId: "assistant", metadata: {} });

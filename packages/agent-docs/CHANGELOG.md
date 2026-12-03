@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The conversation guide's stop section says each engine's own record says the stop, the time limit stops a turn with its own stop, a person is named only by their display name ("someone" without one), and `failureText` shows a stop's time in every client.
+
 - The conversation guide's stop section says a stop carries who and when as `stopped: { by, name?, at }`, lists each kind's sentence and code, and says every engine's own Stop says the same.
 
 - The conversation guide says a reply a check sends back leaves the turn's answer the moment it is sent back, so a stopped, timed-out or failed turn saves its failure, never the draft, and that a rewrite with no words fails with `assistant.conversation.rewriteEmpty`.

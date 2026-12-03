@@ -1678,24 +1678,30 @@ A stopped turn says who or what stopped it, and when, the same whichever engine
 ran it and whichever way the Stop reached it: a turn the runtime runs, an
 engine's own turn it does not run (a Codex goal turn, a turn an earlier server
 left), the native representation, a scoped or detached native conversation, and
-a conversation a host prepares through the engine's own owner. `cancel()` names
-the signed-in person of the handle's `context` (`resolveActor(context)`: its
-`displayName`, else its email). The name comes from the server's context, never
-from `cancel()`'s input. Who and when are fields, never read back from the
+a conversation a host prepares through the engine's own owner; each engine's own
+record says it too. `cancel()` names the signed-in person of the handle's
+`context` by their display name (`resolveActor(context).displayName`), never
+their email or id, which everyone who sees the conversation would read: a person
+without one is "someone". The name comes from the server's context, never from
+`cancel()`'s input. The application's time limit stops a turn with its own stop,
+and an abort that is no stop (a failure) records no one's. Who and when are fields, never read back from the
 sentence: the turn's `metadata.runtime`, the snapshot and the `settled` event
 carry `stopped: { by, name?, at }`, with the sentence as `error` and its code:
 
 | `stopped.by` | Sentence | `errorMessageCode` |
 | --- | --- | --- |
 | `person` | "Stopped by Ava Moretti." | `assistant.conversation.stoppedBy` (`{ name }`) |
+| `person`, no display name (no `name`) | "Stopped by someone." | `assistant.conversation.stoppedBySomeone` |
 | `application` (a context with no signed-in person) | "Stopped by the application." | `assistant.conversation.stoppedByApplication` |
 | `shutdown` (the runtime's `close()`) | "Stopped when the application shut down." | `assistant.conversation.stoppedOnClose` |
 | `timeLimit` (`cancel(input, { timeLimit: true })`) | "The conversation request exceeded its time limit." | `assistant.conversation.requestTimedOut` |
 
 `at` is the stop's UTC instant. The sentence names no time, so a path that shows
-only the sentence shows no raw instant; `@jskit-ai/assistant-runtime`'s client
-adds the time from `stopped.at` in its viewer's own time zone ("Stopped by Ava
-Moretti at Dec 3, 2026, 6:41 PM."). `conversationStop(context, { timeLimit })`
+only the sentence shows no raw instant. `failureText(failure)` from
+`@jskit-ai/assistant-core/client/conversation-delivery` adds the time from
+`stopped.at` in its viewer's own time zone ("Stopped by Ava Moretti at Dec 3,
+2026, 6:41 PM."); assistant-core's and `@jskit-ai/assistant-runtime`'s clients
+both show failures through it. `conversationStop(context, { timeLimit })`
 from `@jskit-ai/assistant-core/server/conversation` gives the same
 `{ message, messageCode, messageParams, stopped }`; a host that calls an engine
 owner's stop itself, without a JSKIT handle, passes it as `stop`. A host's own

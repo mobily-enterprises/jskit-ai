@@ -4,6 +4,7 @@ import knexLib from "knex";
 import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { verifyConversationStorageContract } from "@jskit-ai/assistant-core/testing/conversation-storage";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
+import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
@@ -49,6 +50,7 @@ async function openPostgresAssistant(context) {
   }
   const first = await connect();
   await transcriptsMigration.up(first.db);
+  await withdrawnDraftColumnMigration.up(first.db);
   await summaryMigration.up(first.db);
   const conversation = actor => first.conversationsRepository.create({ createdByUserId: actor, surfaceId: "assistant", metadata: {} });
   return { ...first, connect, conversation };

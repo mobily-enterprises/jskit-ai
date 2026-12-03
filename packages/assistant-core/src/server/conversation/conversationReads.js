@@ -208,9 +208,9 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
     const failed = [entry, nativeTurn, request, last].find(source => source?.error) || null;
     const error = failed?.error || "";
     const pendingRequest = request && !(completedEnvelope && request.origin === "application" && request.completedEnvelope === true) ? Object.fromEntries([
-      "messageId", "text", "origin", "data", "attachments", "at", "goal", "steering", "error"
+      "messageId", "text", "origin", "data", "attachments", "at", "goal", "steering", "error", "stopped"
     ].filter(name => Object.hasOwn(request, name)).map(name => [name, request[name]])) : null;
-    if (pendingRequest?.error) Object.assign(pendingRequest, stateErrorFields(pendingRequest.error));
+    if (pendingRequest?.error) Object.assign(pendingRequest, stateErrorFields(pendingRequest.error, pendingRequest.stopped));
     return {
       id: entry.id, engine: entry.engine, capabilities: capabilities(entry), configuration: state.configuration,
       segmentId: state.segmentId,

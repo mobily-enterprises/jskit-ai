@@ -1,8 +1,9 @@
 import { reactive, toRaw, toValue, watch } from "vue";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { useJskitText } from "../i18n.js";
+import { failureText } from "./failureText.js";
 
-const { serverMessage, t } = useJskitText();
+const { t } = useJskitText();
 
 function turnMatchesOptimisticMessage(turn = {}, optimistic = {}) {
   const authored = optimistic.origin === "application" ? turn.system : turn.user;
@@ -202,7 +203,7 @@ function createAssistantMessageDelivery({ deliver: defaultDeliver } = {}) {
     const message = find(messageId);
     if (message && message.status !== "accepted") {
       // A server or client error renders in the active language; its English is the fallback.
-      const text = error && typeof error === "object" ? serverMessage(error) : "";
+      const text = error && typeof error === "object" ? failureText(error) : "";
       message.error = String(text || error?.message || error || t("jskit.assistant.delivery.notSent")).trim();
       message.status = status;
     }
@@ -247,7 +248,8 @@ function createAssistantMessageDelivery({ deliver: defaultDeliver } = {}) {
     }
     // The server's English stays the fallback when its sentence has no translation.
     const error = request.error
-      ? serverMessage({ message: request.error, messageCode: request.errorMessageCode, messageParams: request.errorMessageParams })
+      ? failureText({ message: request.error, messageCode: request.errorMessageCode, messageParams: request.errorMessageParams,
+        ...(request.stopped ? { stopped: request.stopped } : {}) })
       : "";
     fail(messageId, error || t("jskit.assistant.delivery.unconfirmed"), "uncertain");
     pendingSends.get(messageId)?.receipt?.resolve({ ok: false, status: "uncertain", error: request.error });
@@ -306,5 +308,5 @@ function draftWithRestoredMessage(text = "", draft = "") {
   return !draft || draft.startsWith(text) ? draft || text : `${text}\n\n${draft}`;
 }
 
-export { createAssistantMessageDelivery, draftWithRestoredMessage, unmatchedOptimisticMessages };
+export { createAssistantMessageDelivery, draftWithRestoredMessage, failureText, unmatchedOptimisticMessages };
 export { retainAssistantConversation } from "./retainedConversation.js";

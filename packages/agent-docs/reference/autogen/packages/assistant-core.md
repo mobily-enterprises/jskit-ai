@@ -179,6 +179,10 @@ Local functions
 Exports
 - `displayedConversation(adapter)`
 
+### `src/client/conversation/failureText.js`
+Exports
+- `failureText(failure)`
+
 ### `src/client/conversation/index.js`
 Exports
 - `AssistantConversationElement`
@@ -224,6 +228,7 @@ Local functions
 Exports
 - `createAssistantMessageDelivery({ deliver: defaultDeliver } = {})`
 - `draftWithRestoredMessage(text = "", draft = "")`
+- `failureText`
 - `unmatchedOptimisticMessages(turns = [], optimisticMessages = [], { receiptsOnly = false } = {})`
 - `retainAssistantConversation`
 Local functions
@@ -1337,6 +1342,7 @@ Exports
 - `deliveryFailure(delivered)`
 - `failure(message, code, statusCode = 409, { messageCode, messageParams } = {})`
 - `stateErrorFields(error, stopped = null)`
+- `stopFromReason(reason)`
 - `stopReason(stop)`
 Local functions
 - `stopKind(stopped)`

@@ -84,6 +84,8 @@ const assistantMessagesResource = defineTableResource({
     actorUserId: { type: "id", nullable: true },
     contentText: textField({ nullable: true }),
     metadataJson: textField({ nullable: true }),
+    // A message's withdrawn draft (metadata.withdrawn to callers), as long as an answer: LONGTEXT on MySQL and MariaDB.
+    withdrawnJson: textField({ nullable: true }),
     createdAt: dateTimeField()
   },
   searchSchema: {

@@ -2,7 +2,7 @@ import { codexAppServerFrozenTurnInterruptResponse } from "../codexTurn.js";
 import { assertCodexApplicationToolSchemaIdentity, codexApplicationToolConfiguration } from "../codexProviderThreads.js";
 import { codexLocalImageInput } from "../codexProviderTurns.js";
 import { jsonHash as hash } from "../normalize.js";
-import { conversationStop } from "../conversationRefusals.js";
+import { conversationStop, stopFromReason } from "../conversationRefusals.js";
 
 /** The goal a conversation reports, from Codex's native goal. */
 export const goalValue = goal => goal ? {
@@ -215,9 +215,10 @@ export function createCodexDriverTurns({
       threadId: session.binding.threadId, providerKey, resumeOptions: selected.resumeOptions };
   }
 
-  // A Stop: Codex's stopped turn says the shared stop, the runtime's or this Stop's own signed-in person's.
+  // A Stop: Codex's stopped turn says the shared stop, the runtime's or this Stop's own signed-in person's. `stop: null`
+  // (an abort that is no stop, such as a failure) records no one's stop.
   async function interrupt({ configuration, context, input = {}, representation, stop: requested } = {}) {
-    const why = requested || conversationStop(context);
+    const why = requested !== undefined ? requested : context ? conversationStop(context) : null;
     if (supplied) {
       const admission = supplied.admission();
       if (admission.ok === false) {
@@ -366,7 +367,7 @@ export function createCodexDriverTurns({
     };
     function abort() {
       if (cancellation) return;
-      cancellation = interrupt();
+      cancellation = interrupt({ stop: stopFromReason(signal.reason) });
       cancellation.then(() => active.completion.reject(signal.reason), error => active.completion.reject(error));
     }
     async function submit(command, operation) {
@@ -423,7 +424,7 @@ export function createCodexDriverTurns({
       // Account invalidation already owns this stop attempt. Its failed
       // proof stays available for explicit cleanup through the same owner.
       if ((!supplied && problem || supplied && active.toolFailure || signal.aborted) && problem?.code !== "codex_runtime_invalidated") {
-        await (cancellation || interrupt());
+        await (cancellation || interrupt({ stop: stopFromReason(signal.reason) }));
       }
     } catch (error) {
       problem = error;

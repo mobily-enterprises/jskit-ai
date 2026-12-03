@@ -56,6 +56,8 @@ const STATE_ERROR_MESSAGES = Object.freeze([
 // translates it with. The stop's UTC moment stays a field (`at`), for a client to show in its viewer's time zone.
 const STOPS = Object.freeze({
   person: { messageCode: "assistant.conversation.stoppedBy", sentence: ({ name }) => `Stopped by ${name}.`, params: ({ name }) => ({ name }) },
+  // A signed-in person with no display name: an email or an id is never shown to the others who see the conversation.
+  someone: { messageCode: "assistant.conversation.stoppedBySomeone", sentence: () => "Stopped by someone.", params: () => ({}) },
   application: { messageCode: "assistant.conversation.stoppedByApplication", sentence: () => "Stopped by the application.", params: () => ({}) },
   timeLimit: { messageCode: "assistant.conversation.requestTimedOut", sentence: () => "The conversation request exceeded its time limit.",
     params: () => ({}) },
@@ -63,8 +65,10 @@ const STOPS = Object.freeze({
 });
 
 function stopKind(stopped) {
-  if (!stopped || !Object.hasOwn(STOPS, stopped.by) || typeof stopped.at !== "string") return null;
-  return stopped.by !== "person" || (typeof stopped.name === "string" && stopped.name) ? STOPS[stopped.by] : null;
+  if (!stopped || !["person", "application", "timeLimit", "shutdown"].includes(stopped.by) || typeof stopped.at !== "string") return null;
+  if (stopped.by !== "person") return STOPS[stopped.by];
+  if (stopped.name === undefined) return STOPS.someone;
+  return typeof stopped.name === "string" && stopped.name ? STOPS.person : null;
 }
 
 /**
@@ -82,8 +86,9 @@ function stateErrorFields(error, stopped = null) {
 
 /**
  * Why a turn stopped, as every engine's stopped turn says it: the signed-in person of the Stop request's context, or
- * what stopped it when no person did, and the moment. The name comes from the server's context, never from the
- * request's input. Who and when are fields (`stopped`); the sentence names no time.
+ * what stopped it when no person did, and the moment. The name is the person's display name from the server's
+ * context, never the request's input, and never an email or an id, which everyone who sees the conversation would
+ * read: a person without one is "someone" (no `name`). Who and when are fields (`stopped`); the sentence names no time.
  * @param {object | undefined} context The Stop request's context; none when the runtime closes.
  * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stopped the turn.
  * @returns {{ message: string, messageCode: string, messageParams: Record<string, string>,
@@ -92,9 +97,10 @@ function stateErrorFields(error, stopped = null) {
 function conversationStop(context, { timeLimit = false } = {}) {
   const at = new Date().toISOString();
   const person = context ? resolveActor(context) : null;
-  const name = String(person?.displayName || person?.email || person?.id || "").trim();
-  const stopped = timeLimit ? { by: "timeLimit", at } : !context ? { by: "shutdown", at } : name ? { by: "person", name, at } : { by: "application", at };
-  const kind = STOPS[stopped.by];
+  const name = String(person?.displayName || "").trim();
+  const stopped = timeLimit ? { by: "timeLimit", at } : !context ? { by: "shutdown", at } : !person ? { by: "application", at }
+    : name ? { by: "person", name, at } : { by: "person", at };
+  const kind = stopKind(stopped);
   return { message: kind.sentence(stopped), messageCode: kind.messageCode, messageParams: kind.params(stopped), stopped };
 }
 
@@ -103,7 +109,16 @@ function conversationStop(context, { timeLimit = false } = {}) {
  * @param {ReturnType<typeof conversationStop>} stop
  */
 function stopReason(stop) {
-  return Object.assign(new Error(stop.message), { stopped: stop.stopped });
+  return Object.assign(new Error(stop.message), { stopped: stop.stopped, messageCode: stop.messageCode, messageParams: stop.messageParams });
 }
 
-export { conversationStop, deliveryFailure, failure, stateErrorFields, stopReason };
+/**
+ * The stop an abort reason carries (see stopReason), or null: a reason that is no stop, such as a failure, says none,
+ * and an engine records no one's stop for it.
+ * @param {unknown} reason
+ */
+function stopFromReason(reason) {
+  return reason?.stopped ? { message: reason.message, stopped: reason.stopped } : null;
+}
+
+export { conversationStop, deliveryFailure, failure, stateErrorFields, stopFromReason, stopReason };

@@ -1,4 +1,4 @@
-import { conversationStop } from "./conversationRefusals.js";
+import { conversationStop, stopFromReason } from "./conversationRefusals.js";
 
 /**
  * Runs an application command on a Claude conversation: its dispatch,
@@ -13,11 +13,12 @@ import { conversationStop } from "./conversationRefusals.js";
  */
 export function createClaudeCommandRun({ bound, preparation, send, interrupt }) {
   // A Stop: the stopped turn says the shared stop, the runtime's or this Stop's own signed-in person's (conversationStop).
+  // `stop: null` (an abort that is no stop, such as a failure) records no one's stop.
   async function cancel(control, { context, acquire, reportFailure, entry, stop }) {
-    const why = stop || conversationStop(context || control.current?.context);
+    const why = stop !== undefined ? stop : conversationStop(context || control.current?.context);
     if (bound) {
-      entry.stop = why;
-      await entry.nativeTurn.stopProcess(why.message);
+      if (why) entry.stop = why;
+      await entry.nativeTurn.stopProcess(why?.message || "Work stopped.");
       return;
     }
     try {
@@ -110,11 +111,13 @@ export function createClaudeCommandRun({ bound, preparation, send, interrupt }) 
     function abort() {
       if (cancellation) return;
       if (bound) {
+        // The runtime's own abort: its stop (a Stop or the time limit) is the turn's, with who and when.
+        const stop = stopFromReason(signal.reason);
+        if (stop) entry.stop = stop;
         cancellation = entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess(signal.reason?.message || "Work stopped."));
         cancellation.then(() => completion.reject(signal.reason), error => completion.reject(error));
       } else {
-        cancellation = cancel(control, { context, acquire, reportFailure,
-          stop: signal.reason?.stopped ? { message: signal.reason.message, stopped: signal.reason.stopped } : undefined })
+        cancellation = cancel(control, { context, acquire, reportFailure, stop: stopFromReason(signal.reason) })
           .then(() => { throw signal.reason; });
         cancellation.catch(active.failure.reject);
       }

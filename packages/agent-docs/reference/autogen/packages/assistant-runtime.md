@@ -368,6 +368,7 @@ Local functions
 Exports
 - `createRepository({ messages, conversations, systemContext })`
 Local functions
+- `metadataColumns(metadata)`
 - `mapMessageRecord(record = {})`
 - `normalizePagination(pagination = {}, { defaultPage = 1, defaultPageSize = 200, maxPageSize = 500 } = {})`
 - `isNewer(a, b)`
@@ -644,7 +645,7 @@ Exports
 Exports
 - None
 
-### `migrations/assistant_transcripts_withdrawn_drafts.cjs`
+### `migrations/assistant_transcripts_withdrawn_draft_column.cjs`
 Exports
 - None
 

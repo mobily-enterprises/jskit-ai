@@ -10,7 +10,7 @@ import { createOpenCodeToolBridge } from "../openCodeTools.js";
 import { validateConversationConfiguration } from "../configuration.js";
 import { createScopedConversationHandle } from "./scoped.js";
 import { executeOpenCodeApplicationTool, openStandaloneOpenCodeConversation } from "./opencodeStandalone.js";
-import { conversationStop } from "../conversationRefusals.js";
+import { conversationStop, stopFromReason } from "../conversationRefusals.js";
 
 /** A runtime given no host runs OpenCode in the process's working directory, with local execution and the `opencode` command. */
 const LOCAL_HOST = Object.freeze({});
@@ -175,12 +175,12 @@ export function createOpenCodeConversationDriver({
       let disposed = false;
       let cleanupFailure;
       let toolBridge;
-      // `stop`: the shared stop (conversationStop) the stopped turn says, with who and when.
+      // `stop`: the shared stop (conversationStop) the stopped turn says, with who and when; none for an abort that is no
+      // stop, such as a failure.
       async function interrupt(context, stop) {
         try {
           const acquired = await supplied.acquire(context || current?.context);
-          const value = await supplied.owner.interruptPreparedTurn(await supplied.preparation.interruption(acquired.options),
-            stop || conversationStop(context || current?.context));
+          const value = await supplied.owner.interruptPreparedTurn(await supplied.preparation.interruption(acquired.options), stop);
           if (toolBridge) { await toolBridge.close(); toolBridge = null; }
           if (cleanupFailure) {
             await reportFailure(cleanupFailure, { recovered: true });
@@ -291,8 +291,7 @@ export function createOpenCodeConversationDriver({
           current = active;
           let cancellation;
           const abort = () => {
-            const reason = command.signal.reason;
-            cancellation ||= interrupt(command.context, reason?.stopped ? { message: reason.message, stopped: reason.stopped } : undefined)
+            cancellation ||= interrupt(command.context, stopFromReason(command.signal.reason))
               .then(() => { throw command.signal.reason; });
             cancellation.catch(active.failure.reject);
           };
@@ -338,7 +337,7 @@ export function createOpenCodeConversationDriver({
         },
         async steer(command) { return { value: (await send(command)).value }; },
         async cancel({ context, representation, stop } = {}) {
-          const value = await interrupt(context, stop);
+          const value = await interrupt(context, stop || conversationStop(context || current?.context));
           return representation === "native" ? { value } : value;
         },
         async dispose(options) {

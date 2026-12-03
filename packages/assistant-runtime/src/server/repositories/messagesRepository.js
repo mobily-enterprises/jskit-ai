@@ -8,7 +8,16 @@ import {
   toWrittenDateTime
 } from "./repositoryPersistenceUtils.js";
 
+// A message's withdrawn draft has its own column, withdrawn_json (LONGTEXT on MySQL and MariaDB, as long as an
+// answer), not metadata_json (TEXT, 64 KiB); callers read and write it as metadata.withdrawn.
+function metadataColumns(metadata) {
+  if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) return { metadataJson: null, withdrawnJson: null };
+  const { withdrawn, ...rest } = metadata;
+  return { metadataJson: stringifyJsonObject(rest), withdrawnJson: stringifyJsonObject(withdrawn) };
+}
+
 function mapMessageRecord(record = {}) {
+  const withdrawn = record.withdrawnJson ? parseJsonObject(record.withdrawnJson) : null;
   return {
     id: normalizeRecordId(record.id, { fallback: "" }),
     conversationId: normalizeRecordId(record.conversationId, { fallback: "" }),
@@ -19,7 +28,7 @@ function mapMessageRecord(record = {}) {
     clientMessageSid: String(record.clientMessageSid || ""),
     actorUserId: record.actorUserId == null ? null : normalizeInputRecordId(record.actorUserId),
     contentText: record.contentText == null ? null : String(record.contentText),
-    metadata: parseJsonObject(record.metadataJson),
+    metadata: withdrawn ? { ...parseJsonObject(record.metadataJson), withdrawn } : parseJsonObject(record.metadataJson),
     createdAt: toIso(record.createdAt)
   };
 }
@@ -114,7 +123,7 @@ function createRepository({ messages, conversations, systemContext }) {
       clientMessageSid: normalizeText(payload.clientMessageSid),
       actorUserId: normalizeInputRecordId(payload.actorUserId),
       contentText: payload.contentText == null ? null : String(payload.contentText),
-      metadataJson: stringifyJsonObject(payload.metadata),
+      ...metadataColumns(payload.metadata),
       createdAt: toWrittenDateTime(payload.createdAt)
     }, scoped(workspaceId, options).options);
 
@@ -142,7 +151,7 @@ function createRepository({ messages, conversations, systemContext }) {
     if (!id) return null;
     const changes = {};
     if (Object.hasOwn(patch, "contentText")) changes.contentText = patch.contentText == null ? null : String(patch.contentText);
-    if (Object.hasOwn(patch, "metadata")) changes.metadataJson = stringifyJsonObject(patch.metadata);
+    if (Object.hasOwn(patch, "metadata")) Object.assign(changes, metadataColumns(patch.metadata));
     if (Object.keys(changes).length) {
       await messages.patch(id, changes, { ...passedOn(options), context: messageContext, missing: "skip", returning: "none" });
     }

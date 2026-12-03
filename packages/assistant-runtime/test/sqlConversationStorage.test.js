@@ -11,6 +11,7 @@ import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createConversationTranscript } from "@jskit-ai/assistant-core/server/conversation";
 import { verifyConversationStorageContract } from "@jskit-ai/assistant-core/testing/conversation-storage";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
+import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import toolArgumentsMigration from "../migrations/assistant_transcripts_tool_arguments.cjs";
 import claimsMigration from "../migrations/assistant_turn_requests.cjs";
@@ -55,6 +56,7 @@ async function fixture(t) {
   await first.db.schema.createTable("users", table => table.bigInteger("id").primary());
   await first.db("users").insert([{ id: 1 }, { id: 2 }]);
   await transcriptsMigration.up(first.db);
+  await withdrawnDraftColumnMigration.up(first.db);
   await summaryMigration.up(first.db);
   // MySQL only: SQLite's text holds a tool call's arguments as they are.
   await toolArgumentsMigration.up(first.db);

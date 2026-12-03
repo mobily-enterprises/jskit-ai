@@ -2,7 +2,7 @@ import { conversationNativeIdentity } from "./runtimeStateUpgrade.js";
 import { createConversationTools } from "./tools.js";
 import { conversationAttachmentIds } from "./attachments.js";
 import { conversationHistoryVersions, conversationRequestText, keepsConversationRevisions } from "./continuity.js";
-import { failure, stateErrorFields } from "./conversationRefusals.js";
+import { conversationStop, failure, stateErrorFields, stopReason } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
@@ -105,7 +105,8 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       // A stop already under way stays the turn's outcome while its work drains.
       if (active.controller.signal.aborted) return;
       active.timedOut = true;
-      active.controller.abort(new Error("The conversation request exceeded its time limit."));
+      // The time limit's stop, which an engine records as such: never a plain error it would read as its sender's Stop.
+      active.controller.abort(stopReason(conversationStop(undefined, { timeLimit: true })));
     }, timeoutMs);
     active.done = perform(entry, active, configuration);
   }
@@ -202,8 +203,8 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       if (toolFailure) throw toolFailure;
       const completedStatus = nativeOwner && active.timedOut ? "failed"
         : nativeOwner && active.controller.signal.aborted ? "cancelled" : status === "completed" ? "complete" : status;
-      const completedStop = nativeOwner && !active.timedOut && active.controller.signal.aborted ? stoppedBecause(active) : null;
-      const completedError = nativeOwner && active.timedOut ? "The conversation request exceeded its time limit." : completedStop?.error || "";
+      const completedStop = nativeOwner && active.controller.signal.aborted ? stoppedBecause(active) : null;
+      const completedError = completedStop?.error || "";
       await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
         const written = [];
@@ -480,10 +481,9 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
     }
     const status = entry.executionFailure ? "interrupted" : active.timedOut ? "failed" : active.controller.signal.aborted ? "cancelled"
       : problem?.status === "interrupted" ? "interrupted" : problem ? "failed" : initial.recovered?.status || "complete";
-    const stop = status === "cancelled" ? stoppedBecause(active) : null;
+    const stop = !entry.executionFailure && (active.timedOut || status === "cancelled") ? stoppedBecause(active) : null;
     const stopped = stop?.stopped || null;
-    const error = entry.executionFailure?.message || (active.timedOut ? "The conversation request exceeded its time limit."
-      : stop ? stop.error : problem?.message || active.steerError || initial.recovered?.error || "");
+    const error = entry.executionFailure?.message || (stop ? stop.error : problem?.message || active.steerError || initial.recovered?.error || "");
     entry.saveProgress = async () => {
       if (entry.conversation) {
         if (applicationTools) await toolStorage.write(entry.id, async transaction => {
@@ -517,7 +517,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
           }
         }
         if (!initial.accepted && metadata.runtime.request?.messageId === initial.input.messageId) {
-          if (engine !== "api" || problem?.delivery === "uncertain") metadata.runtime.request.error = error;
+          if (engine !== "api" || problem?.delivery === "uncertain") Object.assign(metadata.runtime.request, { error, ...(stopped ? { stopped } : {}) });
           else delete metadata.runtime.request;
         }
         await transaction.writeMetadata(metadata);

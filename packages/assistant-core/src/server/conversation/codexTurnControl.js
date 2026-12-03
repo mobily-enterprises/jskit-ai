@@ -124,7 +124,7 @@ export function createCodexTurnControl({
           stoppedThreadId,
           stoppedTurnId,
           {
-            error: context.stop?.message || "Stopped by user.",
+            error: context.stop?.message || "",
             stopped: context.stop?.stopped || null,
             ok: true,
             outcome: turnOutcomes.USER_CANCELLED,
@@ -275,7 +275,7 @@ export function createCodexTurnControl({
         } };
       }
       const stopped = await recovery.stopTurnWithProviderFailure(sessionId, threadId, turnId, {
-        error: context.stop?.message || "Stopped by user.",
+        error: context.stop?.message || "",
         stopped: context.stop?.stopped || null,
         ok: true,
         outcome: turnOutcomes.USER_CANCELLED,

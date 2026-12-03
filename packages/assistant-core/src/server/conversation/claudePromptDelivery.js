@@ -115,6 +115,8 @@ export function createClaudePromptDelivery({
       lease = entry.nativeTurn.begin({ id: uuid, maxOutputCharacters: command ? command.maximumOutput : entry.profile?.limits.maxOutputCharacters });
       entry.observationError = "";
       entry.turn = { id: uuid, active: true, state: "starting", startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), error: "" };
+      // A Stop of an earlier turn says nothing about this one.
+      entry.stop = null;
       if (!command) entry.completion = Promise.withResolvers();
       if (!command) await entry.nativeTurn.updateState("starting");
     }

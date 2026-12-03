@@ -8,6 +8,7 @@ import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createCapabilityRuntime, defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import configMigration from "../migrations/assistant_config_initial.cjs";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
+import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import { ResourceRuntimeProvider } from "@jskit-ai/resource-runtime/server";
 import { AssistantFeature } from "../src/server/AssistantProvider.js";
@@ -40,6 +41,7 @@ before(async () => {
   });
   await configMigration.up(knex);
   await transcriptsMigration.up(knex);
+  await withdrawnDraftColumnMigration.up(knex);
   await summaryMigration.up(knex);
   store = await createTestAssistantStore(knex);
 });

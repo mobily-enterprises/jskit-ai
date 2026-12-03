@@ -8,6 +8,7 @@ import { createRouter } from "../../kernel/server/http/lib/router.js";
 import { registerRoutes as registerFastifyRoutes } from "../../kernel/server/http/lib/routeRegistration.js";
 import { registerApiErrorHandler } from "../../kernel/server/http/errorHandling.js";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
+import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import claimsMigration from "../migrations/assistant_turn_requests.cjs";
 import { createAssistantActions } from "../src/server/actions.js";
@@ -62,6 +63,7 @@ async function guardedApp(t, turnGuard) {
   await db.schema.createTable("users", table => table.bigInteger("id").primary());
   await db("users").insert([{ id: 1 }]);
   await transcriptsMigration.up(db);
+  await withdrawnDraftColumnMigration.up(db);
   await summaryMigration.up(db);
   await claimsMigration.up(db);
 

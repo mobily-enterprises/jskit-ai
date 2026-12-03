@@ -533,7 +533,7 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
     }
     if (turn) {
       turn.interruptRequested = true;
-      if (stop && turn.active) turn.stop = stop;
+      turn.stop = turn.active ? stop : null;
     }
     const interrupted = Boolean(turn?.active);
     try {
