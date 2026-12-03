@@ -6,15 +6,18 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { PROJECT_CHECK, runProjectCheck } from "./project-check.mjs";
 
-// `jskit verify`: an app's whole check (its Verification), the npm scripts package.json's jskitVerify.parts names, run
-// in order and stopped at the first that fails, kept once per exact tree: a check that passed on the exact tree is never
+// `jskit verify`: an app's whole check (its Verification): first the app's JSKIT check (plain `jskit check`'s rules, run
+// here, so no app can leave its JSKIT drift out), then the npm scripts package.json's jskitVerify.parts names, run in
+// order and stopped at the first that fails (a part whose script is `jskit check` is that check, run once), kept once
+// per exact tree: a check that passed on the exact tree is never
 // run again. A whole run that passes records exactly what it checked in node_modules/.cache/jskit/verify-passes/, and a
 // whole run on the same inputs prints that record and runs nothing. The inputs are the project's tree (the tree of
 // HEAD, with no working change), the trees of the other checkouts the run uses (jskitVerify.checkouts, a module of the
 // app's that names them), every checkout's installed dependencies, the declared settings (jskitVerify.settings: a value
 // naming a checkout, or a folder in one, is that checkout's tree, one naming a file is its contents, any other its
-// digest, never the value itself), Node's version and the parts. A checkout with working changes, a setting naming a
+// digest, never the value itself), Node's version, the JSKIT check (its catalog's version) and the parts. A checkout with working changes, a setting naming a
 // folder outside Git or one Git ignores, inputs that can't be read, a failed or interrupted run, a tree that changed
 // while it ran, and a run of named files (`jskit verify <args>`, which go to the last part) run and record nothing.
 //
@@ -23,7 +26,7 @@ import { pathToFileURL } from "node:url";
 // command names it, asks GitHub whether one is kept, and writes `name` and `reuse` to the step's outputs.
 
 const GUIDE = "https://mobily-enterprises.github.io/jskit-ai/guide/framework/typed-features#a-check-runs-once-per-tree";
-const SCHEMA = "jskit.verify-pass.v1";
+const SCHEMA = "jskit.verify-pass.v2";
 const CI_SCHEMA = "jskit.verify-ci-pass.v1";
 /** Where a project keeps its passes, relative to its root. */
 export const PASS_FOLDER = path.join("node_modules", ".cache", "jskit", "verify-passes");
@@ -34,6 +37,8 @@ const SETTING_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*\*?$/u;
 const COMMIT_ID = /^[0-9a-f]{40}$/u;
 const CHECKOUT_NAME = /^[A-Za-z0-9][\w.-]*$/u;
 const RUNS_ITSELF = /\bjskit\s+verify\b/u;
+// A script that is plain `jskit check`, which jskit verify has already run.
+const PROJECT_CHECK_SCRIPT = /^\s*jskit\s+check\s*$/u;
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
 const short = (id) => String(id || "").slice(0, 12);
@@ -48,7 +53,8 @@ function git(root, args) {
 
 /**
  * package.json's jskitVerify: the parts (npm scripts, each with the settings only it gets), the settings that are
- * inputs, and the module naming the other checkouts. It throws, naming the fix, on a declaration it can't run.
+ * inputs, and the module naming the other checkouts; and the parts that are the JSKIT check itself (`checkParts`). It
+ * throws, naming the fix, on a declaration it can't run.
  * @param {string} projectRoot
  */
 export function readVerifyConfig(projectRoot) {
@@ -83,7 +89,10 @@ export function readVerifyConfig(projectRoot) {
     throw new Error(`jskitVerify.checkouts is ${JSON.stringify(checkouts)}: name the module, relative to package.json, ` +
       `whose default export names the other checkouts the run uses (${GUIDE}).`);
   }
-  return Object.freeze({ parts: Object.freeze(parts), settings: Object.freeze([...settings]), checkouts });
+  const checkParts = parts.filter(({ script }) => PROJECT_CHECK_SCRIPT.test(scripts[script])).map(({ script }) => script);
+  return Object.freeze({
+    parts: Object.freeze(parts), checkParts: Object.freeze(checkParts), settings: Object.freeze([...settings]), checkouts
+  });
 }
 
 /** Whether Git ignores a path of a checkout (`git check-ignore` exits 0 for an ignored path, 1 for one it keeps). */
@@ -206,7 +215,7 @@ export async function verifyInputs({ projectRoot, config, env, nodeVersion }) {
     if ("problem" in input) return input;
     settings[name] = input;
   }
-  const inputs = { schema: SCHEMA, command: "jskit verify", parts: config.parts, node: nodeVersion,
+  const inputs = { schema: SCHEMA, command: "jskit verify", check: PROJECT_CHECK, parts: config.parts, node: nodeVersion,
     project: { ...project, dependencies: installedDependencies(projectRoot) }, checkouts, settings };
   // The key is the trees', not the commits': a rebase or an empty commit keeps the tree, and so the pass.
   const tree = ({ tree: id, path: inside, dependencies }) => ({ tree: id, path: inside, dependencies });
@@ -265,13 +274,14 @@ function passedAlready(pass, file, projectRoot) {
  * @param {Record<string, string | undefined>} [tools.env]
  * @param {string} [tools.nodeVersion]
  * @param {string} [tools.host] the machine, as the record names it
+ * @param {(app: { projectRoot: string }) => Promise<{ ok: boolean, report: string }>} [tools.runCheck] the JSKIT check
  * @param {(part: { script: string, args: string[], cwd: string, env: object }) => number} [tools.runPart]
  * @param {(line: string) => void} [tools.print]
  * @param {() => number} [tools.now]
  */
 export async function runVerify({
   projectRoot = process.cwd(), argv = [], env = process.env, nodeVersion = process.version, host = os.hostname(),
-  runPart = npmPart, print = (line) => process.stdout.write(`${line}\n`), now = Date.now
+  runCheck = runProjectCheck, runPart = npmPart, print = (line) => process.stdout.write(`${line}\n`), now = Date.now
 } = {}) {
   const config = readVerifyConfig(projectRoot);
   const log = (line) => print(`jskit verify: ${line}`);
@@ -300,8 +310,25 @@ export async function runVerify({
     }
   }
   const startedAt = new Date(now()).toISOString();
+  // The JSKIT check first, whatever the parts: a check that fails, or can't run, fails the run before any part.
+  let check;
+  try {
+    check = await runCheck({ projectRoot });
+  } catch (error) {
+    check = { ok: false, report: error instanceof Error ? error.message : String(error) };
+  }
+  print(check.report);
+  if (!check.ok) {
+    log(`the JSKIT check (${PROJECT_CHECK.command}) failed: no part ran, nothing recorded.`);
+    return 1;
+  }
+  const last = config.parts.findLastIndex(({ script }) => !config.checkParts.includes(script));
   for (const [index, part] of config.parts.entries()) {
-    const args = index === config.parts.length - 1 ? argv : [];
+    if (config.checkParts.includes(part.script)) {
+      log(`npm run ${part.script} is ${PROJECT_CHECK.command}, which ran first: not run again.`);
+      continue;
+    }
+    const args = index === last ? argv : [];
     const status = runPart({ script: part.script, args, cwd: projectRoot, env: { ...env, ...part.env } });
     if (status !== 0) {
       log(`npm run ${part.script} failed (exit ${status}): nothing recorded.`);

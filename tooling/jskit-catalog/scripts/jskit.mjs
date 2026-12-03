@@ -11,24 +11,18 @@ import {
   formatCheckReport,
   formatExportSummary
 } from "./i18n.mjs";
-import { checkAgentsBlock, formatAgentsBlockReport, formatAgentsBlockWrite, writeAgentsBlock } from "./agents-block.mjs";
+import { formatAgentsBlockWrite, writeAgentsBlock } from "./agents-block.mjs";
 import { serveBrowserTestTarget } from "./browser-test-server.mjs";
-import { checkDataAccess, formatDataAccessReport } from "./data-access.mjs";
-import { checkManifestCapabilities, formatManifestCapabilitiesReport } from "./manifest-capabilities.mjs";
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
-import { checkPackageNix, formatPackageNixReport, packageNix } from "./package-nix.mjs";
-import { checkProject, updateProject } from "./project-packages.mjs";
+import { packageNix } from "./package-nix.mjs";
+import { CATALOG_PATH, runProjectCheck } from "./project-check.mjs";
+import { updateProject } from "./project-packages.mjs";
 import { formatRedundantReleaseManifests } from "./project-manifests.mjs";
-import { checkServerSetup, formatServerSetupReport } from "./server-setup.mjs";
 import { runTests } from "./testing/command.mjs";
 import { runMigrationHistory } from "./testing/databases.mjs";
-import { checkTestRuns, formatTestRunsReport } from "./testing/runs.mjs";
-import { checkTestSources, formatTestSourcesReport } from "./testing/sources.mjs";
 import { runVerify, runVerifyPass } from "./verify.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
-const PACKAGE_ROOT = path.resolve(path.dirname(SCRIPT_PATH), "..");
-const CATALOG_PATH = path.join(PACKAGE_ROOT, "catalog", "packages.json");
 const I18N_SUBCOMMANDS = new Set(["export", "check"]);
 
 function usage() {
@@ -133,13 +127,16 @@ function usage() {
     "               compare the tables, definitions and rows built with the test snapshot (all but when each migration",
     "               ran), and leave TEST_DB_NAME as the snapshot. It fails, saying what differs, when a migration builds",
     "               something else on each replay. Run it as its own check, beside the test suite.",
-    "  verify       Run the app's whole check, the npm scripts package.json's jskitVerify.parts names, in order, stopping",
-    "               at the first that fails with its exit status, once per exact tree: a whole run that passes records",
-    "               what it checked in node_modules/.cache/jskit/verify-passes/ (the project's tree, the other checkouts",
+    "  verify       Run the app's whole check: first its JSKIT check (plain jskit check's rules), which fails the run",
+    "               before anything else when it fails, then the npm scripts package.json's jskitVerify.parts names, in",
+    "               order (a part whose script is jskit check is not run again), stopping at the first that fails with",
+    "               its exit status, once per exact tree: a whole run that passes records what it checked in",
+    "               node_modules/.cache/jskit/verify-passes/ (the project's tree, the other checkouts",
     "               jskitVerify.checkouts names, each one's installed dependencies, the settings jskitVerify.settings",
-    "               declares, Node's version and the parts), and a whole run on the same inputs prints that record and",
-    "               runs nothing. Working changes, inputs it can't read, a failed or interrupted run, a tree that changed",
-    "               while it ran and a run given args (they go to the last part) run and record nothing.",
+    "               declares, Node's version, the JSKIT check's catalog and the parts), and a whole run on the same",
+    "               inputs prints that record and runs nothing. Working changes, inputs it can't read, a failed or",
+    "               interrupted run, a tree that changed while it ran and a run given args (they go to the last part",
+    "               that runs) run and record nothing.",
     "  verify-pass  A CI run's first step: name the pass for the project's exact tree and the given commits of the",
     "               other repositories it checks out, ask GitHub (GITHUB_TOKEN, GITHUB_REPOSITORY) whether an artifact",
     "               of that name is kept, and write name and reuse to GITHUB_OUTPUT; the run records the artifact only",
@@ -434,39 +431,9 @@ async function main(argv = process.argv.slice(2)) {
     return;
   }
 
-  const result = await checkProject({
-    projectRoot: options.projectRoot,
-    additionalManifests: options.additionalManifests,
-    checkInstalled: true,
-    catalog
-  });
-  const ui = await checkMaterial3({ projectRoot: options.projectRoot });
-  const tests = await checkTestRuns({ projectRoot: options.projectRoot, manifests: result.manifests });
-  const sources = await checkTestSources({ projectRoot: options.projectRoot });
-  const data = await checkDataAccess({ projectRoot: options.projectRoot });
-  const capabilities = await checkManifestCapabilities({ projectRoot: options.projectRoot, manifests: result.manifests });
-  const nixPackage = await checkPackageNix({ projectRoot: options.projectRoot });
-  const agents = await checkAgentsBlock({ projectRoot: options.projectRoot });
-  const server = await checkServerSetup({ projectRoot: options.projectRoot });
-  // The data rules first: a graph that fails on many pin versions would otherwise bury them.
-  const reports = [
-    formatDataAccessReport(data),
-    result.ok
-      ? `JSKIT project graph is coordinated across ${result.manifests.length} manifest(s) and ` +
-        `${result.installations.length} resolved package installation(s).`
-      : `JSKIT project graph is inconsistent:\n- ${result.issues.join("\n- ")}`,
-    formatMaterial3Report(ui),
-    formatTestRunsReport(tests),
-    formatTestSourcesReport(sources),
-    formatManifestCapabilitiesReport(capabilities),
-    formatPackageNixReport(nixPackage),
-    formatAgentsBlockReport(agents),
-    formatServerSetupReport(server)
-  ];
-  if (!result.ok || !ui.ok || !tests.ok || !sources.ok || !data.ok || !capabilities.ok || !nixPackage.ok || !agents.ok || !server.ok) {
-    throw new Error(reports.join("\n"));
-  }
-  process.stdout.write(`${reports.join("\n")}\n`);
+  const { ok, report } = await runProjectCheck(options);
+  if (!ok) throw new Error(report);
+  process.stdout.write(`${report}\n`);
 }
 
 function isCliEntrypoint(argvPath = process.argv[1]) {
