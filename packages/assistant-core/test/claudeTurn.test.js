@@ -2829,11 +2829,13 @@ test("a person's Stop of a running command keeps Claude's process and its backgr
   while (!f.accepted.length) await new Promise(resolve => setImmediate(resolve));
   await f.startTask("background-agent");
   const native = f.entry.process;
-  await f.owner.cancel(f.control, { context: f.context, ...f.options });
+  await f.owner.cancel(f.control, { ...f.options, context: { ...f.context, actor: { id: "kim", displayName: "Kim Ito" } } });
   await running;
   assert.equal(native.stops, 0, "Neither the Stop nor the command's end stops the process");
   assert.equal(f.entry.process, native);
   assert.deepEqual([f.entry.turn.state, f.entry.turn.active, f.entry.nativeTurn.read().backgroundTasks], ["interrupted", false, 1]);
+  // The turn record its host saves says the shared stop: who stopped it, from the Stop's own context, and when.
+  assert.deepEqual([f.entry.turn.error, f.entry.turn.stopped?.by, f.entry.turn.stopped?.name], ["Stopped by Kim Ito.", "person", "Kim Ito"]);
 });
 
 test("Claude failed Stop retains cleanup for an explicit retry without a hidden second attempt", async t => {

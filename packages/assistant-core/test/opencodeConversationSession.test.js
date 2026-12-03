@@ -1390,8 +1390,11 @@ test("opted bound OpenCode refuses foreign and retired tool callbacks without in
   assert.equal(calls, 0);
   assert.equal(f.owner.turns.get(main.key).active, true);
   assert.equal(f.owner.turns.get(main.key).abortController.signal.aborted, false);
-  await main.handle.cancel();
+  await main.handle.cancel({ context: { actor: { id: "kim", displayName: "Kim Ito" } } });
   await active.completion;
+  // OpenCode's turn record, which its host saves, says the shared stop: who stopped it, from the Stop's context, and when.
+  const stopped = f.owner.turns.get(main.key);
+  assert.deepEqual([stopped.error, stopped.stopped?.by, stopped.stopped?.name], ["Stopped by Kim Ito.", "person", "Kim Ito"]);
 });
 
 

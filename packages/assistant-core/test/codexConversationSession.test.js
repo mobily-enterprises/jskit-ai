@@ -348,13 +348,17 @@ test("older uncertain Codex goal-message records remain inspection-only", async 
   assert.equal((await f.trace()).filter(row => row.method === "thread/goal/set").length, 0);
 });
 
-test("Cancel stops observed Codex work without implicitly pausing its standalone goal", async t => {
-  const f = await fixture(t);
+test("Cancel stops observed Codex work without implicitly pausing its standalone goal, and says who stopped it", async t => {
+  const f = await fixture(t, { context: { actor: { id: "owner" } } });
   const { segmentId } = await f.conversation.read();
   const goal = await f.conversation.updateGoal({ action: "set", objective: "wait goal", expectedSegmentId: segmentId });
   assert.equal((await f.conversation.read()).status, "working");
   assert.deepEqual(await f.conversation.cancel(), { stopped: true });
-  assert.equal((await f.conversation.read()).status, "ready");
+  const stopped = await f.conversation.read();
+  assert.equal(stopped.status, "ready");
+  // Work no turn of this runtime runs (Codex's own goal turn) stops with the same sentence and fields as any turn.
+  assert.deepEqual([stopped.error, stopped.errorMessageCode, stopped.stopped?.by, stopped.stopped?.name],
+    ["Stopped by owner.", "assistant.conversation.stoppedBy", "person", "owner"]);
   assert.equal((await f.conversation.readGoal()).status, "active");
   assert.equal((await f.conversation.read()).conversationLog.some(turn => turn.user || turn.system), false);
   assert.deepEqual((await f.trace()).filter(row => row.method === "thread/goal/set").map(row => row.params.status), ["active"]);
