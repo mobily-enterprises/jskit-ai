@@ -48,21 +48,20 @@ function bumpPatch(version) {
   return `${match[1]}.${match[2]}.${Number(match[3]) + 1}`;
 }
 
-async function expandWorkspacePattern(repoRoot, pattern) {
-  const segments = String(pattern || "").replace(/^\.\//u, "").split("/").filter(Boolean);
-  if (!segments.length || segments.includes("**")) return [];
-  let directories = [repoRoot];
-  for (const segment of segments) {
-    const matcher = new RegExp(`^${segment.replace(/[.+^${}()|[\]\\]/gu, "\\$&").replace(/\*/gu, "[^/]*")}$`, "u");
-    const next = [];
-    for (const directory of directories) {
-      for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
-        if (entry.isDirectory() && entry.name !== "node_modules" && matcher.test(entry.name)) next.push(path.join(directory, entry.name));
-      }
-    }
-    directories = next;
+// The folders a workspace or jskitRelease.manifests pattern can name, as jskit-catalog's project-manifests.mjs finds an
+// app's modules, so the pin, jskit update and jskit check read one module set: every folder holding a package.json,
+// relative to the root, never inside one of these folders or a dot folder.
+const SKIPPED_DIRECTORY_NAMES = new Set([".git", ".cache", ".next", ".nuxt", ".output", ".turbo", "build", "coverage", "dist",
+  "node_modules", "tmp"]);
+
+async function packageFolders(root, directory = root, found = []) {
+  for (const entry of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || SKIPPED_DIRECTORY_NAMES.has(entry.name) || entry.name.startsWith(".")) continue;
+    const child = path.join(directory, entry.name);
+    if (existsSync(path.join(child, "package.json"))) found.push(toPosixPath(path.relative(root, child)));
+    await packageFolders(root, child, found);
   }
-  return directories;
+  return found;
 }
 
 function workspacePatterns(rootJson) {
@@ -77,6 +76,19 @@ function globMatcher(pattern) {
   return new RegExp(`^${expression}$`, "u");
 }
 
+// Whether a folder (relative to the root) is one the patterns name: an include matches it and no `!` exclusion does.
+function patternsMatcher(patterns) {
+  const includes = patterns.filter(pattern => !pattern.startsWith("!")).map(globMatcher);
+  const excludes = patterns.filter(pattern => pattern.startsWith("!")).map(pattern => globMatcher(pattern.slice(1)));
+  return folder => includes.some(matcher => matcher.test(folder)) && !excludes.some(matcher => matcher.test(folder));
+}
+
+// The folders one jskitRelease.manifests entry names: the folder itself, or each package folder its `*` pattern matches.
+const namedFolders = (entry, folders) => {
+  const folder = String(entry).replace(/^\.\//u, "").replace(/\/$/u, "");
+  return /[*?]/u.test(folder) ? folders.filter(each => globMatcher(folder).test(each)) : [folder];
+};
+
 // A root's `jskitRelease.manifests`: package folders (or `*` patterns) a repository owns and composes itself (into
 // another app, say) rather than declaring as npm workspaces. Each folder it names is one of the repository's manifests,
 // beside its workspaces. Returns its entries the workspaces already cover (each folder they name is a workspace),
@@ -88,10 +100,8 @@ async function redundantReleaseManifests(repoRoot, rootJson) {
     throw new Error(`package.json jskitRelease.manifests must be a list of module folders; it is ${JSON.stringify(entries)}.`);
   }
   const root = path.resolve(repoRoot);
-  const patterns = workspacePatterns(rootJson);
-  const includes = patterns.filter(pattern => !pattern.startsWith("!")).map(globMatcher);
-  const excludes = patterns.filter(pattern => pattern.startsWith("!")).map(pattern => globMatcher(pattern.slice(1)));
-  const isWorkspace = folder => includes.some(matcher => matcher.test(folder)) && !excludes.some(matcher => matcher.test(folder));
+  const isWorkspace = patternsMatcher(workspacePatterns(rootJson));
+  let folders = null;
   const redundant = [];
   const missing = [];
   for (const entry of entries.filter(value => !value.startsWith("!"))) {
@@ -100,10 +110,8 @@ async function redundantReleaseManifests(repoRoot, rootJson) {
       missing.push(folder);
       continue;
     }
-    const named = /[*?]/u.test(folder)
-      ? (await expandWorkspacePattern(root, entry)).filter(dir => existsSync(path.join(dir, "package.json")))
-        .map(dir => toPosixPath(path.relative(root, dir)))
-      : [folder];
+    if (/[*?]/u.test(folder)) folders ||= await packageFolders(root);
+    const named = namedFolders(entry, folders || []);
     if (named.length > 0 && named.every(isWorkspace)) redundant.push(entry);
   }
   if (missing.length > 0) {
@@ -119,18 +127,19 @@ function formatRedundantReleaseManifests(entries) {
     "remove those entries; the workspaces find each module.";
 }
 
-// Every manifest the repository owns: the root, its workspaces, its declared
-// `jskitRelease.manifests` (each a folder holding a package.json:
-// redundantReleaseManifests) and `file:` dependency directories inside the
-// repository (followed transitively).
+// Every manifest the repository owns, the module set jskit-catalog's appManifests reads in an app: the root, its
+// workspaces (with their ! exclusions), its declared `jskitRelease.manifests` (each a folder holding a package.json:
+// redundantReleaseManifests) and `file:` dependency directories inside the repository (followed transitively).
 async function discoverManifests(repoRoot) {
   const root = path.resolve(repoRoot);
   const rootJson = await readJsonFile(path.join(root, "package.json"));
   await redundantReleaseManifests(root, rootJson);
   const declared = Array.isArray(rootJson.jskitRelease?.manifests) ? rootJson.jskitRelease.manifests : [];
-  const queue = [root];
-  for (const pattern of [...workspacePatterns(rootJson), ...declared]) {
-    if (!String(pattern).startsWith("!")) queue.push(...(await expandWorkspacePattern(root, pattern)).sort());
+  const folders = await packageFolders(root);
+  const queue = [root, ...folders.filter(patternsMatcher(workspacePatterns(rootJson))).sort()
+    .map(folder => path.join(root, folder))];
+  for (const entry of declared.filter(value => !String(value).startsWith("!"))) {
+    queue.push(...namedFolders(entry, folders).sort().map(folder => path.join(root, folder)));
   }
   const seen = new Set();
   const manifests = [];

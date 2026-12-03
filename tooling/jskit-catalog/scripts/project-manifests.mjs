@@ -17,6 +17,8 @@ const SKIPPED_DIRECTORY_NAMES = new Set([
   "node_modules",
   "tmp"
 ]);
+const DEPENDENCY_FIELDS = Object.freeze(["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]);
+
 function normalizeWorkspacePatterns(value) {
   if (Array.isArray(value)) {
     return value;
@@ -165,6 +167,31 @@ async function readReleaseManifests(projectRoot, rootManifest) {
   return Object.freeze({ composed: Object.freeze([...composed].sort()), redundant: Object.freeze(redundant) });
 }
 
+// The modules an app installs through `file:` dependencies inside it, followed from module to module, beside the given
+// manifests (records): each one's package.json path, sorted. A `file:` outside the app, or one naming no folder with a
+// package.json (a tarball, say), names none.
+async function linkedManifests(projectRoot, records) {
+  const root = path.resolve(projectRoot);
+  const seen = new Set(records.map(({ absolutePath }) => absolutePath));
+  const queue = [...records];
+  const linked = [];
+  while (queue.length > 0) {
+    const { absolutePath, value } = queue.shift();
+    for (const field of DEPENDENCY_FIELDS) {
+      for (const spec of Object.values(value?.[field] || {})) {
+        if (!String(spec).startsWith("file:")) continue;
+        const folder = path.resolve(path.dirname(absolutePath), String(spec).slice("file:".length));
+        const file = path.join(folder, "package.json");
+        if (!folder.startsWith(`${root}${path.sep}`) || seen.has(file) || !(await fileExists(file))) continue;
+        seen.add(file);
+        linked.push(file);
+        queue.push(await readJsonRecord(file));
+      }
+    }
+  }
+  return Object.freeze(linked.sort());
+}
+
 function formatRedundantReleaseManifests(entries) {
   return `package.json jskitRelease.manifests names ${entries.join(", ")}, which the root's workspaces already name: ` +
     "remove those entries; the workspaces find each module.";
@@ -176,4 +203,6 @@ function serializePackageJson(value, originalContents = "") {
   return `${JSON.stringify(value, null, indentation)}\n`;
 }
 
-export { discoverProjectManifests, formatRedundantReleaseManifests, readJsonRecord, readReleaseManifests, serializePackageJson };
+export {
+  discoverProjectManifests, formatRedundantReleaseManifests, linkedManifests, readJsonRecord, readReleaseManifests, serializePackageJson
+};

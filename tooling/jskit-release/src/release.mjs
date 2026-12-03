@@ -692,7 +692,12 @@ async function planCatalogPins(repoRoot, catalogRecord, versions) {
   if (typeof planProjectUpdate !== "function") {
     throw new Error(`${writer} has no planProjectUpdate, the writer of an app's JSKIT versions that jskit update runs, so the pin moved nothing.`);
   }
-  return planProjectUpdate({ projectRoot: repoRoot, catalog });
+  const plan = await planProjectUpdate({ projectRoot: repoRoot, catalog });
+  if (!Array.isArray(plan.manifests)) {
+    throw new Error(`${writer}'s planProjectUpdate names no app modules (manifests), the set jskit update and jskit check read, ` +
+      "so the pin moved nothing: pin from a JSKIT checkout whose catalog writer names them.");
+  }
+  return plan;
 }
 
 /** Runs a step of the pin on the installed versions, showing its output; a failure stops the pin before its commit. */
@@ -747,12 +752,16 @@ async function pinCommand({ cwd: repoRoot, from, dryRun, noCommit, noPush, branc
   if (!dryRun) assertReleaseCheckout(repoRoot, { allowAhead: noCommit, branch });
   const redundant = await redundantReleaseManifests(repoRoot, await readJsonFile(path.join(repoRoot, "package.json")));
   if (redundant.length) process.stdout.write(`${path.basename(repoRoot)}: ${formatRedundantReleaseManifests(redundant)}\n`);
-  const manifests = new Map((await discoverManifests(repoRoot))
-    .map(manifest => [path.resolve(manifest.packageJsonPath), { ...manifest, contents: null, changes: [] }]));
-  // A catalog app's @jskit-ai/* entries are the catalog's writer's alone; the other released packages follow below.
+  // A catalog app's modules are the catalog writer's (its plan's manifests), the set its jskit update and jskit check
+  // read, and its @jskit-ai/* entries are that writer's alone; the other released packages follow below.
+  const plan = catalogRecord && await declaresCatalog(repoRoot) ? await planCatalogPins(repoRoot, catalogRecord, versions) : null;
+  const discovered = plan
+    ? await Promise.all(plan.manifests.map(async file => ({ packageJsonPath: file, packageJson: await readJsonFile(file) })))
+    : await discoverManifests(repoRoot);
+  const manifests = new Map(discovered.map(manifest => [path.resolve(manifest.packageJsonPath), { ...manifest, contents: null, changes: [] }]));
   let followed = versions;
-  if (catalogRecord && await declaresCatalog(repoRoot)) {
-    for (const update of (await planCatalogPins(repoRoot, catalogRecord, versions)).updates) {
+  if (plan) {
+    for (const update of plan.updates) {
       const file = path.resolve(update.manifest.absolutePath);
       const manifest = manifests.get(file) || { packageJsonPath: file, changes: [] };
       manifests.set(file, { ...manifest, packageJson: JSON.parse(update.contents), contents: update.contents,

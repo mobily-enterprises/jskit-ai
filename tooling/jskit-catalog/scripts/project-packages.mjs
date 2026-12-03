@@ -3,7 +3,9 @@ import path from "node:path";
 import { fileExists, toPosixPath } from "./files.mjs";
 import { readOptionalFile, restoreProjectFiles, runNpmInstall, writeManifestUpdates } from "./project-install.mjs";
 import { installedPackageMigrations, packageMigrationChanges } from "./project-migrations.mjs";
-import { discoverProjectManifests, readJsonRecord, readReleaseManifests, serializePackageJson } from "./project-manifests.mjs";
+import {
+  discoverProjectManifests, linkedManifests, readJsonRecord, readReleaseManifests, serializePackageJson
+} from "./project-manifests.mjs";
 
 const JSKIT_SCOPE_PREFIX = "@jskit-ai/";
 const CATALOG_PACKAGE_ID = "@jskit-ai/jskit-catalog";
@@ -192,24 +194,39 @@ function collectJskitOverridePaths(value, currentPath = "overrides", results = [
   return results;
 }
 
-// The manifests beside the root's workspaces: the given ones, and the modules the root's jskitRelease.manifests names
-// outside the workspaces, which the app composes itself (readReleaseManifests). Neither has a root lockfile entry.
+// The manifests beside the root's workspaces: the given ones, the modules the root's jskitRelease.manifests names
+// outside the workspaces, which the app composes itself (readReleaseManifests), and the modules the app installs
+// through file: dependencies inside it (`linked`, linkedManifests). A composed module has no root lockfile entry.
 async function composedManifests(root, additionalManifests) {
   const releaseManifests = await readReleaseManifests(root, await readJsonRecord(path.join(root, "package.json")));
-  return { releaseManifests, additionalManifests: [...new Set([...additionalManifests.map((file) => path.resolve(root, file)),
-    ...releaseManifests.composed])] };
+  const named = [...new Set([...additionalManifests.map((file) => path.resolve(root, file)), ...releaseManifests.composed])];
+  const linked = await linkedManifests(root, await discoverProjectManifests(root, named));
+  return { releaseManifests, linked, additionalManifests: [...named, ...linked] };
+}
+
+/**
+ * An app's modules, the one set jskit check, jskit update and jskit-release pin read: the root, its workspaces, the
+ * folders its jskitRelease.manifests names, the files given, and the folders its file: dependencies name inside it.
+ * @param {string} [projectRoot]
+ * @param {string[]} [givenManifests] package.json files given beside them (`--manifest`)
+ * @returns {Promise<readonly string[]>} each module's package.json path, the root's first
+ */
+async function appManifests(projectRoot = process.cwd(), givenManifests = []) {
+  const root = path.resolve(projectRoot);
+  const { additionalManifests } = await composedManifests(root, givenManifests);
+  return Object.freeze((await discoverProjectManifests(root, additionalManifests)).map(({ absolutePath }) => absolutePath));
 }
 
 async function checkProject({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [], checkInstalled = false, sourcePackages = {} } = {}) {
   const root = path.resolve(projectRoot);
   const normalizedCatalog = normalizeCatalog(catalog);
-  const { additionalManifests, releaseManifests } = await composedManifests(root, givenManifests);
+  const { additionalManifests, releaseManifests, linked } = await composedManifests(root, givenManifests);
   const manifests = await discoverProjectManifests(root, additionalManifests);
-  // A module only jskitRelease.manifests names loads only inside the app that composes it, so the app's other checks,
-  // which read the returned manifests, read the root, its workspaces and the files --manifest names, as before.
+  // A module only jskitRelease.manifests or a file: dependency names loads only through the app, so the app's other
+  // checks, which read the returned manifests, read the root, its workspaces and the files --manifest names, as before.
   const given = new Set(givenManifests.map((file) => path.resolve(root, file)));
-  const checkedManifests = manifests.filter((manifest) =>
-    !releaseManifests.composed.includes(manifest.absolutePath) || given.has(manifest.absolutePath));
+  const modulesOnly = new Set([...releaseManifests.composed, ...linked]);
+  const checkedManifests = manifests.filter((manifest) => !modulesOnly.has(manifest.absolutePath) || given.has(manifest.absolutePath));
   const localPackageNames = collectLocalPackageNames(manifests);
   const declarations = collectManifestDeclarations(manifests, root)
     .filter((entry) => !localPackageNames.has(entry.packageId) && !Object.hasOwn(sourcePackages, entry.packageId));
@@ -574,13 +591,14 @@ function approveInstallScripts(manifest, declared) {
 /**
  * The one writer of an app's JSKIT versions, which `jskit update` and `jskit-release pin` both run: it sets the root's
  * @jskit-ai/jskit-catalog to the catalog's exact version and every other @jskit-ai/* entry, in the root and in each
- * module its npm workspaces or its jskitRelease.manifests name (and each additional manifest), to that catalog's version
- * of the package. It changes no file: it refuses what it cannot write (an unknown or private JSKIT package, an import of
+ * of its modules (appManifests: its workspaces, its jskitRelease.manifests folders, its file: dependencies' folders and
+ * each additional manifest), to that catalog's version of the package. It changes no file: it refuses what it cannot write (an unknown or private JSKIT package, an import of
  * a retired one, a jskitRelease.manifests folder without a package.json) and returns each manifest's new contents.
  * @param {object} options
  * @returns {Promise<object>} `updates` ({ manifest, contents, changes }, each change `field.name old -> new`),
- *   `catalogVersion`, `retiredPackageIds`, `additionalManifests` (the given ones and the composed modules) and
- *   `redundantReleaseManifests` (the jskitRelease.manifests entries the workspaces cover)
+ *   `catalogVersion`, `retiredPackageIds`, `additionalManifests` (the given ones, the composed modules and the file:
+ *   ones), `manifests` (every module's package.json path, appManifests' set) and `redundantReleaseManifests` (the
+ *   jskitRelease.manifests entries the workspaces cover)
  */
 async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [] } = {}) {
   const root = path.resolve(projectRoot);
@@ -702,6 +720,7 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
     catalogVersion,
     retiredPackageIds: Object.freeze(retiredPackageIds),
     additionalManifests: Object.freeze(additionalManifests),
+    manifests: Object.freeze(manifests.map(({ absolutePath }) => absolutePath)),
     redundantReleaseManifests: releaseManifests.redundant
   });
 }
@@ -789,6 +808,7 @@ export {
   CHECK_SCRIPT,
   DEPENDENCY_FIELDS,
   UPDATE_SCRIPT,
+  appManifests,
   checkProject,
   checkInstalledGraph,
   resolveInstalledPackage,
