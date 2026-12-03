@@ -16,7 +16,27 @@ Use this on demand; do not load the full index at startup.
 
 ### `src/client/index.js`
 Exports
-- None
+- `NO_NATIVE_SOURCE`
+- `configureNativeSource`
+- `createNativeSource`
+- `getNativeSource`
+- `UploadsNativeSourceProvider`
+
+### `src/client/native/nativeSource.js`
+Exports
+- `NO_NATIVE_SOURCE`
+- `configureNativeSource(source)`
+- `createNativeSource({ plugins, fileUrl, fetchImpl, now })`
+- `getNativeSource()`
+- `type NativeSourceKind`
+- `type NativeSource`
+Local functions
+- `cancelled(error)`
+- `extensionOf(type)`
+
+### `src/client/UploadsNativeSourceProvider.js`
+Exports
+- `UploadsNativeSourceProvider`
 
 ### `src/server/multipart/readSingleMultipartFile.js`
 Exports

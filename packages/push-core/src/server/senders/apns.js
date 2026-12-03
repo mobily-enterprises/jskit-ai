@@ -99,7 +99,40 @@ function createApnsSender({ credentials, transport, now }) {
     return failed(`APNs answered ${answer.status}${reason ? ` ${reason}` : ""}`);
   }
 
-  return Object.freeze({ send });
+  /**
+   * Updates or ends a Live Activity through its ActivityKit push token (push type `liveactivity`, topic
+   * `<bundle id>.push-type.liveactivity`). Its content state is `{ data }`, the shape the app's Live Activity reads.
+   * @param {{ token: string, environment: string }} activity
+   * @param {{ event: "update" | "end", data: Record<string, unknown>, alert?: { title: string, body: string }, staleAt?: number, dismissAt?: number }} change
+   */
+  async function sendLiveActivity(activity, change) {
+    const seconds = (value) => Math.floor(value / 1000);
+    const answer = await transport.request(HOSTS[activity.environment === "sandbox" ? "sandbox" : "production"], {
+      ":method": "POST",
+      ":path": `/3/device/${encodeURIComponent(activity.token)}`,
+      authorization: `bearer ${bearer()}`,
+      "apns-topic": `${credentials.topic}.push-type.liveactivity`,
+      "apns-push-type": "liveactivity",
+      "apns-priority": "10"
+    }, JSON.stringify({
+      aps: {
+        timestamp: seconds(now()),
+        event: change.event,
+        "content-state": { data: change.data },
+        ...(change.alert ? { alert: change.alert } : {}),
+        ...(change.staleAt ? { "stale-date": seconds(change.staleAt) } : {}),
+        ...(change.event === "end" && change.dismissAt ? { "dismissal-date": seconds(change.dismissAt) } : {})
+      }
+    }));
+    if (answer.status === 200) return SENT;
+    const reason = readReason(answer.body);
+    if (answer.status === 410 || GONE_REASONS.includes(reason)) return GONE;
+    if (answer.status === 429) return throttled(answer.headers["retry-after"], now());
+    if (reason === "ExpiredProviderToken") providerToken = null;
+    return failed(`APNs answered ${answer.status}${reason ? ` ${reason}` : ""}`);
+  }
+
+  return Object.freeze({ send, sendLiveActivity });
 }
 
 /** @param {import("../types.js").PushMessage} message */

@@ -2183,7 +2183,8 @@
             ],
             "clientCapabilities": [
               "client.mobile",
-              "client.mobile-runtime"
+              "client.mobile-runtime",
+              "client.mobile-share-in"
             ]
           },
           "client": {
@@ -2218,7 +2219,11 @@
           "@jskit-ai/kernel": "0.2.40",
           "@jskit-ai/shell-web": "0.2.71",
           "vue": "^3.5.44",
-          "vuetify": "^4.3.0"
+          "vuetify": "^4.3.0",
+          "@capgo/capacitor-share-target": "^9.0.0",
+          "capacitor-widget-bridge": "^9.0.0",
+          "@capgo/capacitor-live-activities": "^2.0.0",
+          "@capawesome/capacitor-app-shortcuts": "^8.0.3"
         }
       }
     },
@@ -3557,7 +3562,7 @@
         "kind": "runtime",
         "capabilities": {
           "provides": [
-            "client.storePurchases"
+            "client.store-purchases"
           ],
           "requires": [
             "store-purchases.core"
@@ -3585,11 +3590,11 @@
               },
               {
                 "subpath": "./client/types",
-                "summary": "Types of the client.storePurchases capability, store products, offers and transactions."
+                "summary": "Types of the client.store-purchases capability, store products, offers and transactions."
               }
             ],
             "capabilities": [
-              "client.storePurchases"
+              "client.store-purchases"
             ]
           }
         }
@@ -3707,7 +3712,12 @@
             ]
           },
           "client": {
-            "providers": []
+            "providers": [
+              {
+                "entrypoint": "src/client/UploadsNativeSourceProvider.js",
+                "export": "UploadsNativeSourceProvider"
+              }
+            ]
           }
         },
         "metadata": {
@@ -3754,7 +3764,10 @@
           "@fastify/multipart": "^10.1.1"
         },
         "peerDependencies": {
-          "@jskit-ai/kernel": "0.2.40"
+          "@jskit-ai/kernel": "0.2.40",
+          "@capacitor/camera": "^9.0.0",
+          "@capgo/capacitor-document-scanner": "^9.0.0",
+          "@capgo/capacitor-file-picker": "^9.0.0"
         }
       }
     },
@@ -5505,6 +5518,38 @@
       ]
     },
     {
+      "id": "mobile/android-app-actions",
+      "title": "Android app shortcuts and widget",
+      "summary": "App icon shortcuts (static and from the screens) and a Home Screen widget fed by the shared store.",
+      "keywords": [
+        "android",
+        "app actions",
+        "app shortcuts",
+        "appwidget",
+        "home screen",
+        "mobile",
+        "quick actions",
+        "shortcuts",
+        "widget"
+      ],
+      "requires": [
+        "@capacitor/android",
+        "@capawesome/capacitor-app-shortcuts",
+        "@jskit-ai/mobile-capacitor",
+        "capacitor-widget-bridge"
+      ],
+      "packageId": "@jskit-ai/mobile-capacitor",
+      "packageVersion": "0.2.71",
+      "documentPath": "patterns/android-app-actions/PATTERN.md",
+      "examplePath": "patterns/android-app-actions/example",
+      "files": [
+        "android/app/src/main/java/com/example/app/SummaryWidget.kt",
+        "android/app/src/main/res/layout/summary_widget.xml",
+        "android/app/src/main/res/xml/shortcuts.xml",
+        "android/app/src/main/res/xml/summary_widget_info.xml"
+      ]
+    },
+    {
       "id": "mobile/android-application",
       "title": "Capacitor Android application",
       "summary": "Wrap a JSKIT web application in a Capacitor Android shell using native Capacitor and Android commands.",
@@ -5532,6 +5577,33 @@
         "android/app/src/main/AndroidManifest.xml",
         "capacitor.config.json",
         "src/placement.js"
+      ]
+    },
+    {
+      "id": "mobile/ios-app-intents",
+      "title": "iOS App Intents and Shortcuts",
+      "summary": "App Intents that Siri, Shortcuts and Spotlight run, answered from the shared store or opening one of the app's pages.",
+      "keywords": [
+        "app intents",
+        "ios",
+        "iphone",
+        "mobile",
+        "shortcuts",
+        "siri",
+        "spotlight"
+      ],
+      "requires": [
+        "@capacitor/ios",
+        "@jskit-ai/mobile-capacitor",
+        "capacitor-widget-bridge"
+      ],
+      "packageId": "@jskit-ai/mobile-capacitor",
+      "packageVersion": "0.2.71",
+      "documentPath": "patterns/ios-app-intents/PATTERN.md",
+      "examplePath": "patterns/ios-app-intents/example",
+      "files": [
+        "ios/App/App/Intents/ExampleShortcuts.swift",
+        "ios/App/App/Intents/UnreadCountIntent.swift"
       ]
     },
     {
@@ -5567,6 +5639,92 @@
         "ios/App/App/Info.plist",
         "package.json",
         "src/placement.js"
+      ]
+    },
+    {
+      "id": "mobile/ios-live-activity",
+      "title": "iOS Live Activity",
+      "summary": "A Live Activity on the Lock Screen and in the Dynamic Island, started by the app and updated by the app or the server.",
+      "keywords": [
+        "activitykit",
+        "dynamic island",
+        "ios",
+        "iphone",
+        "live activity",
+        "lock screen",
+        "mobile",
+        "push"
+      ],
+      "requires": [
+        "@capacitor/ios",
+        "@capgo/capacitor-live-activities",
+        "@jskit-ai/mobile-capacitor",
+        "@jskit-ai/push-core"
+      ],
+      "packageId": "@jskit-ai/mobile-capacitor",
+      "packageVersion": "0.2.71",
+      "documentPath": "patterns/ios-live-activity/PATTERN.md",
+      "examplePath": "patterns/ios-live-activity/example",
+      "files": [
+        "ios/App/LiveActivities/LiveActivitiesBundle.swift",
+        "src/deliveryActivity.js"
+      ]
+    },
+    {
+      "id": "mobile/ios-share-extension",
+      "title": "iOS share extension",
+      "summary": "Let people share files, images, links and text from other apps into a JSKIT iOS app, arriving as an upload.",
+      "keywords": [
+        "app group",
+        "extension",
+        "ios",
+        "iphone",
+        "mobile",
+        "share",
+        "share sheet",
+        "upload"
+      ],
+      "requires": [
+        "@capacitor/ios",
+        "@capgo/capacitor-share-target",
+        "@jskit-ai/mobile-capacitor"
+      ],
+      "packageId": "@jskit-ai/mobile-capacitor",
+      "packageVersion": "0.2.71",
+      "documentPath": "patterns/ios-share-extension/PATTERN.md",
+      "examplePath": "patterns/ios-share-extension/example",
+      "files": [
+        "ios/App/ShareExtension/Info.plist",
+        "ios/App/ShareExtension/ShareExtension.entitlements",
+        "ios/App/ShareExtension/ShareViewController.swift"
+      ]
+    },
+    {
+      "id": "mobile/ios-widget",
+      "title": "iOS widget",
+      "summary": "A WidgetKit Home Screen widget fed by what the app's screens write to a shared store.",
+      "keywords": [
+        "app group",
+        "home screen",
+        "ios",
+        "iphone",
+        "mobile",
+        "shared store",
+        "widget",
+        "widgetkit"
+      ],
+      "requires": [
+        "@capacitor/ios",
+        "@jskit-ai/mobile-capacitor",
+        "capacitor-widget-bridge"
+      ],
+      "packageId": "@jskit-ai/mobile-capacitor",
+      "packageVersion": "0.2.71",
+      "documentPath": "patterns/ios-widget/PATTERN.md",
+      "examplePath": "patterns/ios-widget/example",
+      "files": [
+        "ios/App/SummaryWidget/SummaryWidget.swift",
+        "src/widgetSummary.js"
       ]
     },
     {

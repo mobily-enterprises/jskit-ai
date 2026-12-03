@@ -16,7 +16,7 @@ Use this on demand; do not load the full index at startup.
 
 ### `src/client/composables/createImageUploadRuntime.js`
 Exports
-- `createImageUploadRuntime({ endpoint = "", method = "POST", fieldName = "file", withCredentials = true, maxNumberOfFiles = 1, allowedMimeTypes = DEFAULT_IMAGE_UPLOAD_ALLOWED_MIME_TYPES, maxUploadBytes = DEFAULT_IMAGE_UPLOAD_MAX_BYTES, note = "", dashboardOptions = {}, imageEditorOptions = {}, compressorOptions = {}, parseResponse = parseUploadResponse, resolveRequestHeaders, onSelectedFileNameChanged = ignoreUploadEvent, onUploadSuccess, onInvalidResponse = ignoreUploadEvent, onUploadError, onRestrictionFailed, onUnavailable = ignoreUploadEvent, dependencies: { UppyClass = Uppy, DashboardPlugin = Dashboard, ImageEditorPlugin = ImageEditor, CompressorPlugin = Compressor, XHRUploadPlugin = XHRUpload } = {} })`
+- `createImageUploadRuntime({ endpoint = "", method = "POST", fieldName = "file", withCredentials = true, maxNumberOfFiles = 1, allowedMimeTypes = DEFAULT_IMAGE_UPLOAD_ALLOWED_MIME_TYPES, maxUploadBytes = DEFAULT_IMAGE_UPLOAD_MAX_BYTES, note = "", dashboardOptions = {}, imageEditorOptions = {}, compressorOptions = {}, parseResponse = parseUploadResponse, resolveRequestHeaders, onSelectedFileNameChanged = ignoreUploadEvent, onUploadSuccess, onInvalidResponse = ignoreUploadEvent, onUploadError, onRestrictionFailed, onUnavailable = ignoreUploadEvent, nativeSource = getNativeSource(), dependencies: { UppyClass = Uppy, DashboardPlugin = Dashboard, ImageEditorPlugin = ImageEditor, CompressorPlugin = Compressor, XHRUploadPlugin = XHRUpload } = {} })`
 Local functions
 - `ignoreUploadEvent()`
 
@@ -55,6 +55,7 @@ Exports
 
 ### `src/client/support/uppyPlugins.js`
 Exports
+- `addNativeFiles(uppy, files)`
 - `closeDashboard(uppy)`
 - `stopImageEditor(uppy)`
 

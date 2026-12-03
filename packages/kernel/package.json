@@ -61,6 +61,7 @@
     "./shared/support/returnToPath": "./shared/support/returnToPath.js",
     "./shared/support/visibility": "./shared/support/visibility.js",
     "./shared/support/linkPath": "./shared/support/linkPath.js",
+    "./shared/support/mobileConfig": "./shared/support/mobileConfig.js",
     "./shared/surface": "./shared/surface/index.js",
     "./shared/i18n": "./shared/i18n/index.js",
     "./shared/surface/paths": "./shared/surface/paths.js",

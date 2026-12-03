@@ -1,5 +1,16 @@
+import { Browser } from "@capacitor/browser";
 import { resolveMobileConfig } from "@jskit-ai/kernel/client";
 import { registerMobileLaunchRouting } from "./mobileLaunchRouting.js";
+
+/** Opens a web page in the system browser (an in-app browser sheet), out of the app's own screens. */
+function openInSystemBrowser(url) {
+  return Browser.open({ url });
+}
+
+/** The app shortcuts of an app without the plugin: none is ever tapped. */
+const NO_SHORTCUTS = Object.freeze({
+  onShortcut: () => () => {}
+});
 
 /** The placement runtime of an application without a shell: there is no placement context. */
 const NO_PLACEMENT_RUNTIME = Object.freeze({
@@ -74,7 +85,9 @@ function createMobileCapacitorRuntime({
   placementRuntime = NO_PLACEMENT_RUNTIME,
   authCallbackCompleter = NO_AUTH_CALLBACK_COMPLETER,
   authGuardRuntime = NO_AUTH_GUARD_RUNTIME,
-  logger
+  logger,
+  openInBrowser = openInSystemBrowser,
+  appShortcuts = NO_SHORTCUTS
 }) {
   const resolvedMobileConfig = resolveMobileConfig({
     mobile: mobileConfig
@@ -86,6 +99,7 @@ function createMobileCapacitorRuntime({
   let authGuardReadyPromise = null;
   let removeBackButtonListener = null;
   let removeActiveListener = null;
+  let removeShortcutListener = null;
   let active = true;
   /**
    * Back handlers in the order they were added; the newest (an open dialog's) handles back first.
@@ -140,7 +154,9 @@ function createMobileCapacitorRuntime({
       getInitialLaunchUrl: () => adapter.getInitialLaunchUrl(),
       subscribeToLaunchUrls: (handler) => adapter.subscribeToLaunchUrls(handler),
       resolveTargetPath,
-      logger
+      logger,
+      isKnownPath: (path) => router.resolve(path).matched.length > 0,
+      openInBrowser
     });
   }
 
@@ -217,6 +233,10 @@ function createMobileCapacitorRuntime({
     launchRouting = createLaunchRouting();
     wireBackButtonHandling();
     wireActiveHandling();
+    // A tapped app shortcut opens the page it names.
+    removeShortcutListener = appShortcuts.onShortcut(({ path }) => {
+      if (path) void router.push(path);
+    });
     lastAppliedPath = await launchRouting.initialize();
     // The first screen's route is in place, so the splash screen goes (a no-op on the web).
     await appShell.hideSplash();
@@ -243,6 +263,10 @@ function createMobileCapacitorRuntime({
     if (removeActiveListener) {
       removeActiveListener();
     }
+    if (removeShortcutListener) {
+      removeShortcutListener();
+    }
+    removeShortcutListener = null;
     launchRouting = null;
     removeBackButtonListener = null;
     removeActiveListener = null;

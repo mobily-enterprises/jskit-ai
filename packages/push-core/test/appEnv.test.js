@@ -29,3 +29,10 @@ test("a sender's settings are all set or none, and startup names the missing one
   await assert.rejects(startPush(t, { env: { APP_ENV: "test", PUSH_VAPID_PUBLIC_KEY: "x" } }),
     /PUSH_VAPID_PRIVATE_KEY and PUSH_VAPID_SUBJECT/u);
 });
+
+test("outside production a Live Activity update is logged, never sent", async (t) => {
+  const { push, logger } = await startPush(t, { env: { APP_ENV: "staging" }, people: 1 });
+  assert.deepEqual(await push.updateLiveActivity({ token: "80f2", event: "update", data: { eta: 3 } }), { status: "logged" });
+  assert.ok(logger.lines.some((line) => line.fields?.kind === "push notification" && /Live Activity update/u.test(line.message)));
+  await assert.rejects(push.updateLiveActivity({ token: "", event: "update", data: {} }), /needs the activity's token/u);
+});

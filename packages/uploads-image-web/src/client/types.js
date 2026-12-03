@@ -52,6 +52,8 @@
  * @property {(failure: { file: unknown, error: Error, response: unknown, uppy: ImageUppy }) => void} onUploadError
  * @property {(failure: { file: unknown, error: Error, uppy: ImageUppy }) => void} onRestrictionFailed
  * @property {() => void} [onUnavailable] Called when the editor is opened outside a browser.
+ * @property {import("@jskit-ai/uploads-runtime/client").NativeSource} [nativeSource] Where files come from inside a phone
+ *   app (the camera, the photo picker, a scan, the document picker); the page's own by default, none on the web.
  * @property {ImageUploadDependencies} [dependencies]
  */
 

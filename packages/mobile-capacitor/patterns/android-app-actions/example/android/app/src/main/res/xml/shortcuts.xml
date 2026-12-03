@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app icon's static shortcuts. Each opens one of the app's pages through its own scheme, which the app's launch
+     routing turns into a route. Dynamic shortcuts come from the screens, through mobile.appShortcuts. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new-message"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_new_message">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:data="exampleapp://messages/new"
+            android:targetPackage="com.example.app"
+            android:targetClass="com.example.app.MainActivity" />
+    </shortcut>
+</shortcuts>

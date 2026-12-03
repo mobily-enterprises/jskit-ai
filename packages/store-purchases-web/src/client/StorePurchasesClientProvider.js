@@ -52,7 +52,7 @@ const StorePurchasesClientProvider = defineProvider({
     mobile: "client.mobile"
   },
   provides: {
-    storePurchases: "client.storePurchases"
+    storePurchases: "client.store-purchases"
   },
   /**
    * @param {object} capabilities

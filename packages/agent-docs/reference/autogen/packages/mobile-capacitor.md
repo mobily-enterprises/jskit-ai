@@ -47,12 +47,45 @@ Local functions
 - `removeNothing()`
 - `doNothing()`
 
+### `src/client/native/appShortcuts.js`
+Exports
+- `APP_SHORTCUTS`
+- `NO_APP_SHORTCUTS`
+- `createAppShortcuts({ plugin })`
+- `type AppShortcut`
+- `type AppShortcuts`
+Local functions
+- `ownPath(path)`
+
+### `src/client/native/liveActivities.js`
+Exports
+- `LIVE_ACTIVITIES`
+- `NO_LIVE_ACTIVITIES`
+- `createLiveActivities({ plugin, platform })`
+- `type LiveActivities`
+
 ### `src/client/native/pluginInterface.js`
 Exports
 - `CAPACITOR_BRIDGE`
 - `nativePlugin(bridge, name)`
 - `pluginNotInstalled(packageName)`
 - `type CapacitorBridge`
+
+### `src/client/native/sharedStore.js`
+Exports
+- `MAX_VALUE_BYTES`
+- `NO_SHARED_STORE`
+- `WIDGET_BRIDGE`
+- `createSharedStore({ plugin, platform, settings })`
+- `type SharedStore`
+
+### `src/client/native/shareIn.js`
+Exports
+- `NO_SHARE_IN`
+- `SHARE_TARGET`
+- `createShareIn({ plugin, fileUrl, fetchImpl, logger })`
+- `type SharedContent`
+- `type ShareIn`
 
 ### `src/client/native/testing.js`
 Exports
@@ -67,6 +100,7 @@ Exports
 Local functions
 - `keepPageFetch()`
 - `appVersionHeaders(appShell, config)`
+- `sharedStoreSettings()`
 
 ### `src/client/runtime/apiRequestClient.js`
 Exports
@@ -94,16 +128,19 @@ Local functions
 
 ### `src/client/runtime/mobileCapacitorRuntime.js`
 Exports
-- `createMobileCapacitorRuntime({ router, mobileConfig, adapter, appShell, placementRuntime = NO_PLACEMENT_RUNTIME, authCallbackCompleter = NO_AUTH_CALLBACK_COMPLETER, authGuardRuntime = NO_AUTH_GUARD_RUNTIME, logger })`
+- `createMobileCapacitorRuntime({ router, mobileConfig, adapter, appShell, placementRuntime = NO_PLACEMENT_RUNTIME, authCallbackCompleter = NO_AUTH_CALLBACK_COMPLETER, authGuardRuntime = NO_AUTH_GUARD_RUNTIME, logger, openInBrowser = openInSystemBrowser, appShortcuts = NO_SHORTCUTS })`
 Local functions
+- `openInSystemBrowser(url)`
 - `extractPathname(value = "")`
 - `isAuthCallbackTargetPath(targetPath, mobileConfig)`
 
 ### `src/client/runtime/mobileLaunchRouting.js`
 Exports
 - `normalizeIncomingAppUrl(url = "", mobileConfig, { currentOrigin = "", allowedHttpOrigins = [] } = {})`
-- `registerMobileLaunchRouting({ router, mobileConfig, getInitialLaunchUrl, subscribeToLaunchUrls, resolveTargetPath, currentOrigin = pageLocation().origin, allowedHttpOrigins = [], logger = SILENT_LAUNCH_LOGGER })`
+- `registerMobileLaunchRouting({ router, mobileConfig, getInitialLaunchUrl, subscribeToLaunchUrls, resolveTargetPath, currentOrigin = pageLocation().origin, allowedHttpOrigins = [], logger = SILENT_LAUNCH_LOGGER, isKnownPath = everyPathKnown, openInBrowser = openNothing })`
 Local functions
+- `everyPathKnown()`
+- `openNothing()`
 - `buildNormalizedRoutePath(pathname = "/", search = "", hash = "")`
 - `normalizeResolvedRoutePath(value = "", fallback = "")`
 - `normalizeAllowedHttpOrigins({ mobileConfig, currentOrigin = "", allowedHttpOrigins = [] } = {})`
@@ -113,6 +150,10 @@ Local functions
 Exports
 - `createCapacitorAwareOAuthLaunchClient({ adapter, browserPlugin = Browser, location = pageLocation(), apiBaseUrl = "", fetchImpl = (...args) => globalThis.fetch(...args) })`
 - `resolveCapacitorLaunchUrl(url = "", apiBaseUrl = "")`
+
+### `src/client/runtime/shareIn.js`
+Exports
+- `createShareInbox({ shareIn, router, path })`
 
 ### `src/client/types.js`
 Exports
@@ -133,6 +174,7 @@ Exports
 - `type MobileAuthGuardRuntime`
 - `type MobileLaunchLogger`
 - `type MobileCapability`
+- `type ShareInbox`
 
 ### `src/server/MobileCapacitorServerProvider.js`
 Exports
@@ -146,6 +188,16 @@ Exports
 - `compareVersions(left, right)`
 - `readVersionFloors(env)`
 
+### `src/server/wellKnown.js`
+Exports
+- `ANDROID_PATH`
+- `APPLE_PATH`
+- `readWellKnownFiles(config, env)`
+- `registerWellKnownRoutes(fastify, files)`
+Local functions
+- `appleAppSiteAssociation({ teamId, bundleId })`
+- `assetLinks({ packageName, fingerprints })`
+
 ### patterns
 
 ### `patterns/android-application/example/src/placement.js`
@@ -155,3 +207,11 @@ Exports
 ### `patterns/ios-application/example/src/placement.js`
 Exports
 - `getPlacements()`
+
+### `patterns/ios-live-activity/example/src/deliveryActivity.js`
+Exports
+- `startDeliveryActivity(mobile, http, delivery)`
+
+### `patterns/ios-widget/example/src/widgetSummary.js`
+Exports
+- `writeWidgetSummary(mobile, summary)`

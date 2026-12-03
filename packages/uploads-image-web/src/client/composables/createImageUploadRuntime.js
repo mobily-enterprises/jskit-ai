@@ -12,7 +12,8 @@ import {
   DEFAULT_IMAGE_UPLOAD_MAX_BYTES
 } from "../../shared/imageUploadDefaults.js";
 import { parseUploadResponse } from "../support/parseUploadResponse.js";
-import { closeDashboard, stopImageEditor } from "../support/uppyPlugins.js";
+import { getNativeSource } from "@jskit-ai/uploads-runtime/client";
+import { addNativeFiles, closeDashboard, stopImageEditor } from "../support/uppyPlugins.js";
 import { useJskitText } from "../i18n.js";
 
 function ignoreUploadEvent() {}
@@ -38,6 +39,7 @@ function createImageUploadRuntime({
   onUploadError,
   onRestrictionFailed,
   onUnavailable = ignoreUploadEvent,
+  nativeSource = getNativeSource(),
   dependencies: {
     UppyClass = Uppy,
     DashboardPlugin = Dashboard,
@@ -212,6 +214,24 @@ function createImageUploadRuntime({
     }
   }
 
+  /**
+   * Inside a phone app, chooses the image from one of the phone's own sources (`nativeSource.sources`: "camera",
+   * "photos", "scan", "files") and opens the same editor and upload the web's picker leads to. Nothing is added when the
+   * person cancels.
+   * @param {import("@jskit-ai/uploads-runtime/client").NativeSourceKind} source
+   */
+  async function pickFrom(source) {
+    setup();
+    if (!uploadUppy) {
+      onUnavailable();
+      return 0;
+    }
+    const files = await nativeSource.pick(source, { accept: normalizedAllowedMimeTypes, multiple: maxNumberOfFiles > 1 });
+    const added = files.length ? addNativeFiles(uploadUppy, files) : 0;
+    if (added) uploadUppy.getPlugin("Dashboard")?.openModal();
+    return added;
+  }
+
   function destroy() {
     if (!uploadUppy) {
       return;
@@ -224,6 +244,9 @@ function createImageUploadRuntime({
   return Object.freeze({
     destroy,
     openEditor,
+    // The phone's own sources inside an app, none on the web: a field offers a button for each.
+    nativeSources: nativeSource.sources,
+    pickFrom,
     setup
   });
 }

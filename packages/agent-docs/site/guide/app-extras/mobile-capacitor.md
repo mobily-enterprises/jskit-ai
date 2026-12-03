@@ -95,6 +95,53 @@ Apple and Google sign in from the phone's own sheet with
 browser and return through the app's links
 ([Sign in with Apple and sign-in on the phone](/guide/app-setup/authentication#sign-in-with-apple-and-sign-in-on-the-phone-local-auth)).
 
+## Links that open the app
+
+The app's web links open the installed app (Universal Links on iOS, App Links on
+Android) for the domains in `config.mobile.auth.appLinkDomains`. The server
+serves the two files the systems check, at their paths, as JSON, never through a
+redirect:
+
+- `/.well-known/apple-app-site-association`, from `APP_IOS_TEAM_ID` and
+  `config.mobile.ios.bundleId`: every path of the site but `/api/*`;
+- `/.well-known/assetlinks.json`, from `config.mobile.android.packageName` and
+  `APP_ANDROID_CERT_SHA256`, the comma-separated SHA-256 fingerprints of the
+  signing certificates (the upload key's and, with Play App Signing, the one
+  the Play Console shows).
+
+Either answers 404 while its settings are missing. An app whose packaging
+settings name its link domains and scheme (`APP_LINK_DOMAINS`,
+`APP_URL_SCHEME`) fills `config.mobile.auth.appLinkDomains` and
+`config.mobile.auth.customScheme` from them in `config/public.js`. The domains
+also go in the iOS app's Associated Domains (`applinks:`) and the Android
+manifest's `autoVerify` intent filter, as the patterns show.
+
+An opened link becomes an ordinary route of the app, sign-in returns included.
+A web link to a path the app has no route for opens that page in the system
+browser instead; a link with the app's own scheme always goes to its router.
+
+## Widgets, Live Activities and shortcuts
+
+The phone's extras live in the app's own native project, from JSKIT's patterns,
+fed by small interfaces on `client.mobile`, each doing nothing on the web or
+without its plugin:
+
+- `mobile.sharedStore` (`capacitor-widget-bridge@^9.0.0`): `set(key, value)`
+  writes JSON, at most 64 KB a value, to the App Group named in
+  `config.mobile.sharedStore.group` (SharedPreferences of that name on
+  Android) and reloads the widgets (`androidWidgets` names Android's
+  providers); `get` and `remove`. Widgets and App Intents read it.
+- `mobile.liveActivities` (`@capgo/capacitor-live-activities@^2.0.0`, iOS):
+  `start`, `update`, `end` and `pushTokens()`; the server updates an activity
+  with push-core's `updateLiveActivity`.
+- `mobile.appShortcuts` (`@capawesome/capacitor-app-shortcuts@^8.0.3`): the
+  icon's actions, each naming one of the app's paths, which a tap opens.
+
+The patterns: [iOS widget](/patterns/mobile/ios-widget),
+[iOS Live Activity](/patterns/mobile/ios-live-activity),
+[iOS App Intents](/patterns/mobile/ios-app-intents) and
+[Android app shortcuts and widget](/patterns/mobile/android-app-actions).
+
 ## Please update
 
 Every request from the app carries its version and platform. The server's

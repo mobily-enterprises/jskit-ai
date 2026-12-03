@@ -15,7 +15,7 @@
     "kind": "runtime",
     "capabilities": {
       "provides": [
-        "client.storePurchases"
+        "client.store-purchases"
       ],
       "requires": [
         "store-purchases.core"
@@ -43,11 +43,11 @@
           },
           {
             "subpath": "./client/types",
-            "summary": "Types of the client.storePurchases capability, store products, offers and transactions."
+            "summary": "Types of the client.store-purchases capability, store products, offers and transactions."
           }
         ],
         "capabilities": [
-          "client.storePurchases"
+          "client.store-purchases"
         ]
       }
     }

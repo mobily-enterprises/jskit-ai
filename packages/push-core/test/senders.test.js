@@ -123,3 +123,24 @@ test("FCM takes one access token for the service account, sends v1 messages and 
     android: { priority: "high", notification: { channel_id: "messages", tag: "chat-7", notification_count: 2 } }
   });
 });
+
+test("APNs updates a Live Activity through its push token with the liveactivity push type and topic", async () => {
+  const requests = [];
+  const sender = createApnsSender({
+    credentials: { key: apnsKey, keyId: "KEY123", teamId: "TEAM456", topic: "com.example.app" },
+    now,
+    transport: {
+      async request(origin, headers, body) {
+        requests.push({ origin, headers, body: JSON.parse(body) });
+        return { status: requests.length === 1 ? 200 : 410, headers: {}, body: "" };
+      },
+      close() {}
+    }
+  });
+  assert.equal((await sender.sendLiveActivity({ token: "80f2", environment: "sandbox" }, { event: "update", data: { eta: 3 }, staleAt: now() + 60_000 })).status, "sent");
+  assert.equal((await sender.sendLiveActivity({ token: "80f2", environment: "production" }, { event: "end", data: { eta: 0 }, dismissAt: now() })).status, "gone");
+  assert.equal(requests[0].origin, "https://api.sandbox.push.apple.com");
+  assert.deepEqual([requests[0].headers["apns-push-type"], requests[0].headers["apns-topic"]], ["liveactivity", "com.example.app.push-type.liveactivity"]);
+  assert.deepEqual(requests[0].body.aps, { timestamp: now() / 1000, event: "update", "content-state": { data: { eta: 3 } }, "stale-date": now() / 1000 + 60 });
+  assert.equal(requests[1].body.aps["dismissal-date"], now() / 1000);
+});

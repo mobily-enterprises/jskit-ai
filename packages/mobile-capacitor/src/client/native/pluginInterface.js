@@ -12,13 +12,15 @@ import { createTextError } from "../i18n.js";
  * @property {() => string} getPlatform "web", "ios" or "android".
  * @property {(name: string) => boolean} isPluginAvailable
  * @property {<T>(name: string) => T} registerPlugin
+ * @property {(path: string) => string} convertFileSrc A native file path as a URL the page can read.
  */
 
 /** @type {CapacitorBridge} */
 const CAPACITOR_BRIDGE = Object.freeze({
   getPlatform: () => Capacitor.getPlatform(),
   isPluginAvailable: (name) => Capacitor.isPluginAvailable(name),
-  registerPlugin: (name) => registerPlugin(name)
+  registerPlugin: (name) => registerPlugin(name),
+  convertFileSrc: (path) => Capacitor.convertFileSrc(path)
 });
 
 /**

@@ -88,10 +88,17 @@
  * @property {AppShell} appShell
  * @property {<T>(name: string) => T | null} nativePlugin A device plugin the app installed, by its native name, for
  *   another package's interface; null on the web and when the app has not installed it.
+ * @property {(path: string) => string} fileUrl A native file path as a URL the page can read.
+ * @property {import("./native/shareIn.js").ShareIn} shareIn What other apps share into this one.
+ * @property {import("./native/sharedStore.js").SharedStore} sharedStore Small values for the app's widgets and intents.
+ * @property {import("./native/liveActivities.js").LiveActivities} liveActivities iOS Live Activities.
+ * @property {import("./native/appShortcuts.js").AppShortcuts} appShortcuts The actions on the app's icon.
  * @property {MobileConfig} config
  * @property {Readonly<import("vue").Ref<boolean>>} updateRequired True once the server refused this app version (426).
  * @property {CapacitorOAuthLaunchClient} oauthLaunch
  * @property {() => void} restoreFetch Puts the page's own fetch back; does nothing when it was never replaced.
  */
+
+/** @typedef {ReturnType<typeof import("./runtime/shareIn.js").createShareInbox>} ShareInbox What `client.mobile-share-in` provides. */
 
 export {};

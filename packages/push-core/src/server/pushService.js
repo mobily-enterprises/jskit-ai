@@ -195,7 +195,25 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
     return Object.freeze({ devices: total, sent: sent.length, gone: gone.length, failed, skipped, logged: 0 });
   }
 
-  return Object.freeze({ readOverview, registerDevice, forgetDevice, removeDevice, updateSettings, send, close });
+  /**
+   * Updates or ends one of the app's iOS Live Activities from the server, with the push token the app sent for it
+   * (`mobile.liveActivities.pushTokens()`). Outside production it is logged, never sent.
+   * @param {{ token: string, environment?: "sandbox" | "production", event: "update" | "end", data: Record<string, unknown>, alert?: { title: string, body: string }, staleAt?: number, dismissAt?: number }} change
+   */
+  async function updateLiveActivity({ token, environment: apnsEnvironment = "production", ...change }) {
+    if (!String(token || "") || !["update", "end"].includes(change.event) || !change.data || typeof change.data !== "object") {
+      throw new TypeError("push.updateLiveActivity needs the activity's token, an event (\"update\" or \"end\") and data.");
+    }
+    if (apnsEnvironment !== "production" && apnsEnvironment !== "sandbox") throw new TypeError("A Live Activity's environment is sandbox or production.");
+    if (environment !== "production") {
+      logSideEffect(logger, environment, { kind: "push notification", summary: `the Live Activity ${change.event}`, details: { event: change.event } });
+      return Object.freeze({ status: "logged" });
+    }
+    if (!senders.apns) return Object.freeze({ status: "unconfigured" });
+    return senders.apns.sendLiveActivity({ token, environment: apnsEnvironment }, change);
+  }
+
+  return Object.freeze({ readOverview, registerDevice, forgetDevice, removeDevice, updateSettings, send, updateLiveActivity, close });
 }
 
 /** @param {Record<string, any>} device */

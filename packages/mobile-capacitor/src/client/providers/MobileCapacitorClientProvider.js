@@ -6,6 +6,11 @@ import { CAPACITOR_BRIDGE, nativePlugin } from "../native/pluginInterface.js";
 import { createGlobalCapacitorAppAdapter } from "../runtime/globalCapacitorAppAdapter.js";
 import { NO_APP_HEADERS, createCapacitorAwareFetch } from "../runtime/apiRequestClient.js";
 import { createMobileCapacitorRuntime } from "../runtime/mobileCapacitorRuntime.js";
+import { SHARE_TARGET, createShareIn } from "../native/shareIn.js";
+import { WIDGET_BRIDGE, createSharedStore } from "../native/sharedStore.js";
+import { LIVE_ACTIVITIES, createLiveActivities } from "../native/liveActivities.js";
+import { APP_SHORTCUTS, createAppShortcuts } from "../native/appShortcuts.js";
+import { createShareInbox } from "../runtime/shareIn.js";
 import { createCapacitorAwareOAuthLaunchClient } from "../runtime/oauthLaunchClient.js";
 
 const GLOBAL_FETCH_RESTORE_KEY = Symbol.for("jskit.mobile.capacitor.restoreFetch");
@@ -103,6 +108,23 @@ const MobileCapacitorClientProvider = defineProvider({
       appShell,
       // A device plugin the app installed, by its native name, for other packages' interfaces; null on the web.
       nativePlugin: (name) => nativePlugin(CAPACITOR_BRIDGE, name),
+      // A native file path (a photo, a scan, a shared file) as a URL the page can read.
+      fileUrl: (path) => CAPACITOR_BRIDGE.convertFileSrc(path),
+      // What other apps share into this one (`mobile.shareIn`); the runtime's share inbox holds it for the app's page.
+      shareIn: createShareIn({
+        plugin: nativePlugin(CAPACITOR_BRIDGE, SHARE_TARGET),
+        fileUrl: (path) => CAPACITOR_BRIDGE.convertFileSrc(path),
+        fetchImpl: (url) => globalThis.fetch(url),
+        logger: console
+      }),
+      // Small values for the app's widgets and intents (config.mobile.sharedStore: group, androidWidgets).
+      sharedStore: createSharedStore({
+        plugin: nativePlugin(CAPACITOR_BRIDGE, WIDGET_BRIDGE),
+        platform: appShell.platform,
+        settings: sharedStoreSettings()
+      }),
+      liveActivities: createLiveActivities({ plugin: nativePlugin(CAPACITOR_BRIDGE, LIVE_ACTIVITIES), platform: appShell.platform }),
+      appShortcuts: createAppShortcuts({ plugin: nativePlugin(CAPACITOR_BRIDGE, APP_SHORTCUTS) }),
       config,
       updateRequired: readonly(updateRequired),
       oauthLaunch: createCapacitorAwareOAuthLaunchClient({
@@ -127,6 +149,15 @@ const MobileCapacitorClientProvider = defineProvider({
   }
 });
 
+/** `config.mobile.sharedStore`: the App Group (and SharedPreferences name) and the Android widget providers. */
+function sharedStoreSettings() {
+  const settings = getClientAppConfig().mobile?.sharedStore || {};
+  return Object.freeze({
+    group: String(settings.group || ""),
+    androidWidgets: Object.freeze(Array.isArray(settings.androidWidgets) ? settings.androidWidgets.map(String) : [])
+  });
+}
+
 const MobileCapacitorRuntimeProvider = defineProvider({
   id: "mobile.capacitor.runtime.client",
   requires: {
@@ -138,7 +169,8 @@ const MobileCapacitorRuntimeProvider = defineProvider({
     shell: "client.shell"
   },
   provides: {
-    mobileRuntime: "client.mobile-runtime"
+    mobileRuntime: "client.mobile-runtime",
+    shareInbox: "client.mobile-share-in"
   },
   /**
    * @param {object} capabilities
@@ -148,7 +180,10 @@ const MobileCapacitorRuntimeProvider = defineProvider({
    * @param {{ placement: import("../types.js").MobilePlacementRuntime }} [capabilities.shell]
    */
   setup({ auth, mobile, router, shell }) {
+    const sharePath = String(getClientAppConfig().mobile?.shareIn?.path || "");
     return {
+      // Shares wait here for the app's page (config.mobile.shareIn.path), which takes them with takeShared().
+      shareInbox: createShareInbox({ shareIn: mobile.shareIn, router, path: sharePath.startsWith("/") && !sharePath.startsWith("//") ? sharePath : "" }),
       mobileRuntime: createMobileCapacitorRuntime({
         router,
         mobileConfig: getClientAppConfig().mobile || {},
@@ -156,7 +191,8 @@ const MobileCapacitorRuntimeProvider = defineProvider({
         appShell: mobile.appShell,
         placementRuntime: shell?.placement,
         authCallbackCompleter: auth?.mobileCallback,
-        authGuardRuntime: auth?.guard
+        authGuardRuntime: auth?.guard,
+        appShortcuts: mobile.appShortcuts
       })
     };
   },
@@ -172,6 +208,7 @@ const MobileCapacitorRuntimeProvider = defineProvider({
    * @param {{ outputs: { mobileRuntime: import("../types.js").MobileCapacitorRuntime } }} lifecycle
    */
   shutdown(_dependencies, { outputs }) {
+    outputs.shareInbox.stop();
     outputs.mobileRuntime.dispose();
   }
 });

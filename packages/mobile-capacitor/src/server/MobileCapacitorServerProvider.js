@@ -1,22 +1,27 @@
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { checkAppVersion, readVersionFloors } from "./versionFloor.js";
+import { readWellKnownFiles, registerWellKnownRoutes } from "./wellKnown.js";
 
 const MobileCapacitorServerProvider = defineProvider({
   id: "mobile.capacitor.server",
   requires: {
+    config: "runtime.config",
     env: "runtime.env",
     fastify: "runtime.fastify"
   },
   /**
    * @param {object} dependencies
+   * @param {import("@jskit-ai/kernel/server/types").RuntimeConfig} dependencies.config
    * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} dependencies.env
    * @param {import("@jskit-ai/kernel/server/types").RuntimeFastify} dependencies.fastify
    */
-  setup({ env, fastify }) {
+  setup({ config, env, fastify }) {
     const floors = readVersionFloors(env);
     fastify.addHook("onRequest", async (request) => {
       checkAppVersion(floors, request.headers);
     });
+    // Universal Links and App Links: apple-app-site-association and assetlinks.json.
+    registerWellKnownRoutes(fastify, readWellKnownFiles(config, env));
   }
 });
 

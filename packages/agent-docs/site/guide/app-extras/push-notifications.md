@@ -69,6 +69,14 @@ A send reads the people's devices and settings in a few statements however many 
 It answers `{ devices, sent, gone, failed, skipped, logged }`. Work that sends to many people runs as background work
 ([Data access: Background work](/guide/framework/data-access#background-work)), never inside one person's request.
 
+### Live Activities
+
+`push.updateLiveActivity({ token, environment, event, data, alert, staleAt, dismissAt })` updates (`event: "update"`)
+or ends (`"end"`) one of the app's iOS Live Activities through APNs' `liveactivity` push type, with the push token the
+app sent for it (`mobile.liveActivities.pushTokens()`); each update carries every value the activity's layout reads.
+It needs the APNs settings, and outside production it is logged, never sent
+([iOS Live Activity](/patterns/mobile/ios-live-activity)).
+
 ## The client
 
 `PushClientProvider` provides `client.push`, which a component reads with `usePushClient()`:

@@ -339,6 +339,17 @@ Describe one database table once (its fields, columns, ownership, search and sor
 - Examples: [example/](patterns/database/table-resource/example/)
 - Requires: `@jskit-ai/resource-core`
 
+## Android app shortcuts and widget
+
+App icon shortcuts (static and from the screens) and a Home Screen widget fed by the shared store.
+
+- Id: `mobile/android-app-actions`
+- Keywords: `android`, `app actions`, `app shortcuts`, `appwidget`, `home screen`, `mobile`, `quick actions`, `shortcuts`, `widget`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.71`
+- Read: [PATTERN.md](patterns/mobile/android-app-actions/PATTERN.md)
+- Examples: [example/](patterns/mobile/android-app-actions/example/)
+- Requires: `@capacitor/android`, `@capawesome/capacitor-app-shortcuts`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
+
 ## Capacitor Android application
 
 Wrap a JSKIT web application in a Capacitor Android shell using native Capacitor and Android commands.
@@ -350,6 +361,17 @@ Wrap a JSKIT web application in a Capacitor Android shell using native Capacitor
 - Examples: [example/](patterns/mobile/android-application/example/)
 - Requires: `@capacitor/android`, `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@jskit-ai/mobile-capacitor`
 
+## iOS App Intents and Shortcuts
+
+App Intents that Siri, Shortcuts and Spotlight run, answered from the shared store or opening one of the app's pages.
+
+- Id: `mobile/ios-app-intents`
+- Keywords: `app intents`, `ios`, `iphone`, `mobile`, `shortcuts`, `siri`, `spotlight`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.71`
+- Read: [PATTERN.md](patterns/mobile/ios-app-intents/PATTERN.md)
+- Examples: [example/](patterns/mobile/ios-app-intents/example/)
+- Requires: `@capacitor/ios`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
+
 ## Capacitor iOS application
 
 Wrap a JSKIT web application in a Capacitor iOS shell using native Capacitor and Xcode commands.
@@ -360,6 +382,39 @@ Wrap a JSKIT web application in a Capacitor iOS shell using native Capacitor and
 - Read: [PATTERN.md](patterns/mobile/ios-application/PATTERN.md)
 - Examples: [example/](patterns/mobile/ios-application/example/)
 - Requires: `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@capacitor/ios`, `@jskit-ai/mobile-capacitor`
+
+## iOS Live Activity
+
+A Live Activity on the Lock Screen and in the Dynamic Island, started by the app and updated by the app or the server.
+
+- Id: `mobile/ios-live-activity`
+- Keywords: `activitykit`, `dynamic island`, `ios`, `iphone`, `live activity`, `lock screen`, `mobile`, `push`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.71`
+- Read: [PATTERN.md](patterns/mobile/ios-live-activity/PATTERN.md)
+- Examples: [example/](patterns/mobile/ios-live-activity/example/)
+- Requires: `@capacitor/ios`, `@capgo/capacitor-live-activities`, `@jskit-ai/mobile-capacitor`, `@jskit-ai/push-core`
+
+## iOS share extension
+
+Let people share files, images, links and text from other apps into a JSKIT iOS app, arriving as an upload.
+
+- Id: `mobile/ios-share-extension`
+- Keywords: `app group`, `extension`, `ios`, `iphone`, `mobile`, `share`, `share sheet`, `upload`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.71`
+- Read: [PATTERN.md](patterns/mobile/ios-share-extension/PATTERN.md)
+- Examples: [example/](patterns/mobile/ios-share-extension/example/)
+- Requires: `@capacitor/ios`, `@capgo/capacitor-share-target`, `@jskit-ai/mobile-capacitor`
+
+## iOS widget
+
+A WidgetKit Home Screen widget fed by what the app's screens write to a shared store.
+
+- Id: `mobile/ios-widget`
+- Keywords: `app group`, `home screen`, `ios`, `iphone`, `mobile`, `shared store`, `widget`, `widgetkit`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.71`
+- Read: [PATTERN.md](patterns/mobile/ios-widget/PATTERN.md)
+- Examples: [example/](patterns/mobile/ios-widget/example/)
+- Requires: `@capacitor/ios`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
 
 ## Realtime application
 

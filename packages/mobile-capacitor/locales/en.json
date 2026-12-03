@@ -26,6 +26,12 @@
         "action": "Update",
         "opening": "Opening the store…",
         "failed": "The store didn't open. Open it yourself and update the app."
+      },
+      "wellKnown": {
+        "unconfigured": "This app's link file is not configured."
+      },
+      "sharedStore": {
+        "tooLarge": "The value for {key} is over {maxKb} KB; widgets read small values only."
       }
     }
   }

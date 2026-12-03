@@ -40,7 +40,12 @@
         ]
       },
       "client": {
-        "providers": []
+        "providers": [
+          {
+            "entrypoint": "src/client/UploadsNativeSourceProvider.js",
+            "export": "UploadsNativeSourceProvider"
+          }
+        ]
       }
     },
     "metadata": {
@@ -83,6 +88,20 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.40"
+    "@jskit-ai/kernel": "0.2.40",
+    "@capacitor/camera": "^9.0.0",
+    "@capgo/capacitor-document-scanner": "^9.0.0",
+    "@capgo/capacitor-file-picker": "^9.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@capacitor/camera": {
+      "optional": true
+    },
+    "@capgo/capacitor-document-scanner": {
+      "optional": true
+    },
+    "@capgo/capacitor-file-picker": {
+      "optional": true
+    }
   }
 }

@@ -1,4 +1,4 @@
-// The types of store-purchases-web's `client.storePurchases` capability.
+// The types of store-purchases-web's `client.store-purchases` capability.
 
 /** @typedef {ReturnType<typeof import("./StorePurchasesClientProvider.js").createStorePurchasesClient>} StorePurchasesClient */
 

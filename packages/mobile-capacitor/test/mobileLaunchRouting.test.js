@@ -256,3 +256,20 @@ test("normalizeIncomingAppUrl compares allowed origins by their normalised HTTP 
   );
   assert.equal(normalizeIncomingAppUrl("ftp://app.example.com/w/acme", config), "");
 });
+
+test("registerMobileLaunchRouting opens a web link to a page the app lacks in the browser, and routes a known one", async () => {
+  const replaceCalls = [];
+  const opened = [];
+  const runtime = registerMobileLaunchRouting({
+    ...LAUNCH_ROUTING_DOUBLES,
+    router: { currentRoute: { value: { fullPath: "/home" } }, async replace(target) { replaceCalls.push(target); } },
+    mobileConfig: { enabled: true, auth: { customScheme: "convict", appLinkDomains: ["app.example.com"] } },
+    isKnownPath: (path) => path.startsWith("/w/"),
+    openInBrowser: async (url) => opened.push(url)
+  });
+  assert.equal(await runtime.applyIncomingUrl("https://app.example.com/pricing?plan=pro", "launch-event"), "");
+  assert.deepEqual(opened, ["https://app.example.com/pricing?plan=pro"]);
+  assert.equal(await runtime.applyIncomingUrl("https://app.example.com/w/acme", "launch-event"), "/w/acme");
+  assert.equal(await runtime.applyIncomingUrl("convict://pricing", "launch-event"), "/pricing", "the app's own scheme goes to its router");
+  assert.deepEqual(replaceCalls, ["/w/acme", "/pricing"]);
+});

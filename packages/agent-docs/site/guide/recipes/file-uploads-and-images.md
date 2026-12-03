@@ -96,6 +96,28 @@ one:
 - **Client, documents:** a file input whose `FormData` goes through the app's
   JSKIT HTTP client, which sends a `FormData` body as it is; the list of
   attachments is an ordinary `useList()` or CRUD list.
+- **Inside a phone app** (an app built with
+  [Mobile Capacitor](/guide/app-extras/mobile-capacitor)), the same fields take
+  files from the phone's own sources. `@jskit-ai/uploads-runtime`'s
+  `UploadsNativeSourceProvider` gives the page its `uploads.nativeSource`:
+  the camera and the system photo picker (`@capacitor/camera`, no full library
+  permission), document scanning (`@capgo/capacitor-document-scanner`) and the
+  document picker (`@capgo/capacitor-file-picker`), each present only when the
+  app installed its plugin (^9). An image field's runtime answers them as
+  `nativeSources` (`"camera"`, `"photos"`, `"scan"`, `"files"`); offer a button
+  for each that calls `pickFrom(source)`, which adds the chosen files to the
+  same Uppy, so its type, size and count checks, the editor and the upload are
+  the web's. A document field calls `getNativeSource().pick(source, { accept,
+  multiple })` and puts the `File` objects it answers into its `FormData`.
+  The app's `Info.plist` names why it uses the camera
+  (`NSCameraUsageDescription`). Uploads go through JSKIT's HTTP client, so they
+  carry the app's session.
+- **Shared into the app:** with `@capgo/capacitor-share-target`, what another
+  app shares (Android's `SEND` intent; on iOS, the
+  [share extension pattern](/patterns/mobile/ios-share-extension)) waits in
+  `mobile-capacitor`'s share inbox (`client.mobile-share-in`), which opens the
+  app's page at `config.mobile.shareIn.path`. That page calls `takeShared()`
+  once and hands `files` to its upload field.
 - **Refusals** carry their field error from `buildUploadFieldError`, shown
   beside the control; a lost connection is reported through JSKIT's request
   recovery.
@@ -120,4 +142,5 @@ and never against a real bucket: tests use `JSKIT_STORAGE_DRIVER=memory`.
 
 - The bucket and its access key for staging and production when the app runs
   on more than one server.
-- Uploading real photos from their own phones.
+- Uploading real photos from their own phones: the camera, the photo picker,
+  a scan, the document picker, and sharing a photo and a PDF into the app.

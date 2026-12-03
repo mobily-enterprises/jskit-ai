@@ -4,6 +4,12 @@ import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeHttpOrigin } from "@jskit-ai/kernel/shared/support/returnToPath";
 import { pageLocation } from "../browser.js";
 
+function everyPathKnown() {
+  return true;
+}
+
+async function openNothing() {}
+
 /** The logger launch routing reports to when the application gives it none. */
 const SILENT_LAUNCH_LOGGER = Object.freeze({
   info() {},
@@ -127,6 +133,8 @@ function normalizeIncomingAppUrl(url = "", mobileConfig, { currentOrigin = "", a
  * @param {string} [options.currentOrigin]
  * @param {string | string[]} [options.allowedHttpOrigins]
  * @param {import("../types.js").MobileLaunchLogger} [options.logger]
+ * @param {(path: string) => boolean} [options.isKnownPath] Whether the app has a route for a path.
+ * @param {(url: string) => Promise<unknown>} [options.openInBrowser] Opens a web address in the system browser.
  */
 function registerMobileLaunchRouting({
   router,
@@ -136,7 +144,9 @@ function registerMobileLaunchRouting({
   resolveTargetPath,
   currentOrigin = pageLocation().origin,
   allowedHttpOrigins = [],
-  logger = SILENT_LAUNCH_LOGGER
+  logger = SILENT_LAUNCH_LOGGER,
+  isKnownPath = everyPathKnown,
+  openInBrowser = openNothing
 }) {
   const resolvedMobileConfig = resolveMobileConfig({
     mobile: mobileConfig
@@ -148,6 +158,13 @@ function registerMobileLaunchRouting({
       allowedHttpOrigins
     });
     if (!normalizedTargetPath) {
+      return "";
+    }
+    // A web link (Universal Link, App Link) to a page the app does not have opens that page in the system browser;
+    // the app's own scheme always goes to its router, which answers an unknown path itself.
+    if (/^https?:/iu.test(String(url)) && !isKnownPath(normalizedTargetPath)) {
+      await openInBrowser(String(url));
+      logger.info({ reason, url: String(url) }, "Mobile launch routing opened a web link the app has no page for in the browser.");
       return "";
     }
 
