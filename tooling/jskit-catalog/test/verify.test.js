@@ -5,6 +5,7 @@
 // same rule for a CI run, through an artifact GitHub keeps.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
@@ -394,6 +395,29 @@ test("the jskit verify command runs each part as npm run <part>, and the second 
   const refused = cli();
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /jskitVerify\.parts names missing, which package\.json's scripts lack/u);
+});
+
+test("a jskitRelease.manifests folder without a package.json fails jskit check, and verify at its check, before any part", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-verify-missing-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const log = path.join(root, "parts.log");
+  const app = await repository(root, "app", {
+    ".gitignore": "node_modules/\n",
+    "package.json": `${JSON.stringify({ name: "app", private: true, jskitRelease: { manifests: ["modules/gone"] },
+      scripts: { first: `node -e "require('fs').appendFileSync(process.env.PARTS_LOG, 'first\\\\n')"`, verify: "jskit verify" },
+      jskitVerify: { parts: ["first"] } }, null, 2)}\n`,
+    "package-lock.json": `${JSON.stringify({ name: "app", lockfileVersion: 3, packages: { "": { name: "app" } } }, null, 2)}\n`
+  });
+  const cli = (...args) => spawnSync(process.execPath, [CLI_PATH, ...args], { cwd: app, encoding: "utf8", env: { ...process.env, PARTS_LOG: log } });
+  const refusal = /package\.json jskitRelease\.manifests names modules\/gone, which holds no package\.json: .*Remove the entry, or restore the module's package\.json\./u;
+  const checked = cli("check");
+  assert.equal(checked.status, 1);
+  assert.match(checked.stderr, refusal);
+  const verified = cli("verify");
+  assert.equal(verified.status, 1);
+  assert.match(verified.stdout, refusal);
+  assert.match(verified.stdout, /jskit verify: the JSKIT check \(jskit check\) failed: no part ran, nothing recorded\./u);
+  assert.equal(existsSync(log), false, "no part ran");
 });
 
 test("a CI pass is named by the project's tree and the commits it checked out", () => {

@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { copyFixtureTemplate, fixtureTemplate, publicationFixture } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
-import { discoverReleasePackages, validateReleaseState } from "../src/release.mjs";
+import { discoverManifests, discoverReleasePackages, validateReleaseState } from "../src/release.mjs";
 
 test("a root package and its file: dependency release together in dependency order", async t => {
   const f = await publicationFixture(t, "file-linked");
@@ -507,6 +508,90 @@ test("pin sets a catalog app's catalog and every JSKIT entry in its root and wor
   assert.equal(repeat.status, 0, repeat.stderr);
   assert.match(repeat.stdout, /pins already match the released versions/u);
   assert.equal(git("rev-parse", "HEAD").toString(), git("ls-remote", "origin", "refs/heads/main").toString().split("\t")[0] + "\n", "nothing committed");
+});
+
+test("pin moves the JSKIT entries of a catalog app's module that only a file: dependency names", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.addPackage("@jskit-ai/jskit-catalog", { files: ["catalog", "scripts"] });
+  f.regenerate();
+  const { consumer, git } = await catalogApp(f);
+  const root = JSON.parse(await readFile(path.join(consumer, "package.json"), "utf8"));
+  root.dependencies["local-lib"] = "file:./vendor/local-lib";
+  await writeFile(path.join(consumer, "package.json"), JSON.stringify(root, null, 2) + "\n");
+  await mkdir(path.join(consumer, "vendor/local-lib"), { recursive: true });
+  await writeFile(path.join(consumer, "vendor/local-lib/package.json"),
+    JSON.stringify({ name: "local-lib", private: true, dependencies: { "@jskit-ai/b": "0.9.0" } }, null, 2) + "\n");
+  git("add", "."); git("commit", "-m", "A module only a file: dependency names"); git("push", "origin", "main");
+  const dry = f.run(["pin", "--from", f.repo, "--dry-run"], {}, consumer);
+  assert.equal(dry.status, 0, dry.stderr);
+  assert.ok(dry.stdout.split("\n").includes("app: vendor/local-lib/package.json: dependencies.@jskit-ai/b 0.9.0 -> 1.0.0"), dry.stdout);
+});
+
+// A release publishes the packages that changed; the catalog lists the others at their earlier versions. The pin moves
+// an entry that is not the catalog's version, whichever it is, and names no entry that already is.
+test("pin of a release that moves only some packages moves those, and leaves an entry already at the catalog's version", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.addPackage("@jskit-ai/jskit-catalog", { files: ["catalog", "scripts"] });
+  for (const name of ["@jskit-ai/a", "@jskit-ai/jskit-catalog"]) {
+    const record = f.packages.find(entry => entry.name === name);
+    record.packageJson.version = "1.0.1";
+    await writeFile(path.join(record.dir, "package.json"), JSON.stringify(record.packageJson) + "\n");
+  }
+  f.regenerate();
+  const { consumer } = await catalogApp(f);
+  const file = path.join(consumer, "modules/x/package.json");
+  const module = JSON.parse(await readFile(file, "utf8"));
+  module.dependencies["@jskit-ai/b"] = "1.0.0";
+  await writeFile(file, JSON.stringify(module, null, 2) + "\n");
+  const dry = f.run(["pin", "--from", f.repo, "--dry-run"], {}, consumer);
+  assert.equal(dry.status, 0, dry.stderr);
+  const lines = dry.stdout.split("\n");
+  for (const line of ["package.json: dependencies.@jskit-ai/a ^0.9.0 -> 1.0.1", "package.json: devDependencies.@jskit-ai/jskit-catalog 0.9.0 -> 1.0.1",
+    "modules/x/package.json: optionalDependencies.@jskit-ai/a ~0.9.1 -> 1.0.1"]) {
+    assert.ok(lines.includes(`app: ${line}`), `${line}\n${dry.stdout}`);
+  }
+  assert.doesNotMatch(dry.stdout, /@jskit-ai\/b/u, "b, unchanged in this release and already the catalog's 1.0.0, is not touched");
+});
+
+test("pin refuses a release whose catalog was not regenerated for it, before changing anything", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.addPackage("@jskit-ai/jskit-catalog", { files: ["catalog", "scripts"] });
+  f.regenerate();
+  const record = f.packages.find(entry => entry.name === "@jskit-ai/a");
+  record.packageJson.version = "1.0.1";
+  await writeFile(path.join(record.dir, "package.json"), JSON.stringify(record.packageJson) + "\n");
+  const { consumer, git } = await catalogApp(f);
+  const refused = f.run(["pin", "--from", f.repo, "--no-commit"], {}, consumer);
+  assert.notEqual(refused.status, 0, refused.stdout);
+  assert.match(refused.stderr, /catalog\/packages\.json lists @jskit-ai\/a@1\.0\.0, which the release's packages do not have: the checkout's catalog was not regenerated for this release, so the pin moved nothing\./u);
+  assert.equal((await f.calls()).filter(call => call.args[0] === "install").length, 0, "nothing installed");
+  assert.equal(git("status", "--porcelain").toString(), "", "nothing changed");
+});
+
+// The pin, jskit update and jskit check read one module set: the root, its workspaces (with ! exclusions and ** patterns),
+// its jskitRelease.manifests folders and the folders its file: dependencies name inside it, never a build, dist, tmp,
+// coverage, node_modules or dot folder that a pattern matches.
+test("the release's manifests are the catalog's modules of the same repository", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-release-modules-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const write = async (folder, manifest) => {
+    await mkdir(path.join(root, folder), { recursive: true });
+    await writeFile(path.join(root, folder, "package.json"), JSON.stringify({ private: true, ...manifest }) + "\n");
+  };
+  await write(".", { name: "app", workspaces: ["packages/*", "apps/**", "!packages/skipped"], jskitRelease: { manifests: ["composed/*"] },
+    dependencies: { "local-lib": "file:./vendor/local-lib", outside: "file:../outside" } });
+  for (const folder of ["packages/a", "packages/skipped", "packages/dist", "packages/build", "packages/tmp", "packages/coverage",
+    "packages/.hidden", "apps/web", "apps/web/client", "apps/web/node_modules/x", "composed/z", "composed/dist"]) {
+    await write(folder, { name: folder.replaceAll("/", "-") });
+  }
+  await write("vendor/local-lib", { name: "local-lib", dependencies: { deeper: "file:../deeper" } });
+  await write("vendor/deeper", { name: "deeper" });
+  const relative = file => path.relative(root, file).split(path.sep).join("/");
+  const { appManifests } = await import("../../jskit-catalog/scripts/project-packages.mjs");
+  const catalog = (await appManifests(root)).map(relative).sort();
+  assert.deepEqual(catalog, ["apps/web/client/package.json", "apps/web/package.json", "composed/z/package.json", "package.json",
+    "packages/a/package.json", "vendor/deeper/package.json", "vendor/local-lib/package.json"]);
+  assert.deepEqual((await discoverManifests(root)).map(manifest => relative(manifest.packageJsonPath)).sort(), catalog);
 });
 
 test("pin refuses a catalog app's JSKIT package the released catalog does not list, before changing anything", async t => {

@@ -13,6 +13,7 @@ import {
   checkProject,
   checkInstalledGraph,
   collectLockInstallations,
+  appManifests,
   discoverProjectManifests,
   planProjectUpdate,
   updateProject
@@ -1202,6 +1203,41 @@ test("the check refuses each JSKIT entry that is not a copy of the root's catalo
       name: "reports", private: true, dependencies: { "@jskit-ai/shell-web": "0.1.4" }
     });
     assert.match((await checkProject({ projectRoot, catalog: CATALOG })).issues.join("\n"), /^package\.json declares no @jskit-ai\/jskit-catalog/mu);
+  });
+});
+
+// A folder the app installs through a `file:` dependency inside it is one of its modules, as a workspace is: the check
+// reads its JSKIT entries and the update writes them, followed from module to module; a `file:` outside the app is not.
+test("a module only a file: dependency names is one of the app's modules, checked and written like a workspace", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app", private: true, workspaces: ["modules/*"],
+      dependencies: { "local-lib": "file:./vendor/local-lib", outside: "file:../outside" },
+      devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" }
+    });
+    await writeJson(path.join(projectRoot, "vendor/local-lib/package.json"), {
+      name: "local-lib", private: true, dependencies: { "@jskit-ai/shell-web": "0.1.3", deeper: "file:../deeper" }
+    });
+    await writeJson(path.join(projectRoot, "vendor/deeper/package.json"), {
+      name: "deeper", private: true, dependencies: { "@jskit-ai/shell-web": "^0.1.4" }
+    });
+    const relative = (file) => path.relative(projectRoot, file).split(path.sep).join("/");
+    assert.deepEqual((await appManifests(projectRoot)).map(relative),
+      ["package.json", "vendor/deeper/package.json", "vendor/local-lib/package.json"]);
+    const checked = await checkProject({ projectRoot, catalog: CATALOG });
+    const issue = (pattern) => checked.issues.find((entry) => pattern.test(entry)) ||
+      assert.fail(`no issue matches ${pattern}:\n${checked.issues.join("\n")}`);
+    assert.match(issue(/^vendor\/local-lib\/package\.json#dependencies\.@jskit-ai\/shell-web is 0\.1\.3; expected 0\.1\.4\./u),
+      /npm run jskit:update/u);
+    issue(/^vendor\/deeper\/package\.json#dependencies\.@jskit-ai\/shell-web is \^0\.1\.4; expected 0\.1\.4\./u);
+    // As a composed module, it loads only through the app: the check's other rules read the root and workspaces.
+    assert.deepEqual(checked.manifests.map(({ absolutePath }) => relative(absolutePath)), ["package.json"]);
+    const plan = await planProjectUpdate({ projectRoot, catalog: CATALOG });
+    assert.deepEqual(plan.manifests.map(relative), ["package.json", "vendor/deeper/package.json", "vendor/local-lib/package.json"]);
+    assert.deepEqual(plan.updates.map(({ manifest, changes }) => [relative(manifest.absolutePath), changes]).filter(([file]) => file !== "package.json"), [
+      ["vendor/deeper/package.json", ["dependencies.@jskit-ai/shell-web ^0.1.4 -> 0.1.4"]],
+      ["vendor/local-lib/package.json", ["dependencies.@jskit-ai/shell-web 0.1.3 -> 0.1.4"]]
+    ]);
   });
 });
 
