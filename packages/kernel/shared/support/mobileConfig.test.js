@@ -30,7 +30,7 @@ test("normalizeMobileConfig normalizes the mobile config contract", () => {
     android: {
       packageName: "com.example.convict",
       minSdk: "28",
-      targetSdk: "35",
+      targetSdk: "36",
       versionCode: "4",
       versionName: "2.0.0"
     }
@@ -52,14 +52,16 @@ test("normalizeMobileConfig normalizes the mobile config contract", () => {
     android: {
       packageName: "com.example.convict",
       minSdk: 28,
-      targetSdk: 35,
+      targetSdk: 36,
       versionCode: 4,
       versionName: "2.0.0"
     }
   });
 });
 
-test("normalizeMobileConfig applies defaults for missing fields", () => {
+// Capacitor 8's Android template builds for minSdkVersion 24 and targetSdkVersion 36, which is also Google Play's floor for
+// new apps and updates since 31 August 2026.
+test("normalizeMobileConfig applies Capacitor 8's Android defaults, and the other defaults, for missing fields", () => {
   const mobileConfig = normalizeMobileConfig({
     auth: {
       appLinkDomains: "app.example.com"
@@ -87,8 +89,8 @@ test("normalizeMobileConfig applies defaults for missing fields", () => {
     },
     android: {
       packageName: "",
-      minSdk: 26,
-      targetSdk: 35,
+      minSdk: 24,
+      targetSdk: 36,
       versionCode: 1,
       versionName: "1.0.0"
     }
