@@ -256,6 +256,8 @@
           <div class="assistant-transcript__message assistant-transcript__message--assistant">
             <div v-if="entry.message.withdrawnDraft" class="assistant-transcript__withdrawn">
               <v-btn
+                :id="`${draftDomId(entry)}-toggle`"
+                :aria-controls="draftExpanded(entry) ? draftDomId(entry) : undefined"
                 :aria-expanded="draftExpanded(entry)"
                 :append-icon="draftExpanded(entry) ? '$collapse' : '$expand'"
                 class="assistant-transcript__withdrawn-toggle"
@@ -267,10 +269,16 @@
               >
                 {{ t("jskit.assistant.transcript.withdrawn.draft") }}
               </v-btn>
-              <div v-if="draftExpanded(entry)" class="assistant-transcript__withdrawn-draft">
+              <div
+                v-if="draftExpanded(entry)"
+                :id="draftDomId(entry)"
+                :aria-labelledby="`${draftDomId(entry)}-toggle`"
+                class="assistant-transcript__withdrawn-draft"
+                role="region"
+              >
                 <LongTextPreviewBlocks :blocks="entry.message.withdrawnDraft.blocks" @link-click="handleLongTextLinkClick" />
               </div>
-              <p class="assistant-transcript__withdrawn-reason">
+              <p v-if="entry.message.blocks.length" class="assistant-transcript__withdrawn-reason">
                 {{ t(entry.message.withdrawnDraft.reason, { name: entry.message.assistantLabel || entry.turn.assistantLabel || assistantName }) }}
               </p>
             </div>
@@ -342,7 +350,7 @@
 <script setup>
 import AssistantMessageAttachments from "./AssistantMessageAttachments.vue";
 import AssistantConversationStatus from "./AssistantConversationStatus.vue";
-import { computed, ref, watch } from "vue";
+import { computed, ref, useId, watch } from "vue";
 import LongTextInlineParts from "./LongTextInlineParts.vue";
 import LongTextPreviewBlocks from "./LongTextPreviewBlocks.vue";
 import AssistantProgress from "./AssistantProgress.vue";
@@ -441,6 +449,7 @@ const bottomElement = ref(null);
 const expandedUserMessages = ref(new Set());
 // The withdrawn drafts the person opened, by turn and message.
 const expandedDrafts = ref(new Set());
+const transcriptId = useId();
 const isWorking = computed(() => props.working ?? props.turns.some(turn => turn.pending));
 const { clearDisplayCache, displayEntries } = useTranscriptEntries(props);
 
@@ -474,6 +483,11 @@ function toggleExpandedKey(expandedKeys, key) {
 
 function draftKey(entry) {
   return `${entry.turn.turnId}:${entry.message.messageId}`;
+}
+
+// The open draft's region, named by its line's button: unique on the page, as two transcripts may show one turn.
+function draftDomId(entry) {
+  return `${transcriptId}-draft-${draftKey(entry)}`.replace(/[^\w-]/gu, "-");
 }
 
 function draftExpanded(entry) {

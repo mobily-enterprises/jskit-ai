@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The conversation guide says a reply a check sends back leaves the turn's answer the moment it is sent back, so a stopped, timed-out or failed turn saves its failure, never the draft, and that a rewrite with no words fails with `assistant.conversation.rewriteEmpty`.
+
 - The conversation guide says how a stopped turn names who stopped it and when, the same for every engine: the Stop request's signed-in person and the stop's UTC moment (`assistant.conversation.stoppedBy`), or the application, its shutdown or its time limit (`cancel(input, { timeLimit: true })`), and that a browser shows the time in its viewer's time zone.
 
 - The conversation guide's application tools say that a reply a check sends back stays with its redo as `withdrawn: { text, check }`, shown as a collapsed "Withdrawn draft" line with why it was rewritten, never an answer of its own or in a later turn's model input, and that an API client's `answerChecks: false` turns the checks off. The assistant guide shows `assistantServer.<surface>.answerChecks`.

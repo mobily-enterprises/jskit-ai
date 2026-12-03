@@ -48,6 +48,7 @@ const STATE_ERROR_MESSAGES = Object.freeze([
     messageCode: "assistant.conversation.progressUnsaved" },
   { message: "The conversation request exceeded its time limit.", messageCode: "assistant.conversation.requestTimedOut" },
   { message: "Work stopped.", messageCode: "assistant.conversation.workStopped" },
+  { message: "The answer a check sent back was rewritten without any words to show.", messageCode: "assistant.conversation.rewriteEmpty" },
   { message: "Stopped by user.", messageCode: "assistant.conversation.stoppedByUser" }
 ]);
 

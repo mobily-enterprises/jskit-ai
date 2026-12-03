@@ -183,7 +183,9 @@ function createSqlConversationStorage({ conversationsRepository, messagesReposit
         const { role, text, at, attachments, withdrawn, messageId, ...fields } = message;
         const isAuthored = ["user", "system"].includes(role);
         // Attachments and a withdrawn draft are the row's own metadata, as the conversation's message list reads them.
-        const metadata = { ...previous?.metadata, ...(isAuthored ? { surfaceId: conversation.surfaceId } : {}), ...(attachments ? { attachments } : {}),
+        // A message that replaces the row carries only its own draft.
+        const { withdrawn: _replacedDraft, ...kept } = previous?.metadata || {};
+        const metadata = { ...kept, ...(isAuthored ? { surfaceId: conversation.surfaceId } : {}), ...(attachments ? { attachments } : {}),
           ...(withdrawn ? { withdrawn } : {}),
           conversationRuntime: { turnId, ...fields, ...(!isAuthored && messageId ? { messageId } : {}),
             ...(isAuthored ? { turnMetadata } : {}) } };

@@ -122,6 +122,7 @@ Local functions
 - `userMessageExpanded(turn = {})`
 - `toggleExpandedKey(expandedKeys, key)`
 - `draftKey(entry)`
+- `draftDomId(entry)`
 - `draftExpanded(entry)`
 - `toggleDraft(entry)`
 - `toggleUserMessage(turn = {})`

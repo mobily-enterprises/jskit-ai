@@ -333,6 +333,7 @@
         "progressUnsaved": "Conversation progress could not be saved. Restore access to its storage before continuing.",
         "requestTimedOut": "The conversation request exceeded its time limit.",
         "workStopped": "Work stopped.",
+        "rewriteEmpty": "The answer a check sent back was rewritten without any words to show.",
         "stoppedBy": "Stopped by {name} at {time}.",
         "stoppedByApplication": "Stopped by the application at {time}.",
         "stoppedOnClose": "Stopped at {time}, when the application shut down.",

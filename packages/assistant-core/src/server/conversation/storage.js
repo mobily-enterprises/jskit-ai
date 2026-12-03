@@ -373,7 +373,9 @@ export function createConversationStorage({ readRecord, writeRecord, deleteRecor
           const removals = orderedReplies(turn).flatMap((reply, position) => position ? [{ role: "assistant",
             ...(reply.messageId ? { messageId: reply.messageId } : {}), position, added: reply.transcriptRevision?.added ?? 0, removed: revision }] : []);
           turn.messages = turn.messages.filter((entry) => entry.role !== "assistant");
-          const replacement = stampMessage(previous || null, unstampedMessage({ ...previous, ...structuredClone(message), at: previous?.at || message.at }));
+          // The replacement carries only its own withdrawn draft, never the one of the answer it replaces.
+          const { withdrawn: _replacedDraft, ...replaced } = previous || {};
+          const replacement = stampMessage(previous || null, unstampedMessage({ ...replaced, ...structuredClone(message), at: previous?.at || message.at }));
           const kept = [...previous?.transcriptRemovals || [], ...removals];
           if (kept.length) replacement.transcriptRemovals = kept;
           if (removals.length) stamped = true;

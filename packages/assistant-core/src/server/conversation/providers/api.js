@@ -18,6 +18,8 @@ const CHECKS = checkTexts(APP);
 // would fail long before compaction began, while sized for 128k a larger window only
 // compacts sooner. The former character cap was about 64k tokens of history.
 const CONTEXT_TOKENS = 128_000;
+// A reply a check sent back whose rewrite has no words to show: the turn fails with this, rather than keep the draft.
+const REWRITE_EMPTY = "The answer a check sent back was rewritten without any words to show.";
 const OUTPUT_LIMIT = "The assistant exceeded the configured response limit.";
 const PROGRESS_LIMIT = "Application tool progress text exceeds the configured API limit.";
 
@@ -393,10 +395,18 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       // A check sends the reply back once, carrying on from its own steps. Its streamed answer stays on
       // screen until the redo's first message takes its place, carrying it as the withdrawn draft.
       let check = "";
+      // The reply's answer leaves the turn's answer the moment it is sent back, or when a stop or a failure ends its
+      // check: the message shown in its place keeps it as the withdrawn draft and no words, so a turn no rewrite
+      // completes saves its failure, never the draft as its answer, and no later model input reads it.
+      async function withdraw(name) {
+        if (!answer) return;
+        replacing = { id: answer, step: "", withdrawn: Object.freeze({ text: answerText, check: name }) };
+        answer = "";
+        await onMessage({ id: replacing.id, outputId: replacing.id, role: "assistant", text: "", complete: false, withdrawn: replacing.withdrawn });
+      }
       async function carryOn(name, note) {
         check = name;
-        if (answer) replacing = { id: answer, step: "", withdrawn: Object.freeze({ text: answerText, check: name }) };
-        answer = "";
+        await withdraw(name);
         const steps = withoutClosingWords(transcript);
         const next = await pass([...messages, ...steps.map(clipOldResult), { role: "user", content: note }]);
         ({ text, unfinished } = next);
@@ -408,12 +418,20 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
       // The engine's own account of a reply that stopped early already says where it got to.
       else if (working && !account && stoppedShort(text.trim())) await carryOn("stoppedShort", CHECKS.stoppedShort);
       if (!check && working && reportsActions(text)) {
-        const claims = await unsupportedClaims({ model, reply: text, record: toolRecord(transcript, [], APP), transcript });
-        stopped.throwIfAborted();
+        let claims;
+        try {
+          claims = await unsupportedClaims({ model, reply: text, record: toolRecord(transcript, [], APP), transcript });
+          stopped.throwIfAborted();
+        } catch (error) {
+          // Stopped, or out of time, before its claims were checked: it is no answer the turn may keep.
+          await withdraw("unchecked");
+          throw error;
+        }
         if (claims.length) await carryOn("unsupported", CHECKS.unsupported(claims));
       }
       text = withoutMarkup(text);
       if (text.length > maximumOutput) throw new Error(OUTPUT_LIMIT);
+      if (check && !text) throw new Error(REWRITE_EMPTY);
       if (text) await publish({ id: answer || label(), role: "assistant", text, complete: true });
       return { metadata: { ...(unfinished ? { unfinished } : {}), ...(check ? { check } : {}) } };
     }

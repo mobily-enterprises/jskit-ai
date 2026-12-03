@@ -644,6 +644,10 @@ Exports
 Exports
 - None
 
+### `migrations/assistant_transcripts_withdrawn_drafts.cjs`
+Exports
+- None
+
 ### `migrations/assistant_turn_requests-collation.cjs`
 Exports
 - None

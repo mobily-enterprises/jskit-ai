@@ -2603,6 +2603,16 @@ why it was rewritten in plain words: raw markup, stopping at announcing what the
 assistant would do next, or saying things the assistant had not looked up. A
 reply the person never saw, such as one that was only markup, carries none.
 
+The reply leaves the turn's answer the moment it is sent back: the message shown
+in its place has no words until the rewrite's arrive, and the transcript says
+it was rewritten only once they do. A turn that stops, runs out of time or fails
+before a rewrite takes its place saves that failure and no answer, never the
+draft; so does one stopped while its claims are being checked. A failed call in
+the rewrite ends it with the engine's account, as any reply's does, and a rewrite
+with no words to show fails the reply with "The answer a check sent back was
+rewritten without any words to show." (`assistant.conversation.rewriteEmpty`).
+An answer that replaces another later carries only its own draft.
+
 The checks are on by default. An application's API client turns them off with
 `answerChecks: false` on the client its `apiClientFactory.resolveClient`
 returns, beside its `effort` (an assistant surface's
