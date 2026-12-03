@@ -51,12 +51,7 @@
 
 ## Deployment
 
-- Runtimes: `nodejs`
-- Recreate on restore: `node_modules`
-- Prepare `Install dependencies`: `npm` `ci`
-- Build `Build documentation`: `npm` `run` `docs:build`
-- Artifact: `packages/agent-docs/site/.vitepress/dist`
-- Deployment owner: `.github/workflows/verify.yml`
+- Production: managed by `GitHub Pages` at `https://mobily-enterprises.github.io/jskit-ai/`
 
 ## Outputs
 
