@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "../../../tooling/testUtils/browserTest.mjs";
-import { startViteFixture, stopProcess } from "../../../tooling/testUtils/fixtureServer.mjs";
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/app-environment-banner");
@@ -28,16 +27,20 @@ function contrast(first, second) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-// The fixture app served in `env`, for one test, which each test needs in an environment of its own: stopped in an after
-// callback, which runs on a failure or timeout too.
-async function startFixture({ after }, env) {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT, env });
-  after(() => stopProcess(vite));
-  return vite;
-}
+// The fixture app in each environment a test needs, built before the file's first test and served in turn by the
+// worker's fixture host (`apps.serve(name)`).
+test.use({
+  fixtureApps: {
+    development: { fixtureRoot: FIXTURE_ROOT, env: { APP_ENV: "development" } },
+    stagingRealPeople: { fixtureRoot: FIXTURE_ROOT, env: { APP_ENV: "staging", STAGING_REACHES_REAL_PEOPLE: "true" } },
+    test: { fixtureRoot: FIXTURE_ROOT, env: { APP_ENV: "test" } },
+    staging: { fixtureRoot: FIXTURE_ROOT, env: { APP_ENV: "staging" } },
+    production: { fixtureRoot: FIXTURE_ROOT, env: { APP_ENV: "production" } }
+  }
+});
 
-test("a development page shows the Development banner at every width, in light and dark, without taking a click", options, async ({ browser, after }) => {
-  const vite = await startFixture({ after }, { APP_ENV: "development" });
+test("a development page shows the Development banner at every width, in light and dark, without taking a click", options, async ({ browser, apps }) => {
+  const vite = await apps.serve("development");
   for (const colorScheme of ["light", "dark"]) {
     for (const viewport of VIEWPORTS) {
       const context = await browser.newContext({ viewport, colorScheme });
@@ -70,8 +73,8 @@ test("a development page shows the Development banner at every width, in light a
   }
 });
 
-test("a staging page real people use shows Staging · real people, small at the narrowest width, taking no click", options, async ({ page, after }) => {
-  const vite = await startFixture({ after }, { APP_ENV: "staging", STAGING_REACHES_REAL_PEOPLE: "true" });
+test("a staging page real people use shows Staging · real people, small at the narrowest width, taking no click", options, async ({ page, apps }) => {
+  const vite = await apps.serve("stagingRealPeople");
   await page.setViewportSize(VIEWPORTS[0]);
   await page.goto(vite.baseURL);
   await page.waitForSelector("html[data-ready=true]");
@@ -86,10 +89,10 @@ test("a staging page real people use shows Staging · real people, small at the 
   assert.equal(await page.locator("#under-banner").textContent(), "Pressed 1 times");
 });
 
-test("a test page shows Test and a staging page Staging, at the narrowest width; a production page shows none", options, async ({ browser, after }) => {
+test("a test page shows Test and a staging page Staging, at the narrowest width; a production page shows none", options, async ({ browser, apps }) => {
   for (const [APP_ENV, expected] of [["test", "Test"], ["staging", "Staging"], ["production", null]]) {
     await test.step(APP_ENV, async () => {
-      const vite = await startFixture({ after }, { APP_ENV });
+      const vite = await apps.serve(APP_ENV);
       const page = await browser.newPage({ viewport: VIEWPORTS[0] });
       await page.goto(vite.baseURL);
       await page.waitForSelector("html[data-ready=true]");

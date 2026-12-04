@@ -232,11 +232,11 @@ async function deselect() {
 }
 
 /**
- * Serves the fixture app `options` names: startViteFixture's options (fixtureRoot, configFile, env, devServer), and
- * `mode`, "development" (Vue's development build, as startViteFixture builds) or "production" (as `vite build` builds).
+ * Serves the fixture app `options` names (browserTest.mjs's `fixtureApp`: fixtureRoot, configFile, env, devServer), and
+ * `mode`, "development" (Vue's development build) or "production" (as `vite build` builds).
  */
 async function select(options) {
-  const fixtureRoot = path.resolve(String(options?.fixtureRoot || ""));
+  const fixtureRoot = path.resolve(APP_ROOT, String(options?.fixtureRoot || ""));
   if (!options?.fixtureRoot || path.relative(APP_ROOT, fixtureRoot).startsWith("..")) {
     throw new Error(`The fixture host serves fixture apps inside ${APP_ROOT}, not ${options?.fixtureRoot || "none"}.`);
   }
@@ -247,7 +247,14 @@ async function select(options) {
   await deselect();
   const env = options.env && typeof options.env === "object" ? options.env : {};
   // NODE_ENV follows the mode, as `vite build` sets it, unless the app's env names its own.
-  const restoreEnv = applyEnvironment({ NODE_ENV: mode, ...env });
+  const restoreEnvironment = applyEnvironment({ NODE_ENV: mode, ...env });
+  // The app's Vite runs in its folder, as an app's own does: what reads process.cwd(), such as JSKIT's client bootstrap
+  // plugin finding the app's installed packages, reads the app's.
+  process.chdir(fixtureRoot);
+  const restoreEnv = () => {
+    process.chdir(APP_ROOT);
+    restoreEnvironment();
+  };
   const fixture = { options, output: "", watchers: new Set(), server: null, restoreEnv };
   current = fixture;
   try {

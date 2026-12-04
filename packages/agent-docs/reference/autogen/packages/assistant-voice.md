@@ -341,3 +341,11 @@ Exports
 ### `examples/conversation/vite.config.js`
 Exports
 - None
+
+### fixtures
+
+### `fixtures/mounted-starter/vite.config.js`
+Exports
+- None
+Local functions
+- `readJson(request)`

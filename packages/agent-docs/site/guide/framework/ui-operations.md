@@ -135,6 +135,9 @@ host, one per worker, which builds each package's fixture app on its first use,
 reuses that build while its sources are unchanged, and serves at its root the
 app the worker's spec file names (in JSKIT's repository,
 `tooling/testUtils/browserTest.mjs`: `test.use({ fixtureApp: { fixtureRoot } })`).
+A fixture app's server side, such as its API or the page of another site a test
+opens (an identity provider's), is part of its Vite config, which the host
+serves with the app, so no spec starts a server or a browser of its own.
 JSKIT's `genesis/stack.md` declares it as its `test-app` target, with `jskit
 browser-test-server`, as an app does.
 

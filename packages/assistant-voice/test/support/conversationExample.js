@@ -1,5 +1,6 @@
 // The conversation example's server on a real port, with only its inference synthetic, for the example's interaction
-// tests and its mounted starter's browser test.
+// tests; or mounted, on no port of its own, in the server of the mounted starter's browser test fixture
+// (fixtures/mounted-starter/vite.config.js), which hands it each request.
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -9,21 +10,40 @@ import { join } from "node:path";
 import { createHttpClient } from "@jskit-ai/http-runtime/client";
 import { createSocketIoClient } from "@jskit-ai/realtime/client/runtime";
 
+// While a fixture is open, this process refuses database imports, and the example's server module loads under that
+// refusal: in a test process, or in the fixture's server, which goes on to serve other fixture apps once it closes.
 const forbiddenImports = [];
-registerHooks({ resolve(specifier, context, nextResolve) {
-  if (["@jskit-ai/database-runtime", "knex"].some(name => specifier === name || specifier.startsWith(`${name}/`))) {
-    forbiddenImports.push(specifier);
-    throw new Error(`The file-backed example must not import ${specifier}.`);
-  }
-  return nextResolve(specifier, context);
-} });
-const { createExampleServer } = await import("../../examples/conversation/server.js");
-// Import the shipped JavaScript clients without loading their Vue component
-// barrels. These resolve from the installed packages in the packed proof too.
-const { createAssistantApi } = await import(new URL("../../client/lib/assistantApi.js",
-  import.meta.resolve("@jskit-ai/assistant-core/server/conversation")));
-const { subscribeAssistantConversation } = await import(new URL("../client/support/subscribeAssistantConversation.js",
-  import.meta.resolve("@jskit-ai/assistant-runtime/server")));
+let openFixtures = 0;
+let refusal = null;
+function refuseDatabaseImports() {
+  openFixtures += 1;
+  refusal ??= registerHooks({ resolve(specifier, context, nextResolve) {
+    if (["@jskit-ai/database-runtime", "knex"].some(name => specifier === name || specifier.startsWith(`${name}/`))) {
+      forbiddenImports.push(specifier);
+      throw new Error(`The file-backed example must not import ${specifier}.`);
+    }
+    return nextResolve(specifier, context);
+  } });
+  return () => {
+    openFixtures -= 1;
+    if (openFixtures === 0) {
+      refusal.deregister();
+      refusal = null;
+    }
+  };
+}
+let exampleModules = null;
+function loadExampleModules() {
+  exampleModules ??= Promise.all([
+    import("../../examples/conversation/server.js"),
+    // Import the shipped JavaScript clients without loading their Vue component
+    // barrels. These resolve from the installed packages in the packed proof too.
+    import(new URL("../../client/lib/assistantApi.js", import.meta.resolve("@jskit-ai/assistant-core/server/conversation"))),
+    import(new URL("../client/support/subscribeAssistantConversation.js", import.meta.resolve("@jskit-ai/assistant-runtime/server")))
+  ]).then(([{ createExampleServer }, { createAssistantApi }, { subscribeAssistantConversation }]) =>
+    ({ createExampleServer, createAssistantApi, subscribeAssistantConversation }));
+  return exampleModules;
+}
 
 // The origin the example's own Vite server serves it on (`npm run dev`).
 const exampleOrigin = "http://127.0.0.1:5176";
@@ -31,10 +51,18 @@ const inferenceUrl = "https://opencode.ai/zen/v1/chat/completions";
 
 // Only inference is synthetic. The example, file store, connection catalogue,
 // HTTP client/routes, Socket.IO transport and subscription reducer are real.
-// `t` is the test's: `t.after(fn)` runs fn when it ends, and `t.signal` aborts then (node:test's TestContext, or a
-// browser test's `after` fixture with a signal its own `after` aborts).
-async function fixture(t, { port = 0, origin = exampleOrigin } = {}) {
-  const directory = await mkdtemp(join(tmpdir(), "voice-example-interaction-"));
+// `t` is the test's: `t.after(fn)` runs fn when it ends, and `t.signal` aborts then (node:test's TestContext, or what
+// a fixture's server keeps for the test it serves). `mounted`: the server listens on no port; whatever serves `origin`
+// hands its server (`app.server`) each request and upgrade.
+async function fixture(t, { port = 0, origin = exampleOrigin, mounted = false } = {}) {
+  const releaseRefusal = refuseDatabaseImports();
+  let directory;
+  try {
+    directory = await mkdtemp(join(tmpdir(), "voice-example-interaction-"));
+  } catch (error) {
+    releaseRefusal();
+    throw error;
+  }
   const storageDirectory = join(directory, "conversations");
   const integrationsPath = join(directory, "integrations.json");
   const changes = new EventEmitter();
@@ -49,10 +77,12 @@ async function fixture(t, { port = 0, origin = exampleOrigin } = {}) {
     try { await application?.app.close(); }
     finally {
       globalThis.fetch = realFetch;
+      releaseRefusal();
       await rm(directory, { recursive: true, force: true });
     }
     assert.deepEqual(forbiddenImports, []);
   });
+  const { createExampleServer, createAssistantApi, subscribeAssistantConversation } = await loadExampleModules();
   globalThis.fetch = async (input, init) => {
     const address = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
     if (address.href !== inferenceUrl) {
@@ -87,7 +117,12 @@ async function fixture(t, { port = 0, origin = exampleOrigin } = {}) {
     APP_ORIGIN: origin, ASSISTANT_ENGINE: "api", ASSISTANT_STORAGE_DIRECTORY: storageDirectory,
     ASSISTANT_WORKDIR: directory, ASSISTANT_INTEGRATIONS: integrationsPath
   } });
-  url = await application.app.listen({ host: "127.0.0.1", port });
+  if (mounted) {
+    await application.app.ready();
+    url = origin;
+  } else {
+    url = await application.app.listen({ host: "127.0.0.1", port });
+  }
   application.app.server.on("upgrade", request => {
     if (request.url.startsWith("/socket.io/")) socketConnections++;
   });

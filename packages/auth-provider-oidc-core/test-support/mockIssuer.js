@@ -13,12 +13,16 @@ const ACCOUNT = Object.freeze({ sub: "usr_test_ada", email: "ada@example.test", 
  * browser signs in from a page whose Continue button posts the approval, so
  * its way back to the client starts on the issuer's page, as at a real
  * provider, rather than in the redirects of the client's own navigation.
+ * With `issuer`, its address, it listens on no port of its own: whatever serves that address hands it each request
+ * (`handle(req, res)`), as a browser test fixture app's server does for a site of its own.
  */
-async function startMockIssuer({ blocked = false, account = ACCOUNT, staticClients = [], consentPage = false } = {}) {
-  const server = http.createServer();
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const issuer = `http://127.0.0.1:${server.address().port}`;
+async function startMockIssuer({ blocked = false, account = ACCOUNT, staticClients = [], consentPage = false, issuer: servedAt = "" } = {}) {
+  const server = servedAt ? null : http.createServer();
+  if (server) {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+  }
+  const issuer = servedAt || `http://127.0.0.1:${server.address().port}`;
   const { privateKey } = await generateKeyPair("RS256", { extractable: true });
   const signingJwk = { ...(await exportJWK(privateKey)), kid: "test-key", alg: "RS256", use: "sig" };
 
@@ -56,7 +60,7 @@ async function startMockIssuer({ blocked = false, account = ACCOUNT, staticClien
     });
   }
 
-  server.on("request", (req, res) => {
+  function handle(req, res) {
     // An accounts hub answers a blocked address's registration like this.
     if (blocked && req.method === "POST" && req.url.startsWith("/reg")) {
       res.statusCode = 403;
@@ -77,18 +81,21 @@ async function startMockIssuer({ blocked = false, account = ACCOUNT, staticClien
       return;
     }
     callback(req, res);
-  });
+  }
+  server?.on("request", handle);
 
   return {
     issuer,
     account,
     provider,
+    handle,
     registrationToken: REGISTRATION_TOKEN,
     // Signs any claims with the issuer's key: tampered ID tokens and logout tokens.
     sign(claims, { typ = "JWT" } = {}) {
       return new SignJWT(claims).setProtectedHeader({ alg: "RS256", kid: "test-key", typ }).sign(privateKey);
     },
     async close() {
+      if (!server) return;
       server.closeAllConnections();
       server.close();
       await once(server, "close");

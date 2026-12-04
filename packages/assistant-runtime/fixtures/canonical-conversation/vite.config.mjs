@@ -8,7 +8,7 @@ export default defineConfig({
   server: { host: "127.0.0.1", strictPort: true },
   plugins: [vue(), {
     name: "controlled-canonical-assistant-api",
-    // startViteFixture serves the fixture's build, so this answers from the preview server.
+    // The fixture host serves the fixture's build, so this answers from the preview server.
     configurePreviewServer(server) {
       let states, requests, held, mode, denied, holdCancels, heldCancels, stopRefusal;
       const pageLimits = new Map();

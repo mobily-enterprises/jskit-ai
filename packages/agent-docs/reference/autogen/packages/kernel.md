@@ -1268,6 +1268,15 @@ Exports
 - `compileRouteValidator`
 - `deriveResourceRequiredMetadata`
 
+### fixtures
+
+### `fixtures/framing/vite.config.mjs`
+Exports
+- None
+Local functions
+- `escapeAttribute(value)`
+- `readJson(request)`
+
 ### internal
 
 ### `internal/node/fileSystem.js`

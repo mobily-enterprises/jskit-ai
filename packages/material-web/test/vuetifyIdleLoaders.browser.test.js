@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { expect, test as base } from "../../../tooling/testUtils/browserTest.mjs";
-import { FIXTURE_SERVER_START_TIMEOUT_MS, startViteFixture, stopProcess } from "../../../tooling/testUtils/fixtureServer.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const TEST_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const FIELDS = 300;
@@ -9,24 +8,14 @@ const LOADERS = Object.freeze(["published", "patched"]);
 const options = { tag: "@material-web-browser" };
 
 // The fixture app twice, with Vuetify's loader modules as published and as material-web's install patch leaves them
-// (vite.config.js): `loaderApps.published` and `loaderApps.patched`, each started once per worker, outside the tests'
-// time limits, and stopped when the worker ends.
-const test = base.extend({
-  // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
-  loaderApps: [async ({}, use) => {
-    const started = await Promise.allSettled(LOADERS.map((loaders) => startViteFixture({
-      fixtureRoot: TEST_ROOT,
-      configFile: "vite.config.js",
-      env: { JSKIT_VUETIFY_LOADERS: loaders }
-    })));
-    try {
-      const failed = started.find(({ status }) => status === "rejected");
-      if (failed) throw failed.reason;
-      await use(Object.fromEntries(LOADERS.map((loaders, index) => [loaders, started[index].value])));
-    } finally {
-      await Promise.all(started.filter(({ status }) => status === "fulfilled").map(({ value }) => stopProcess(value)));
-    }
-  }, { scope: "worker", timeout: FIXTURE_SERVER_START_TIMEOUT_MS }]
+// (vite.config.js): each built before the file's first test, outside the tests' time limits, and served in turn by the
+// worker's fixture host (`apps.serve(loaders)`).
+test.use({
+  fixtureApps: Object.fromEntries(LOADERS.map((loaders) => [loaders, {
+    fixtureRoot: TEST_ROOT,
+    configFile: "vite.config.js",
+    env: { JSKIT_VUETIFY_LOADERS: loaders }
+  }]))
 });
 test.describe.configure({ timeout: 180_000 });
 
@@ -34,8 +23,9 @@ const diagnostic = (text) => test.info().attach("diagnostic", { body: text, cont
 
 // Opens the fixture with Vuetify's loader modules as published or as material-web's install patch leaves them, in a
 // page of its own that it closes, and fails on any page error.
-async function withLoaders({ browser, loaderApps }, loaders, run) {
-  const page = await browser.newPage({ baseURL: loaderApps[loaders].baseURL, viewport: { width: 1280, height: 800 } });
+async function withLoaders({ browser, apps }, loaders, run) {
+  const app = await apps.serve(loaders);
+  const page = await browser.newPage({ baseURL: app.baseURL, viewport: { width: 1280, height: 800 } });
   try {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
@@ -93,9 +83,9 @@ async function showLoaders(page) {
   return shown;
 }
 
-test("300 fields mount with no layout read from their idle loaders once patched; Vuetify as published reads one per field", options, async ({ browser, loaderApps }) => {
-  const published = await withLoaders({ browser, loaderApps }, "published", mountFields);
-  const patched = await withLoaders({ browser, loaderApps }, "patched", mountFields);
+test("300 fields mount with no layout read from their idle loaders once patched; Vuetify as published reads one per field", options, async ({ browser, apps }) => {
+  const published = await withLoaders({ browser, apps }, "published", mountFields);
+  const patched = await withLoaders({ browser, apps }, "patched", mountFields);
   await diagnostic(`${FIELDS} fields, getBoundingClientRect() on .v-progress-linear while mounting: as published ` +
     `${published.progressReads} (${Math.round(published.milliseconds)} ms to mount), patched ${patched.progressReads} ` +
     `(${Math.round(patched.milliseconds)} ms); reads of anything else ${published.otherReads} and ${patched.otherReads}`);
@@ -108,8 +98,8 @@ test("300 fields mount with no layout read from their idle loaders once patched;
   );
 });
 
-test("patched loaders look as published: a loading field's bar, a circular progress and a bar scrolled into view show and animate", options, async ({ browser, loaderApps }) => {
-  const published = await withLoaders({ browser, loaderApps }, "published", showLoaders);
-  const patched = await withLoaders({ browser, loaderApps }, "patched", showLoaders);
+test("patched loaders look as published: a loading field's bar, a circular progress and a bar scrolled into view show and animate", options, async ({ browser, apps }) => {
+  const published = await withLoaders({ browser, apps }, "published", showLoaders);
+  const patched = await withLoaders({ browser, apps }, "patched", showLoaders);
   assert.deepEqual(patched, published);
 });

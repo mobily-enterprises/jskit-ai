@@ -12,13 +12,14 @@ const CLIENT = Object.freeze({ clientId: "local-app", clientSecret: "local-app-s
 
 /**
  * A local OpenID Connect provider (Google or Microsoft stand-in) with this app as its static client.
- * @param {{ account?: object, appUrl?: string, consentPage?: boolean }} [options] `appUrl` is the APP_PUBLIC_URL of an
- *   app served elsewhere; `consentPage` is the mock issuer's.
+ * @param {{ account?: object, appUrl?: string, consentPage?: boolean, issuer?: string }} [options] `appUrl` is the
+ *   APP_PUBLIC_URL of an app served elsewhere; `consentPage` and `issuer` are the mock issuer's.
  */
-async function startOidcProvider({ account, appUrl = APP_URL, consentPage = false } = {}) {
+async function startOidcProvider({ account, appUrl = APP_URL, consentPage = false, issuer } = {}) {
   return startMockIssuer({
     account,
     consentPage,
+    issuer,
     staticClients: [{
       client_id: CLIENT.clientId,
       client_secret: CLIENT.clientSecret,

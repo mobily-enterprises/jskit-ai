@@ -403,7 +403,7 @@ Exports
 - `oidcProviderEntry(issuer, { id = "google", label = "Google" } = {})`
 - `sessionCookies(session)`
 - `startFakeGitHub({ user = { id: 4242, login: "ada", name: "Ada Lovelace" }, emails } = {})`
-- `startOidcProvider({ account, appUrl = APP_URL, consentPage = false } = {})`
+- `startOidcProvider({ account, appUrl = APP_URL, consentPage = false, issuer } = {})`
 Local functions
 - `readBody(req)`
 

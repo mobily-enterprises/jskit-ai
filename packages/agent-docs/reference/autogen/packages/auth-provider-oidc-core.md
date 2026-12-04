@@ -155,4 +155,4 @@ Exports
 - `ACCOUNT`
 - `REGISTRATION_TOKEN`
 - `followAuthorization(url, { redirectPrefix })`
-- `startMockIssuer({ blocked = false, account = ACCOUNT, staticClients = [], consentPage = false } = {})`
+- `startMockIssuer({ blocked = false, account = ACCOUNT, staticClients = [], consentPage = false, issuer: servedAt = "" } = {})`

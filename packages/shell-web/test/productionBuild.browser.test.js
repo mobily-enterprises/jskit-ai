@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
-import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { test } from "../../../tooling/testUtils/browserTest.mjs";
-import { reservePort, startCapturedProcess, startViteFixture, stopProcess } from "../../../tooling/testUtils/fixtureServer.mjs";
 
-const execFileAsync = promisify(execFile);
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/production-build");
-const VITE_CLI = path.resolve(TEST_DIRECTORY, "../../../node_modules/vite/bin/vite.js");
 const options = { tag: "@shell-web-browser-integration" };
+// The fixture app built as `vite build` builds it, and as development builds it, each served in turn by the worker's
+// fixture host (`apps.serve(name)`).
+test.use({
+  fixtureApps: {
+    production: { fixtureRoot: FIXTURE_ROOT, mode: "production" },
+    development: { fixtureRoot: FIXTURE_ROOT }
+  }
+});
 // The controls Vuetify's reset (button, input, select, textarea { font: inherit }) would restyle if it came after
 // Vuetify's component styles.
 const CONTROLS = Object.freeze({
@@ -55,24 +55,10 @@ async function readControls(page) {
 // A production build links its shared component chunks' stylesheets before the entry's (the fixture's page links one
 // such stylesheet first), which named vuetify-components before vuetify-core: every <button> v-btn lost
 // label-large. The page JSKIT's Vite plugin builds names Vuetify's layer order first.
-test("a production build styles buttons and fields as development does, with label-large on every button", options, async ({ page, after }) => {
+test("a production build styles buttons and fields as development does, with label-large on every button", options, async ({ page, apps }) => {
   test.setTimeout(180_000);
-  const outDir = await mkdtemp(path.join(os.tmpdir(), "shell-web-production-build-"));
-  after(() => rm(outDir, { recursive: true, force: true }));
-  const config = path.join(FIXTURE_ROOT, "vite.config.mjs");
-  await execFileAsync(process.execPath, [VITE_CLI, "build", "--config", config, "--outDir", outDir, "--emptyOutDir", "--logLevel", "warn"], {
-    cwd: FIXTURE_ROOT
-  });
-  const port = await reservePort();
-  const preview = startCapturedProcess(process.execPath, [
-    VITE_CLI, "preview", "--config", config, "--outDir", outDir, "--port", String(port), "--strictPort"
-  ], { cwd: FIXTURE_ROOT });
-  // Stopped in after hooks, which run when the test fails or times out too (a body's `finally` doesn't after a timeout).
-  after(() => stopProcess(preview));
-  await preview.waitFor(new RegExp(`http://127\\.0\\.0\\.1:${port}/`, "u"));
-  const dev = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  after(() => stopProcess(dev));
-  await page.goto(`http://127.0.0.1:${port}/`);
+  const production = await apps.serve("production");
+  await page.goto(production.baseURL);
   const built = await readControls(page);
   assert.deepEqual([built.button.fontSize, built.button.fontWeight], ["14px", "500"], "a <button> v-btn is label-large");
   assert.deepEqual(built.link, built.button, "an <a> v-btn and a <button> one look alike");
@@ -81,6 +67,7 @@ test("a production build styles buttons and fields as development does, with lab
     assert.notEqual(button, "0px", `${name} has its shape`);
     assert.deepEqual({ overlay, underlay }, { overlay: button, underlay: button }, `${name}'s state layer takes its shape`);
   }
-  await page.goto(dev.baseURL);
+  const development = await apps.serve("development");
+  await page.goto(development.baseURL);
   assert.deepEqual(built, await readControls(page), "every control styles as in development");
 });

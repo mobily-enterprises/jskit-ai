@@ -1,78 +1,52 @@
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test as base } from "../../../tooling/testUtils/browserTest.mjs";
-import { FIXTURE_SERVER_START_TIMEOUT_MS, reservePort, startViteFixture, stopProcess } from "../../../tooling/testUtils/fixtureServer.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-// Mount the shipped application, not the canonical binding fixture: a copy of the example with its own Vite config,
-// which proxies to the API port VOICE_EXAMPLE_API_PORT names (3042 unless set). Both servers take free ports, so the
-// test runs beside any other. The copy's Vite server is a fixture server of its own (startViteFixture): it builds the app
-// into its own cache directory, never the repository's node_modules/.vite, and serves the build with the config's proxy,
-// so the page loads a few files, never compiling anything inside its first navigation. A worker fixture mounts it, so
-// that work stays outside the test's own time limit, and stops it when the worker ends.
-const test = base.extend({
-  // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
-  starter: [async ({}, use) => {
-    const starter = await mountStarter();
-    try {
-      await use(starter);
-    } finally {
-      try { await stopProcess(starter.vite); }
-      finally { await rm(starter.appDirectory, { recursive: true, force: true }); }
-    }
-  }, { scope: "worker", timeout: FIXTURE_SERVER_START_TIMEOUT_MS }]
-});
+// Mount the shipped application, not the canonical binding fixture: the example in place, with its own Vite config and
+// the example's API mounted in the fixture app's server (fixtures/mounted-starter/vite.config.js), which a test starts
+// for its page's origin and drives (its inference requests) through that server's /__voice routes. The worker's fixture
+// host builds the app before the file's first test, outside the test's own time limit, so the page loads a few files,
+// never compiling anything inside its first navigation.
+test.use({ fixtureApp: {
+  fixtureRoot: fileURLToPath(new URL("../examples/conversation/", import.meta.url)),
+  configFile: "../../fixtures/mounted-starter/vite.config.js"
+} });
 const options = { tag: "@assistant-runtime-browser-integration" };
 const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 
-async function mountStarter() {
-  const [apiPort, vitePort] = [await reservePort(), await reservePort()];
-  const exampleRoot = fileURLToPath(new URL("../examples/conversation/", import.meta.url));
-  const appDirectory = await mkdtemp(join(tmpdir(), "voice-mounted-starter-"));
-  try {
-    // Package discovery reads direct installed dependencies from the app root.
-    // The nested source example otherwise has only Vite cache files there, even
-    // though Vite itself can resolve workspace imports through ancestor folders.
-    await cp(exampleRoot, appDirectory, { recursive: true,
-      filter: source => source !== join(exampleRoot, "node_modules") && source !== join(exampleRoot, "dist") });
-    // Mount the same shipped controls through Vue's public renderer for the
-    // feedback-target proof. Mutating an already mounted child's props bypasses
-    // its parent and cannot prove this supported component input.
-    const mainPath = join(appDirectory, "main.js");
-    await writeFile(mainPath, `${await readFile(mainPath, "utf8")}\nimport { createVNode, render } from "vue";\nglobalThis.__voiceFeedbackTestRenderer = { createVNode, render };\n`);
-    const repository = fileURLToPath(new URL("../../../", import.meta.url));
-    await symlink(join(repository, "node_modules"), join(appDirectory, "node_modules"), "dir");
-    // The shipped config, serving the repository too, as Vite does for the example in place (its workspace root): the
-    // copy's node_modules links there, and Vite refused the files it found through the link (the app's font) without it.
-    // It listens on 127.0.0.1 and its own port only, where startViteFixture looks for it.
-    await writeFile(join(appDirectory, "vite.mounted.config.js"), [
-      "import { mergeConfig } from \"vite\";",
-      "import shipped from \"./vite.config.js\";",
-      `export default mergeConfig(shipped, { server: { host: "127.0.0.1", strictPort: true, fs: { allow: ${JSON.stringify([appDirectory, repository])} } } });`,
-      ""
-    ].join("\n"));
-    const vite = await startViteFixture({ fixtureRoot: appDirectory, configFile: "vite.mounted.config.js", port: vitePort,
-      env: { VOICE_EXAMPLE_API_PORT: String(apiPort) } });
-    return { apiPort, vitePort, appDirectory, vite };
-  } catch (error) {
-    await rm(appDirectory, { recursive: true, force: true });
-    throw error;
-  }
+/**
+ * The example's API for a test whose page is on `origin` (test/support/conversationExample.js's fixture(), mounted in
+ * the fixture app's server), started afresh, and ended when the test ends, failing it if the API's own checks failed.
+ */
+async function startExampleApi({ vite, after }, origin) {
+  const call = async (path, body) => {
+    const response = await fetch(`${vite.baseURL}/__voice/${path}`, body === undefined ? {} : {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
+    });
+    const answer = await response.json();
+    if (!response.ok) throw new Error(`/__voice/${path} failed: ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  await call("start", { origin });
+  after(() => call("stop", {}));
+  const state = () => call("state");
+  return Object.freeze({
+    /** The inference requests so far, each with its body. */
+    requests: async () => (await state()).requests,
+    socketConnections: async () => (await state()).socketConnections,
+    /** Waits until there are `count` inference requests, as the support's until() does. */
+    untilRequests: (count, description) => call("until", { requests: count, description }),
+    /** Streams `value` to inference request `index`. */
+    text: (index, value) => call("text", { request: index, value }),
+    finish: (index) => call("finish", { request: index })
+  });
 }
 
-test("the mounted voice starter shares five standard cards and retains its original text target", options, async ({ page, starter, after }) => {
+test("the mounted voice starter shares five standard cards and retains its original text target", options, async ({ page, vite, after }) => {
   test.setTimeout(120_000);
-  // The example's server module registers a resolve hook that refuses database imports, so it loads in this test's
-  // worker only, never where Playwright collects every spec file.
-  const { fixture } = await import("./support/conversationExample.js");
-  const { apiPort, vitePort, vite } = starter;
-  const origin = `http://127.0.0.1:${vitePort}`;
-  // The test's end aborts the example server's waits, as node:test's t.signal did.
-  const ended = new AbortController();
-  after(() => ended.abort());
-  const f = await fixture({ after, signal: ended.signal }, { port: apiPort, origin });
+  const origin = vite.baseURL;
+  const f = await startExampleApi({ vite, after }, origin);
   const errors = [];
   const diagnostics = [];
   const requests = [];
@@ -87,9 +61,11 @@ test("the mounted voice starter shares five standard cards and retains its origi
     page.on("response", response => {
       if (response.status() >= 400) diagnostics.push(`${response.status()} ${response.url()}`);
     });
-    // The first navigation meets a server that has built the app already (the fixture's warm line): a cold dev server
-    // compiled the app and optimized its dependencies inside the navigation, past its limit on a loaded machine.
-    assert.match(vite.readOutput(), /jskit fixture server warm/u, "The starter's Vite server is warm before its first navigation");
+    // The first navigation meets a server that has built the app already (the fixture host's serving line, after its
+    // build): a cold dev server compiled the app and optimized its dependencies inside the navigation, past its limit on
+    // a loaded machine.
+    await expect.poll(() => vite.readOutput(), { message: "The starter's Vite server is warm before its first navigation" })
+      .toMatch(/\[fixture-host\] Serving packages\/assistant-voice\/examples\/conversation\b/u);
     await page.goto(origin);
     const card = label => page.getByRole("region", { name: `${label} chat`, exact: true });
     const input = label => card(label).getByRole("textbox", { name: "Message AI assistant" });
@@ -102,9 +78,9 @@ test("the mounted voice starter shares five standard cards and retains its origi
     await input("Notes").fill("Notes draft belongs to Notes.");
     await input("Planning").fill("Planning question from the mounted starter.");
     await input("Planning").press("Enter");
-    await f.until(() => f.requests.length === 1, "the mounted Planning card's actual inference");
-    assert.equal(f.requests[0].body.messages.at(-2).content, "Planning question from the mounted starter.");
-    f.requests[0].text("Planning answer is streaming.");
+    await f.untilRequests(1, "the mounted Planning card's actual inference");
+    assert.equal((await f.requests())[0].body.messages.at(-2).content, "Planning question from the mounted starter.");
+    await f.text(0, "Planning answer is streaming.");
     await expect(card("Planning").getByText("Planning answer is streaming.", { exact: true })).toBeVisible();
     await expect(input("Planning")).toHaveValue("");
     await input("Planning").fill("Planning draft survives closing its text view.");
@@ -169,8 +145,8 @@ test("the mounted voice starter shares five standard cards and retains its origi
     await card("Planning").getByRole("button", { name: "Close Planning text view", exact: true }).click();
     await expect(card("Planning")).toHaveCount(0);
     await input("Notes").fill("Notes remains a different target.");
-    f.requests[0].text(" Complete while its text view is closed.");
-    f.requests[0].finish();
+    await f.text(0, " Complete while its text view is closed.");
+    await f.finish(0);
     await page.getByRole("button", { name: "Planning · Voice chat", exact: true }).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("region", { name: "Conversation history", exact: true }))
@@ -196,8 +172,8 @@ test("the mounted voice starter shares five standard cards and retains its origi
     await dialog.getByRole("button", { name: "Close voice chat", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await expect(input("Planning")).toHaveValue("Planning draft survives closing its text view.");
-    assert.equal(f.socketConnections(), 1, "Five cards, voice retention and text remount share the original realtime connection");
-    assert.equal(f.requests.length, 1, "Changing views never submits another inference");
+    assert.equal(await f.socketConnections(), 1, "Five cards, voice retention and text remount share the original realtime connection");
+    assert.equal((await f.requests()).length, 1, "Changing views never submits another inference");
     assert.deepEqual(errors, []);
     assert.deepEqual(diagnostics.filter(line => /^\d{3} /u.test(line)), [], "Every file the shipped app asks for loads");
 
@@ -271,8 +247,8 @@ test("the mounted voice starter shares five standard cards and retains its origi
       await expect(captions).toContainText("Planning answer is streaming. Complete while its text view is closed.");
       await expect(input("Planning")).toHaveValue("Planning draft survives closing its text view.");
       await expect(input("Notes")).toHaveValue("Notes remains a different target.");
-      assert.equal(f.socketConnections(), 1, "Omitting the portrait retains the original conversation subscription");
-      assert.equal(f.requests.length, 1, "Omitting the portrait never submits another inference");
+      assert.equal(await f.socketConnections(), 1, "Omitting the portrait retains the original conversation subscription");
+      assert.equal((await f.requests()).length, 1, "Omitting the portrait never submits another inference");
       await expect(dialog.getByRole("tab", { name: "Talk", exact: true })).toBeVisible();
       await expect(dialog.getByRole("tab", { name: "Text", exact: true })).toBeVisible();
       await dialog.getByRole("tab", { name: "Text", exact: true }).click();
@@ -280,8 +256,8 @@ test("the mounted voice starter shares five standard cards and retains its origi
       await expect(input("Planning")).toBeFocused();
       await expect(input("Planning")).toHaveValue("Planning draft survives closing its text view.");
       await expect(input("Notes")).toHaveValue("Notes remains a different target.");
-      assert.equal(f.socketConnections(), 1, "Caption navigation retains the same conversation subscription");
-      assert.equal(f.requests.length, 1, "Caption navigation never submits another inference");
+      assert.equal(await f.socketConnections(), 1, "Caption navigation retains the same conversation subscription");
+      assert.equal((await f.requests()).length, 1, "Caption navigation never submits another inference");
     } finally {
       try { await captionFallback(false); }
       finally { await captionHost.dispose(); }
@@ -339,7 +315,7 @@ test("the mounted voice starter shares five standard cards and retains its origi
     }
     await projectSpeech({ microphone: false });
     await speakerControl.click();
-    assert.equal(f.requests.length, 1, "mic and speaker presentation states do not submit messages");
+    assert.equal((await f.requests()).length, 1, "mic and speaker presentation states do not submit messages");
     await projectSpeech({ microphone: true, speech: true });
     const collapsedComposerBounds = [await typed.boundingBox(), await typedSend.boundingBox()];
     await canonical.getByRole("button", { name: "Minimise avatar", exact: true }).click();
@@ -445,7 +421,7 @@ test("the mounted voice starter shares five standard cards and retains its origi
       await typed.press("Enter");
       await expect(typed).toHaveValue("Planning draft survives closing its text view.\n");
       await typed.fill("Planning draft survives closing its text view.");
-      assert.equal(f.requests.length, 1, "typed Send cannot race provisional capture");
+      assert.equal((await f.requests()).length, 1, "typed Send cannot race provisional capture");
       await projectSpeech({ review: "Review this recording independently." });
       const review = canonical.getByRole("region", { name: "Review voice message", exact: true });
       const recorded = review.getByRole("textbox", { name: "Review your message", exact: true });
@@ -489,7 +465,7 @@ test("the mounted voice starter shares five standard cards and retains its origi
       await typed.press("Enter");
       await expect(typed).toHaveValue("Planning draft survives closing its text view.\n");
       await typed.fill("Planning draft survives closing its text view.");
-      assert.equal(f.requests.length, 1, "typed Send cannot compete with a pending voice review");
+      assert.equal((await f.requests()).length, 1, "typed Send cannot compete with a pending voice review");
       await expect(canonical.getByText("Send or discard speech to send text.", { exact: true })).toBeVisible();
       await canonical.getByRole("button", { name: "Minimise avatar", exact: true }).click();
       await expect(microphoneControl).toBeHidden();
@@ -519,28 +495,28 @@ test("the mounted voice starter shares five standard cards and retains its origi
       await expect(typedSend).toBeEnabled();
       await expect(typed).toHaveValue("Planning draft survives closing its text view.");
       await expect(canonical.locator(".assistant-transcript__message-row--user")).toHaveCount(1);
-      assert.equal(f.requests.length, 1, "Provisional capture, review edits and discard never submit a canonical message");
+      assert.equal((await f.requests()).length, 1, "Provisional capture, review edits and discard never submit a canonical message");
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     await typed.fill("Render the full answer in this same conversation.");
     await typed.press("Enter");
-    await f.until(() => f.requests.length === 2, "canonical voice view's existing text submission");
-    f.requests[1].text("A **formatted** answer with [help](https://example.com/help).");
+    await f.untilRequests(2, "canonical voice view's existing text submission");
+    await f.text(1, "A **formatted** answer with [help](https://example.com/help).");
     await projectSpeech({ microphone: true, speech: true });
     await expect(microphoneControl).toHaveAccessibleName("Pause");
     const streamingTalkBounds = await microphoneControl.boundingBox();
-    f.requests[1].text(" More streamed reply text.".repeat(80));
+    await f.text(1, " More streamed reply text.".repeat(80));
     await expect(history).toContainText("More streamed reply text.");
     assert.deepEqual(await microphoneControl.boundingBox(), streamingTalkBounds,
       "Growing the canonical reply keeps the active compact Talk rectangle fixed");
     await projectSpeech({ microphone: false, speech: false });
     assert.deepEqual(await microphoneControl.boundingBox(), streamingTalkBounds);
-    f.requests[1].finish();
+    await f.finish(1);
     await expect(history.locator("strong").getByText("formatted", { exact: true })).toBeVisible();
     await expect(history.getByRole("link", { name: "help", exact: true })).toHaveAttribute("href", "https://example.com/help");
     await expect(canonical.locator(".assistant-transcript__message-row--user")).toHaveCount(2);
     await expect(canonical.locator('[data-message-role="assistant"]')).toHaveCount(2);
-    assert.equal(f.socketConnections(), 1, "The canonical view retains the existing runtime and realtime connection");
+    assert.equal(await f.socketConnections(), 1, "The canonical view retains the existing runtime and realtime connection");
     await projectSpeech({ microphone: true, speech: true, review: "Resolve this speech after changing presentation." });
     await typed.fill("The original typed draft survives inline presentation.");
     const presentationHost = page.locator(".voice-host__body");
@@ -590,8 +566,8 @@ test("the mounted voice starter shares five standard cards and retains its origi
           });
           await expect(surface).toBeVisible();
         }
-        assert.equal(f.socketConnections(), 1, "Presentation changes retain the original shared realtime connection");
-        assert.equal(f.requests.length, 2, "Presentation changes admit no extra messages");
+        assert.equal(await f.socketConnections(), 1, "Presentation changes retain the original shared realtime connection");
+        assert.equal((await f.requests()).length, 2, "Presentation changes admit no extra messages");
       }
     } finally {
       if (await presentationHost.count()) await changePresentation("dialog");
@@ -624,7 +600,7 @@ test("the mounted voice starter shares five standard cards and retains its origi
       };
     }).catch(error => ({ diagnosticError: error.message })) : null;
     await diagnostic(JSON.stringify({ errors, diagnostics, requests: requests.slice(-20), mounted,
-      socketConnections: f.socketConnections(), vite: vite?.readOutput() }));
+      socketConnections: await f.socketConnections().catch((failure) => failure.message), vite: vite?.readOutput() }));
     throw error;
   }
 });

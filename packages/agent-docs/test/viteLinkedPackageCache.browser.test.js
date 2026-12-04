@@ -6,15 +6,9 @@ import {
   symlink,
   writeFile
 } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { test } from "../../../tooling/testUtils/browserTest.mjs";
-import {
-  reservePort,
-  startViteFixture,
-  stopProcess
-} from "../../../tooling/testUtils/fixtureServer.mjs";
+import { test as base } from "../../../tooling/testUtils/browserTest.mjs";
 
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -31,7 +25,10 @@ async function writeJson(filePath, value) {
 }
 
 async function createLinkedPackageFixture() {
-  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-vite-linked-cache-"));
+  // Inside the repository (its ignored .tmp/), where the fixture host serves fixture apps from, and outside every
+  // node_modules folder, as an application's own source is.
+  await mkdir(path.join(REPOSITORY_ROOT, ".tmp"), { recursive: true });
+  const fixtureRoot = await mkdtemp(path.join(REPOSITORY_ROOT, ".tmp", "jskit-vite-linked-cache-"));
   const sourcePackageRoot = path.join(fixtureRoot, "packages", "plant-assets");
   const sourceModulePath = path.join(sourcePackageRoot, "src", "shared", "index.js");
   const localScopeRoot = path.join(fixtureRoot, "node_modules", "@local");
@@ -102,6 +99,24 @@ async function createLinkedPackageFixture() {
   };
 }
 
+// The application this test writes, then changes, served from Vite's dev server by the worker's fixture host
+// (`apps.serve("linked")`, again for a restart, which reuses the first server's dependency cache, as an application's
+// restarted dev server does). It is written before the file's first test and removed when the worker ends.
+const test = base.extend({
+  // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
+  linkedFixture: [async ({}, use) => {
+    const fixture = await createLinkedPackageFixture();
+    try {
+      await use(fixture);
+    } finally {
+      await rm(fixture.fixtureRoot, { recursive: true, force: true });
+    }
+  }, { scope: "worker" }],
+  fixtureApps: [async ({ linkedFixture }, use) => {
+    await use({ linked: { fixtureRoot: linkedFixture.fixtureRoot, devServer: true } });
+  }, { scope: "worker" }]
+});
+
 async function readLinkedModuleResponse(page) {
   const resourceNames = await page.evaluate(() =>
     performance.getEntriesByType("resource").map((entry) => entry.name)
@@ -156,29 +171,10 @@ async function assertCurrentModule(page, baseURL) {
   assert.match(await readLinkedModuleResponse(page), new RegExp(NEW_EXPORT, "u"));
 }
 
-test("two browser profiles receive changed exports from a linked application package", options, async ({ browser, after }) => {
+test("two browser profiles receive changed exports from a linked application package", options, async ({ browser, apps, linkedFixture: fixture }) => {
   test.setTimeout(180_000);
-  const fixture = await createLinkedPackageFixture();
-  const port = await reservePort();
-  // An application's dev server, whose dependency cache this is about: the restarted server reuses the first server's
-  // dependency cache, as an application's does.
-  const cacheDir = path.join(fixture.fixtureRoot, "node_modules", ".vite");
-  // The bootstrap plugin serves nothing without APP_ENV, and tests run as APP_ENV=test (as `jskit test` set it here).
-  const env = { APP_ENV: "test" };
-  let viteRuntime = null;
-  // after() runs this even when the test times out, so no server outlives it.
-  after(async () => {
-    await stopProcess(viteRuntime);
-    await rm(fixture.fixtureRoot, { recursive: true, force: true });
-  });
-
-  viteRuntime = await startViteFixture({
-    fixtureRoot: fixture.fixtureRoot,
-    port,
-    cacheDir,
-    env,
-    devServer: true
-  });
+  // An application's dev server, whose dependency cache this is about.
+  let viteRuntime = await apps.serve("linked");
   const profiles = await Promise.all([
     browser.newContext(),
     browser.newContext()
@@ -187,8 +183,6 @@ test("two browser profiles receive changed exports from a linked application pac
 
   await Promise.all(pages.map((page) => assertInitialModule(page, viteRuntime.baseURL)));
   await Promise.all(pages.map((page) => page.goto("about:blank")));
-  await stopProcess(viteRuntime);
-  viteRuntime = null;
 
   await writeFile(
     fixture.sourceModulePath,
@@ -207,13 +201,8 @@ test("two browser profiles receive changed exports from a linked application pac
     "utf8"
   );
 
-  viteRuntime = await startViteFixture({
-    fixtureRoot: fixture.fixtureRoot,
-    port,
-    cacheDir,
-    env,
-    devServer: true
-  });
+  // The restarted dev server.
+  viteRuntime = await apps.serve("linked");
   await Promise.all(pages.map((page) => assertCurrentModule(page, viteRuntime.baseURL)));
   await Promise.all(profiles.map((profile) => profile.close()));
 });

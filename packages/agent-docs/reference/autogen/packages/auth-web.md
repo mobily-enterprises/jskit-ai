@@ -546,6 +546,14 @@ Exports
 Local functions
 - `patternSource(pattern, file)`
 
+### `fixtures/sign-in/authStack.mjs`
+Exports
+- `attribute(value)`
+- `authStackPlugin(name, createStack)`
+- `startAuthApi({ authService, env, cleanups, onRequest })`
+Local functions
+- `readJson(request)`
+
 ### `fixtures/sign-in/main.js`
 Exports
 - None
@@ -553,6 +561,14 @@ Local functions
 - `branded(View)`
 
 ### `fixtures/sign-in/vite.config.mjs`
+Exports
+- None
+
+### `fixtures/sign-in/vite.pass.config.mjs`
+Exports
+- None
+
+### `fixtures/sign-in/vite.strict.config.mjs`
 Exports
 - None
 

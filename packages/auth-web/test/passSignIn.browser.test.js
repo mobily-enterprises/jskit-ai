@@ -1,113 +1,55 @@
 import assert from "node:assert/strict";
-import fs from "node:fs/promises";
-import http from "node:http";
-import { once } from "node:events";
-import os from "node:os";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
-import Fastify from "fastify";
-import { AuthExtensionsProvider } from "@jskit-ai/auth-core/server/providers/AuthExtensionsProvider";
-import { AuthFeature } from "@jskit-ai/auth-core/server/providers/AuthFeature";
-import { AuthPolicyProvider } from "@jskit-ai/auth-core/server/providers/AuthPolicyProvider";
-import { ActionProvider } from "@jskit-ai/kernel/server/actions";
-import { HttpProvider } from "@jskit-ai/kernel/server/http";
-import { EventProvider } from "@jskit-ai/kernel/server/runtime";
-import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
-import { createCapabilityRuntime } from "@jskit-ai/kernel/shared/capabilities";
-import { createLocalAuthService, createLocalFileBackend } from "../../auth-provider-local-core/src/server/lib/index.js";
-import { localServiceOptions } from "../../auth-provider-local-core/test-support/localService.js";
-import { createPassIssuer, passIdentityByEmail, passwordlessAccount } from "../../auth-provider-local-core/test-support/passSignInScenario.js";
-import { expect, test as base } from "../../../tooling/testUtils/browserTest.mjs";
-import {
-  FIXTURE_SERVER_START_TIMEOUT_MS,
-  reservePort,
-  startViteFixture,
-  stopProcess
-} from "../../../tooling/testUtils/fixtureServer.mjs";
-import { AuthWebFeature } from "../src/server/AuthWebFeature.js";
+import { expect, otherSite, test as base } from "../../../tooling/testUtils/browserTest.mjs";
 
-// The real sign-in page and app, served on http://localhost:PORT, with the real auth routes, auth policy and local
-// auth behind its /api, trusting a pass issuer whose page is on 127.0.0.1, another site. The issuer's page posts a
-// pass to the app's pass sign-in route as a form, as an issuer opening the app for its person does. Cookies are
-// SameSite=Strict, the setting under which a cross-site arrival carries the fewest.
+// The real sign-in page and app, with the real auth routes, auth policy and local auth behind its /api, trusting a pass
+// issuer whose page is on the other site (the host's other loopback name): fixtures/sign-in/vite.pass.config.mjs. The
+// issuer's page posts a pass to the app's pass sign-in route as a form, as an issuer opening the app for its person does.
+// Cookies are SameSite=Strict, the setting under which a cross-site arrival carries the fewest.
 const options = { tag: "@auth-web-browser-integration" };
 const STRICT = Object.freeze({ AUTH_COOKIE_SAME_SITE: "strict" });
 const SESSION_COOKIES = ["jskit_local_access_token", "jskit_local_refresh_token"];
 
-// The stack, started once per worker, before the file's first test and outside every test's time limit, and stopped
-// when the worker ends. The browser is Playwright's: each test opens its own contexts, which close when it ends.
+async function call(url, init) {
+  const response = await fetch(url, init);
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  return body;
+}
+
+// The stack, started once per worker on the app's address, before the file's first test and outside every test's time
+// limit, and stopped with the fixture app. The browser is Playwright's: each test opens its own contexts, which close
+// when it ends.
 const test = base.extend({
-  // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
-  stack: [async ({}, use) => {
-    const cleanups = [];
-    try {
-      const vitePort = await reservePort();
-      const appUrl = `http://localhost:${vitePort}`;
-      const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-web-pass-"));
-      cleanups.push(() => fs.rm(storeDir, { recursive: true, force: true }));
-      const issuer = createPassIssuer();
-      const env = { ...issuer.env, ...STRICT };
-      const backend = createLocalFileBackend({ storeDir });
-      await backend.withTransaction((tx) => tx.users.create(passwordlessAccount({ id: "usr_ada", email: "ada@example.com", displayName: "Ada" })));
-      const authService = createLocalAuthService({
-        ...localServiceOptions({ env: { APP_PUBLIC_URL: appUrl, ...env } }),
-        backend,
-        passIdentity: passIdentityByEmail(backend)
-      });
-
-      const api = Fastify();
-      cleanups.push(() => api.close());
-      const runtime = createCapabilityRuntime({
-        inputs: {
-          "auth.service": authService,
-          "runtime.config": {},
-          "runtime.env": { APP_ENV: "test", ...env },
-          "runtime.fastify": api,
-          "runtime.logger": silentLogger
-        },
-        providers: [EventProvider, ActionProvider, HttpProvider, AuthExtensionsProvider, AuthFeature, AuthPolicyProvider,
-          AuthWebFeature]
-      });
-      await runtime.start();
-      cleanups.push(() => runtime.shutdown());
-      await api.listen({ host: "127.0.0.1", port: 0 });
-
-      const vite = await startViteFixture({
-        fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)),
-        port: vitePort,
-        env: { JSKIT_AUTH_WEB_FIXTURE_API_SERVER: `http://127.0.0.1:${api.server.address().port}` }
-      });
-      cleanups.push(() => stopProcess(vite));
-      await use({ appUrl, issuer });
-    } finally {
-      for (const cleanup of cleanups.reverse()) {
-        await cleanup();
-      }
-    }
-  }, { scope: "worker", timeout: FIXTURE_SERVER_START_TIMEOUT_MS }]
+  stack: [async ({ vite }, use) => {
+    const appUrl = vite.baseURL;
+    const issuerUrl = otherSite(appUrl);
+    await call(`${appUrl}/__auth-stack`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ appUrl, otherSiteUrl: issuerUrl, env: STRICT })
+    });
+    await use(Object.freeze({
+      appUrl,
+      /** A pass the issuer signs for `subject`, with `overrides` such as `{ now }`. */
+      async pass(subject, overrides = {}) {
+        const { pass } = await call(`${appUrl}/__auth-stack/pass`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ subject, ...overrides })
+        });
+        return pass;
+      },
+      /** The issuer's page on the other site, which posts `pass` to the app as soon as it loads. */
+      issuerPage: (pass) => `${issuerUrl}/__auth-stack/issuer?pass=${encodeURIComponent(pass)}`
+    }));
+  }, { scope: "worker" }]
 });
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)), configFile: "vite.pass.config.mjs" } });
 test.describe.configure({ timeout: 120_000 });
 
 function cookieNames(header) {
   return String(header || "").split(";").map((pair) => pair.split("=")[0].trim()).filter(Boolean).sort();
-}
-
-/** The issuer's page on 127.0.0.1, which posts the pass to the app as soon as it loads. */
-async function startIssuerPage({ stack, after }, pass) {
-  const server = http.createServer((_request, response) => {
-    response.setHeader("content-type", "text/html; charset=utf-8");
-    response.end(`<!doctype html><title>Opening the app</title>
-<form method="post" action="${stack.appUrl}/api/login/pass"><input type="hidden" name="pass" value="${pass}"></form>
-<script>document.forms[0].submit();</script>`);
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  after(async () => {
-    server.closeAllConnections();
-    server.close();
-    await once(server, "close");
-  });
-  return `http://127.0.0.1:${server.address().port}/`;
 }
 
 /** A browser of its own, which records every page it loads with the method and headers it sent. */
@@ -127,9 +69,9 @@ async function openBrowser({ browser }) {
   return { context, page, documents, errors };
 }
 
-test("a pass the issuer's page posts from another site signs its person in on the app, with no password", options, async ({ browser, stack, after }) => {
-  const pass = stack.issuer.pass("ada@example.com");
-  const issuerPage = await startIssuerPage({ stack, after }, pass);
+test("a pass the issuer's page posts from another site signs its person in on the app, with no password", options, async ({ browser, stack }) => {
+  const pass = await stack.pass("ada@example.com");
+  const issuerPage = stack.issuerPage(pass);
   const { context, page, documents, errors } = await openBrowser({ browser });
 
   await page.goto(issuerPage);
@@ -148,20 +90,20 @@ test("a pass the issuer's page posts from another site signs its person in on th
   assert.deepEqual(errors, []);
 });
 
-test("the same pass posted again, from another browser, and an expired pass land on the sign-in page saying why", options, async ({ browser, stack, after }) => {
-  const pass = stack.issuer.pass("ada@example.com");
+test("the same pass posted again, from another browser, and an expired pass land on the sign-in page saying why", options, async ({ browser, stack }) => {
+  const pass = await stack.pass("ada@example.com");
   const first = await openBrowser({ browser });
-  await first.page.goto(await startIssuerPage({ stack, after }, pass));
+  await first.page.goto(stack.issuerPage(pass));
   await expect(first.page.getByTestId("home")).toHaveText("Signed in: true");
 
   // The sign-in page reports why to the shell, whose banner shows it (the fixture's shell keeps the reports).
   const { context, page, errors } = await openBrowser({ browser });
   const lastReport = () => page.evaluate(() => window.authFixture.reports.at(-1)?.message);
-  await page.goto(await startIssuerPage({ stack, after }, pass));
+  await page.goto(stack.issuerPage(pass));
   await page.waitForURL((url) => url.pathname === "/auth/login");
   await expect.poll(lastReport).toBe("This sign-in pass was already used. Open the app again from where you came.");
 
-  await page.goto(await startIssuerPage({ stack, after }, stack.issuer.pass("ada@example.com", { now: Date.now() - 91_000 })));
+  await page.goto(stack.issuerPage(await stack.pass("ada@example.com", { now: Date.now() - 91_000 })));
   await page.waitForURL((url) => url.pathname === "/auth/login");
   await expect.poll(lastReport).toBe("This sign-in pass has expired. Open the app again from where you came.");
 
