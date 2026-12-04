@@ -182,8 +182,7 @@ test("CI contract verification refuses a browser test file a workflow names by h
     browserTests: []
   }).then((issues) => issues.filter((issue) => issue.startsWith("x.yml")));
   const refusal = (target) => `x.yml runs browser test target "${target}" by hand; select its Playwright tag with ` +
-    "`npx playwright test --grep @tag` (or set a node:test file's JSKIT_* switch to \"1\" on a step that runs " +
-    "`npm run test:browser:node`), which picks every browser test file of that group, so none is left out.";
+    "`npx playwright test --grep @tag`, which picks every browser test file of that group, so none is left out.";
 
   for (const target of ["packages/example/test/page.browser.test.js", "packages/example/test/*.browser.test.js"]) {
     assert.deepEqual(await check(target), [refusal(target)], target);
@@ -191,44 +190,19 @@ test("CI contract verification refuses a browser test file a workflow names by h
   assert.deepEqual(await check("packages/example/test/store.mysql.test.js"), []);
 });
 
-test("CI contract verification refuses a node:test browser test file whose switches no step that runs test:browser:node sets", async () => {
-  const workflow = [
-    "jobs:",
-    "  browser:",
-    "    steps:",
-    "      - name: Shell",
-    "        env:",
-    "          JSKIT_SHELL: \"1\"",
-    "        run: npm run test:browser:node",
-    "      - name: Not a browser run",
-    "        env:",
-    "          JSKIT_UNUSED: \"1\"",
-    "        run: npm run lint",
-    "  next:",
-    "    env:",
-    "      JSKIT_JOB_LEVEL: \"1\"",
-    "    steps:",
-    "      - run: npm run test:browser:node",
-    ""
-  ].join("\n");
-  const browserTests = [
-    { file: "packages/a/test/shell.browser.test.js", switches: ["JSKIT_SHELL"] },
-    { file: "packages/a/test/both.browser.test.js", switches: ["JSKIT_SHELL", "JSKIT_OTHER"] },
-    { file: "packages/a/test/unused.browser.test.js", switches: ["JSKIT_UNUSED"] },
-    { file: "packages/a/test/job.browser.test.js", switches: ["JSKIT_JOB_LEVEL"] },
-    { file: "packages/a/test/unswitched.browser.test.js", switches: [] }
-  ];
+test("CI contract verification refuses a browser test file still written for node:test, which no run runs", async () => {
   const issues = await collectCiContractIssues({
-    packageJson: { engines: { node: "^24.0.0" }, scripts: { lint: "x", "test:browser:node": "x" } },
-    workflows: { "x.yml": workflow },
-    browserTests
+    packageJson: { engines: { node: "^24.0.0" }, scripts: { "test:browser": "playwright test" } },
+    workflows: { "x.yml": "jobs:\n  browser:\n    steps:\n      - run: npm run test:browser\n" },
+    browserTests: [
+      { file: "packages/a/test/shell.browser.test.js", runner: "node", switches: ["JSKIT_SHELL"], tags: [] },
+      { file: "packages/a/test/spec.browser.test.js", runner: "playwright", switches: [], tags: ["@shell"] }
+    ]
   });
 
   assert.deepEqual(issues.filter((issue) => /browser test file/iu.test(issue)), [
-    "No CI step runs browser test file \"packages/a/test/both.browser.test.js\": set JSKIT_SHELL: \"1\" and JSKIT_OTHER: \"1\" on a step that runs `npm run test:browser:node`.",
-    "No CI step runs browser test file \"packages/a/test/unused.browser.test.js\": set JSKIT_UNUSED: \"1\" on a step that runs `npm run test:browser:node`.",
-    "No CI step runs browser test file \"packages/a/test/job.browser.test.js\": set JSKIT_JOB_LEVEL: \"1\" on a step that runs `npm run test:browser:node`.",
-    "Browser test file \"packages/a/test/unswitched.browser.test.js\" has no JSKIT_* switch (process.env.JSKIT_X === \"1\"), so `npm run test:browser:node` never picks it."
+    "Browser test file \"packages/a/test/shell.browser.test.js\" imports node:test, which no run runs: write it as a " +
+      "Playwright spec on tooling/testUtils/browserTest.mjs, tagged for its CI group."
   ]);
 });
 
@@ -254,7 +228,7 @@ test("CI contract verification refuses a Playwright browser spec whose tags no p
     spec("switched", { switches: ["JSKIT_SHELL"], tags: ["@shell-web"] })
   ];
   const check = (source) => collectCiContractIssues({
-    packageJson: { engines: { node: "^24.0.0" }, scripts: { lint: "x", "test:browser": "x" } },
+    packageJson: { engines: { node: "^24.0.0" }, scripts: { lint: "x", "test:browser": "playwright test" } },
     workflows: { "x.yml": source },
     browserTests
   }).then((issues) => issues.filter((issue) => /browser test file/iu.test(issue)));
@@ -268,12 +242,33 @@ test("CI contract verification refuses a Playwright browser spec whose tags no p
   assert.equal((await check(`${workflow}      - run: npx playwright test\n`)).filter((issue) => issue.includes("unused")).length, 0);
 });
 
+test("CI contract verification runs an opt-in tag's specs only where its switch is \"1\", as playwright.config.mjs does", async () => {
+  const baselines = { file: "packages/a/test/baselines.browser.test.js", runner: "playwright", switches: [], tags: ["@material-baselines"] };
+  const scripts = {
+    "test:browser": "playwright test",
+    "test:material-baselines": "JSKIT_MATERIAL_BASELINES=1 playwright test --grep @material-baselines"
+  };
+  const check = (steps) => collectCiContractIssues({
+    packageJson: { engines: { node: "^24.0.0" }, scripts },
+    workflows: { "x.yml": `jobs:\n  browser:\n    steps:\n${steps}` },
+    browserTests: [baselines]
+  }).then((issues) => issues.filter((issue) => /browser test file/iu.test(issue)));
+  const refusal = "No CI step runs browser test file \"packages/a/test/baselines.browser.test.js\"'s @material-baselines " +
+    "tests: run `npx playwright test --grep @material-baselines` on a step that sets JSKIT_MATERIAL_BASELINES: \"1\".";
+
+  // Every other run leaves the baselines out: with no --grep, or with their tag but not their switch.
+  assert.deepEqual(await check("      - run: npm run test:browser\n      - run: npx playwright test --grep @material-baselines\n"), [refusal]);
+  // The script that sets the switch, or a step whose env does, runs them.
+  assert.deepEqual(await check("      - run: npm run test:material-baselines\n"), []);
+  assert.deepEqual(await check("      - env:\n          JSKIT_MATERIAL_BASELINES: \"1\"\n        run: npx playwright test --grep @material-baselines\n"), []);
+});
+
 // The mounted voice starter's test sat in a test file that is not a browser test file, turned on by
 // JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION: `npm run verify` skipped it and no browser step picked it, so no run ran it.
 test("CI contract verification refuses a test that a browser switch turns on in a file that is not a browser test file", async () => {
   const issues = await collectCiContractIssues({
-    packageJson: { engines: { node: "^24.0.0" }, scripts: { "test:browser:node": "x" } },
-    workflows: { "x.yml": "jobs:\n  browser:\n    steps:\n      - env:\n          JSKIT_SHELL: \"1\"\n        run: npm run test:browser:node\n" },
+    packageJson: { engines: { node: "^24.0.0" }, scripts: { "test:browser": "playwright test" } },
+    workflows: { "x.yml": "jobs:\n  browser:\n    steps:\n      - env:\n          JSKIT_SHELL: \"1\"\n        run: npm run test:browser\n" },
     browserTests: [],
     switchedOtherTests: [
       { file: "packages/a/test/example.test.js", switches: ["JSKIT_SHELL"] },
@@ -281,11 +276,11 @@ test("CI contract verification refuses a test that a browser switch turns on in 
     ]
   });
 
-  assert.deepEqual(issues.filter((issue) => /not a browser test file/u.test(issue)), [
-    "Test file \"packages/a/test/example.test.js\" turns a test on with JSKIT_SHELL: \"1\", but it is not a browser test file, " +
-      "and `npm run test:browser:node` picks only *.browser.test.js files, so no run runs that test: move it into a .browser.test.js file.",
-    "Test file \"packages/a/test/both.test.js\" turns a test on with JSKIT_SHELL: \"1\" and JSKIT_OTHER: \"1\", but it is not a browser " +
-      "test file, and `npm run test:browser:node` picks only *.browser.test.js files, so no run runs that test: move it into a .browser.test.js file."
+  assert.deepEqual(issues.filter((issue) => /^Test file /u.test(issue)), [
+    "Test file \"packages/a/test/example.test.js\" turns a test on with JSKIT_SHELL: \"1\", which no run sets, so no run runs that " +
+      "test: a browser test belongs in a .browser.test.js Playwright spec, which CI selects by its tag.",
+    "Test file \"packages/a/test/both.test.js\" turns a test on with JSKIT_SHELL: \"1\" and JSKIT_OTHER: \"1\", which no run sets, so no " +
+      "run runs that test: a browser test belongs in a .browser.test.js Playwright spec, which CI selects by its tag."
   ]);
 });
 

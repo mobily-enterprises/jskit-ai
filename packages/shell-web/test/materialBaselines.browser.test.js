@@ -9,6 +9,8 @@ const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/adaptive-shell");
 // Kept in the repository, outside the published package.
 const BASELINE_DIRECTORY = path.resolve(TEST_DIRECTORY, "../../../tooling/material-baselines/shell-web");
 test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
+// An opt-in tag: only `npm run test:material-baselines` runs these tests (playwright.config.mjs leaves them out of every
+// other run), and `npm run material-baselines:accept` rewrites the baselines.
 const options = { tag: "@material-baselines" };
 
 // What Material 3 fixes in the shell: the app bar and its page title and Up arrow, the navigation bar, rail and

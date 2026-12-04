@@ -91,9 +91,9 @@ jobs:
       - name: Install Chromium
         run: npx --yes --allow-scripts=fsevents playwright@1.61.1 install --with-deps chromium
 
-      # Each step selects one group of browser test files: the Playwright specs whose tag its --grep names, or the
-      # node:test files not yet converted whose JSKIT_* switches it sets (npm run test:browser:node). check:ci refuses a
-      # browser test file no step selects, so a new one is never left out of a list.
+      # Each step runs one group of browser test files, the Playwright specs whose tag its --grep names; the Material 3
+      # baselines, an opt-in tag every other run leaves out, run in their own step (npm run test:material-baselines).
+      # check:ci refuses a browser test file no step selects, so a new one is never left out of a list.
       - name: Verify foundation loading before JavaScript
         run: npx playwright test --grep @foundation-startup-integration
 
@@ -104,29 +104,19 @@ jobs:
         run: npx playwright test --grep @vite-linked-package-cache-integration
 
       - name: Verify responsive CRUD date filters
-        env:
-          JSKIT_HTTP_WEB_DATE_FILTER_VISUAL_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @http-web-date-filter-visual-integration
 
       - name: Verify select fields never show stored ids
-        env:
-          JSKIT_HTTP_WEB_SELECT_FIELD_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @http-web-select-field-browser
 
       - name: Verify list record action menus are menus
-        env:
-          JSKIT_HTTP_WEB_RECORD_ACTION_MENU_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @http-web-record-action-menu-browser
 
       - name: Verify pending CRUD buttons keep keyboard focus
-        env:
-          JSKIT_HTTP_WEB_PENDING_FOCUS_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @http-web-pending-focus-browser
 
       - name: Verify an edit form read again keeps the person's unsaved edits
-        env:
-          JSKIT_HTTP_WEB_KEPT_EDITS_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @http-web-kept-edits-browser
 
       - name: Verify select typeahead while a menu opens
         run: npx playwright test --grep @connectors-web-browser
@@ -143,21 +133,11 @@ jobs:
       - name: Verify the adaptive shell, the inert page behind a dialog, pending actions' focus, the environment banner and the production build
         run: npx playwright test --grep @shell-web-browser-integration
 
-      - name: Verify shell-web's Material 3 baselines
-        run: npx playwright test --grep @material-baselines
-
-      - name: Verify the CRUD screens' Material 3 baselines
-        env:
-          JSKIT_MATERIAL_BASELINES: "1"
-        run: npm run test:browser:node
-
       - name: Verify sign-in, second-factor, strict-cookie and pass sign-in behavior
         run: npx playwright test --grep @auth-web-browser-integration
 
       - name: Verify account settings behavior and a translated app with no English
-        env:
-          JSKIT_USERS_WEB_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @users-web-browser-integration
 
       - name: Verify the billing component's layout, keyboard actions and recoverable states
         run: npx playwright test --grep @payments-web-browser-integration
@@ -179,6 +159,9 @@ jobs:
 
       - name: Verify the workspaces landing page
         run: npx playwright test --grep @workspaces-landing-browser
+
+      - name: Verify the Material 3 baselines of shell-web and the CRUD screens
+        run: npm run test:material-baselines
   browser-database:
     runs-on: ubuntu-latest
     timeout-minutes: 10

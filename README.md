@@ -50,10 +50,12 @@ worker count. Where a host provides a managed
 browser runner, such as Vibe64's, give it the script (`test:browser`) instead
 of starting Playwright yourself. Each spec's
 tag names its CI group, which a step of CI's browser job runs with
-`npx playwright test --grep @group`. A browser test file not yet converted
-from node:test skips unless its `JSKIT_*` switch is `1`, and
-`npm run test:browser:node` runs every such file whose switch is set. `check:ci`
-refuses a browser test file no step selects. On MariaDB, where a
+`npx playwright test --grep @group`. The Material 3 baselines
+(`@material-baselines`) run only in `npm run test:material-baselines`
+(`JSKIT_MATERIAL_BASELINES=1 playwright test --grep @material-baselines`, its
+own CI step), and `npm run material-baselines:accept` rewrites them: every
+other run leaves them out (`playwright.config.mjs`). `check:ci` refuses a
+browser test file no step selects. On MariaDB, where a
 package data test claims one of `TEST_DB_NAME`'s lettered copies,
 database-runtime's claim tests make a database user granted only those copies:
 the run's database user needs `CREATE USER`, and all privileges with

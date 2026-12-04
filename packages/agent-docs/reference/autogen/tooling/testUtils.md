@@ -19,15 +19,6 @@ Exports
 - `expect`
 - `expectMenuClosed(activator)`
 
-### `browserFixture.mjs`
-Exports
-- `createChromiumLaunchOptions({ env = process.env } = {})`
-- `reservePort`
-- `sharedBrowserFixture(viteOptions)`
-- `startCapturedProcess`
-- `startViteFixture`
-- `stopProcess`
-
 ### `browserTest.mjs`
 Exports
 - `expect`
@@ -55,7 +46,7 @@ Local functions
 - `listing(folder)`
 - `inputDigests(files)`
 - `currentInputs(inputs)`
-- `fixtureBuild({ configFile, env, cacheDir })`
+- `fixtureBuild({ configFile, env, mode, cacheDir })`
 - `warmDevServer(server)`
 - `deselect()`
 - `select(options)`
@@ -68,19 +59,8 @@ Exports
 - `FIXTURE_HEALTH_PATH`
 - `FIXTURE_OUTPUT_PATH`
 - `FIXTURE_SELECT_PATH`
+- `FIXTURE_SERVE_TIMEOUT_MS`
 - `fixtureHostServer`
-
-### `fixtureServer.mjs`
-Exports
-- `FIXTURE_SERVER_START_TIMEOUT_MS`
-- `reservePort()`
-- `startCapturedProcess(command, args, { cwd, env = {} } = {})`
-- `startViteFixture({ fixtureRoot, configFile = "vite.config.mjs", env = {}, port: requestedPort, cacheDir: requestedCacheDir, devServer = false } = {})`
-- `stopProcess(runtime)`
-Local functions
-- `stopChild(child)`
-- `takeCacheDir(configPath)`
-- `returnCacheDir(configPath, cacheDir)`
 
 ### `ports.mjs`
 Exports
@@ -96,10 +76,3 @@ Exports
 Local functions
 - `comparePixels(page, actual, expected)`
 - `waitForStillPage(page)`
-
-### `viteFixtureServer.mjs`
-Exports
-- None
-Local functions
-- `serveBuild()`
-- `serveDevelopment()`

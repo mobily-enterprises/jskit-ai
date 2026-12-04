@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import net from "node:net";
 import test from "node:test";
-import { reservePort } from "../../testUtils/browserFixture.mjs";
+import { freePort } from "../../testUtils/ports.mjs";
 
 // The ports the system gives listen(0) and outgoing connections: Linux's ip_local_port_range, elsewhere IANA's dynamic
 // range.
@@ -26,7 +26,7 @@ function bindable(port) {
 // launcher started.
 test("a port reserved for a child server is free, and outside the range the system gives listen(0)", async () => {
   const { low, high } = ephemeralRange();
-  const port = await reservePort();
+  const port = await freePort();
   assert.ok(port < low || port > high, `port ${port} is in the system's ephemeral range ${low}-${high}`);
   assert.equal(await bindable(port), true, `port ${port} is not free`);
 });

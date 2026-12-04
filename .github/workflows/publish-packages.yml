@@ -19,7 +19,7 @@ env:
 jobs:
   browser-contracts:
     runs-on: ubuntu-latest
-    # Its steps' switches now run every browser test file they turn on, as verify's do; 20 minutes, as there.
+    # It runs every browser test spec, as verify's browser job does; 20 minutes, as there.
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -37,46 +37,13 @@ jobs:
       - name: Install Chromium
         run: npx --yes --allow-scripts=fsevents playwright@1.61.1 install --with-deps chromium
 
-      # The browser test files that are Playwright specs run once, together (npm run test:browser, playwright test);
-      # each later step sets the JSKIT_* switches of node:test files not yet converted (npm run test:browser:node), and
-      # goes when its files are converted.
+      # Every browser test spec runs once: the default run, then the Material 3 baselines, an opt-in tag the default run
+      # leaves out, alone.
       - name: Verify the browser test specs
         run: npm run test:browser
 
-      - name: Verify responsive CRUD date filters
-        env:
-          JSKIT_HTTP_WEB_DATE_FILTER_VISUAL_INTEGRATION: "1"
-        run: npm run test:browser:node
-
-      - name: Verify select fields never show stored ids
-        env:
-          JSKIT_HTTP_WEB_SELECT_FIELD_BROWSER: "1"
-        run: npm run test:browser:node
-
-      - name: Verify list record action menus are menus
-        env:
-          JSKIT_HTTP_WEB_RECORD_ACTION_MENU_BROWSER: "1"
-        run: npm run test:browser:node
-
-      - name: Verify the adaptive shell, the inert page behind a dialog, pending actions' focus, the environment banner and the production build
-        env:
-          JSKIT_SHELL_WEB_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
-
       - name: Verify the Material 3 baselines
-        env:
-          JSKIT_MATERIAL_BASELINES: "1"
-        run: npm run test:browser:node
-
-      - name: Verify sign-in, second-factor, strict-cookie and pass sign-in behavior
-        env:
-          JSKIT_AUTH_WEB_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
-
-      - name: Verify account settings behavior and a translated app with no English
-        env:
-          JSKIT_USERS_WEB_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npm run test:material-baselines
 
   publish:
     needs: browser-contracts

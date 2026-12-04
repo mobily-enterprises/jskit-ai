@@ -1,13 +1,13 @@
 import { test as base } from "@playwright/test";
 import { expect, expectMenuClosed } from "./browserExpect.mjs";
-import { FIXTURE_OUTPUT_PATH, FIXTURE_SELECT_PATH } from "./fixtureHostSettings.mjs";
-import { FIXTURE_SERVER_START_TIMEOUT_MS } from "./fixtureServer.mjs";
+import { FIXTURE_OUTPUT_PATH, FIXTURE_SELECT_PATH, FIXTURE_SERVE_TIMEOUT_MS } from "./fixtureHostSettings.mjs";
 
 // JSKIT's own browser tests (`*.browser.test.js`) are Playwright specs, run by the repository's playwright.config.mjs,
 // which is an app's `browserTestConfig()` whose server is JSKIT's fixture host (fixtureHost.mjs): one per worker,
 // started as an app's servers are, or a managed target's (genesis/stack.md's `test-app`). A spec file names the fixture
-// app it tests once, with `test.use({ fixtureApp: { fixtureRoot } })` (startViteFixture's options: `fixtureRoot`,
-// `configFile`, `env`, `devServer`; and `mode: "production"` for a production build). Before the file's first test, outside every test's time limit, its worker has its
+// app it tests once, with `test.use({ fixtureApp: { fixtureRoot } })` (its folder, `fixtureRoot`; its Vite config there,
+// `configFile`, vite.config.mjs unless named; `env`, set while it is served; `devServer`, to serve it from Vite's dev
+// server; and `mode: "production"` for a production build). Before the file's first test, outside every test's time limit, its worker has its
 // host serve that app at the host's root, which is the tests' `baseURL`, so `page.goto("/")` opens it, and gives it to
 // the tests as `vite` (`baseURL`, `port`, `readOutput()`, the app's build and server output). Each file starts the app's
 // server-side state afresh, as its own server did.
@@ -90,7 +90,7 @@ async function serveFixtureApp(baseURL, options) {
 }
 
 const test = base.extend({
-  // The fixture app a spec file tests, as startViteFixture's options; none for a file that serves none.
+  // The fixture app a spec file tests (fixtureRoot, configFile, env, devServer, mode); none for a file that serves none.
   fixtureApp: [null, { scope: "worker", option: true }],
   // The fixture apps a spec file tests one after another, by name; none for a file with one or none.
   fixtureApps: [null, { scope: "worker", option: true }],
@@ -107,7 +107,7 @@ const test = base.extend({
     } finally {
       await served.stop({ release: true });
     }
-  }, { scope: "worker", timeout: FIXTURE_SERVER_START_TIMEOUT_MS }],
+  }, { scope: "worker", timeout: FIXTURE_SERVE_TIMEOUT_MS }],
 
   apps: [async ({ fixtureApps: named }, use, workerInfo) => {
     if (!named) {
@@ -137,7 +137,7 @@ const test = base.extend({
       await served?.stop();
       await fetch(`${host}${FIXTURE_SELECT_PATH}`, { method: "DELETE" }).catch(() => {});
     }
-  }, { scope: "worker", timeout: MAX_FIXTURE_APPS * FIXTURE_SERVER_START_TIMEOUT_MS }],
+  }, { scope: "worker", timeout: MAX_FIXTURE_APPS * FIXTURE_SERVE_TIMEOUT_MS }],
 
   // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
   after: async ({}, use) => {
