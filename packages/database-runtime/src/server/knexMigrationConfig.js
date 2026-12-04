@@ -215,12 +215,18 @@ async function discoverPackageMigrationDirectories({ appRoot = process.cwd() } =
  * An application that had a table of its own under the name a package now uses moves the migration that created it,
  * unchanged, into such a folder, beside one that renames the table aside, so the package creates its own table and a
  * migration of the application's then carries the rows across.
+ * A folder is the application's own: never its migrations/ or migrations/constraints/, a package's migration folder, or
+ * one named twice, whose files Knex would otherwise list twice.
  * @param {string} appRoot
- * @param {ReadonlySet<string>} packagesWithMigrations
+ * @param {string} migrationsDirectory the application's own migrations/, absolute
+ * @param {ReadonlyMap<string, string>} packageIdOf the package that declares each package migration directory
  * @param {ReadonlySet<string>} installedPackageIds
  * @returns {Promise<Map<string, { directories: string[], after: string[] }>>} absolute folders, by package
  */
-async function appMigrationsBeforeOf(appRoot, packagesWithMigrations, installedPackageIds) {
+async function appMigrationsBeforeOf(appRoot, migrationsDirectory, packageIdOf, installedPackageIds) {
+  const packagesWithMigrations = new Set(packageIdOf.values());
+  const appOwnFolders = new Set([migrationsDirectory, path.join(migrationsDirectory, "constraints")]);
+  const named = new Set();
   const manifest = JSON.parse(await readFile(path.join(appRoot, "package.json"), "utf8"));
   const declared = manifest.jskit?.migrations?.before;
   const before = new Map();
@@ -255,9 +261,19 @@ async function appMigrationsBeforeOf(appRoot, packagesWithMigrations, installedP
       if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
         throw new TypeError(`${where} names ${folder}, which is outside the app.`);
       }
+      if (appOwnFolders.has(directory)) {
+        throw new TypeError(`${where} names ${folder}, which is the app's own migrations folder; name a folder of its own.`);
+      }
+      if (packageIdOf.has(directory) || [...packageIdOf.keys()].some((packageDirectory) => directory.startsWith(`${packageDirectory}${path.sep}`))) {
+        throw new TypeError(`${where} names ${folder}, which is a package's migrations folder.`);
+      }
+      if (named.has(directory)) {
+        throw new TypeError(`${where} names ${folder} twice.`);
+      }
       if (!(await directoryExists(directory))) {
         throw new Error(`${where} names ${folder}, which does not exist.`);
       }
+      named.add(directory);
       directories.push(directory);
     }
     before.set(packageId, { directories, after });
@@ -270,11 +286,12 @@ async function appMigrationsBeforeOf(appRoot, packagesWithMigrations, installedP
  * folder is ordered as a package of its own that runs after what the named package runs after and what it names, and
  * the named package runs after it. Without an `after` of its own it runs just before that package.
  * @param {string} appRoot
+ * @param {string} migrationsDirectory the application's own migrations/, relative to appRoot
  * @returns {Promise<{ directories: string[], packageDirectories: string[] }>}
  */
-async function orderedMigrationDirectories(appRoot) {
+async function orderedMigrationDirectories(appRoot, migrationsDirectory) {
   const { pathOrder, packageIdOf, afterOf, installedPackageIds } = await packageMigrationDirectoriesOf(appRoot);
-  const beforeOf = await appMigrationsBeforeOf(appRoot, new Set(packageIdOf.values()), installedPackageIds);
+  const beforeOf = await appMigrationsBeforeOf(appRoot, path.resolve(appRoot, migrationsDirectory), packageIdOf, installedPackageIds);
   const order = [...pathOrder];
   for (const [packageId, { directories, after }] of beforeOf) {
     const folderId = `the application's folders before ${packageId}`;
@@ -312,7 +329,7 @@ async function packageConstraintDirectoriesOf(packageMigrationDirectories) {
  */
 async function createKnexMigrationConfigFromApp(options) {
   const appRoot = path.resolve(options.appRoot || process.cwd());
-  const { directories, packageDirectories } = await orderedMigrationDirectories(appRoot);
+  const { directories, packageDirectories } = await orderedMigrationDirectories(appRoot, options.migrationsDirectory || "migrations");
   return createKnexMigrationConfig({
     ...options,
     appRoot,

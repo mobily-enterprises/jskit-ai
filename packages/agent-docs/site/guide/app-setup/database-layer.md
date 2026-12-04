@@ -195,8 +195,11 @@ runs before then follow them:
 
 Each name must be an installed JSKIT package with migrations, each name in
 `after` an installed JSKIT package other than the one it runs before, and each
-folder must exist inside the application; anything else stops the
-configuration with an error. A folder always runs after the packages the
+folder must exist inside the application and be a folder of its own: not its
+`migrations/` or `migrations/constraints/`, not a package's migration folder,
+and named once, since Knex would otherwise list its files twice. Anything
+else, or an `after` that leads back to the package the folder runs before,
+stops the configuration with an error. A folder always runs after the packages the
 named package's own `after` names, and has no `constraints/` of its own.
 
 Names must remain unique across the effective migration directories. Preserve

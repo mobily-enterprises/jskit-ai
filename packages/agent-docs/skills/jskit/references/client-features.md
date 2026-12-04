@@ -668,7 +668,9 @@ reports its progress, takes its headers from `appRequestHeaders()` (none on
 the web; inside an app `x-jskit-client: app` and the token), sends no cookie
 inside an app (`withCredentials` false), and after a 401 calls
 `refreshAppCredentials()`, sending again when it answers `true`; both come from
-`@jskit-ai/http-runtime/client`.
+`@jskit-ai/http-runtime/client`. The headers carry the app's sign-in token, so
+send them only to the app's own server (a path through `serverUrl()`), never
+to another site, such as a storage service's upload address.
 
 ```js
 // good

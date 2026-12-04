@@ -52,8 +52,8 @@ Local functions
 - `migrationsAfterOf({ packageId, packageMetadata }, installedPackageIds)`
 - `orderPackageMigrationDirectories(directories, packageIdOf, afterOf)`
 - `packageMigrationDirectoriesOf(appRoot)`
-- `appMigrationsBeforeOf(appRoot, packagesWithMigrations, installedPackageIds)`
-- `orderedMigrationDirectories(appRoot)`
+- `appMigrationsBeforeOf(appRoot, migrationsDirectory, packageIdOf, installedPackageIds)`
+- `orderedMigrationDirectories(appRoot, migrationsDirectory)`
 - `packageConstraintDirectoriesOf(packageMigrationDirectories)`
 
 ### `src/server/mysqlPackageTestDatabase.js`

@@ -534,3 +534,21 @@ test("a jskit.migrations.before folder with its own after runs after those packa
     /after names @example\/push-core, the package it runs before/u);
   await refused({ "@example/push-core": { after: ["@example/workspaces-core"] } }, /must map each package name to an array of the app's folders/u);
 });
+
+test("a jskit.migrations.before folder that is already a migration folder, or named twice, is refused, as is an after that leads back", async (context) => {
+  const refused = async (before, message, packages = TAKEOVER_PACKAGES) => {
+    const { appRoot } = await createAppWithPackages(context, packages, { app: { migrations: { before } }, appFiles: TAKEOVER_FILES });
+    await assert.rejects(() => createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot }), message);
+  };
+  // Knex would list the files of a folder that is two of its directories twice.
+  await refused({ "@example/push-core": ["migrations"] }, /names migrations, which is the app's own migrations folder/u);
+  await refused({ "@example/push-core": ["migrations/constraints"] }, /names migrations\/constraints, which is the app's own migrations folder/u);
+  await refused({ "@example/push-core": ["node_modules/@example/users-core/migrations"] },
+    /names node_modules\/@example\/users-core\/migrations, which is a package's migrations folder/u);
+  await refused({ "@example/push-core": ["migrations/before-push-core"], "@example/users-core": ["migrations/before-push-core"] },
+    /names migrations\/before-push-core twice/u);
+  // A package the folder runs after that runs after the package the folder runs before is a cycle.
+  await refused({ "@example/push-core": { directories: ["migrations/before-push-core"], after: ["@example/notes-core"] } },
+    /Package migrations cannot each run after the other/u,
+    [...TAKEOVER_PACKAGES, { name: "@example/notes-core", migrations: { directories: ["migrations"], after: ["@example/push-core"] } }]);
+});
