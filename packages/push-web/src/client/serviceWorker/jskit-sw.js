@@ -67,7 +67,8 @@ function onNotificationClick(event) {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
     if (open) {
-      await open.focus();
+      // A browser may refuse to focus the window (no user activation): its page still opens there.
+      await open.focus().catch(() => {});
       open.postMessage({ type: "jskit-push-tap", url: page, action: event.action || "", data: data || {} });
       return;
     }
