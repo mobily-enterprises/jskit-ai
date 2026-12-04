@@ -1120,7 +1120,8 @@ account's email.
 
 - **Apple and Google** sign in from the phone's own sheet when the app
   installs `@capgo/capacitor-social-login@^9.0.0`, initialized from
-  `config.mobile.auth.socialLogin`. The app asks
+  `config.mobile.auth.socialLogin`; a provider without settings there signs in
+  through the system browser instead. The app asks
   `POST /api/session/app/native-nonce` for a nonce, the sheet signs in with it,
   and `POST /api/session/app/native-sign-in` checks the sheet's identity token:
   Apple's or Google's keys, the issuer, the token's age, the nonce (Apple may
@@ -1129,6 +1130,12 @@ account's email.
   `AUTH_GOOGLE_CLIENT_ID` plus the ids in `AUTH_GOOGLE_APP_AUDIENCES`. The
   sheet only collects; the server decides who signed in. A nonce works once,
   within ten minutes.
+  A whole-server test signs someone in from a stand-in sheet by providing
+  `auth.local.identity-keys`: `{ apple, google }`, each a key set as jose's
+  `createLocalJWKSet` makes one, in place of the published keys (a provider
+  left out keeps its own). Startup refuses it unless `APP_ENV` is
+  `development` or `test`, since whoever holds the stand-in's private key
+  could sign in as anyone.
 - **Every other provider** starts in JSON from the app: the start route answers
   the provider's address and an attempt key, which the app holds instead of a
   cookie. The provider opens in the system browser, its return opens the app

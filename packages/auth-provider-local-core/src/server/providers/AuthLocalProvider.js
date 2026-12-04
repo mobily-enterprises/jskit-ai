@@ -5,6 +5,7 @@ import {
 import { noAppProfiles } from "@jskit-ai/auth-core/server/noAppProfiles";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { deliverMessage } from "@jskit-ai/kernel/server/runtime/appEnvironment";
+import { appEnvironment } from "@jskit-ai/kernel/shared/support/appEnvironment";
 import { resolveLocalAuthConfig } from "../lib/config.js";
 import { DELIVERY_SHUTDOWN_WAIT_MS, createLocalDeliveries } from "../lib/deliveries.js";
 import {
@@ -78,6 +79,26 @@ function sendAsAppEnvironmentSays({ env, logger, sender, name }) {
   };
 }
 
+/**
+ * The `auth.local.identity-keys` an app's tests install in place of Apple's and Google's published keys, checked: only
+ * `apple` and `google` key sets, and only where APP_ENV is development or test, since whoever holds the stand-in's
+ * private key could sign in as anyone.
+ * @param {import("../types.js").AuthLocalIdentityKeys | null} identityKeys
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
+ */
+function checkedIdentityKeys(identityKeys, env) {
+  if (identityKeys === null) return undefined;
+  const environment = appEnvironment(env);
+  if (environment !== "development" && environment !== "test") {
+    throw new Error(`auth.local.identity-keys replaces Apple's and Google's published keys, for tests only, and APP_ENV is ${environment}. Install it only in development and test.`);
+  }
+  const entries = identityKeys && typeof identityKeys === "object" ? Object.entries(identityKeys) : null;
+  if (!entries || entries.some(([provider, keySet]) => !["apple", "google"].includes(provider) || typeof keySet !== "function")) {
+    throw new TypeError("auth.local.identity-keys must be { apple, google }, each a key set as jose's createLocalJWKSet makes one.");
+  }
+  return Object.freeze(Object.fromEntries(entries));
+}
+
 const AuthLocalProvider = defineProvider({
   id: "auth.local",
   requires: {
@@ -91,6 +112,7 @@ const AuthLocalProvider = defineProvider({
     confirmationMode: "auth.local.confirmation-mode",
     confirmationSender: "auth.local.confirmation-sender",
     emailChangeSender: "auth.local.email-change-sender",
+    identityKeys: "auth.local.identity-keys",
     passIdentity: "auth.local.pass-identity",
     passwordStrategy: "auth.local.password-strategy",
     profileProjector: "auth.profile.projector",
@@ -116,6 +138,8 @@ const AuthLocalProvider = defineProvider({
    *   `auth.local.email-change-sender`, when one is installed.
    * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} dependencies.env
    * @param {import("@jskit-ai/auth-core/server/types").AuthExtensions} dependencies.extensions
+   * @param {import("../types.js").AuthLocalIdentityKeys | null} dependencies.identityKeys The
+   *   `auth.local.identity-keys`, a test's stand-in for Apple's and Google's published keys, when one is installed.
    * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
    * @param {import("../types.js").AuthLocalPassIdentity | null} dependencies.passIdentity The `auth.local.pass-identity`,
    *   when one is installed: required while AUTH_PASS_PUBLIC_KEY turns on pass sign-in.
@@ -136,6 +160,7 @@ const AuthLocalProvider = defineProvider({
       emailChangeSender,
       env,
       extensions,
+      identityKeys,
       logger,
       passIdentity,
       passwordStrategy,
@@ -146,6 +171,7 @@ const AuthLocalProvider = defineProvider({
     },
     { outputs }
   ) {
+    const identityKeySets = checkedIdentityKeys(identityKeys, env);
     const fileBackend = backend === null;
     if (!fileBackend) requireBackendMethods(backend);
     const emailRecovery = recoverySender !== null;
@@ -183,6 +209,7 @@ const AuthLocalProvider = defineProvider({
         ? sendAsAppEnvironmentSays({ env, logger, sender: emailChangeSender, name: "email change" })
         : createLoggedEmailChangeSender(logger),
       firstAccountSetup,
+      identityKeySets,
       invitationContextResolver: extensions.resolveInvitationContextResolver(),
       logger,
       passIdentity: passIdentity ?? noPassIdentities,

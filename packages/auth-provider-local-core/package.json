@@ -68,7 +68,8 @@
           "auth.local.confirmation-mode",
           "auth.local.second-factor-events",
           "auth.local.sign-in-events",
-          "auth.local.pass-identity"
+          "auth.local.pass-identity",
+          "auth.local.identity-keys"
         ]
       }
     }

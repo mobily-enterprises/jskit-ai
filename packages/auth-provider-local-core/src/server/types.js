@@ -103,6 +103,13 @@
  */
 
 /**
+ * `auth.local.identity-keys`: what a test installs in place of Apple's and Google's published keys, so a stand-in Apple
+ * or Google sheet's identity token signs someone in. Each is a key set as jose's `createLocalJWKSet` makes one; a
+ * provider left out keeps its published keys. Refused unless APP_ENV is development or test.
+ * @typedef {{ apple?: Function, google?: Function }} AuthLocalIdentityKeys
+ */
+
+/**
  * A registration waiting for its email to be confirmed: the account it will
  * create, the hash of its confirmation link's code, and when that link
  * expires. Times are ISO strings.

@@ -339,11 +339,13 @@ Exports
 Local functions
 - `requireBackendMethods(backend)`
 - `sendAsAppEnvironmentSays({ env, logger, sender, name })`
+- `checkedIdentityKeys(identityKeys, env)`
 
 ### `src/server/types.js`
 Exports
 - `type AuthLocalBackendTransaction`
 - `type AuthLocalPassIdentity`
+- `type AuthLocalIdentityKeys`
 - `type AuthLocalRegistration`
 - `type AuthLocalSecondFactor`
 - `type AuthLocalSecondFactorEvent`

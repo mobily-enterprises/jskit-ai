@@ -119,3 +119,24 @@ test("with AUTH_PASS_PUBLIC_KEY set, startup needs its audience, resource and an
   assert.equal((await service.signInWithPass({ pass: issuer.pass("unix:ada") })).actor.email, "ada@example.com");
   await assert.rejects(service.signInWithPass({ pass: issuer.pass("unix:bob") }), { status: 403, code: "auth.pass.unmapped" });
 });
+
+test("an app's auth.local.identity-keys signs someone in from a stand-in Apple sheet, and only where APP_ENV is development or test", async (t) => {
+  const { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } = await import("jose");
+  const keys = await generateKeyPair("RS256");
+  const apple = createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: "k1", alg: "RS256" }] });
+  const env = { AUTH_APPLE_APP_AUDIENCES: "com.example.app" };
+  const service = await startProvider(t, await temporaryStoreDir(t), env, { "auth.local.identity-keys": { apple } });
+  const { nonce } = await service.nativeSignInNonce();
+  const idToken = await new SignJWT({ iss: "https://appleid.apple.com", aud: "com.example.app", sub: "001.apple", email: "ada@example.com", email_verified: true, nonce })
+    .setProtectedHeader({ alg: "RS256", kid: "k1" }).setIssuedAt().setExpirationTime("5m").sign(keys.privateKey);
+  const request = { ip: "203.0.113.9", headers: {}, cookies: {}, authCredentials: "app" };
+  const signedIn = await service.nativeSignIn({ provider: "apple", idToken, nonce }, request);
+  assert.equal(signedIn.actor.email, "ada@example.com");
+
+  for (const APP_ENV of ["staging", "production"]) {
+    await assert.rejects(startProvider(t, await temporaryStoreDir(t), { ...env, APP_ENV }, { "auth.local.identity-keys": { apple } }),
+      startupError(new RegExp(`for tests only, and APP_ENV is ${APP_ENV}`, "u")));
+  }
+  await assert.rejects(startProvider(t, await temporaryStoreDir(t), env, { "auth.local.identity-keys": { microsoft: apple } }),
+    startupError(/must be \{ apple, google \}/u));
+});

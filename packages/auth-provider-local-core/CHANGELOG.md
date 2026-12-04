@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The optional `auth.local.identity-keys` capability (`{ apple, google }`, each a jose key set) replaces Apple's and Google's published keys for native sign-in, so an app's whole-server test signs someone in from a stand-in sheet. Startup refuses it unless `APP_ENV` is `development` or `test`, and refuses any other shape.
 - Deleting an account with a wrong password is refused with the message on the `password` field (`details.fieldErrors.password`), and an account without a password, past its ten minutes, is told why it must sign in again.
 - An app's refresh token rotates only while its session still holds the token presented (`sessions.rotateToken` writes nothing otherwise and answers null). Two refreshes racing with one token, on two servers' transactions, no longer both succeed: the loser is refused and the session ends, as any reuse ends it. The file backend's `rotateToken` takes the same condition.
 - `deleteAccount(request, { password, appleAuthorizationCode }, { beforeDelete })`: the password or a sign-in within ten minutes, a fresh Apple authorization code revoked at Apple for an account linked to Apple, then the account with its sessions, app tokens, identities and second factor (`users.delete` in the file backend).

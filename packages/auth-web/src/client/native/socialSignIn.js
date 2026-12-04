@@ -32,9 +32,12 @@ function createSocialSignIn({ plugin, settings }) {
     return initialized;
   }
 
-  /** Whether the phone's own sheet signs this provider in. */
+  /**
+   * Whether the phone's own sheet signs this provider in: the plugin is installed and config.mobile.auth.socialLogin
+   * has the provider's settings. One without them signs in through the system browser, as every other provider does.
+   */
   function supports(provider) {
-    return plugin !== null && NATIVE_PROVIDERS.includes(provider);
+    return plugin !== null && NATIVE_PROVIDERS.includes(provider) && Boolean(settings?.[provider]);
   }
 
   /**
