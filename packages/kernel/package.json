@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/kernel",
-  "version": "0.2.44",
+  "version": "0.2.45",
   "type": "module",
   "dependencies": {
     "@fastify/rate-limit": "^11.2.0",
