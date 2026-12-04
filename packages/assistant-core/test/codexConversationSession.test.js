@@ -1606,3 +1606,24 @@ test("an unconfirmed Codex stop blocks new work and supports an explicit cleanup
   await f.conversation.send(input);
   assert.equal((await f.conversation.wait()).status, "ready");
 });
+
+test("in a conversation several people share, a message steers only its own author's running turn", async t => {
+  let speaker = { id: "ava", name: "Ava" };
+  const f = await fixture(t, { messageAuthor: () => speaker });
+  const started = Promise.withResolvers();
+  await f.conversation.subscribe(event => {
+    if (event.type === "message" && event.text === "Initial progress") started.resolve();
+  });
+  await f.conversation.send({ messageId: "before", text: "steering" });
+  await started.promise;
+  speaker = { id: "ben", name: "Ben" };
+  await assert.rejects(f.conversation.send({ messageId: "ben-steer", text: "New instruction", steer: true }),
+    { code: "conversation_steer_other_author", status: 409, messageCode: "assistant.conversation.steerOtherAuthor" });
+  speaker = { id: "ava", name: "Ava" };
+  await f.conversation.send({ messageId: "after", text: "New instruction", steer: true });
+  const state = await f.conversation.wait();
+  assert.equal(state.error, "");
+  assert.deepEqual(state.conversationLog.filter(turn => turn.user).map(turn => turn.user.messageId), ["before", "after"],
+    "Ava's steering joined her turn; Ben's never reached it");
+  assert.equal((await f.trace()).some(row => row.params?.clientUserMessageId === "ben-steer"), false, "Codex never heard Ben's message");
+});

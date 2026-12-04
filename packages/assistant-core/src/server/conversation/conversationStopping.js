@@ -22,12 +22,13 @@ function createConversationStopping({ storage, entries, events, delivery }) {
    *   the runtime closes.
    * @param {object} [input]
    * @param {string} [representation]
-   * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stops the turn.
+   * @param {{ timeLimit?: boolean, stop?: ReturnType<typeof conversationStop> }} [options] timeLimit: the application's
+   *   time limit stops the turn; stop: the stop to record, made for someone other than the context's person.
    */
   async function stop(entry, context, input, representation, options) {
     // Every engine's stopped turn says the same, on every path: who or what stopped it, and when. An engine's own stop
     // (the native representation's, or one with no turn this runtime runs) records the same stop.
-    const why = conversationStop(context, options);
+    const why = options?.stop ?? conversationStop(context, options);
     if (representation === "native") return entry.provider.cancel({ context, input, representation, stop: why });
     const active = entry.active;
     if (!active && entry.executionFailure) {

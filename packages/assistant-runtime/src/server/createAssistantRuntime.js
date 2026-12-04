@@ -8,7 +8,7 @@ import { createSqlConversationStorage } from "./sqlConversationStorage.js";
 import { createService as createAssistantConfigService } from "./services/assistantConfigService.js";
 import { createChatService } from "./services/chatService.js";
 import { createTranscriptService } from "./services/transcriptService.js";
-import { resolveAssistantAiConfig, resolveAssistantServerConfig } from "./support/assistantServerConfig.js";
+import { resolveAssistantAiConfig, resolveAssistantServerConfig, sharesConversations } from "./support/assistantServerConfig.js";
 import { createSurfaceAwareToolCatalog } from "./support/createSurfaceAwareToolCatalog.js";
 import { createPersonContextPrompt } from "./support/personContext.js";
 import { createTurnAdmission } from "./support/turnGuard.js";
@@ -99,6 +99,7 @@ function createAssistantAiClientFactory(config = {}) {
  * @param {AssistantInstructions} dependencies.instructions
  * @param {AssistantTurnGuard} dependencies.turnGuard
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} dependencies.events Tells a shared conversation's readers it changed.
  * @param {import("@jskit-ai/workspaces-core/server/types").WorkspacesCore | null} dependencies.workspaces
  */
 function createAssistantRuntime({
@@ -113,6 +114,7 @@ function createAssistantRuntime({
   instructions,
   turnGuard,
   logger,
+  events,
   workspaces
 }) {
   const {
@@ -134,7 +136,7 @@ function createAssistantRuntime({
   // The runtime and the chat service share one storage, so the rows one saves are in the other's cache.
   const conversationStorage = createSqlConversationStorage({ conversationsRepository, messagesRepository });
   const conversationRuntime = createAssistantConversationRuntime({
-    storage: conversationStorage, conversationsRepository, aiClientFactory, toolCatalog, attachments
+    storage: conversationStorage, conversationsRepository, aiClientFactory, toolCatalog, attachments, config
   });
   const chatService = createChatService({
     conversationRuntime,
@@ -149,6 +151,7 @@ function createAssistantRuntime({
     turnAdmission: createTurnAdmission({ turnGuard, logger }),
     appConfig: config,
     workspaceScopeSupport,
+    events,
     logger
   });
 
@@ -174,8 +177,9 @@ function createAssistantRuntime({
  * @param {AssistantAiClientFactory} dependencies.aiClientFactory
  * @param {SurfaceAwareToolCatalog} dependencies.toolCatalog
  * @param {AssistantAttachments | null} [dependencies.attachments]
+ * @param {Record<string, any>} [dependencies.config] The application's config, which says whether a surface's conversations are shared.
  */
-function createAssistantConversationRuntime({ storage, conversationsRepository, aiClientFactory, toolCatalog, attachments }) {
+function createAssistantConversationRuntime({ storage, conversationsRepository, aiClientFactory, toolCatalog, attachments, config = {} }) {
   return createConversationRuntime({
     storage,
     async authorize({ context, conversationId }) {
@@ -183,6 +187,7 @@ function createAssistantConversationRuntime({ storage, conversationsRepository, 
       if (!request || request.conversation.id !== conversationId) return false;
       return Boolean(await conversationsRepository.findByIdForActorScope(conversationId, {
         actorUserId: normalizeRecordId(resolveActor(context)?.id, { fallback: null }), surfaceId: context.surface,
+        shared: sharesConversations(config, context.surface),
         // readable-check: allow no-dual-shape - data: the workspace scope resolves the workspace from the action input or context, which may carry the record or its id
         workspaceId: normalizeRecordId(request.workspace?.id || request.workspace, { fallback: null })
       }));
@@ -191,6 +196,12 @@ function createAssistantConversationRuntime({ storage, conversationsRepository, 
       { context, integrationId: configuration.integrationId }) },
     // The page the person had open as they sent this turn's message, for the model alone.
     apiTurnNote: ({ context }) => context.assistantRequest.pageNote ?? "",
+    // On a surface whose workspace shares its conversations, each person's message names who wrote it.
+    messageAuthor({ context }) {
+      const actor = resolveActor(context);
+      if (!sharesConversations(config, context.surface) || !actor?.id) return null;
+      return { id: String(actor.id), name: String(actor.displayName || actor.name || "") };
+    },
     toolCatalog,
     ...(attachments ? { attachments: {
       // The facade authorized the new message's files before admission; files saved

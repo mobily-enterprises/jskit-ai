@@ -56,7 +56,11 @@ test("the task transcript's user bubble, header time and footer follow the light
       await expect(page.locator(".v-application")).toHaveClass(new RegExp(`v-theme--${theme}`, "u"));
       const bubble = page.locator(".assistant-transcript--task .assistant-transcript__message--user").filter({ hasText: "Question one" });
       await expect(bubble).toBeVisible();
-      assert.equal(await bubble.evaluate((element) => getComputedStyle(element).backgroundColor), "rgba(126, 87, 194, 0.16)");
+      // The task bubble is the theme's tertiary role at 16%, in each theme.
+      assert.deepEqual(await bubble.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return [style.backgroundColor, `rgba(${style.getPropertyValue("--v-theme-tertiary").split(",").map(Number).join(", ")}, 0.16)`];
+      }).then(([shown, tertiary]) => shown === tertiary), true);
       // The transcript's own headers carry no time, so the check places one where an application's header would.
       const header = page.locator(".assistant-transcript__turn .assistant-transcript__message-header").first();
       await header.evaluate((element) => {

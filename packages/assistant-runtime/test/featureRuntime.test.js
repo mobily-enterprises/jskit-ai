@@ -311,6 +311,22 @@ test("AssistantFeature without conversations or AssistantStoreFeature fails at s
   assert.equal(registrations, 0);
 });
 
+test("AssistantFeature refuses shared conversations on a surface without workspaces at startup, before any route", async () => {
+  let registrations = 0;
+  const host = createCapabilityRuntime({ providers: [EventProvider, ActionProvider, AssistantFeature], inputs: {
+    "runtime.logger": silentLogger,
+    "runtime.config": {
+      surfaceDefinitions: { home: { enabled: true, requiresWorkspace: false } },
+      assistantSurfaces: { home: { settingsSurfaceId: "home" } },
+      assistantServer: { home: { conversations: "shared" } }
+    },
+    "runtime.env": {},
+    "runtime.http": { router: { register() { registrations++; } } }
+  } });
+  await assert.rejects(host.start(), /assistantServer\.home\.conversations is "shared", but its runtime surface has no workspace/);
+  assert.equal(registrations, 0);
+});
+
 test("AssistantFeature rejects incomplete host access before registering routes or actions", async () => {
   const validAccess = { router: { register() {} }, wrapAction: definition => definition,
     subscribeActionId: "test.host.conversation.subscribe", requestPolicy: "host" };

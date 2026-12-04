@@ -127,9 +127,14 @@ Exports
 - `buildId(prefix)`
 - `interruptPendingToolEvents(toolEvents)`
 - `mapTranscriptEntriesToAssistantState(entries)`
-- `mapAssistantConversationTurns(messages, toolEvents = [], { showToolActivity = true } = {})`
+- `mapAssistantConversationTurns(messages, toolEvents = [], { showToolActivity = true, readerId = null } = {})`
 - `normalizeToolName(value)`
 - `toolStatusText(status)`
+
+### `src/client/support/conversationChanges.js`
+Exports
+- `createConversationChangeFollower({ surfaceId, readerId, activeConversationId, busy, refreshList, readConversation })`
+- `useConversationChanges({ enabled, ...follower })`
 
 ### `src/client/support/conversationFailures.js`
 Exports
@@ -140,6 +145,7 @@ Exports
 ### `src/client/support/conversationRestoreSupport.js`
 Exports
 - `loadConversationTranscript({ fetchPage, pageSize = DEFAULT_RESTORE_MESSAGES_PAGE_SIZE, maxEntries = DEFAULT_RESTORE_MESSAGES_MAX_ENTRIES })`
+- `readNewestTranscriptChanges({ entries, fetchPage, pageSize, maxEntries })`
 - `resolveConversationRestorePolicy({ pageSize, maxEntries } = {})`
 Local functions
 - `normalizeBoundedPositiveInteger(value, fallback, maximum)`
@@ -231,8 +237,8 @@ Local functions
 ### `src/server/createAssistantRuntime.js`
 Exports
 - `createAssistantAiClientFactory(config = {})`
-- `createAssistantRuntime({ actionCatalogue, config, consoleRuntime, repositories, env, aiConnections, attachments, personContext, instructions, turnGuard, logger, workspaces })`
-- `createAssistantConversationRuntime({ storage, conversationsRepository, aiClientFactory, toolCatalog, attachments })`
+- `createAssistantRuntime({ actionCatalogue, config, consoleRuntime, repositories, env, aiConnections, attachments, personContext, instructions, turnGuard, logger, events, workspaces })`
+- `createAssistantConversationRuntime({ storage, conversationsRepository, aiClientFactory, toolCatalog, attachments, config = {} })`
 - `type AssistantAttachments`
 - `type AssistantAiClientFactory`
 - `type AssistantPersonContext`
@@ -401,7 +407,7 @@ Exports
 
 ### `src/server/services/chatService.js`
 Exports
-- `createChatService({ conversationRuntime, conversationStorage, aiClientFactory, turnRequests, attachments, transcriptService, serviceToolCatalog, assistantConfigService, personContextPrompt, turnAdmission, appConfig, workspaceScopeSupport, logger = silentLogger })`
+- `createChatService({ conversationRuntime, conversationStorage, aiClientFactory, turnRequests, attachments, transcriptService, serviceToolCatalog, assistantConfigService, personContextPrompt, turnAdmission, appConfig, workspaceScopeSupport, events, logger = silentLogger })`
 - `type AssistantAiClientFactory`
 - `type AssistantAttachments`
 - `type AssistantConfigService`
@@ -422,7 +428,7 @@ Local functions
 - `isAbortError(error)`
 - `toCompactJson(value, fallback = "{}")`
 - `buildToolContractLine(toolDescriptor = {})`
-- `buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "" })`
+- `buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "", sharedConversation = false })`
 - `buildAssistantActionContext(context = {}, assistantSurface = {})`
 
 ### `src/server/services/transcriptService.js`
@@ -446,6 +452,7 @@ Exports
 Local functions
 - `authored(row)`
 - `rowLink(row)`
+- `authorOf(fields)`
 - `messageFromRow(row)`
 - `requireUnambiguous(projection)`
 
@@ -467,6 +474,8 @@ Local functions
 
 ### `src/server/support/assistantServerConfig.js`
 Exports
+- `assertConversationVisibility(appConfig, { hosted = false } = {})`
+- `sharesConversations(appConfig, targetSurfaceId)`
 - `resolveAssistantServerConfigMap(appConfig)`
 - `resolveAssistantServerConfig(appConfig = {}, targetSurfaceId = "")`
 - `resolveAssistantAiConfig({ appConfig = {}, env = {} } = {}, targetSurfaceId = "")`
@@ -476,6 +485,8 @@ Local functions
 - `normalizeMaxToolCalls(entry, targetSurfaceId)`
 - `normalizeMaxAlwaysAvailableTools(entry, targetSurfaceId)`
 - `normalizeAnswerChecks(entry, targetSurfaceId)`
+- `normalizeConversationVisibility(entry, targetSurfaceId)`
+- `normalizeWhileAnswering(entry, targetSurfaceId)`
 - `normalizeEffort(value, name)`
 - `readPrefixedEnvValue(env = {}, prefix = "", key = "")`
 
@@ -567,6 +578,7 @@ Exports
 - `ASSISTANT_CONVERSATION_SUBSCRIBE`
 - `ASSISTANT_CONVERSATION_UNSUBSCRIBE`
 - `ASSISTANT_CONVERSATION_EVENT`
+- `ASSISTANT_CONVERSATION_CHANGED`
 - `ASSISTANT_CONVERSATION_RESYNC`
 
 ### `src/shared/index.js`
@@ -657,6 +669,10 @@ Exports
 - None
 
 ### `migrations/assistant_transcripts_withdrawn_draft_column.cjs`
+Exports
+- None
+
+### `migrations/assistant_transcripts_workspace_surface_index.cjs`
 Exports
 - None
 

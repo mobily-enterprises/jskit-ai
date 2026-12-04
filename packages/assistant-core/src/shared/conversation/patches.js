@@ -3,6 +3,19 @@ import { normalizeThinkingMessageText } from "./thinkingText.js";
 import { conversationWithdrawnDraft } from "./turns.js";
 import { conversationLogPageStart, normalizeConversationLogPagination } from "./pagination.js";
 
+const MAX_AUTHOR_NAME = 160;
+
+/**
+ * A message author as a message keeps it, `{ id, name }` with a non-empty id and a trimmed name of at most 160
+ * characters, or null for anything else.
+ * @param {unknown} value
+ * @returns {{ id: string, name: string } | null}
+ */
+function conversationMessageAuthor(value) {
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id.trim()) return null;
+  return { id: value.id.trim(), name: typeof value.name === "string" ? value.name.trim().slice(0, MAX_AUTHOR_NAME) : "" };
+}
+
 function normalizeConversationMessage(message = {}, { normalizeAttachments = value => Array.isArray(value) ? value : [] } = {}) {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return null;
@@ -16,9 +29,11 @@ function normalizeConversationMessage(message = {}, { normalizeAttachments = val
   }
   const attachments = normalizeAttachments(message.attachments);
   const withdrawn = conversationWithdrawnDraft(message.withdrawn);
+  const author = conversationMessageAuthor(message.author);
   return {
     at: String(message.at || "").trim(),
     ...(attachments.length ? { attachments } : {}),
+    ...(author ? { author } : {}),
     ...(String(message.messageId || "").trim()
       ? { messageId: String(message.messageId).trim() }
       : {}),
@@ -159,4 +174,4 @@ function applyConversationLogPatch(payload = {}, patch = null, options = {}) {
   };
 }
 
-export { normalizeConversationMessage, normalizeConversationTurn, applyConversationLogPatch };
+export { conversationMessageAuthor, normalizeConversationMessage, normalizeConversationTurn, applyConversationLogPatch };

@@ -77,7 +77,7 @@ test("Stop after its stream has closed still stops the server's turn, and its re
 });
 
 test("Stop also stops a message waiting for its conversation's running turn: it never runs, and its replay says it was stopped", async t => {
-  const f = await assistantServer(t, [runsUntilStopped, () => answer("Rest on Sunday.")]);
+  const f = await assistantServer(t, [runsUntilStopped, () => answer("Rest on Sunday.")], { whileAnswering: "wait" });
   const first = f.stream({ messageId: "first", input: "Plan my week" });
   await f.model.started.promise;
   const conversationId = await f.conversationOf(first);
@@ -176,7 +176,8 @@ test("Stop asks the server to stop the turn while its stream stays open, and the
 
 test("a message sent while its conversation's turn runs waits for that turn to end, then is answered", async t => {
   const release = Promise.withResolvers();
-  const f = await assistantServer(t, [answersOnceReleased(release.promise, "Your week is planned."), () => answer("Rest on Sunday.")]);
+  const f = await assistantServer(t, [answersOnceReleased(release.promise, "Your week is planned."), () => answer("Rest on Sunday.")],
+    { whileAnswering: "wait" });
   const first = f.stream({ messageId: "first", input: "Plan my week" });
   await f.model.started.promise;
   const conversationId = await f.conversationOf(first);

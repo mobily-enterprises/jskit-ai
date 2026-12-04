@@ -97,7 +97,8 @@ function createRecordingLogger() {
 }
 
 function createHarness(completions, { executeToolCall = null, tools: configuredTools = null, attachments, supportsAttachments = true, wrapRuntime = (runtime) => runtime,
-  once, personContext = NO_PERSON_CONTEXT, instructions, savedSystemPrompt = "", workspace = null, transcriptFailures = {} } = {}) {
+  once, personContext = NO_PERSON_CONTEXT, instructions, savedSystemPrompt = "", workspace = null, transcriptFailures = {},
+  whileAnswering } = {}) {
   const pendingCompletions = [...completions];
   const completionRequests = [];
   const transcriptMessages = [];
@@ -189,7 +190,8 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
       }
     },
     personContextPrompt: createPersonContextPrompt({ personContext, instructions, logger: logged.logger }),
-    appConfig: workspace ? WORKSPACE_APP_CONFIG : APP_CONFIG,
+    appConfig: { ...(workspace ? WORKSPACE_APP_CONFIG : APP_CONFIG),
+      ...(whileAnswering ? { assistantServer: { assistant: { whileAnswering } } } : {}) },
     logger: logged.logger,
     ...(workspace ? { workspaceScopeSupport: { resolveWorkspace: () => workspace } } : {})
   };
@@ -567,7 +569,7 @@ test("a turn sent while its conversation's turn runs waits for that turn, then r
     await continueResponse.promise;
     yield { choices: [{ delta: {}, finish_reason: "stop" }] };
   }
-  const harness = createHarness([held(), textCompletion("Second answer.")], { wrapRuntime });
+  const harness = createHarness([held(), textCompletion("Second answer.")], { wrapRuntime, whileAnswering: "wait" });
 
   const first = harness.run("First question", { messageId: "message_1" });
   await firstChunk.promise;

@@ -175,6 +175,7 @@
         "systemPromptInvalid": "Assistant system prompt must be valid text."
       },
       "transcript": {
+        "anotherPerson": "Another person",
         "assistant": "Assistant",
         "cancel": "Cancel",
         "edit": "Edit",
@@ -272,6 +273,7 @@
         "savedOperationChanged": "The saved response operation changed.",
         "turnFinishedBeforeSend": "The native turn finished before this instruction was sent. Send it as a new message.",
         "noActiveTurnToSteer": "There is no active native turn to steer. Send a new message.",
+        "steerOtherAuthor": "Another person's answer is running. Send your message when it finishes.",
         "briefingBeforeTerminal": "Send a chat message to deliver the saved continuity briefing before starting a native terminal or goal.",
         "briefingBeforeGoal": "Send a message to catch this AI up before starting or resuming its goal.",
         "briefingBeforeReplacement": "Deliver the previous replacement's briefing before replacing native history again.",
@@ -338,6 +340,10 @@
         "stoppedByApplication": "Stopped by the application.",
         "stoppedOnClose": "Stopped when the application shut down.",
         "stoppedBySomeone": "Stopped by someone.",
+        "stoppedByMessage": "Stopped by {name}'s message.",
+        "stoppedBySomeoneMessage": "Stopped by a new message.",
+        "stoppedByMessageAt": "Stopped by {name}'s message at {time}.",
+        "stoppedBySomeoneMessageAt": "Stopped by a new message at {time}.",
         "stoppedByAt": "Stopped by {name} at {time}.",
         "stoppedBySomeoneAt": "Stopped by someone at {time}.",
         "stoppedByApplicationAt": "Stopped by the application at {time}.",

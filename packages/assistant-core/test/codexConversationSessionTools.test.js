@@ -240,7 +240,9 @@ test("one runtime starts conversations in separate worktrees and account homes",
   const trace = path.join(otherDirectory, "trace.jsonl");
   const account = path.join(otherDirectory, "account.txt");
   await writeFile(account, "another@example.test");
-  const host = { workdir: otherDirectory, commands: { codex: path.join(f.directory, "codex.mjs") },
+  // Its own runtime folder, as every host of this file has: the default one under the system's temporary folder
+  // is shared by every run and can be too long for a Unix socket path.
+  const host = { workdir: otherDirectory, runtimeDirectory: f.directory, commands: { codex: path.join(f.directory, "codex.mjs") },
     env: { ...process.env, CODEX_HOME: path.join(otherDirectory, "credentials"), TEST_ACCOUNT: account,
       TEST_TRACE: trace, TEST_HISTORY: path.join(otherDirectory, "history.json") } };
   const other = await f.first.open({ id: "another", engine: "codex", host, configuration });

@@ -58,6 +58,11 @@ const STOPS = Object.freeze({
   person: { messageCode: "assistant.conversation.stoppedBy", sentence: ({ name }) => `Stopped by ${name}.`, params: ({ name }) => ({ name }) },
   // A signed-in person with no display name: an email or an id is never shown to the others who see the conversation.
   someone: { messageCode: "assistant.conversation.stoppedBySomeone", sentence: () => "Stopped by someone.", params: () => ({}) },
+  // A new message in the conversation stopped the answer being written (a surface that interrupts), naming its sender.
+  message: { messageCode: "assistant.conversation.stoppedByMessage", sentence: ({ name }) => `Stopped by ${name}'s message.`,
+    params: ({ name }) => ({ name }) },
+  someoneMessage: { messageCode: "assistant.conversation.stoppedBySomeoneMessage", sentence: () => "Stopped by a new message.",
+    params: () => ({}) },
   application: { messageCode: "assistant.conversation.stoppedByApplication", sentence: () => "Stopped by the application.", params: () => ({}) },
   timeLimit: { messageCode: "assistant.conversation.requestTimedOut", sentence: () => "The conversation request exceeded its time limit.",
     params: () => ({}) },
@@ -65,10 +70,10 @@ const STOPS = Object.freeze({
 });
 
 function stopKind(stopped) {
-  if (!stopped || !["person", "application", "timeLimit", "shutdown"].includes(stopped.by) || typeof stopped.at !== "string") return null;
-  if (stopped.by !== "person") return STOPS[stopped.by];
-  if (stopped.name === undefined) return STOPS.someone;
-  return typeof stopped.name === "string" && stopped.name ? STOPS.person : null;
+  if (!stopped || !["person", "message", "application", "timeLimit", "shutdown"].includes(stopped.by) || typeof stopped.at !== "string") return null;
+  if (stopped.by !== "person" && stopped.by !== "message") return STOPS[stopped.by];
+  if (stopped.name === undefined) return stopped.by === "message" ? STOPS.someoneMessage : STOPS.someone;
+  return typeof stopped.name === "string" && stopped.name ? STOPS[stopped.by] : null;
 }
 
 /**
@@ -90,18 +95,29 @@ function stateErrorFields(error, stopped = null) {
  * context, never the request's input, and never an email or an id, which everyone who sees the conversation would
  * read: a person without one is "someone" (no `name`). Who and when are fields (`stopped`); the sentence names no time.
  * @param {object | undefined} context The Stop request's context; none when the runtime closes.
- * @param {{ timeLimit?: boolean }} [options] timeLimit: the application's time limit stopped the turn.
+ * @param {{ timeLimit?: boolean, byMessage?: boolean }} [options] timeLimit: the application's time limit stopped the
+ *   turn; byMessage: the context's person stopped it by sending a new message, not by pressing Stop.
  * @returns {{ message: string, messageCode: string, messageParams: Record<string, string>,
- *   stopped: { by: "person" | "application" | "timeLimit" | "shutdown", name?: string, at: string } }}
+ *   stopped: { by: "person" | "message" | "application" | "timeLimit" | "shutdown", name?: string, at: string } }}
  */
-function conversationStop(context, { timeLimit = false } = {}) {
+function conversationStop(context, { timeLimit = false, byMessage = false } = {}) {
   const at = new Date().toISOString();
   const person = context ? resolveActor(context) : null;
   const name = String(person?.displayName || "").trim();
+  const by = byMessage ? "message" : "person";
   const stopped = timeLimit ? { by: "timeLimit", at } : !context ? { by: "shutdown", at } : !person ? { by: "application", at }
-    : name ? { by: "person", name, at } : { by: "person", at };
+    : name ? { by, name, at } : { by, at };
   const kind = stopKind(stopped);
   return { message: kind.sentence(stopped), messageCode: kind.messageCode, messageParams: kind.params(stopped), stopped };
+}
+
+/**
+ * Whether `stop` is a stop as conversationStop words it: its sentence is its kind's sentence for its fields.
+ * @param {unknown} stop
+ */
+function isConversationStop(stop) {
+  const kind = stopKind(stop?.stopped);
+  return Boolean(kind) && kind.sentence(stop.stopped) === stop.message;
 }
 
 /**
@@ -125,4 +141,4 @@ function turnEnding(reason) {
   return message ? { message } : null;
 }
 
-export { conversationStop, deliveryFailure, failure, stateErrorFields, stopReason, turnEnding };
+export { conversationStop, isConversationStop, deliveryFailure, failure, stateErrorFields, stopReason, turnEnding };

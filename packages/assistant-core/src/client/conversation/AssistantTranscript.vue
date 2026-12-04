@@ -48,7 +48,7 @@
     >
       <div class="assistant-transcript__error-content">
         <v-btn
-          v-if="errorReloadable && !reloadable" :disabled="reloading" :min-height="32" size="small"
+          v-if="errorReloadable && !reloadable" :disabled="reloading" size="small"
           :aria-label="reloadLabel"
           type="button" variant="text" @click="emit('reload')"
         >
@@ -145,6 +145,9 @@
               'assistant-transcript__message--failed': entry.turn.optimistic?.status === 'failed'
             }"
           >
+            <p v-if="entry.message.author && !entry.message.author.mine" class="assistant-transcript__author text-label-medium text-on-surface-variant">
+              {{ entry.message.author.name || t("jskit.assistant.transcript.anotherPerson") }}
+            </p>
             <div
               class="assistant-transcript__user-content"
             >

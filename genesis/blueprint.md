@@ -7,6 +7,15 @@ data-backed resources, integrations, assistants, payments, uploads, realtime
 features, and responsive web interfaces without taking ownership away from the
 application.
 
+An assistant's conversations can be private to the person who started each one
+or shared by everyone in a workspace, chosen by configuration over the same
+stored conversations, so switching moves no data. In a shared conversation each
+message shows who wrote it, everyone with it open sees new messages and
+finished answers without reloading, and each answer runs with its own sender's
+permissions. A message sent while an answer is being written stops it and is
+answered with the whole conversation in view, so a correction refines the
+question being answered; an application can choose instead that it waits.
+
 Browser history can paginate user, assistant and system messages separately,
 with reasoning and progress retained outside the message allowance. Internal
 transcript consumers can continue reading whole stored turns.

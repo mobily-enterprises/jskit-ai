@@ -35,6 +35,20 @@ its schema field, server check, continuity resolver batches and composer default
 are the single definition that the assistant runtime reuses for its request
 bodies and pre-admission check.
 
+A database-backed surface's conversations are private (each its starter's) or
+shared by the members of their workspace (`assistantServer.<surface>.conversations`),
+over the same rows, so switching needs no migration. Shared mode needs a
+workspace runtime surface and the caller's membership; each person's message
+records its author, every turn runs with its sender's connection, tools and
+attachments, any member may stop the running answer, the model is told the
+conversation is shared and who is speaking, and the workspace's members get an
+ids-only `assistant.conversation.changed` notice when a message is saved or an
+answer ends, so open views read the conversation again. On every database
+surface `assistantServer.<surface>.whileAnswering` decides what a message sent
+during an answer does: `"interrupt"` (default) stops that answer and answers
+the new message with it in view, `"wait"` answers after it. An index on
+`(workspace_id, surface_id, id)` serves the conversation list.
+
 Realtime subscription setup checks its original socket-owned liveness between
 opening, observer attachment and snapshot reading. Released setup cannot start
 the next phase; late observers are detached without affecting a replacement or

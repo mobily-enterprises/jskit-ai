@@ -64,6 +64,13 @@
  */
 
 /**
+ * Who wrote a person's message, read with the sending request's trusted context: `{ id, name }`, saved on the message
+ * as its `author` and shown to the model as its speaker, or null for none, which leaves the message as it always was.
+ * A conversation several people share names each message's author.
+ * @typedef {(request: { context: object }) => { id: string, name: string } | null | Promise<{ id: string, name: string } | null>} ConversationMessageAuthor
+ */
+
+/**
  * Receives each stage of one message's delivery; its result is never awaited.
  * @typedef {(event: { engine: string, conversationId: string, messageId?: string, stage: string, previousStage: string,
  *   durationMs: number, elapsedMs: number, timings: Record<string, number> }) => unknown} ConversationDeliveryTimingObserver

@@ -1,5 +1,6 @@
 import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { isRecord, normalizeObject, normalizeText, normalizeUniqueTextList } from "@jskit-ai/kernel/shared/support/normalize";
+import { resolveAssistantSurfaceConfig } from "../../shared/assistantSurfaces.js";
 import {
   AI_REASONING_EFFORTS,
   DEFAULT_AI_TIMEOUT_MS,
@@ -115,6 +116,33 @@ function normalizeAnswerChecks(entry, targetSurfaceId) {
 }
 
 /**
+ * Who sees a surface's conversations (`conversations`): "private", only the person who started each one, as when
+ * absent, or "shared", every member of the conversation's workspace. Both read the same rows.
+ * @param {Record<string, unknown>} entry
+ * @param {string} targetSurfaceId
+ */
+function normalizeConversationVisibility(entry, targetSurfaceId) {
+  const value = entry.conversations;
+  if (value === undefined) return "private";
+  if (value === "private" || value === "shared") return value;
+  throw new TypeError(`assistantServer.${targetSurfaceId}.conversations must be "private" or "shared".`);
+}
+
+/**
+ * What a message sent while the conversation's answer is being written does (`whileAnswering`): "interrupt", as when
+ * absent, stops that answer and is answered next with the whole conversation in view, or "wait", which lets the answer
+ * finish and answers the message after it.
+ * @param {Record<string, unknown>} entry
+ * @param {string} targetSurfaceId
+ */
+function normalizeWhileAnswering(entry, targetSurfaceId) {
+  const value = entry.whileAnswering;
+  if (value === undefined) return "interrupt";
+  if (value === "interrupt" || value === "wait") return value;
+  throw new TypeError(`assistantServer.${targetSurfaceId}.whileAnswering must be "interrupt" or "wait".`);
+}
+
+/**
  * A surface's reasoning effort, as configured (`effort`, or its `<prefix>_AI_EFFORT`), or "" for the
  * engine's default, which asks for reasoning in the DeepSeek and Anthropic formats.
  * @param {unknown} value
@@ -155,6 +183,8 @@ function resolveAssistantServerConfigMap(appConfig) {
       maxToolCalls: normalizeMaxToolCalls(entry, targetSurfaceId),
       maxAlwaysAvailableTools: normalizeMaxAlwaysAvailableTools(entry, targetSurfaceId),
       answerChecks: normalizeAnswerChecks(entry, targetSurfaceId),
+      conversations: normalizeConversationVisibility(entry, targetSurfaceId),
+      whileAnswering: normalizeWhileAnswering(entry, targetSurfaceId),
       settingsUpdatePermission: normalizeSettingsUpdatePermission(entry.settingsUpdatePermission, targetSurfaceId)
     });
   }
@@ -170,6 +200,37 @@ function resolveAssistantServerConfig(appConfig = {}, targetSurfaceId = "") {
 
   const serverConfigMap = resolveAssistantServerConfigMap(appConfig);
   return serverConfigMap[normalizedTargetSurfaceId] || Object.freeze({});
+}
+
+/**
+ * Whether the surface's conversations are shared by its workspace's members (`assistantServer.<id>.conversations`).
+ * @param {Record<string, any>} appConfig
+ * @param {string} targetSurfaceId
+ */
+function sharesConversations(appConfig, targetSurfaceId) {
+  return resolveAssistantServerConfig(appConfig, targetSurfaceId).conversations === "shared";
+}
+
+/**
+ * Refuses, at boot, a surface whose conversations are shared when they cannot be: its runtime surface has no
+ * workspace for them to be shared in, or the application supplies its own conversations (`hosted`), whose host decides
+ * who sees them.
+ * @param {Record<string, any>} appConfig
+ * @param {{ hosted?: boolean }} [options]
+ */
+function assertConversationVisibility(appConfig, { hosted = false } = {}) {
+  for (const [targetSurfaceId, entry] of Object.entries(resolveAssistantServerConfigMap(appConfig))) {
+    if (entry.conversations !== "shared") continue;
+    if (hosted) {
+      throw new TypeError(`assistantServer.${targetSurfaceId}.conversations is "shared", but the application supplies ` +
+        "assistant.conversations, whose host decides who sees them: remove the setting, or keep conversations in the " +
+        "assistant's own tables (AssistantStoreFeature).");
+    }
+    if (resolveAssistantSurfaceConfig(appConfig, targetSurfaceId)?.runtimeSurfaceRequiresWorkspace !== true) {
+      throw new TypeError(`assistantServer.${targetSurfaceId}.conversations is "shared", but its runtime surface has no ` +
+        "workspace; shared conversations belong to a workspace. Use a surface with requiresWorkspace, or remove the setting.");
+    }
+  }
 }
 
 function readPrefixedEnvValue(env = {}, prefix = "", key = "") {
@@ -233,6 +294,8 @@ function resolveAssistantAiConfig({ appConfig = {}, env = {} } = {}, targetSurfa
 }
 
 export {
+  assertConversationVisibility,
+  sharesConversations,
   resolveAssistantServerConfigMap,
   resolveAssistantServerConfig,
   resolveAssistantAiConfig

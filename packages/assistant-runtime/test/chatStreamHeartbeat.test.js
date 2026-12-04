@@ -73,7 +73,7 @@ test("a message waiting for its conversation's running turn starts its stream at
     const tool = slowDraftTool(t);
     let draftTool = "";
     const f = await assistantServer(t, [() => callsTool(draftTool, { text: "Dear agent" }), () => answer("Draft 143 is saved."),
-      () => answer("Sent to the agent.")], { actions: [tool.action] });
+      () => answer("Sent to the agent.")], { actions: [tool.action], whileAnswering: "wait" });
     draftTool = f.toolName("drafts.write");
     const first = f.stream({ messageId: "draft", input: "Draft a reply to the vessel's agent" });
     await tool.started.promise;

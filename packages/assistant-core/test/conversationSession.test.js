@@ -31,7 +31,8 @@ async function fixture(t, options = {}) {
     authorize: ({ context: actor, conversationId, operation }) => state.allowed && actor === context && ["one", "two"].includes(conversationId) &&
       (options.authorize?.({ operation, context: actor, conversationId }) ?? true),
     fetch: (url, init) => { requests.push(JSON.parse(init.body)); return options.fetch?.(url, init) || response(); },
-    limits: options.limits, ...(options.attachments ? { attachments: options.attachments } : {})
+    limits: options.limits, ...(options.attachments ? { attachments: options.attachments } : {}),
+    ...(options.messageAuthor ? { messageAuthor: options.messageAuthor } : {})
   });
   t.after(() => runtime.close());
   const conversation = await runtime.open({ id: "one", context, configuration: options.resume ? undefined : configuration });
@@ -1529,4 +1530,19 @@ test("checking one message's delivery reads that message's turn, not the whole t
   assert.equal(receipt.status, "accepted");
   assert.equal(receipt.turnId, "000002");
   assert.deepEqual([...new Set(turnReads)], ["000002"]);
+});
+
+test("a message's author comes from the sending context, never its input, and the model reads it as the speaker", async t => {
+  const f = await fixture(t, { messageAuthor: ({ context: actor }) => (actor === context ? { id: "owner", name: "Ava \"Ace\" Moretti" } : null) });
+  await f.conversation.send({ ...input, author: { id: "mallory", name: "Mallory" } });
+  const state = await f.conversation.wait();
+  assert.deepEqual(state.conversationLog[0].user.author, { id: "owner", name: "Ava \"Ace\" Moretti" });
+  const [request] = f.requests;
+  const spoken = request.messages.filter(message => message.role === "user")
+    .map(message => typeof message.content === "string" ? message.content : message.content.map(part => part.text || "").join(""))
+    .find(text => text.includes("Hello"));
+  assert.equal(spoken, '[Message from "Ava \\"Ace\\" Moretti"]\nHello', "The name is quoted data, before what they wrote");
+  const repeat = await f.conversation.send({ ...input });
+  assert.equal(repeat.duplicate, true, "The same message from the same author is the same request");
+  assert.equal(f.requests.length, 1);
 });

@@ -77,7 +77,42 @@ async function loadConversationTranscript({
   });
 }
 
+// The messages route answers a page past the last with the last one (transcriptService), so this names the newest.
+const NEWEST_PAGE = Number.MAX_SAFE_INTEGER;
+
+/**
+ * The entries a browser shows after its open conversation changed, read with one or two pages whatever the
+ * conversation holds: the newest page, and the page before it when the newest starts inside a turn (so that turn's
+ * first message, which carries its status, is current), replacing what `entries` holds from that point on. Null when
+ * more changed than those pages hold, or the browser holds none of them: then read the whole window again
+ * (loadConversationTranscript).
+ * @param {{
+ *   entries: object[],
+ *   fetchPage: (page: number, pageSize: number) => Promise<{ page?: number, totalPages?: number, entries?: object[] }>,
+ *   pageSize?: number,
+ *   maxEntries?: number
+ * }} options
+ */
+async function readNewestTranscriptChanges({ entries, fetchPage, pageSize, maxEntries }) {
+  const policy = resolveConversationRestorePolicy({ pageSize, maxEntries });
+  const newest = await fetchPage(NEWEST_PAGE, policy.pageSize);
+  let read = Array.isArray(newest?.entries) ? newest.entries : [];
+  const newestPage = normalizeTotalPages(newest?.page ?? newest?.totalPages);
+  if (newestPage > 1 && read[0]?.role !== "user") {
+    const before = await fetchPage(newestPage - 1, policy.pageSize);
+    read = [...(Array.isArray(before?.entries) ? before.entries : []), ...read];
+    if (newestPage === 2) return read.slice(-policy.maxEntries);
+  } else if (newestPage === 1) {
+    return read.slice(-policy.maxEntries);
+  }
+  const firstReadId = String(read[0]?.id ?? "");
+  const kept = entries.findIndex(entry => String(entry?.id ?? "") === firstReadId);
+  if (!firstReadId || kept < 0) return null;
+  return [...entries.slice(0, kept), ...read].slice(-policy.maxEntries);
+}
+
 export {
   loadConversationTranscript,
+  readNewestTranscriptChanges,
   resolveConversationRestorePolicy
 };

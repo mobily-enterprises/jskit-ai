@@ -51,7 +51,8 @@ const startupChecks = { codexReadyPollMs: 5 };
 export async function fixture(t, options = {}) {
   // Keep enough room for the runtime's nested Unix socket path even when the
   // host supplies a comparatively long temporary-directory prefix.
-  const directory = await mkdtemp(path.join(tmpdir(), "jc-"));
+  // Short: the Codex app-server socket path under it must stay within the OS limit of 107 bytes.
+  const directory = await mkdtemp(path.join(tmpdir(), "j"));
   const command = path.join(directory, "codex.mjs");
   const account = path.join(directory, "account.txt");
   const trace = path.join(directory, "trace.jsonl");
@@ -302,7 +303,9 @@ export async function fixture(t, options = {}) {
         return;
       }
       if (method === "turn/start") {
-        const text = params.input[0].text;
+        // What the person wrote, after the speaker line a shared conversation's message starts with.
+        const sent = params.input[0].text;
+        const text = sent.startsWith("[Message from ") ? sent.slice(sent.indexOf(String.fromCharCode(10)) + 1) : sent;
         if (text === "rejected") return ws.send(JSON.stringify({ id, error: { code: -32602, message: "Turn rejected" } }));
         const turn = { id: randomUUID(), status: "inProgress", items: [{ id: "user", type: "userMessage", clientId: params.clientUserMessageId, content: params.input }] };
         state.runningTurn = turn;
@@ -443,7 +446,7 @@ export async function fixture(t, options = {}) {
     TEST_HISTORY: path.join(directory, "history.json"), ...options.environment };
   function runtime({ nativeTools = options.nativeTools } = {}) {
     const value = createConversationRuntime({ engine: "codex", storage, authorize: options.authorize || (() => true),
-      onDeliveryTiming: options.onDeliveryTiming,
+      onDeliveryTiming: options.onDeliveryTiming, messageAuthor: options.messageAuthor,
       actions: options.actions, connections: options.connections, fetch: options.fetch, attachments: options.attachments,
       host: { workdir: directory, runtimeDirectory: directory, env, commands: { codex: command }, execution, nativeTools, commandWrapper: options.commandWrapper },
       limits: { ...startupChecks, ...options.limits } });

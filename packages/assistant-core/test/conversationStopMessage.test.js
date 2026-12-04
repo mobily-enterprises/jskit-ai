@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createConversationRuntime, createMemoryConversationStorage } from "../src/server/conversation/index.js";
-import { stateErrorFields } from "../src/server/conversation/conversationRefusals.js";
+import { conversationStop, stateErrorFields } from "../src/server/conversation/conversationRefusals.js";
 import { createAiConnectionResolver } from "../../connectors-catalog/src/server/ai.js";
 
 const configuration = { systemPrompt: "Give concise answers.", integrationId: "assistant" };
@@ -135,4 +135,27 @@ test("saved stop texts of earlier releases keep their codes, and a sentence alon
   assert.deepEqual(stateErrorFields("Stopped by user."), { errorMessageCode: "assistant.conversation.stoppedByUser", errorMessageParams: {} });
   assert.deepEqual(stateErrorFields("Stopped by Kim at Reception at 2026-12-03T09:41:00.000Z."), {});
   assert.deepEqual(stateErrorFields("Stopped by Ava Moretti."), {});
+});
+
+test("a new message that stops an answer names its sender, or no one, and its fields say a message stopped it", () => {
+  const named = conversationStop({ actor: { id: "2", displayName: "Ben Okafor" } }, { byMessage: true });
+  assert.deepEqual([named.message, named.messageCode, named.messageParams, named.stopped.by, named.stopped.name],
+    ["Stopped by Ben Okafor's message.", "assistant.conversation.stoppedByMessage", { name: "Ben Okafor" }, "message", "Ben Okafor"]);
+  const unnamed = conversationStop({ actor: { id: "3", email: "kim@example.test" } }, { byMessage: true });
+  assert.deepEqual([unnamed.message, unnamed.messageCode, unnamed.stopped.by, unnamed.stopped.name],
+    ["Stopped by a new message.", "assistant.conversation.stoppedBySomeoneMessage", "message", undefined]);
+  assert.deepEqual(stateErrorFields(named.message, named.stopped),
+    { errorMessageCode: "assistant.conversation.stoppedByMessage", errorMessageParams: { name: "Ben Okafor" }, stopped: named.stopped },
+    "A saved turn stopped by a message reads back with its code and who");
+});
+
+test("the server's own stop, made for another person, is what a stopped turn records; a stop it did not make is refused", async t => {
+  const f = await workingTurn(t, ava);
+  const forged = { message: "Stopped by Ben Ito's message.", stopped: { by: "message", name: "Someone else", at: new Date().toISOString() } };
+  await assert.rejects(f.conversation.cancel(undefined, { stop: forged }), { name: "TypeError" });
+  const interruption = conversationStop(ben, { byMessage: true });
+  assert.equal((await f.conversation.cancel(undefined, { stop: interruption })).stopped, true);
+  const turn = (await f.conversation.read()).conversationLog[0];
+  assert.deepEqual([turn.metadata.runtime.error, turn.metadata.runtime.stopped], [interruption.message, interruption.stopped],
+    "The turn Ava's handle stopped names Ben's message, not Ava");
 });

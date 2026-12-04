@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { normalizeConversationConfiguration } from "./configuration.js";
-import { conversationStop, failure } from "./conversationRefusals.js";
+import { conversationStop, failure, isConversationStop } from "./conversationRefusals.js";
 import { serial } from "./conversationEvents.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
@@ -168,15 +168,18 @@ function createConversationHandles({ entries, storage, defaultHost, events, read
         }
         return stopping.cancelDelivery(entry, context, messageId, representation);
       },
-      // The stopped turn names this handle's signed-in person, or says the application's time limit stopped it.
-      async cancel(input, { timeLimit = false } = {}) {
+      // The stopped turn names this handle's signed-in person, or says the application's time limit stopped it, or
+      // records `stop`: the server's own stop (conversationStop's), when someone other than the handle's person stopped
+      // the turn, as another member's Stop or a new message in a conversation several people share does.
+      async cancel(input, { timeLimit = false, stop } = {}) {
         if (typeof timeLimit !== "boolean") throw new TypeError("A stop's timeLimit must be true or false.");
+        if (stop !== undefined && !isConversationStop(stop)) throw new TypeError("A stop must be one conversationStop() made.");
         await events.access(context, id, "cancel", entry);
         // A host's own logical conversation records the stop itself: the handle's person, or the time limit's.
-        if (entry.conversation?.commands) return entry.conversation.commands.cancel(input, context, { stop: conversationStop(context, { timeLimit }) });
+        if (entry.conversation?.commands) return entry.conversation.commands.cancel(input, context, { stop: stop ?? conversationStop(context, { timeLimit }) });
         await entry.pending;
         await events.access(context, id, "cancel", entry);
-        return stopping.stop(entry, context, input, representation, { timeLimit });
+        return stopping.stop(entry, context, input, representation, { timeLimit, stop });
       },
       async retrySave() {
         await events.access(context, id, "retrySave", entry);

@@ -5,6 +5,7 @@ import { createHostedAssistant } from "./hostedAssistant.js";
 import { registerRoutes } from "./registerRoutes.js";
 import { registerConversationSubscriptions } from "./registerConversationSubscriptions.js";
 import { NO_INSTRUCTIONS, NO_PERSON_CONTEXT } from "./support/personContext.js";
+import { assertConversationVisibility } from "./support/assistantServerConfig.js";
 import { NO_TURN_GUARD } from "./support/turnGuard.js";
 
 /** @typedef {import("./types.js").AssistantRuntime} AssistantRuntime */
@@ -70,6 +71,7 @@ const AssistantFeature = defineFeature({
     if (conversationAccess != null) {
       assertConversationAccess(conversationAccess, conversationRuntime);
     }
+    assertConversationVisibility(dependencies.config, { hosted: Boolean(conversationRuntime) });
     let assistant;
     if (conversationRuntime) {
       // readable-check: allow method-probe - input validation: the host supplies its conversation runtime
@@ -101,6 +103,7 @@ const AssistantFeature = defineFeature({
         instructions: dependencies.instructions ?? NO_INSTRUCTIONS,
         turnGuard: dependencies.turnGuard ?? NO_TURN_GUARD,
         logger: dependencies.logger,
+        events: dependencies.events,
         workspaces: dependencies.workspaces || null,
         repositories: dependencies.repositories
       });

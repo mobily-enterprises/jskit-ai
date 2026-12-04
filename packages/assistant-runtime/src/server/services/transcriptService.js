@@ -71,7 +71,8 @@ function requireAssistantSurface(assistantSurface) {
 
   return Object.freeze({
     targetSurfaceId,
-    runtimeSurfaceRequiresWorkspace: assistantSurface?.runtimeSurfaceRequiresWorkspace === true
+    runtimeSurfaceRequiresWorkspace: assistantSurface?.runtimeSurfaceRequiresWorkspace === true,
+    sharedConversations: assistantSurface?.sharedConversations === true
   });
 }
 
@@ -79,8 +80,8 @@ function requireAssistantSurface(assistantSurface) {
 /** @typedef {import("../types.js").MessagesRepository} MessagesRepository */
 
 /**
- * A user's conversations on an assistant surface and their messages, in the
- * package's own tables.
+ * The conversations a user sees on an assistant surface and their messages, in the
+ * package's own tables: their own, or on a surface that shares them every one of the workspace's.
  * @param {object} dependencies
  * @param {ConversationsRepository} dependencies.conversationsRepository
  * @param {MessagesRepository} dependencies.messagesRepository
@@ -106,7 +107,8 @@ function createTranscriptService({ conversationsRepository, messagesRepository }
       const existing = await conversationsRepository.findByIdForActorScope(conversationId, {
         workspaceId,
         actorUserId,
-        surfaceId: resolvedAssistantSurface.targetSurfaceId
+        surfaceId: resolvedAssistantSurface.targetSurfaceId,
+        shared: resolvedAssistantSurface.sharedConversations
       });
       if (!existing) {
         throw new AppError(404, "Conversation not found.", { code: "assistant.runtime.conversation.notFound" });
@@ -166,7 +168,8 @@ function createTranscriptService({ conversationsRepository, messagesRepository }
       const existing = await conversationsRepository.findByIdForActorScope(normalizedConversationId, {
         workspaceId,
         actorUserId,
-        surfaceId: resolvedAssistantSurface.targetSurfaceId
+        surfaceId: resolvedAssistantSurface.targetSurfaceId,
+        shared: resolvedAssistantSurface.sharedConversations
       }, { ...txOptions, forUpdate: true });
       if (!existing) {
         throw new AppError(404, "Conversation not found.", { code: "assistant.runtime.conversation.notFound" });
@@ -207,6 +210,7 @@ function createTranscriptService({ conversationsRepository, messagesRepository }
       workspaceId,
       actorUserId,
       surfaceId: resolvedAssistantSurface.targetSurfaceId,
+      shared: resolvedAssistantSurface.sharedConversations,
       pagination: {
         cursor: pagination.cursor,
         limit: pagination.limit
@@ -233,7 +237,8 @@ function createTranscriptService({ conversationsRepository, messagesRepository }
       {
         workspaceId,
         actorUserId,
-        surfaceId: resolvedAssistantSurface.targetSurfaceId
+        surfaceId: resolvedAssistantSurface.targetSurfaceId,
+        shared: resolvedAssistantSurface.sharedConversations
       }
     );
     if (!conversation) {

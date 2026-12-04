@@ -5,6 +5,7 @@ import { QueryClient } from "@tanstack/vue-query";
 import { assistantConversationMessagesQueryKey } from "@jskit-ai/assistant-core/shared";
 import {
   loadConversationTranscript,
+  readNewestTranscriptChanges,
   resolveConversationRestorePolicy
 } from "../src/client/support/conversationRestoreSupport.js";
 
@@ -107,4 +108,43 @@ test("conversation restore policy caps page and transcript sizes", () => {
     pageSize: 500,
     maxEntries: 5000
   });
+});
+
+// A server's messages route over `count` stored entries: it answers a page past the last with the last page, as
+// transcriptService does, and records each page read.
+function messagesRoute(count, { role = index => (index % 2 ? "assistant" : "user") } = {}) {
+  const entries = Array.from({ length: count }, (_, index) => ({ id: String(index + 1), role: role(index), kind: "chat" }));
+  const reads = [];
+  return { entries, reads, async fetchPage(page, pageSize) {
+    const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
+    const served = Math.min(page, totalPages);
+    reads.push(served);
+    return { page: served, totalPages, entries: entries.slice((served - 1) * pageSize, served * pageSize) };
+  } };
+}
+
+test("a change to an open conversation reads its newest page, the same at 3 entries and at 5,000", async () => {
+  for (const size of [3, 5000]) {
+    const route = messagesRoute(size);
+    const shown = route.entries.slice(0, -2);
+    route.entries.length = size; // two entries arrived after the browser last read
+    const merged = await readNewestTranscriptChanges({ entries: shown, fetchPage: route.fetchPage, pageSize: 200, maxEntries: 2000 });
+    assert.equal(route.reads.length, 1, `${size} entries: one page read`);
+    assert.deepEqual(merged.map(entry => entry.id), route.entries.slice(-Math.min(size, 2000)).map(entry => entry.id));
+  }
+});
+
+test("a newest page that starts inside a turn also reads the page before it, so that turn's first message is current", async () => {
+  // 401 entries: the newest page holds entry 401 alone, an answer whose turn began on the page before.
+  const route = messagesRoute(401, { role: index => (index === 399 ? "user" : index === 400 ? "assistant" : "assistant") });
+  const merged = await readNewestTranscriptChanges({ entries: route.entries.slice(0, 399), fetchPage: route.fetchPage, pageSize: 200,
+    maxEntries: 2000 });
+  assert.deepEqual(route.reads, [3, 2]);
+  assert.deepEqual(merged.map(entry => entry.id), route.entries.map(entry => entry.id));
+});
+
+test("when more changed than the pages read hold, it asks for the whole window instead of guessing", async () => {
+  const route = messagesRoute(1000);
+  assert.equal(await readNewestTranscriptChanges({ entries: route.entries.slice(0, 100), fetchPage: route.fetchPage, pageSize: 200,
+    maxEntries: 2000 }), null);
 });

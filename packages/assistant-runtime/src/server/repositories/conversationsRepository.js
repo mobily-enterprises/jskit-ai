@@ -116,6 +116,9 @@ function conversationChanges(patch) {
  */
 function createRepository({ conversations, systemContext }) {
   const conversationContext = systemContext("a conversation reached by id after its caller checked the actor scope, or created without a valid creator");
+  // A shared surface's conversations are its workspace's: the caller's workspace context proved the actor a member, and
+  // every read filters on that workspace and the surface.
+  const sharedContext = systemContext("a shared conversation of the workspace whose membership the caller's workspace context proved");
 
   function withTransaction(options, work) {
     return conversations.withTransaction(options, work);
@@ -145,19 +148,27 @@ function createRepository({ conversations, systemContext }) {
     return record ? mapConversationRecord(record) : null;
   }
 
+  /**
+   * The conversation as its actor sees it on the surface and workspace: their own one, or with `shared` any of the
+   * workspace's, once the caller's workspace context proved the actor a member. Null for any other.
+   * @param {unknown} conversationId
+   * @param {{ workspaceId?: unknown, actorUserId?: unknown, surfaceId?: string, shared?: boolean }} [scope]
+   * @param {{ forUpdate?: boolean, context?: object | null, trx?: object | null }} [options]
+   */
   async function findByIdForActorScope(
     conversationId,
-    { workspaceId = null, actorUserId = null, surfaceId = "" } = {},
+    { workspaceId = null, actorUserId = null, surfaceId = "", shared = false } = {},
     options = {}
   ) {
     const normalizedConversationId = normalizeInputRecordId(conversationId);
     const normalizedActorUserId = normalizeInputRecordId(actorUserId);
     const normalizedSurfaceId = normalizeSurfaceId(surfaceId);
-    if (!normalizedConversationId || !normalizedActorUserId || !normalizedSurfaceId) {
+    if (!normalizedConversationId || !normalizedActorUserId || !normalizedSurfaceId || (shared && !normalizeInputRecordId(workspaceId))) {
       return null;
     }
 
-    const record = await readRecord(normalizedConversationId, options, conversationContext.forUser(normalizedActorUserId));
+    const record = await readRecord(normalizedConversationId, options,
+      shared ? sharedContext : conversationContext.forUser(normalizedActorUserId));
     if (!record || record.surfaceId !== normalizedSurfaceId ||
         normalizeInputRecordId(record.workspaceId) !== normalizeInputRecordId(workspaceId)) {
       return null;
@@ -249,13 +260,21 @@ function createRepository({ conversations, systemContext }) {
     }, { ...passedOn(options), context: conversationContext, missing: "skip", returning: "none" });
   }
 
+  /**
+   * A page of the conversations the actor sees on the surface and workspace, newest started first: their own, or with
+   * `shared` every one of the workspace's. The filters, order and page are the query's.
+   * @param {{ workspaceId?: unknown, actorUserId?: unknown, surfaceId?: string, shared?: boolean,
+   *   pagination?: { cursor?: unknown, limit?: unknown }, filters?: { status?: string } }} [scope]
+   * @param {{ context?: object | null, trx?: object | null }} [options]
+   */
   async function listForActorScope(
-    { workspaceId = null, actorUserId = null, surfaceId = "", pagination = {}, filters = {} } = {},
+    { workspaceId = null, actorUserId = null, surfaceId = "", shared = false, pagination = {}, filters = {} } = {},
     options = {}
   ) {
     const normalizedActorUserId = normalizeInputRecordId(actorUserId);
     const normalizedSurfaceId = normalizeSurfaceId(surfaceId);
-    if (!normalizedActorUserId || !normalizedSurfaceId) {
+    const normalizedWorkspaceId = normalizeInputRecordId(workspaceId);
+    if (!normalizedActorUserId || !normalizedSurfaceId || (shared && !normalizedWorkspaceId)) {
       return {
         items: [],
         nextCursor: null
@@ -267,14 +286,14 @@ function createRepository({ conversations, systemContext }) {
     const { records, page } = await conversations.query({
       filters: {
         surfaceId: normalizedSurfaceId,
-        workspaceId: normalizeInputRecordId(workspaceId),
+        workspaceId: normalizedWorkspaceId,
         ...(normalizedStatus ? { status: normalizedStatus } : {}),
         ...(cursor ? { beforeId: cursor } : {})
       },
       sort: ["-id"],
       fields: LIST_FIELDS,
       page: { size: limit }
-    }, { ...passedOn(options), context: conversationContext.forUser(normalizedActorUserId) });
+    }, { ...passedOn(options), context: shared ? sharedContext : conversationContext.forUser(normalizedActorUserId) });
 
     const items = records.map(mapConversationSummary);
     const nextCursor = page.hasMore && items.length > 0 ? items[items.length - 1].id : null;

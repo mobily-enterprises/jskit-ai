@@ -3,7 +3,7 @@ import {
   isAssistantProgressOnlyText,
   parseJsonObject
 } from "@jskit-ai/assistant-core/shared";
-import { conversationTurnsFromMessages, conversationWithdrawnDraft } from "@jskit-ai/assistant-core/shared/conversation";
+import { conversationMessageAuthor, conversationTurnsFromMessages, conversationWithdrawnDraft } from "@jskit-ai/assistant-core/shared/conversation";
 import { useJskitText } from "../i18n.js";
 
 const CONVERSATION_MESSAGE_STATUS = Object.freeze({
@@ -22,10 +22,18 @@ function toolStatusText(status) {
   return hasMessage(key) ? t(key) : String(status ?? "");
 }
 
-function mapAssistantConversationTurns(messages, toolEvents = [], { showToolActivity = true } = {}) {
+/**
+ * The conversation's turns as the transcript shows them to its reader: each message's tool progress, and a person's
+ * message by another person (in a conversation a workspace shares) with its author marked as not the reader's.
+ * @param {object[]} messages
+ * @param {object[]} [toolEvents]
+ * @param {{ showToolActivity?: boolean, readerId?: string | null }} [options]
+ */
+function mapAssistantConversationTurns(messages, toolEvents = [], { showToolActivity = true, readerId = null } = {}) {
   const { t } = useJskitText();
   return conversationTurnsFromMessages(messages.map((message) => ({
     ...message,
+    ...(message.author ? { author: { ...message.author, mine: message.author.id === String(readerId ?? "") } } : {}),
     messageId: String(message.id),
     status: CONVERSATION_MESSAGE_STATUS[message.status],
     progressUpdates: showToolActivity ? toolEvents
@@ -108,6 +116,8 @@ function mapTranscriptEntriesToAssistantState(entries) {
         continue;
       }
       const withdrawn = role === "assistant" ? conversationWithdrawnDraft(metadata.withdrawn) || progressDraft : null;
+      // The person who wrote a message of a conversation a workspace shares.
+      const author = role === "user" ? conversationMessageAuthor(normalizeObject(metadata.conversationRuntime).author) : null;
       if (role === "assistant") progressDraft = null;
 
       messages.push({
@@ -118,6 +128,7 @@ function mapTranscriptEntriesToAssistantState(entries) {
         text,
         ...(Array.isArray(metadata.attachments) ? { attachments: metadata.attachments } : {}),
         ...(withdrawn ? { withdrawn } : {}),
+        ...(author ? { author } : {}),
         status: "done"
       });
       if (role === "user") {

@@ -226,6 +226,12 @@
   color: rgba(var(--v-theme-on-surface), 0.7);
 }
 
+/* Who wrote a message of a conversation a workspace shares, when it was not the reader: 0.25rem above the message,
+   taking back part of the bubble's 0.75rem gap so the name reads as its message's. */
+.assistant-transcript__author {
+  margin: 0 0 -0.5rem;
+}
+
 .assistant-transcript__message--user.assistant-transcript__message--failed {
   outline: 1px solid rgb(var(--v-theme-error));
   outline-offset: -1px;
@@ -238,11 +244,11 @@
 }
 
 .assistant-transcript--task .assistant-transcript__avatar--assistant {
-  background: #7e57c2;
+  background: rgb(var(--v-theme-tertiary));
 }
 
 .assistant-transcript--task .assistant-transcript__message--user {
-  background: rgba(126, 87, 194, 0.16);
+  background: rgba(var(--v-theme-tertiary), 0.16);
   color: rgb(var(--v-theme-on-surface));
 }
 

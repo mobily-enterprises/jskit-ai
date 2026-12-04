@@ -30,9 +30,11 @@ import {
 } from "../support/assistantRuntimeState.js";
 import {
   loadConversationTranscript,
+  readNewestTranscriptChanges,
   resolveConversationRestorePolicy
 } from "../support/conversationRestoreSupport.js";
 import { useWorkspaceWebScopeSupport } from "../support/workspaceScopeSupport.js";
+import { useConversationChanges } from "../support/conversationChanges.js";
 import { useJskitText } from "../i18n.js";
 import { failureMessage } from "../support/conversationFailures.js";
 import { UNCONFIRMED_TURN_CODE, askServerToStop, endedWithoutOutcome, pauseBeforeReading } from "../support/turnRecovery.js";
@@ -359,7 +361,9 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     await conversationHistoryCollection.loadMore();
   }
 
-  async function selectConversationById(nextConversationId, { preserveDraft = false } = {}) {
+  // The entries the open conversation was last read with, which a change read updates from its newest page.
+  let restoredEntries = null;
+  async function selectConversationById(nextConversationId, { preserveDraft = false, changes = false } = {}) {
     const normalizedConversationId = normalizeRecordId(nextConversationId, { fallback: "" });
     if (!normalizedConversationId || isStreaming.value || isRestoringConversation.value || !hasRuntimeScope.value) {
       return;
@@ -369,38 +373,35 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     const scope = runtimeScope.value;
     const previousDraft = input.value;
     if (!preserveDraft) input.value = "";
-    isRestoringConversation.value = true;
+    // Another person's change is read quietly: the conversation stays on screen while it is read.
+    if (!changes) isRestoringConversation.value = true;
     setRuntimeError("");
 
     try {
-      const transcript = await loadConversationTranscript({
-        pageSize: runtimePolicy.restoreMessagesPageSize,
-        maxEntries: runtimePolicy.restoreMessagesMaxEntries,
-        fetchPage: (page, pageSize) => queryClient.fetchQuery({
-          queryKey: [...assistantConversationMessagesQueryKey(scope, normalizedConversationId, {
-            page,
-            pageSize
-          }), scope.userId],
-          queryFn: () => {
-            if (version !== restoreVersion) throw new DOMException("Conversation changed.", "AbortError");
-            return runtimeApi.getConversationMessages(normalizedConversationId, { page, pageSize });
-          },
-          staleTime: runtimePolicy.historyStaleTimeMs
-        })
+      const policy = { pageSize: runtimePolicy.restoreMessagesPageSize, maxEntries: runtimePolicy.restoreMessagesMaxEntries };
+      const fetchPage = (page, pageSize) => queryClient.fetchQuery({
+        queryKey: [...assistantConversationMessagesQueryKey(scope, normalizedConversationId, { page, pageSize }), scope.userId],
+        queryFn: () => {
+          if (version !== restoreVersion) throw new DOMException("Conversation changed.", "AbortError");
+          return runtimeApi.getConversationMessages(normalizedConversationId, { page, pageSize });
+        },
+        staleTime: runtimePolicy.historyStaleTimeMs
       });
-
+      const entries = (changes && restoredEntries?.id === normalizedConversationId &&
+        await readNewestTranscriptChanges({ ...policy, entries: restoredEntries.entries, fetchPage })) ||
+        (await loadConversationTranscript({ ...policy, fetchPage })).entries;
       if (version !== restoreVersion) return;
-      const restored = mapTranscriptEntriesToAssistantState(transcript.entries);
+      restoredEntries = { id: normalizedConversationId, entries };
+      const restored = mapTranscriptEntriesToAssistantState(entries);
       conversationId.value = normalizedConversationId;
       writeStoredActiveConversationId(scope, normalizedConversationId);
       delivery.reset();
       messages.value = restored.messages;
       pendingToolEvents.value = restored.pendingToolEvents;
     } catch (loadError) {
-      if (version !== restoreVersion) return;
-      if (readStoredActiveConversationId(scope) === normalizedConversationId) {
-        writeStoredActiveConversationId(scope, "");
-      }
+      // A quiet change read that fails leaves the conversation as shown; the next change reads it again.
+      if (version !== restoreVersion || changes) return;
+      if (readStoredActiveConversationId(scope) === normalizedConversationId) writeStoredActiveConversationId(scope, "");
       if (!input.value) input.value = previousDraft;
       setRuntimeError(normalizeText(failureMessage(loadError)) || t("jskit.assistant.runtime.history.conversationLoadFailed"));
     } finally {
@@ -414,6 +415,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
 
   function clearView() {
     restoreVersion += 1;
+    restoredEntries = null;
     delivery.reset();
     abortController.value?.abort();
     abortController.value = null;
@@ -432,6 +434,11 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     writeStoredActiveConversationId(runtimeScope.value, "");
     clearView();
   }
+
+  // A shared conversation another person changed is read again here, keeping the draft, once this browser is idle.
+  useConversationChanges({ enabled: hasRuntimeScope, surfaceId: () => runtimeScope.value.targetSurfaceId, readerId: () => runtimeScope.value.userId,
+    activeConversationId: () => activeConversationId.value, busy: () => isStreaming.value || isRestoringConversation.value,
+    refreshList: invalidateConversations, readConversation: changedId => selectConversationById(changedId, { preserveDraft: true, changes: true }) });
 
   watch(scopeKey, clearView, { flush: "sync" });
   onScopeDispose(clearView);
@@ -703,6 +710,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     const user = normalizeObject(placementSnapshot.value.user);
 
     return {
+      id: runtimeScope.value.userId,
       displayName: normalizeText(user.displayName || user.name) || t("jskit.assistant.runtime.viewer.you"),
       avatarUrl: normalizeText(user.avatarUrl)
     };

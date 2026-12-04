@@ -5,7 +5,7 @@ import { createConversationStorage } from "../src/server/conversation/storage.js
 import { createConversationTranscript } from "../src/server/conversation/transcript.js";
 import { conversationTurnsFromMessages } from "../src/shared/conversation/turns.js";
 import { CONVERSATION_LOG_PAGE_LIMIT, conversationLogReadQuery, mergeConversationLogPages } from "../src/shared/conversation/pagination.js";
-import { applyConversationLogPatch } from "../src/shared/conversation/patches.js";
+import { applyConversationLogPatch, normalizeConversationMessage } from "../src/shared/conversation/patches.js";
 import { verifyConversationStorageContract } from "../src/testing/conversationStorageContract.js";
 
 test("new output identity persists on its original message while older records remain unchanged", async () => {
@@ -354,4 +354,14 @@ test("native continuation replies in one request turn all stay in saved and patc
   } }, { limit: 12 });
   assert.deepEqual(ids(partial.conversationLog[0]).filter(id => ["interim", "report", "follow-up"].includes(id)),
     ["interim", "report", "follow-up"], "a partial patch adds its reply without dropping earlier ones");
+});
+
+test("a message keeps its author, { id, name }, and drops one without an id", () => {
+  const message = author => normalizeConversationMessage({ role: "user", text: "Hello", messageId: "m1", author });
+  assert.deepEqual(message({ id: " 7 ", name: "  Ava Moretti  " }).author, { id: "7", name: "Ava Moretti" });
+  assert.deepEqual(message({ id: "7" }).author, { id: "7", name: "" });
+  assert.equal(message({ id: "7", name: "x".repeat(200) }).author.name.length, 160, "A name is kept to 160 characters");
+  for (const author of [undefined, null, "7", { name: "Nobody" }, { id: " " }, { id: 7, name: "Number id" }]) {
+    assert.equal(Object.hasOwn(message(author), "author"), false, `${JSON.stringify(author)} is no author`);
+  }
 });

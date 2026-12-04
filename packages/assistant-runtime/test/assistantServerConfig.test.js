@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  assertConversationVisibility,
   resolveAssistantAiConfig,
   resolveAssistantServerConfig
 } from "../src/server/support/assistantServerConfig.js";
@@ -47,6 +48,8 @@ test("assistant server config resolves per-surface AI config without app-level g
     maxToolCalls: null,
     maxAlwaysAvailableTools: null,
     answerChecks: true,
+    conversations: "private",
+    whileAnswering: "interrupt",
     settingsUpdatePermission: null
   });
   assert.deepEqual(resolveAssistantAiConfig({ appConfig, env }, "admin"), {
@@ -133,4 +136,32 @@ test("assistantServer.<surface>.maxToolCalls sets a surface's application tool c
       message: "assistantServer.planner.maxToolCalls must be a whole number of tool calls from 1 to 1000."
     }, String(invalid));
   }
+});
+
+test("assistantServer.<surface>.conversations is private when absent, shared only on a workspace surface of the assistant's own tables", () => {
+  const appConfig = (conversations, requiresWorkspace = true) => ({
+    surfaceDefinitions: { app: { requiresWorkspace } },
+    assistantSurfaces: { app: { settingsSurfaceId: "app" } },
+    assistantServer: { app: { ...(conversations === undefined ? {} : { conversations }) } }
+  });
+  assert.equal(resolveAssistantServerConfig(appConfig(undefined), "app").conversations, "private");
+  assert.equal(resolveAssistantServerConfig(appConfig("private"), "app").conversations, "private");
+  assert.equal(resolveAssistantServerConfig(appConfig("shared"), "app").conversations, "shared");
+  assert.throws(() => resolveAssistantServerConfig(appConfig("workspace"), "app"),
+    /assistantServer\.app\.conversations must be "private" or "shared"/);
+
+  assert.doesNotThrow(() => assertConversationVisibility(appConfig("shared")));
+  assert.doesNotThrow(() => assertConversationVisibility(appConfig("private", false)));
+  assert.throws(() => assertConversationVisibility(appConfig("shared", false)),
+    /assistantServer\.app\.conversations is "shared", but its runtime surface has no workspace/);
+  assert.throws(() => assertConversationVisibility(appConfig("shared"), { hosted: true }),
+    /the application supplies assistant\.conversations/);
+});
+
+test("assistantServer.<surface>.whileAnswering interrupts when absent, or waits", () => {
+  const resolve = value => resolveAssistantServerConfig({ assistantServer: { app: value === undefined ? {} : { whileAnswering: value } } }, "app");
+  assert.equal(resolve(undefined).whileAnswering, "interrupt");
+  assert.equal(resolve("interrupt").whileAnswering, "interrupt");
+  assert.equal(resolve("wait").whileAnswering, "wait");
+  assert.throws(() => resolve("queue"), /assistantServer\.app\.whileAnswering must be "interrupt" or "wait"/);
 });

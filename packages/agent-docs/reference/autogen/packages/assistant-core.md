@@ -1275,7 +1275,7 @@ Exports
 - `storedConversationHistory(read, shown = () => true)`
 - `keepsConversationRevisions(transaction)`
 - `conversationHistoryVersions(history)`
-- `conversationRequestText({ text, origin, data })`
+- `conversationRequestText({ text, origin, data, author })`
 - `conversationContinuity({ history, briefing = "", maximumCharacters = 128_000 })`
 - `conversationNativeMessages(history)`
 - `type ConversationHistoryReader`
@@ -1342,7 +1342,8 @@ Local functions
 
 ### `src/server/conversation/conversationRefusals.js`
 Exports
-- `conversationStop(context, { timeLimit = false } = {})`
+- `conversationStop(context, { timeLimit = false, byMessage = false } = {})`
+- `isConversationStop(stop)`
 - `deliveryFailure(delivered)`
 - `failure(message, code, statusCode = 409, { messageCode, messageParams } = {})`
 - `stateErrorFields(error, stopped = null)`
@@ -1359,7 +1360,7 @@ Exports
 
 ### `src/server/conversation/conversationSending.js`
 Exports
-- `createConversationSending({ storage, events, entries, reads, turns, onDeliveryTiming, deliveryHostStages, completedEnvelope, maximumInput })`
+- `createConversationSending({ storage, events, entries, reads, turns, onDeliveryTiming, deliveryHostStages, completedEnvelope, maximumInput, messageAuthor })`
 - `type ConversationEntry`
 - `type ConversationRequest`
 - `type ConversationSending`
@@ -1783,7 +1784,7 @@ Local functions
 
 ### `src/server/conversation/runtime.js`
 Exports
-- `createConversationRuntime({ engine: defaultEngine = "api", defaultIntegrationId, storage: suppliedStorage, authorize, connections, apiClientFactory, apiHistory, apiTurnNote, actions, toolPolicy, toolCatalog, attachments: suppliedAttachments, fetch, host: defaultHost, onDeliveryTiming, hostDeliveryStages, persistCommentary = true, completedEnvelope = false, limits = DEFAULT_LIMITS })`
+- `createConversationRuntime({ engine: defaultEngine = "api", defaultIntegrationId, storage: suppliedStorage, authorize, connections, apiClientFactory, apiHistory, apiTurnNote, messageAuthor, actions, toolPolicy, toolCatalog, attachments: suppliedAttachments, fetch, host: defaultHost, onDeliveryTiming, hostDeliveryStages, persistCommentary = true, completedEnvelope = false, limits = DEFAULT_LIMITS })`
 
 ### `src/server/conversation/runtimeStateUpgrade.js`
 Exports
@@ -2268,6 +2269,7 @@ Exports
 - `type ConversationApiClientFactory`
 - `type ConversationApiHistory`
 - `type ConversationApiTurnNote`
+- `type ConversationMessageAuthor`
 - `type ConversationDeliveryTimingObserver`
 - `type ConversationLimits`
 
@@ -2392,6 +2394,7 @@ Exports
 
 ### `src/shared/conversation/patches.js`
 Exports
+- `conversationMessageAuthor(value)`
 - `normalizeConversationMessage(message = {}, { normalizeAttachments = value => Array.isArray(value) ? value : [] } = {})`
 - `normalizeConversationTurn(turn = {}, index = 0, options = {})`
 - `applyConversationLogPatch(payload = {}, patch = null, options = {})`

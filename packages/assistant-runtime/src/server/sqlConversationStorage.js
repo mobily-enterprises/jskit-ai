@@ -8,6 +8,8 @@ import { deriveConversationTitleFromMessage, isDefaultConversationTitle } from "
 const roles = new Set(["user", "system", "assistant", "commentary", "thinking"]);
 const authored = row => row.kind === "chat" && ["user", "system"].includes(row.role);
 const rowLink = row => row.metadata?.conversationRuntime;
+// The author a person's message saved: its runtime link's `author`.
+const authorOf = fields => fields.role === "user" ? fields.metadata.conversationRuntime.author?.id || null : null;
 
 function messageFromRow(row) {
   const { turnId: _turnId, turnMetadata: _turnMetadata, ...fields } = rowLink(row) || {};
@@ -167,8 +169,9 @@ function createSqlConversationStorage({ conversationsRepository, messagesReposit
           updated.set(previous.id, await messagesRepository.updateById(previous.id, { contentText: fields.contentText, metadata: fields.metadata }, txOptions));
         }
       } else {
+        // A person's message is theirs; the rest, and a message that names no author, are the conversation's creator's.
         inserted.push(await messagesRepository.create({ conversationId: id, workspaceId: conversation.workspaceId,
-          actorUserId: conversation.createdByUserId, seq: loaded.lastSeq + added + 1, ...fields }, txOptions));
+          actorUserId: authorOf(fields) || conversation.createdByUserId, seq: loaded.lastSeq + added + 1, ...fields }, txOptions));
         added += 1;
       }
     };

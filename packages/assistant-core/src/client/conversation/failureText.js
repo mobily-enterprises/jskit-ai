@@ -6,6 +6,8 @@ const { serverMessage, t, formatDateTime } = useJskitText();
 const STOP_SENTENCES = Object.freeze({
   person: ["assistant.conversation.stoppedBy", "jskit.assistant.conversation.stoppedByAt"],
   someone: ["assistant.conversation.stoppedBySomeone", "jskit.assistant.conversation.stoppedBySomeoneAt"],
+  message: ["assistant.conversation.stoppedByMessage", "jskit.assistant.conversation.stoppedByMessageAt"],
+  someoneMessage: ["assistant.conversation.stoppedBySomeoneMessage", "jskit.assistant.conversation.stoppedBySomeoneMessageAt"],
   application: ["assistant.conversation.stoppedByApplication", "jskit.assistant.conversation.stoppedByApplicationAt"],
   shutdown: ["assistant.conversation.stoppedOnClose", "jskit.assistant.conversation.stoppedOnCloseAt"]
 });
@@ -21,7 +23,9 @@ const STOP_SENTENCES = Object.freeze({
 function failureText(failure) {
   const shown = serverMessage(failure);
   const stopped = failure?.stopped;
-  const kind = stopped?.by === "person" && stopped.name === undefined ? "someone" : String(stopped?.by || "");
+  const unnamed = stopped?.name === undefined;
+  const kind = stopped?.by === "person" && unnamed ? "someone" : stopped?.by === "message" && unnamed ? "someoneMessage"
+    : String(stopped?.by || "");
   const [code, withTime] = Object.hasOwn(STOP_SENTENCES, kind) ? STOP_SENTENCES[kind] : [];
   const params = failure.messageParams || {};
   if (!code || failure.messageCode !== code || typeof stopped.at !== "string" || Number.isNaN(Date.parse(stopped.at)) ||

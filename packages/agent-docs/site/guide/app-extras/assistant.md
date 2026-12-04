@@ -215,6 +215,113 @@ bar, anyone else sees the instructions read-only, without Save. The browser
 never guesses the permission, so a `settingsUpdatePermission` in server config
 needs nothing on the client.
 
+### Private or shared conversations
+
+A database surface's conversations are private or shared, chosen in server
+config with `assistantServer.<surface>.conversations`:
+
+```js
+// config/server.js
+export const config = {
+  assistantServer: {
+    team: {
+      aiIntegrationId: "assistant",
+      conversations: "shared" // "private" when absent
+    }
+  }
+};
+```
+
+- `"private"` (the default): each conversation belongs to the person who
+  started it. Only they list, open, continue and stop it.
+- `"shared"`: every member of the conversation's workspace lists, opens,
+  continues and stops every conversation of the surface in that workspace.
+  Another workspace's conversations, and another surface's, stay out of reach
+  (404).
+
+Both settings read and write the same `assistant_conversations` and
+`assistant_messages` rows, so switching between them needs no migration and
+changes no row: it only changes who may see and continue a conversation. A
+conversation started while the surface was private is shared once the setting
+says so, and private again when it changes back.
+
+Shared conversations belong to a workspace: `"shared"` on a surface whose
+runtime has no workspace stops the server at boot, as does `"shared"` with an
+application-supplied `assistant.conversations` runtime, whose host decides who
+sees its conversations. Membership comes from the workspace context: on a
+surface whose access policy lets people outside the workspace in
+(`requireWorkspaceMembership: false`), someone who is not a member is told the
+workspace is not found (404 `workspaces.workspace.notFound`) and sees none of
+its conversations. Any other value of `conversations` stops the server at boot.
+
+In a shared conversation:
+
+- Each person's message records who wrote it: its row's `actor_user_id` is
+  the sender, and its runtime metadata keeps `author: { id, name }`, taken from
+  the signed-in person, never from the request. The transcript names the author
+  above another person's message; the reader's own messages, and every message
+  of a private conversation, show no name.
+- Two people can write at the same time; what a message sent while an answer
+  is being written does follows `whileAnswering` (below). A host-supplied
+  native runtime, which that setting does not cover, refuses a steer from
+  anyone but the running turn's sender (409 `conversation_steer_other_author`).
+- Each turn runs as its own sender: its AI connection, its tools and its
+  attachments are resolved with the sender's permissions, never those of the
+  person who started the conversation. Files attached to earlier messages are
+  resolved again with the current sender's context, so an
+  `assistant.attachments` resolver that lets only a file's uploader read it
+  refuses the next member's turn: let members of the conversation's workspace
+  read the files of its shared conversations (`resolve` receives
+  `workspace` and `conversation`).
+- Anyone in the conversation may stop the running answer, and the stop names
+  who pressed it ("Stopped by Ben Okafor.").
+- The model is told the conversation is shared and visible to every member,
+  to act only with the permissions of the person who sent the current message,
+  and never to repeat secrets; each person's message reaches it after a
+  `[Message from "<name>"]` line.
+
+The list stays newest started first, one paged query whatever the workspace
+holds; the index `idx_assistant_conversations_workspace_surface_id`
+(`workspace_id`, `surface_id`, `id`), added by the package's
+`assistant_transcripts_workspace_surface_index` migration, lets the database
+find a page without reading other workspaces' conversations.
+
+Everyone with a shared conversation open sees another person's new message,
+and each finished answer, without reloading: when a message is saved and when
+an answer ends (finished, failed or stopped), the server publishes
+`assistant.conversation.changed` to the workspace's members
+(`all_workspace_users`), carrying only ids (`{ conversationId, surfaceId,
+actorId }`), never the text, and each browser with that conversation open reads
+its newest page again (and the page before it when that page starts inside a
+turn), keeping its draft and the conversation on screen, so a notice costs one or
+two page reads however long the conversation is; the sender's own browser, which streamed that turn
+itself, only refreshes its conversation list. A browser whose own answer is streaming reads it once that answer
+ends. Answers reach other readers when finished, not word by word. This needs
+the realtime runtime (`@jskit-ai/realtime`); without it the conversation shows
+others' messages when it is opened again. Private conversations publish
+nothing.
+
+#### A message sent while an answer is being written
+
+`assistantServer.<surface>.whileAnswering` decides, on private and shared
+surfaces alike:
+
+- `"interrupt"` (the default): the new message stops the answer being written,
+  saved as stopped with "Stopped by `<name>`'s message.", and is answered after
+  it with the whole conversation in view, the stopped question included. A
+  message already waiting for that answer to end is answered in its turn, never
+  dropped. The saved conversation names who stopped an answer (their Stop or
+  their message) for everyone who reads it later. When Paul asks "Tell
+  me about Port Hedland next week" and Jessie sends "Actually Esperance" (or
+  "In detail!") while the answer is being written, the assistant answers the
+  corrected question once. The new answer runs with its own sender's
+  permissions. On a private surface this is the person's own follow-up.
+- `"wait"`: the answer being written finishes, and the new message is
+  answered after it.
+
+Any other value stops the server at boot. Before this setting existed a
+follow-up always waited; set `"wait"` to keep that.
+
 ### Existing SQL conversations
 
 The optional database integration uses the common conversation runtime for
@@ -1254,10 +1361,13 @@ every 2 seconds, within the turn's time limit; one the server refuses (a 4xx)
 is not. When the server never answers, the reply ends on "The assistant could
 not be stopped on the server, so it stops at its time limit."
 (`jskit.assistant.runtime.request.stopFailed`). The server stops only the turns
-its own process runs for that person. It does not prove that a tool already executing has stopped; the UI
+its own process runs for that person (on a shared surface, the conversation's
+turns, whoever sent them). It does not prove that a tool already executing has stopped; the UI
 states that limitation. A message sent while the conversation's turn still runs
-on the server (from another tab) waits for that turn to end and is then
-answered, never refused: the API engine cannot steer. Closing/unmounting a view
+on the server (from another tab, or another member of a shared conversation)
+is never refused: the API engine cannot steer, so with `whileAnswering`
+`"interrupt"` (the default) it stops that turn and is answered next, and with
+`"wait"` it waits for that turn to end and is then answered. Closing/unmounting a view
 also aborts its local request and releases its state; the server's turn runs to
 its end or its time limit, and its outcome is in the conversation when it is
 opened again. Reopening can restore the

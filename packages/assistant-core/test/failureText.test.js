@@ -18,6 +18,10 @@ test("a stopped turn's failure says who stopped it and when, in the viewer's tim
     messageParams: { name: "Ava Moretti" }, stopped: { by: "person", name: "Ava Moretti", at } }), `Stopped by Ava Moretti at ${shown}.`);
   assert.equal(failureText({ message: "Stopped by someone.", messageCode: "assistant.conversation.stoppedBySomeone",
     stopped: { by: "person", at } }), `Stopped by someone at ${shown}.`);
+  assert.equal(failureText({ message: "Stopped by Ben Okafor's message.", messageCode: "assistant.conversation.stoppedByMessage",
+    messageParams: { name: "Ben Okafor" }, stopped: { by: "message", name: "Ben Okafor", at } }), `Stopped by Ben Okafor's message at ${shown}.`);
+  assert.equal(failureText({ message: "Stopped by a new message.", messageCode: "assistant.conversation.stoppedBySomeoneMessage",
+    stopped: { by: "message", at } }), `Stopped by a new message at ${shown}.`);
   assert.equal(failureText({ message: "Stopped by the application.", messageCode: "assistant.conversation.stoppedByApplication",
     stopped: { by: "application", at } }), `Stopped by the application at ${shown}.`);
   assert.equal(failureText({ message: "Stopped when the application shut down.", messageCode: "assistant.conversation.stoppedOnClose",

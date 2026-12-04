@@ -10,6 +10,12 @@ import { errorMessageFields, exposedAppErrorDetails, errorStatus } from "../supp
 import { requireAssistantSurface } from "../support/assistantSurface.js";
 import { pageContextNote } from "../support/pageContext.js";
 import { resolveTurnTimeoutMs } from "../../shared/assistantRuntimeConfig.js";
+import { ASSISTANT_CONVERSATION_CHANGED } from "../../shared/conversationRealtime.js";
+
+// A conversation the workspace's members share: each person's message names its speaker (conversationRequestText).
+const SHARED_CONVERSATION_INSTRUCTION = "This conversation is shared: every member of the workspace can read everything said in it. " +
+  "Each person's message begins with the name of who sent it. Act only with the permissions of the person who sent the current message, " +
+  "and never repeat secrets, credentials or private data.";
 
 const CLOCK_INSTRUCTION = "For current or relative date and time questions, use the current time in the system's state note, or an available authoritative workspace clock action for another time zone; never infer the current date or time from model knowledge.";
 
@@ -109,7 +115,7 @@ function buildToolContractLine(toolDescriptor = {}) {
  * offers and the surface's own instructions.
  * @param {{ targetSurfaceId?: string, toolDescriptors: Array<{ name: string, parameters?: unknown, outputSchema?: unknown }>, workspaceSlug?: string }} prompt
  */
-function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "" }) {
+function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlug = "", sharedConversation = false }) {
   const toolSummary = toolDescriptors.length > 0
     ? `Available tools: ${toolDescriptors.map((entry) => entry.name).join(", ")}.`
     : "No tools are currently available for this user/session.";
@@ -127,6 +133,7 @@ function buildSystemPrompt({ targetSurfaceId = "", toolDescriptors, workspaceSlu
     "Do not mention tools that are not available.",
     "When answering schema questions, rely only on tool contracts and tool results.",
     CLOCK_INSTRUCTION,
+    ...(sharedConversation ? [SHARED_CONVERSATION_INSTRUCTION] : []),
     workspaceLine,
     toolSummary,
     toolContracts
@@ -183,6 +190,8 @@ function buildAssistantActionContext(context = {}, assistantSurface = {}) {
  * @param {TurnAdmission} dependencies.turnAdmission
  * @param {Record<string, any>} dependencies.appConfig
  * @param {WorkspaceScopeSupport | null} [dependencies.workspaceScopeSupport]
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} dependencies.events Tells a shared conversation's
+ *   readers when it changed; a surface that shares no conversations never uses it.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} [dependencies.logger]
  */
 function createChatService({
@@ -198,9 +207,28 @@ function createChatService({
   turnAdmission,
   appConfig,
   workspaceScopeSupport,
+  events,
   logger = silentLogger
 }) {
   const turnTimeoutMs = resolveTurnTimeoutMs(appConfig);
+
+  /**
+   * Tells everyone in a shared conversation's workspace that it changed (a person's message was saved, or an answer
+   * ended), so the readers who have it open read it again. The notice carries ids only, never text; a failed notice
+   * is logged and never fails or repeats the turn. A private conversation sends none.
+   */
+  function announceConversationChange({ assistantSurface, workspace, actor, conversationId }) {
+    if (!assistantSurface.sharedConversations) return;
+    // readable-check: allow no-dual-shape - data: the workspace scope resolves the workspace from the action input or context, which may carry the record or its id
+    const workspaceId = normalizeRecordId(workspace?.id || workspace, { fallback: null });
+    const actorId = normalizeRecordId(actor?.id, { fallback: null });
+    Promise.try(() => events.publish({
+      type: "entity.changed", source: "assistant", entity: "conversation", operation: "updated",
+      entityId: String(conversationId), ...(actorId ? { actorId } : {}), scope: { kind: "workspace", id: workspaceId },
+      realtime: { event: ASSISTANT_CONVERSATION_CHANGED, audience: "all_workspace_users",
+        payload: { conversationId: String(conversationId), surfaceId: assistantSurface.targetSurfaceId, ...(actorId ? { actorId } : {}) } }
+    })).catch(error => logger.warn({ err: error, conversationId }, "A shared conversation's change notice could not be sent."));
+  }
 
   function resolveRuntimeWorkspace(assistantSurface, context = {}, input = {}) {
     if (assistantSurface?.runtimeSurfaceRequiresWorkspace !== true) {
@@ -211,7 +239,13 @@ function createChatService({
       throw new Error("assistant.chat.service requires workspace server scope support for workspace-scoped assistant surfaces.");
     }
 
-    return workspaceScopeSupport.resolveWorkspace(context, input);
+    const workspace = workspaceScopeSupport.resolveWorkspace(context, input);
+    // A shared conversation is its workspace's members'. A surface may let someone outside the workspace in (its
+    // access policy's requireWorkspaceMembership: false); they are told the workspace is not found, as workspaces do.
+    if (assistantSurface.sharedConversations && !(context.membership || context.requestMeta?.resolvedWorkspaceContext?.membership)) {
+      throw new AppError(404, "Workspace not found.", { code: "workspaces.workspace.notFound" });
+    }
+    return workspace;
   }
 
   function replayRequest(record, request, writer) {
@@ -278,18 +312,26 @@ function createChatService({
   // turns, each with its person's scope and its stop; `tail` settles when the last of them has ended. `waits` says
   // whether an earlier turn has yet to end.
   const conversationQueues = new Map();
+  // Ends a queued turn's work with `stop` (conversationStop's) as its reason, which its saved turn records.
+  function stopTurn(turn, stop) {
+    turn.stop.abort(Object.assign(new Error(stop.message), { name: "AbortError", stop }));
+  }
   function enterConversationQueue(conversationId, scope, stop) {
     const queue = conversationQueues.get(conversationId) || { tail: Promise.resolve(), turns: new Set() };
     conversationQueues.set(conversationId, queue);
     const ended = Promise.withResolvers();
-    const turn = { scopeKey: JSON.stringify(scope), stop, ended: ended.promise };
+    // `running` once the turns before it have ended and it runs.
+    const turn = { scope, scopeKey: JSON.stringify(scope), stop, ended: ended.promise, running: false };
     const previous = queue.tail;
-    const waits = queue.turns.size > 0;
+    const earlier = [...queue.turns];
+    const waits = earlier.length > 0;
     queue.tail = previous.then(() => ended.promise);
     queue.turns.add(turn);
     return {
       previous,
       waits,
+      earlier,
+      turn,
       leave() {
         queue.turns.delete(turn);
         ended.resolve();
@@ -315,19 +357,25 @@ function createChatService({
 
   /**
    * Stops the person's turns of a conversation in this process (their Stop), the one running and any waiting for
-   * it, whether or not their streams are still open: a stream that closes never stops its turn. Answers once they
-   * have ended, so the next message never meets them; `cancelled` says whether there was one.
+   * it, whether or not their streams are still open: a stream that closes never stops its turn. On a surface whose
+   * workspace shares its conversations, any member's Stop stops every turn of the conversation, whoever sent it, and
+   * the stop names who pressed it. Answers once they have ended, so the next message never meets them; `cancelled`
+   * says whether there was one.
    * @param {{ targetSurfaceId: string, conversationId: string }} payload
    * @param {{ context: object }} options
    */
   async function cancelTurn(payload, options) {
-    const { scope } = turnScope(payload, options);
+    const { assistantSurface, scope } = turnScope(payload, options);
     const conversationId = normalizeRecordId(payload.conversationId, { fallback: "" });
     const scopeKey = JSON.stringify(scope);
-    const stopping = [...(conversationQueues.get(conversationId)?.turns || [])].filter(turn => turn.scopeKey === scopeKey);
+    // A conversation belongs to one workspace and surface, which the caller's workspace context proved them a member of.
+    const stops = assistantSurface.sharedConversations
+      ? turn => turn.scope.surfaceId === scope.surfaceId && turn.scope.workspaceId === scope.workspaceId
+      : turn => turn.scopeKey === scopeKey;
+    const stopping = [...(conversationQueues.get(conversationId)?.turns || [])].filter(stops);
     // The Stop request's own signed-in person, from its context.
     const stop = conversationStop(options.context);
-    for (const turn of stopping) turn.stop.abort(Object.assign(new Error(stop.message), { name: "AbortError", stop }));
+    for (const turn of stopping) stopTurn(turn, stop);
     await Promise.all(stopping.map(turn => turn.ended));
     return { conversationId: payload.conversationId, cancelled: stopping.length > 0 };
   }
@@ -459,6 +507,7 @@ function createChatService({
       await conversationStorage.recordReply(conversationId, { messageId: source.messageId, text: source.input, reply });
       await transcriptService.completeConversation(assistantSurface, conversationId, { status: "completed" },
         { context: assistantContext, workspace });
+      announceConversationChange({ assistantSurface, workspace, actor, conversationId });
       streamWriter.sendMeta({ type: ASSISTANT_STREAM_EVENT_TYPES.META, messageId: source.messageId, conversationId });
       return sendCompletedAnswer(conversationId, reply);
     }
@@ -485,11 +534,20 @@ function createChatService({
       const meta = { type: ASSISTANT_STREAM_EVENT_TYPES.META, messageId: source.messageId, conversationId,
         provider: aiClient.provider, model: aiClient.defaultModel };
       queued = enterConversationQueue(normalizeRecordId(conversationId, { fallback: "" }), scope, stop);
+      // On a surface that interrupts (whileAnswering, "interrupt" unless the surface says "wait"), this message stops
+      // the answer being written, naming its sender, and is answered after it with the whole conversation in view.
+      // Messages already waiting behind that answer are answered in turn, never dropped: their words are not saved
+      // until their turn runs.
+      if (assistantSurface.whileAnswering === "interrupt") {
+        const interruption = conversationStop(options.context, { byMessage: true });
+        for (const turn of queued.earlier.filter(earlier => earlier.running)) stopTurn(turn, interruption);
+      }
       // A message that waits for its conversation's running turn starts its stream now: its browser holds the turn
       // at once, and the stream's heartbeat keeps a proxy from closing it during the wait.
       if (queued.waits) await startStream(meta);
       try {
         await waitUnlessAborted(queued.previous, signal);
+        queued.turn.running = true;
       } catch (error) {
         // Stopped before it ran: it ends as stopped, and leaves its conversation to the turn before it.
         if (!response.meta) await startStream(meta);
@@ -530,7 +588,7 @@ function createChatService({
       const savedPrompt = String(customSystemPrompt || "").trim();
       const systemPrompt = await personContextPrompt.compose(buildSystemPrompt({
         targetSurfaceId: assistantSurface.targetSurfaceId, toolDescriptors: toolSet.tools,
-        workspaceSlug: resolveWorkspaceSlug(assistantContext, payload)
+        workspaceSlug: resolveWorkspaceSlug(assistantContext, payload), sharedConversation: assistantSurface.sharedConversations
       }), { conversationId, targetSurfaceId: assistantSurface.targetSurfaceId, context: assistantContext, workspace },
       { savedPrompt: savedPrompt ? `Additional instructions for this surface: ${savedPrompt}` : "" });
       const configuration = { systemPrompt, ...(request.integrationId ? { integrationId: request.integrationId } : {}) };
@@ -554,7 +612,10 @@ function createChatService({
         let displayedText = "";
         let shownDraft = false;
         const release = await handle.subscribe(event => {
-          if (event.type === "accepted" && event.messageId === source.messageId) turnId = event.turnId;
+          if (event.type === "accepted" && event.messageId === source.messageId) {
+            turnId = event.turnId;
+            announceConversationChange({ assistantSurface, workspace, actor, conversationId });
+          }
           if (!turnId || event.turnId !== turnId) return;
           if (event.type === "message" && ["assistant", "commentary"].includes(event.role)) {
             if (displayedId !== event.messageId) {
@@ -585,7 +646,12 @@ function createChatService({
         });
         let cancellation;
         // The conversation's turn says who stopped it, or that its time limit did.
-        const cancel = () => { cancellation ||= handle.cancel(undefined, { timeLimit: timedOut }); cancellation.catch(() => {}); };
+        // The saved turn names who stopped it: their Stop or their new message (signal.reason.stop), else this turn's own
+        // person, or the time limit.
+        const cancel = () => {
+          cancellation ||= handle.cancel(undefined, { timeLimit: timedOut, stop: signal.reason?.stop });
+          cancellation.catch(() => {});
+        };
         let streamed = false;
         try {
           if (!response.meta) await startStream(meta);
@@ -610,6 +676,7 @@ function createChatService({
           if (!text) throw new AppError(502, "Assistant returned no output.", { code: "assistant.runtime.request.noOutput" });
           await transcriptService.completeConversation(assistantSurface, conversationId,
             { status: "completed", metadata: turn.metadata?.completion || {} }, { context: assistantContext, workspace });
+          announceConversationChange({ assistantSurface, workspace, actor, conversationId });
           return await sendCompletedAnswer(conversationId, text);
         } catch (thrown) {
           const aborted = isAbortError(thrown) || signal.aborted;
@@ -619,6 +686,7 @@ function createChatService({
           const error = hideDatabaseError(thrown);
           if (error !== thrown) logger.error({ err: thrown }, "Assistant turn failed on a database error.");
           await transcriptService.completeConversation(assistantSurface, conversationId, { status }, { context: assistantContext, workspace });
+          announceConversationChange({ assistantSurface, workspace, actor, conversationId });
           return endStream(conversationId, error, status);
         } finally {
           signal.removeEventListener("abort", cancel);

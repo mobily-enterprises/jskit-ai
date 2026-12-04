@@ -5,6 +5,7 @@ import { conversationAttachmentIds } from "./attachments.js";
 import { failure } from "./conversationRefusals.js";
 import { retainedSegments, submittedMessage } from "./conversationReads.js";
 import { serial } from "./conversationEvents.js";
+import { conversationMessageAuthor } from "../../shared/conversation/patches.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 
@@ -12,7 +13,8 @@ import { serial } from "./conversationEvents.js";
  * One message an open conversation sends: its validated input, who sent it and how, and its
  * admission as the turn delivers it. admitSend creates it.
  * @typedef {object} ConversationRequest
- * @property {{ messageId: string, text: string, origin: string, attachments: object[], data?: object, goal?: object }} input
+ * @property {{ messageId: string, text: string, origin: string, attachments: object[], data?: object, goal?: object,
+ *   author?: { id: string, name: string } }} input
  * @property {any} [originalInput] A native caller's own input, kept for the native representation.
  * @property {string} operation The operation it is authorized as: send, steer, wake or goal.
  * @property {object} context
@@ -42,6 +44,7 @@ import { serial } from "./conversationEvents.js";
 
 /** Whether a saved request and a new message carry the same content. */
 const sameRequest = (left, right) => left.text === right.text && (left.origin || "user") === right.origin &&
+  isDeepStrictEqual(left.author, right.author) &&
   isDeepStrictEqual(left.goal, right.goal) && isDeepStrictEqual(left.data, right.data) &&
   isDeepStrictEqual((left.attachments || []).map(file => file.attachmentId), right.attachments.map(file => file.attachmentId));
 
@@ -58,8 +61,10 @@ const sameRequest = (left, right) => left.text === right.text && (left.origin ||
  * @param {readonly string[]} dependencies.deliveryHostStages
  * @param {boolean} dependencies.completedEnvelope
  * @param {number} dependencies.maximumInput
+ * @param {import("../types.js").ConversationMessageAuthor | undefined} dependencies.messageAuthor
  */
-function createConversationSending({ storage, events, entries, reads, turns, onDeliveryTiming, deliveryHostStages, completedEnvelope, maximumInput }) {
+function createConversationSending({ storage, events, entries, reads, turns, onDeliveryTiming, deliveryHostStages, completedEnvelope, maximumInput,
+  messageAuthor }) {
   /**
    * @param {ConversationEntry} entry
    * @param {object} context
@@ -163,8 +168,11 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
         throw failure("Application data must be a JSON object within the conversation input limit.", "conversation_invalid_message", 400, { messageCode: "assistant.conversation.applicationDataInvalid" });
       }
     }
+    // Who wrote a person's message comes from the trusted context, never from the input.
+    const author = origin === "user" && messageAuthor ? conversationMessageAuthor(await messageAuthor({ context })) : null;
     const message = { messageId: input.messageId, text: input.text.trim(), origin,
-      attachments: attachmentIds.map(attachmentId => ({ attachmentId })), ...(data !== undefined ? { data } : {}), ...(goal ? { goal } : {}) };
+      attachments: attachmentIds.map(attachmentId => ({ attachmentId })), ...(data !== undefined ? { data } : {}), ...(goal ? { goal } : {}),
+      ...(author ? { author } : {}) };
     if (entry.storageFailure) throw entry.storageFailure;
     if (entry.executionFailure) throw entry.executionFailure;
     if (goal && goal.expectedSegmentId !== entry.segmentId) throw failure("The conversation changed before this goal command was sent.", "conversation_goal_changed", 409, { messageCode: "assistant.conversation.goalConversationChanged" });
@@ -215,6 +223,11 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
       const completed = working ? !working.controller.signal.aborted && !working.timedOut : ["complete", "completed"].includes(previousState);
       throw Object.assign(failure("There is no active native turn to steer. Send a new message.",
         completed ? "conversation_steer_turn_finished" : "conversation_not_steerable", 409, { messageCode: "assistant.conversation.noActiveTurnToSteer" }), { delivery: "not-sent" });
+    }
+    // In a conversation several people share, a message steers only its own author's running turn.
+    if (working && input.steer && working.request.input.author && working.request.input.author.id !== message.author?.id) {
+      throw failure("Another person's answer is running. Send your message when it finishes.", "conversation_steer_other_author", 409,
+        { messageCode: "assistant.conversation.steerOtherAuthor" });
     }
     if (goal && working?.finishing) throw failure("Wait for the current turn to finish saving before starting the goal.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForTurnSaving" });
     if (working && (!working.request.admissionSettled || working.steering)) throw failure("Wait for the pending instruction to be admitted before steering again.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForInstructionAdmission" });

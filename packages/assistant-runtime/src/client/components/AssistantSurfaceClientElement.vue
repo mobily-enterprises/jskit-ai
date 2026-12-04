@@ -53,7 +53,8 @@ onMounted(() => {
   });
 });
 const selectedConversation = computed(() => state.conversationHistory.find((entry) => String(entry.id) === state.activeConversationId));
-const turns = computed(() => mapAssistantConversationTurns(state.messages, state.pendingToolEvents, props));
+const turns = computed(() => mapAssistantConversationTurns(state.messages, state.pendingToolEvents,
+  { showToolActivity: props.showToolActivity, readerId: runtime.viewer.value.id }));
 const adapter = computed(() => ({
   delivery: runtime.delivery,
   attachments: props.attachments,
@@ -213,7 +214,4 @@ defineExpose({ focus: () => conversation.value?.focus() });
 .assistant-surface__message-error { color: rgb(var(--v-theme-error)); }
 .assistant-surface__notice { color: rgba(var(--v-theme-on-surface), .75); }
 .assistant-surface__history-actions { flex-wrap: wrap; }
-@media (max-width: 600px), (pointer: coarse) {
-  .assistant-surface__toolbar .v-btn, .assistant-surface__history .v-btn { min-height: 48px; }
-}
 </style>
