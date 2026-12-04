@@ -15,11 +15,28 @@ const UNSUBSCRIBE_WAIT_MS = 3_000;
  * @param {string} options.label What the device is called in the person's list, such as "Chrome on Mac".
  */
 function createPushRegistration({ device, request, label }) {
-  /** Asks permission (the person's own action calls this), then registers this device. */
-  async function enable() {
+  /**
+   * Asks permission (the person's own action calls this), then registers this device, under `options.label` when the
+   * app names it in its own words ("Chrome on Mac"), else the browser's platform.
+   * @param {{ label?: string }} [options]
+   */
+  async function enable(options = {}) {
+    const named = String(options.label || "").trim() || label;
     const overview = await request(PUSH_PATHS.OVERVIEW, { method: "GET" });
     const registration = await device.subscribe(String(overview.publicKey || ""));
-    return request(PUSH_PATHS.DEVICES, { method: "POST", body: { ...registration, ...(label ? { label } : {}) } });
+    return request(PUSH_PATHS.DEVICES, { method: "POST", body: { ...registration, ...(named ? { label: named } : {}) } });
+  }
+
+  /**
+   * Whether a device the overview lists is this one: its `tokenHash` is the hash of this device's own registration, made
+   * as push-core makes it (SHA-256 of "kind:token", hex).
+   * @param {{ kind: string, tokenHash?: string }} listed
+   */
+  async function isCurrent(listed) {
+    const mine = await device.current();
+    if (!mine || !listed?.tokenHash || listed.kind !== mine.kind) return false;
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${mine.kind}:${mine.token}`));
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("") === listed.tokenHash;
   }
 
   /** Stops notifications on this device: forgotten on the server, then dropped here. */
@@ -43,6 +60,7 @@ function createPushRegistration({ device, request, label }) {
 
   return Object.freeze({
     enable,
+    isCurrent,
     disable,
     forgetAtSignOut
   });

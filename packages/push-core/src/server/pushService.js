@@ -38,6 +38,9 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
         kind: device.kind,
         label: device.label || "",
         environment: device.environment || "",
+        // The same hash push_devices keys a device by, so a page can tell which listed device is its own
+        // (push-web's isCurrent); the token itself never leaves the server.
+        tokenHash: device.tokenHash,
         createdAt: device.createdAt,
         lastSeenAt: device.lastSeenAt || null
       }))),
@@ -118,42 +121,73 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
 
   /**
    * Sends one notification to every device of these people, except where they turned its kind off or are in quiet
-   * hours; a person who hides text gets the title alone. Statements stay a few whatever the number of devices.
+   * hours; a person who hides text gets the title alone, or its `hiddenBody`. Statements stay a few whatever the number
+   * of devices.
    * @param {import("./types.js").PushNotification} notification
    */
   async function send(notification) {
-    const { userIds, kind, title } = notification;
-    if (!Array.isArray(userIds) || !KIND.test(String(kind)) || !String(title || "").trim()) {
-      throw new TypeError("push.send needs userIds (an array), a kind such as \"message\" and a title.");
-    }
-    const ids = [...new Set(userIds.map(String))];
-    const [all, settingsFor] = await Promise.all([
-      devices.listForUsers(ids, systemOptions),
-      settings.readForUsers(ids, systemOptions)
-    ]);
-    const at = new Date(now());
-    const targets = all.filter((device) => {
-      const own = settingsFor(device.userId);
-      return !own.kindsOff.includes(kind) && !inQuietHours(own, at);
-    });
-    const skipped = all.length - targets.length;
-    if (environment !== "production") {
-      logSideEffect(logger, environment, {
-        kind: "push notification",
-        summary: `the "${kind}" notification "${title}" to ${targets.length} device(s)`,
-        details: { notificationKind: kind, title, userIds: ids, devices: targets.length }
-      });
-      return Object.freeze({ devices: all.length, sent: 0, gone: 0, failed: 0, skipped, logged: targets.length });
-    }
-    const outcomes = await sendAll(targets, (device) => messageFor(notification, settingsFor(device.userId)));
-    return recordOutcomes(targets, outcomes, all.length, skipped);
+    return sendNotifications([notification], "push.send");
   }
 
-  async function sendAll(targets, messageOf) {
-    const outcomes = new Array(targets.length);
-    for (let start = 0; start < targets.length; start += SEND_CONCURRENCY) {
-      const batch = targets.slice(start, start + SEND_CONCURRENCY);
-      const answered = await Promise.all(batch.map((device) => sendOne(device, messageOf(device))));
+  /**
+   * Sends several notifications at once, each to its own people with its own title, url, group and badge, as `send`
+   * does each: every person's devices and settings are read in one statement each, whatever the number of
+   * notifications. It answers the summed outcome. A device several of them reach keeps one state: gone if any was
+   * gone, else sent if any was sent, else one more failure.
+   * @param {readonly import("./types.js").PushNotification[]} notifications
+   */
+  async function sendEach(notifications) {
+    if (!Array.isArray(notifications)) throw new TypeError("push.sendEach needs an array of notifications, each as push.send takes one.");
+    return sendNotifications(notifications, "push.sendEach");
+  }
+
+  async function sendNotifications(notifications, call) {
+    for (const { userIds, kind, title } of notifications) {
+      if (!Array.isArray(userIds) || !KIND.test(String(kind)) || !String(title || "").trim()) {
+        throw new TypeError(`${call} needs userIds (an array), a kind such as "message" and a title.`);
+      }
+    }
+    const people = notifications.map((notification) => [...new Set(notification.userIds.map(String))]);
+    const ids = [...new Set(people.flat())];
+    const [all, settingsFor] = await Promise.all([
+      ids.length ? devices.listForUsers(ids, systemOptions) : [],
+      settings.readForUsers(ids, systemOptions)
+    ]);
+    const devicesOf = Map.groupBy(all, (device) => String(device.userId));
+    const at = new Date(now());
+    const deliveries = [];
+    let reached = 0;
+    let skipped = 0;
+    notifications.forEach((notification, index) => {
+      for (const device of people[index].flatMap((userId) => devicesOf.get(userId) || [])) {
+        reached += 1;
+        const own = settingsFor(device.userId);
+        if (own.kindsOff.includes(notification.kind) || inQuietHours(own, at)) skipped += 1;
+        else deliveries.push({ device, message: messageFor(notification, own) });
+      }
+    });
+    if (environment !== "production") {
+      const [first] = notifications;
+      logSideEffect(logger, environment, {
+        kind: "push notification",
+        summary: notifications.length === 1
+          ? `the "${first.kind}" notification "${first.title}" to ${deliveries.length} device(s)`
+          : `${notifications.length} notifications to ${deliveries.length} device(s)`,
+        details: notifications.length === 1
+          ? { notificationKind: first.kind, title: first.title, userIds: people[0], devices: deliveries.length }
+          : { notifications: notifications.length, userIds: ids, devices: deliveries.length }
+      });
+      return Object.freeze({ devices: reached, sent: 0, gone: 0, failed: 0, skipped, logged: deliveries.length });
+    }
+    const outcomes = await sendAll(deliveries);
+    return recordOutcomes(deliveries, outcomes, reached, skipped);
+  }
+
+  async function sendAll(deliveries) {
+    const outcomes = new Array(deliveries.length);
+    for (let start = 0; start < deliveries.length; start += SEND_CONCURRENCY) {
+      const batch = deliveries.slice(start, start + SEND_CONCURRENCY);
+      const answered = await Promise.all(batch.map(({ device, message }) => sendOne(device, message)));
       answered.forEach((outcome, index) => {
         outcomes[start + index] = outcome;
       });
@@ -175,15 +209,26 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
     }
   }
 
-  // Writes only to the devices whose state changed: gone, failing, or answering again after failing.
-  async function recordOutcomes(targets, outcomes, total, skipped) {
-    const sent = [];
+  // The state a device keeps after its deliveries: gone if any was gone, else sent if any was sent, else failed if any
+  // failed; other outcomes (unconfigured, throttled) change nothing.
+  const STATE_ORDER = Object.freeze(["gone", "sent", "failed"]);
+
+  // Writes only to the devices whose state changed: gone, failing, or answering again after failing. `sent` counts
+  // deliveries; `gone` and `failed` count devices, each once.
+  async function recordOutcomes(deliveries, outcomes, total, skipped) {
+    const stateOf = new Map();
+    let sent = 0;
+    deliveries.forEach(({ device }, index) => {
+      const { status } = outcomes[index];
+      if (status === "sent") sent += 1;
+      const rank = STATE_ORDER.indexOf(status);
+      const kept = stateOf.get(device.id);
+      if (rank >= 0 && (!kept || rank < STATE_ORDER.indexOf(kept.status))) stateOf.set(device.id, { device, status });
+    });
     const recovered = [];
     const gone = [];
     const failuresByCount = new Map();
-    targets.forEach((device, index) => {
-      const { status } = outcomes[index];
-      if (status === "sent") sent.push(device.id);
+    for (const { device, status } of stateOf.values()) {
       if (status === "sent" && Number(device.failures || 0) > 0) recovered.push(device.id);
       if (status === "gone") gone.push(device.id);
       if (status === "failed") {
@@ -191,12 +236,12 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
         if (failures >= MAX_FAILURES) gone.push(device.id);
         else failuresByCount.set(failures, [...(failuresByCount.get(failures) || []), device.id]);
       }
-    });
+    }
     await devices.clearFailures(recovered, systemOptions);
     await devices.removeIds(gone, systemOptions);
     await devices.setFailures(failuresByCount, systemOptions);
-    const failed = [...failuresByCount.values()].reduce((count, ids) => count + ids.length, 0);
-    return Object.freeze({ devices: total, sent: sent.length, gone: gone.length, failed, skipped, logged: 0 });
+    const failed = [...failuresByCount.values()].reduce((count, idsFailing) => count + idsFailing.length, 0);
+    return Object.freeze({ devices: total, sent, gone: gone.length, failed, skipped, logged: 0 });
   }
 
   /**
@@ -226,7 +271,18 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
     await settings.removeForUser(userId, systemOptions);
   }
 
-  return Object.freeze({ readOverview, registerDevice, forgetDevice, removeDevice, updateSettings, send, updateLiveActivity, forgetAccount, close });
+  return Object.freeze({
+    readOverview,
+    registerDevice,
+    forgetDevice,
+    removeDevice,
+    updateSettings,
+    send,
+    sendEach,
+    updateLiveActivity,
+    forgetAccount,
+    close
+  });
 }
 
 /** @param {Record<string, any>} device */
@@ -235,12 +291,13 @@ function deviceOf(device) {
 }
 
 /**
- * The message a device gets: the notification's fields, its text left out for a person who hides it.
+ * The message a device gets: the notification's fields, its text left out for a person who hides it, or its
+ * `hiddenBody` (such as "New message") in its place.
  * @param {import("./types.js").PushNotification} notification
  * @param {{ showText: boolean }} own
  */
-function messageFor({ kind, title, body, url, data, actions, badge, group, category, channel }, own) {
-  const message = { kind, title, body: own.showText ? body || "" : "", url, data, actions, badge, group, category, channel };
+function messageFor({ kind, title, body, hiddenBody, url, data, actions, badge, group, category, channel }, own) {
+  const message = { kind, title, body: own.showText ? body || "" : hiddenBody || "", url, data, actions, badge, group, category, channel };
   return Object.fromEntries(Object.entries(message).filter(([, value]) => value !== undefined && value !== ""));
 }
 

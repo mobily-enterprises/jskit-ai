@@ -73,6 +73,8 @@ Exports
 Local functions
 - `onInstall()`
 - `onActivate(event)`
+- `notificationImages()`
+- `showAppBadge(badge)`
 - `onPush(event)`
 - `ownPage(url)`
 - `onNotificationClick(event)`

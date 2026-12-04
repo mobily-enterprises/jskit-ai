@@ -56,7 +56,7 @@ Exports
 - `createPush({ devices, settings, senders, vapidPublicKey, environment, logger, systemOptions, now, close })`
 Local functions
 - `deviceOf(device)`
-- `messageFor({ kind, title, body, url, data, actions, badge, group, category, channel }, own)`
+- `messageFor({ kind, title, body, hiddenBody, url, data, actions, badge, group, category, channel }, own)`
 - `validTimeZone(timeZone)`
 
 ### `src/server/pushSettings.js`

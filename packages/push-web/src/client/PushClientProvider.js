@@ -92,6 +92,7 @@ function createPushClient({ mobile, router, logger }) {
     enable: registration.enable,
     disable: registration.disable,
     current: device.current,
+    isCurrent: registration.isCurrent,
     onTap,
     start,
     stop

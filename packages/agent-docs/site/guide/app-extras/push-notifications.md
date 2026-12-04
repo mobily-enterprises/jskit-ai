@@ -49,9 +49,10 @@ await push.send({
   kind: "message",          // one of config.push.kinds, which people turn on or off
   title: chat.title,
   body: message.preview,    // left out for a person who hides text
+  hiddenBody: "New message", // shown in its place to a person who hides text
   url: `/chats/${chat.id}`, // the app's own page a tap opens
   group: `chat-${chat.id}`, // threads them: iOS thread id, Android tag, web push topic
-  badge: unread,
+  badge: unread,            // the app icon's count; a browser that can sets it too, and 0 clears it
   channel: "messages",      // the Android channel
   category: "MESSAGE",      // an action set the app's iOS and Android projects declare
   actions: [{ action: "reply", title: "Reply" }] // a browser's buttons
@@ -66,7 +67,11 @@ A send reads the people's devices and settings in a few statements however many 
   `UNREGISTERED`) and one that failed five times in a row;
 - pauses a sender its service throttles (429 or 503) until its `Retry-After`.
 
-It answers `{ devices, sent, gone, failed, skipped, logged }`. Work that sends to many people runs as background work
+It answers `{ devices, sent, gone, failed, skipped, logged }`.
+
+`push.sendEach(notifications)` sends several notifications, each to its own people with its own fields (a new
+message's unread count differs from one person to the next), in the same few statements as one send, and answers their
+outcomes summed: `sent` counts deliveries, `gone` and `failed` count devices. Work that sends to many people runs as background work
 ([Data access: Background work](/guide/framework/data-access#background-work)), never inside one person's request.
 
 ### Live Activities
@@ -82,7 +87,10 @@ It needs the APNs settings, and outside production it is logged, never sent
 `PushClientProvider` provides `client.push`, which a component reads with `usePushClient()`:
 
 - `enable()` asks the device's permission, only ever from the person's own action (a switch, a button), registers it
-  and tells the server; `disable()` forgets it.
+  and tells the server; `disable()` forgets it. `enable({ label })` names the device in the person's list (by default
+  the browser's platform). A browser subscribed before the app used push-web counts as registered.
+- `isCurrent(device)` answers whether a device from `GET /api/push`'s `devices` (each carries its `kind` and
+  `tokenHash`) is this one, so a page can mark "This device".
 - `onTap(handler)` hears each tapped notification after its page opens: `{ url, action, input, data }`, with the button
   tapped and the text a reply typed. A tap opens only one of the app's own paths, never another site.
 - Every sign-out forgets this device on the server first, while the session still holds, so the next person on a shared
@@ -120,7 +128,16 @@ addPlacement({
 
 A browser receives web push through JSKIT's service worker, `/jskit-sw.js`, which the server serves with
 `Service-Worker-Allowed: /` and `Cache-Control: no-cache`. It shows each notification and opens its page; it caches
-nothing. An app that needs a worker of its own (an offline page, cached build files) writes it at its site's root, sets
+nothing. It sets the app icon's count from a notification's `badge` where the browser can (`setAppBadge`), and shows
+the icon and badge image an app's own worker names before loading it:
+
+```js
+// public/sw.js
+self.JSKIT_PUSH = { icon: "/icons/icon-192.png", badge: "/icons/badge-72.png" };
+importScripts("/jskit-sw.js");
+```
+
+ An app that needs a worker of its own (an offline page, cached build files) writes it at its site's root, sets
 `config.push.serviceWorker` to its path, and loads JSKIT's first:
 
 ```js

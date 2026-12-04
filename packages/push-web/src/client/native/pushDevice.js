@@ -208,8 +208,19 @@ function createWebPushDevice({ navigator, notification, storage, serviceWorker }
     return () => navigator.serviceWorker.removeEventListener("message", listen);
   }
 
+  /**
+   * This browser's registration: the one stored when it subscribed, or, for a browser that subscribed before the app
+   * used push-web (nothing stored), the push manager's subscription at the site's root, stored from then on.
+   */
   async function current() {
-    return stored.read();
+    const known = stored.read();
+    if (known) return known;
+    const registration = await navigator.serviceWorker.getRegistration("/");
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription) return null;
+    const found = { kind: "webpush", token: subscription.endpoint };
+    stored.write(found);
+    return found;
   }
 
   return Object.freeze({

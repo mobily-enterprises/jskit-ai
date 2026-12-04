@@ -82,3 +82,49 @@ test("a send's statements stay the same from 10 devices to 1,000", async (t) => 
     run: (userIds) => push.send({ userIds, kind: "message", title: "Hello" })
   });
 });
+
+test("sendEach sends each notification to its own people with its own fields, and sums their outcomes", async (t) => {
+  const delivered = fakeFcm(t);
+  const { push } = await startPush(t, { env: PRODUCTION, people: 3 });
+  await push.registerDevice({ kind: "fcm", token: "ada-phone" }, as(1));
+  await push.registerDevice({ kind: "fcm", token: "gone-ada-tablet" }, as(1));
+  await push.registerDevice({ kind: "fcm", token: "grace-phone" }, as(2));
+  await push.updateSettings({ kindsOff: [], showText: false }, as(2));
+  await push.updateSettings({ kindsOff: ["message"], showText: true }, as(3));
+  await push.registerDevice({ kind: "fcm", token: "linus-phone" }, as(3));
+
+  const result = await push.sendEach([
+    { userIds: ["1", "2"], kind: "message", title: "Chat 7", body: "Lunch?", hiddenBody: "New message", url: "/chats/7", badge: 2 },
+    { userIds: ["1"], kind: "message", title: "Chat 8", body: "Done", url: "/chats/8", badge: 3 },
+    { userIds: ["3"], kind: "message", title: "Chat 9" }
+  ]);
+  // Ada's tablet is reached twice and gone once; Linus turned messages off.
+  assert.deepEqual(result, { devices: 6, sent: 3, gone: 1, failed: 0, skipped: 1, logged: 0 });
+  assert.deepEqual(delivered.map((message) => [message.token, message.notification]), [
+    ["ada-phone", { title: "Chat 7", body: "Lunch?" }],
+    ["grace-phone", { title: "Chat 7", body: "New message" }],
+    ["ada-phone", { title: "Chat 8", body: "Done" }]
+  ]);
+  assert.deepEqual((await push.readOverview(as(1))).devices.map((device) => device.kind), ["fcm"], "the gone tablet is forgotten once");
+  await assert.rejects(push.sendEach({ userIds: ["1"], kind: "message", title: "x" }), /push\.sendEach needs an array/u);
+  await assert.rejects(push.sendEach([{ userIds: ["1"], kind: "Bad Kind", title: "x" }]), /push\.sendEach needs userIds/u);
+});
+
+test("sendEach's statements stay the same from 3 notifications to 100", async (t) => {
+  fakeFcm(t);
+  const { knex, push } = await startPush(t, { env: PRODUCTION, people: 210 });
+  let nextUser = 1;
+  await expectFlatQueries({
+    sizes: [3, 100],
+    environment: process.env,
+    knex,
+    async seed(size) {
+      const userIds = Array.from({ length: size }, () => String(nextUser++));
+      await knex("push_devices").insert(userIds.map((userId) => ({
+        user_id: Number(userId), kind: "fcm", token: `device-${userId}`, token_hash: deviceTokenHash("fcm", `device-${userId}`)
+      })));
+      return userIds.map((userId) => ({ userIds: [userId], kind: "message", title: `Chat ${userId}`, badge: 1 }));
+    },
+    run: (notifications) => push.sendEach(notifications)
+  });
+});

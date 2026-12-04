@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { deviceTokenHash } from "../src/server/deviceRegistry.js";
 import { expectFlatQueries } from "@jskit-ai/resource-runtime/test";
 import { as, startPush } from "./support/pushHarness.js";
 
@@ -19,6 +20,14 @@ test("a person registers each device once, again by the same token, and sees onl
   assert.equal(ada.devices.find((device) => device.kind === "apns").environment, "sandbox");
   assert.deepEqual((await push.readOverview(as(2))).devices.map((device) => device.kind), ["fcm"]);
   assert.deepEqual(ada.configured, { webpush: false, apns: false, fcm: false });
+});
+
+test("the overview lists each device with the hash push_devices keys it by, never its token", async (t) => {
+  const { push } = await startPush(t, { people: 1 });
+  await push.registerDevice({ kind: "fcm", token: "ada-phone" }, as(1));
+  const [listed] = (await push.readOverview(as(1))).devices;
+  assert.equal(listed.tokenHash, deviceTokenHash("fcm", "ada-phone"));
+  assert.equal(listed.token, undefined);
 });
 
 test("a phone token another person registered moves to the person now signed in on it", async (t) => {

@@ -138,3 +138,46 @@ test("enable registers with the server; sign-out forgets this device on the serv
   assert.deepEqual(sent.at(-1), ["POST", "/api/push/devices/forget", { kind: "apns", token: "apns-token" }]);
   assert.equal(await device.current(), null);
 });
+
+test("a browser that subscribed before the app used push-web is found by its push manager subscription, and stored", async () => {
+  const storage = memoryStorage();
+  let subscription = { endpoint: "https://fcm.googleapis.com/fcm/send/earlier" };
+  const navigator = {
+    serviceWorker: {
+      getRegistration: async (scope) => (scope === "/" ? { pushManager: { getSubscription: async () => subscription } } : undefined),
+      addEventListener() {},
+      removeEventListener() {}
+    }
+  };
+  globalThis.PushManager ??= class {};
+  const device = createWebPushDevice({ navigator, notification: { permission: "granted" }, storage, serviceWorker: "/jskit-sw.js" });
+  assert.deepEqual(await device.current(), { kind: "webpush", token: "https://fcm.googleapis.com/fcm/send/earlier" });
+  subscription = null;
+  assert.deepEqual(await device.current(), { kind: "webpush", token: "https://fcm.googleapis.com/fcm/send/earlier" }, "stored from then on");
+  const none = createWebPushDevice({ navigator, notification: { permission: "granted" }, storage: memoryStorage(), serviceWorker: "/jskit-sw.js" });
+  assert.equal(await none.current(), null, "no subscription and nothing stored is no device");
+});
+
+test("enable takes the app's own label for the device, and isCurrent tells which listed device is this one", async () => {
+  const plugin = fakePushNotifications({ state: "granted" });
+  const device = createNativePushDevice({ plugin, platform: "ios", settings: SETTINGS, storage: memoryStorage() });
+  const sent = [];
+  const registration = createPushRegistration({
+    device,
+    label: "iOS",
+    request: async (path, options) => {
+      sent.push([options.method, path, options.body]);
+      return path === "/api/push" ? { publicKey: "" } : { ok: true };
+    }
+  });
+  await registration.enable({ label: "Mercbot app on iPhone" });
+  assert.equal(sent.at(-1)[2].label, "Mercbot app on iPhone");
+  await registration.enable();
+  assert.equal(sent.at(-1)[2].label, "iOS", "without one, the default stays");
+  // push-core's hash: SHA-256 of "kind:token", hex.
+  const { createHash } = await import("node:crypto");
+  const hash = (kind, token) => createHash("sha256").update(`${kind}:${token}`).digest("hex");
+  assert.equal(await registration.isCurrent({ kind: "apns", tokenHash: hash("apns", "apns-token") }), true);
+  assert.equal(await registration.isCurrent({ kind: "apns", tokenHash: hash("apns", "another") }), false);
+  assert.equal(await registration.isCurrent({ kind: "fcm", tokenHash: hash("fcm", "apns-token") }), false);
+});
