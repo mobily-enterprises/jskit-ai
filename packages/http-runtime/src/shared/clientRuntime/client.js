@@ -206,6 +206,31 @@ async function addAppHeaders(appCredentials, headers) {
 }
 
 /**
+ * The headers a request the page sends itself needs to reach the server as an HTTP client's request does, such as an
+ * XMLHttpRequest upload that reports its progress. On the web there are none: the cookie signs it in. Inside an app
+ * they are `x-jskit-client: app` and the app's token, and the request sends no cookie (`withCredentials` false). After
+ * a 401, refreshAppCredentials() renews the token once; when it answers true, send the request again with these
+ * headers read anew.
+ * @returns {Promise<Record<string, string>>}
+ */
+async function appRequestHeaders() {
+  const headers = {};
+  if (PAGE_APP_CREDENTIALS.active) {
+    await addAppHeaders(PAGE_APP_CREDENTIALS, headers);
+  }
+  return headers;
+}
+
+/**
+ * Renews the app's token once, after a request the page sent itself was answered 401: true when there is a new one
+ * to send, false on the web or when the session is gone.
+ * @returns {Promise<boolean>}
+ */
+async function refreshAppCredentials() {
+  return PAGE_APP_CREDENTIALS.active ? PAGE_APP_CREDENTIALS.refresh() : false;
+}
+
+/**
  * The page's fetch, for code that reads the response itself (the session and bootstrap reads): on the web it is
  * fetch; inside an app the request carries the app's headers and token and no cookie, and a 401 refreshes the tokens
  * once and tries again, as an HTTP client's request does.
@@ -844,4 +869,12 @@ function createHttpClient({
   });
 }
 
-export { NO_APP_CREDENTIALS, appFetch, configureAppCredentials, createHttpClient, signOutAppCredentials };
+export {
+  NO_APP_CREDENTIALS,
+  appFetch,
+  appRequestHeaders,
+  configureAppCredentials,
+  createHttpClient,
+  refreshAppCredentials,
+  signOutAppCredentials
+};

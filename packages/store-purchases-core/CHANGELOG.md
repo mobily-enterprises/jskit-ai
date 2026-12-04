@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Its migrations declare `"after": ["@jskit-ai/users-core"]`: `store_purchases_intents` creates a key to `users` with its table, and ran before users-core created it on a new database (path order), which MySQL and PostgreSQL refuse.
 - A Google Play notification is believed only when its push token was issued to the push subscription's own account, with its email verified: `STORE_GOOGLE_NOTIFICATION_SERVICE_ACCOUNT`, else the Play service account's `client_email`. Before, any Google-signed token for the audience passed, and Google signs one for any service account that asks, so a forged voided-purchase notification could take a grant back.
 - A Google Play voided-purchase notification takes back the order it names (`orderId`), not the newest order of its purchase token: a subscription's renewals share one token. Reconciling a Google earnings report reads only the report's environment's ledger rows, in the query.
 - The manifest's `jskit.capabilities.requires` lists `runtime.env` and `runtime.logger`, which `StorePurchasesFeature` requires; without them an app's server stopped at start-up.

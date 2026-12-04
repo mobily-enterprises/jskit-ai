@@ -663,6 +663,12 @@ carry an exception with the reason. Code that must read a response itself
 `@jskit-ai/http-runtime/client`: `fetch` on the web, and inside an app the
 same request with the app's headers and token, no cookie, and one retry after
 refreshing the tokens on a 401.
+A request the page sends with its own `XMLHttpRequest`, such as an upload that
+reports its progress, takes its headers from `appRequestHeaders()` (none on
+the web; inside an app `x-jskit-client: app` and the token), sends no cookie
+inside an app (`withCredentials` false), and after a 401 calls
+`refreshAppCredentials()`, sending again when it answers `true`; both come from
+`@jskit-ai/http-runtime/client`.
 
 ```js
 // good

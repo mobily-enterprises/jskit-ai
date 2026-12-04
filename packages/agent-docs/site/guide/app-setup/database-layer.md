@@ -144,6 +144,40 @@ not installed, the package's own name, or packages that each name the other
 stop discovery with an error. A named package without migrations orders
 nothing.
 
+### A table the application had before a package took it over
+
+An application that created a table of its own under a name an installed
+package now uses (its own `push_devices` before `push-core`, say) can't keep
+both: on a new database the package creates the table first and the
+application's older migration then fails, and on an existing one the
+package's migration finds the table there and leaves the application's
+columns in place. The application's own `package.json#jskit.migrations.before`
+names folders of its own that run just before a package's migrations:
+
+```json
+{
+  "jskit": {
+    "migrations": {
+      "before": { "@jskit-ai/push-core": ["migrations/before-push-core"] }
+    }
+  }
+}
+```
+
+1. Move the migration that created the table, unchanged and under its own
+   filename, into that folder. Knex records only the filename, so a database
+   where it already ran is not affected.
+2. Add a migration in the same folder that renames the table aside (for
+   example to `app_push_devices_before_core`).
+3. The package's migration then creates its own table, and a migration of the
+   application's own, in `migrations/`, carries the rows across and drops the
+   renamed table.
+
+Each name must be an installed JSKIT package with migrations, and each folder
+must exist inside the application; anything else stops the configuration with
+an error. A folder there runs after the packages the named package's `after`
+names, and has no `constraints/` of its own.
+
 Names must remain unique across the effective migration directories. Preserve
 the basename when relocating a migration: Knex records that name in its ledger.
 Do not rename it to force execution or edit an already-applied migration's body;
@@ -157,7 +191,9 @@ pending migrations in this order, using the default `migrationsDirectory`:
 1. Discovered package migration directories, sorted by their absolute paths
    using `localeCompare`, except that a package's directories follow those of
    every package its `after` names, which follow theirs in turn, each in the
-   order listed. Without `after` the path order is unchanged.
+   order listed. Without `after` the path order is unchanged. The
+   application's `jskit.migrations.before` folders run just before the
+   package each names.
 2. Application `migrations/`.
 3. The `constraints/` subdirectory of each discovered package migration
    directory that has one, in the same order.

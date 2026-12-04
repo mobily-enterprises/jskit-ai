@@ -1233,3 +1233,27 @@ test("appFetch sends a page's own request as it is on the web, and inside an app
     { url: "/api/session", credentials: "omit", headers: { accept: "application/json", "x-jskit-client": "app", authorization: "Bearer new" } }
   ]);
 });
+
+test("a page's own upload request gets the app's headers and token inside an app, none on the web, and a refresh after a 401", async () => {
+  const { NO_APP_CREDENTIALS, appRequestHeaders, configureAppCredentials, refreshAppCredentials } = await import("../src/client/index.js");
+  assert.deepEqual(await appRequestHeaders(), {}, "on the web the cookie signs it in");
+  assert.equal(await refreshAppCredentials(), false);
+  let token = "Bearer old";
+  configureAppCredentials({
+    active: true,
+    authorization: async () => token,
+    refresh: async () => {
+      token = "Bearer new";
+      return true;
+    },
+    save: async () => {},
+    signOut: async () => {}
+  });
+  try {
+    assert.deepEqual(await appRequestHeaders(), { "x-jskit-client": "app", authorization: "Bearer old" });
+    assert.equal(await refreshAppCredentials(), true);
+    assert.deepEqual(await appRequestHeaders(), { "x-jskit-client": "app", authorization: "Bearer new" });
+  } finally {
+    configureAppCredentials(NO_APP_CREDENTIALS);
+  }
+});

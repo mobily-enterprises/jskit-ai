@@ -81,6 +81,9 @@
     "migrations": {
       "directories": [
         "migrations"
+      ],
+      "after": [
+        "@jskit-ai/users-core"
       ]
     }
   },
@@ -95,6 +98,7 @@
     "@jskit-ai/http-runtime": "0.2.45",
     "@jskit-ai/kernel": "0.2.43",
     "@jskit-ai/payments-core": "0.2.60",
-    "@jskit-ai/resource-runtime": "0.2.68"
+    "@jskit-ai/resource-runtime": "0.2.68",
+    "@jskit-ai/users-core": "0.2.87"
   }
 }

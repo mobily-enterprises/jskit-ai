@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { discoverInstalledPackages } from "@jskit-ai/kernel/server/support";
 import {
   normalizeDatabaseClient,
@@ -146,7 +146,8 @@ function orderPackageMigrationDirectories(directories, packageIdOf, afterOf) {
   return ordered;
 }
 
-async function discoverPackageMigrationDirectories({ appRoot = process.cwd() } = {}) {
+/** The installed packages' migration directories in the order they run, and the package that declares each. */
+async function packageMigrationDirectoriesOf(appRoot) {
   const normalizedAppRoot = path.resolve(appRoot);
   const installedPackages = await discoverInstalledPackages({ appRoot: normalizedAppRoot });
   const installedPackageIds = new Set(installedPackages.map(({ packageId }) => packageId));
@@ -196,7 +197,75 @@ async function discoverPackageMigrationDirectories({ appRoot = process.cwd() } =
   }
 
   const pathOrder = [...packageIdOf.keys()].sort((left, right) => left.localeCompare(right));
-  return Object.freeze(orderPackageMigrationDirectories(pathOrder, packageIdOf, afterOf));
+  return { directories: orderPackageMigrationDirectories(pathOrder, packageIdOf, afterOf), packageIdOf };
+}
+
+async function discoverPackageMigrationDirectories({ appRoot = process.cwd() } = {}) {
+  return Object.freeze((await packageMigrationDirectoriesOf(appRoot)).directories);
+}
+
+/**
+ * The application's own `package.json#jskit.migrations.before`: for each installed package named, the application's
+ * folders whose migrations run just before that package's. An application that had a table of its own under the name
+ * a package now uses moves the migration that created it, unchanged, into such a folder, beside one that renames the
+ * table aside, so the package creates its own table and a migration of the application's then carries the rows across.
+ * @param {string} appRoot
+ * @param {ReadonlyMap<string, string>} packageIdOf the package that declares each package migration directory
+ * @returns {Promise<Map<string, string[]>>} each package's application folders, absolute
+ */
+async function appMigrationsBeforeOf(appRoot, packageIdOf) {
+  const manifest = JSON.parse(await readFile(path.join(appRoot, "package.json"), "utf8"));
+  const declared = manifest.jskit?.migrations?.before;
+  const before = new Map();
+  if (declared === undefined) {
+    return before;
+  }
+  const where = "The application's package.json#jskit.migrations.before";
+  const entries = declared && typeof declared === "object" && !Array.isArray(declared) ? Object.entries(declared) : null;
+  if (!entries || entries.some(([, folders]) => !Array.isArray(folders) || folders.some((folder) => typeof folder !== "string" || !folder.trim()))) {
+    throw new TypeError(`${where} must map each package name to an array of the app's folders.`);
+  }
+  const packagesWithMigrations = new Set(packageIdOf.values());
+  for (const [packageId, folders] of entries) {
+    if (!packagesWithMigrations.has(packageId)) {
+      throw new Error(`${where} names ${packageId}, which is not an installed JSKIT package with migrations.`);
+    }
+    const directories = [];
+    for (const folder of folders) {
+      const directory = path.resolve(appRoot, folder.trim());
+      const relative = path.relative(appRoot, directory);
+      if (!relative || relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new TypeError(`${where} names ${folder}, which is outside the app.`);
+      }
+      if (!(await directoryExists(directory))) {
+        throw new Error(`${where} names ${folder}, which does not exist.`);
+      }
+      directories.push(directory);
+    }
+    before.set(packageId, directories);
+  }
+  return before;
+}
+
+/**
+ * The package migration directories with the application's `jskit.migrations.before` folders each placed just before
+ * the first directory of the package it names.
+ * @param {readonly string[]} directories
+ * @param {ReadonlyMap<string, string>} packageIdOf
+ * @param {ReadonlyMap<string, readonly string[]>} beforeOf
+ */
+function withAppMigrationsBefore(directories, packageIdOf, beforeOf) {
+  const placed = new Set();
+  const ordered = [];
+  for (const directory of directories) {
+    const packageId = packageIdOf.get(directory);
+    if (beforeOf.has(packageId) && !placed.has(packageId)) {
+      placed.add(packageId);
+      ordered.push(...beforeOf.get(packageId));
+    }
+    ordered.push(directory);
+  }
+  return ordered;
 }
 
 /**
@@ -223,12 +292,13 @@ async function packageConstraintDirectoriesOf(packageMigrationDirectories) {
  */
 async function createKnexMigrationConfigFromApp(options) {
   const appRoot = path.resolve(options.appRoot || process.cwd());
-  const packageMigrationDirectories = await discoverPackageMigrationDirectories({ appRoot });
+  const { directories, packageIdOf } = await packageMigrationDirectoriesOf(appRoot);
+  const beforeOf = await appMigrationsBeforeOf(appRoot, packageIdOf);
   return createKnexMigrationConfig({
     ...options,
     appRoot,
-    packageMigrationDirectories,
-    packageConstraintDirectories: await packageConstraintDirectoriesOf(packageMigrationDirectories)
+    packageMigrationDirectories: withAppMigrationsBefore(directories, packageIdOf, beforeOf),
+    packageConstraintDirectories: await packageConstraintDirectoriesOf(directories)
   });
 }
 

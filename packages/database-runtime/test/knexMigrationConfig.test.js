@@ -259,13 +259,19 @@ test("a package constraints migration references the application's users table o
   ]);
 });
 
-// An app whose node_modules hold the given JSKIT packages, each with its migration directories.
-async function createAppWithPackages(context, packages) {
+// An app whose node_modules hold the given JSKIT packages, each with its migration directories; `app` is the app's
+// own package.json `jskit` field, and `appFiles` the files of its own.
+async function createAppWithPackages(context, packages, { app, appFiles = {} } = {}) {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-migrations-after-"));
   context.after(() => rm(appRoot, { recursive: true, force: true }));
   await writeFile(path.join(appRoot, "package.json"), JSON.stringify({
-    dependencies: Object.fromEntries(packages.map(({ name }) => [name, "1.0.0"]))
+    dependencies: Object.fromEntries(packages.map(({ name }) => [name, "1.0.0"])),
+    ...(app ? { jskit: app } : {})
   }));
+  for (const [file, source] of Object.entries(appFiles)) {
+    await mkdir(path.dirname(path.join(appRoot, file)), { recursive: true });
+    await writeFile(path.join(appRoot, file), source);
+  }
   const directoryOf = {};
   for (const { name, migrations, files = {} } of packages) {
     const packageRoot = path.join(appRoot, "node_modules", ...name.split("/"));
@@ -413,4 +419,74 @@ test("jskit.migrations.after names other installed JSKIT packages, beside the pa
     ]);
     await assert.rejects(() => discoverPackageMigrationDirectories({ appRoot }), message);
   }
+});
+
+// An app that had its own push_devices before it installed a package that owns one: its old migration, unchanged, moves
+// to a folder `jskit.migrations.before` runs just before that package's migrations, beside a migration that renames its
+// table aside, so the package creates its own table, and a migration of the app's own then carries its rows across.
+const migration = (...lines) => ["exports.up = async (knex) => {", ...lines.map((line) => `  ${line}`), "};", "exports.down = () => {};", ""].join("\n");
+const TAKEOVER_PACKAGES = Object.freeze([
+  {
+    name: "@example/users-core",
+    migrations: { directories: ["migrations"] },
+    files: { "migrations/users_initial.cjs": migration("await knex.schema.createTable(\"users\", (table) => table.increments(\"id\"));", "await knex(\"users\").insert({ id: 1 });") }
+  },
+  {
+    name: "@example/push-core",
+    migrations: { directories: ["migrations"], after: ["@example/users-core"] },
+    files: {
+      "migrations/push_devices_initial.cjs": migration(
+        "if (await knex.schema.hasTable(\"push_devices\")) return;",
+        "await knex.schema.createTable(\"push_devices\", (table) => { table.increments(\"id\"); table.integer(\"user_id\").references(\"id\").inTable(\"users\"); table.text(\"token\"); });"
+      )
+    }
+  }
+]);
+const TAKEOVER_APP = Object.freeze({ migrations: { before: { "@example/push-core": ["migrations/before-push-core"] } } });
+const TAKEOVER_FILES = Object.freeze({
+  "migrations/before-push-core/20240101_app_push_devices.cjs": migration(
+    "await knex.schema.createTable(\"push_devices\", (table) => { table.integer(\"owner\").references(\"id\").inTable(\"users\"); table.string(\"endpoint\"); });",
+    "await knex(\"push_devices\").insert({ owner: 1, endpoint: \"https://push.example/1\" });"
+  ),
+  "migrations/before-push-core/20261204_app_push_devices_aside.cjs": migration("await knex.schema.renameTable(\"push_devices\", \"app_push_devices_before_core\");"),
+  "migrations/20261204_app_push_devices_carry.cjs": migration(
+    "const rows = await knex(\"app_push_devices_before_core\").select(\"owner\", \"endpoint\");",
+    "if (rows.length) await knex(\"push_devices\").insert(rows.map((row) => ({ user_id: row.owner, token: row.endpoint })));",
+    "await knex.schema.dropTable(\"app_push_devices_before_core\");"
+  )
+});
+
+test("an app's jskit.migrations.before folder runs just before the named package's migrations, so the package can take over a table the app had", async (context) => {
+  const { appRoot, directoryOf } = await createAppWithPackages(context, TAKEOVER_PACKAGES, { app: TAKEOVER_APP, appFiles: TAKEOVER_FILES });
+  const { migrations } = await createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot });
+  assert.deepEqual(migrations.directory, [
+    directoryOf["@example/users-core:migrations"],
+    path.join(appRoot, "migrations/before-push-core"),
+    directoryOf["@example/push-core:migrations"],
+    path.join(appRoot, "migrations")
+  ]);
+
+  const knex = knexFactory({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, migrations });
+  context.after(() => knex.destroy());
+  await knex.migrate.latest();
+  assert.deepEqual(await knex("knex_migrations").orderBy("id").pluck("name"), [
+    "users_initial.cjs",
+    "20240101_app_push_devices.cjs",
+    "20261204_app_push_devices_aside.cjs",
+    "push_devices_initial.cjs",
+    "20261204_app_push_devices_carry.cjs"
+  ]);
+  assert.deepEqual(await knex("push_devices").select("user_id", "token"), [{ user_id: 1, token: "https://push.example/1" }]);
+  assert.equal(await knex.schema.hasTable("app_push_devices_before_core"), false);
+});
+
+test("jskit.migrations.before names installed packages with migrations, and folders inside the app that exist", async (context) => {
+  const refused = async (before, message) => {
+    const { appRoot } = await createAppWithPackages(context, TAKEOVER_PACKAGES, { app: { migrations: { before } }, appFiles: TAKEOVER_FILES });
+    await assert.rejects(() => createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot }), message);
+  };
+  await refused({ "@example/missing-core": ["migrations/before-push-core"] }, /names @example\/missing-core, which is not an installed JSKIT package with migrations/u);
+  await refused({ "@example/push-core": ["migrations/nowhere"] }, /migrations\/nowhere, which does not exist/u);
+  await refused({ "@example/push-core": ["../outside"] }, /\.\.\/outside, which is outside the app/u);
+  await refused({ "@example/push-core": "migrations/before-push-core" }, /must map each package name to an array of the app's folders/u);
 });

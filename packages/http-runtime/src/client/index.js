@@ -1,4 +1,12 @@
-export { NO_APP_CREDENTIALS, appFetch, configureAppCredentials, createHttpClient, signOutAppCredentials } from "../shared/clientRuntime/client.js";
+export {
+  NO_APP_CREDENTIALS,
+  appFetch,
+  appRequestHeaders,
+  configureAppCredentials,
+  createHttpClient,
+  refreshAppCredentials,
+  signOutAppCredentials
+} from "../shared/clientRuntime/client.js";
 export { createTransientRetryHttpClient } from "./transientRetryHttpClient.js";
 export {
   normalizeFieldErrors,
