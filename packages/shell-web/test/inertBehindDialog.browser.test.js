@@ -1,33 +1,28 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // The page behind an open modal dialog is inert, as the WAI-ARIA dialog pattern has it and as the scrim already has it
 // for the pointer: ShellLayout's app bar, navigation, main and FAB take no focus and are left out of the accessibility
 // tree and of axe's checks, while Vuetify's overlay layer (the dialog, a menu opened in it, a second dialog, a
 // snackbar) stays live. When the dialog closes the page is live again and focus is back on the element that opened it.
-const SKIP = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1"
-  ? false
-  : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1 to check the page behind a dialog is inert";
+test.describe.configure({ timeout: 120_000 });
+const options = { tag: "@shell-web-browser-integration" };
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
 // axe-core as the page runs it, with every WCAG 2.2 A and AA rule, target-size included, and the best practices.
 const AXE_PATH = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
 const STRICT_AXE_TAGS = Object.freeze(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]);
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 const COMPACT = Object.freeze({ width: 390, height: 844 });
 const EXPANDED = Object.freeze({ width: 1280, height: 900 });
 
-async function openNotes(t, viewport) {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport, reducedMotion: "reduce" });
+async function openNotes(page, viewport) {
+  await page.setViewportSize(viewport);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/home/notes");
   await expect(page.getByTestId("fixture-note-edit")).toBeVisible();
-  return page;
 }
 
 // The button inside `locator` when it wraps one (a FAB), else the element itself.
@@ -113,11 +108,8 @@ async function expectDialogOpen(page, dialog) {
     .toBe(true);
 }
 
-test("the page behind a dialog takes no focus and is skipped by assistive technology and strict axe, target-size included; closing it gives focus back to the FAB", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openNotes(t, COMPACT);
+test("the page behind a dialog takes no focus and is skipped by assistive technology and strict axe, target-size included; closing it gives focus back to the FAB", options, async ({ page }) => {
+  await openNotes(page, COMPACT);
   const fab = buttonOf(page.getByTestId("fixture-invite"));
   const noteEdit = page.getByTestId("fixture-note-edit");
   const behind = [
@@ -171,14 +163,10 @@ test("the page behind a dialog takes no focus and is skipped by assistive techno
   assert.equal(await takesFocus(noteEdit), true, "the note's Edit takes focus again");
   await noteEdit.press("Enter");
   await expect(page.getByTestId("fixture-notes-presses")).toHaveText("edit");
-  await page.close();
 });
 
-test("in a dialog, a select's menu works, a snackbar is announced and a second dialog leaves the first inert until it closes, focus going back to each opener", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openNotes(t, EXPANDED);
+test("in a dialog, a select's menu works, a snackbar is announced and a second dialog leaves the first inert until it closes, focus going back to each opener", options, async ({ page }) => {
+  await openNotes(page, EXPANDED);
   // On an expanded window the screen's primary action is the app bar's button.
   const invite = page.getByTestId("fixture-invite");
   await activate(invite);
@@ -223,14 +211,10 @@ test("in a dialog, a select's menu works, a snackbar is announced and a second d
   await expect(inviteDialog).toBeHidden();
   await expectPageInert(page, false, "after both dialogs close");
   await expect(invite).toBeFocused();
-  await page.close();
 });
 
-test("Vuetify's activator gets focus back, the shell's own error dialog makes the page inert too, and leaving the page with a dialog open leaves the next page live", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openNotes(t, COMPACT);
+test("Vuetify's activator gets focus back, the shell's own error dialog makes the page inert too, and leaving the page with a dialog open leaves the next page live", options, async ({ page }) => {
+  await openNotes(page, COMPACT);
 
   const details = page.getByTestId("fixture-note-details");
   await activate(details);
@@ -264,14 +248,10 @@ test("Vuetify's activator gets focus back, the shell's own error dialog makes th
   await expectPageInert(page, false, "on the page the dialog's link opened");
   assert.equal(await page.locator(".v-overlay[inert]").count(), 0, "no dialog is left inert");
   assert.equal(await takesFocus(page.locator("main a[href]").first()), true, "the next page takes focus");
-  await page.close();
 });
 
-test("a tooltip open on what opens a dialog closes as the dialog opens, whether the keyboard or the pointer opened it, from the page and from a dialog under another", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openNotes(t, EXPANDED);
+test("a tooltip open on what opens a dialog closes as the dialog opens, whether the keyboard or the pointer opened it, from the page and from a dialog under another", options, async ({ page }) => {
+  await openNotes(page, EXPANDED);
   const tooltip = page.getByRole("tooltip");
   const archive = page.getByTestId("fixture-note-archive");
   const archiveDialog = page.getByTestId("fixture-archive-dialog");
@@ -317,14 +297,10 @@ test("a tooltip open on what opens a dialog closes as the dialog opens, whether 
   await expect(remove).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(inviteDialog).toBeHidden();
-  await page.close();
 });
 
-test("a closed modal drawer stays inert after a dialog, and a drawer that closes or opens behind a dialog is as it is once the dialog closes", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openNotes(t, COMPACT);
+test("a closed modal drawer stays inert after a dialog, and a drawer that closes or opens behind a dialog is as it is once the dialog closes", options, async ({ page }) => {
+  await openNotes(page, COMPACT);
   const drawer = page.getByTestId("jskit-shell-drawer");
   const help = drawer.getByRole("link", { name: "Help and support" });
   const drawerInert = () => drawer.evaluate((element) => element.inert);
@@ -382,5 +358,4 @@ test("a closed modal drawer stays inert after a dialog, and a drawer that closes
   await expectPageInert(page, false, "after the dialog over the drawer that opened behind it");
   assert.equal(await drawerInert(), false, "the standard drawer is live");
   assert.equal(await takesFocus(help), true, "its destination takes focus");
-  await page.close();
 });

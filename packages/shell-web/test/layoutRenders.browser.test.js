@@ -1,20 +1,18 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // What the shell draws again, part by part, as a person uses it: the layout (ShellLayout), its app bar, drawer, main
 // area, route transition and navigation bar, and the page. A pull-to-refresh redrew the layout, and with it every part,
 // on each move of the finger (271 component renders for a ten-move pull); a layout mounted through the
 // application-shell pattern's wrapper, a render function, got slots Vue treats as dynamic, so each of its renders
 // redrew the app bar and the main area too, whatever changed. Each case reports its counts as diagnostics.
-const SKIP = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1"
-  ? false
-  : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1 to check what the shell draws again";
+test.describe.configure({ timeout: 90_000 });
+const options = { tag: "@shell-web-browser-integration" };
+const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 const MEDIUM = Object.freeze({ width: 768, height: 1024 });
 const COMPACT = Object.freeze({ width: 390, height: 844 });
 const PARTS = Object.freeze({
@@ -99,19 +97,17 @@ async function settle(page) {
 /** The renders since the last call, and none counted after it. */
 const renders = (page) => page.evaluate(() => globalThis.__shellRenders());
 
-async function openSettled(t, url) {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: COMPACT });
+async function openSettled({ page, after }, url) {
+  await page.setViewportSize(COMPACT);
   await page.addInitScript(countRenders, PARTS);
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
-  t.after(() => assert.deepEqual(errors, [], "the page threw"));
+  after(() => assert.deepEqual(errors, [], "the page threw"));
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector("[data-shell-page]") &&
     !document.querySelector(".shell-layout--waiting, .shell-layout--placing"));
   await settle(page);
-  t.diagnostic(`settle: ${JSON.stringify(await renders(page))}`);
-  return page;
+  await diagnostic(`settle: ${JSON.stringify(await renders(page))}`);
 }
 
 // The parts of `counts` that drew again, by part name.
@@ -128,11 +124,8 @@ function sectionsDrawn(counts) {
   return Object.fromEntries([...SECTION_OUTLETS, ...SECTION_TABS].map((name) => [name, counts[name] ?? 0]));
 }
 
-test("a pull redraws its indicator alone: neither the layout, nor its app bar, drawer, main area or navigation bar, nor the page", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  const page = await openSettled(t, "/home");
+test("a pull redraws its indicator alone: neither the layout, nor its app bar, drawer, main area or navigation bar, nor the page", options, async ({ page, after }) => {
+  await openSettled({ page, after }, "/home");
   const touch = { pointerId: 41, pointerType: "touch", isPrimary: true, button: 0 };
   await page.dispatchEvent("body", "pointerdown", { ...touch, clientX: 180, clientY: 90 });
   for (let move = 1; move <= 10; move += 1) {
@@ -144,34 +137,31 @@ test("a pull redraws its indicator alone: neither the layout, nor its app bar, d
   await page.dispatchEvent("body", "pointerup", { ...touch, clientX: 180, clientY: 190 });
   await settle(page);
   const counts = await renders(page);
-  t.diagnostic(`pull: ${JSON.stringify(counts)}`);
+  await diagnostic(`pull: ${JSON.stringify(counts)}`);
 
   assert.equal(shown, true, "the pull-to-refresh indicator did not show while the page was pulled");
   assert.deepEqual(partsDrawn(counts, Object.keys(PARTS)), {}, "a pull's moves drew these parts again");
 });
 
-test("through the application-shell pattern's wrapper, the layout redraws neither its app bar nor its main area when the drawer opens, and the page never runs again", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("through the application-shell pattern's wrapper, the layout redraws neither its app bar nor its main area when the drawer opens, and the page never runs again", options, async ({ page, after }) => {
   // The fixture's /home/wrapped draws the shell from its own page, through the pattern's wrapper, as an app's surface
   // page does.
-  const page = await openSettled(t, "/home/wrapped");
+  await openSettled({ page, after }, "/home/wrapped");
   for (const width of [400, 410, 420]) {
     await page.setViewportSize({ ...COMPACT, width });
     await settle(page);
   }
   const resized = await renders(page);
-  t.diagnostic(`resize within the compact size class: ${JSON.stringify(resized)}`);
+  await diagnostic(`resize within the compact size class: ${JSON.stringify(resized)}`);
   assert.deepEqual(partsDrawn(resized, ["layout", "page"]), {}, "a resize within a size class drew these again");
 
   await page.setViewportSize(MEDIUM);
   await settle(page);
-  t.diagnostic(`to medium: ${JSON.stringify(await renders(page))}`);
+  await diagnostic(`to medium: ${JSON.stringify(await renders(page))}`);
   await page.getByTestId("jskit-shell-nav-toggle").filter({ visible: true }).click();
   await settle(page);
   const opened = await renders(page);
-  t.diagnostic(`drawer open: ${JSON.stringify(opened)}`);
+  await diagnostic(`drawer open: ${JSON.stringify(opened)}`);
 
   await assert.doesNotReject(
     page.locator("[data-testid='jskit-shell-drawer'].v-navigation-drawer--active").waitFor({ timeout: 5_000 }),
@@ -187,22 +177,19 @@ test("through the application-shell pattern's wrapper, the layout redraws neithe
   }, { appBar: 0, main: 0, page: 0 }, "opening the drawer made the layout redraw these, or ran the page again");
 });
 
-test("a page's sections draw again only when the window crosses into another size class: never in a resize within one, once on crossing", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  const page = await openSettled(t, "/home/reports/overview");
+test("a page's sections draw again only when the window crosses into another size class: never in a resize within one, once on crossing", options, async ({ page, after }) => {
+  await openSettled({ page, after }, "/home/reports/overview");
   // A drag of the window's edge across the compact size class, 20px at a time.
   for (let width = 400; width <= 580; width += 20) {
     await page.setViewportSize({ ...COMPACT, width });
     await settle(page);
   }
   const within = await renders(page);
-  t.diagnostic(`resize within the compact size class: ${JSON.stringify(within)}`);
+  await diagnostic(`resize within the compact size class: ${JSON.stringify(within)}`);
   await page.setViewportSize(MEDIUM);
   await settle(page);
   const across = await renders(page);
-  t.diagnostic(`compact to medium: ${JSON.stringify(across)}`);
+  await diagnostic(`compact to medium: ${JSON.stringify(across)}`);
 
   assert.deepEqual(sectionsDrawn(within), {
     "ShellOutlet:reports:section-nav": 0,

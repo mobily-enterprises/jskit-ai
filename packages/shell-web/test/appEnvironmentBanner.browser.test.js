@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium } from "@playwright/test";
-import {
-  createChromiumLaunchOptions,
-  startViteFixture,
-  stopProcess
-} from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
+import { startViteFixture, stopProcess } from "../../../tooling/testUtils/fixtureServer.mjs";
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/app-environment-banner");
-const RUN_BROWSER_TEST = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1";
+const options = { tag: "@shell-web-browser-integration" };
 const VIEWPORTS = Object.freeze([
   { name: "compact", width: 360, height: 740 },
   { name: "medium", width: 768, height: 1024 },
@@ -34,23 +28,19 @@ function contrast(first, second) {
   return (light + 0.05) / (dark + 0.05);
 }
 
-// The fixture's server and a browser for one test, stopped in its after hooks, which run on a failure or timeout too.
-async function startFixture(t, env) {
+// The fixture app served in `env`, for one test, which each test needs in an environment of its own: stopped in an after
+// callback, which runs on a failure or timeout too.
+async function startFixture({ after }, env) {
   const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT, env });
-  t.after(() => stopProcess(vite));
-  const browser = await chromium.launch(createChromiumLaunchOptions());
-  t.after(() => browser.close());
-  return { vite, browser };
+  after(() => stopProcess(vite));
+  return vite;
 }
 
-test("a development page shows the Development banner at every width, in light and dark, without taking a click", {
-  skip: !RUN_BROWSER_TEST
-}, async (t) => {
-  const { vite, browser } = await startFixture(t, { APP_ENV: "development" });
+test("a development page shows the Development banner at every width, in light and dark, without taking a click", options, async ({ browser, after }) => {
+  const vite = await startFixture({ after }, { APP_ENV: "development" });
   for (const colorScheme of ["light", "dark"]) {
     for (const viewport of VIEWPORTS) {
       const context = await browser.newContext({ viewport, colorScheme });
-      t.after(() => context.close());
       const page = await context.newPage();
       await page.goto(vite.baseURL);
       await page.waitForSelector("html[data-ready=true]");
@@ -80,11 +70,9 @@ test("a development page shows the Development banner at every width, in light a
   }
 });
 
-test("a staging page real people use shows Staging · real people, small at the narrowest width, taking no click", {
-  skip: !RUN_BROWSER_TEST
-}, async (t) => {
-  const { vite, browser } = await startFixture(t, { APP_ENV: "staging", STAGING_REACHES_REAL_PEOPLE: "true" });
-  const page = await browser.newPage({ viewport: VIEWPORTS[0] });
+test("a staging page real people use shows Staging · real people, small at the narrowest width, taking no click", options, async ({ page, after }) => {
+  const vite = await startFixture({ after }, { APP_ENV: "staging", STAGING_REACHES_REAL_PEOPLE: "true" });
+  await page.setViewportSize(VIEWPORTS[0]);
   await page.goto(vite.baseURL);
   await page.waitForSelector("html[data-ready=true]");
   const banner = page.getByTestId("jskit-app-environment-banner");
@@ -98,12 +86,10 @@ test("a staging page real people use shows Staging · real people, small at the 
   assert.equal(await page.locator("#under-banner").textContent(), "Pressed 1 times");
 });
 
-test("a test page shows Test and a staging page Staging, at the narrowest width; a production page shows none", {
-  skip: !RUN_BROWSER_TEST
-}, async (t) => {
+test("a test page shows Test and a staging page Staging, at the narrowest width; a production page shows none", options, async ({ browser, after }) => {
   for (const [APP_ENV, expected] of [["test", "Test"], ["staging", "Staging"], ["production", null]]) {
-    await t.test(APP_ENV, async (subtest) => {
-      const { vite, browser } = await startFixture(subtest, { APP_ENV });
+    await test.step(APP_ENV, async () => {
+      const vite = await startFixture({ after }, { APP_ENV });
       const page = await browser.newPage({ viewport: VIEWPORTS[0] });
       await page.goto(vite.baseURL);
       await page.waitForSelector("html[data-ready=true]");

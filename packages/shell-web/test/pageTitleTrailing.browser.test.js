@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
-import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const RUN_BROWSER_TEST = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1";
-const options = { skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1", timeout: 90_000 };
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/adaptive-shell/", import.meta.url)) } });
+test.describe.configure({ timeout: 90_000 });
+const options = { tag: "@shell-web-browser-integration" };
 // An app's job page (fixtures/adaptive-shell/src/JobPage.vue): the ship's name, then the job's status chips.
 const TITLE = "MINERAL HELLAS";
 const STATUSES = ["Enroute", "Prefunding not received", "Archived", "3 notes to review"];
@@ -16,26 +14,10 @@ const WIDE_TITLE_FLOOR = 200;
 const SHELL_BAR = "[data-testid=jskit-shell-app-bar]";
 const OWN_BAR = "[data-testid=fixture-own-bar]";
 
-let vite = null;
-let browser = null;
-
-before(async () => {
-  if (!RUN_BROWSER_TEST) return;
-  vite = await startViteFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/adaptive-shell/", import.meta.url)) });
-  browser = await chromium.launch(createChromiumLaunchOptions());
-});
-
-after(async () => {
-  await browser?.close();
-  await stopProcess(vite);
-});
-
-async function openPage(t, path, viewport) {
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
-  t.after(() => page.close());
+async function openPage(page, path, viewport) {
+  await page.setViewportSize(viewport);
   await page.goto(path);
   await page.evaluate(() => document.fonts.ready.then(() => true));
-  return page;
 }
 
 // What a bar draws on its title's row: whether the chips are there, inside the h1 or after it, on one line, centred on
@@ -88,8 +70,8 @@ async function settledTitleRow(page, barSelector, at) {
   return current;
 }
 
-test("a job page's status chips sit right after its title in a 1280px top app bar, outside the h1 and on its line, and leave it for the page's own row in a 390px window", options, async (t) => {
-  const page = await openPage(t, "/home/job", { width: 1280, height: 900 });
+test("a job page's status chips sit right after its title in a 1280px top app bar, outside the h1 and on its line, and leave it for the page's own row in a 390px window", options, async ({ page }) => {
+  await openPage(page, "/home/job", { width: 1280, height: 900 });
   await expect(page.getByTestId("jskit-shell-app-bar")).toHaveAttribute("data-size-class", "large");
   // The chips are not part of the page's name: the h1 holds the title alone.
   await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName(TITLE);
@@ -121,9 +103,9 @@ test("a job page's status chips sit right after its title in a 1280px top app ba
     { chips: [], titleClipped: false, overflows: false }, `390px: ${JSON.stringify(phone)}`);
 });
 
-test("the title gives up its width first: beside the chips, two actions and an app's six items in a 1280px bar, a long title ends in an ellipsis and keeps its floor while the actions fold, and the chips stay whole", options, async (t) => {
+test("the title gives up its width first: beside the chips, two actions and an app's six items in a 1280px bar, a long title ends in an ellipsis and keeps its floor while the actions fold, and the chips stay whole", options, async ({ page }) => {
   // Without the chips counted, the bar kept both actions and left the title 91px, under its floor.
-  const page = await openPage(t, `/home/job?actions=2&topRight=6&title=${encodeURIComponent(LONG_TITLE)}`, { width: 1280, height: 900 });
+  await openPage(page, `/home/job?actions=2&topRight=6&title=${encodeURIComponent(LONG_TITLE)}`, { width: 1280, height: 900 });
   await expect(page.getByTestId("jskit-shell-page-title")).toHaveText(LONG_TITLE);
   await expect(page.getByTestId("jskit-shell-page-title")).toHaveCSS("text-overflow", "ellipsis");
 
@@ -159,8 +141,8 @@ test("the title gives up its width first: beside the chips, two actions and an a
   }
 });
 
-test("chips a page shows after its title in a 390px bar never overflow it: the title gives up its whole width first, then the chips are clipped at the bar's end", options, async (t) => {
-  const page = await openPage(t, "/home/job?trailing=always", { width: 390, height: 844 });
+test("chips a page shows after its title in a 390px bar never overflow it: the title gives up its whole width first, then the chips are clipped at the bar's end", options, async ({ page }) => {
+  await openPage(page, "/home/job?trailing=always", { width: 390, height: 844 });
   await expect(page.getByTestId("jskit-shell-app-bar")).toHaveAttribute("data-size-class", "compact");
   await expect(page.getByTestId("jskit-shell-app-bar").getByTestId("fixture-job-status").first()).toBeVisible();
 
@@ -186,8 +168,8 @@ test("chips a page shows after its title in a 390px bar never overflow it: the t
   }, `390px, chips always: ${JSON.stringify(bar)}`);
 });
 
-test("a layout that draws its own top app bar gets the place after the title from ShellPageTitle", options, async (t) => {
-  const page = await openPage(t, "/home/studio-job", { width: 1280, height: 900 });
+test("a layout that draws its own top app bar gets the place after the title from ShellPageTitle", options, async ({ page }) => {
+  await openPage(page, "/home/studio-job", { width: 1280, height: 900 });
   const ownBar = page.getByTestId("fixture-own-bar");
   await expect(ownBar.getByRole("heading", { level: 1 })).toHaveAccessibleName(TITLE);
   await expect(ownBar.getByTestId("fixture-job-status")).toHaveText(STATUSES);
@@ -204,8 +186,8 @@ test("a layout that draws its own top app bar gets the place after the title fro
   `own bar, 1280px: ${JSON.stringify(bar)}`);
 });
 
-test("without a layout that owns a top app bar, what a page shows after its title renders where the page writes it", options, async (t) => {
-  const page = await openPage(t, "/bare-job", { width: 1280, height: 900 });
+test("without a layout that owns a top app bar, what a page shows after its title renders where the page writes it", options, async ({ page }) => {
+  await openPage(page, "/bare-job", { width: 1280, height: 900 });
   await expect(page.locator(SHELL_BAR)).toHaveCount(0);
   const trailing = page.getByTestId("fixture-job").getByTestId("jskit-shell-page-title-trailing");
   await expect(trailing.getByTestId("fixture-job-status")).toHaveText(STATUSES);

@@ -1,25 +1,20 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // A command button keeps keyboard focus while its action runs: ShellPageAction and ShellPrimaryAction with `pending`
 // or `loading`, and any button with v-pending, read as unavailable, ignore a second activation and never hand focus to
 // the page body, which is where a focused button that becomes `disabled` sends it in Chromium. Each test reaches the
 // button with Tab, presses Enter, holds the action, then settles it.
-const SKIP = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1"
-  ? false
-  : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1 to check that pending actions keep keyboard focus";
+test.describe.configure({ timeout: 120_000 });
+const options = { tag: "@shell-web-browser-integration" };
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 const COMPACT = Object.freeze({ width: 390, height: 844 });
 const EXPANDED = Object.freeze({ width: 1280, height: 900 });
 
-async function openPage(t, viewport, url) {
-  const { vite, browser } = await open(t);
+async function openPage({ browser, vite }, viewport, url) {
   const page = await browser.newPage({ baseURL: vite.baseURL, viewport, reducedMotion: "reduce" });
   await page.goto(url);
   return page;
@@ -96,33 +91,24 @@ async function checkPendingAction(page, { testId, name, running, idle }) {
   assert.equal(await framesOnBody(), 0, `focus fell to the page body while ${name} was pending`);
 }
 
-test("page actions keep focus while they run: `pending`, and the primary one with `loading`", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openPage(t, EXPANDED, "/home/pending");
+test("page actions keep focus while they run: `pending`, and the primary one with `loading`", options, async ({ browser, vite }) => {
+  const page = await openPage({ browser, vite }, EXPANDED, "/home/pending");
   await expect(page.getByTestId("fixture-pending-sync")).toBeVisible();
   await checkPendingAction(page, { testId: "fixture-pending-sync", name: "sync", running: "Syncing…", idle: "Sync" });
   await checkPendingAction(page, { testId: "fixture-pending-save", name: "save" });
 });
 
-test("the screen's primary action keeps focus while it runs, as a FAB and as the bar's primary action", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
+test("the screen's primary action keeps focus while it runs, as a FAB and as the bar's primary action", options, async ({ browser, vite }) => {
   for (const viewport of [COMPACT, EXPANDED]) {
-    const page = await openPage(t, viewport, "/home/pending");
+    const page = await openPage({ browser, vite }, viewport, "/home/pending");
     await expect(page.getByTestId("fixture-pending-send")).toBeVisible();
     await checkPendingAction(page, { testId: "fixture-pending-send", name: "send", running: "Sending…", idle: "Send" });
     await page.close();
   }
 });
 
-test("a dialog's v-pending action keeps focus, ignores a second press and focuses the field a refusal marks", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openPage(t, EXPANDED, "/home/pending-dialog");
+test("a dialog's v-pending action keeps focus, ignores a second press and focuses the field a refusal marks", options, async ({ browser, vite }) => {
+  const page = await openPage({ browser, vite }, EXPANDED, "/home/pending-dialog");
   await tabTo(page, page.getByTestId("fixture-open-invite"));
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
@@ -161,11 +147,8 @@ test("a dialog's v-pending action keeps focus, ignores a second press and focuse
   await expect(dialog.getByRole("radio", { name: "Larger plan" })).toBeFocused();
 });
 
-test("a form's implicit submission does nothing while its v-pending submit button runs", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openPage(t, EXPANDED, "/home/pending-dialog");
+test("a form's implicit submission does nothing while its v-pending submit button runs", options, async ({ browser, vite }) => {
+  const page = await openPage({ browser, vite }, EXPANDED, "/home/pending-dialog");
   await page.getByTestId("fixture-open-invite").click();
   const name = page.getByRole("dialog").getByRole("textbox", { name: "Name" });
   await name.fill("Ada");

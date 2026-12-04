@@ -1,13 +1,6 @@
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
-import {
-  createChromiumLaunchOptions,
-  startViteFixture,
-  stopProcess
-} from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 import { expectMaterialBaseline } from "../../../tooling/testUtils/visualBaseline.mjs";
 import { DEFAULT_VIEWPORTS } from "../src/test/adaptiveShellSmoke.js";
 
@@ -15,7 +8,8 @@ const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/adaptive-shell");
 // Kept in the repository, outside the published package.
 const BASELINE_DIRECTORY = path.resolve(TEST_DIRECTORY, "../../../tooling/material-baselines/shell-web");
-const RUN_BROWSER_TEST = process.env.JSKIT_MATERIAL_BASELINES === "1";
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
+const options = { tag: "@material-baselines" };
 
 // What Material 3 fixes in the shell: the app bar and its page title and Up arrow, the navigation bar, rail and
 // drawer with their active indicators, the page's margins and a list-detail page's panes.
@@ -59,16 +53,8 @@ const SCREENS = Object.freeze([
   { name: "drawer-open", path: "/home", openDrawer: true }
 ]);
 
-test("shell-web keeps its Material 3 baselines in light and dark at every window size", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_MATERIAL_BASELINES=1 to check the Material 3 baselines",
-  timeout: 300_000
-}, async (t) => {
-  // Stopped in after hooks, which run when the test fails or times out too (a body's `finally` doesn't after a
-  // timeout, and the server and browser would keep the test file's process alive).
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  t.after(() => stopProcess(vite));
-  const browser = await chromium.launch(createChromiumLaunchOptions());
-  t.after(() => browser.close());
+test("shell-web keeps its Material 3 baselines in light and dark at every window size", options, async ({ browser, vite }) => {
+  test.setTimeout(300_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     for (const theme of ["light", "dark"]) {
       const context = await browser.newContext({
@@ -139,73 +125,63 @@ const STATE_TARGETS = Object.freeze([
   { name: "profile-icon", testId: "state-profile-icon", states: ["pressed", "open"] }
 ]);
 
-test("buttons and chips keep every state layer inside their shape, in light and dark", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_MATERIAL_BASELINES=1 to check the Material 3 baselines",
-  timeout: 180_000
-}, async () => {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  let browser = null;
-  try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    for (const theme of ["light", "dark"]) {
-      const context = await browser.newContext({
-        baseURL: vite.baseURL,
-        colorScheme: theme,
-        locale: "en-US",
-        reducedMotion: "reduce",
-        viewport: { width: 390, height: 844 }
+test("buttons and chips keep every state layer inside their shape, in light and dark", options, async ({ browser, vite }) => {
+  test.setTimeout(180_000);
+  for (const theme of ["light", "dark"]) {
+    const context = await browser.newContext({
+      baseURL: vite.baseURL,
+      colorScheme: theme,
+      locale: "en-US",
+      reducedMotion: "reduce",
+      viewport: { width: 390, height: 844 }
+    });
+    try {
+      const page = await context.newPage();
+      await page.goto(`/home/button-states?theme=${theme}`);
+      await expect(page.getByTestId("jskit-shell-page-title")).toHaveText("Button states");
+      const baseline = (name) => expectMaterialBaseline(page, {
+        directory: BASELINE_DIRECTORY,
+        name: `buttons-${name}-${theme}`,
+        probes: STATE_PROBES
       });
-      try {
-        const page = await context.newPage();
-        await page.goto(`/home/button-states?theme=${theme}`);
-        await expect(page.getByTestId("jskit-shell-page-title")).toHaveText("Button states");
-        const baseline = (name) => expectMaterialBaseline(page, {
-          directory: BASELINE_DIRECTORY,
-          name: `buttons-${name}-${theme}`,
-          probes: STATE_PROBES
-        });
-        await baseline("rest");
-        for (const target of STATE_TARGETS) {
-          const control = page.getByTestId(target.testId);
-          for (const state of target.states) {
-            if (state === "hover") {
-              await control.hover();
-            } else if (state === "focus") {
-              // A key press first, so the focus shows as keyboard focus.
-              await page.keyboard.press("Shift");
-              await control.focus();
-            } else if (state === "open") {
-              await control.click();
-              await expect(control).toHaveAttribute("aria-expanded", "true");
-            } else {
-              await control.hover();
-              await page.mouse.down();
-            }
-            await baseline(`${target.name}-${state}`);
-            if (state === "pressed") {
-              await page.mouse.up();
-            }
-            // Releasing a menu's trigger opens its menu; neither stays open for the next state. Escape closes the top
-            // overlay, which can be the trigger's tooltip, so it is pressed until the menu has closed too.
-            if (await control.getAttribute("aria-expanded") === "true") {
-              await page.mouse.move(1, 300);
-              await expect(async () => {
-                await page.keyboard.press("Escape");
-                await expect(control).toHaveAttribute("aria-expanded", "false", { timeout: 1000 });
-              }).toPass({ timeout: 10_000 });
-            }
-            await control.blur();
-            await page.mouse.move(1, 300);
-            // A released press leaves its ripple fading out for a moment; the next state starts once it has gone.
-            await expect(page.locator(".v-ripple__container")).toHaveCount(0);
+      await baseline("rest");
+      for (const target of STATE_TARGETS) {
+        const control = page.getByTestId(target.testId);
+        for (const state of target.states) {
+          if (state === "hover") {
+            await control.hover();
+          } else if (state === "focus") {
+            // A key press first, so the focus shows as keyboard focus.
+            await page.keyboard.press("Shift");
+            await control.focus();
+          } else if (state === "open") {
+            await control.click();
+            await expect(control).toHaveAttribute("aria-expanded", "true");
+          } else {
+            await control.hover();
+            await page.mouse.down();
           }
+          await baseline(`${target.name}-${state}`);
+          if (state === "pressed") {
+            await page.mouse.up();
+          }
+          // Releasing a menu's trigger opens its menu; neither stays open for the next state. Escape closes the top
+          // overlay, which can be the trigger's tooltip, so it is pressed until the menu has closed too.
+          if (await control.getAttribute("aria-expanded") === "true") {
+            await page.mouse.move(1, 300);
+            await expect(async () => {
+              await page.keyboard.press("Escape");
+              await expect(control).toHaveAttribute("aria-expanded", "false", { timeout: 1000 });
+            }).toPass({ timeout: 10_000 });
+          }
+          await control.blur();
+          await page.mouse.move(1, 300);
+          // A released press leaves its ripple fading out for a moment; the next state starts once it has gone.
+          await expect(page.locator(".v-ripple__container")).toHaveCount(0);
         }
-      } finally {
-        await context.close();
       }
+    } finally {
+      await context.close();
     }
-  } finally {
-    await browser?.close();
-    await stopProcess(vite);
   }
 });

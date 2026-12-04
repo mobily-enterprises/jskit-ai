@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // axe judges the contrast of every text on a shell page. Two things hid every text from it (color-contrast
 // "incomplete", bgOverlap), so even text no one can read passed:
@@ -14,12 +11,10 @@ import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.
 // - Vuetify draws a button's, chip's, list item's, card's and avatar's state layer and underlay over its label.
 // material.css takes a closed overlay's root away once its content has gone, and draws the state layers under the
 // content, as Material 3 orders them.
-const SKIP = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1"
-  ? false
-  : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1 to check axe judges the contrast of a shell page's text";
+const options = { tag: "@shell-web-browser-integration" };
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
 const AXE_PATH = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 const UNREADABLE = "p[data-testid=\"fixture-unreadable\"]";
 
 // What axe may leave unjudged or fail on these pages, each for its reason; anything else fails the test.
@@ -75,16 +70,12 @@ async function expectJudged(page, where, violations) {
   assert.deepEqual(results.incomplete, [], `${where}: every text axe could not judge, with the element over it`);
 }
 
-test("axe judges every text on a shell page: unreadable text fails, and no closed menu or state layer covers a label", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("axe judges every text on a shell page: unreadable text fails, and no closed menu or state layer covers a label", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
 
   // A phone with the app bar's own items: ShellLayout mounts its overflow menu for them (closed, as all three fit);
   // text buttons, a card and the FAB.
   const phone = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
-  t.after(() => phone.close());
   await phone.goto("/home/notes?topRight=3&unreadable=1");
   await expect(phone.getByTestId("fixture-unreadable")).toBeVisible();
   await expect(phone.getByTestId("jskit-shell-page-actions-overflow-items")).toBeAttached();
@@ -99,19 +90,13 @@ test("axe judges every text on a shell page: unreadable text fails, and no close
   }
 
   const desktop = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  t.after(() => desktop.close());
   await desktop.goto("/home/notes?unreadable=1");
   await expect(desktop.getByTestId("fixture-unreadable")).toBeVisible();
   await expectJudged(desktop, "notes at 1280", [UNREADABLE]);
 });
 
-test("a menu mounted while closed covers nothing, and still opens and closes with its animation", {
-  skip: SKIP,
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
-  t.after(() => page.close());
+test("a menu mounted while closed covers nothing, and still opens and closes with its animation", options, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/home/actions?topRight=3&title=Actions");
   const items = page.getByTestId("jskit-shell-page-actions-overflow-items");
   await expect(items).toBeAttached();
@@ -154,13 +139,9 @@ test("a menu mounted while closed covers nothing, and still opens and closes wit
 // An open menu lies over the page only where its content is. Vuetify holds the content in an overlay root that spans
 // the whole window, transparent and taking no clicks, and axe read every text of the page under that root as
 // undecided (bgOverlap): 36 texts on mobilynet's page with its "Add to project" menu open.
-test("an open menu leaves every text beside it judged: only the menu's content lies over the page", {
-  skip: SKIP,
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("an open menu leaves every text beside it judged: only the menu's content lies over the page", options, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/home/components");
   await expect(page.getByTestId("jskit-shell-page-title")).toBeVisible();
   await expectJudged(page, "components at 1280", []);
@@ -183,13 +164,9 @@ test("an open menu leaves every text beside it judged: only the menu's content l
 
 // A snackbar's message lies over the page only where it draws: Vuetify holds it in an overlay the size of the window,
 // as it holds a menu. The form's Save reports one, as a saved form does.
-test("a snackbar leaves every text beside it judged: only its message lies over the page", {
-  skip: SKIP,
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("a snackbar leaves every text beside it judged: only its message lies over the page", options, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/home/feedback");
   await expect(page.getByTestId("fixture-feedback")).toBeVisible();
   await expectJudged(page, "feedback at 1280", []);
@@ -206,8 +183,7 @@ test("a snackbar leaves every text beside it judged: only its message lies over 
 // button's on-colour over its colour, a tonal button's on-container colour over its container. An active button shows one
 // layer at a time over it too, as Material 3 does: Vuetify added its activated layer to the others, 18% or 20% of a
 // text button's colour under its label, which took a primary label to 4.13:1.
-async function expectEveryStateReadable(t, prefix) {
-  const { vite, browser } = await open(t);
+async function expectEveryStateReadable({ browser, vite }, prefix) {
   const failures = [];
   let judged = 0;
   for (const theme of ["light", "dark"]) {
@@ -217,7 +193,6 @@ async function expectEveryStateReadable(t, prefix) {
       viewport: { width: 390, height: 844 },
       reducedMotion: "reduce"
     });
-    t.after(() => page.close());
     await page.goto(`/home/button-contrast?theme=${theme}`);
     await expect(page.getByTestId("jskit-shell-page-title")).toHaveText("Button contrast");
     await page.addScriptTag({ path: AXE_PATH });
@@ -263,12 +238,12 @@ async function expectEveryStateReadable(t, prefix) {
   assert.deepEqual(failures, [], "every label at 4.5:1 or more in every state");
 }
 
-test("every button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme", {
-  skip: SKIP,
-  timeout: 180_000
-}, (t) => expectEveryStateReadable(t, "contrast"));
+test("every button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme", options, async ({ browser, vite }) => {
+  test.setTimeout(180_000);
+  await expectEveryStateReadable({ browser, vite }, "contrast");
+});
 
-test("an active button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme", {
-  skip: SKIP,
-  timeout: 180_000
-}, (t) => expectEveryStateReadable(t, "active"));
+test("an active button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme", options, async ({ browser, vite }) => {
+  test.setTimeout(180_000);
+  await expectEveryStateReadable({ browser, vite }, "active");
+});

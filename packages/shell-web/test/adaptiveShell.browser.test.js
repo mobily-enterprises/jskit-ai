@@ -1,14 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
-import {
-  createChromiumLaunchOptions,
-  startViteFixture,
-  stopProcess
-} from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 import { materialSymbols } from "@jskit-ai/material-web/client/symbols";
 import {
   DEFAULT_VIEWPORTS,
@@ -19,18 +12,8 @@ import { pressShellBack, shellBackButton, shellPageTitle } from "../src/test/she
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/adaptive-shell");
-const RUN_BROWSER_TEST = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1";
-
-// Starts the fixture's Vite server and a browser for one test and stops them in its after hooks, which run when the
-// test fails or times out too: a `finally` in the test body never runs after a timeout, so the server and browser
-// would keep the test file's process alive.
-async function startFixture(t) {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  t.after(() => stopProcess(vite));
-  const browser = await chromium.launch(createChromiumLaunchOptions());
-  t.after(() => browser.close());
-  return { vite, browser };
-}
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
+const options = { tag: "@shell-web-browser-integration" };
 
 function parseRgb(color) {
   const channels = String(color || "").match(/[\d.]+/gu)?.map(Number) || [];
@@ -227,13 +210,8 @@ async function assertRailKeyboardAndSelection(page) {
   assert.equal(await page.evaluate(() => window.scrollY), scrollBeforeSpace);
 }
 
-test("shell-web adaptive navigation passes package-owned browser contracts", {
-  skip: RUN_BROWSER_TEST
-    ? false
-    : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1 to run shell-web browser integration",
-  timeout: 180_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("shell-web adaptive navigation passes package-owned browser contracts", options, async ({ browser, vite }) => {
+  test.setTimeout(180_000);
   try {
     const context = await browser.newContext({
       baseURL: vite.baseURL,
@@ -323,30 +301,22 @@ test("shell-web adaptive navigation passes package-owned browser contracts", {
   }
 });
 
-test("the shared smoke case passes a phone shell whose destinations are all in the navigation bar", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL });
+test("the shared smoke case passes a phone shell whose destinations are all in the navigation bar", options, async ({ page }) => {
+  test.setTimeout(90_000);
   // The standard topology: admin's main navigation goes to shell-layout:primary-bottom-nav on a phone and it has no
   // other destinations, so the shell draws no drawer or menu control there.
   const compact = DEFAULT_VIEWPORTS.find(({ name }) => name === "compact");
   await runAdaptiveShellSmokeCase({ page, expect, smokePath: "/w/acme/admin/bookings", viewport: compact });
   await expect(page.getByTestId("jskit-shell-drawer")).toHaveCount(0);
   await expect(page.getByTestId("jskit-shell-nav-toggle")).toHaveCount(0);
-  await page.close();
 });
 
 // A phone's navigation bar gives each destination about 68px. mobilynet's "Metal servers" showed there as "etal server" on
 // every console page: the label ran wider than its slot and the centred button cut both its ends. A destination's
 // shortLabel is its label in the bar; a longer label ends in an ellipsis inside its slot; and the shared smoke case,
 // which apps' own checks run, refuses a bar label that is cut or ends in an ellipsis, naming it and the fix.
-test("a navigation bar destination shows its shortLabel, a longer label ends in an ellipsis inside its slot, and the shared smoke case refuses a cut or shortened one", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("a navigation bar destination shows its shortLabel, a longer label ends in an ellipsis inside its slot, and the shared smoke case refuses a cut or shortened one", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   const compact = DEFAULT_VIEWPORTS.find(({ name }) => name === "compact");
   const expanded = DEFAULT_VIEWPORTS.find(({ name }) => name === "expanded");
   const page = await browser.newPage({ baseURL: vite.baseURL });
@@ -398,12 +368,9 @@ test("a navigation bar destination shows its shortLabel, a longer label ends in 
 // Material 3 runs the rail and the standard drawer the window's full height beside the top app bar: their menu control
 // shares the page title's row, the destinations start right below it, and an inner page keeps its Up arrow in the bar.
 // A phone keeps its navigation bar and its modal drawer, opened from the app bar over everything.
-test("the rail and the drawer run the window's full height beside the top app bar, their menu control in the title's row", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
+test("the rail and the drawer run the window's full height beside the top app bar, their menu control in the title's row", options, async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
   const appBar = page.getByTestId("jskit-shell-app-bar");
   const drawer = page.getByTestId("jskit-shell-drawer");
   const toggle = page.getByTestId("jskit-shell-nav-toggle");
@@ -445,7 +412,6 @@ test("the rail and the drawer run the window's full height beside the top app ba
   }).toEqual({ x: 0, y: 0, onTop: true });
   await page.keyboard.press("Escape");
   await expect(toggle).toBeFocused();
-  await page.close();
 });
 
 // What a navigation list holds as assistive technology sees it, as axe reads it: the roles of its children, where a
@@ -486,11 +452,8 @@ function readNavigationList(list) {
 // rail's lists held links and a separator. Each destination is a list item holding its link, the divider is
 // presentational, and the destinations sit where they did: 4dp apart in the drawer and the rail, the divider 8dp from
 // each group. The navigation bar is no list, so its destinations are not list items.
-test("the drawer's, the rail's and a section's navigation lists hold only list items, each with its link: WCAG 1.3.1 (axe aria-required-children)", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("the drawer's, the rail's and a section's navigation lists hold only list items, each with its link: WCAG 1.3.1 (axe aria-required-children)", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   const home = ["Home", "Settings", "Contacts", "Suppliers", "Bookings", "Help and support"];
   const drawerList = "[data-testid=jskit-shell-drawer] .shell-layout__drawer-list";
   // Each destination's top in its list, as drawn before the list items: in the drawer 4dp apart, Help and support
@@ -543,11 +506,8 @@ test("the drawer's, the rail's and a section's navigation lists hold only list i
   }
 });
 
-test("shell-web preserves the active form across responsive changes", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("shell-web preserves the active form across responsive changes", options, async ({ browser, vite }) => {
+  test.setTimeout(90_000);
   for (const startingWidth of [1280, 390]) {
     const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: startingWidth, height: 900 } });
     await page.goto("/w/acme/admin/contacts");
@@ -636,11 +596,8 @@ function measureBanner(page) {
   });
 }
 
-test("shell-web error banners never cover content and keep a readable close button", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("shell-web error banners never cover content and keep a readable close button", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     for (const theme of ["light", "dark"]) {
       const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
@@ -691,11 +648,8 @@ test("shell-web error banners never cover content and keep a readable close butt
 // Material 3 keeps a snackbar clear of the FAB and the actions it reports on, so a person who saves can press Save
 // again at once (a bottom-end snackbar over Save made each second press wait out its 5 seconds). On a phone the form's
 // Save is the app bar's primary action; wider, the form's own Save at the content's bottom end counts too.
-test("a snackbar never covers the FAB, the navigation bar or a form's Save, so Save can be pressed again at once", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("a snackbar never covers the FAB, the navigation bar or a form's Save, so Save can be pressed again at once", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: viewport.width, height: viewport.height } });
     try {
@@ -752,11 +706,8 @@ test("a snackbar never covers the FAB, the navigation bar or a form's Save, so S
 // phone, on a surface with no navigation bar, the dialog's actions sit at the bottom of the window, where a snackbar
 // shows, so the snackbar goes to the top, clear of them. And the snackbar stays out of Vuetify's overlay stack: on it, the message took the top from the
 // dialog, so Escape and the browser's Back no longer closed the dialog.
-test("a snackbar over a phone's dialog sits clear of its actions, and Escape and Back still close the dialog", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("a snackbar over a phone's dialog sits clear of its actions, and Escape and Back still close the dialog", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   // Closed with the browser, which the fixture's after hook closes however the test ends.
   const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
   const box = (locator) => locator.evaluate((element) => {
@@ -820,11 +771,8 @@ test("a snackbar over a phone's dialog sits clear of its actions, and Escape and
 // on a phone or wider. A snackbar at the top of a phone's window lay over the header's Close: a press there took the
 // snackbar instead, and with the pointer over it Vuetify held its timeout, so the press waited for nothing. Close is
 // pressed in every round, at a short timeout, so the drawer closing every time is what passes.
-test("a snackbar over an open side drawer covers neither its header's actions nor its composer, so Close closes it every time", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 240_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("a snackbar over an open side drawer covers neither its header's actions nor its composer, so Close closes it every time", options, async ({ browser, vite }) => {
+  test.setTimeout(240_000);
   const ROUNDS = 10;
   for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
     // Closed with the browser, which the fixture's after hook closes however the test ends.
@@ -868,12 +816,9 @@ test("a snackbar over an open side drawer covers neither its header's actions no
 });
 
 // The drawer fits a long name in its identity (a workspace switcher, say) as well as its labels.
-test("the drawer is wide enough for its identity's name", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
+test("the drawer is wide enough for its identity's name", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
   const name = "Northwind Regional Distribution";
   await page.goto(`/home?identity=${encodeURIComponent(name)}`);
   const drawer = page.getByTestId("jskit-shell-drawer");
@@ -913,16 +858,12 @@ test("the drawer is wide enough for its identity's name", {
   // Without the long name the drawer fits its labels again.
   await page.goto("/home");
   await expect.poll(async () => Math.round((await drawer.boundingBox())?.width || 0)).toBeLessThan(settled);
-  await page.close();
 });
 
 // A list that fetches its rows is short when the router scrolls; Up and Back still return to where it was scrolled.
-test("Up and Back return to a list's position once the list has drawn its rows", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
+test("Up and Back return to a list's position once the list has drawn its rows", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
   const scrollY = () => page.evaluate(() => window.scrollY);
   await page.goto("/home/contacts");
   for (const back of [pressShellBack, (target) => target.goBack()]) {
@@ -944,15 +885,11 @@ test("Up and Back return to a list's position once the list has drawn its rows",
       window.__fixtureRecordsDelayMs = 0;
     });
   }
-  await page.close();
 });
 
-test("shell-web's app bar fills with surface-container once the page scrolls under it", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
+test("shell-web's app bar fills with surface-container once the page scrolls under it", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/home/contacts?theme=light");
   const appBar = page.getByTestId("jskit-shell-app-bar");
   const background = () => appBar.evaluate((element) => window.getComputedStyle(element).backgroundColor);
@@ -965,14 +902,10 @@ test("shell-web's app bar fills with surface-container once the page scrolls und
   assert.equal(Math.round((await bar.boundingBox()).height), 80);
   await page.evaluate(() => window.scrollTo(0, 400));
   await expect.poll(background).toBe(await readRoleColor(page, "surface-container"));
-  await page.close();
 });
 
-test("shell-web's bar pieces give a layout that draws its own top app bar the shell's Up, title and actions", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("shell-web's bar pieces give a layout that draws its own top app bar the shell's Up, title and actions", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({
       baseURL: vite.baseURL,
@@ -1013,11 +946,8 @@ test("shell-web's bar pieces give a layout that draws its own top app bar the sh
   }
 });
 
-test("a surface with no navigation, or Home alone, draws no navigation bar, rail, drawer or menu control", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("a surface with no navigation, or Home alone, draws no navigation bar, rail, drawer or menu control", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   const navigation = { compact: "jskit-shell-bottom-nav", medium: "jskit-shell-rail", expanded: "jskit-shell-drawer" };
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({
@@ -1063,11 +993,8 @@ test("a surface with no navigation, or Home alone, draws no navigation bar, rail
 // page.section-nav is a page's own tabs: Material 3 primary tabs (48dp, title-small, the active label primary over a
 // 3dp indicator under its content), never navigation bar destinations, which belong to the navigation bar alone. The
 // bar's item placed in a page draws the same tabs.
-test("a page's section tabs are Material 3 primary tabs at every width, and the navigation bar keeps its destinations", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("a page's section tabs are Material 3 primary tabs at every width, and the navigation bar keeps its destinations", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const page = await browser.newPage({
       baseURL: vite.baseURL,
@@ -1140,12 +1067,9 @@ test("a page's section tabs are Material 3 primary tabs at every width, and the 
   }
 });
 
-test("every button keeps its size, gets a 48dp touch target and ends a long label in an ellipsis; FABs and cards keep theirs", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
+test("every button keeps its size, gets a 48dp touch target and ends a long label in an ellipsis; FABs and cards keep theirs", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/home/buttons");
   // Vuetify's heights for x-small, small and large, JSKIT's 40dp default; an icon button is 12dp more, JSKIT's 40dp.
   const heights = {
@@ -1218,59 +1142,45 @@ test("every button keeps its size, gets a 48dp touch target and ends a long labe
     shadow.replace(/rgba?\([^)]*\)/gu, "").split(/[\s,]+/u).some((length) => Number.parseFloat(length) > 0);
   assert.equal(drawsShadow(shadows.elevated), true, shadows.elevated);
   assert.deepEqual([drawsShadow(shadows.flat), drawsShadow(shadows.tonal)], [false, false], JSON.stringify(shadows));
-  await page.close();
 });
 
 async function openMainDestination(page, label) {
   await page.getByRole("link", { name: label, exact: true }).filter({ visible: true }).first().click();
 }
 
-test("adjacent icon buttons are at least 32dp and each answers a press on its own box, by mouse and by touch", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 120_000
-}, async () => {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  let browser;
-  try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    for (const width of [390, 1280]) {
-      for (const touch of [false, true]) {
-        const how = `${width}px ${touch ? "touch" : "mouse"}`;
-        const context = await browser.newContext({ baseURL: vite.baseURL, viewport: { width, height: 900 }, hasTouch: touch });
-        try {
-          const page = await context.newPage();
-          await page.goto("/home/buttons");
-          for (const name of ["history", "edit", "more", "info", "archive"]) {
-            const button = page.getByTestId(`fixture-adjacent-${name}`);
-            await button.scrollIntoViewIfNeeded();
-            const box = await button.boundingBox();
-            assert.ok(Math.round(box.width) >= 32 && Math.round(box.height) >= 32, `${how} ${name} is ${box.width}x${box.height}`);
-            // Its centre and the points just inside its sides are its own, not under its neighbour's touch target.
-            const y = box.y + box.height / 2;
-            for (const x of [box.x + 1, box.x + box.width / 2, box.x + box.width - 1]) {
-              const hit = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest(".v-btn")?.dataset.testid, [x, y]);
-              assert.equal(hit, `fixture-adjacent-${name}`, `${how} ${name} at x=${Math.round(x - box.x)}`);
-            }
-            const centre = [box.x + box.width / 2, y];
-            await (touch ? page.touchscreen.tap(...centre) : page.mouse.click(...centre));
-            await expect(page.getByTestId("fixture-adjacent-pressed"), how).toHaveText(name);
+test("adjacent icon buttons are at least 32dp and each answers a press on its own box, by mouse and by touch", options, async ({ browser, vite }) => {
+  test.setTimeout(120_000);
+  for (const width of [390, 1280]) {
+    for (const touch of [false, true]) {
+      const how = `${width}px ${touch ? "touch" : "mouse"}`;
+      const context = await browser.newContext({ baseURL: vite.baseURL, viewport: { width, height: 900 }, hasTouch: touch });
+      try {
+        const page = await context.newPage();
+        await page.goto("/home/buttons");
+        for (const name of ["history", "edit", "more", "info", "archive"]) {
+          const button = page.getByTestId(`fixture-adjacent-${name}`);
+          await button.scrollIntoViewIfNeeded();
+          const box = await button.boundingBox();
+          assert.ok(Math.round(box.width) >= 32 && Math.round(box.height) >= 32, `${how} ${name} is ${box.width}x${box.height}`);
+          // Its centre and the points just inside its sides are its own, not under its neighbour's touch target.
+          const y = box.y + box.height / 2;
+          for (const x of [box.x + 1, box.x + box.width / 2, box.x + box.width - 1]) {
+            const hit = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest(".v-btn")?.dataset.testid, [x, y]);
+            assert.equal(hit, `fixture-adjacent-${name}`, `${how} ${name} at x=${Math.round(x - box.x)}`);
           }
-        } finally {
-          await context.close();
+          const centre = [box.x + box.width / 2, y];
+          await (touch ? page.touchscreen.tap(...centre) : page.mouse.click(...centre));
+          await expect(page.getByTestId("fixture-adjacent-pressed"), how).toHaveText(name);
         }
+      } finally {
+        await context.close();
       }
     }
-  } finally {
-    await browser?.close();
-    await stopProcess(vite);
   }
 });
 
-test("shell-web Up follows the tab's trail, falls back to the parent and returns to where the person was", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 180_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("shell-web Up follows the tab's trail, falls back to the parent and returns to where the person was", options, async ({ browser, vite }) => {
+  test.setTimeout(180_000);
   for (const viewport of DEFAULT_VIEWPORTS) {
     const context = await browser.newContext({
       baseURL: vite.baseURL,
@@ -1393,107 +1303,97 @@ async function describeElement(locator) {
   }));
 }
 
-test("page actions carry their attributes in every form, collapse into the overflow menu and keep the primary action adaptive", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 150_000
-}, async () => {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  let browser;
-  try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    for (const viewport of DEFAULT_VIEWPORTS) {
-      const page = await browser.newPage({
-        baseURL: vite.baseURL,
-        viewport: { width: viewport.width, height: viewport.height }
-      });
-      const at = `${viewport.width}px`;
-      const compact = viewport.name === "compact";
-      await page.goto("/home/actions");
-      const bar = page.getByTestId("jskit-shell-app-bar");
-      const error = await readRoleColor(page, "error");
-      const overflow = bar.getByTestId("jskit-shell-page-actions-overflow");
+test("page actions carry their attributes in every form, collapse into the overflow menu and keep the primary action adaptive", options, async ({ browser, vite }) => {
+  test.setTimeout(150_000);
+  for (const viewport of DEFAULT_VIEWPORTS) {
+    const page = await browser.newPage({
+      baseURL: vite.baseURL,
+      viewport: { width: viewport.width, height: viewport.height }
+    });
+    const at = `${viewport.width}px`;
+    const compact = viewport.name === "compact";
+    await page.goto("/home/actions");
+    const bar = page.getByTestId("jskit-shell-app-bar");
+    const error = await readRoleColor(page, "error");
+    const overflow = bar.getByTestId("jskit-shell-page-actions-overflow");
 
-      // Compact: the bar keeps its one trailing place for the primary action or the avatar, so every action is in the
-      // overflow menu; wider: every action but the overflow one is in the bar.
-      const inBar = compact
-        ? []
-        : ["fixture-action-edit", "fixture-action-export", "fixture-action-site", "fixture-action-delete"];
-      const inMenu = compact
-        ? [
-            "fixture-action-edit",
-            "fixture-action-export",
-            "fixture-action-site",
-            "fixture-action-delete",
-            "fixture-action-duplicate"
-          ]
-        : ["fixture-action-duplicate"];
-      for (const id of inBar) {
-        const element = await describeElement(bar.getByTestId(id));
-        assert.equal(element.button, true, `${at} ${id}: the attribute is on the action's own button`);
-      }
-      await expect(overflow, at).toHaveAccessibleName("More actions");
-      await expect(bar.locator("[data-testid=fixture-action-duplicate]"), at).toHaveCount(0);
+    // Compact: the bar keeps its one trailing place for the primary action or the avatar, so every action is in the
+    // overflow menu; wider: every action but the overflow one is in the bar.
+    const inBar = compact
+      ? []
+      : ["fixture-action-edit", "fixture-action-export", "fixture-action-site", "fixture-action-delete"];
+    const inMenu = compact
+      ? [
+          "fixture-action-edit",
+          "fixture-action-export",
+          "fixture-action-site",
+          "fixture-action-delete",
+          "fixture-action-duplicate"
+        ]
+      : ["fixture-action-duplicate"];
+    for (const id of inBar) {
+      const element = await describeElement(bar.getByTestId(id));
+      assert.equal(element.button, true, `${at} ${id}: the attribute is on the action's own button`);
+    }
+    await expect(overflow, at).toHaveAccessibleName("More actions");
+    await expect(bar.locator("[data-testid=fixture-action-duplicate]"), at).toHaveCount(0);
 
-      // The bar's own forms keep a download, a new tab and the error colour.
-      if (!compact) {
-        const exportAction = await describeElement(bar.getByTestId("fixture-action-export"));
-        assert.deepEqual(
-          [exportAction.tag, exportAction.href, exportAction.download],
-          ["a", "/records.csv", "records.csv"],
-          at
-        );
-        const site = await describeElement(bar.getByTestId("fixture-action-site"));
-        assert.deepEqual([site.tag, site.href, site.target], ["a", "https://example.com/", "_blank"], at);
-        assert.equal((await describeElement(bar.getByTestId("fixture-action-delete"))).color, error, `${at} Delete is error`);
-      }
-
-      // The menu holds the rest in bar order, with their attributes, and runs their handlers.
-      await overflow.click();
-      const menu = page.getByRole("menu");
-      await expect(menu, at).toBeVisible();
+    // The bar's own forms keep a download, a new tab and the error colour.
+    if (!compact) {
+      const exportAction = await describeElement(bar.getByTestId("fixture-action-export"));
       assert.deepEqual(
-        await menu.getByRole("menuitem").evaluateAll((items) => items.map((item) => item.dataset.testid)),
-        inMenu,
+        [exportAction.tag, exportAction.href, exportAction.download],
+        ["a", "/records.csv", "records.csv"],
         at
       );
-      if (compact) {
-        const exportItem = await describeElement(menu.getByTestId("fixture-action-export"));
-        assert.deepEqual([exportItem.tag, exportItem.href, exportItem.download], ["a", "/records.csv", "records.csv"], at);
-        const site = await describeElement(menu.getByTestId("fixture-action-site"));
-        assert.deepEqual([site.tag, site.href, site.target], ["a", "https://example.com/", "_blank"], at);
-        assert.equal((await describeElement(menu.getByTestId("fixture-action-delete"))).color, error, `${at} Delete is error`);
-      }
-      await menu.getByRole("menuitem", { name: "Duplicate" }).click();
-      await expect(page.getByTestId("fixture-action-log"), at).toHaveText("duplicate");
-      await expect(menu, at).toBeHidden();
-      if (compact) {
-        await overflow.click();
-        await expect(page.getByRole("menu"), at).toBeVisible();
-        await page.getByRole("menu").getByRole("menuitem", { name: "Delete" }).click();
-        await expect(page.getByTestId("fixture-action-log"), at).toHaveText("duplicate,delete");
-      }
-
-      // The primary action: an extended FAB on compact and medium windows, the bar's filled button on wider ones; its
-      // click handler opens a dialog.
-      const primary = page.getByTestId("fixture-primary");
-      if (viewport.name === "expanded") {
-        await expect(bar.getByTestId("fixture-primary"), at).toHaveText("New record");
-        assert.equal((await describeElement(primary)).button, true, at);
-        await expect(page.locator(".v-fab"), at).toHaveCount(0);
-      } else {
-        await expect(primary, at).toHaveClass(/v-fab--extended/u);
-        await expect(primary.getByRole("button", { name: "New record" }), at).toBeVisible();
-        await expect(bar.getByText("New record"), at).toHaveCount(0);
-      }
-      await (viewport.name === "expanded" ? primary : primary.locator(".v-btn")).click();
-      await expect(page.getByTestId("fixture-new-dialog"), at).toBeVisible();
-      await page.getByRole("button", { name: "Cancel" }).click();
-      await expect(page.getByTestId("fixture-new-dialog"), at).toBeHidden();
-      await page.close();
+      const site = await describeElement(bar.getByTestId("fixture-action-site"));
+      assert.deepEqual([site.tag, site.href, site.target], ["a", "https://example.com/", "_blank"], at);
+      assert.equal((await describeElement(bar.getByTestId("fixture-action-delete"))).color, error, `${at} Delete is error`);
     }
-  } finally {
-    await browser?.close();
-    await stopProcess(vite);
+
+    // The menu holds the rest in bar order, with their attributes, and runs their handlers.
+    await overflow.click();
+    const menu = page.getByRole("menu");
+    await expect(menu, at).toBeVisible();
+    assert.deepEqual(
+      await menu.getByRole("menuitem").evaluateAll((items) => items.map((item) => item.dataset.testid)),
+      inMenu,
+      at
+    );
+    if (compact) {
+      const exportItem = await describeElement(menu.getByTestId("fixture-action-export"));
+      assert.deepEqual([exportItem.tag, exportItem.href, exportItem.download], ["a", "/records.csv", "records.csv"], at);
+      const site = await describeElement(menu.getByTestId("fixture-action-site"));
+      assert.deepEqual([site.tag, site.href, site.target], ["a", "https://example.com/", "_blank"], at);
+      assert.equal((await describeElement(menu.getByTestId("fixture-action-delete"))).color, error, `${at} Delete is error`);
+    }
+    await menu.getByRole("menuitem", { name: "Duplicate" }).click();
+    await expect(page.getByTestId("fixture-action-log"), at).toHaveText("duplicate");
+    await expect(menu, at).toBeHidden();
+    if (compact) {
+      await overflow.click();
+      await expect(page.getByRole("menu"), at).toBeVisible();
+      await page.getByRole("menu").getByRole("menuitem", { name: "Delete" }).click();
+      await expect(page.getByTestId("fixture-action-log"), at).toHaveText("duplicate,delete");
+    }
+
+    // The primary action: an extended FAB on compact and medium windows, the bar's filled button on wider ones; its
+    // click handler opens a dialog.
+    const primary = page.getByTestId("fixture-primary");
+    if (viewport.name === "expanded") {
+      await expect(bar.getByTestId("fixture-primary"), at).toHaveText("New record");
+      assert.equal((await describeElement(primary)).button, true, at);
+      await expect(page.locator(".v-fab"), at).toHaveCount(0);
+    } else {
+      await expect(primary, at).toHaveClass(/v-fab--extended/u);
+      await expect(primary.getByRole("button", { name: "New record" }), at).toBeVisible();
+      await expect(bar.getByText("New record"), at).toHaveCount(0);
+    }
+    await (viewport.name === "expanded" ? primary : primary.locator(".v-btn")).click();
+    await expect(page.getByTestId("fixture-new-dialog"), at).toBeVisible();
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("fixture-new-dialog"), at).toBeHidden();
+    await page.close();
   }
 });
 
@@ -1632,16 +1532,14 @@ function barAction(page, testId) {
 // The long actions page at `path`, opened at 1280 px for each action's width in a bar that shows them all, then the
 // same page at 768 px: it folds some actions and keeps others, and a folded one runs from the menu; at 1280 px again
 // every action is back in the bar, and at 768 px the same ones fold again.
-async function checkMediumFold(browser, t, { baseURL, path }) {
+async function checkMediumFold(browser, { baseURL, path }) {
   const wide = await browser.newPage({ baseURL, viewport: { width: 1280, height: 900 } });
-  t.after(() => wide.close());
   await wide.goto(path);
   await expect(barAction(wide, "fixture-long-action-tags")).toBeVisible();
   const { widths, inBar } = await readLongActionsBar(wide);
   assert.deepEqual(inBar, LONG_ACTIONS, `${path} at 1280px shows every action`);
 
   const page = await browser.newPage({ baseURL, viewport: { width: 768, height: 1024 } });
-  t.after(() => page.close());
   await page.goto(path);
   await expect(page.getByTestId("jskit-shell-page-title")).toHaveText("Hosted service");
   await expect(barAction(page, "fixture-long-action-size")).toBeVisible();
@@ -1661,32 +1559,22 @@ async function checkMediumFold(browser, t, { baseURL, path }) {
   assert.deepEqual(await foldedByWidth(page, { bar: await readLongActionsBar(page), widths, at: `${path} at 768px again` }), folded);
 }
 
-test("a medium window's bar folds the page actions it has no room for into More actions, and More actions and the bar's own items stay on screen and reachable", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  await checkMediumFold(browser, t, { baseURL: vite.baseURL, path: "/home/long-actions?topRight=3" });
+test("a medium window's bar folds the page actions it has no room for into More actions, and More actions and the bar's own items stay on screen and reachable", options, async ({ browser, vite }) => {
+  test.setTimeout(90_000);
+  await checkMediumFold(browser, { baseURL: vite.baseURL, path: "/home/long-actions?topRight=3" });
 });
 
-test("a layout's own top app bar folds the page actions it has no room for the same way, and keeps its own controls on screen", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  await checkMediumFold(browser, t, { baseURL: vite.baseURL, path: "/home/studio-actions" });
+test("a layout's own top app bar folds the page actions it has no room for the same way, and keeps its own controls on screen", options, async ({ browser, vite }) => {
+  test.setTimeout(90_000);
+  await checkMediumFold(browser, { baseURL: vite.baseURL, path: "/home/studio-actions" });
 });
 
 // An expanded or large bar has room for its page actions: a long title truncates before any of them folds, and they
 // fold, the last first, only when the title would have less than its floor beside them. An app's support case page
 // (28 Nov) folded its one action, Close the case, at 1280 px beside a 1356 px subject that was truncated anyway.
-test("an expanded or large window's bar keeps its page actions beside a long title, which truncates, and folds them, the last first, only to leave the title its floor", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
-  t.after(() => page.close());
+test("an expanded or large window's bar keeps its page actions beside a long title, which truncates, and folds them, the last first, only to leave the title its floor", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
 
   await page.goto("/home/long-actions?topRight=3");
   await expect(barAction(page, "fixture-long-action-tags")).toBeVisible();
@@ -1707,54 +1595,40 @@ test("an expanded or large window's bar keeps its page actions beside a long tit
   assert.ok(folded.length > 0 && narrow.inBar.length > 0, `900px, a long title: some actions fold and some stay (${narrow.inBar.join(", ")})`);
 });
 
-test("a nested component's title gives the page's own title back, and Save returns to the list with its query", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async () => {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  let browser;
-  try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
-    await page.goto("/home/actions?view=table");
-    await expect(shellPageTitle(page)).toHaveText("Page actions");
-    await page.getByTestId("fixture-toggle-panel").click();
-    await expect(shellPageTitle(page)).toHaveText("Panel title");
-    await page.getByTestId("fixture-toggle-panel").click();
-    await expect(page.getByTestId("fixture-title-claim")).toHaveCount(0);
-    await expect(shellPageTitle(page)).toHaveText("Page actions");
+test("a nested component's title gives the page's own title back, and Save returns to the list with its query", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/home/actions?view=table");
+  await expect(shellPageTitle(page)).toHaveText("Page actions");
+  await page.getByTestId("fixture-toggle-panel").click();
+  await expect(shellPageTitle(page)).toHaveText("Panel title");
+  await page.getByTestId("fixture-toggle-panel").click();
+  await expect(page.getByTestId("fixture-title-claim")).toHaveCount(0);
+  await expect(shellPageTitle(page)).toHaveText("Page actions");
 
-    // Save finishes to the list it was opened from, which comes back with its query; so does the close, the form's
-    // Cancel, which takes the Up arrow's place instead of sitting beside it.
-    await page.getByRole("link", { name: "New entry", exact: true }).click();
-    await expect(page).toHaveURL(/\/home\/actions\/new$/u);
-    await shellPageActionButton(page, "Save").click();
-    await expect(page).toHaveURL(/\/home\/actions\?view=table$/u);
-    await page.getByRole("link", { name: "New entry", exact: true }).click();
-    const close = page.getByTestId("jskit-shell-back");
-    await expect(close).toHaveAttribute("data-action", "close");
-    await expect(close).toHaveAccessibleName("Cancel");
-    // The close and Save, with no Cancel beside them.
-    await expect(page.getByTestId("jskit-shell-app-bar").getByRole("button")).toHaveCount(2);
-    await close.click();
-    await expect(page).toHaveURL(/\/home\/actions\?view=table$/u);
-    await expect(page.getByTestId("jskit-shell-back")).toHaveCount(0);
-    // The close replaced the form's entry, so Back doesn't reopen it.
-    await page.goBack();
-    await expect(page).toHaveURL(/\/home\/actions\?view=table$/u);
-    await page.close();
-  } finally {
-    await browser?.close();
-    await stopProcess(vite);
-  }
+  // Save finishes to the list it was opened from, which comes back with its query; so does the close, the form's
+  // Cancel, which takes the Up arrow's place instead of sitting beside it.
+  await page.getByRole("link", { name: "New entry", exact: true }).click();
+  await expect(page).toHaveURL(/\/home\/actions\/new$/u);
+  await shellPageActionButton(page, "Save").click();
+  await expect(page).toHaveURL(/\/home\/actions\?view=table$/u);
+  await page.getByRole("link", { name: "New entry", exact: true }).click();
+  const close = page.getByTestId("jskit-shell-back");
+  await expect(close).toHaveAttribute("data-action", "close");
+  await expect(close).toHaveAccessibleName("Cancel");
+  // The close and Save, with no Cancel beside them.
+  await expect(page.getByTestId("jskit-shell-app-bar").getByRole("button")).toHaveCount(2);
+  await close.click();
+  await expect(page).toHaveURL(/\/home\/actions\?view=table$/u);
+  await expect(page.getByTestId("jskit-shell-back")).toHaveCount(0);
+  // The close replaced the form's entry, so Back doesn't reopen it.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/home\/actions\?view=table$/u);
 });
 
-test("on a phone, the bar keeps the items that fit beside the whole title, moves the rest into its menu and keeps each one mounted", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
+test("on a phone, the bar keeps the items that fit beside the whole title, moves the rest into its menu and keeps each one mounted", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
   const bar = page.getByTestId("jskit-shell-app-bar");
   const overflow = bar.getByTestId("jskit-shell-page-actions-overflow");
   const items = page.getByTestId("jskit-shell-page-actions-overflow-items");
@@ -1837,51 +1711,39 @@ test("on a phone, the bar keeps the items that fit beside the whole title, moves
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(barItems).toEqual(["Tools", "Status", "Account"]);
   assert.deepEqual(await lifecycle(), mountedOnce);
-  await page.close();
 });
 
 function shellPageActionButton(page, name) {
   return page.getByTestId("jskit-shell-app-bar").getByRole("button", { name, exact: true });
 }
 
-test("a segmented button and a button group in a filter row's narrow column keep 12dp segments and whole labels", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 60_000
-}, async () => {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  let browser;
-  try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-      const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
-      await page.goto("/home/components");
-      for (const testId of ["fixture-segmented-two", "fixture-button-group"]) {
-        const at = `${testId} at ${viewport.width}px`;
-        const group = await page.getByTestId(testId).evaluate((element) => ({
-          scrolls: element.scrollWidth > element.clientWidth + 1,
-          widths: `group ${element.clientWidth}/${element.scrollWidth}px in a ${element.parentElement.clientWidth}px row: ${window.getComputedStyle(element.parentElement).gridTemplateColumns}`,
-          segments: Array.from(element.querySelectorAll(":scope > .v-btn")).map((segment) => {
-            const style = window.getComputedStyle(segment);
-            const content = segment.querySelector(".v-btn__content");
-            return {
-              padding: [style.paddingInlineStart, style.paddingInlineEnd],
-              cut: content.scrollWidth > content.clientWidth,
-              room: segment.getBoundingClientRect().width - content.scrollWidth
-            };
-          })
-        }));
-        assert.equal(group.scrolls, false, `${at}: no segment scrolls inside the group (${group.widths})`);
-        for (const segment of group.segments) {
-          assert.deepEqual(segment.padding, ["12px", "12px"], `${at}: Material 3's 12dp segment sides`);
-          assert.equal(segment.cut, false, `${at}: the whole label shows`);
-          assert.ok(segment.room >= 23, `${at}: the label keeps its 12dp each side (${segment.room}px)`);
-        }
+test("a segmented button and a button group in a filter row's narrow column keep 12dp segments and whole labels", options, async ({ browser, vite }) => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
+    await page.goto("/home/components");
+    for (const testId of ["fixture-segmented-two", "fixture-button-group"]) {
+      const at = `${testId} at ${viewport.width}px`;
+      const group = await page.getByTestId(testId).evaluate((element) => ({
+        scrolls: element.scrollWidth > element.clientWidth + 1,
+        widths: `group ${element.clientWidth}/${element.scrollWidth}px in a ${element.parentElement.clientWidth}px row: ${window.getComputedStyle(element.parentElement).gridTemplateColumns}`,
+        segments: Array.from(element.querySelectorAll(":scope > .v-btn")).map((segment) => {
+          const style = window.getComputedStyle(segment);
+          const content = segment.querySelector(".v-btn__content");
+          return {
+            padding: [style.paddingInlineStart, style.paddingInlineEnd],
+            cut: content.scrollWidth > content.clientWidth,
+            room: segment.getBoundingClientRect().width - content.scrollWidth
+          };
+        })
+      }));
+      assert.equal(group.scrolls, false, `${at}: no segment scrolls inside the group (${group.widths})`);
+      for (const segment of group.segments) {
+        assert.deepEqual(segment.padding, ["12px", "12px"], `${at}: Material 3's 12dp segment sides`);
+        assert.equal(segment.cut, false, `${at}: the whole label shows`);
+        assert.ok(segment.room >= 23, `${at}: the label keeps its 12dp each side (${segment.room}px)`);
       }
-      await page.close();
     }
-  } finally {
-    await browser?.close();
-    await stopProcess(vite);
+    await page.close();
   }
 });
 
@@ -1889,40 +1751,24 @@ test("a segmented button and a button group in a filter row's narrow column keep
 // around the dialog re-rendering rebuilds the dialog's defaults, its virtual-scroll list, given its items anew, loses
 // their heights, and scrollToIndex gives up (material-web's README, Upstream workarounds). JSKIT sets no VDialog
 // defaults; this fails with `VDialog: { VCard: {} }` in them.
-test("a virtual-scroll list in a dialog reaches its last item after the page around it re-renders", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 60_000
-}, async () => {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  let browser;
-  try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
-    await page.goto("/home/components");
-    await page.getByRole("button", { name: "Open bookings" }).click();
-    const list = page.getByTestId("fixture-bookings-scroll");
-    await expect(list.getByText("Booking 1", { exact: true })).toBeVisible();
-    for (const renders of ["1", "2"]) {
-      await list.evaluate((element) => { element.scrollTop = 0; });
-      await page.getByRole("button", { name: /^Last booking/u }).click();
-      await expect(page.getByTestId("fixture-page-renders")).toHaveText(renders);
-      await expect(list.getByText("Booking 40", { exact: true }), `jump ${renders}`).toBeVisible();
-    }
-    await page.close();
-  } finally {
-    await browser?.close();
-    await stopProcess(vite);
+test("a virtual-scroll list in a dialog reaches its last item after the page around it re-renders", options, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("/home/components");
+  await page.getByRole("button", { name: "Open bookings" }).click();
+  const list = page.getByTestId("fixture-bookings-scroll");
+  await expect(list.getByText("Booking 1", { exact: true })).toBeVisible();
+  for (const renders of ["1", "2"]) {
+    await list.evaluate((element) => { element.scrollTop = 0; });
+    await page.getByRole("button", { name: /^Last booking/u }).click();
+    await expect(page.getByTestId("fixture-page-renders")).toHaveText(renders);
+    await expect(list.getByText("Booking 40", { exact: true }), `jump ${renders}`).toBeVisible();
   }
 });
 
 // A list item's subtitle is at full strength, as Material 3's list draws its supporting text: on-surface-variant on an
 // item at rest, the item's own colour on an active one, over the card and the active item's selected state layer.
 // Vuetify's medium-emphasis opacity measured 4.35:1 at rest and 4.45:1 active on the card, under WCAG's 4.5:1.
-test("a list item's subtitle is readable at rest and active, in light and dark", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("a list item's subtitle is readable at rest and active, in light and dark", options, async ({ browser, vite }) => {
   for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: theme, viewport: { width: 390, height: 844 } });
     await page.goto(`/home/components?theme=${theme}`);
@@ -1960,11 +1806,7 @@ test("a list item's subtitle is readable at rest and active, in light and dark",
   }
 });
 
-test("an app's own v-bottom-navigation is Material 3's navigation bar: a 64x32 indicator around a 24dp icon, in light and dark", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
+test("an app's own v-bottom-navigation is Material 3's navigation bar: a 64x32 indicator around a 24dp icon, in light and dark", options, async ({ browser, vite }) => {
   for (const theme of ["light", "dark"]) {
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: theme, viewport: { width: 390, height: 844 } });
     await page.goto(`/home/components?theme=${theme}`);
@@ -2010,12 +1852,8 @@ test("an app's own v-bottom-navigation is Material 3's navigation bar: a 64x32 i
   }
 });
 
-test("an app's colours win over the navigation bar's, and a denser bar, a badge and an append icon keep its shape", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
+test("an app's colours win over the navigation bar's, and a denser bar, a badge and an append icon keep its shape", options, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const releaseBoot = await holdFixtureBoot(page);
   await page.goto("/home/components");
   // The page has loaded and the app waits on its boot request, so the colours are read from an app that mounts
@@ -2080,216 +1918,201 @@ test("an app's colours win over the navigation bar's, and a denser bar, a badge 
     const destination = await read(`fixture-navigation-horizontal-${name}`);
     assert.ok(destination.indicator[0] < 64, `horizontal ${name}: ${destination.indicator}`);
   }
-  await page.close();
 });
 
-test("segmented buttons, filter chips, fixed tabs, menus and dialog actions take Material 3's shapes and colours", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async () => {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  let browser;
-  try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
-    await page.goto("/home/components");
-    const roles = {};
-    for (const role of ["outline", "secondary-container", "on-secondary-container", "surface-container"]) {
-      roles[role] = await readRoleColor(page, role);
-    }
-    const transparent = "rgba(0, 0, 0, 0)";
-
-    // The segmented button: a 40dp pill in the outline role, equal segments with 48dp touch targets, the selected one
-    // in secondary-container leading with a check, which replaces a segment's own icon.
-    const segmented = page.getByTestId("fixture-segmented");
-    const group = await segmented.evaluate((element) => {
-      const style = window.getComputedStyle(element);
-      const segments = Array.from(element.querySelectorAll(":scope > .v-btn")).map((segment) => {
-        const segmentStyle = window.getComputedStyle(segment);
-        const check = window.getComputedStyle(segment.querySelector(".v-btn__content"), "::before");
-        return {
-          width: segment.getBoundingClientRect().width,
-          height: segment.getBoundingClientRect().height,
-          background: segmentStyle.backgroundColor,
-          color: segmentStyle.color,
-          check: check.content !== "none" && check.maskImage.includes("svg"),
-          target: Number.parseFloat(window.getComputedStyle(segment, "::before").height)
-        };
-      });
-      return {
-        height: element.getBoundingClientRect().height,
-        radius: Number.parseFloat(style.borderTopLeftRadius),
-        border: [style.borderTopWidth, style.borderTopColor],
-        segments
-      };
-    });
-    assert.equal(Math.round(group.height), 40);
-    assert.ok(group.radius >= 20, `the segmented button is a pill (${group.radius}px)`);
-    assert.deepEqual(group.border, ["1px", roles.outline]);
-    const widths = group.segments.map((segment) => segment.width);
-    assert.ok(Math.max(...widths) - Math.min(...widths) <= 1, `equal segments: ${widths.join(", ")}`);
-    // The pill's 1dp outline is inside its 40dp.
-    assert.deepEqual(group.segments.map((segment) => Math.round(segment.height)), [38, 38, 38]);
-    assert.deepEqual(group.segments.map((segment) => segment.target), [48, 48, 48]);
-    assert.deepEqual(group.segments[0], { ...group.segments[0], background: roles["secondary-container"], color: roles["on-secondary-container"], check: true });
-    assert.deepEqual([group.segments[1].background, group.segments[1].check], [transparent, false]);
-    await segmented.getByRole("button", { name: "Month" }).click();
-    // The selected container fades in.
-    await expect.poll(() => segmented.getByRole("button", { name: "Month" }).evaluate((element) =>
-      window.getComputedStyle(element).backgroundColor)).toBe(roles["secondary-container"]);
-    const month = await segmented.getByRole("button", { name: "Month" }).evaluate((element) => ({
-      background: window.getComputedStyle(element).backgroundColor,
-      iconMask: window.getComputedStyle(element.querySelector(".v-btn__prepend .v-icon")).maskImage,
-      glyph: window.getComputedStyle(element.querySelector(".v-btn__prepend svg")).visibility,
-      contentCheck: window.getComputedStyle(element.querySelector(".v-btn__content"), "::before").content
-    }));
-    assert.equal(month.background, roles["secondary-container"]);
-    assert.match(month.iconMask, /svg/u);
-    assert.equal(month.glyph, "hidden");
-    assert.equal(month.contentCheck, "none");
-
-    // Filter chips: 32dp, 8dp corners, an outline-role border unselected, secondary-container with a check selected,
-    // and a 48dp touch target; in a chip group and toggled with aria-pressed alike.
-    const chip = (id) => page.getByTestId(id).evaluate((element) => {
-      const style = window.getComputedStyle(element);
-      const check = window.getComputedStyle(element, "::before");
-      return {
-        height: Math.round(element.getBoundingClientRect().height),
-        radius: style.borderTopLeftRadius,
-        background: style.backgroundColor,
-        border: [style.borderTopWidth, style.borderTopColor],
-        check: Boolean(element.querySelector(".v-chip__filter .v-icon")?.checkVisibility()) ||
-          (check.content !== "none" && check.maskImage.includes("svg")),
-        target: Math.round(Number.parseFloat(window.getComputedStyle(element, "::after").height))
-      };
-    });
-    const selected = { height: 32, radius: "8px", background: roles["secondary-container"], check: true, target: 48 };
-    const unselected = { height: 32, radius: "8px", background: transparent, border: ["1px", roles.outline], check: false, target: 48 };
-    const open = await chip("fixture-chip-open");
-    assert.deepEqual({ ...open, border: undefined }, { ...selected, border: undefined });
-    assert.deepEqual(await chip("fixture-chip-closed"), unselected);
-    const starred = await chip("fixture-pressed-chip");
-    assert.deepEqual({ ...starred, border: undefined }, { ...selected, border: undefined });
-    await page.getByTestId("fixture-pressed-chip").click();
-    await expect(page.getByTestId("fixture-pressed-chip")).toHaveAttribute("aria-pressed", "false");
-    assert.deepEqual(await chip("fixture-pressed-chip"), unselected);
-    const assist = await page.getByTestId("fixture-outlined-chip").evaluate((element) => window.getComputedStyle(element).borderTopColor);
-    assert.equal(assist, roles.outline);
-
-    // Five fixed tabs share a phone's width without a 90dp minimum; tabs whose labels can't fit scroll, uncut.
-    const tabs = (id) => page.getByTestId(id).evaluate((element) => {
-      const container = element.querySelector(".v-slide-group__container");
-      return {
-        overflowing: container.scrollWidth > container.clientWidth + 1,
-        widths: Array.from(element.querySelectorAll(".v-tab")).map((tab) => tab.getBoundingClientRect().width),
-        cut: Array.from(element.querySelectorAll(".v-tab .v-btn__content")).some((label) => label.scrollWidth > label.clientWidth + 1)
-      };
-    });
-    const grow = await tabs("fixture-grow-tabs");
-    assert.equal(grow.overflowing, false, JSON.stringify(grow));
-    assert.ok(Math.max(...grow.widths) - Math.min(...grow.widths) <= 1, `equal tabs: ${grow.widths.join(", ")}`);
-    assert.ok(Math.min(...grow.widths) < 90, `tabs narrower than Vuetify's 90px minimum: ${grow.widths.join(", ")}`);
-    const long = await tabs("fixture-long-tabs");
-    assert.deepEqual([long.overflowing, long.cut], [true, false], JSON.stringify(long));
-
-    // A menu's own list is surface-container at level 2; a list in a rich menu panel is a plain list.
-    const list = (id) => page.getByTestId(id).evaluate((element) => {
-      const style = window.getComputedStyle(element);
-      return { background: style.backgroundColor, shadow: style.boxShadow !== "none" && /[1-9]px/u.test(style.boxShadow) };
-    });
-    await page.getByRole("button", { name: "Plain menu" }).click();
-    assert.deepEqual(await list("fixture-menu-list"), { background: roles["surface-container"], shadow: true });
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Rich menu" }).click();
-    assert.deepEqual(await list("fixture-panel-list"), { background: transparent, shadow: false });
-    await page.keyboard.press("Escape");
-
-    // A disabled filled button is one pill: its state layer, shown at rest, takes the button's corners instead of
-    // reaching out square past them.
-    const disabled = await page.getByTestId("fixture-disabled-button").evaluate((element) => ({
-      radius: window.getComputedStyle(element).borderTopLeftRadius,
-      layers: Array.from(element.querySelectorAll(":scope > .v-btn__overlay, :scope > .v-btn__underlay"))
-        .map((layer) => window.getComputedStyle(layer).borderTopLeftRadius)
-    }));
-    assert.ok(Number.parseFloat(disabled.radius) >= 20, `the disabled button is a pill (${disabled.radius})`);
-    assert.deepEqual(disabled.layers, disabled.layers.map(() => disabled.radius));
-    assert.ok(disabled.layers.length > 0);
-    // Its container is on-surface at 12% and its label at 38%, over the primary its colour gives it.
-    const onSurface = (await readRoleColor(page, "on-surface")).replace(/^rgb\((.*)\)$/u, "$1");
-    assert.deepEqual(
-      await page.getByTestId("fixture-disabled-button").evaluate((element) => [
-        window.getComputedStyle(element).backgroundColor,
-        window.getComputedStyle(element).color
-      ]),
-      [`rgba(${onSurface}, 0.12)`, `rgba(${onSurface}, 0.38)`]
-    );
-
-    // A button to the page above this one isn't active (selected) here.
-    await expect(page.getByTestId("fixture-home-button")).not.toHaveClass(/v-btn--active/u);
-
-    // A pagination's current page is a light activated layer inside its shape, so its number shows.
-    const current = await page.getByTestId("fixture-pagination").locator(".v-pagination__item--is-active .v-btn").evaluate((element) => {
-      const overlay = window.getComputedStyle(element.querySelector(":scope > .v-btn__overlay"));
-      return {
-        opacity: Number.parseFloat(overlay.opacity),
-        radius: overlay.borderTopLeftRadius === window.getComputedStyle(element).borderTopLeftRadius
-      };
-    });
-    assert.ok(current.opacity > 0 && current.opacity <= 0.2, `the current page's layer (${current.opacity})`);
-    assert.equal(current.radius, true);
-
-    // A shown placeholder is on-surface-variant at full strength; a labelled field hides it until active.
-    const placeholder = (id) => page.getByTestId(id).locator("input").evaluate((element) => {
-      const style = window.getComputedStyle(element, "::placeholder");
-      return [style.color, style.opacity];
-    });
-    assert.deepEqual(await placeholder("fixture-placeholder"), [await readRoleColor(page, "on-surface-variant"), "1"]);
-    assert.equal((await placeholder("fixture-labelled"))[1], "0");
-
-    // Cards and expansion panels rest flat; a dialog keeps its level 3.
-    const drawsShadow = (shadow) => shadow !== "none" &&
-      shadow.replace(/rgba?\([^)]*\)/gu, "").split(/[\s,]+/u).some((length) => Number.parseFloat(length) > 0);
-    const shadowOf = (locator) => locator.evaluate((element) => window.getComputedStyle(element).boxShadow);
-    const card = await shadowOf(page.getByTestId("fixture-card"));
-    assert.equal(drawsShadow(card), false, card);
-    const panels = await page.getByTestId("fixture-expansion-panels").evaluate((element) =>
-      Array.from(element.querySelectorAll(".v-expansion-panel, .v-expansion-panel__shadow"))
-        .map((part) => window.getComputedStyle(part).display === "none" ? "none" : window.getComputedStyle(part).boxShadow));
-    assert.deepEqual(panels.map(drawsShadow), panels.map(() => false), JSON.stringify(panels));
-
-    // Dialog actions sit 24dp from the dialog's sides and bottom, 8dp apart, once the dialog has scaled in.
-    await page.getByRole("button", { name: "Open dialog" }).click();
-    const dialog = page.getByTestId("fixture-dialog");
-    await expect(dialog).toBeVisible();
-    const dialogActions = () => dialog.locator(".v-card-actions").evaluate((element) => {
-      const style = window.getComputedStyle(element);
-      const card = element.closest(".v-card").getBoundingClientRect();
-      const buttons = Array.from(element.querySelectorAll(".v-btn")).map((button) => button.getBoundingClientRect());
-      return {
-        padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
-        gap: Math.round(buttons[1].left - buttons[0].right),
-        right: Math.round(card.right - buttons[1].right),
-        bottom: Math.round(card.bottom - buttons[1].bottom)
-      };
-    });
-    await expect.poll(dialogActions).toEqual({ padding: ["0px", "24px", "24px", "24px"], gap: 8, right: 24, bottom: 24 });
-    const dialogShadow = await shadowOf(dialog);
-    assert.equal(drawsShadow(dialogShadow), true, dialogShadow);
-    await page.close();
-  } finally {
-    await browser?.close();
-    await stopProcess(vite);
+test("segmented buttons, filter chips, fixed tabs, menus and dialog actions take Material 3's shapes and colours", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/home/components");
+  const roles = {};
+  for (const role of ["outline", "secondary-container", "on-secondary-container", "surface-container"]) {
+    roles[role] = await readRoleColor(page, role);
   }
+  const transparent = "rgba(0, 0, 0, 0)";
+
+  // The segmented button: a 40dp pill in the outline role, equal segments with 48dp touch targets, the selected one
+  // in secondary-container leading with a check, which replaces a segment's own icon.
+  const segmented = page.getByTestId("fixture-segmented");
+  const group = await segmented.evaluate((element) => {
+    const style = window.getComputedStyle(element);
+    const segments = Array.from(element.querySelectorAll(":scope > .v-btn")).map((segment) => {
+      const segmentStyle = window.getComputedStyle(segment);
+      const check = window.getComputedStyle(segment.querySelector(".v-btn__content"), "::before");
+      return {
+        width: segment.getBoundingClientRect().width,
+        height: segment.getBoundingClientRect().height,
+        background: segmentStyle.backgroundColor,
+        color: segmentStyle.color,
+        check: check.content !== "none" && check.maskImage.includes("svg"),
+        target: Number.parseFloat(window.getComputedStyle(segment, "::before").height)
+      };
+    });
+    return {
+      height: element.getBoundingClientRect().height,
+      radius: Number.parseFloat(style.borderTopLeftRadius),
+      border: [style.borderTopWidth, style.borderTopColor],
+      segments
+    };
+  });
+  assert.equal(Math.round(group.height), 40);
+  assert.ok(group.radius >= 20, `the segmented button is a pill (${group.radius}px)`);
+  assert.deepEqual(group.border, ["1px", roles.outline]);
+  const widths = group.segments.map((segment) => segment.width);
+  assert.ok(Math.max(...widths) - Math.min(...widths) <= 1, `equal segments: ${widths.join(", ")}`);
+  // The pill's 1dp outline is inside its 40dp.
+  assert.deepEqual(group.segments.map((segment) => Math.round(segment.height)), [38, 38, 38]);
+  assert.deepEqual(group.segments.map((segment) => segment.target), [48, 48, 48]);
+  assert.deepEqual(group.segments[0], { ...group.segments[0], background: roles["secondary-container"], color: roles["on-secondary-container"], check: true });
+  assert.deepEqual([group.segments[1].background, group.segments[1].check], [transparent, false]);
+  await segmented.getByRole("button", { name: "Month" }).click();
+  // The selected container fades in.
+  await expect.poll(() => segmented.getByRole("button", { name: "Month" }).evaluate((element) =>
+    window.getComputedStyle(element).backgroundColor)).toBe(roles["secondary-container"]);
+  const month = await segmented.getByRole("button", { name: "Month" }).evaluate((element) => ({
+    background: window.getComputedStyle(element).backgroundColor,
+    iconMask: window.getComputedStyle(element.querySelector(".v-btn__prepend .v-icon")).maskImage,
+    glyph: window.getComputedStyle(element.querySelector(".v-btn__prepend svg")).visibility,
+    contentCheck: window.getComputedStyle(element.querySelector(".v-btn__content"), "::before").content
+  }));
+  assert.equal(month.background, roles["secondary-container"]);
+  assert.match(month.iconMask, /svg/u);
+  assert.equal(month.glyph, "hidden");
+  assert.equal(month.contentCheck, "none");
+
+  // Filter chips: 32dp, 8dp corners, an outline-role border unselected, secondary-container with a check selected,
+  // and a 48dp touch target; in a chip group and toggled with aria-pressed alike.
+  const chip = (id) => page.getByTestId(id).evaluate((element) => {
+    const style = window.getComputedStyle(element);
+    const check = window.getComputedStyle(element, "::before");
+    return {
+      height: Math.round(element.getBoundingClientRect().height),
+      radius: style.borderTopLeftRadius,
+      background: style.backgroundColor,
+      border: [style.borderTopWidth, style.borderTopColor],
+      check: Boolean(element.querySelector(".v-chip__filter .v-icon")?.checkVisibility()) ||
+        (check.content !== "none" && check.maskImage.includes("svg")),
+      target: Math.round(Number.parseFloat(window.getComputedStyle(element, "::after").height))
+    };
+  });
+  const selected = { height: 32, radius: "8px", background: roles["secondary-container"], check: true, target: 48 };
+  const unselected = { height: 32, radius: "8px", background: transparent, border: ["1px", roles.outline], check: false, target: 48 };
+  const open = await chip("fixture-chip-open");
+  assert.deepEqual({ ...open, border: undefined }, { ...selected, border: undefined });
+  assert.deepEqual(await chip("fixture-chip-closed"), unselected);
+  const starred = await chip("fixture-pressed-chip");
+  assert.deepEqual({ ...starred, border: undefined }, { ...selected, border: undefined });
+  await page.getByTestId("fixture-pressed-chip").click();
+  await expect(page.getByTestId("fixture-pressed-chip")).toHaveAttribute("aria-pressed", "false");
+  assert.deepEqual(await chip("fixture-pressed-chip"), unselected);
+  const assist = await page.getByTestId("fixture-outlined-chip").evaluate((element) => window.getComputedStyle(element).borderTopColor);
+  assert.equal(assist, roles.outline);
+
+  // Five fixed tabs share a phone's width without a 90dp minimum; tabs whose labels can't fit scroll, uncut.
+  const tabs = (id) => page.getByTestId(id).evaluate((element) => {
+    const container = element.querySelector(".v-slide-group__container");
+    return {
+      overflowing: container.scrollWidth > container.clientWidth + 1,
+      widths: Array.from(element.querySelectorAll(".v-tab")).map((tab) => tab.getBoundingClientRect().width),
+      cut: Array.from(element.querySelectorAll(".v-tab .v-btn__content")).some((label) => label.scrollWidth > label.clientWidth + 1)
+    };
+  });
+  const grow = await tabs("fixture-grow-tabs");
+  assert.equal(grow.overflowing, false, JSON.stringify(grow));
+  assert.ok(Math.max(...grow.widths) - Math.min(...grow.widths) <= 1, `equal tabs: ${grow.widths.join(", ")}`);
+  assert.ok(Math.min(...grow.widths) < 90, `tabs narrower than Vuetify's 90px minimum: ${grow.widths.join(", ")}`);
+  const long = await tabs("fixture-long-tabs");
+  assert.deepEqual([long.overflowing, long.cut], [true, false], JSON.stringify(long));
+
+  // A menu's own list is surface-container at level 2; a list in a rich menu panel is a plain list.
+  const list = (id) => page.getByTestId(id).evaluate((element) => {
+    const style = window.getComputedStyle(element);
+    return { background: style.backgroundColor, shadow: style.boxShadow !== "none" && /[1-9]px/u.test(style.boxShadow) };
+  });
+  await page.getByRole("button", { name: "Plain menu" }).click();
+  assert.deepEqual(await list("fixture-menu-list"), { background: roles["surface-container"], shadow: true });
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Rich menu" }).click();
+  assert.deepEqual(await list("fixture-panel-list"), { background: transparent, shadow: false });
+  await page.keyboard.press("Escape");
+
+  // A disabled filled button is one pill: its state layer, shown at rest, takes the button's corners instead of
+  // reaching out square past them.
+  const disabled = await page.getByTestId("fixture-disabled-button").evaluate((element) => ({
+    radius: window.getComputedStyle(element).borderTopLeftRadius,
+    layers: Array.from(element.querySelectorAll(":scope > .v-btn__overlay, :scope > .v-btn__underlay"))
+      .map((layer) => window.getComputedStyle(layer).borderTopLeftRadius)
+  }));
+  assert.ok(Number.parseFloat(disabled.radius) >= 20, `the disabled button is a pill (${disabled.radius})`);
+  assert.deepEqual(disabled.layers, disabled.layers.map(() => disabled.radius));
+  assert.ok(disabled.layers.length > 0);
+  // Its container is on-surface at 12% and its label at 38%, over the primary its colour gives it.
+  const onSurface = (await readRoleColor(page, "on-surface")).replace(/^rgb\((.*)\)$/u, "$1");
+  assert.deepEqual(
+    await page.getByTestId("fixture-disabled-button").evaluate((element) => [
+      window.getComputedStyle(element).backgroundColor,
+      window.getComputedStyle(element).color
+    ]),
+    [`rgba(${onSurface}, 0.12)`, `rgba(${onSurface}, 0.38)`]
+  );
+
+  // A button to the page above this one isn't active (selected) here.
+  await expect(page.getByTestId("fixture-home-button")).not.toHaveClass(/v-btn--active/u);
+
+  // A pagination's current page is a light activated layer inside its shape, so its number shows.
+  const current = await page.getByTestId("fixture-pagination").locator(".v-pagination__item--is-active .v-btn").evaluate((element) => {
+    const overlay = window.getComputedStyle(element.querySelector(":scope > .v-btn__overlay"));
+    return {
+      opacity: Number.parseFloat(overlay.opacity),
+      radius: overlay.borderTopLeftRadius === window.getComputedStyle(element).borderTopLeftRadius
+    };
+  });
+  assert.ok(current.opacity > 0 && current.opacity <= 0.2, `the current page's layer (${current.opacity})`);
+  assert.equal(current.radius, true);
+
+  // A shown placeholder is on-surface-variant at full strength; a labelled field hides it until active.
+  const placeholder = (id) => page.getByTestId(id).locator("input").evaluate((element) => {
+    const style = window.getComputedStyle(element, "::placeholder");
+    return [style.color, style.opacity];
+  });
+  assert.deepEqual(await placeholder("fixture-placeholder"), [await readRoleColor(page, "on-surface-variant"), "1"]);
+  assert.equal((await placeholder("fixture-labelled"))[1], "0");
+
+  // Cards and expansion panels rest flat; a dialog keeps its level 3.
+  const drawsShadow = (shadow) => shadow !== "none" &&
+    shadow.replace(/rgba?\([^)]*\)/gu, "").split(/[\s,]+/u).some((length) => Number.parseFloat(length) > 0);
+  const shadowOf = (locator) => locator.evaluate((element) => window.getComputedStyle(element).boxShadow);
+  const card = await shadowOf(page.getByTestId("fixture-card"));
+  assert.equal(drawsShadow(card), false, card);
+  const panels = await page.getByTestId("fixture-expansion-panels").evaluate((element) =>
+    Array.from(element.querySelectorAll(".v-expansion-panel, .v-expansion-panel__shadow"))
+      .map((part) => window.getComputedStyle(part).display === "none" ? "none" : window.getComputedStyle(part).boxShadow));
+  assert.deepEqual(panels.map(drawsShadow), panels.map(() => false), JSON.stringify(panels));
+
+  // Dialog actions sit 24dp from the dialog's sides and bottom, 8dp apart, once the dialog has scaled in.
+  await page.getByRole("button", { name: "Open dialog" }).click();
+  const dialog = page.getByTestId("fixture-dialog");
+  await expect(dialog).toBeVisible();
+  const dialogActions = () => dialog.locator(".v-card-actions").evaluate((element) => {
+    const style = window.getComputedStyle(element);
+    const card = element.closest(".v-card").getBoundingClientRect();
+    const buttons = Array.from(element.querySelectorAll(".v-btn")).map((button) => button.getBoundingClientRect());
+    return {
+      padding: [style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft],
+      gap: Math.round(buttons[1].left - buttons[0].right),
+      right: Math.round(card.right - buttons[1].right),
+      bottom: Math.round(card.bottom - buttons[1].bottom)
+    };
+  });
+  await expect.poll(dialogActions).toEqual({ padding: ["0px", "24px", "24px", "24px"], gap: 8, right: 24, bottom: 24 });
+  const dialogShadow = await shadowOf(dialog);
+  assert.equal(drawsShadow(dialogShadow), true, dialogShadow);
 });
 
 // A rail label wraps only between words, to two lines at most, as Material 3's rail labels do: a word wider than the
 // rail ends in an ellipsis instead of breaking in two, and a label that needs a third line ends its second in one.
-test("rail labels wrap only between words, and a word wider than the rail ends in an ellipsis, at the rail's default and a narrow width", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 768, height: 1024 } });
+test("rail labels wrap only between words, and a word wider than the rail ends in an ellipsis, at the rail's default and a narrow width", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 768, height: 1024 });
   for (const railWidth of [80, 56]) {
     await page.goto(`/w/acme/admin/bookings?theme=light&railWidth=${railWidth}`);
     const rail = page.getByTestId("jskit-shell-rail");
@@ -2342,5 +2165,4 @@ test("rail labels wrap only between words, and a word wider than the rail ends i
     const long = await layout("Quarterly performance and planning");
     assert.deepEqual({ ...long, tooWide: [] }, { lines: 2, split: [], tooWide: [], ellipsis: true, inside: true }, `a label that needs three lines ${at}`);
   }
-  await page.close();
 });

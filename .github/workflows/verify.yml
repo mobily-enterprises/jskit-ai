@@ -141,11 +141,12 @@ jobs:
         run: npx playwright test --grep @assistant-runtime-browser-integration
 
       - name: Verify the adaptive shell, the inert page behind a dialog, pending actions' focus, the environment banner and the production build
-        env:
-          JSKIT_SHELL_WEB_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @shell-web-browser-integration
 
-      - name: Verify the Material 3 baselines
+      - name: Verify shell-web's Material 3 baselines
+        run: npx playwright test --grep @material-baselines
+
+      - name: Verify the CRUD screens' Material 3 baselines
         env:
           JSKIT_MATERIAL_BASELINES: "1"
         run: npm run test:browser:node

@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // An app gives a shell piece a class and styles that class in its own scoped styles, as public Vibe64's layout and
 // project page do with the page title. Vue gives a component's root the scope of each template that renders it, so
@@ -11,18 +9,13 @@ import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.
 // title's row came round it (shell-web 0.2.64), and a menu link gives them to its link, which a list item came to hold.
 // Each must give that element the scope Vue gives its root, or the app's rules never reach it: public's phone title lost
 // its inset that way.
-const SKIP = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1"
-  ? false
-  : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1 to check an app's own styles on the shell's pieces";
+const options = { tag: "@shell-web-browser-integration" };
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 
-test("an app's scoped rules for a class it gives the page title or a menu link reach the title's h1 and the link", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 } });
+test("an app's scoped rules for a class it gives the page title or a menu link reach the title's h1 and the link", options, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   // The fixture's /styled page (StyledPiecesPage.vue) draws its own bar with the app's title component

@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // A page's navigation can depend on context an application loads after the page opens, such as the permissions of a
 // session of its own (mobilynet's console merges its staff permissions once its console session arrives). ShellLayout
@@ -14,11 +11,11 @@ import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.
 // session's permissions after it opens; each case holds that response, so they arrive late on purpose, records where
 // each target is first seen, lets the response go, clicks at once where the target was first seen, and checks that
 // nothing moved once seen and that the click reached the target.
-const SKIP = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1"
-  ? false
-  : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1 to check the shell's navigation never moves the page under a person's pointer";
+test.describe.configure({ timeout: 90_000 });
+const options = { tag: "@shell-web-browser-integration" };
+const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/adaptive-shell");
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT, configFile: "vite.config.mjs" } });
 const EXPANDED = Object.freeze({ width: 1280, height: 900 });
 const MEDIUM = Object.freeze({ width: 768, height: 1024 });
 const COMPACT = Object.freeze({ width: 390, height: 844 });
@@ -91,9 +88,8 @@ const places = (page) => page.evaluate(() => globalThis.__shellPlaces);
 // Opens `url` with the console session's response held until `release()`, which answers it with `permissions` once the
 // page's fonts are in, as they usually are by then: so these cases are about the session, and the font cases below about
 // the font.
-async function openHeld(t, { viewport, url = "/console/builds", targets, permissions = ALL_PERMISSIONS }) {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
+async function openHeld(page, { viewport, url = "/console/builds", targets, permissions = ALL_PERMISSIONS }) {
+  await page.setViewportSize(viewport);
   await page.addInitScript(watchPlaces, Object.fromEntries(targets.map((name) => [name, TARGETS[name]])));
   let release = () => {};
   const held = new Promise((resolve) => {
@@ -114,7 +110,6 @@ async function openHeld(t, { viewport, url = "/console/builds", targets, permiss
   // The page as it is drawn while the session is held, for a few frames.
   await frames(page, 5);
   return {
-    page,
     async release() {
       await page.evaluate(() => document.fonts.ready.then(() => true));
       release();
@@ -124,9 +119,8 @@ async function openHeld(t, { viewport, url = "/console/builds", targets, permiss
 
 // Opens /home at the expanded size, its drawer fitted to its labels, with Roboto Flex held until `releaseFonts()`
 // (`fonts: "held"`) or failed at once (`fonts: "failed"`); either way the page never gets it.
-async function openHome(t, { fonts, targets }) {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: EXPANDED });
+async function openHome(page, { fonts, targets }) {
+  await page.setViewportSize(EXPANDED);
   await page.addInitScript(watchPlaces, Object.fromEntries(targets.map((name) => [name, TARGETS[name]])));
   let releaseFonts = () => {};
   const held = new Promise((resolve) => {
@@ -147,7 +141,7 @@ async function openHome(t, { fonts, targets }) {
   await page.goto("/home", { waitUntil: "domcontentloaded" });
   const fontAskedAt = await fontAsked;
   await expect(page.getByTestId("jskit-shell-drawer")).toHaveAttribute("data-drawer-width-mode", "content");
-  return { page, fontAskedAt, releaseFonts };
+  return { fontAskedAt, releaseFonts };
 }
 
 // Clicks at once at the middle of where `name` was first seen, as a person who aimed at it then does; `timeout` is how
@@ -192,12 +186,9 @@ async function assertNothingMoved(page, { targets, clicked, point }) {
   assert.deepEqual(problems, []);
 }
 
-test("expanded window: the drawer a late session brings never moves the content or the title, nor takes their click", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("expanded window: the drawer a late session brings never moves the content or the title, nor takes their click", options, async ({ page }) => {
   const targets = ["builds", "title"];
-  const { page, release } = await openHeld(t, { viewport: EXPANDED, targets });
+  const { release } = await openHeld(page, { viewport: EXPANDED, targets });
   // Until the session answers, the console has only its Console entry: no drawer, and no destination it may not use.
   await expect(page.getByTestId("jskit-shell-drawer")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Machines" })).toHaveCount(0);
@@ -211,12 +202,9 @@ test("expanded window: the drawer a late session brings never moves the content 
   await assertNothingMoved(page, { targets, clicked: "builds", point });
 });
 
-test("medium window: the navigation rail a late session brings never moves the content or the title, nor takes their click", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("medium window: the navigation rail a late session brings never moves the content or the title, nor takes their click", options, async ({ page }) => {
   const targets = ["builds", "title"];
-  const { page, release } = await openHeld(t, { viewport: MEDIUM, targets });
+  const { release } = await openHeld(page, { viewport: MEDIUM, targets });
   await expect(page.getByTestId("jskit-shell-rail")).toHaveCount(0);
 
   await release();
@@ -228,12 +216,9 @@ test("medium window: the navigation rail a late session brings never moves the c
   await assertNothingMoved(page, { targets, clicked: "builds", point });
 });
 
-test("compact window: the navigation bar and the app bar's menu control a late session brings never move the FAB, the title or the content, nor take the FAB's click", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("compact window: the navigation bar and the app bar's menu control a late session brings never move the FAB, the title or the content, nor take the FAB's click", options, async ({ page }) => {
   const targets = ["newBuild", "title", "builds"];
-  const { page, release } = await openHeld(t, { viewport: COMPACT, targets });
+  const { release } = await openHeld(page, { viewport: COMPACT, targets });
   await expect(page.getByTestId("jskit-shell-bottom-nav")).toHaveCount(0);
   await expect(page.getByTestId("jskit-shell-nav-toggle")).toHaveCount(0);
 
@@ -247,12 +232,9 @@ test("compact window: the navigation bar and the app bar's menu control a late s
   await assertNothingMoved(page, { targets, clicked: "newBuild", point });
 });
 
-test("a late session that grants none of the console's destinations leaves the page without navigation, where it showed", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("a late session that grants none of the console's destinations leaves the page without navigation, where it showed", options, async ({ page }) => {
   const targets = ["builds", "title"];
-  const { page, release } = await openHeld(t, { viewport: EXPANDED, targets, permissions: [] });
+  const { release } = await openHeld(page, { viewport: EXPANDED, targets, permissions: [] });
 
   await release();
   const point = await clickWhereFirstSeen(page, "builds");
@@ -264,12 +246,8 @@ test("a late session that grants none of the console's destinations leaves the p
   await assertNothingMoved(page, { targets, clicked: "builds", point });
 });
 
-test("the shell's typeface is asked for before the shell mounts, so it is usually in by the time the shell shows", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: EXPANDED });
+test("the shell's typeface is asked for before the shell mounts, so it is usually in by the time the shell shows", options, async ({ page }) => {
+  await page.setViewportSize(EXPANDED);
   await page.goto("/home");
   await expect(page.getByTestId("jskit-shell-drawer")).toBeVisible();
   await page.evaluate(() => document.fonts.ready.then(() => true));
@@ -284,7 +262,7 @@ test("the shell's typeface is asked for before the shell mounts, so it is usuall
     return { ...window.__fixtureMount, askedAt: asked.length > 0 ? Math.min(...asked) : null };
   });
   assert.ok(askedAt !== null, "the page never asked for Roboto Flex");
-  t.diagnostic(`Roboto Flex first asked for ${Math.round(askedAt - mount.at)} ms from the shell's mount; its faces then: ${mount.robotoFlex.join(", ")}`);
+  await diagnostic(`Roboto Flex first asked for ${Math.round(askedAt - mount.at)} ms from the shell's mount; its faces then: ${mount.robotoFlex.join(", ")}`);
 
   assert.ok(
     mount.robotoFlex.some((status) => status === "loading" || status === "loaded"),
@@ -293,13 +271,10 @@ test("the shell's typeface is asked for before the shell mounts, so it is usuall
   assert.ok(askedAt < mount.at, `Roboto Flex was first asked for ${Math.round(askedAt - mount.at)} ms after the shell mounted`);
 });
 
-test("a page whose navigation is ready as it opens shows its content and title where they stay, its drawer fitted", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("a page whose navigation is ready as it opens shows its content and title where they stay, its drawer fitted", options, async ({ page }) => {
   const targets = ["validate", "title"];
   // Roboto Flex is held throughout, so the drawer's fit is what the case checks, whenever the font would come.
-  const { page, releaseFonts } = await openHome(t, { fonts: "held", targets });
+  const { releaseFonts } = await openHome(page, { fonts: "held", targets });
   try {
     const point = await clickWhereFirstSeen(page, "validate");
     await settle(page);
@@ -310,18 +285,15 @@ test("a page whose navigation is ready as it opens shows its content and title w
   }
 });
 
-test("a page whose typeface is slow shows in the fallback font within the shell's short wait for it, and nothing moves while the font is held", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("a page whose typeface is slow shows in the fallback font within the shell's short wait for it, and nothing moves while the font is held", options, async ({ page }) => {
   const targets = ["validate", "title"];
-  const { page, fontAskedAt, releaseFonts } = await openHome(t, { fonts: "held", targets });
+  const { fontAskedAt, releaseFonts } = await openHome(page, { fonts: "held", targets });
   try {
     // Seen while the font is still held, well within the 3 s a slow connection takes.
     const point = await clickWhereFirstSeen(page, "validate", { timeout: SLOW_FONT_MS - 1_000 });
     const { first } = await places(page);
     const mountedAt = await page.evaluate(() => window.__fixtureMount.at);
-    t.diagnostic(`content first seen ${Math.round(first.validate.at - mountedAt)} ms after the shell mounted, Roboto Flex held`);
+    await diagnostic(`content first seen ${Math.round(first.validate.at - mountedAt)} ms after the shell mounted, Roboto Flex held`);
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, fontAskedAt + SLOW_FONT_MS - Date.now())));
     await settle(page);
 
@@ -331,12 +303,9 @@ test("a page whose typeface is slow shows in the fallback font within the shell'
   }
 });
 
-test("a page whose typeface fails shows in the fallback font, and nothing moves", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
+test("a page whose typeface fails shows in the fallback font, and nothing moves", options, async ({ page }) => {
   const targets = ["validate", "title"];
-  const { page } = await openHome(t, { fonts: "failed", targets });
+  await openHome(page, { fonts: "failed", targets });
   const point = await clickWhereFirstSeen(page, "validate");
   await settle(page);
 
@@ -360,15 +329,13 @@ function recordHeldExtras() {
   observer.observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 }
 
-async function openSettled(t, viewport) {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
+async function openSettled(page, viewport) {
+  await page.setViewportSize(viewport);
   await page.addInitScript(recordHeldExtras);
   await page.goto("/home");
   await page.waitForFunction(() => document.querySelector("[data-shell-page]") &&
     !document.querySelector(".shell-layout--waiting, .shell-layout--placing"));
   await settle(page);
-  return page;
 }
 
 // Whether the element with `testId` is shown and on screen: displayed, not transparent, and inside the window.
@@ -378,11 +345,8 @@ const shownOnScreen = (page, testId) => page.getByTestId(testId).evaluate((eleme
     box.width > 0 && box.left < window.innerWidth && box.right > 0;
 });
 
-test("the supporting side panel, closed and inert as the shell settles, opens over the settled page and its close button takes a click", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  const page = await openSettled(t, EXPANDED);
+test("the supporting side panel, closed and inert as the shell settles, opens over the settled page and its close button takes a click", options, async ({ page }) => {
+  await openSettled(page, EXPANDED);
   const held = await page.evaluate(() => globalThis.__heldExtras);
   assert.equal(held.panel?.inert, true, `the side panel was not inert as the shell settled: ${JSON.stringify(held)}`);
   assert.ok(held.panel.left >= held.panel.viewport, `the side panel was on screen as the shell settled: ${JSON.stringify(held)}`);
@@ -398,11 +362,8 @@ test("the supporting side panel, closed and inert as the shell settles, opens ov
   assert.equal(await shownOnScreen(page, "jskit-shell-supporting-side-panel"), false, "the side panel's close button did not close it");
 });
 
-test("the pull-to-refresh indicator, absent as the shell settles, shows over the settled page and its pull refreshes it", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  const page = await openSettled(t, COMPACT);
+test("the pull-to-refresh indicator, absent as the shell settles, shows over the settled page and its pull refreshes it", options, async ({ page }) => {
+  await openSettled(page, COMPACT);
   const held = await page.evaluate(() => globalThis.__heldExtras);
   assert.equal(held.pullIndicator, false, `the pull-to-refresh indicator was on the page as the shell settled: ${JSON.stringify(held)}`);
   let refreshes = 0;

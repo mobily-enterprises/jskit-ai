@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
-import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/adaptive-shell");
-const RUN_BROWSER_TEST = process.env.JSKIT_SHELL_WEB_BROWSER_INTEGRATION === "1";
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
+test.describe.configure({ timeout: 90_000 });
+const options = { tag: "@shell-web-browser-integration" };
 // The room an expanded or large bar leaves its title before a page action folds (appBarWidths.js).
 const WIDE_TITLE_FLOOR = 200;
 // An app's record page beside Material 3's 360dp drawer, with tools, a status and an account with a long name.
@@ -21,14 +20,6 @@ const LONG_TITLE = "Quarterly statements for every supplier by site";
 // (its assistant, notifications, invites, admin cog, live updates and the account).
 const NEW_RECORD = `/home/review?new=Document&title=New%20Document&topRight=6&drawerWidth=304&account=${encodeURIComponent(NAME)}`;
 const APP_ITEMS = ["Assistant", "Notifications", "Invites", "Admin", "Live updates", "Account"];
-
-async function startFixture(t) {
-  const vite = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  t.after(() => stopProcess(vite));
-  const browser = await chromium.launch(createChromiumLaunchOptions());
-  t.after(() => browser.close());
-  return { vite, browser };
-}
 
 // What the review page's bar draws: whether its row overflows; the account's name or its round button's name; the page
 // actions in the bar, and those the bar clips; the bar's own items in the bar and in the menu; the title's box and its
@@ -75,13 +66,8 @@ async function settledBar(page, at) {
   return again;
 }
 
-test("beside an open drawer in a 900px window, the bar gives up the account's name before a page action folds, and a wide window shows it again", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 900, height: 900 } });
-  t.after(() => page.close());
+test("beside an open drawer in a 900px window, the bar gives up the account's name before a page action folds, and a wide window shows it again", options, async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 900 });
   await page.goto(REVIEW);
   await expect(page.getByTestId("jskit-shell-app-bar")).toHaveAttribute("data-size-class", "expanded");
   await expect(page.getByTestId("jskit-shell-drawer")).toHaveAttribute("data-presentation", "drawer");
@@ -119,13 +105,8 @@ test("beside an open drawer in a 900px window, the bar gives up the account's na
   assert.deepEqual({ ...again, labelChanges: 0 }, { ...narrow, labelChanges: 0 }, "900px again");
 });
 
-test("a page's way out never folds: beside its register in a 596px bar, Close stays whole in the bar and the bar's own items move into More actions instead", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 900, height: 700 } });
-  t.after(() => page.close());
+test("a page's way out never folds: beside its register in a 596px bar, Close stays whole in the bar and the bar's own items move into More actions instead", options, async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 700 });
   await page.goto(NEW_RECORD);
   await expect(page.getByTestId("jskit-shell-app-bar")).toHaveAttribute("data-size-class", "expanded");
   await expect(page.getByTestId("jskit-shell-drawer")).toHaveAttribute("data-presentation", "drawer");
@@ -165,13 +146,8 @@ test("a page's way out never folds: beside its register in a 596px bar, Close st
   await page.keyboard.press("Escape");
 });
 
-test("a medium bar folds its page actions, then moves its own items into More actions, farthest from the corner first, to keep its whole title", {
-  skip: RUN_BROWSER_TEST ? false : "set JSKIT_SHELL_WEB_BROWSER_INTEGRATION=1",
-  timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await startFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 768, height: 1024 } });
-  t.after(() => page.close());
+test("a medium bar folds its page actions, then moves its own items into More actions, farthest from the corner first, to keep its whole title", options, async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto(`${REVIEW}&title=${encodeURIComponent(LONG_TITLE)}`);
   await expect(page.getByTestId("jskit-shell-app-bar")).toHaveAttribute("data-size-class", "medium");
   await expect(page.getByTestId("jskit-shell-page-title")).toHaveText(LONG_TITLE);
