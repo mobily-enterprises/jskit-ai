@@ -6,7 +6,7 @@
   "release": {
     "packages": {
       "@jskit-ai/agent": "0.1.9",
-      "@jskit-ai/agent-docs": "0.1.405",
+      "@jskit-ai/agent-docs": "0.1.406",
       "@jskit-ai/agent-runtime": "0.1.68",
       "@jskit-ai/architecture-inspector": "0.1.44",
       "@jskit-ai/assistant-core": "0.2.125",
@@ -33,7 +33,7 @@
       "@jskit-ai/database-runtime-postgres": "0.1.301",
       "@jskit-ai/http-runtime": "0.2.47",
       "@jskit-ai/http-web": "0.2.88",
-      "@jskit-ai/jskit-catalog": "0.2.157",
+      "@jskit-ai/jskit-catalog": "0.2.158",
       "@jskit-ai/kernel": "0.2.45",
       "@jskit-ai/material-web": "0.1.21",
       "@jskit-ai/mobile-capacitor": "0.2.77",
@@ -42,7 +42,7 @@
       "@jskit-ai/payments-core": "0.2.63",
       "@jskit-ai/payments-web": "0.2.46",
       "@jskit-ai/push-core": "0.1.7",
-      "@jskit-ai/push-web": "0.1.7",
+      "@jskit-ai/push-web": "0.1.8",
       "@jskit-ai/realtime": "0.2.81",
       "@jskit-ai/release": "0.1.22",
       "@jskit-ai/resource-core": "0.1.236",
@@ -52,8 +52,8 @@
       "@jskit-ai/rewarded-web": "0.2.107",
       "@jskit-ai/shell-web": "0.2.77",
       "@jskit-ai/storage-runtime": "0.1.291",
-      "@jskit-ai/store-purchases-core": "0.1.6",
-      "@jskit-ai/store-purchases-web": "0.1.6",
+      "@jskit-ai/store-purchases-core": "0.1.7",
+      "@jskit-ai/store-purchases-web": "0.1.7",
       "@jskit-ai/uploads-image-web": "0.2.46",
       "@jskit-ai/uploads-runtime": "0.2.45",
       "@jskit-ai/users-core": "0.2.90",
@@ -2622,7 +2622,7 @@
     },
     {
       "packageId": "@jskit-ai/push-web",
-      "version": "0.1.7",
+      "version": "0.1.8",
       "description": "Notifications on the client: registers this browser or phone with push-core, shows the notification settings, and opens a tapped notification's page.",
       "jskit": {
         "kind": "runtime",
@@ -3581,7 +3581,7 @@
     },
     {
       "packageId": "@jskit-ai/store-purchases-core",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "description": "App Store and Google Play purchases confirmed by JSKIT's own server, recorded in a money ledger and granted into payments-core, with refunds taken back and reports reconciled.",
       "jskit": {
         "kind": "runtime",
@@ -3677,7 +3677,7 @@
     },
     {
       "packageId": "@jskit-ai/store-purchases-web",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "description": "App Store and Google Play purchases in the app: the store's own prices, buying with the server's intent, restoring, and every transaction confirmed by the server before it is finished.",
       "jskit": {
         "kind": "runtime",
@@ -3722,7 +3722,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/store-purchases-core": "0.1.6"
+          "@jskit-ai/store-purchases-core": "0.1.7"
         },
         "peerDependencies": {
           "@capgo/native-purchases": "^9.0.0",
