@@ -1,15 +1,23 @@
 import process from "node:process";
 import { defineConfig } from "@playwright/test";
-import { browserTestConfig } from "./tooling/jskit-catalog/scripts/browser-tests.mjs";
+import { browserTestConfig } from "@jskit-ai/jskit-catalog/browser-tests";
+import { useTestAppEnvironment } from "./tooling/jskit-catalog/scripts/testing/environment.mjs";
+import { fixtureHostServer } from "./tooling/testUtils/fixtureHostSettings.mjs";
 import { nodeBrowserTestFiles } from "./scripts/test-browser.mjs";
 
 // JSKIT's own browser tests: every package's `test/*.browser.test.js` Playwright spec, with an app's configuration
-// (`browserTestConfig()`: its workers, time bounds, trace and slowest-tests report), except that each spec file serves
-// the fixture app it tests (`server: null`, and tooling/testUtils/browserTest.mjs's `fixtureApp`) instead of reaching
-// one app server. A spec's tag names its CI group: `npx playwright test --grep @shell-web-browser-integration`.
-// PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH runs another Chromium build than Playwright's own.
+// (`browserTestConfig()`). Its server is JSKIT's fixture host (tooling/testUtils/fixtureHost.mjs), one per worker as an
+// app's servers are, which serves each spec file the fixture app it names (tooling/testUtils/browserTest.mjs's
+// `fixtureApp`) and builds each one itself, on its first use; with PLAYWRIGHT_BASE_URL, a managed target's
+// (genesis/stack.md's `test-app`, `jskit browser-test-server`). A spec's tag names its CI group:
+// `npx playwright test --grep @shell-web-browser-integration`. PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH runs another
+// Chromium build than Playwright's own.
 const executablePath = String(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || "").trim();
-const config = browserTestConfig({ testDir: "./packages", server: null });
+// The run and each of its workers (which load this config again) run as APP_ENV=test, LOG_LEVEL=warn unless set, as
+// every `jskit test` file does, so a spec builds or runs a JSKIT app as a test; the fixture hosts are browserTestConfig()'s
+// servers, which get it too.
+useTestAppEnvironment(process.env, "JSKIT's browser tests");
+const config = browserTestConfig({ testDir: "./packages", ...fixtureHostServer });
 
 export default defineConfig({
   ...config,

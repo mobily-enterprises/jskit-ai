@@ -1,14 +1,21 @@
 import { test as base } from "@playwright/test";
 import { expect, expectMenuClosed } from "./browserExpect.mjs";
-import { FIXTURE_SERVER_START_TIMEOUT_MS, startViteFixture, stopProcess } from "./fixtureServer.mjs";
+import { FIXTURE_OUTPUT_PATH, FIXTURE_SELECT_PATH } from "./fixtureHostSettings.mjs";
+import { FIXTURE_SERVER_START_TIMEOUT_MS } from "./fixtureServer.mjs";
 
 // JSKIT's own browser tests (`*.browser.test.js`) are Playwright specs, run by the repository's playwright.config.mjs,
-// which is an app's `browserTestConfig()` with `server: null`: an app's specs reach the app its config starts, while a
-// JSKIT package's specs each serve the fixture app they test. A spec file names it once, with
-// `test.use({ fixtureApp: { fixtureRoot } })` (startViteFixture's options); Playwright starts it once per worker, before
-// the file's first test and outside every test's time limit, gives it to the tests as `vite` (`baseURL`, `port`,
-// `readOutput()`), makes its URL the tests' `baseURL`, so `page.goto("/")` opens it, and stops it when the worker ends.
-// Files with different fixture apps never share a worker, so each worker serves one.
+// which is an app's `browserTestConfig()` whose server is JSKIT's fixture host (fixtureHost.mjs): one per worker,
+// started as an app's servers are, or a managed target's (genesis/stack.md's `test-app`). A spec file names the fixture
+// app it tests once, with `test.use({ fixtureApp: { fixtureRoot } })` (startViteFixture's options: `fixtureRoot`,
+// `configFile`, `env`, `devServer`; and `mode: "production"` for a production build). Before the file's first test, outside every test's time limit, its worker has its
+// host serve that app at the host's root, which is the tests' `baseURL`, so `page.goto("/")` opens it, and gives it to
+// the tests as `vite` (`baseURL`, `port`, `readOutput()`, the app's build and server output). Each file starts the app's
+// server-side state afresh, as its own server did.
+//
+// A file that tests several fixture apps, one after another, names them with
+// `test.use({ fixtureApps: { published: {...}, patched: {...} } })` instead: each is built before the file's first test,
+// and a test has the host serve one with `const app = await apps.serve("patched")` (`app.baseURL`,
+// `app.readOutput()`), which stops serving the one before.
 //
 // The browser is Playwright's own: the `page` and `context` fixtures, or `browser.newPage()` and `browser.newContext()`
 // for a test that opens several pages or contexts. A context a test opens itself is closed when the test ends, as
@@ -18,32 +25,119 @@ import { FIXTURE_SERVER_START_TIMEOUT_MS, startViteFixture, stopProcess } from "
 //
 // `after(fn)` runs `fn` when the test ends, after its contexts are closed, even when it failed or timed out, as
 // node:test's `t.after()` did: a check that every page error was expected, or a gate a held request waits on.
+//
+// `otherSite(url)` is the same host under its other loopback name (127.0.0.1 for localhost, localhost for 127.0.0.1):
+// another site for the browser, for a test of what crosses sites (SameSite cookies, a page of another site posting to
+// the app), served by the same fixture app, which a route of its own config can answer as that other site's page.
+
+// A file names at most this many fixture apps: its worker builds each before its first test, within the bound below.
+const MAX_FIXTURE_APPS = 6;
+
+const LOOPBACK_NAMES = Object.freeze({ "127.0.0.1": "localhost", localhost: "127.0.0.1" });
+
+/** `url` on the other loopback name of its host, another site for the browser; refuses a host with none. */
+function otherSite(url) {
+  const other = new URL(url);
+  const name = LOOPBACK_NAMES[other.hostname];
+  if (!name) throw new Error(`otherSite() needs a host on 127.0.0.1 or localhost, not ${other.hostname}.`);
+  other.hostname = name;
+  return other.href.replace(/\/$/u, url.endsWith("/") ? "/" : "");
+}
 
 /** Removes the route handlers of `context` and of each of its pages, letting the ones still running end quietly. */
 async function unrouteEverything(context) {
   await Promise.all([context, ...context.pages()].map((owner) => owner.unrouteAll({ behavior: "ignoreErrors" })));
 }
 
-const test = base.extend({
-  // The fixture app a spec file serves, as startViteFixture's options; none for a file that starts its own servers.
-  fixtureApp: [null, { scope: "worker", option: true }],
+/** This worker's fixture host: the configuration's baseURL, which browserTestConfig() gives each worker. */
+function fixtureHostOf(workerInfo) {
+  const baseURL = String(workerInfo.project.use.baseURL || "").replace(/\/+$/u, "");
+  if (!baseURL) throw new Error("This worker has no fixture host: playwright.config.mjs's browserTestConfig() gives each worker its baseURL.");
+  return baseURL;
+}
 
-  vite: [async ({ fixtureApp }, use) => {
+/**
+ * Has the fixture host at `baseURL` serve the fixture app `options` names, and follows its output. Answers the app as the
+ * tests see it, and what stops following its output, and with `release`, stops the host serving it.
+ */
+async function serveFixtureApp(baseURL, options) {
+  const response = await fetch(`${baseURL}${FIXTURE_SELECT_PATH}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(options)
+  });
+  if (!response.ok) {
+    const { error = `HTTP ${response.status}`, output = "" } = await response.json().catch(() => ({}));
+    throw new Error(`The fixture host (${baseURL}) could not serve ${options.fixtureRoot}: ${error}${output ? `\n${output}` : ""}`);
+  }
+  let output = "";
+  const following = new AbortController();
+  const followed = fetch(`${baseURL}${FIXTURE_OUTPUT_PATH}`, { signal: following.signal }).then(async (stream) => {
+    const decoder = new TextDecoder();
+    for await (const chunk of stream.body) output += decoder.decode(chunk, { stream: true });
+  }).catch(() => {});
+  const app = Object.freeze({
+    baseURL,
+    port: Number(new URL(baseURL).port) || (new URL(baseURL).protocol === "https:" ? 443 : 80),
+    readOutput: () => output
+  });
+  async function stop({ release = false } = {}) {
+    following.abort();
+    await followed;
+    if (release) await fetch(`${baseURL}${FIXTURE_SELECT_PATH}`, { method: "DELETE" }).catch(() => {});
+  }
+  return { app, stop };
+}
+
+const test = base.extend({
+  // The fixture app a spec file tests, as startViteFixture's options; none for a file that serves none.
+  fixtureApp: [null, { scope: "worker", option: true }],
+  // The fixture apps a spec file tests one after another, by name; none for a file with one or none.
+  fixtureApps: [null, { scope: "worker", option: true }],
+
+  vite: [async ({ fixtureApp, fixtureApps }, use, workerInfo) => {
     if (!fixtureApp) {
       await use(null);
       return;
     }
-    const vite = await startViteFixture(fixtureApp);
+    if (fixtureApps) throw new Error("A spec file names its fixture app with fixtureApp or its apps with fixtureApps, not both.");
+    const served = await serveFixtureApp(fixtureHostOf(workerInfo), fixtureApp);
     try {
-      await use(vite);
+      await use(served.app);
     } finally {
-      await stopProcess(vite);
+      await served.stop({ release: true });
     }
   }, { scope: "worker", timeout: FIXTURE_SERVER_START_TIMEOUT_MS }],
 
-  baseURL: async ({ baseURL, vite }, use) => {
-    await use(vite ? vite.baseURL : baseURL);
-  },
+  apps: [async ({ fixtureApps: named }, use, workerInfo) => {
+    if (!named) {
+      await use(null);
+      return;
+    }
+    const names = Object.keys(named);
+    if (names.length < 1 || names.length > MAX_FIXTURE_APPS) {
+      throw new Error(`A spec file names 1 to ${MAX_FIXTURE_APPS} fixture apps in fixtureApps, not ${names.length}.`);
+    }
+    const host = fixtureHostOf(workerInfo);
+    // Each app's build is made now, outside every test's time limit; serve() then reuses it.
+    for (const name of names) await (await serveFixtureApp(host, named[name])).stop();
+    let served = null;
+    try {
+      await use(Object.freeze({
+        names,
+        async serve(name) {
+          if (!Object.hasOwn(named, name)) throw new Error(`No fixture app ${name}: this file names ${names.join(", ")}.`);
+          await served?.stop();
+          served = null;
+          served = await serveFixtureApp(host, named[name]);
+          return served.app;
+        }
+      }));
+    } finally {
+      await served?.stop();
+      await fetch(`${host}${FIXTURE_SELECT_PATH}`, { method: "DELETE" }).catch(() => {});
+    }
+  }, { scope: "worker", timeout: MAX_FIXTURE_APPS * FIXTURE_SERVER_START_TIMEOUT_MS }],
 
   // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
   after: async ({}, use) => {
@@ -80,4 +174,4 @@ const test = base.extend({
   }, { auto: true }]
 });
 
-export { expect, expectMenuClosed, test };
+export { expect, expectMenuClosed, otherSite, test };

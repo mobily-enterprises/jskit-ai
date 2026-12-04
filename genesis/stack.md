@@ -69,6 +69,19 @@
 - URL path: `/`
 - Ready when: `GET` `/` returns `200`
 
+### Target `test-app`: Browser test fixtures
+
+- Mode: `interactive`
+- Data: `test`
+- Runtimes: `nodejs`
+- Run `Serve the browser test fixtures`: `node_modules/.bin/jskit` `browser-test-server` `{host}` `{port}` `{workers}`
+
+#### Presentation
+
+- Kind: `web`
+- URL path: `/`
+- Ready when: `GET` `/__jskit/health` returns `200`
+
 ## Resource estimates
 
 ### Output `docs`
@@ -77,6 +90,13 @@
 - Startup high MiB: `1536`
 - Running typical MiB: `768`
 - Running high MiB: `1536`
+
+### Output `test-app`
+
+- Startup typical MiB: `128`
+- Startup high MiB: `256`
+- Running typical MiB: `256`
+- Running high MiB: `512`
 
 ### Workspace setup
 

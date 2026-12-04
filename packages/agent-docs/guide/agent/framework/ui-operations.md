@@ -130,14 +130,15 @@ per-address counters. The servers' launcher sets `JSKIT_BROWSER_TEST_SERVER=1`,
 and a server with it whose `APP_ENV` is not `test` refuses to start. Prove a
 limit with a Node test against an ordinary server.
 
-A package whose spec files each test a fixture app of their own, as JSKIT's
-own package browser tests (`<name>.browser.test.js`) do, passes `server: null`
-to `browserTestConfig()`: the configuration starts no app server, takes no
-ports and gives its workers no database, and each spec file serves its fixture
-app from a worker-scoped Playwright fixture that gives its tests their
-`baseURL` (in JSKIT's repository, `tooling/testUtils/browserTest.mjs`:
-`test.use({ fixtureApp: { fixtureRoot } })`). Everything else, the workers,
-time bounds, trace and report, is the app's configuration.
+An app whose server builds what it serves passes `build: null` to
+`browserTestConfig()`: the run starts its servers with no build of its own. JSKIT's
+own package browser tests (`<name>.browser.test.js`) do: their server is a fixture
+host, one per worker, which builds each package's fixture app on its first use,
+reuses that build while its sources are unchanged, and serves at its root the
+app the worker's spec file names (in JSKIT's repository,
+`tooling/testUtils/browserTest.mjs`: `test.use({ fixtureApp: { fixtureRoot } })`).
+JSKIT's `genesis/stack.md` declares it as its `test-app` target, with `jskit
+browser-test-server`, as an app does.
 
 The build and the snapshot are reused while their sources are unchanged, so a
 focused check never rebuilds them. After a change to the browser-test setup,

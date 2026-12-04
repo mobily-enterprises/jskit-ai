@@ -248,11 +248,10 @@ function workerEnvironment({ managed, servedPort, workerEnvironments, workerInde
  * @param {string} [options.testDir] Where the specs are.
  * @param {number} [options.port] The first worker's port; worker n uses port + n. PLAYWRIGHT_PORT overrides it. By
  *   default a local run takes free ports and gives them to its workers in PLAYWRIGHT_PORT.
- * @param {string | null} [options.server] The command that starts the app server, reading PORT and HOST; null when each
- *   spec file serves the app it tests itself, from a worker-scoped fixture that gives the tests its `baseURL` (JSKIT's own
- *   package specs, each testing a package's fixture app). Then the config starts no server and takes no ports, has none
- *   to prepare or sign in, and its workers open no database.
- * @param {string} [options.build] The command that builds the production frontend into the folder the server serves.
+ * @param {string} [options.server] The command that starts the app server, reading PORT and HOST.
+ * @param {string | null} [options.build] The command that builds the production frontend into the folder the server serves;
+ *   null for a server that builds what it serves itself, as JSKIT's fixture host builds each package's fixture app on its
+ *   first use and reuses that build while its sources are unchanged.
  * @param {string} [options.prepare] An app module, run once before the servers start, whose default export
  *   `({ workers, baseUrls })` returns each worker's server environment, such as its own DB_NAME. The worker's own
  *   process gets it too, so a test that opens the database itself reaches its own server's copy, and none other: the
@@ -298,11 +297,6 @@ function browserTestConfig({
       throw new Error(`browserTestConfig() needs an ${name} of at least 1 ms; a stale locator fails in seconds, not minutes.`);
     }
   }
-  const ownServers = server !== null;
-  if (!ownServers && (prepare || signIn)) {
-    throw new Error("browserTestConfig() with server: null starts no app server, so it has none to prepare or sign in: " +
-      "each spec file's fixture serves the app it tests, with what that app needs.");
-  }
   const managed = managedBaseUrl(environment);
   const { workers, memory } = workersOf({ env: environment, argv: process.argv, cwd, availableMemory });
   // A host serving the managed target several app servers: this worker's own, and its signed-in state.
@@ -314,7 +308,7 @@ function browserTestConfig({
   }
   const runTimeout = globalTimeout ?? Math.max(MIN_GLOBAL_TIMEOUT_MS, Math.ceil(WORKER_MINUTES_MS / workers));
   let basePort = positiveInteger(environment.PLAYWRIGHT_PORT) || port;
-  if (!basePort && !managed && ownServers) {
+  if (!basePort && !managed) {
     // Playwright's workers load this config again: they take the ports the run took, which only the run finds.
     if (String(environment.TEST_PARALLEL_INDEX ?? "").trim() !== "") {
       throw new Error("A Playwright worker found no PLAYWRIGHT_PORT: the run's own configuration sets it before its workers start.");
@@ -335,10 +329,7 @@ function browserTestConfig({
   const suppliedState = String(environment.PLAYWRIGHT_STORAGE_STATE || "").trim();
   const hostState = suppliedState.startsWith(`${ownStates}-`) ? "" : suppliedState;
   const signedInStates = signIn && !managed && !hostState ? ownStates : "";
-  if (environment.TEST_PARALLEL_INDEX !== undefined && !ownServers) {
-    const fix = "These specs serve their own fixture apps, which have no database of their own.";
-    environment[TEST_DATABASE_GUARD] = JSON.stringify({ databases: [], given: "this Playwright worker was given", fix });
-  } else if (environment.TEST_PARALLEL_INDEX !== undefined) {
+  if (environment.TEST_PARALLEL_INDEX !== undefined) {
     Object.assign(environment, workerEnvironment({ managed, servedPort, workerEnvironments, workerIndex }));
     if (signedInStates) environment.PLAYWRIGHT_STORAGE_STATE = `${signedInStates}-${workerIndex}.json`;
   }
@@ -358,8 +349,7 @@ function browserTestConfig({
     // Every run ends with its 10 slowest tests and their times.
     reporter: [["list"], [SLOWEST_TESTS]],
     use: {
-      // With server: null, each spec file's fixture gives its own app's URL.
-      ...(ownServers || managed ? { baseURL: workerTarget?.baseURL || managed || `http://${HOST}:${basePort + workerIndex}` } : {}),
+      baseURL: workerTarget?.baseURL || managed || `http://${HOST}:${basePort + workerIndex}`,
       headless: true,
       actionTimeout,
       navigationTimeout,
@@ -370,7 +360,7 @@ function browserTestConfig({
       trace: { mode: "retain-on-failure", screenshots: false, snapshots: true, sources: true },
       ...(storageState ? { storageState } : {})
     },
-    ...(managed || !ownServers ? {} : {
+    ...(managed ? {} : {
       webServer: {
         command: `node ${JSON.stringify(SERVERS)}`,
         env: { [SETTINGS_VARIABLE]: JSON.stringify(settings) },

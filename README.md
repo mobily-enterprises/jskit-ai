@@ -43,8 +43,10 @@ PostgreSQL, with `DB_CLIENT=pg` and `DB_NAME` the same as `TEST_DB_NAME`. A whol
 run is `npm run verify` on MariaDB, then `npm run test:postgres`. The browser
 test files (`<name>.browser.test.js`) are Playwright specs: `npm run test:browser`
 (`playwright test`, `playwright.config.mjs`) runs them, each file on the
-fixture app it names (`tooling/testUtils/browserTest.mjs`), and Playwright
-owns every browser and the worker count. Where a host provides a managed
+fixture app it names (`tooling/testUtils/browserTest.mjs`), which a fixture
+host per worker serves as an app's servers serve the app (`genesis/stack.md`'s
+`test-app` target is the same host), and Playwright owns every browser and the
+worker count. Where a host provides a managed
 browser runner, such as Vibe64's, give it the script (`test:browser`) instead
 of starting Playwright yourself. Each spec's
 tag names its CI group, which a step of CI's browser job runs with

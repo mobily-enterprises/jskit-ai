@@ -32,15 +32,43 @@ Exports
 Exports
 - `expect`
 - `expectMenuClosed`
+- `otherSite(url)`
 - `test`
 Local functions
 - `unrouteEverything(context)`
+- `fixtureHostOf(workerInfo)`
+- `serveFixtureApp(baseURL, options)`
 
 ### `fakeFastify.mjs`
 Exports
 - `createFakeFastifyPolicyRuntime({ csrfHandler = passCsrfProtection } = {})`
 Local functions
 - `passCsrfProtection(_request, _reply, done)`
+
+### `fixtureHost.mjs`
+Exports
+- None
+Local functions
+- `digest(value)`
+- `applyEnvironment(env = {})`
+- `lockBuild(directory)`
+- `listing(folder)`
+- `inputDigests(files)`
+- `currentInputs(inputs)`
+- `fixtureBuild({ configFile, env, cacheDir })`
+- `warmDevServer(server)`
+- `deselect()`
+- `select(options)`
+- `serialized(operation)`
+- `answer(response, status, body)`
+- `readJson(request)`
+
+### `fixtureHostSettings.mjs`
+Exports
+- `FIXTURE_HEALTH_PATH`
+- `FIXTURE_OUTPUT_PATH`
+- `FIXTURE_SELECT_PATH`
+- `fixtureHostServer`
 
 ### `fixtureServer.mjs`
 Exports

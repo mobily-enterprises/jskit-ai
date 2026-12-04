@@ -232,7 +232,8 @@ runFiles = [workerEnvironmentsFile, ...(signedInStates ? baseUrls.map((_, index)
 try {
   await refuseBusyPorts(host, baseUrls.map((_, index) => basePort + index));
   // Both settle before a failure of either ends the start.
-  const [built, prepared] = await Promise.allSettled([buildFrontend({ appRoot, build }),
+  // A server that builds what it serves (no build command) is started without one.
+  const [built, prepared] = await Promise.allSettled([build ? buildFrontend({ appRoot, build }) : null,
     prepareWorkers(appRoot, prepare, workers, baseUrls)]);
   for (const result of [built, prepared]) if (result.status === "rejected") throw result.reason;
   // A stop during the start ends it; no server starts.
