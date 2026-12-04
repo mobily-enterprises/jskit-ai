@@ -173,10 +173,31 @@ names folders of its own that run just before a package's migrations:
    application's own, in `migrations/`, carries the rows across and drops the
    renamed table.
 
-Each name must be an installed JSKIT package with migrations, and each folder
-must exist inside the application; anything else stops the configuration with
-an error. A folder there runs after the packages the named package's `after`
-names, and has no `constraints/` of its own.
+When the moved migration also uses tables of packages that would run later
+(path order puts `@jskit-ai/push-core` before `@jskit-ai/workspaces-core`),
+the folder names them in an `after` of its own, and both it and the package it
+runs before then follow them:
+
+```json
+{
+  "jskit": {
+    "migrations": {
+      "before": {
+        "@jskit-ai/push-core": {
+          "directories": ["migrations/before-push-core"],
+          "after": ["@jskit-ai/workspaces-core"]
+        }
+      }
+    }
+  }
+}
+```
+
+Each name must be an installed JSKIT package with migrations, each name in
+`after` an installed JSKIT package other than the one it runs before, and each
+folder must exist inside the application; anything else stops the
+configuration with an error. A folder always runs after the packages the
+named package's own `after` names, and has no `constraints/` of its own.
 
 Names must remain unique across the effective migration directories. Preserve
 the basename when relocating a migration: Knex records that name in its ledger.

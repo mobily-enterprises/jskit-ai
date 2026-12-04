@@ -490,3 +490,47 @@ test("jskit.migrations.before names installed packages with migrations, and fold
   await refused({ "@example/push-core": ["../outside"] }, /\.\.\/outside, which is outside the app/u);
   await refused({ "@example/push-core": "migrations/before-push-core" }, /must map each package name to an array of the app's folders/u);
 });
+
+test("a jskit.migrations.before folder with its own after runs after those packages, and the package it names after it", async (context) => {
+  const packages = [
+    ...TAKEOVER_PACKAGES,
+    {
+      name: "@example/workspaces-core",
+      migrations: { directories: ["migrations"], after: ["@example/users-core"] },
+      files: { "migrations/workspaces_initial.cjs": migration("await knex.schema.createTable(\"workspaces\", (table) => table.increments(\"id\"));", "await knex(\"workspaces\").insert({ id: 7 });") }
+    }
+  ];
+  const appFiles = {
+    ...TAKEOVER_FILES,
+    // The moved migration also keys a table of its own to workspaces, whose package sorts after push-core.
+    "migrations/before-push-core/20240101_app_push_queue.cjs": migration(
+      "await knex.schema.createTable(\"push_queue\", (table) => table.integer(\"workspace_id\").references(\"id\").inTable(\"workspaces\"));",
+      "await knex(\"push_queue\").insert({ workspace_id: (await knex(\"workspaces\").first(\"id\")).id });"
+    )
+  };
+  const app = { migrations: { before: { "@example/push-core": { directories: ["migrations/before-push-core"], after: ["@example/workspaces-core"] } } } };
+  const { appRoot, directoryOf } = await createAppWithPackages(context, packages, { app, appFiles });
+  const { migrations } = await createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot });
+  assert.deepEqual(migrations.directory, [
+    directoryOf["@example/users-core:migrations"],
+    directoryOf["@example/workspaces-core:migrations"],
+    path.join(appRoot, "migrations/before-push-core"),
+    directoryOf["@example/push-core:migrations"],
+    path.join(appRoot, "migrations")
+  ]);
+  const knex = knexFactory({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, migrations });
+  context.after(() => knex.destroy());
+  await knex.migrate.latest();
+  assert.deepEqual(await knex("push_queue").pluck("workspace_id"), [7]);
+  assert.deepEqual(await knex("push_devices").select("user_id", "token"), [{ user_id: 1, token: "https://push.example/1" }]);
+
+  const refused = async (before, message) => {
+    const other = await createAppWithPackages(context, packages, { app: { migrations: { before } }, appFiles });
+    await assert.rejects(() => createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot: other.appRoot }), message);
+  };
+  await refused({ "@example/push-core": { directories: ["migrations/before-push-core"], after: ["@example/missing-core"] } },
+    /after names @example\/missing-core, which is not an installed JSKIT package/u);
+  await refused({ "@example/push-core": { directories: ["migrations/before-push-core"], after: ["@example/push-core"] } },
+    /after names @example\/push-core, the package it runs before/u);
+  await refused({ "@example/push-core": { after: ["@example/workspaces-core"] } }, /must map each package name to an array of the app's folders/u);
+});
