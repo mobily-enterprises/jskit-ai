@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-web",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -71,7 +71,7 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/push-core": "0.1.6"
+    "@jskit-ai/push-core": "0.1.7"
   },
   "peerDependencies": {
     "@capacitor/push-notifications": "^9.0.2",
