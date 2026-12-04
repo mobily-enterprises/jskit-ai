@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/layering", import.meta.url)),
-  configFile: "vite.config.js"
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/layering", import.meta.url)), configFile: "vite.config.js" },
+  viewport: { width: 390, height: 844 },
+  contextOptions: { reducedMotion: "reduce" }
 });
 
 const CONTROLS = Object.freeze(["button", "chip", "list-item", "card", "avatar"]);
@@ -15,13 +15,7 @@ const CONTROLS = Object.freeze(["button", "chip", "list-item", "card", "avatar"]
 // material.css draws a control's state layers under its content, and the content parts it lifts above them must not
 // become what an absolutely placed child is placed in: an attention dot at a 144px button's top right (a host app's
 // resource indicator) moved onto the 120px content inside it, over the readings it marks.
-test("a mark placed absolutely in a button's, chip's, list item's, card's or avatar's content sits at the control's corner", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("a mark placed absolutely in a button's, chip's, list item's, card's or avatar's content sits at the control's corner", options, async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("avatar-mark").waitFor({ state: "attached" });
 

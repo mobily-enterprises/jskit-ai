@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/chips", import.meta.url)),
-  configFile: "vite.config.js"
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/chips", import.meta.url)), configFile: "vite.config.js" },
+  viewport: { width: 390, height: 844 },
+  contextOptions: { reducedMotion: "reduce" }
 });
 
 // Where a chip, its content and its label's text are drawn (left, top, right, bottom, to a tenth of a pixel), and how
@@ -37,13 +37,7 @@ const VUETIFY_CHIP_CONTENT = ".v-chip > .v-chip__content { display: inline-flex;
 // A chip is at most as wide as its container, and its label stays on one line, so a label longer than the chip was cut
 // mid-word at the chip's edge, or drawn past it on a chip you press. It ends in an ellipsis inside the chip, as a
 // button's does; a chip whose label holds elements of its own keeps Vuetify's layout, and a short label is unchanged.
-test("a chip's label longer than its chip ends in an ellipsis inside it; a short label and one holding an element are drawn as before", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("a chip's label longer than its chip ends in an ellipsis inside it; a short label and one holding an element are drawn as before", options, async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("slot-chip").waitFor();
   const column = await page.getByTestId("column").evaluate((element) => element.getBoundingClientRect().right);

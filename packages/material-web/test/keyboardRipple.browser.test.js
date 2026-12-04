@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/keyboard-ripple", import.meta.url)),
-  configFile: "vite.config.js"
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/keyboard-ripple", import.meta.url)), configFile: "vite.config.js" },
+  viewport: { width: 1280, height: 800 }
 });
 // Vuetify ends a ripple 250 ms after it began at the earliest, then fades it out for 300 ms.
 const ENDED = { timeout: 3000 };
@@ -18,13 +16,7 @@ const ENDED = { timeout: 3000 };
 // panel's title, and the ripple stayed drawn, over the text around the card for axe, while no other control showed a
 // keyboard ripple. Material 3's pressed state ends with the press. The blur that ends it goes only to a control that
 // shows a live ripple and no longer holds focus: not to one without a ripple, nor to one that keeps focus.
-test("a keyboard press's ripple ends with the press when the control's own Enter handler moves focus away, and the next press ripples", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 800 } });
-  t.after(() => page.close());
+test("a keyboard press's ripple ends with the press when the control's own Enter handler moves focus away, and the next press ripples", options, async ({ page }) => {
   await page.goto("/");
   // The blur events each control heard during `press`, which starts on a control already focused.
   const blursDuring = async (press) => {

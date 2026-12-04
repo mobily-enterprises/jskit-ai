@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
 const AXE_PATH = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/overlay-stacking", import.meta.url)),
-  configFile: "vite.config.js"
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/overlay-stacking", import.meta.url)), configFile: "vite.config.js" },
+  viewport: { width: 1280, height: 800 },
+  contextOptions: { reducedMotion: "reduce" }
 });
 
 // The dialog's texts, as axe's color-contrast found them: judged and passed, judged and failed, or left unjudged with
@@ -57,13 +56,7 @@ async function drawn(page) {
 // read `contain` too, but ranked the container by its position, an entry the overlay's own stacking context took out
 // of the order; 4.14 keeps a stacking context in the order. material.css sets the container's `contain` to none, which
 // the browser draws the same: the same elements under every text, and the same pixels, as with Vuetify's own value.
-test("axe judges every text of a dialog open over page content with a z-index of its own, and the page draws the same as with Vuetify's `contain: layout` on the overlay container", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("axe judges every text of a dialog open over page content with a z-index of its own, and the page draws the same as with Vuetify's `contain: layout` on the overlay container", options, async ({ page }) => {
   await page.goto("/");
   await expect(page.getByTestId("dialog-card")).toBeVisible();
   await expect(page.getByTestId("page-behind")).toBeAttached();

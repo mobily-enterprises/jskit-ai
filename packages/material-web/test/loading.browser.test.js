@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 import { materialThemes } from "../src/client/index.js";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/loading", import.meta.url)),
-  configFile: "vite.config.js"
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/loading", import.meta.url)), configFile: "vite.config.js" }
 });
 
 // The bones Vuetify colours; the list-item, card and other bones only lay them out.
@@ -46,11 +44,7 @@ function shimmer(locator) {
 // Material 3 has no skeleton component; a bone is surface-container-highest, its most emphasized neutral container,
 // a pale placeholder on every lower surface. Vuetify paints a bone in on-surface at the theme's border opacity, which
 // the Material 3 outline roles need at full strength, so without material.css's rule every bone is solid on-surface.
-test("skeleton bones are surface-container-highest under the shimmer in light and dark, canvastext in forced colours", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("skeleton bones are surface-container-highest under the shimmer in light and dark, canvastext in forced colours", options, async ({ browser, vite }) => {
   for (const scheme of ["light", "dark"]) {
     const { colors } = materialThemes("#6750A4")[scheme];
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: scheme, reducedMotion: "reduce" });
@@ -86,11 +80,7 @@ test("skeleton bones are surface-container-highest under the shimmer in light an
 // Material 3's linear progress indicator: the active indicator and the stop in the app's colour, the track in
 // secondary-container, all at full strength. Vuetify paints the track in the bar's colour at the border opacity, so
 // without the VProgressLinear default the track is as solid as the bar and a determinate one reads as full.
-test("linear progress indicators draw a secondary-container track beside the bar, light and dark", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("linear progress indicators draw a secondary-container track beside the bar, light and dark", options, async ({ browser, vite }) => {
   for (const scheme of ["light", "dark"]) {
     const { colors } = materialThemes("#6750A4")[scheme];
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: scheme, reducedMotion: "reduce" });

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 import { materialThemes } from "../src/client/index.js";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/sliders", import.meta.url)),
-  configFile: "vite.config.js"
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/sliders", import.meta.url)), configFile: "vite.config.js" },
+  colorScheme: "light",
+  contextOptions: { reducedMotion: "reduce" }
 });
 
 // A theme colour as the "r, g, b" a computed style holds.
@@ -27,11 +27,7 @@ function drawn(locator) {
 
 // Material 3's slider: the active track and the handle in primary and the inactive track in secondary-container, all
 // at full strength; disabled, on-surface at 38% for the active track and the handle and 12% for the inactive track.
-test("sliders draw Material 3's tracks and handle, at full strength when enabled and at 38% and 12% when disabled", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("sliders draw Material 3's tracks and handle, at full strength when enabled and at 38% and 12% when disabled", options, async ({ browser, vite }) => {
   for (const scheme of ["light", "dark"]) {
     const { colors } = materialThemes("#6750A4")[scheme];
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: scheme, reducedMotion: "reduce" });
@@ -52,13 +48,8 @@ test("sliders draw Material 3's tracks and handle, at full strength when enabled
 
 // Material 3's slider at its default size, Vuetify's pill variant: a 16dp track, a 4x44dp handle bar with a gap between
 // it and the inactive track, and a stop indicator in the active colour at the end of the inactive track.
-test("sliders have Material 3's 16dp track, a 4x44dp handle bar set apart from the track, and a stop indicator", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("sliders have Material 3's 16dp track, a 4x44dp handle bar set apart from the track, and a stop indicator", options, async ({ page }) => {
   const { colors } = materialThemes("#6750A4").light;
-  const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: "light", reducedMotion: "reduce" });
   await page.goto("/");
   for (const testId of ["slider", "range-slider", "disabled-slider"]) {
     const slider = page.getByTestId(testId);

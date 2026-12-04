@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
 const AXE_PATH = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/tonal-buttons", import.meta.url)),
-  configFile: "vite.config.js"
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/tonal-buttons", import.meta.url)), configFile: "vite.config.js" }
 });
 
 // The fixture's colours, each with a container role (fixtures/tonal-buttons).
@@ -51,11 +48,7 @@ async function judgedButtonLabels(page) {
 // Material 3's tonal button is its colour's container with its label in the colour's on-container role: every tonal
 // button in a colour with a container role is drawn so, in JSKIT's own schemes and in an app's monochrome one, in light
 // and dark, and axe judges each label so.
-test("a tonal button in each colour with a container role is its container with its label in the on-container role, at 4.5:1 or more, in JSKIT's schemes and a monochrome one, in light and dark: WCAG 1.4.3 (axe color-contrast)", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("a tonal button in each colour with a container role is its container with its label in the on-container role, at 4.5:1 or more, in JSKIT's schemes and a monochrome one, in light and dark: WCAG 1.4.3 (axe color-contrast)", options, async ({ browser, vite }) => {
   const seen = {};
   const expected = {};
   for (const scheme of ["seed", "monochrome"]) {

@@ -1,15 +1,13 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 import { materialThemes } from "../src/client/index.js";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/accessibility", import.meta.url)),
-  configFile: "vite.config.js"
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/accessibility", import.meta.url)), configFile: "vite.config.js" },
+  contextOptions: { reducedMotion: "reduce" }
 });
 
 // A theme colour as the "r, g, b" a drawn part is measured in.
@@ -72,12 +70,7 @@ function drawnText(locator) {
 // is hidden, so assistive technology met an empty tooltip (axe aria-tooltip-name), and the activator's
 // aria-describedby, which names that overlay, read nothing. material.css hides the overlay whole while its text is
 // hidden: no tooltip without a name, and the activator described by the tooltip's text, hidden or shown.
-test("a hidden tooltip leaves no tooltip without a name and still describes its button: WCAG 4.1.2 (axe aria-tooltip-name)", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, reducedMotion: "reduce" });
+test("a hidden tooltip leaves no tooltip without a name and still describes its button: WCAG 4.1.2 (axe aria-tooltip-name)", options, async ({ page }) => {
   await page.goto("/");
   const button = page.getByTestId("tooltip-activator");
   await expect(button).toBeVisible();
@@ -105,13 +98,7 @@ test("a hidden tooltip leaves no tooltip without a name and still describes its 
 // Vuetify 4.3.2 kept it open when blur() took the focus nowhere, as it keeps a menu open for a click on an empty area
 // inside it, so the tooltip stayed over the page, and neither hovering nor leaving the button closed it. A click on an
 // empty part of the page closes it as a click outside.
-test("a tooltip opened by focus closes when its button loses focus to nothing", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("a tooltip opened by focus closes when its button loses focus to nothing", options, async ({ page }) => {
   const button = page.getByTestId("tooltip-activator");
   const tooltip = page.getByRole("tooltip", { name: "Delete this report" });
   // Each way of losing focus on a fresh page: Vuetify ignores focus for 50ms after a tooltip closes.
@@ -135,11 +122,7 @@ test("a tooltip opened by focus closes when its button loses focus to nothing", 
 // A card's subtitle is its supporting text, at full strength: on-surface-variant on a surface card or one without a
 // colour, the card's own text colour on a coloured card, and its own class's colour when it has one. At Vuetify's
 // medium-emphasis opacity it measured 4.35:1 on JSKIT's default surface-container-low card, under WCAG's 4.5:1.
-test("a card's subtitle reads at 4.5:1 or more on every card, in light and dark: WCAG 1.4.3 (axe color-contrast)", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("a card's subtitle reads at 4.5:1 or more on every card, in light and dark: WCAG 1.4.3 (axe color-contrast)", options, async ({ browser, vite }) => {
   for (const scheme of ["light", "dark"]) {
     const { colors } = materialThemes("#6750A4")[scheme];
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: scheme, reducedMotion: "reduce" });
@@ -167,11 +150,7 @@ test("a card's subtitle reads at 4.5:1 or more on every card, in light and dark:
 // A text field's character counter is supporting text beside its messages, at full strength: on-surface-variant on
 // a valid field, error on an invalid one or past its limit, and a disabled field's keeps its fade. At Vuetify's
 // medium-emphasis opacity it measured 4.19:1 on a dialog's surface-container-high, under WCAG's 4.5:1.
-test("a text field's character counter reads at 4.5:1 or more on a dialog's surface, in light and dark: WCAG 1.4.3 (axe color-contrast)", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("a text field's character counter reads at 4.5:1 or more on a dialog's surface, in light and dark: WCAG 1.4.3 (axe color-contrast)", options, async ({ browser, vite }) => {
   for (const scheme of ["light", "dark"]) {
     const { colors } = materialThemes("#6750A4")[scheme];
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: scheme, reducedMotion: "reduce" });
@@ -201,11 +180,7 @@ test("a text field's character counter reads at 4.5:1 or more on a dialog's surf
 // A radio group's own label and a selection control's description are supporting text, at full strength in
 // on-surface-variant; a checkbox's own label is on-surface, as Vuetify already draws it. At Vuetify's medium-emphasis
 // opacity a group's label measured 4.19:1 in a dialog's surface-container-high ("Flag to raise"), under WCAG's 4.5:1.
-test("a radio group's label and a checkbox's label and description read at 4.5:1 or more on a dialog's surface, in light and dark: WCAG 1.4.3 (axe color-contrast)", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
+test("a radio group's label and a checkbox's label and description read at 4.5:1 or more on a dialog's surface, in light and dark: WCAG 1.4.3 (axe color-contrast)", options, async ({ browser, vite }) => {
   for (const scheme of ["light", "dark"]) {
     const { colors } = materialThemes("#6750A4")[scheme];
     const page = await browser.newPage({ baseURL: vite.baseURL, colorScheme: scheme, reducedMotion: "reduce" });

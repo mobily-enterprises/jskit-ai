@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const SKIP = process.env.JSKIT_MATERIAL_WEB_BROWSER === "1" ? false : "set JSKIT_MATERIAL_WEB_BROWSER=1";
+const options = { tag: "@material-web-browser" };
+test.describe.configure({ timeout: 120_000 });
 const AXE_PATH = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
-const open = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("./fixtures/underlay-stacking", import.meta.url)),
-  configFile: "vite.config.js"
+test.use({
+  fixtureApp: { fixtureRoot: fileURLToPath(new URL("./fixtures/underlay-stacking", import.meta.url)), configFile: "vite.config.js" },
+  viewport: { width: 1280, height: 800 },
+  contextOptions: { reducedMotion: "reduce" }
 });
 
 // Vuetify's own stacking of the parts material.css restacks, as an unlayered stylesheet that overrides it: the page
@@ -131,13 +130,7 @@ function pixelsBeyondRounding(page, first, second) {
 // with its layers at z-index -1 in it, and each part holding its text is one too, which axe-core 4.14 needs to rank
 // the text above the layers. The tint is the text's own colour, so the window shows the same pixels either way, but
 // for rounding. Icon buttons, at rest, tonal and active, are judged as Vuetify draws them, and stay so.
-test("axe judges the text of a tonal alert, a bordered alert, icon buttons, an editable step and a tonal snackbar, each on top of its component's layers, and the page draws the same as with Vuetify's stacking", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("axe judges the text of a tonal alert, a bordered alert, icon buttons, an editable step and a tonal snackbar, each on top of its component's layers, and the page draws the same as with Vuetify's stacking", options, async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".v-snackbar__content")).toHaveText("Saved the report.");
   await page.waitForFunction(() => document.getAnimations().every((animation) => animation.playState !== "running"));
@@ -164,13 +157,7 @@ test("axe judges the text of a tonal alert, a bordered alert, icon buttons, an e
 // pixels either way, but for rounding. A title of its own colour keeps its background and Vuetify's layer: at rest
 // axe judges its text on that background (the browser's hit test finds the layer, transparent, which takes clicks),
 // and hovered axe finds the layer over its text, as Vuetify draws it.
-test("axe judges an expansion panel title's text on top of its state layer, on an open focusable panel, on hover and on keyboard focus, and the page draws the same as with Vuetify's state layer", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 800 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("axe judges an expansion panel title's text on top of its state layer, on an open focusable panel, on hover and on keyboard focus, and the page draws the same as with Vuetify's state layer", options, async ({ page }) => {
   await page.goto("/");
   const titles = page.getByTestId("panels").locator(".v-expansion-panel-title");
   await expect(titles).toHaveText(["Billing", "Security", "Plan", "Archive"]);
