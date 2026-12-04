@@ -2,6 +2,7 @@ import { readOnlyQueryBuilder } from "json-rest-api";
 import { toDatabaseDateTimeUtc } from "@jskit-ai/database-runtime/shared";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { isTableResource } from "@jskit-ai/resource-core/shared/tableResource";
+import { CHANGE_HORIZON_SCOPES } from "./changeHorizon.js";
 import { callerOf, createSystemContext } from "./contexts.js";
 import { DuplicateOwnerError } from "./errors.js";
 import { callOptionsOf, filterJoinSources, joinSourceHooks } from "./filterJoinSources.js";
@@ -123,9 +124,19 @@ async function applyGrouped(policy, args, label) {
  * @param {import("./types.js").RuntimeJsonRestApi} dependencies.api The host from createResourceHost.
  * @param {number} [dependencies.requestRowLimit] Rows queryAll() may read in a request context.
  * @param {number} [dependencies.serverPageSize] Page size of queryAll()'s reads.
+ * @param {"server" | "database"} [dependencies.changeHorizonScope] Which open transactions a handle's changeHorizon()
+ *   waits on: the server's (the default) or only this database's (DB_CHANGE_HORIZON=database; changeHorizon.js).
  */
-function createResourceRuntime({ api, requestRowLimit = DEFAULT_REQUEST_ROW_LIMIT, serverPageSize = DEFAULT_SERVER_PAGE_SIZE }) {
-  const settings = Object.freeze({ requestRowLimit, serverPageSize });
+function createResourceRuntime({
+  api,
+  requestRowLimit = DEFAULT_REQUEST_ROW_LIMIT,
+  serverPageSize = DEFAULT_SERVER_PAGE_SIZE,
+  changeHorizonScope = "server"
+}) {
+  if (!CHANGE_HORIZON_SCOPES.includes(changeHorizonScope)) {
+    throw new TypeError(`createResourceRuntime's changeHorizonScope must be ${CHANGE_HORIZON_SCOPES.join(" or ")}; it is "${changeHorizonScope}".`);
+  }
+  const settings = Object.freeze({ requestRowLimit, serverPageSize, changeHorizonScope });
   /** @type {Map<string, { featureId: string, resource: object, acceptsContributions: boolean, contributions: Function[] }>} */
   const ownedByName = new Map();
   /** @type {Map<string, string>} */

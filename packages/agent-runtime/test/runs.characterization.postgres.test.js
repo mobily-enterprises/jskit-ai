@@ -122,7 +122,7 @@ test("resumable(query) narrows takeOverStalled and the resumer with the store's 
   // Callers narrow with Knex query-builder methods today (whereRaw on the jsonb input).
   const resumable = (query) => query.whereRaw("input->>'human' = 'false'");
   const resumed = [];
-  const resumer = startResumer({ runs, resumable, resume: async (run) => resumed.push(run.conversation_id), everyMs: 60000 });
+  const resumer = startResumer({ runs, resumable, resume: async (run) => resumed.push(run.conversation_id) });
   for (let tries = 0; tries < 40 && !resumed.length; tries += 1) await new Promise((resolve) => setTimeout(resolve, 25));
   await resumer.drain(1000);
   assert.deepEqual(resumed, ["31"], "the resumer hands resume() the whole taken-over row");

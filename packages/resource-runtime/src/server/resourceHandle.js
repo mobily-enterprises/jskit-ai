@@ -697,7 +697,7 @@ function createResourceHandle({ api, resource, hooks, settings, resourceNamed, h
    */
   async function changeHorizon(options = {}) {
     contextOf(options);
-    return readChangeHorizon(name, options.trx || api.knex.instance);
+    return readChangeHorizon(name, options.trx || api.knex.instance, settings.changeHorizonScope);
   }
 
   markHandleFunctions({ scopedQuery, withTransaction, lockOrCreate: lockOrCreateRecord });

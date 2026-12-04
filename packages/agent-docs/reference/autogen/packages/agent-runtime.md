@@ -115,7 +115,7 @@ Local functions
 ### `src/server/runs.js`
 Exports
 - `createRuns({ resources, systemContext, limits = RUN_LIMITS, ...removed })`
-- `startResumer({ runs, resume, resumable, everyMs = 30000 })`
+- `startResumer({ runs, resume, resumable })`
 - `RUN_LIMITS`
 
 ### `src/server/settledWithin.js`
@@ -162,6 +162,14 @@ Exports
 - `type AgentTodosCard`
 - `type AgentPlanning`
 - `type AgentExecutor`
+
+### `src/server/wakeLoop.js`
+Exports
+- `earliest(...times)`
+- `startWakeLoop({ look })`
+- `FALLBACK_MS`
+- `RETRY_MS`
+- `PAST_DUE_MS`
 
 ### migrations
 

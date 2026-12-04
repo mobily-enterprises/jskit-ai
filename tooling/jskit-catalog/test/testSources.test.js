@@ -640,3 +640,15 @@ test("jskit check fails on a test-source finding and names its rule, line and gu
     assert.match(failure.stderr, /^JSKIT test sources: 1 error\(s\)\./mu);
   });
 });
+
+// A mistyped or moved file in `npm test -- <file>` once ran the whole suite in its place, and passed.
+test("jskit test given a file or glob that matches nothing fails before running anything, naming each one", async () => {
+  await withProject({
+    "package.json": { name: "named", private: true },
+    "test/a.test.js": "import test from 'node:test';\ntest('a', () => {});\n"
+  }, async (root) => {
+    assert.throws(() => planTestRuns(["test/typo.test.js"], { cwd: root, concurrency: 2 }), /nothing in .* matches test\/typo\.test\.js\./u);
+    assert.throws(() => planTestRuns(["test/a.test.js", "test/gone/*.test.js"], { cwd: root, concurrency: 2 }), /matches test\/gone\/\*\.test\.js\./u);
+    assert.deepEqual(planTestRuns(["test/a.test.js"], { cwd: root, concurrency: 2 }).runs, [["--test", "--test-concurrency=2", "test/a.test.js"]]);
+  });
+});

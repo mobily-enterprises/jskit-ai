@@ -3,6 +3,7 @@ import { NO_NOTICES } from "./notices.js";
 import { createSummariesRepository } from "./repositories/summariesRepository.js";
 import { requireStoreDependencies } from "./arguments.js";
 import { settledWithin } from "./settledWithin.js";
+import { startWakeLoop } from "./wakeLoop.js";
 
 /**
  * Summaries between turns, in the background. A reply reads the conversation's newest summary and
@@ -139,32 +140,27 @@ export function createSummaries({
     return true;
   }
 
-  /** Every serving server runs this loop; a notice wakes it as soon as something is queued. */
-  function start({ everyMs = 15000 } = {}) {
+  /**
+   * Every serving server runs this loop. The notice a queued request sends wakes it; otherwise it sleeps until the
+   * first queued request falls due or a lease ends, at most a minute (wakeLoop.js). A look that failed (the database
+   * unreachable) is tried again soon.
+   */
+  function start() {
     let stopped = false;
-    let running = null;
-    const tick = () => {
-      if (running || stopped) return;
-      running = (async () => {
-        try {
-          for (let count = 0; !stopped && count < 20 && (await runOne()); count += 1);
-        } catch {
-          // The database is unreachable; the next tick tries again.
-        }
-      })().finally(() => {
-        running = null;
-      });
-    };
-    const timer = setInterval(tick, everyMs);
-    timer.unref();
-    const unsubscribe = channelNotices.subscribe(channel, "all", () => tick());
-    tick();
+    const loop = startWakeLoop({
+      look: async () => {
+        let count = 0;
+        while (!stopped && count < 20 && (await runOne())) count += 1;
+        // Stopped at 20 with more maybe queued: the next look comes soon.
+        return stopped ? null : count === 20 ? Date.now() : store.nextDue();
+      }
+    });
+    const unsubscribe = channelNotices.subscribe(channel, "all", () => loop.wake());
     return {
       async drain(ms) {
         stopped = true;
-        clearInterval(timer);
         unsubscribe();
-        await settledWithin(running, ms);
+        await settledWithin(loop.stop(), ms);
       }
     };
   }

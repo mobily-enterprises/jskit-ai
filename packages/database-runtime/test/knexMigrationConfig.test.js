@@ -30,7 +30,7 @@ test("createKnexMigrationConfig fixes MySQL without requiring DB_CLIENT", (conte
 
   assert.equal(config.client, "mysql2");
   assert.equal(config.connection.port, 3306);
-  assert.equal(config.pool, undefined);
+  assert.deepEqual(config.pool, { min: 2, max: 10 }, "the pool size of DB_POOL_MIN and DB_POOL_MAX, here their defaults");
   assert.deepEqual(config.migrations.directory, [path.join(appRoot, "migrations")]);
 });
 

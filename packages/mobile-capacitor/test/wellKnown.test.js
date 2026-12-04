@@ -35,3 +35,18 @@ test("a file whose settings are missing answers 404, never an empty file", async
   assert.equal((await app.inject({ method: "GET", url: "/.well-known/apple-app-site-association" })).statusCode, 404);
   assert.equal((await app.inject({ method: "GET", url: "/.well-known/assetlinks.json" })).statusCode, 404);
 });
+
+// An async handler that sends its reply without returning it has Fastify report FST_ERR_REP_ALREADY_SENT ("did you
+// forget to return reply?"), which the kernel's error handling logs as a warning with a stack on every request, at each
+// of Apple's and Google's link checks. Each handler returns the reply it sent, both files and their 404s.
+test("each file's handler returns the reply it sent, its 404 too", async () => {
+  for (const env of [ENV, {}]) {
+    const handlers = [];
+    registerWellKnownRoutes({ get: (path, options, handler) => handlers.push(handler) }, readWellKnownFiles(CONFIG, env));
+    assert.equal(handlers.length, 2);
+    for (const handler of handlers) {
+      const reply = { code: () => reply, header: () => reply, send: () => reply };
+      assert.equal(await handler({}, reply), reply);
+    }
+  }
+});

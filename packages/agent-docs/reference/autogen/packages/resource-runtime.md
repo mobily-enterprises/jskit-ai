@@ -25,7 +25,9 @@ Exports
 
 ### `src/server/changeHorizon.js`
 Exports
-- `readChangeHorizon(name, db)`
+- `CHANGE_HORIZON_SCOPES`
+- `changeHorizonScopeOf(env)`
+- `readChangeHorizon(name, db, scope)`
 
 ### `src/server/contexts.js`
 Exports
@@ -251,7 +253,7 @@ Local functions
 Exports
 - `DEFAULT_REQUEST_ROW_LIMIT`
 - `DEFAULT_SERVER_PAGE_SIZE`
-- `createResourceRuntime({ api, requestRowLimit = DEFAULT_REQUEST_ROW_LIMIT, serverPageSize = DEFAULT_SERVER_PAGE_SIZE })`
+- `createResourceRuntime({ api, requestRowLimit = DEFAULT_REQUEST_ROW_LIMIT, serverPageSize = DEFAULT_SERVER_PAGE_SIZE, changeHorizonScope = "server" })`
 Local functions
 - `ownedEntry(entry, featureId)`
 - `crossTableFilters(scopeOptions)`

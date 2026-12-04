@@ -52,7 +52,7 @@ test("the resumer carries on what stopped servers left, then drains", { skip: DA
   const runs = createRuns(await agentOwner(knex));
   await knex("agent_runs").insert({ conversation_id: 6, heartbeat_at: quiet(knex), steps: JSON.stringify(steps), input: JSON.stringify({ human: true }) });
   const resumed = [];
-  const resumer = startResumer({ runs, resume: async (run) => resumed.push(Number(run.conversation_id)), everyMs: 50 });
+  const resumer = startResumer({ runs, resume: async (run) => resumed.push(Number(run.conversation_id)) });
   for (let tries = 0; tries < 40 && !resumed.length; tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
   await resumer.drain(1000);
   assert.deepEqual(resumed, [6]);

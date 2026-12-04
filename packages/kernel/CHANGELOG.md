@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Finding the installed JSKIT packages reads each queued package's place and manifest at once, not one after another, and still takes them in the queue's order: the same packages from the same places, in about a third less time.
 - `registerUnsavedEdits(check)` and `pageHasUnsavedEdits()` (`@jskit-ai/kernel/client`): each form adds its check, and what would replace the page under the person (a live update's reload) asks first.
 - `@jskit-ai/kernel/shared/support/mobileConfig` exports `normalizeMobileConfig`, for server code that reads `config.mobile`.
 - `config.mobile.android` defaults to Capacitor 9's Android template, `minSdk: 26` (as before) and `targetSdk: 37` (was 35, the Capacitor 7 era's value). 37 is above Google Play's floor: since 31 August 2026 it takes new apps and updates only at `targetSdkVersion` 36 or higher. Values an app sets are kept as before, and nothing refuses at runtime (the realtime client resolves this config on every boot, web included); `jskit check` names a `minSdk` below 26 or a `targetSdk` below 37 in `config/public.js` of an app whose JSKIT packages need Capacitor.

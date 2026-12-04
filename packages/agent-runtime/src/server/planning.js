@@ -11,6 +11,15 @@ import { refusePlanningKnex, requirePlanning } from "./arguments.js";
 // the app's own tables, which `planning` (AgentPlanning, types.js) reads and writes for it.
 // `post(messages)` adds messages to the chat and tells open pages; `post([])` only tells them.
 
+// The tools' inputs, made once as the module loads: every turn offers the same schemas, which the agent converts once.
+const KEEP_NOTES_INPUT = z.object({ notes: z.array(z.string().min(1).max(300)).max(30) });
+const UPDATE_TODOS_INPUT = z.object({
+  items: z.array(z.object({
+    text: z.string().min(1).max(200),
+    status: z.enum(["todo", "doing", "done"])
+  })).min(1).max(20)
+});
+
 /**
  * The to-do and notes tools, for one turn in one conversation; the to-do list only with `post`.
  * @param {object} options
@@ -46,19 +55,14 @@ export function planningTools({ planning, conversationId, post, ...removed }) {
     keepNotes: createTool(Object.freeze({
       id: "keep_notes",
       description: "Keep notes for the job in hand: facts you found and will need later in a long job (file names, record ids, what was decided, what's left to check). They're shown to you at every turn, even after the conversation is summarised. Send the whole list every time; send an empty list when the job is over. The person doesn't see them.",
-      inputSchema: z.object({ notes: z.array(z.string().min(1).max(300)).max(30) }),
+      inputSchema: KEEP_NOTES_INPUT,
       execute: (input) => keepNotes(input)
     })),
     ...(post ? {
       updateTodos: createTool(Object.freeze({
         id: "update_todos",
         description: "Write your to-do list for a job of more than three steps; the person sees it live as a card in the chat. Send the whole list every time: each item a short step, its status todo, doing or done, with exactly one item doing while you work. Tick an item off as soon as it's done. Skip it for quick answers.",
-        inputSchema: z.object({
-          items: z.array(z.object({
-            text: z.string().min(1).max(200),
-            status: z.enum(["todo", "doing", "done"])
-          })).min(1).max(20)
-        }),
+        inputSchema: UPDATE_TODOS_INPUT,
         execute: (input) => updateTodos(input)
       }))
     } : {})
@@ -72,8 +76,9 @@ export function planningTools({ planning, conversationId, post, ...removed }) {
  */
 export async function planningNotes(planning, conversationId) {
   requirePlanning("planningNotes", planning);
-  const card = await planning.currentTodos(conversationId);
-  const notes = (await planning.jobNotes(conversationId)) || [];
+  // The two reads together: neither needs the other's answer.
+  const [card, noted] = await Promise.all([planning.currentTodos(conversationId), planning.jobNotes(conversationId)]);
+  const notes = noted || [];
   const mark = { todo: "[ ]", doing: "[doing]", done: "[x]" };
   return [
     card && card.body.items.some((item) => item.status !== "done")

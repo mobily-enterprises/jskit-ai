@@ -134,6 +134,8 @@ export function agentResources({ columns = {} } = {}) {
       schema: { ...GOAL_FIELDS, ...columns.goals },
       searchSchema: {
         statusIn: { type: "array", actualField: "status", filterOperator: "in" },
+        // The goals of several conversations at once (resumePaused): one statement for a list of them.
+        conversationIn: { type: "array", actualField: "conversation_id", filterOperator: "in", items: { type: "id" } },
         roundDue: { type: "boolean", applyFilter: roundDue }
       }
     }),

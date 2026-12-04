@@ -173,3 +173,24 @@ test("on PostgreSQL a value a migration computes from the clock fails the proof,
     "1 row\\(s\\) only in the replay \\(\\(2,Tomorrow,[^)]*\\)\\) and 1 only in the snapshot \\(\\(2,Tomorrow,[^)]*\\)\\)\\. A migration " +
     "builds something else on each replay \\(.*PostgreSQL's clock cannot be frozen.*now\\(\\) \\+ interval", "u"));
 });
+
+// A table partitioned by date gets its partitions named after the day its migrations run, so each replay names them
+// otherwise (Mercbot's usage tables): the partitioned table, whose definition and rows hold every partition's, is
+// compared, never its partitions by name.
+const PARTITIONED = `exports.up = async (knex) => {
+  const day = require("node:crypto").randomBytes(4).toString("hex");
+  await knex.raw("CREATE TABLE usage (day date NOT NULL, count integer) PARTITION BY RANGE (day)");
+  await knex.raw(\`CREATE TABLE usage_\${day} PARTITION OF usage FOR VALUES FROM (MINVALUE) TO (MAXVALUE)\`);
+  await knex("usage").insert({ day: "2026-01-01", count: 3 });
+};
+exports.down = () => {};
+`;
+
+test("on PostgreSQL a partitioned table whose partitions each replay names otherwise passes the proof, compared as the one table", {
+  skip: SKIP
+}, async (context) => {
+  const { appRoot, environment, knexConfig } = await application(context, "hist7", { "20200101000000_usage.cjs": PARTITIONED });
+  await prepareTestDatabases({ knexConfig, environment, appRoot });
+  const proof = await proveMigrationHistory({ knexConfig, environment, appRoot });
+  assert.match(proof.summary, /, the same tables, definitions and rows as the test snapshot \(\d+ tables\)$/u);
+});

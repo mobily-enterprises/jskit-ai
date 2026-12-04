@@ -338,8 +338,8 @@ test("jskit test --list prints the files a run would take and their count, runs 
     assert.equal(await list("--databases", "--list", "test/a.test.js"), "test/a.test.js\nTotal: 1 file\n");
     assert.equal(await list("--list", "--test-reporter", "dot", "tests/**/*.test.js"),
       "tests/server/c.integration.test.js\nTotal: 1 file\n");
-    // A name that matches no file is no file of the run.
-    assert.equal(await list("--list", "test/a.test.js", "test/missing.test.js"), "test/a.test.js\nTotal: 1 file\n");
+    // A name that matches no file fails the listing, as it fails a run, naming it.
+    await assert.rejects(list("--list", "test/a.test.js", "test/missing.test.js"), /nothing in .* matches test\/missing\.test\.js\./u);
     for (const name of ["a", "b", "c"]) assert.equal(existsSync(path.join(root, `${name}.ran`)), false, `${name} ran`);
   });
 });

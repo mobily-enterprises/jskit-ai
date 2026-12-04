@@ -30,7 +30,8 @@ import {
 // time. That second run writes a reporter's file destination beside the first run's (`<name>.alone<ext>`) instead of
 // over it. With --test-shard=<index>/<total> each run takes only its shard's files, picked by name as node --test picks
 // a shard's files, so a shard is the same files on every machine, whatever times each recorded.
-// Given files, it takes them less the browser test files among them, and refuses a run of only browser test files.
+// Given files, it takes them less the browser test files among them, and refuses a run of only browser test files; a file
+// or glob it is given that matches no file fails the run, naming it, before anything runs.
 // Given no files, it takes node's default files less the helpers and fixtures under a support/ or fixtures/ folder or
 // src/test/ and the browser test files (`<name>.browser.test.js`, Playwright specs), names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
 // node's default misses, or when it finds no test file at all, before preparing any test database; the run's report
@@ -271,8 +272,13 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
     throw new Error("jskit test takes the test concurrency from the machine's budget; remove --test-concurrency.");
   }
   const split = splitArguments(args, cwd);
-  // An argument that matches no file is a typo, which the run leaves out, as node --test does; with none that matches,
-  // the run is the default files (defaultTestFiles).
+  // A file or glob that matches no file is a typo or a moved file: the run fails, naming it, before it runs anything,
+  // rather than leave it out or, with none that matches, run every default file in its place. Given none, the run is
+  // the default files (defaultTestFiles).
+  const unmatched = split.candidates.filter((candidate) => findTestFiles([candidate], cwd).length < 1);
+  if (unmatched.length > 0) {
+    throw new Error(`jskit test: nothing in ${cwd} matches ${unmatched.join(", ")}. Name files that exist, or none to run the default files.`);
+  }
   const matched = [...new Set(split.candidates.flatMap((candidate) => findTestFiles([candidate], cwd)))].sort();
   // A browser test file is Playwright's, so a glob such as `test/*.test.js` leaves it to Playwright as the default does;
   // naming only browser test files is refused, never a run of the default files.
@@ -281,8 +287,8 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
     throw new Error(`jskit test: ${matched.join(", ")} ${matched.length === 1 ? "is a browser test file, a Playwright spec" : "are browser " +
       "test files, Playwright specs"} (<name>.browser.test.js), which Playwright runs, not node --test: npx playwright test ${matched.join(" ")}`);
   }
-  const files = named.length > 0 ? named : defaultTestFiles(cwd);
-  const missed = named.length > 0 ? [] : missedTestFiles(files, cwd);
+  const files = split.candidates.length > 0 ? named : defaultTestFiles(cwd);
+  const missed = split.candidates.length > 0 ? [] : missedTestFiles(files, cwd);
   if (missed.length > 0) {
     throw new Error("jskit test: given no files, node --test runs only the files its default pattern matches " +
       `(${DEFAULT_FILES}), so these test files would never run:\n- ${missed.join("\n- ")}\n` +

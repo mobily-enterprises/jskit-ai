@@ -1,4 +1,5 @@
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
+import { changeHorizonScopeOf } from "./changeHorizon.js";
 import { createResourceHost } from "./resourceHost.js";
 import { createResourceRuntime } from "./resourceRuntime.js";
 import { registerServerRuntime } from "./standaloneResources.js";
@@ -9,6 +10,11 @@ const ResourceRuntimeProvider = defineProvider({
     database: "runtime.database",
     logger: "runtime.logger"
   },
+  // DB_CHANGE_HORIZON comes from the app's env; a runtime started without one, such as a standalone script's, keeps the
+  // server-wide horizon.
+  optional: {
+    env: "runtime.env"
+  },
   provides: {
     resources: "runtime.resources"
   },
@@ -17,11 +23,13 @@ const ResourceRuntimeProvider = defineProvider({
    * json-rest-api host.
    * @param {object} dependencies
    * @param {import("@jskit-ai/database-runtime/server/types").RuntimeDatabase} dependencies.database
+   * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv | undefined} dependencies.env DB_CHANGE_HORIZON: which open transactions
+   *   a handle's changeHorizon() waits on, "server" (the default) or "database" (changeHorizon.js).
    * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
    */
-  async setup({ database, logger }) {
+  async setup({ database, env, logger }) {
     const api = await createResourceHost({ knex: database.knex, logger });
-    const resources = createResourceRuntime({ api });
+    const resources = createResourceRuntime({ api, changeHorizonScope: env ? changeHorizonScopeOf(env) : "server" });
     registerServerRuntime(database.knex, resources);
     return { resources };
   }

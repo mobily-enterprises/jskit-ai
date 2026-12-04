@@ -49,6 +49,17 @@ export function createRunsRepository({ runs, options }) {
     return resumable(query).limit(count).pluck(runs.column("id"));
   }
 
+  /**
+   * When the first run that `resumable` counts goes stale, by the database's clock: its last heartbeat plus
+   * `staleSeconds`; null with none.
+   */
+  // Knex: subquery - the app narrows which stalled replies count with its own resumable(query)
+  async function nextStale({ staleSeconds, resumable }) {
+    const { query } = await runs.scopedQuery({ filters: { withSteps: true } }, options);
+    const [{ last = null } = {}] = await resumable(query).clearSelect().clearOrder().min({ last: runs.column("heartbeat_at") });
+    return last == null ? null : new Date(new Date(last).getTime() + Number(staleSeconds) * 1000);
+  }
+
   /** The steps and input saved so far, or undefined without a run. */
   async function saved(conversationId) {
     const run = await runs.get(conversationKey(conversationId), { fields: ["steps", "input"] }, { ...options, missing: "skip" });
@@ -71,6 +82,7 @@ export function createRunsRepository({ runs, options }) {
     insert,
     takeOver,
     stalledIds,
+    nextStale,
     saved,
     heartbeat,
     save,

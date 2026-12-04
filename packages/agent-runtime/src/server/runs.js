@@ -1,6 +1,7 @@
 import { createRunsRepository } from "./repositories/runsRepository.js";
 import { requireStoreDependencies } from "./arguments.js";
 import { settledWithin } from "./settledWithin.js";
+import { startWakeLoop } from "./wakeLoop.js";
 
 // Replies in progress, one per conversation at a time, kept in the database so any server can see
 // them (one claimed per conversation, with a heartbeat). Each finished step is saved as it happens,
@@ -71,6 +72,11 @@ export function createRuns({
     return taken;
   }
 
+  /** When the first run `resumable` counts goes stale (its last heartbeat plus staleSeconds), or null with none. */
+  function nextStale({ resumable = (query) => query } = {}) {
+    return repository.nextStale({ staleSeconds: staleSeconds(), resumable });
+  }
+
   return Object.freeze({
     limits,
     claim,
@@ -78,36 +84,41 @@ export function createRuns({
     release,
     saved,
     save,
-    takeOverStalled
+    takeOverStalled,
+    nextStale
   });
 }
 
 /**
- * Carries on, every `everyMs`, the replies stopped servers left; `resume(run)` restarts one.
+ * Carries on the replies stopped servers left; `resume(run)` restarts one. It reads when the first run goes stale (its
+ * last heartbeat and staleSeconds), takes stalled runs over only once one has, and otherwise sleeps until then, at most
+ * a minute (wakeLoop.js): a run started after a look goes stale no sooner than staleSeconds after its start, past that
+ * minute. An idle server sends one read a minute, not a scan every 30 seconds.
  * @param {object} dependencies
  * @param {import("./types.js").AgentRuns} dependencies.runs
  * @param {(run: object) => Promise<unknown>} dependencies.resume
  * @param {(query: object) => object} [dependencies.resumable]
- * @param {number} [dependencies.everyMs]
  */
-export function startResumer({ runs, resume, resumable, everyMs = 30000 }) {
+export function startResumer({ runs, resume, resumable }) {
   let stopped = false;
-  let running = null;
-  const tick = () => {
-    if (stopped || running) return;
-    running = runs.takeOverStalled({ resumable })
-      .then((taken) => Promise.all(taken.map((run) => resume(run))))
-      .catch((error) => console.error(`Resuming replies: ${error?.message || error}`))
-      .finally(() => { running = null; });
-  };
-  const timer = setInterval(tick, everyMs);
-  timer.unref();
-  tick();
+  const loop = startWakeLoop({
+    look: async () => {
+      try {
+        const due = stopped ? null : await runs.nextStale({ resumable });
+        if (!due || due.getTime() > Date.now()) return due;
+        const taken = await runs.takeOverStalled({ resumable });
+        await Promise.all(taken.map((run) => resume(run)));
+        return stopped ? null : runs.nextStale({ resumable });
+      } catch (error) {
+        console.error(`Resuming replies: ${error?.message || error}`);
+        throw error;
+      }
+    }
+  });
   return {
     async drain(ms) {
       stopped = true;
-      clearInterval(timer);
-      await settledWithin(running, ms);
+      await settledWithin(loop.stop(), ms);
     }
   };
 }

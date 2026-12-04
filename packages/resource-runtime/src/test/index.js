@@ -43,13 +43,14 @@ function inCreationOrder(resources) {
  * @param {number} [options.serverPageSize]
  * @param {boolean} [options.createTables]
  * @param {Record<string, Function>} [options.hostHooks]
+ * @param {"server" | "database"} [options.changeHorizonScope]
  */
-async function createTestResourceRuntime({ knex, logger = silentLogger, requestRowLimit, serverPageSize, createTables = false, hostHooks }) {
+async function createTestResourceRuntime({ knex, logger = silentLogger, requestRowLimit, serverPageSize, createTables = false, hostHooks, changeHorizonScope }) {
   const api = await createResourceHost({ knex, logger });
   if (hostHooks) {
     await api.customize({ hooks: hostHooks });
   }
-  const runtime = createResourceRuntime({ api, requestRowLimit, serverPageSize });
+  const runtime = createResourceRuntime({ api, requestRowLimit, serverPageSize, changeHorizonScope });
   if (!createTables) {
     return runtime;
   }

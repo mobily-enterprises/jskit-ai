@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `jskit test` given a file or glob that matches no file fails before running anything, naming each one, instead of leaving it out and, with none matching, running every default file in its place (also with `--list`).
 - `browserTestConfig()` takes `build: null` for an app whose server builds what it serves: the run (a local run's servers, or `jskit browser-test-server`'s) starts its servers with no frontend build of its own. JSKIT's own browser tests use it: their server is a fixture host that builds each package's fixture app on its first use.
 - **Behaviour change.** Given no files, `jskit test` leaves out browser test files (`<name>.browser.test.js`), which are Playwright specs: run under `node --test`, a spec's `test()` throws. A browser test file still written for node:test runs when named (`jskit test <file>`).
 - Live updates: `jskit build --mobile` of an app whose `package.json` names `jskit.mobile.minNativeVersion` also writes `jskit-bundle.json` beside the screens, plus `mobile-bundle.zip` and `mobile-bundle.manifest.json` (signed with `MOBILE_BUNDLE_SIGNING_KEY` when set). The bundle's version is the app's version and `--build-number` (or `MOBILE_BUILD_NUMBER`). The build fails, naming the plugins, when the installed Capacitor plugins changed and `minNativeVersion` was not raised. `jskit mobile-bundle keygen` makes the bundle key; `publish`, `withdraw`, `pin`, `unpin`, `pause`, `resume` and `status` manage the server's bundles with a service key.

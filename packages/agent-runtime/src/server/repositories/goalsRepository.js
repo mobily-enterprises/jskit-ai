@@ -1,5 +1,6 @@
 import { AGENT_ROWS } from "../resources.js";
 import { conversationKey, firstRow, rowOf } from "./rows.js";
+import { earliest } from "../wakeLoop.js";
 
 const OPEN = Object.freeze(["active", "paused"]);
 
@@ -45,8 +46,17 @@ export function createGoalsRepository({ goals, options }) {
     return change(id, { round_at: now(), updated_at: now() }, { onlyIf: { round_at: null } });
   }
 
-  async function resumePaused(conversationId) {
-    await goals.patchWhere({ conversation_id: conversationKey(conversationId), status: "paused" }, { status: "active", updated_at: now() }, { ...options, onlyIf: { status: "paused" } });
+  /**
+   * The paused goals of a conversation, or of each of a list of them, active again: one statement however many there
+   * are. An empty list changes nothing.
+   * @param {unknown | unknown[]} conversationIds
+   */
+  async function resumePaused(conversationIds) {
+    const keys = [...new Set((Array.isArray(conversationIds) ? conversationIds : [conversationIds]).map((id) => String(conversationKey(id))))];
+    if (keys.length < 1) {
+      return;
+    }
+    await goals.patchWhere({ conversationIn: keys, status: "paused" }, { status: "active", updated_at: now() }, { ...options, onlyIf: { status: "paused" } });
   }
 
   /** The goal's row once it is leased to this server for a round, or null when no round is due. */
@@ -89,6 +99,23 @@ export function createGoalsRepository({ goals, options }) {
     return change(id, { lease_until: null, attempts: 0 });
   }
 
+  /**
+   * When the rounds' loop should look again: the first queued round's time (its lease let go or lapsed), or the first
+   * live lease's end, whichever comes first; null when no active goal has either. One read of the active goals.
+   */
+  async function nextDue() {
+    const at = new Date().toISOString();
+    const [{ free = null, lapsed = null, leases = null } = {}] = await goals.aggregate({
+      measures: {
+        free: { min: "round_at", where: { lease_until: null } },
+        lapsed: { min: "round_at", where: { lease_until: { lte: at } } },
+        leases: { min: "lease_until", where: { lease_until: { gt: at } } }
+      },
+      filters: { status: "active" }
+    }, options);
+    return earliest(free, lapsed, leases);
+  }
+
   return Object.freeze({
     open,
     active,
@@ -103,6 +130,7 @@ export function createGoalsRepository({ goals, options }) {
     extendLease,
     handOver,
     startRound,
-    finishRound
+    finishRound,
+    nextDue
   });
 }

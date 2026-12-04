@@ -106,7 +106,7 @@ test("resolveKnexConnectionFromEnvironment keeps only MySQL DATE columns as stri
 });
 
 test("resolveKnexPool sets each PostgreSQL session to UTC before the pool hands the connection out", async () => {
-  assert.equal(resolveKnexPool("mysql2"), undefined);
+  assert.equal(resolveKnexPool("mysql2").afterCreate, undefined, "a MySQL connection needs no session setting");
   const pool = resolveKnexPool("pg");
   const statements = [];
   const connection = {
@@ -127,4 +127,16 @@ test("resolveKnexPool sets each PostgreSQL session to UTC before the pool hands 
     pool.afterCreate({ query: (_sql, callback) => callback(refusal) }, (error) => resolve(error));
   });
   assert.equal(failed, refusal);
+});
+
+test("each server's pool keeps DB_POOL_MIN to DB_POOL_MAX connections, by default 2 to 10, and a bad value stops the start", () => {
+  assert.deepEqual(resolveKnexPool("mysql2"), { min: 2, max: 10 }, "Knex's own defaults, written out");
+  assert.deepEqual(resolveKnexPool("mysql2", { DB_POOL_MIN: "1", DB_POOL_MAX: "4" }), { min: 1, max: 4 });
+  assert.deepEqual(resolveKnexPool("mysql2", { DB_POOL_MAX: "1" }), { min: 1, max: 1 }, "the default minimum never passes the maximum");
+  const pg = resolveKnexPool("pg", { DB_POOL_MAX: "6" });
+  assert.deepEqual([pg.min, pg.max, typeof pg.afterCreate], [2, 6, "function"], "PostgreSQL keeps its UTC session");
+  assert.throws(() => resolveKnexPool("mysql2", { DB_POOL_MAX: "ten" }), /DB_POOL_MAX must be a whole number of connections, 1 or more; it is "ten"\./u);
+  assert.throws(() => resolveKnexPool("mysql2", { DB_POOL_MAX: "0" }), /DB_POOL_MAX must be a whole number of connections, 1 or more/u);
+  assert.throws(() => resolveKnexPool("mysql2", { DB_POOL_MIN: "2.5" }), /DB_POOL_MIN must be a whole number of connections, 0 or more/u);
+  assert.throws(() => resolveKnexPool("mysql2", { DB_POOL_MIN: "8", DB_POOL_MAX: "4" }), /DB_POOL_MIN \(8\) is more than DB_POOL_MAX \(4\)/u);
 });

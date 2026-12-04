@@ -36,6 +36,13 @@ DB_USER=exampleapp
 DB_PASSWORD=secret
 ```
 
+Each server keeps a pool of `DB_POOL_MIN` to `DB_POOL_MAX` connections, by
+default 2 to 10 (the minimum never more than the maximum), for its runtime and
+its migrations alike. An app that runs several servers on one database sizes
+them so that together they stay under the database's connection limit
+(PostgreSQL's default `max_connections` is 100). A value that isn't a whole
+number, or a minimum past the maximum, stops the start, naming it.
+
 Use port `5432` for PostgreSQL. A single-driver app fixes its dialect in
 `knexfile.js`, so it does not need `DB_CLIENT`. The running database provider
 also derives its dialect from the installed driver and rejects a conflicting
@@ -431,7 +438,10 @@ from a stored snapshot. `jskit test --databases` (the database patterns' `test`
 script) does this with `@jskit-ai/database-runtime/server/testDatabases`, from
 the application's `knexfile.js`:
 
-- Each test file running at once gets a database of its own for as long as it
+- Only a database test, a file named `<name>.integration.test.js`, gets a
+  database. Any other test file (`<name>.test.js`) gets none and may open none:
+  one that tries is refused, naming the file and the name it should have.
+- Each database test file running at once gets a database of its own for as long as it
   runs, as both `DB_NAME` and `TEST_DB_NAME`, with the app's `DB_CLIENT`:
   `TEST_DB_NAME` itself, then copies named `<TEST_DB_NAME>_1`, `_2`, ... up to
   the machine's test budget, as many as the database user may create. So the
@@ -582,7 +592,9 @@ the application's `knexfile.js`:
   the migrations, or the knexfile's `testDatabaseSchema` build, from empty
   into `TEST_DB_NAME`; a second pass that must find nothing left; then the
   tables, definitions and rows it built compared with the snapshot the tests
-  run on, all but when each migration ran. Rows a migration fills from the
+  run on, all but when each migration ran. On PostgreSQL a partitioned table
+  is compared whole, never its partitions by name, since a table partitioned
+  by date gets partitions named after the day its migrations ran. Rows a migration fills from the
   clock match: on MySQL and MariaDB both builds run with the clock stopped at
   the snapshot's own second, each session's SQL clock (`SET TIMESTAMP`:
   `NOW()`, `CURRENT_TIMESTAMP`, `knex.fn.now()`, column defaults and the month

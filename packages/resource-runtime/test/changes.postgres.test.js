@@ -139,3 +139,39 @@ test("changeHorizon() reads in the caller's transaction and checks the call's co
   assert.match(inside, /^\d{1,20}$/u);
   await assert.rejects(messages.changeHorizon({}), { code: "RESOURCE_MISSING_SCOPE" });
 });
+
+// On a server several apps share, another database's long transaction (a DROP DATABASE, a migration, a report) held
+// every reader's horizon back, since transaction ids are the server's. With DB_CHANGE_HORIZON=database the horizon
+// leaves out the transactions of other databases, which can't write this one's rows; by default it waits on them.
+test("with the database scope a horizon passes another database's open transaction, which the server scope waits on", { skip }, async (t) => {
+  const knex = await createPackageTestKnex(t, { environment: process.env });
+  const other = `${process.env.TEST_DB_NAME}_horizon`;
+  await knex.raw("drop database if exists ??", [other]);
+  await knex.raw("create database ??", [other]);
+  const { default: knexFactory } = await import("knex");
+  const elsewhere = knexFactory({ client: "pg", connection: { ...knex.client.config.connection, database: other }, pool: { min: 0, max: 1 } });
+  const holder = await elsewhere.transaction();
+  t.after(async () => {
+    if (!holder.isCompleted()) await holder.rollback();
+    await elsewhere.destroy();
+    await knex.raw("drop database if exists ??", [other]);
+  });
+  const { rows: [{ xid }] } = await holder.raw("select pg_current_xact_id()::text as xid");
+  const { messages: serverWide } = await (await createTestResourceRuntime({ knex })).own("server.feature", [messageResource]);
+  const { messages: ownDatabase } = await (await createTestResourceRuntime({ knex, changeHorizonScope: "database" })).own("database.feature", [messageResource]);
+  await knex.schema.createTable("messages", (table) => {
+    table.increments("id");
+    table.integer("workspace_id").nullable();
+    table.string("body").notNullable();
+    table.specificType("changed", "xid8").nullable();
+  });
+  // This database's own open transactions (other test files') may hold its horizon lower for a while; another
+  // database's never does with the database scope.
+  let passed = false;
+  for (let tries = 0; tries < 100 && !passed; tries += 1) {
+    passed = BigInt(await ownDatabase.changeHorizon(WORKSPACE)) > BigInt(xid);
+    if (!passed) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  assert.equal(passed, true, "the database scope's horizon passes the other database's open transaction");
+  assert.ok(BigInt(await serverWide.changeHorizon(WORKSPACE)) <= BigInt(xid), "the server scope still waits on it");
+});

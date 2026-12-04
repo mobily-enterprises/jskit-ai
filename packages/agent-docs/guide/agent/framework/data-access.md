@@ -1500,6 +1500,15 @@ the change horizon miss neither:
   A row can come twice, so the reader merges by id. A job that keeps its cursor
   in a row reads the window `{ changedSince: cursor, changedBefore: horizon }`
   and stores the horizon as the new cursor in the same transaction.
+- Transaction ids are the server's, so by default the horizon waits on every
+  open transaction of every database on the server: on a server several apps
+  share, another database's long transaction (a `DROP DATABASE`, a migration,
+  a report) holds every reader back while it runs. `DB_CHANGE_HORIZON=database`
+  leaves out the transactions it can tell are another database's, which can't
+  write this one's rows, at the cost of a read of `pg_locks` and
+  `pg_stat_activity` at each horizon; one it can't place is kept, so the
+  horizon is lower, never wrong. Unset or `server` keeps the default; any other
+  value stops the start.
 
 ```js
 async function catchUp(conversationId, since, options) {

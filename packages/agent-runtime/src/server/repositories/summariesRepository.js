@@ -1,6 +1,7 @@
 import { isLostDuplicateInsertRace, retryLostInsertRace } from "@jskit-ai/database-runtime/shared";
 import { AGENT_ROWS } from "../resources.js";
 import { conversationKey, firstRow, rowOf } from "./rows.js";
+import { earliest } from "../wakeLoop.js";
 
 /**
  * Every statement on summaries and their queue (createSummaries), on the agentSummaries and
@@ -64,6 +65,22 @@ export function createSummariesRepository({ summaries, queue, options }) {
     await queue.delete(conversationKey(conversationId), { ...options, missing: "skip" });
   }
 
+  /**
+   * When the summaries' loop should look again: the first queued request's time (its lease let go or lapsed), or the
+   * first live lease's end, whichever comes first; null when none is queued. One read of the queue.
+   */
+  async function nextDue() {
+    const at = new Date().toISOString();
+    const [{ free = null, lapsed = null, leases = null } = {}] = await queue.aggregate({
+      measures: {
+        free: { min: "run_after", where: { lease_until: null } },
+        lapsed: { min: "run_after", where: { lease_until: { lte: at } } },
+        leases: { min: "lease_until", where: { lease_until: { gt: at } } }
+      }
+    }, options);
+    return earliest(free, lapsed, leases);
+  }
+
   /** A failed request waits `waitSeconds` before its next try, its lease let go. */
   async function retryLater(conversationId, { attempts, lastError, waitSeconds }) {
     await queue.patch(conversationKey(conversationId), { attempts, lease_until: null, last_error: lastError, run_after: inSeconds(waitSeconds) }, { ...options, missing: "skip", returning: "none" });
@@ -74,6 +91,7 @@ export function createSummariesRepository({ summaries, queue, options }) {
     saveUnlessNewer,
     enqueue,
     claimDue,
+    nextDue,
     dequeue,
     retryLater
   });

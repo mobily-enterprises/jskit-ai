@@ -176,7 +176,7 @@ test("a notice wakes every server's loop, which summarises what's queued", { ski
     }
   };
   const store = createSummaries({ ...agent, history, notices, limits, summarize: async () => "WOKEN SUMMARY" });
-  const loop = store.start({ everyMs: 60000 });
+  const loop = store.start();
   for (let n = 0; n < 6; n += 1) {
     await say(6, "user", `Message ${n}. ${"Detail. ".repeat(60)}`);
     await say(6, "bot", `Answer ${n}`);

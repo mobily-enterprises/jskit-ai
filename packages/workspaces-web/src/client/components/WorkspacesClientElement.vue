@@ -117,7 +117,7 @@ function isRespondingToInvite(invite, decision) {
                     >
                       <template #prepend>
                         <v-avatar color="primary" variant="tonal" size="28">
-                          <v-img v-if="workspace.avatarUrl" :src="workspace.avatarUrl" cover />
+                          <v-img v-if="workspace.avatarUrl" alt="" :src="workspace.avatarUrl" cover />
                           <span v-else class="text-body-small">{{ workspaceInitials(workspace) }}</span>
                         </v-avatar>
                       </template>

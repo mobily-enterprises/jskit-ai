@@ -147,16 +147,56 @@ function setPostgresSessionToUtc(connection, done) {
 }
 
 /**
- * The Knex pool settings of a dialect: a PostgreSQL session runs in UTC whatever
- * the server's default time zone, as a MySQL connection does with timezone "Z".
- * PostgreSQL reads a date-time written without an offset (as the "datetime-utc"
- * storage writes it) in the session's time zone, and formats timestamptz values
- * and date functions in it, so a non-UTC session would shift stored instants.
- * @param {string} client The dialect id: "mysql2" or "pg".
- * @returns {{ afterCreate: (connection: any, done: (error: unknown, connection: any) => void) => void } | undefined}
+ * A pool size setting of the environment as a whole number, `fallback` when it isn't set; one that isn't a whole
+ * number of at least `least` stops the start, naming it.
+ * @param {Record<string, unknown>} env
+ * @param {string} name
+ * @param {number} fallback
+ * @param {number} least
  */
-function resolveKnexPool(client) {
-  return normalizeDatabaseClient(client) === "pg" ? { afterCreate: setPostgresSessionToUtc } : undefined;
+function poolSetting(env, name, fallback, least) {
+  const text = normalizeText(env[name]);
+  if (!text) {
+    return fallback;
+  }
+  const value = /^\d+$/u.test(text) ? Number(text) : Number.NaN;
+  if (!Number.isSafeInteger(value) || value < least) {
+    throw new Error(`${name} must be a whole number of connections, ${least} or more; it is "${text}".`);
+  }
+  return value;
+}
+
+/**
+ * How many connections a server's Knex pool keeps: DB_POOL_MIN (default 2, or DB_POOL_MAX when that is less: kept open
+ * while idle, so the reads a request starts together after a quiet spell go together, each on a connection) and
+ * DB_POOL_MAX (default 10, as Knex's own). Each server of an app that runs several keeps its own pool, so these bound
+ * what they take of the database's connections together. A value that isn't a whole number, or a minimum past the
+ * maximum, stops the start.
+ * @param {Record<string, unknown>} env
+ * @returns {{ min: number, max: number }}
+ */
+function resolvePoolSize(env) {
+  const max = poolSetting(env, "DB_POOL_MAX", 10, 1);
+  const min = poolSetting(env, "DB_POOL_MIN", Math.min(2, max), 0);
+  if (min > max) {
+    throw new Error(`DB_POOL_MIN (${min}) is more than DB_POOL_MAX (${max}): a server can't keep more connections open than it may have.`);
+  }
+  return { min, max };
+}
+
+/**
+ * The Knex pool settings of a dialect: its size from the environment (resolvePoolSize: DB_POOL_MIN and DB_POOL_MAX),
+ * and for PostgreSQL a session in UTC whatever the server's default time zone, as a MySQL connection does with
+ * timezone "Z". PostgreSQL reads a date-time written without an offset (as the "datetime-utc" storage writes it) in
+ * the session's time zone, and formats timestamptz values and date functions in it, so a non-UTC session would shift
+ * stored instants.
+ * @param {string} client The dialect id: "mysql2" or "pg".
+ * @param {Record<string, unknown>} [env] The runtime environment, for the pool's size; none takes the defaults.
+ * @returns {{ min: number, max: number, afterCreate?: (connection: any, done: (error: unknown, connection: any) => void) => void }}
+ */
+function resolveKnexPool(client, env = {}) {
+  const size = resolvePoolSize(env);
+  return normalizeDatabaseClient(client) === "pg" ? { ...size, afterCreate: setPostgresSessionToUtc } : size;
 }
 
 export {

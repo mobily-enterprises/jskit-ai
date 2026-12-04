@@ -64,10 +64,9 @@ function registerWellKnownRoutes(fastify, files) {
   for (const [path, body] of Object.entries(files)) {
     fastify.get(path, { config: { authPolicy: "public" } }, async function serveWellKnown(_request, reply) {
       if (!body) {
-        reply.code(404).send({ code: "mobile.wellKnown.unconfigured", error: "This app's link file is not configured." });
-        return;
+        return reply.code(404).send({ code: "mobile.wellKnown.unconfigured", error: "This app's link file is not configured." });
       }
-      reply.header("content-type", "application/json").header("cache-control", "public, max-age=3600").send(JSON.stringify(body));
+      return reply.header("content-type", "application/json").header("cache-control", "public, max-age=3600").send(JSON.stringify(body));
     });
   }
 }

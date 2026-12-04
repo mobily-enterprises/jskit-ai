@@ -258,11 +258,11 @@ test("a server that stops hands its goal round over at once: the round stops mid
   for (let waited = 0; !started && waited < 5000; waited += 10) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.ok(started, "this server's round started");
   // The other server's loop looks once now (the round is this server's) and next in an hour.
-  const loop = other.start({ everyMs: 3_600_000 });
+  const loop = other.start();
   context.after(() => loop.drain(1000));
 
   const before = performance.now();
-  await stopping.start({ everyMs: 3_600_000 }).drain(20_000);
+  await stopping.start().drain(20_000);
   const took = performance.now() - before;
   for (let waited = 0; (await knex("agent_goals").where({ conversation_id: 7 }).first()).status !== "complete" && waited < 5000; waited += 25) {
     await new Promise((resolve) => setTimeout(resolve, 25));

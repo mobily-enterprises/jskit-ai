@@ -153,7 +153,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
               <!-- Whose account this is: its avatar in a container colour, its name and its email. -->
               <div class="settings-account" data-testid="account-settings-account">
                 <v-avatar color="primary-container" size="40">
-                  <v-img v-if="runtime.profile.avatar.effectiveUrl" :src="runtime.profile.avatar.effectiveUrl" cover />
+                  <v-img v-if="runtime.profile.avatar.effectiveUrl" alt="" :src="runtime.profile.avatar.effectiveUrl" cover />
                   <span v-else class="text-title-medium">{{ runtime.account.initials.value }}</span>
                 </v-avatar>
                 <div class="settings-account__names">

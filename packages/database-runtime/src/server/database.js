@@ -32,7 +32,7 @@ function createDatabase({ driver, env }) {
     throw new Error(`DB_CLIENT="${configuredClient}" does not match installed database driver "${dialectId}".`);
   }
 
-  const pool = resolveKnexPool(dialectId);
+  const pool = resolveKnexPool(dialectId, env);
   const connection = resolveKnexConnectionFromEnvironment(env, {
     client: dialectId,
     defaultPort: dialectId === "pg" ? 5432 : 3306,

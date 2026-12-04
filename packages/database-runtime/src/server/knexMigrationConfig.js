@@ -38,7 +38,7 @@ function createKnexMigrationConfig({
   // An application needs no migrations/ until it has a migration of its own (its packages may hold all its tables), and
   // no constraints/ until it has a constraint; Knex refuses a missing directory.
   const applicationConstraintsDirectory = path.join(resolvedMigrationsDirectory, "constraints");
-  const pool = resolveKnexPool(dialectId);
+  const pool = resolveKnexPool(dialectId, environment);
   const connection = resolveKnexConnectionFromEnvironment(environment, {
     client: dialectId,
     defaultPort: dialectId === "pg" ? 5432 : 3306,

@@ -189,10 +189,12 @@ Exports
 - `resolveDatabaseClientFromEnvironment(env = {}, { allowEmpty = false } = {})`
 - `resolveDatabaseConnectionFromEnvironment(env = {}, { defaultHost = "localhost", defaultPort = 3306, context = "database runtime" } = {})`
 - `resolveKnexConnectionFromEnvironment(env = {}, { client = "", defaultHost = "localhost", defaultPort = 3306, context = "database runtime" } = {})`
-- `resolveKnexPool(client)`
+- `resolveKnexPool(client, env = {})`
 Local functions
 - `toPositiveInteger(value, fallback)`
 - `setPostgresSessionToUtc(connection, done)`
+- `poolSetting(env, name, fallback, least)`
+- `resolvePoolSize(env)`
 
 ### `src/shared/dateUtils.js`
 Exports

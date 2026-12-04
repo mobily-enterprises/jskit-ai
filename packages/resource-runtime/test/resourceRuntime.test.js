@@ -2419,3 +2419,12 @@ test("an included record reads as a read of its own resource answers it, at ever
   const contact = await handles.contacts.get("1", { include: "pets" }, {});
   assert.deepEqual(contact.pets, [pet]);
 });
+
+test("DB_CHANGE_HORIZON names the change horizon's scope: the server's open transactions by default, only this database's when asked", async () => {
+  const { changeHorizonScopeOf } = await import("../src/server/changeHorizon.js");
+  assert.equal(changeHorizonScopeOf({}), "server");
+  assert.equal(changeHorizonScopeOf({ DB_CHANGE_HORIZON: "database" }), "database");
+  assert.throws(() => changeHorizonScopeOf({ DB_CHANGE_HORIZON: "everything" }), /DB_CHANGE_HORIZON must be server or database; it is "everything"\./u);
+  const { createResourceRuntime } = await import("../src/server/resourceRuntime.js");
+  assert.throws(() => createResourceRuntime({ api: {}, changeHorizonScope: "all" }), /changeHorizonScope must be server or database/u);
+});

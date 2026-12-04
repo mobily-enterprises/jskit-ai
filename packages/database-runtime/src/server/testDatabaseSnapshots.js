@@ -73,6 +73,9 @@ const SYSTEM_DATE = globalThis.Date;
 let dateStopped = 0;
 // Each table, view and sequence of the current schema, by name, with its definition: a table's columns in order (type,
 // NOT NULL, default), its constraints and its indexes; a view's query; a sequence's type, bounds and last value.
+// A partition is compared through its partitioned table, whose definition and rows hold every partition's: an
+// application that partitions by date makes its partitions around the day its migrations run, so a replay on another
+// day than the snapshot's has other partitions' names for the same tables.
 const POSTGRES_DEFINITIONS = `
   SELECT c.relname AS name, c.relkind::text AS kind, concat_ws(E'\\n',
     (SELECT string_agg(format('%s %s%s%s', a.attname, format_type(a.atttypid, a.atttypmod),
@@ -83,7 +86,7 @@ const POSTGRES_DEFINITIONS = `
     (SELECT string_agg(pg_get_indexdef(i.indexrelid), '; ' ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid = c.oid),
     CASE WHEN c.relkind IN ('v', 'm') THEN pg_get_viewdef(c.oid) END) AS definition
   FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-  WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p', 'v', 'm')
+  WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p', 'v', 'm') AND NOT c.relispartition
   UNION ALL
   SELECT sequencename, 'S', concat_ws(' ', data_type, start_value, min_value, max_value, increment_by, cycle, last_value)
   FROM pg_sequences WHERE schemaname = current_schema()`;

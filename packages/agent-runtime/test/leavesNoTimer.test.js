@@ -70,7 +70,7 @@ test("a closed server's resumer, goal and summary loops drain and leave no timer
   const outcome = await runChild(`
 // A reply a stopped server left is still being carried on when this server closes.
 let resumed = false;
-const runs = { takeOverStalled: async () => [{ conversation_id: "1" }] };
+const runs = { nextStale: async () => new Date(0), takeOverStalled: async () => [{ conversation_id: "1" }] };
 const resume = () => new Promise((resolve) => setTimeout(() => { resumed = true; resolve(); }, 100));
 const goals = createGoals({ resources, systemContext, runs: {}, find: unused, respond: unused, claim: unused, record: unused });
 const summaries = createSummaries({ resources, systemContext, history: unused });

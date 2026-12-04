@@ -4,6 +4,7 @@ import { NO_NOTICES } from "./notices.js";
 import { createGoalsRepository } from "./repositories/goalsRepository.js";
 import { requireStoreDependencies } from "./arguments.js";
 import { settledWithin } from "./settledWithin.js";
+import { startWakeLoop } from "./wakeLoop.js";
 
 // Goals and goal rounds, after DeepSeek Harness (MIT; P3–P5 in @jskit-ai/agent's
 // docs/deepseek-harness.md). For a job of several steps the model opens a goal; whenever its turn
@@ -182,7 +183,8 @@ export function createGoals({
     await goals.markStatus(goal.id, "blocked", reason);
     const row = await find(goal);
     if (row) {
-      await record(row, { text: "Stopped working on the goal", detail: `${detail}: ${goal.objective}. Ask to carry on to continue.` });
+      const objective = /[.!?]$/u.test(goal.objective) ? goal.objective : `${goal.objective}.`;
+      await record(row, { text: "Stopped working on the goal", detail: `${detail}: ${objective} Ask to carry on to continue.` });
       await notify(row, { type: "messages" });
     }
   }
@@ -204,9 +206,13 @@ export function createGoals({
     background(runDue());
   }
 
-  /** The person carrying on with a paused goal makes it active again. */
-  async function resume(conversationId) {
-    await goals.resumePaused(conversationId);
+  /**
+   * The person carrying on with a paused goal makes it active again: a conversation's, or each of a list of
+   * conversations' (one statement for all of them).
+   * @param {unknown | unknown[]} conversationIds
+   */
+  async function resume(conversationIds) {
+    await goals.resumePaused(conversationIds);
   }
 
   // Set once this server is stopping (start's drain): it claims no more rounds, and the one in progress (`rounding`) is
@@ -298,13 +304,22 @@ export function createGoals({
     return running;
   }
 
-  function start({ everyMs = 5000 } = {}) {
+  /**
+   * Every serving server runs this loop. The notice a queued round sends wakes it; otherwise it sleeps until the first
+   * queued round falls due or a round's lease ends, at most a minute (wakeLoop.js).
+   */
+  function start() {
     let stopped = false;
-    const tick = () => { if (!stopped) background(runDue()); };
-    const timer = setInterval(tick, everyMs);
-    timer.unref();
-    const unsubscribe = channelNotices.subscribe(channel, "all", () => tick());
-    tick();
+    const loop = startWakeLoop({
+      look: async () => {
+        if (stopped) return null;
+        const work = runDue();
+        background(work);
+        await work;
+        return stopped || handingOver ? null : goals.nextDue();
+      }
+    });
+    const unsubscribe = channelNotices.subscribe(channel, "all", () => loop.wake());
     return {
       /**
        * Shutting down: claim nothing more, and hand the round in progress over at once, waiting for it to stop (at most
@@ -313,11 +328,10 @@ export function createGoals({
        */
       async drain(ms) {
         stopped = true;
-        clearInterval(timer);
         unsubscribe();
         handingOver = true;
         rounding?.abort(new Error("This server is stopping: another carries the goal's round on."));
-        await settledWithin(running, ms);
+        await settledWithin(Promise.all([running, loop.stop()]), ms);
         if (handed) wake();
       }
     };
