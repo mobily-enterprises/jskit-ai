@@ -336,3 +336,13 @@ test("CI contract verification finds every browser test file of this repository 
     "No CI step runs browser test file \"packages/payments-web/test/paymentAccount.browser.test.js\": set JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: \"1\" on a step that runs `npm run test:browser:node`."
   ]);
 });
+
+test("CI contract verification finds every Playwright spec of this repository selected by a CI step's --grep", async () => {
+  const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
+  const withoutCore = workflow.replace(/ +- name: [^\n]+\n +run: npx playwright test --grep @assistant-core-browser-integration\n/u, "");
+  assert.notEqual(withoutCore, workflow);
+  const issues = await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows: { "verify.yml": withoutCore } });
+  assert.deepEqual(issues, ["assistantScroll", "messageDelivery", "transcriptTheme"].map((name) =>
+    `No CI step runs browser test file "packages/assistant-core/test/${name}.browser.test.js"'s @assistant-core-browser-integration ` +
+    "tests: run `npx playwright test --grep @assistant-core-browser-integration` on a step."));
+});

@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
-import { expect, expectMenuClosed } from "../../../tooling/testUtils/browserExpect.mjs";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, expectMenuClosed, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // A test takes at most 14 s on a heavily loaded test host (most under 8 s); 60 s stops a hung one long before the file.
-const options = { skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1", timeout: 60_000 };
-// One server and one Chromium for the file: each test resets the server's controlled API and opens its own page.
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/canonical-conversation/", import.meta.url)) });
+const options = { tag: "@assistant-runtime-browser-integration" };
+// One server for the file (the worker's `fixtureApp`): each test resets the server's controlled API and opens its own page.
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/canonical-conversation/", import.meta.url)) } });
+// Text a failing test reports beside its error.
+const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 
-async function fixture(t, width = 1280, { acceptedDraft = false, draftWhileLoading = false, unresolved = false, applicationDefaults = false } = {}) {
-  const { vite, browser } = await openFixture(t);
+async function fixture({ browser, vite, after }, width = 1280, { acceptedDraft = false, draftWhileLoading = false, unresolved = false, applicationDefaults = false } = {}) {
   const reset = await fetch(`${vite.baseURL}/fixture/reset`, { method: "POST" });
   assert.deepEqual(await reset.json(), { ok: true });
   const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -19,7 +18,7 @@ async function fixture(t, width = 1280, { acceptedDraft = false, draftWhileLoadi
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => { if (message.type() === "error") diagnostics.push(message.text()); });
   page.on("requestfailed", request => diagnostics.push(`${request.url()}: ${request.failure()?.errorText}`));
-  t.after(async () => { await browser.close(); assert.deepEqual(errors, []); });
+  after(() => assert.deepEqual(errors, []));
   const fixtureOptions = new URLSearchParams();
   if (acceptedDraft) fixtureOptions.set("acceptedDraft", "");
   if (draftWhileLoading) fixtureOptions.set("draftWhileLoading", "");
@@ -30,7 +29,7 @@ async function fixture(t, width = 1280, { acceptedDraft = false, draftWhileLoadi
   const input = primary.getByRole("textbox", { name: "Message AI assistant" });
   try { await expect(input).toBeEnabled(); }
   catch (failure) {
-    t.diagnostic(JSON.stringify({ errors, diagnostics, vite: vite.readOutput(), html: await page.locator("body").innerHTML() }));
+    await diagnostic(JSON.stringify({ errors, diagnostics, vite: vite.readOutput(), html: await page.locator("body").innerHTML() }));
     throw failure;
   }
   const command = (name, body = {}) => page.request.post(`${vite.baseURL}/fixture/${name}`, { data: body });
@@ -47,8 +46,8 @@ async function fixture(t, width = 1280, { acceptedDraft = false, draftWhileLoadi
   return { page, primary, input, command, state, sent, notify, inspectionReread };
 }
 
-test("inspecting a restored no-admission request releases Send while preserving newer draft and uploads", options, async t => {
-  const f = await fixture(t, 390);
+test("inspecting a restored no-admission request releases Send while preserving newer draft and uploads", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const attach = async () => {
     await f.page.evaluate(() => {
       window.savedBinding = window.conversationFixture.acquireConversation({
@@ -95,8 +94,8 @@ test("inspecting a restored no-admission request releases Send while preserving 
   assert.equal(next.input.text, "A separate newer draft");
 });
 
-test("the canonical standard element keeps draft/focus/layout while applying the shared stream snapshot", options, async t => {
-  const f = await fixture(t, 390);
+test("the canonical standard element keeps draft/focus/layout while applying the shared stream snapshot", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   await expect(f.primary.getByRole("button", { name: "Set goal", exact: true })).toHaveCount(0);
   assert.equal(await f.page.evaluate(() => window.conversationFixture.current().changeGoal("set", { objective: "Unsupported" })), false);
   assert.equal((await f.state()).requests.filter(request => request.suffix === "/goal").length, 0);
@@ -136,8 +135,8 @@ test("the canonical standard element keeps draft/focus/layout while applying the
   await expect(f.primary.getByText("Restore access to conversation storage before continuing.", { exact: true })).toBeVisible();
 });
 
-test("optional goal controls follow declared command semantics and budgets without client engine branches", options, async t => {
-  const f = await fixture(t);
+test("optional goal controls follow declared command semantics and budgets without client engine branches", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.input.fill("Keep this draft while changing goals");
   const requests = async () => (await f.state()).requests.filter(request => request.suffix === "/goal" && request.method === "POST");
   for (const budgets of [true, false]) {
@@ -199,8 +198,8 @@ test("optional goal controls follow declared command semantics and budgets witho
   assert.equal((await f.sent()).length, 0, "Goal commands use the existing goal operation, not ordinary send");
 });
 
-test("a paused goal stays cancellable while a message is sending or its delivery is unknown", options, async t => {
-  const f = await fixture(t);
+test("a paused goal stays cancellable while a message is sending or its delivery is unknown", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("goals", { id: "chat:1", budgets: false, commands: {
     set: { delivery: "message", interruptsTurn: false }, resume: { delivery: "message", interruptsTurn: false },
     pause: { delivery: "control", interruptsTurn: true }, cancel: { delivery: "message", interruptsTurn: true }
@@ -257,8 +256,8 @@ test("a paused goal stays cancellable while a message is sending or its delivery
   assert.deepEqual((await goals()).map(command => command.action), ["set", "pause", "cancel", "set", "pause", "cancel"]);
 });
 
-test("Cancel ends a running delivery check, keeps the message until the server agrees and retries after the server was unreachable", options, async t => {
-  const f = await fixture(t);
+test("Cancel ends a running delivery check, keeps the message until the server agrees and retries after the server was unreachable", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("mode", { mode: "uncertain" });
   await f.input.fill("Say OK and just that");
   await f.input.press("Enter");
@@ -307,8 +306,8 @@ test("Cancel ends a running delivery check, keeps the message until the server a
   assert.equal(await cancels(), 1);
 });
 
-test("a Cancel the server never received is retried after a page reload", options, async t => {
-  const f = await fixture(t);
+test("a Cancel the server never received is retried after a page reload", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const attach = async () => {
     await f.page.evaluate(() => {
       window.savedBinding = window.conversationFixture.acquireConversation({
@@ -339,8 +338,8 @@ test("a Cancel the server never received is retried after a page reload", option
   assert.deepEqual(cancels.map(request => request.id), ["chat:2"]);
 });
 
-test("the first native goal preserves absent identity and later controls capture its actual thread", options, async t => {
-  const f = await fixture(t);
+test("the first native goal preserves absent identity and later controls capture its actual thread", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.input.fill("Keep this ordinary draft");
   await f.command("goals", { id: "chat:1", segmentId: null, budgets: false, commands: {
     set: { delivery: "control", interruptsTurn: false }, pause: { delivery: "control", interruptsTurn: false }
@@ -374,8 +373,8 @@ test("the first native goal preserves absent identity and later controls capture
   await expect(f.input).toHaveValue("Keep this ordinary draft");
 });
 
-test("a lost goal receipt uses the same inspection-only ledger and never starts a second goal on reconnect", options, async t => {
-  const f = await fixture(t);
+test("a lost goal receipt uses the same inspection-only ledger and never starts a second goal on reconnect", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("goals", { id: "chat:1", budgets: false, commands: {
     set: { delivery: "message", interruptsTurn: false }, pause: { delivery: "control", interruptsTurn: true }
   } });
@@ -411,8 +410,8 @@ test("a lost goal receipt uses the same inspection-only ledger and never starts 
   assert.equal((await requests()).length, 1, "An undeclared goal command is not exposed or dispatched");
 });
 
-test("Start goal stays Starting… until the goal is read after the server's answer, and no second start is sent", options, async t => {
-  const f = await fixture(t);
+test("Start goal stays Starting… until the goal is read after the server's answer, and no second start is sent", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("goals", { id: "chat:1", budgets: false, commands: {
     set: { delivery: "message", interruptsTurn: false }, pause: { delivery: "control", interruptsTurn: true }
   } });
@@ -445,8 +444,8 @@ test("Start goal stays Starting… until the goal is read after the server's ans
   assert.equal((await starts()).length, 1, "One Start sends one goal command");
 });
 
-test("a Start accepted behind the running turn stays Starting… until its goal runs, and says so when it never starts", options, async t => {
-  const f = await fixture(t);
+test("a Start accepted behind the running turn stays Starting… until its goal runs, and says so when it never starts", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("goals", { id: "chat:1", budgets: false, commands: {
     set: { delivery: "message", interruptsTurn: false }, cancel: { delivery: "control", interruptsTurn: false }
   } });
@@ -494,8 +493,8 @@ test("a Start accepted behind the running turn stays Starting… until its goal 
   assert.equal((await starts()).length, 2);
 });
 
-test("Cancel stays available while a Resume waits behind the running turn and ends that wait", options, async t => {
-  const f = await fixture(t);
+test("Cancel stays available while a Resume waits behind the running turn and ends that wait", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("goals", { id: "chat:1", budgets: false, commands: {
     set: { delivery: "message", interruptsTurn: false }, resume: { delivery: "message", interruptsTurn: false },
     pause: { delivery: "control", interruptsTurn: false }, cancel: { delivery: "control", interruptsTurn: false }
@@ -525,8 +524,8 @@ test("Cancel stays available while a Resume waits behind the running turn and en
   assert.deepEqual(commands.map(request => request.input.action), ["set", "pause", "resume", "cancel"]);
 });
 
-test("a Resume the server refuses after its message reached the chat shows the server's reason", options, async t => {
-  const f = await fixture(t);
+test("a Resume the server refuses after its message reached the chat shows the server's reason", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("goals", { id: "chat:1", budgets: false, commands: {
     set: { delivery: "message", interruptsTurn: false }, resume: { delivery: "message", interruptsTurn: false },
     pause: { delivery: "control", interruptsTurn: false }
@@ -565,8 +564,8 @@ test("a Resume the server refuses after its message reached the chat shows the s
   assert.equal(resumes, 1);
 });
 
-test("a supplied goal view keeps its pinned target and refreshes through the retained binding without polling", options, async t => {
-  const f = await fixture(t);
+test("a supplied goal view keeps its pinned target and refreshes through the retained binding without polling", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const goal = { id: "retained-goal", objective: "The plain product objective", status: "paused",
     timeUsedSeconds: 12, updatedAt: "2026-10-04T00:00:00.000Z" };
   const view = { status: "available", goal, routing: { mode: "senior", selection: { engineId: "other-native" } },
@@ -640,8 +639,8 @@ test("a supplied goal view keeps its pinned target and refreshes through the ret
   assert.equal(commands.length, 1, "Retired viewer controls cannot target the next viewer's goal");
 });
 
-for (const rejection of ["conversation_goal_changed", "conversation_invalid_goal"]) test(`a rejected message goal retry keeps its original UUID and exact read target (${rejection})`, options, async t => {
-  const f = await fixture(t);
+for (const rejection of ["conversation_goal_changed", "conversation_invalid_goal"]) test(`a rejected message goal retry keeps its original UUID and exact read target (${rejection})`, options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const commands = [];
   const view = { status: "available", goal: null, target: { segmentId: null,
     capabilities: { goals: true, goalBudgets: false, goalCommands: { set: { delivery: "message", interruptsTurn: false } } } } };
@@ -674,8 +673,8 @@ for (const rejection of ["conversation_goal_changed", "conversation_invalid_goal
   assert.deepEqual(await f.sent(), [], "Goal delivery stays on the existing goal command and receipt ledger");
 });
 
-test("canonical attachment receipts clear only captured uploads before a held HTTP response", options, async t => {
-  const f = await fixture(t, 390);
+test("canonical attachment receipts clear only captured uploads before a held HTTP response", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   await f.page.evaluate(() => window.conversationFixture.attachments(true));
   const files = f.primary.locator("input[type=file]");
   const attachments = () => f.page.evaluate(() => window.conversationFixture.attachmentState());
@@ -709,8 +708,8 @@ test("canonical attachment receipts clear only captured uploads before a held HT
   assert.equal((await f.sent()).length, 1);
 });
 
-test("explicit delivery inspection acknowledges uncertain attachments without clearing newer uploads or resending", options, async t => {
-  const f = await fixture(t);
+test("explicit delivery inspection acknowledges uncertain attachments without clearing newer uploads or resending", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => window.conversationFixture.attachments(true));
   const files = f.primary.locator("input[type=file]");
   const attachments = () => f.page.evaluate(() => window.conversationFixture.attachmentState());
@@ -740,8 +739,8 @@ test("explicit delivery inspection acknowledges uncertain attachments without cl
   assert.deepEqual((await attachments()).acknowledged, [[original.attachmentId]]);
 });
 
-test("attachment capability and upload gates preserve drafts and retired actors cannot clear a new queue", options, async t => {
-  const f = await fixture(t);
+test("attachment capability and upload gates preserve drafts and retired actors cannot clear a new queue", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => window.conversationFixture.attachments(true));
   const files = f.primary.locator("input[type=file]");
   const attachments = () => f.page.evaluate(() => window.conversationFixture.attachmentState());
@@ -778,8 +777,8 @@ test("attachment capability and upload gates preserve drafts and retired actors 
   assert.equal((await f.sent()).length, 1);
 });
 
-test("canonical optional suggestions use an independent host generator and edit the draft without sending", options, async t => {
-  const f = await fixture(t, 390);
+test("canonical optional suggestions use an independent host generator and edit the draft without sending", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const suggestion = prompt => f.primary.getByRole("button", { name: `Use suggestion: ${prompt}`, exact: true });
   const suggestions = () => f.page.evaluate(() => window.conversationFixture.suggestionState());
   await expect(f.primary.getByRole("button", { name: /^Use suggestion:/u })).toHaveCount(0);
@@ -813,8 +812,8 @@ test("canonical optional suggestions use an independent host generator and edit 
   assert.ok(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
-test("canonical suggestion scope cancels stale targets and actors while a voice reader retains the draft", options, async t => {
-  const f = await fixture(t);
+test("canonical suggestion scope cancels stale targets and actors while a voice reader retains the draft", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const suggestions = () => f.page.evaluate(() => window.conversationFixture.suggestionState());
   const resolve = (index, prompt) => f.page.evaluate(({ index, prompt }) => window.conversationFixture.resolveSuggestion(index, prompt), { index, prompt });
   await f.page.evaluate(() => window.conversationFixture.suggestions(true, "hold"));
@@ -854,8 +853,8 @@ test("canonical suggestion scope cancels stale targets and actors while a voice 
   assert.equal((await f.sent()).length, 0);
 });
 
-test("text, mirror and voice retain one target while five chats share the supplied socket and release only observers", options, async t => {
-  const f = await fixture(t);
+test("text, mirror and voice retain one target while five chats share the supplied socket and release only observers", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.input.fill("Retained draft");
   await f.page.evaluate(() => { window.conversationFixture.retainVoice(); window.conversationFixture.mirror(true); });
   await expect(f.page.locator("[data-mirror]").getByRole("textbox", { name: "Message AI assistant" })).toHaveValue("Retained draft");
@@ -886,8 +885,8 @@ test("text, mirror and voice retain one target while five chats share the suppli
   assert.equal((await f.state()).requests.filter(request => request.suffix === "/cancel").length, 0);
 });
 
-test("retained event hooks notify active mirrored readers in state order and leave no callbacks after release", options, async t => {
-  const f = await fixture(t);
+test("retained event hooks notify active mirrored readers in state order and leave no callbacks after release", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const readers = value => f.page.evaluate(value => window.conversationFixture.eventReaders(value), value);
   const events = () => f.page.evaluate(() => window.conversationFixture.readerEvents());
   const socket = () => f.page.evaluate(() => window.conversationFixture.socket.inspect());
@@ -934,8 +933,8 @@ test("retained event hooks notify active mirrored readers in state order and lea
   assert.equal((await f.state()).requests.filter(request => request.suffix === "/cancel").length, 0);
 });
 
-test("canonical receipts settle a held response and uncertain delivery stays inspection-only through reconnect", options, async t => {
-  const f = await fixture(t, 390);
+test("canonical receipts settle a held response and uncertain delivery stays inspection-only through reconnect", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   await f.command("mode", { mode: "hold" });
   await f.input.fill("Receipt before response");
   await f.input.press("Enter");
@@ -984,8 +983,8 @@ test("canonical receipts settle a held response and uncertain delivery stays ins
 });
 
 for (const status of ["uncertain", "pending", "accepted", "failed", "unrecognised"]) {
-  test(`saved delivery preserves its actual admission fact through page reload: ${status}`, options, async t => {
-    const f = await fixture(t);
+  test(`saved delivery preserves its actual admission fact through page reload: ${status}`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after });
     const messageId = `reload-${status}`;
     const attach = async () => {
       await f.page.evaluate(() => {
@@ -1026,7 +1025,7 @@ for (const status of ["uncertain", "pending", "accepted", "failed", "unrecognise
     let releaseInspection;
     if (status === "uncertain") {
       const gate = Promise.withResolvers();
-      t.after(() => gate.resolve());
+      after(() => gate.resolve());
       releaseInspection = gate.resolve;
       await f.page.route("**/deliveries/**/inspect", async route => {
         await gate.promise;
@@ -1062,7 +1061,7 @@ for (const status of ["uncertain", "pending", "accepted", "failed", "unrecognise
       const check = f.primary.getByRole("button", { name: "Retry delivery check", exact: true });
       try { await expect(check).toBeEnabled(); }
       catch (failure) {
-        t.diagnostic(JSON.stringify(await f.page.evaluate(() => {
+        await diagnostic(JSON.stringify(await f.page.evaluate(() => {
           const saved = window.savedBinding.runtime.value;
           const primary = window.conversationFixture.current();
           return { shared: saved === primary, savedIdentity: saved.identity, primaryIdentity: primary.identity,
@@ -1099,8 +1098,8 @@ for (const status of ["uncertain", "pending", "accepted", "failed", "unrecognise
 }
 
 for (const ordinaryFails of [false, true]) {
-  test(`a finished-turn steer becomes one ordinary Send with its original identity (Send fails: ${ordinaryFails})`, options, async t => {
-    const f = await fixture(t);
+  test(`a finished-turn steer becomes one ordinary Send with its original identity (Send fails: ${ordinaryFails})`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after });
     await f.command("mode", { mode: "rejected" });
     await f.command("steering", { id: "chat:1", enabled: true });
     await f.command("question", { id: "chat:1", text: "Earlier work", pending: true });
@@ -1140,8 +1139,8 @@ for (const ordinaryFails of [false, true]) {
   });
 }
 
-test("a finished-turn error without a definite rejection status remains uncertain and never auto-resends", options, async t => {
-  const f = await fixture(t);
+test("a finished-turn error without a definite rejection status remains uncertain and never auto-resends", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("mode", { mode: "rejected" });
   await f.command("steering", { id: "chat:1", enabled: true });
   await f.command("question", { id: "chat:1", text: "Earlier work", pending: true });
@@ -1160,8 +1159,8 @@ test("a finished-turn error without a definite rejection status remains uncertai
 });
 
 for (const code of ["ACTION_VALIDATION_FAILED", "conversation_not_steerable", "conversation_message_cancelled"]) {
-test(`an explicit pre-admission rejection retains original retry identity and the newer draft: ${code}`, options, async t => {
-  const f = await fixture(t);
+test(`an explicit pre-admission rejection retains original retry identity and the newer draft: ${code}`, options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("mode", { mode: "rejected" });
   if (code === "conversation_not_steerable") {
     await f.command("steering", { id: "chat:1", enabled: true });
@@ -1226,8 +1225,8 @@ test(`an explicit pre-admission rejection retains original retry identity and th
 });
 }
 
-test("opted-in nonsteerable follow-ups use the original serial queue and dispatch only after ready", options, async t => {
-  const f = await fixture(t);
+test("opted-in nonsteerable follow-ups use the original serial queue and dispatch only after ready", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     window.deferredBinding = window.conversationFixture.acquireConversation({
       conversationId: "chat:2", deferWhileWorking: true, queueWhileSending: true
@@ -1282,8 +1281,8 @@ test("opted-in nonsteerable follow-ups use the original serial queue and dispatc
   assert.equal((await f.sent()).at(-1).input.steer, true);
 });
 
-test("a deferred follow-up explains its wait and steers once the working turn accepts steering", options, async t => {
-  const f = await fixture(t);
+test("a deferred follow-up explains its wait and steers once the working turn accepts steering", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     window.deferredBinding = window.conversationFixture.acquireConversation({
       conversationId: "chat:2", deferWhileWorking: true, queueWhileSending: true
@@ -1312,8 +1311,8 @@ test("a deferred follow-up explains its wait and steers once the working turn ac
 // conversation is shown. A message waiting for admission there was never sent:
 // hiding its view must not fail it as "Message could not be sent.", and the
 // person who moved on must not have to return before it is sent.
-test("a deferred message sends while its view is hidden once the session admits it", options, async t => {
-  const f = await fixture(t);
+test("a deferred message sends while its view is hidden once the session admits it", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     window.readerActive = window.conversationFixture.activity(true);
     window.deferredBinding = window.conversationFixture.acquireConversation({
@@ -1355,8 +1354,8 @@ test("a deferred message sends while its view is hidden once the session admits 
 // A lost subscription leaves the last snapshot shown with its error while it
 // retries. Its refresh then reads nothing, so that stale error says nothing
 // about the unsent message: it waits for the recovered state and sends once.
-test("a deferred message waits through a failing resubscription instead of failing", options, async t => {
-  const f = await fixture(t);
+test("a deferred message waits through a failing resubscription instead of failing", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     window.deferredBinding = window.conversationFixture.acquireConversation({
       conversationId: "chat:2", deferWhileWorking: true, queueWhileSending: true
@@ -1388,8 +1387,8 @@ test("a deferred message waits through a failing resubscription instead of faili
 });
 
 for (const steer of [false, true]) {
-  test(`Stop cancels locally queued native ${steer ? "steering" : "startup"} follow-ups`, options, async t => {
-    const f = await fixture(t);
+  test(`Stop cancels locally queued native ${steer ? "steering" : "startup"} follow-ups`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after });
     await f.command("steering", { id: "chat:1", enabled: true });
     await f.command("mode", { mode: "hold" });
     await f.page.evaluate(() => {
@@ -1405,7 +1404,7 @@ for (const steer of [false, true]) {
     }, steer);
     assert.equal((await f.sent()).length, 1);
     const stopGate = Promise.withResolvers();
-    t.after(() => stopGate.resolve());
+    after(() => stopGate.resolve());
     await f.page.route("**/cancel", async route => { await stopGate.promise; await route.continue(); });
     await f.page.evaluate(() => { window.stoppingNative = window.conversationFixture.current().cancel(); });
     await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().stopping.value)).toBe(true);
@@ -1423,8 +1422,8 @@ for (const steer of [false, true]) {
 }
 
 for (const action of ["stop", "actor", "denied"]) {
-  test(`opted-in local followers cannot dispatch after ${action}`, options, async t => {
-    const f = await fixture(t);
+  test(`opted-in local followers cannot dispatch after ${action}`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after });
     await f.page.evaluate(() => {
       window.deferredBinding = window.conversationFixture.acquireConversation({
         conversationId: "chat:2", deferWhileWorking: true, queueWhileSending: true
@@ -1458,8 +1457,8 @@ for (const action of ["stop", "actor", "denied"]) {
   });
 }
 
-test("authored application data stays captured across retry, a lost receipt and changed focus", options, async t => {
-  const f = await fixture(t);
+test("authored application data stays captured across retry, a lost receipt and changed focus", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const originalData = { clientId: "typed-client", focus: { project: "first", session: "original" } };
   await f.page.evaluate(data => window.conversationFixture.data(data), originalData);
   await f.command("mode", { mode: "rejected" });
@@ -1495,8 +1494,8 @@ test("authored application data stays captured across retry, a lost receipt and 
   assert.equal((await f.sent()).length, 2);
 });
 
-test("voice supplies its own authored data on the retained target and cannot send after actor retirement", options, async t => {
-  const f = await fixture(t);
+test("voice supplies its own authored data on the retained target and cannot send after actor retirement", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     window.conversationFixture.data({ clientId: "typed-client", focus: { project: "typed-original" } });
     window.conversationFixture.retainVoice();
@@ -1538,8 +1537,8 @@ test("voice supplies its own authored data on the retained target and cannot sen
   assert.equal((await f.sent()).length, 2);
 });
 
-test("canonical questions require complete answers and keep the captured reply while voice retains a pending send", options, async t => {
-  const f = await fixture(t, 390);
+test("canonical questions require complete answers and keep the captured reply while voice retains a pending send", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const prompt = "Please answer both.\n[1] Which file?\n[2] Which helper?";
   await f.command("question", { id: "chat:1", text: prompt, pending: true });
   await f.notify("chat:1");
@@ -1601,8 +1600,8 @@ test("canonical questions require complete answers and keep the captured reply w
   assert.equal((await f.sent()).length, 1);
 });
 
-test("canonical questions retry their exact formatted reply and uncertain delivery stays inspection-only", options, async t => {
-  const f = await fixture(t);
+test("canonical questions retry their exact formatted reply and uncertain delivery stays inspection-only", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("question", { id: "chat:1", text: "[1] Which file should change?" });
   await f.notify("chat:1");
   await f.page.evaluate(() => window.conversationFixture.questions(true));
@@ -1635,8 +1634,8 @@ test("canonical questions retry their exact formatted reply and uncertain delive
   assert.equal((await f.sent()).length, 2);
 });
 
-test("canonical questions preserve choice values and free-form escape while isolating target and actor changes", options, async t => {
-  const f = await fixture(t);
+test("canonical questions preserve choice values and free-form escape while isolating target and actor changes", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("question", { id: "chat:1", text: ["[1] Include callbacks?", "Possible answers:",
     "- Complete lifecycle (Recommended)", "- Sending first", "[2] Which file?"].join("\n") });
   await f.notify("chat:1");
@@ -1688,8 +1687,8 @@ test("canonical questions preserve choice values and free-form escape while isol
   assert.equal((await f.sent()).length, 2);
 });
 
-test("canonical model controls use the supplied reactive owner and disappear with unavailable or retired access", options, async t => {
-  const f = await fixture(t, 390);
+test("canonical model controls use the supplied reactive owner and disappear with unavailable or retired access", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const choose = f.primary.getByRole("button", { name: "Choose AI", exact: true });
   await expect(choose).toHaveCount(0);
   await f.input.fill("Keep this independent draft.");
@@ -1746,8 +1745,8 @@ test("canonical model controls use the supplied reactive owner and disappear wit
   assert.equal((await f.state()).requests.some(request => request.suffix && request.suffix !== "/messages"), false);
 });
 
-test("accepted draft clearing follows canonical receipts and nonqueued admission rejects overlap before dispatch", options, async t => {
-  const f = await fixture(t, 390, { acceptedDraft: true });
+test("accepted draft clearing follows canonical receipts and nonqueued admission rejects overlap before dispatch", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390, { acceptedDraft: true });
   await f.command("steering", { id: "chat:1", enabled: true });
   await f.notify("chat:1");
   await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().snapshot.value.capabilities.steering)).toBe(true);
@@ -1788,8 +1787,8 @@ test("accepted draft clearing follows canonical receipts and nonqueued admission
   assert.equal((await f.sent()).length, 2);
 });
 
-test("accepted draft retries use only the current authored entry and an older acceptance cannot clear its replacement", options, async t => {
-  const f = await fixture(t, 1280, { acceptedDraft: true });
+test("accepted draft retries use only the current authored entry and an older acceptance cannot clear its replacement", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { acceptedDraft: true });
   await f.command("steering", { id: "chat:1", enabled: true });
   await f.notify("chat:1");
   await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().snapshot.value.capabilities.steering)).toBe(true);
@@ -1830,8 +1829,8 @@ test("accepted draft retries use only the current authored entry and an older ac
   assert.equal((await f.page.evaluate(() => window.conversationFixture.dispatches())).length, 6);
 });
 
-test("accepted draft identity survives voice retention and lost receipts without voice consuming the typed capture", options, async t => {
-  const f = await fixture(t, 1280, { acceptedDraft: true });
+test("accepted draft identity survives voice retention and lost receipts without voice consuming the typed capture", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { acceptedDraft: true });
   await f.command("steering", { id: "chat:1", enabled: true });
   await f.notify("chat:1");
   await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().snapshot.value.capabilities.steering)).toBe(true);
@@ -1881,8 +1880,8 @@ test("accepted draft identity survives voice retention and lost receipts without
   assert.equal((await f.sent()).length, 3, "Inspection proves acceptance without recreating the typed request");
 });
 
-test("canonical presentation options preserve product labels and show a live voice preview without changing history", options, async t => {
-  const f = await fixture(t, 390, { acceptedDraft: true });
+test("canonical presentation options preserve product labels and show a live voice preview without changing history", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390, { acceptedDraft: true });
   const display = { assistantLabel: "Ada", systemLabel: "Vibe64", variant: "task", visible: true,
     userMessageFormat: "plain", progressPreviewLimit: 0, ariaLabel: "Message Ada", submitAriaLabel: "Send to Ada",
     submitLabel: "Send to Ada", rows: 1, layout: "compact", placeholder: "Talk it through with Ada…",
@@ -1930,8 +1929,8 @@ test("canonical presentation options preserve product labels and show a live voi
   assert.equal((await f.sent()).length, 0);
 });
 
-test("a voice preview cannot acknowledge sending or uncertain delivery and deduplicates only against real receipts", options, async t => {
-  const f = await fixture(t, 1280, { acceptedDraft: true });
+test("a voice preview cannot acknowledge sending or uncertain delivery and deduplicates only against real receipts", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { acceptedDraft: true });
   const preview = (messageId, text) => f.page.evaluate(value => window.conversationFixture.presentation({
     systemLabel: "Vibe64", previewMessage: value
   }), { messageId, text });
@@ -1993,8 +1992,8 @@ test("a voice preview cannot acknowledge sending or uncertain delivery and dedup
 });
 
 
-test("an interim reply stays on its exact turn without acknowledging delivery and restores from the canonical read", options, async t => {
-  const f = await fixture(t, 390, { acceptedDraft: true });
+test("an interim reply stays on its exact turn without acknowledging delivery and restores from the canonical read", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390, { acceptedDraft: true });
   const view = () => f.page.evaluate(() => {
     const current = window.conversationFixture.current();
     return { messages: current.delivery.state.messages.map(({ id, status }) => ({ id, status })),
@@ -2078,8 +2077,8 @@ test("an interim reply stays on its exact turn without acknowledging delivery an
   assert.equal((await f.sent()).length, 1);
 });
 
-test("draft while loading keeps pre-ID input through an unavailable first read without admitting a message", options, async t => {
-  const f = await fixture(t, 390, { acceptedDraft: true, draftWhileLoading: true, unresolved: true });
+test("draft while loading keeps pre-ID input through an unavailable first read without admitting a message", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390, { acceptedDraft: true, draftWhileLoading: true, unresolved: true });
   const send = f.primary.getByRole("button", { name: "Send message", exact: true });
   await f.input.fill("Keep my first offline draft.");
   await expect(send).toBeDisabled();
@@ -2118,8 +2117,8 @@ test("draft while loading keeps pre-ID input through an unavailable first read w
   assert.deepEqual(await f.page.evaluate(() => window.conversationFixture.dispatches()), [requests[0].input.messageId]);
 });
 
-test("draft while loading resets unresolved and retained input with the real actor and keeps denial closed", options, async t => {
-  const f = await fixture(t, 1280, { acceptedDraft: true, draftWhileLoading: true, unresolved: true });
+test("draft while loading resets unresolved and retained input with the real actor and keeps denial closed", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { acceptedDraft: true, draftWhileLoading: true, unresolved: true });
   await f.input.fill("Private input for the first actor.");
   await f.page.evaluate(() => window.conversationFixture.actor("43"));
   await expect(f.input).toHaveValue("");
@@ -2149,8 +2148,8 @@ test("draft while loading resets unresolved and retained input with the real act
   assert.deepEqual(await f.page.evaluate(() => window.conversationFixture.dispatches()), []);
 });
 
-test("draft while loading promotes into an existing retained target without duplicate text or implicit send", options, async t => {
-  const f = await fixture(t, 1280, { acceptedDraft: true, draftWhileLoading: true });
+test("draft while loading promotes into an existing retained target without duplicate text or implicit send", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { acceptedDraft: true, draftWhileLoading: true });
   await f.input.fill("Already in this target.");
   await f.page.evaluate(() => { window.conversationFixture.retainVoice(); window.conversationFixture.target(""); });
   await expect(f.input).toHaveValue("");
@@ -2176,8 +2175,8 @@ test("draft while loading promotes into an existing retained target without dupl
 });
 
 
-test("paged history uses the original page reader and keeps older messages through live updates", options, async t => {
-  const f = await fixture(t);
+test("paged history uses the original page reader and keeps older messages through live updates", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const turns = Array.from({ length: 5 }, (_, index) => ({
     turnId: String(index + 1).padStart(6, "0"),
     user: { role: "user", messageId: `history-${index + 1}`, text: `Saved question ${index + 1}` },
@@ -2212,8 +2211,8 @@ test("paged history uses the original page reader and keeps older messages throu
 });
 
 
-test("original product delivery envelopes retain exact admission and retry without manufactured receipts", options, async t => {
-  const f = await fixture(t);
+test("original product delivery envelopes retain exact admission and retry without manufactured receipts", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const target = async id => {
     await f.page.evaluate(id => window.conversationFixture.target(id), id);
     await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current()?.snapshot.value?.id)).toBe(id);
@@ -2290,8 +2289,8 @@ test("original product delivery envelopes retain exact admission and retry witho
     "An explicit captured request cannot invent steering capability");
 });
 
-test("dynamic acquisition keeps the original shared readers and releases only its setup-owned scopes", options, async t => {
-  const f = await fixture(t);
+test("dynamic acquisition keeps the original shared readers and releases only its setup-owned scopes", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     const acquire = window.conversationFixture.acquireConversation;
     window.dynamicFirst = acquire({ conversationId: "chat:2" });
@@ -2325,8 +2324,8 @@ test("dynamic acquisition keeps the original shared readers and releases only it
 });
 
 for (const stop of [false, true]) {
-  test(`prepared application queue retains followers until admission and respects Stop (${stop})`, options, async t => {
-    const f = await fixture(t);
+  test(`prepared application queue retains followers until admission and respects Stop (${stop})`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after });
     await f.command("mode", { mode: "hold" });
     await f.page.evaluate(() => {
       window.preparedQueue = window.conversationFixture.acquireConversation({ conversationId: "chat:2", queueWhileSending: true });
@@ -2352,8 +2351,8 @@ for (const stop of [false, true]) {
   });
 }
 
-test("prepared steering uses the definite finished-turn fallback without repeating preparation", options, async t => {
-  const f = await fixture(t);
+test("prepared steering uses the definite finished-turn fallback without repeating preparation", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("mode", { mode: "rejected" });
   let calls = 0;
   await f.page.route("**/messages", async route => {
@@ -2383,8 +2382,8 @@ test("prepared steering uses the definite finished-turn fallback without repeati
   assert.deepEqual(sent[1].input, ordinary);
 });
 
-test("prepared submission keeps optimism before application creation and uses the same captured receipt owner", options, async t => {
-  const f = await fixture(t);
+test("prepared submission keeps optimism before application creation and uses the same captured receipt owner", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("mode", { mode: "hold" });
   await f.page.evaluate(() => {
     window.preparedBinding = window.conversationFixture.acquireConversation({ conversationId: "chat:2", active: false });
@@ -2453,8 +2452,8 @@ test("prepared submission keeps optimism before application creation and uses th
   assert.equal((await f.sent()).length, 1);
 });
 
-test("prepared failure is retryable before dispatch and remains inspection-only after an unknown receipt", options, async t => {
-  const f = await fixture(t);
+test("prepared failure is retryable before dispatch and remains inspection-only after an unknown receipt", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     window.failedBinding = window.conversationFixture.acquireConversation({ conversationId: "chat:3", active: false });
   });
@@ -2530,8 +2529,8 @@ test("prepared failure is retryable before dispatch and remains inspection-only 
   assert.equal((await f.sent()).length, 1, "Neither a retired actor nor a released task dispatches after preparation");
 });
 
-test("saved prepared conversations can Stop before the first read while inactive and denied targets stay closed", options, async t => {
-  const f = await fixture(t);
+test("saved prepared conversations can Stop before the first read while inactive and denied targets stay closed", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const readsReleased = Promise.withResolvers();
   const heldReads = new Set();
   await f.page.route(/\/api\/assistant\/home\/conversations\/chat%3A[23](?:\?.*)?$/u, async route => {
@@ -2609,13 +2608,13 @@ test("saved prepared conversations can Stop before the first read while inactive
   }
 });
 
-test("a conversation in an application without the realtime socket refuses at once", options, async t => {
-  const f = await fixture(t, 1280, { applicationDefaults: true });
+test("a conversation in an application without the realtime socket refuses at once", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { applicationDefaults: true });
   assert.match(await f.page.evaluate(() => window.conversationDefaultsFixture.mountWithoutSocket()), /Realtime client socket is not available/u);
 });
 
-test("application defaults configure standard cards once while preserving overrides and actor isolation", options, async t => {
-  const f = await fixture(t, 1280, { applicationDefaults: true });
+test("application defaults configure standard cards once while preserving overrides and actor isolation", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { applicationDefaults: true });
   assert.equal(await f.page.evaluate(() => window.conversationFixture.current().identity.actorKey), "application-user");
   await f.input.fill("This user's private draft");
   await f.page.evaluate(() => { window.conversationFixture.retainVoice(); window.conversationFixture.mirror(true); });
@@ -2676,8 +2675,8 @@ test("application defaults configure standard cards once while preserving overri
 
 // Ported composer assertions from Public Vibe64's failed Temporary retry and
 // restored-unconfirmed cases. The original application cases remain unchanged.
-test("prepared binding preserves retry identity, newer composer input and inspection-only uncertainty", options, async t => {
-  const f = await fixture(t);
+test("prepared binding preserves retry identity, newer composer input and inspection-only uncertainty", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const rejected = await f.page.evaluate(async () => {
     window.taskBinding = window.conversationFixture.acquireConversation({ conversationId: "chat:3", active: false });
     const current = window.taskBinding.runtime.value;
@@ -2735,8 +2734,8 @@ test("prepared binding preserves retry identity, newer composer input and inspec
   assert.deepEqual(await f.page.evaluate(() => window.taskClearedFiles), [["original-file"]]);
 });
 
-test("prepared Retry sends an uncertain message again only after the server proves it was never sent", options, async t => {
-  const f = await fixture(t);
+test("prepared Retry sends an uncertain message again only after the server proves it was never sent", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => {
     window.provenBinding = window.conversationFixture.acquireConversation({ conversationId: "chat:3", active: false });
     window.provenReader = window.conversationFixture.acquireConversation({ conversationId: "chat:3" });
@@ -2756,7 +2755,7 @@ test("prepared Retry sends an uncertain message again only after the server prov
   // Hold the resend until a read after the not-sent proof has arrived: the
   // proven request is saved as unattempted, so it no longer reads as unconfirmed.
   const sendGate = Promise.withResolvers();
-  t.after(() => sendGate.resolve());
+  after(() => sendGate.resolve());
   let sendHeld = false;
   await f.page.route("**/messages", async route => {
     sendHeld = true;
@@ -2779,8 +2778,8 @@ test("prepared Retry sends an uncertain message again only after the server prov
   assert.equal(await f.page.evaluate(() => window.provenBinding.runtime.value.delivery.find("proven-retry")?.status ?? "accepted"), "accepted");
 });
 
-test("acceptance settles a voice-retained conversation after its text view retargets without clearing the next composer", options, async t => {
-  const f = await fixture(t, 1280, { acceptedDraft: true });
+test("acceptance settles a voice-retained conversation after its text view retargets without clearing the next composer", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 1280, { acceptedDraft: true });
   await f.page.evaluate(() => window.conversationFixture.attachments(true));
   await f.primary.locator("input[type=file]").setInputFiles({ name: "first.txt", mimeType: "text/plain", buffer: Buffer.from("Original file") });
   await expect.poll(() => f.page.evaluate(() => window.conversationFixture.attachmentState().ready.length)).toBe(1);
@@ -2819,8 +2818,8 @@ test("acceptance settles a voice-retained conversation after its text view retar
   assert.equal((await f.sent()).length, 1);
 });
 
-test("transient subscription errors keep loaded history and recover through the banner while denial clears private content", options, async t => {
-  const f = await fixture(t, 390, { acceptedDraft: true });
+test("transient subscription errors keep loaded history and recover through the banner while denial clears private content", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390, { acceptedDraft: true });
   await f.input.fill("Start a controlled ongoing answer.");
   await f.input.press("Enter");
   const stop = f.primary.getByRole("button", { name: "Stop", exact: true });
@@ -2887,8 +2886,8 @@ test("transient subscription errors keep loaded history and recover through the 
   assert.ok(await f.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
-test("canonical incoming messages preserve paged history and the scrolled-up reader", options, async t => {
-  const f = await fixture(t, 390);
+test("canonical incoming messages preserve paged history and the scrolled-up reader", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const turns = Array.from({ length: 24 }, (_, index) => ({
     turnId: String(index + 1).padStart(6, "0"),
     user: { messageId: `loaded-user-${index}`, role: "user", text: `Loaded question ${index + 1}. ` + "Keep the earlier discussion. ".repeat(6) },
@@ -2924,8 +2923,8 @@ test("canonical incoming messages preserve paged history and the scrolled-up rea
 
 
 for (const width of [390, 768, 1280]) {
-  test(`canonical loaded-history refresh is atomic and removes saved rows at width ${width}`, options, async t => {
-    const f = await fixture(t, width);
+  test(`canonical loaded-history refresh is atomic and removes saved rows at width ${width}`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after }, width);
     const turns = Array.from({ length: 24 }, (_, index) => ({
       turnId: String(index + 1).padStart(6, "0"),
       user: { role: "user", messageId: `atomic-user-${index}`, text: `Atomic saved question ${index + 1}. ` + "Retain visible discussion. ".repeat(8) },
@@ -3002,8 +3001,8 @@ for (const width of [390, 768, 1280]) {
   });
 }
 
-test("concurrent older-history loading extends canonical refresh without reviving revoked pages", options, async t => {
-  const f = await fixture(t, 390);
+test("concurrent older-history loading extends canonical refresh without reviving revoked pages", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const turns = Array.from({ length: 24 }, (_, index) => ({
     turnId: String(index + 1).padStart(6, "0"),
     user: { role: "user", messageId: `concurrent-${index}`, text: `Concurrent saved question ${index + 1}` }
@@ -3055,8 +3054,8 @@ test("concurrent older-history loading extends canonical refresh without revivin
 });
 
 
-test("loaded saved history bridges transcript evictions and rejects a retired reader's page response", options, async t => {
-  const f = await fixture(t, 390);
+test("loaded saved history bridges transcript evictions and rejects a retired reader's page response", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const turns = Array.from({ length: 24 }, (_, index) => ({
     turnId: String(index + 1).padStart(6, "0"),
     user: { role: "user", messageId: `patch-history-${index}`, text: `Patch saved question ${index + 1}` }
@@ -3098,8 +3097,8 @@ test("loaded saved history bridges transcript evictions and rejects a retired re
   await f.page.unroute(reads);
 });
 
-test("canonical rewind replaces the loaded saved window without retaining removed turns", options, async t => {
-  const f = await fixture(t, 768);
+test("canonical rewind replaces the loaded saved window without retaining removed turns", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 768);
   const turns = Array.from({ length: 24 }, (_, index) => ({
     turnId: String(index + 1).padStart(6, "0"),
     user: { role: "user", messageId: `rewind-${index}`, text: `Rewind saved question ${index + 1}` }
@@ -3117,8 +3116,8 @@ test("canonical rewind replaces the loaded saved window without retaining remove
 });
 
 
-test("saved history replay stays off the live tail and loads once with its timestamp", options, async t => {
-  const f = await fixture(t, 390);
+test("saved history replay stays off the live tail and loads once with its timestamp", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const progress = { role: "commentary", messageId: "replayed-progress", text: "Earlier saved progress",
     at: "2026-10-13T15:50:59.328Z" };
   const answer = { role: "assistant", messageId: "replayed-answer", text: "Earlier saved answer",
@@ -3150,8 +3149,8 @@ test("saved history replay stays off the live tail and loads once with its times
   assert.deepEqual(await f.sent(), [], "Reading replayed history cannot send another request");
 });
 
-test("canonical loaded-history replay retains older completed output and its authored row", options, async t => {
-  const f = await fixture(t, 390);
+test("canonical loaded-history replay retains older completed output and its authored row", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   const turns = Array.from({ length: 25 }, (_, index) => ({
     turnId: String(index + 1).padStart(6, "0"),
     user: { role: "user", messageId: `older-replay-user-${index}`, text: `Older replay question ${index + 1}` },
@@ -3198,8 +3197,8 @@ test("canonical loaded-history replay retains older completed output and its aut
 });
 
 
-test("an exact host pre-admission receipt preserves one manual retry and actor and draft guards", options, async t => {
-  const f = await fixture(t);
+test("an exact host pre-admission receipt preserves one manual retry and actor and draft guards", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("mode", { mode: "rejected" });
   await f.page.route("**/messages", async route => {
     const response = await route.fetch();
@@ -3235,8 +3234,8 @@ test("an exact host pre-admission receipt preserves one manual retry and actor a
 });
 
 for (const kind of ["mismatched-id", "malformed-status", "missing-marker", "post-routing-failure"]) {
-  test(`unconfirmed host delivery metadata remains inspection-only: ${kind}`, options, async t => {
-    const f = await fixture(t);
+  test(`unconfirmed host delivery metadata remains inspection-only: ${kind}`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after });
     await f.command("mode", { mode: "rejected" });
     await f.page.route("**/messages", async route => {
       const response = await route.fetch();
@@ -3263,8 +3262,8 @@ for (const kind of ["mismatched-id", "malformed-status", "missing-marker", "post
 }
 
 for (const width of [390, 768, 1280]) {
-  test(`application admission accepts typed and spoken follow-ups during nonsteerable work at ${width}px`, options, async t => {
-    const f = await fixture(t, width);
+  test(`application admission accepts typed and spoken follow-ups during nonsteerable work at ${width}px`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after }, width);
     await f.page.evaluate(() => {
       window.admissionBinding = window.conversationFixture.acquireConversation({
         conversationId: "chat:2", admitWhileWorking: true, queueWhileSending: true
@@ -3322,8 +3321,8 @@ for (const width of [390, 768, 1280]) {
 }
 
 for (const action of ["stop", "actor", "denied"]) {
-  test(`application admission retains local-follower fences after ${action}`, options, async t => {
-    const f = await fixture(t);
+  test(`application admission retains local-follower fences after ${action}`, options, async ({ browser, vite, after }) => {
+    const f = await fixture({ browser, vite, after });
     await f.page.evaluate(() => {
       window.admissionBinding = window.conversationFixture.acquireConversation({
         conversationId: "chat:2", admitWhileWorking: true, queueWhileSending: true
@@ -3354,8 +3353,8 @@ for (const action of ["stop", "actor", "denied"]) {
   });
 }
 
-test("application admission keeps unknown delivery inspection-only and rejects conflicting policies", options, async t => {
-  const f = await fixture(t);
+test("application admission keeps unknown delivery inspection-only and rejects conflicting policies", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const invalid = await f.page.evaluate(() => [
     { admitWhileWorking: "yes" }, { admitWhileWorking: true, deferWhileWorking: true }
   ].map(options => {
@@ -3395,8 +3394,8 @@ test("application admission keeps unknown delivery inspection-only and rejects c
 
 // Keep the original HTTP/browser fixture; its canonical read carries the real
 // engine independently of a native-looking product model-selection label.
-async function modeAwareAdmissionFixture(t) {
-  const f = await fixture(t, 390);
+async function modeAwareAdmissionFixture(fixtures) {
+  const f = await fixture(fixtures, 390);
   let engine;
   await f.page.route(/\/api\/assistant\/home\/conversations\/chat%3A2(?:\?.*)?$/u, async route => {
     const response = await route.fetch();
@@ -3420,8 +3419,8 @@ async function modeAwareAdmissionFixture(t) {
   } };
 }
 
-test("mode-aware application admission retains typed and spoken native and API policies at one identity", options, async t => {
-  const f = await modeAwareAdmissionFixture(t);
+test("mode-aware application admission retains typed and spoken native and API policies at one identity", options, async ({ browser, vite, after }) => {
+  const f = await modeAwareAdmissionFixture({ browser, vite, after });
   await f.command("question", { id: "chat:2", text: "Unresolved backend is working", pending: true });
   await f.notify("chat:2");
   await expect.poll(() => f.page.evaluate(() => window.modeRuntime.snapshot.value.status)).toBe("working");
@@ -3503,8 +3502,8 @@ test("mode-aware application admission retains typed and spoken native and API p
   assert.equal((await f.state()).requests.some(request => request.suffix === "/cancel"), false);
 });
 
-test("mode-aware application admission refuses a captured follower after the actual backend changes", options, async t => {
-  const f = await modeAwareAdmissionFixture(t);
+test("mode-aware application admission refuses a captured follower after the actual backend changes", options, async ({ browser, vite, after }) => {
+  const f = await modeAwareAdmissionFixture({ browser, vite, after });
   await f.engine("claude");
   await f.command("mode", { mode: "hold" });
   await f.page.evaluate(() => { window.modeFirst = window.modeRuntime.send({ message: "Original in-flight admission" }); });
@@ -3518,8 +3517,8 @@ test("mode-aware application admission refuses a captured follower after the act
   assert.equal((await f.state()).requests.some(request => request.suffix === "/cancel"), false);
 });
 
-test("mode-aware application admission rejects nonboolean asynchronous and conflicting predicates", options, async t => {
-  const f = await fixture(t);
+test("mode-aware application admission rejects nonboolean asynchronous and conflicting predicates", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const failures = await f.page.evaluate(() => [
     { admitWhileWorking: () => "yes" },
     { deferWhileWorking: () => Promise.resolve(true) },
@@ -3537,8 +3536,8 @@ test("mode-aware application admission rejects nonboolean asynchronous and confl
   assert.deepEqual(await f.sent(), []);
 });
 
-test("a background goal read keeps current pinned controls available and serializes actual commands", options, async t => {
-  const f = await fixture(t);
+test("a background goal read keeps current pinned controls available and serializes actual commands", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const view = { status: "available", goal: { id: "current-goal", objective: "Keep working", status: "active" },
     target: { segmentId: "pinned-native-goal", capabilities: { goals: true,
       goalCommands: { pause: { delivery: "control", interruptsTurn: false }, cancel: { delivery: "control", interruptsTurn: false } } } } };
@@ -3587,8 +3586,8 @@ test("a background goal read keeps current pinned controls available and seriali
   }
 });
 
-test("changing the observed native segment blocks cached goal controls until the replacement read completes", options, async t => {
-  const f = await fixture(t);
+test("changing the observed native segment blocks cached goal controls until the replacement read completes", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const commands = [];
   const view = { status: "available", goal: { id: "old-goal", objective: "Old goal", status: "active" },
     target: { segmentId: "old-pinned-target", capabilities: { goals: true,
@@ -3635,8 +3634,8 @@ test("changing the observed native segment blocks cached goal controls until the
 });
 
 
-test("unknown delivery reports its current result and allows different idle input without replaying the old message", options, async t => {
-  const f = await fixture(t, 390);
+test("unknown delivery reports its current result and allows different idle input without replaying the old message", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, 390);
   await f.command("mode", { mode: "unadmitted" });
   await f.input.fill("Original uncertain request");
   await f.input.press("Enter");
@@ -3679,8 +3678,8 @@ test("unknown delivery reports its current result and allows different idle inpu
 });
 
 
-for (const width of [1280, 390]) test(`ten real messages per history load across split turns at ${width}px`, options, async t => {
-  const f = await fixture(t, width);
+for (const width of [1280, 390]) test(`ten real messages per history load across split turns at ${width}px`, options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after }, width);
   const turns = [];
   let id = 0;
   for (let index = 1; index <= 16; index++) {
@@ -3719,8 +3718,8 @@ for (const width of [1280, 390]) test(`ten real messages per history load across
 });
 
 
-test("initial goal loading shows no goal commands until the empty goal is confirmed", options, async t => {
-  const f = await fixture(t);
+test("initial goal loading shows no goal commands until the empty goal is confirmed", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const waiting = Promise.withResolvers();
   const entered = Promise.withResolvers();
   await f.page.route("**/conversations/*/goal", async route => {
@@ -3747,8 +3746,8 @@ test("initial goal loading shows no goal commands until the empty goal is confir
 });
 
 
-test("host goal recovery errors remain visible while Resume uses the current goal target", options, async t => {
-  const f = await fixture(t);
+test("host goal recovery errors remain visible while Resume uses the current goal target", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   const view = { status: "available", error: "Goal recovery stopped because its AI account changed. Resume with the intended account.",
     goal: { id: "retained-goal", objective: "Finish the agreed work", status: "paused" },
     target: { segmentId: "retained-native", capabilities: { goals: true,
@@ -3804,8 +3803,8 @@ async function recordTranscriptErrors(page) {
 
 // 28 Nov, the Vibe64 editor: a refused Stop showed as the conversation's error for a fraction of a second, until the
 // reload Stop starts brought fresh state, which cleared it. Nothing else said Stop had been refused.
-test("a refused Stop is reported as its action feedback, which the reload it starts leaves standing", options, async t => {
-  const f = await fixture(t);
+test("a refused Stop is reported as its action feedback, which the reload it starts leaves standing", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.command("question", { id: "chat:1", text: "Still working on it.", pending: true });
   await f.notify("chat:1");
   const stop = f.primary.getByRole("button", { name: "Stop", exact: true });
@@ -3824,8 +3823,8 @@ test("a refused Stop is reported as its action feedback, which the reload it sta
 
 // The same flash after an accepted Send: uploads the composer could not clear were reported as the conversation's
 // error, which the reload the send starts cleared.
-test("accepted uploads the composer cannot clear are reported as the send's feedback, which its reload leaves standing", options, async t => {
-  const f = await fixture(t);
+test("accepted uploads the composer cannot clear are reported as the send's feedback, which its reload leaves standing", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
   await f.page.evaluate(() => window.conversationFixture.attachments(true));
   await f.primary.locator("input[type=file]").setInputFiles({ name: "report.txt", mimeType: "text/plain", buffer: Buffer.from("Report") });
   await expect.poll(() => f.page.evaluate(() => window.conversationFixture.attachmentState().ready.length)).toBe(1);

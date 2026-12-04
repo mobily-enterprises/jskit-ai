@@ -1,18 +1,24 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import test from "node:test";
+import { createRequire } from "node:module";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 
-// The child starts its own fixture server and Chromium; 120 s stops a hung one long before the file's bound.
-const options = { skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1", timeout: 120_000 };
-const LATE_ROUTE_HANDLER = fileURLToPath(new URL("../fixtures/route-teardown/lateRouteHandler.mjs", import.meta.url));
+const options = { tag: "@assistant-runtime-browser-integration" };
+const ROUTE_TEARDOWN = fileURLToPath(new URL("../fixtures/route-teardown/", import.meta.url));
+const PLAYWRIGHT_CLI = path.join(path.dirname(createRequire(import.meta.url).resolve("@playwright/test/package.json")), "cli.js");
 
-/** Runs one test file in a `node --test` process of its own, as a run does, and answers its exit code and output. */
-function runTestFile(file) {
-  // NODE_TEST_CONTEXT would make the child report to this runner instead of printing its own results.
-  const { NODE_TEST_CONTEXT: _parentRunner, ...env } = process.env;
+/** Runs the route-teardown spec in a Playwright run of its own, as a run does, and answers its exit code and output. */
+function runRouteTeardownSpec() {
+  // This worker's own index would make the child's configuration take it for one of its workers.
+  const { TEST_WORKER_INDEX: _worker, TEST_PARALLEL_INDEX: _parallel, ...env } = process.env;
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ["--test", "--test-reporter=spec", file], { env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(process.execPath, [PLAYWRIGHT_CLI, "test", "--config", path.join(ROUTE_TEARDOWN, "playwright.config.mjs")], {
+      cwd: ROUTE_TEARDOWN,
+      env: { ...env, NO_COLOR: "1", FORCE_COLOR: "0" },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
     let output = "";
     child.stdout.on("data", (chunk) => { output += chunk; });
     child.stderr.on("data", (chunk) => { output += chunk; });
@@ -22,11 +28,13 @@ function runTestFile(file) {
 }
 
 // A route handler still running when its test ends (a re-read the app started, a fetched response not yet read) met
-// the context the fixture closed, threw after the test, and failed the whole file with no test to own the error
-// ("apiResponse.json: Response has been disposed", blamed on the fixture's beforeEach, in which Chromium started).
-test("a route handler still running when its test ends fails nothing after it: the shared fixture unroutes before closing", options, async () => {
-  const { code, output } = await runTestFile(LATE_ROUTE_HANDLER);
-  assert.doesNotMatch(output, /generated asynchronous activity after the test ended|Response has been disposed/u, output);
-  assert.match(output, /^ℹ pass 1$/mu, output);
+// the context closed under it, threw after the test, and failed the whole file with no test to own the error
+// ("apiResponse.json: Response has been disposed").
+test("a route handler still running when its test ends fails nothing after it: the test's contexts are unrouted before they close", options, async () => {
+  // The child starts its own fixture server and Chromium; 120 s stops a hung one.
+  test.setTimeout(120_000);
+  const { code, output } = await runRouteTeardownSpec();
+  assert.doesNotMatch(output, /Response has been disposed|not a part of any test|has been closed/u, output);
+  assert.match(output, /^\s*2 passed\b/mu, output);
   assert.equal(code, 0, output);
 });

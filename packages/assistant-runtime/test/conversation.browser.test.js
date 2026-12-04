@@ -1,28 +1,22 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import test from "node:test";
-import { expect } from "../../../tooling/testUtils/browserExpect.mjs";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const fixtureRoot = fileURLToPath(new URL("../fixtures/conversation/", import.meta.url));
-// One fixture server and one Chromium for the file, the server warmed before its first test runs
-// (sharedBrowserFixture): a server per test compiled the app inside each test's first page load, past the 30 s
-// navigation limit with 16 browser test files at once.
-const open = sharedBrowserFixture({ fixtureRoot });
+// One fixture server for the file, warmed before its first test runs (the worker's `fixtureApp`): a server per test
+// compiled the app inside each test's first page load, past the 30 s navigation limit with 16 browser test files at once.
+test.use({ fixtureApp: { fixtureRoot } });
+const options = { tag: "@assistant-runtime-browser-integration" };
 
-/** The file's server and browser for one test, the server's assistant API cleared of what earlier tests left in it. */
-async function openFixture(t) {
-  const fixture = await open(t);
-  assert.equal((await fetch(`${fixture.vite.baseURL}/fixture/reset`)).status, 200);
-  return fixture;
+/** Clears the file's server's assistant API of what earlier tests left in it. */
+async function resetFixture(vite) {
+  assert.equal((await fetch(`${vite.baseURL}/fixture/reset`)).status, 200);
 }
 
-test("ready-made assistant preserves streaming, drafts, scope and compact conversation access", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1",
-  timeout: 180_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
+test("ready-made assistant preserves streaming, drafts, scope and compact conversation access", options, async ({ browser, vite }) => {
+  test.setTimeout(180_000);
+  await resetFixture(vite);
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -153,11 +147,8 @@ test("ready-made assistant preserves streaming, drafts, scope and compact conver
   }
 });
 
-test("history restores preserve new typing and reject obsolete pages and failed automatic restores", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1",
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
+test("history restores preserve new typing and reject obsolete pages and failed automatic restores", options, async ({ browser, vite }) => {
+  await resetFixture(vite);
   const page = await browser.newPage();
   const input = page.getByRole("textbox", { name: "Message AI assistant" });
   const send = page.getByRole("button", { name: "Send message", exact: true });
@@ -231,11 +222,8 @@ test("history restores preserve new typing and reject obsolete pages and failed 
   }
 });
 
-test("page assistant bounds long history in a document layout and preserves drafts when workspace metadata arrives", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1",
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
+test("page assistant bounds long history in a document layout and preserves drafts when workspace metadata arrives", options, async ({ browser, vite }) => {
+  await resetFixture(vite);
   const page = await browser.newPage();
   await page.goto(`${vite.baseURL}/?page=1`);
   await page.getByRole("button", { name: "Conversations", exact: true }).click();
@@ -260,10 +248,9 @@ test("page assistant bounds long history in a document layout and preserves draf
 });
 
 
-test("the ready-made UI streams from the real chat service with selected AI connections and files", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1", timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
+test("the ready-made UI streams from the real chat service with selected AI connections and files", options, async ({ browser, vite }) => {
+  test.setTimeout(90_000);
+  await resetFixture(vite);
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
   await page.request.get(`${vite.baseURL}/fixture/service`);
   await page.goto(`${vite.baseURL}/?files=1`);
@@ -297,10 +284,9 @@ test("the ready-made UI streams from the real chat service with selected AI conn
   assert.equal(state.transcript.filter(message => message.role === "assistant").length, 1);
 });
 
-test("an application's message actions show under each reply with its saved id and role, beside the failed and canceled notices", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1", timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
+test("an application's message actions show under each reply with its saved id and role, beside the failed and canceled notices", options, async ({ browser, vite }) => {
+  test.setTimeout(90_000);
+  await resetFixture(vite);
   const page = await browser.newPage({ viewport: { width: 1100, height: 800 } });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -354,11 +340,8 @@ test("an application's message actions show under each reply with its saved id a
   }
 });
 
-test("pending delivery appears immediately and retries the original request without replacing a newer draft", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1",
-  timeout: 60_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
+test("pending delivery appears immediately and retries the original request without replacing a newer draft", options, async ({ browser, vite }) => {
+  await resetFixture(vite);
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
   const held = Promise.withResolvers();
   const requests = [];

@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // An element's text colour, the theme values it should come from, and its WCAG contrast over what is painted under
 // it: each translucent background is laid over the next one out, down to the first opaque one (white when none is).
@@ -43,59 +41,52 @@ function readText(element) {
   };
 }
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/responsive-assistant", import.meta.url)) });
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/responsive-assistant", import.meta.url)) } });
+const options = { tag: "@assistant-core-browser-integration" };
 
-test("the task transcript's user bubble, header time and footer follow the light and dark themes", {
-  skip: process.env.JSKIT_ASSISTANT_CORE_BROWSER_INTEGRATION !== "1", timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
-  try {
-    for (const theme of ["light", "dark"]) {
-      const page = await browser.newPage({ viewport: { width: 800, height: 900 } });
-      await page.goto(`${vite.baseURL}/?delivery=1&recovery=1&task=1${theme === "dark" ? "&dark=1" : ""}`);
-      await expect(page.locator(".v-application")).toHaveClass(new RegExp(`v-theme--${theme}`, "u"));
-      const bubble = page.locator(".assistant-transcript--task .assistant-transcript__message--user").filter({ hasText: "Question one" });
-      await expect(bubble).toBeVisible();
-      // The task bubble is the theme's tertiary role at 16%, in each theme.
-      assert.deepEqual(await bubble.evaluate((element) => {
-        const style = getComputedStyle(element);
-        return [style.backgroundColor, `rgba(${style.getPropertyValue("--v-theme-tertiary").split(",").map(Number).join(", ")}, 0.16)`];
-      }).then(([shown, tertiary]) => shown === tertiary), true);
-      // The transcript's own headers carry no time, so the check places one where an application's header would.
-      const header = page.locator(".assistant-transcript__turn .assistant-transcript__message-header").first();
-      await header.evaluate((element) => {
-        const time = document.createElement("time");
-        for (const { name } of element.attributes) {
-          if (name.startsWith("data-v-")) time.setAttribute(name, "");
-        }
-        time.textContent = "06:02";
-        element.append(time);
-      });
-      const samples = {
-        "user bubble": [bubble.locator(".assistant-transcript__user-content"), "on-surface"],
-        "user footer": [bubble.locator(".assistant-transcript__message-footer time"), "on-surface-variant"],
-        "assistant footer": [page.locator(".assistant-transcript__message-footer--assistant time").first(), "on-surface-variant"],
-        "header time": [header.locator("time"), "on-surface-variant"]
-      };
-      // Material 3 secondary text is the solid on-surface-variant role, not on-surface at a lower opacity.
-      for (const [name, [locator, role]] of Object.entries(samples)) {
-        const text = await locator.evaluate(readText);
-        const expected = role === "on-surface" ? text.onSurface : text.onSurfaceVariant;
-        assert.deepEqual(text.color.slice(0, 3), expected, `${theme} ${name}: the colour is the theme's ${role}`);
-        assert.equal(text.color[3], 1, `${theme} ${name}: the opacity`);
-        assert.ok(text.contrast >= 4.5, `${theme} ${name}: contrast ${text.contrast.toFixed(2)}:1 is under 4.5:1`);
+test("the task transcript's user bubble, header time and footer follow the light and dark themes", options, async ({ browser, vite }) => {
+  test.setTimeout(90_000);
+  for (const theme of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width: 800, height: 900 } });
+    await page.goto(`${vite.baseURL}/?delivery=1&recovery=1&task=1${theme === "dark" ? "&dark=1" : ""}`);
+    await expect(page.locator(".v-application")).toHaveClass(new RegExp(`v-theme--${theme}`, "u"));
+    const bubble = page.locator(".assistant-transcript--task .assistant-transcript__message--user").filter({ hasText: "Question one" });
+    await expect(bubble).toBeVisible();
+    // The task bubble is the theme's tertiary role at 16%, in each theme.
+    assert.deepEqual(await bubble.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [style.backgroundColor, `rgba(${style.getPropertyValue("--v-theme-tertiary").split(",").map(Number).join(", ")}, 0.16)`];
+    }).then(([shown, tertiary]) => shown === tertiary), true);
+    // The transcript's own headers carry no time, so the check places one where an application's header would.
+    const header = page.locator(".assistant-transcript__turn .assistant-transcript__message-header").first();
+    await header.evaluate((element) => {
+      const time = document.createElement("time");
+      for (const { name } of element.attributes) {
+        if (name.startsWith("data-v-")) time.setAttribute(name, "");
       }
-      await page.close();
+      time.textContent = "06:02";
+      element.append(time);
+    });
+    const samples = {
+      "user bubble": [bubble.locator(".assistant-transcript__user-content"), "on-surface"],
+      "user footer": [bubble.locator(".assistant-transcript__message-footer time"), "on-surface-variant"],
+      "assistant footer": [page.locator(".assistant-transcript__message-footer--assistant time").first(), "on-surface-variant"],
+      "header time": [header.locator("time"), "on-surface-variant"]
+    };
+    // Material 3 secondary text is the solid on-surface-variant role, not on-surface at a lower opacity.
+    for (const [name, [locator, role]] of Object.entries(samples)) {
+      const text = await locator.evaluate(readText);
+      const expected = role === "on-surface" ? text.onSurface : text.onSurfaceVariant;
+      assert.deepEqual(text.color.slice(0, 3), expected, `${theme} ${name}: the colour is the theme's ${role}`);
+      assert.equal(text.color[3], 1, `${theme} ${name}: the opacity`);
+      assert.ok(text.contrast >= 4.5, `${theme} ${name}: contrast ${text.contrast.toFixed(2)}:1 is under 4.5:1`);
     }
-  } finally {
-    await browser.close();
+    await page.close();
   }
 });
 
-test("a withdrawn draft's line opens, is readable in light and dark at phone and desktop widths, and folds again on reload", {
-  skip: process.env.JSKIT_ASSISTANT_CORE_BROWSER_INTEGRATION !== "1", timeout: 90_000
-}, async (t) => {
-  const { vite, browser } = await openFixture(t);
+test("a withdrawn draft's line opens, is readable in light and dark at phone and desktop widths, and folds again on reload", options, async ({ browser, vite }) => {
+  test.setTimeout(90_000);
   const draft = "I've booked Friday at ten";
   for (const theme of ["light", "dark"]) {
     for (const width of [360, 800]) {

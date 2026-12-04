@@ -628,7 +628,7 @@ Exports
 Exports
 - None
 
-### `fixtures/route-teardown/lateRouteHandler.mjs`
+### `fixtures/route-teardown/playwright.config.mjs`
 Exports
 - None
 

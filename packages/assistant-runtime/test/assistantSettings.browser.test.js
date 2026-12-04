@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // The assistant settings pane in the shell: the top app bar carries its title and its Save, a submit button for the
 // pane's form, and the pane shows a note and no Save until it has settings to edit.
-const RUN = process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION === "1";
 const FIXTURE_ROOT = fileURLToPath(new URL("../fixtures/settings/", import.meta.url));
-const options = { skip: RUN ? false : "set JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION=1 to run it", timeout: 120_000 };
+const options = { tag: "@assistant-runtime-browser-integration" };
+test.describe.configure({ timeout: 120_000 });
 
 // canUpdate is the server's answer to whether the signed-in person may change the settings.
 function settingsDocument(targetSurfaceId, systemPrompt, workspaceId = null, { canUpdate = true } = {}) {
@@ -25,18 +22,17 @@ function settingsDocument(targetSurfaceId, systemPrompt, workspaceId = null, { c
   };
 }
 
-// One shell server and one browser for the file, its server warmed before the first test: a server per test made each
+// One shell server for the file, warmed before the first test (the worker's `fixtureApp`): a server per test made each
 // test's first page load wait on the server compiling the shell's modules, past the 15 s limit with many files at once.
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
 
 /**
  * The file's shell and browser for one test, whose end closes its pages. Its last hook prints each page's errors and
  * console errors, so a fixture that fails to render says why.
  */
-async function startFixture(t) {
-  const { vite, browser } = await open(t);
+function startFixture({ browser, vite, after }) {
   const pages = [];
-  t.after(() => {
+  after(() => {
     for (const { errors, console: messages } of pages) {
       if (errors.length + messages.length > 0) console.log(`page errors: ${JSON.stringify(errors)}; console errors: ${JSON.stringify(messages)}`);
     }
@@ -85,8 +81,8 @@ const prompt = (page) => page.getByLabel("System prompt");
 // A page load fetches the built app, its document and the build's files, never each module of its source as the dev
 // server serves it: those ~320 requests cost Chromium and Playwright ~3 s of CPU a page load, which made page loads
 // 4.5 s with six browser files at once and past the 15 s limit on a loaded machine.
-test("a page load fetches the built app, never each module of its source", options, async (t) => {
-  const fixture = await startFixture(t);
+test("a page load fetches the built app, never each module of its source", options, async ({ browser, vite, after }) => {
+  const fixture = startFixture({ browser, vite, after });
   const api = await openPage(fixture, {
     viewport: { width: 1280, height: 900 },
     routes: { "GET /api/assistant/console/settings": settingsDocument("console", "Answer briefly.") }
@@ -104,8 +100,8 @@ test("a page load fetches the built app, never each module of its source", optio
   await finish(api);
 });
 
-test("the app bar's Save submits the assistant settings, on phones and wide windows", options, async (t) => {
-  const fixture = await startFixture(t);
+test("the app bar's Save submits the assistant settings, on phones and wide windows", options, async ({ browser, vite, after }) => {
+  const fixture = startFixture({ browser, vite, after });
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     const answer = Promise.withResolvers();
     const api = await openPage(fixture, {
@@ -145,8 +141,8 @@ test("the app bar's Save submits the assistant settings, on phones and wide wind
 
 // The settings are read again while the person edits the prompt (here the window regaining focus refetches them), and
 // another person saved a new prompt meanwhile.
-test("settings read again keep an unsaved prompt and say when the server changed it", options, async (t) => {
-  const fixture = await startFixture(t);
+test("settings read again keep an unsaved prompt and say when the server changed it", options, async ({ browser, vite, after }) => {
+  const fixture = startFixture({ browser, vite, after });
   let systemPrompt = "Answer briefly.";
   const api = await openPage(fixture, {
     viewport: { width: 1280, height: 900 },
@@ -174,8 +170,8 @@ test("settings read again keep an unsaved prompt and say when the server changed
   await finish(api);
 });
 
-test("someone the server does not let change the settings sees them read-only, without Save", options, async (t) => {
-  const fixture = await startFixture(t);
+test("someone the server does not let change the settings sees them read-only, without Save", options, async ({ browser, vite, after }) => {
+  const fixture = startFixture({ browser, vite, after });
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     const api = await openPage(fixture, {
       viewport,
@@ -194,8 +190,8 @@ test("someone the server does not let change the settings sees them read-only, w
   }
 });
 
-test("a refused save shows the prompt's message and reports the failure", options, async (t) => {
-  const fixture = await startFixture(t);
+test("a refused save shows the prompt's message and reports the failure", options, async ({ browser, vite, after }) => {
+  const fixture = startFixture({ browser, vite, after });
   const api = await openPage(fixture, {
     viewport: { width: 1280, height: 900 },
     routes: {
@@ -217,8 +213,8 @@ test("a refused save shows the prompt's message and reports the failure", option
   await finish(api);
 });
 
-test("workspace settings show a note and no Save until the address names a workspace", options, async (t) => {
-  const fixture = await startFixture(t);
+test("workspace settings show a note and no Save until the address names a workspace", options, async ({ browser, vite, after }) => {
+  const fixture = startFixture({ browser, vite, after });
   const api = await openPage(fixture, {
     viewport: { width: 1280, height: 900 },
     routes: { "GET /api/w/alpha/assistant/admin/settings": settingsDocument("admin", "Workspace prompt.", "42") }

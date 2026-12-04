@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { browserTestFiles, switchedBrowserTestFiles, switchedOtherTestFiles } from "./test-browser.mjs";
+import { browserTestFiles, nodeBrowserTestFiles, switchedBrowserTestFiles, switchedOtherTestFiles } from "./test-browser.mjs";
 
 test("test:browser:node reads each node:test browser test file's JSKIT_* switch, the variable it compares with \"1\"", () => {
   const switches = Object.fromEntries(browserTestFiles().map(({ file, switches: names }) => [file, names]));
@@ -10,10 +10,20 @@ test("test:browser:node reads each node:test browser test file's JSKIT_* switch,
   assert.deepEqual(switches["packages/payments-web/test/paymentAccount.browser.test.js"], ["JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION"]);
   assert.deepEqual(switches["packages/workspaces-web/test/roleLabels.browser.test.js"], ["JSKIT_WORKSPACE_ROLE_LABELS_BROWSER"]);
   assert.deepEqual(switches["packages/shell-web/test/productionBuild.browser.test.js"], ["JSKIT_SHELL_WEB_BROWSER_INTEGRATION"]);
-  // A screenshot folder the test reads is not a switch: only a comparison with "1" is.
-  assert.deepEqual(switches["packages/assistant-runtime/test/assistantConversationBinding.browser.test.js"],
-    ["JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION"]);
   assert.ok(Object.keys(switches).every((file) => /^packages\/[^/]+\/test\/[^/]+\.browser\.test\.js$/u.test(file)));
+});
+
+test("a browser test file that imports no node:test is a Playwright spec, whose tags name its CI group and which has no switch", () => {
+  const files = Object.fromEntries(browserTestFiles().map((entry) => [entry.file, entry]));
+  // A screenshot folder the spec reads is neither a switch nor a tag.
+  assert.deepEqual(files["packages/assistant-runtime/test/assistantConversationBinding.browser.test.js"],
+    { file: "packages/assistant-runtime/test/assistantConversationBinding.browser.test.js", runner: "playwright", switches: [],
+      tags: ["@assistant-runtime-browser-integration"] });
+  assert.deepEqual(files["packages/assistant-core/test/transcriptTheme.browser.test.js"].tags, ["@assistant-core-browser-integration"]);
+  // playwright.config.mjs leaves the node:test files to test:browser:node, and runs every spec.
+  const nodeFiles = nodeBrowserTestFiles();
+  assert.ok(nodeFiles.includes("packages/shell-web/test/adaptiveShell.browser.test.js"));
+  assert.ok(!nodeFiles.some((file) => /^packages\/assistant-(?:core|runtime)\//u.test(file)), nodeFiles.join("\n"));
 });
 
 test("no test of this repository is turned on by a browser switch outside a browser test file", () => {
@@ -54,7 +64,7 @@ test("test:browser is playwright test; CI's browser job selects each group by ta
   assert.doesNotMatch(job, /jskit test/u);
   const groups = (job.match(/^ +run: npm run test:browser:node$/gmu) ?? []).length +
     (job.match(/^ +run: npx playwright test --grep @[a-z0-9-]+$/gmu) ?? []).length;
-  assert.equal(groups, 23);
+  assert.equal(groups, 24);
 
   const { status, stderr } = spawnSync(process.execPath, ["./scripts/test-browser.mjs"], { encoding: "utf8", env: { PATH: process.env.PATH } });
   assert.notEqual(status, 0);
