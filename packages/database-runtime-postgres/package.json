@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/database-runtime-postgres",
-  "version": "0.1.298",
+  "version": "0.1.299",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -15,8 +15,8 @@
     "pg": "^8.13.1"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.301",
-    "@jskit-ai/kernel": "0.2.43"
+    "@jskit-ai/database-runtime": "0.1.302",
+    "@jskit-ai/kernel": "0.2.44"
   },
   "jskit": {
     "kind": "runtime",
