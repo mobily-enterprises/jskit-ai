@@ -153,9 +153,7 @@ jobs:
         run: npm run test:browser:node
 
       - name: Verify sign-in, second-factor, strict-cookie and pass sign-in behavior
-        env:
-          JSKIT_AUTH_WEB_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @auth-web-browser-integration
 
       - name: Verify account settings behavior and a translated app with no English
         env:
@@ -169,29 +167,19 @@ jobs:
         run: npx playwright test --grep @uploads-image-web-browser
 
       - name: Verify an unknown or refused workspace opens the Not found page
-        env:
-          JSKIT_WORKSPACES_WEB_NOT_FOUND_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @workspaces-web-not-found-browser
 
       - name: Verify the invitation page for the invited address and for another account
-        env:
-          JSKIT_WORKSPACES_WEB_INVITE_LANDING_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @workspaces-web-invite-landing-browser
 
       - name: Verify workspace role labels
-        env:
-          JSKIT_WORKSPACE_ROLE_LABELS_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @workspace-role-labels-browser
 
       - name: Verify the workspace components
-        env:
-          JSKIT_WORKSPACES_WEB_COMPONENTS_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @workspaces-web-components-browser
 
       - name: Verify the workspaces landing page
-        env:
-          JSKIT_WORKSPACES_LANDING_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @workspaces-landing-browser
   browser-database:
     runs-on: ubuntu-latest
     timeout-minutes: 10

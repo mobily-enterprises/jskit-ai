@@ -7,7 +7,6 @@ import { browserTestFiles, nodeBrowserTestFiles, switchedBrowserTestFiles, switc
 test("test:browser:node reads each node:test browser test file's JSKIT_* switch, the variable it compares with \"1\"", () => {
   const switches = Object.fromEntries(browserTestFiles().map(({ file, switches: names }) => [file, names]));
   // Browser test files CI's hand-kept steps left out, each with the switch that now turns it on there.
-  assert.deepEqual(switches["packages/workspaces-web/test/roleLabels.browser.test.js"], ["JSKIT_WORKSPACE_ROLE_LABELS_BROWSER"]);
   assert.deepEqual(switches["packages/shell-web/test/productionBuild.browser.test.js"], ["JSKIT_SHELL_WEB_BROWSER_INTEGRATION"]);
   assert.ok(Object.keys(switches).every((file) => /^packages\/[^/]+\/test\/[^/]+\.browser\.test\.js$/u.test(file)));
 });
@@ -19,6 +18,8 @@ test("a browser test file that imports no node:test is a Playwright spec, whose 
     { file: "packages/assistant-runtime/test/assistantConversationBinding.browser.test.js", runner: "playwright", switches: [],
       tags: ["@assistant-runtime-browser-integration"] });
   assert.deepEqual(files["packages/assistant-core/test/transcriptTheme.browser.test.js"].tags, ["@assistant-core-browser-integration"]);
+  // A file CI's hand-kept steps left out, which its group's tag now selects there.
+  assert.deepEqual(files["packages/workspaces-web/test/roleLabels.browser.test.js"].tags, ["@workspace-role-labels-browser"]);
   // playwright.config.mjs leaves the node:test files to test:browser:node, and runs every spec.
   const nodeFiles = nodeBrowserTestFiles();
   assert.ok(nodeFiles.includes("packages/shell-web/test/adaptiveShell.browser.test.js"));
