@@ -1,27 +1,12 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
 import { materialSymbols } from "@jskit-ai/material-web/client/symbols";
-import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const RUN = process.env.JSKIT_USERS_WEB_BROWSER_INTEGRATION === "1";
-const options = { skip: !RUN, timeout: 120_000 };
-
-let runtime = null;
-let browser = null;
-
-before(async () => {
-  if (!RUN) return;
-  runtime = await startViteFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/account-settings/", import.meta.url)) });
-  browser = await chromium.launch(createChromiumLaunchOptions());
-});
-
-after(async () => {
-  await browser?.close();
-  await stopProcess(runtime);
-});
+const options = { tag: "@users-web-browser-integration" };
+test.describe.configure({ timeout: 120_000 });
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/account-settings/", import.meta.url)) } });
+const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 
 function settings(overrides = {}) {
   return {
@@ -55,9 +40,12 @@ function document(attributes, type = "user-settings") {
   return { contentType: "application/vnd.api+json", json: { data: { type, id: "7", attributes } } };
 }
 
-/** One page with the settings API behind it; `routes` answers "METHOD /path", anything else is a test failure. */
-async function openApp({ routes = {}, viewport = { width: 1280, height: 900 } } = {}) {
-  const page = await browser.newPage({ baseURL: runtime.baseURL, viewport, reducedMotion: "reduce" });
+/**
+ * One page of the test's browser on the file's fixture app, with the settings API behind it; `routes` answers
+ * "METHOD /path", anything else is a test failure.
+ */
+async function openApp({ browser, vite }, { routes = {}, viewport = { width: 1280, height: 900 } } = {}) {
+  const page = await browser.newPage({ baseURL: vite.baseURL, viewport, reducedMotion: "reduce" });
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const api = { requests: [], unexpected: [], errors: [], page };
@@ -131,9 +119,9 @@ function lastReport(page) {
   return page.evaluate(() => window.accountFixture.reports.at(-1)?.message);
 }
 
-test("the profile section loads, saves, shows a refused field and removes the avatar", options, async () => {
+test("the profile section loads, saves, shows a refused field and removes the avatar", options, async ({ browser, vite }) => {
   let saves = 0;
-  const api = await openApp({
+  const api = await openApp({ browser, vite }, {
     routes: {
       "PATCH /api/settings/profile": () => {
         saves += 1;
@@ -195,9 +183,9 @@ test("the profile section loads, saves, shows a refused field and removes the av
 
 // The settings are read again while the person edits them: an `account.settings.changed` event, or here the window
 // regaining focus (TanStack's refetchOnWindowFocus). Another session changed the settings meanwhile.
-test("settings read again keep an unsaved display name, take the rest, and say when the server changed it", options, async () => {
+test("settings read again keep an unsaved display name, take the rest, and say when the server changed it", options, async ({ browser, vite }) => {
   let current = settings();
-  const api = await openApp({
+  const api = await openApp({ browser, vite }, {
     routes: {
       "GET /api/settings": () => document(current),
       "PATCH /api/settings/profile": (body) => {
@@ -236,8 +224,8 @@ test("settings read again keep an unsaved display name, take the rest, and say w
 // Material 3's list-detail layout: a phone shows the section list or one section, and the bar's leading button (a
 // form section's close, X) returns from the section to the list and Up from the list to home; a wide window shows the
 // list beside the open section, with no way back to the list in the bar.
-test("a phone shows the section list and one section at a time, and the bar returns to the list", options, async () => {
-  const api = await openApp({ viewport: { width: 390, height: 844 } });
+test("a phone shows the section list and one section at a time, and the bar returns to the list", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, { viewport: { width: 390, height: 844 } });
   const { page } = api;
   const up = page.getByTestId("jskit-shell-back");
   const sectionLinks = page.getByRole("link", { name: /^(Profile|Preferences|Notifications|Sign-in methods)$/u });
@@ -266,7 +254,7 @@ test("a phone shows the section list and one section at a time, and the bar retu
   await expect(page.getByTestId("home")).toBeVisible();
   await finish(api);
 
-  const wide = await openApp();
+  const wide = await openApp({ browser, vite });
   await wide.page.goto("/account");
   await expect(wide.page.getByRole("link", { name: "Preferences" })).toBeVisible();
   await expect(wide.page.getByLabel("Display name")).toBeVisible();
@@ -283,8 +271,8 @@ test("a phone shows the section list and one section at a time, and the bar retu
 // A section's form is an edit form: the app bar's Up arrow is its close (X), Cancel, as the guide's forms have; Save
 // says what it saves and stays off until something changes; and leaving unsaved edits (the close, the browser's Back,
 // another section, closing the tab) asks first. A section that is no form keeps the Up arrow.
-test("a section's form closes with the bar's X, saves only a change, and asks before unsaved edits are left", options, async () => {
-  const api = await openApp({ viewport: { width: 390, height: 844 } });
+test("a section's form closes with the bar's X, saves only a change, and asks before unsaved edits are left", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, { viewport: { width: 390, height: 844 } });
   const { page } = api;
   const close = page.getByTestId("jskit-shell-back");
   const question = discardQuestion(page);
@@ -346,7 +334,7 @@ test("a section's form closes with the bar's X, saves only a change, and asks be
   await finish(api);
 
   // Beside the list, the account's header shows the saved name while the form holds an unsaved one.
-  const wide = await openApp();
+  const wide = await openApp({ browser, vite });
   await wide.page.goto("/account/profile");
   const account = wide.page.getByTestId("account-settings-account");
   await wide.page.getByLabel("Display name").fill("Grace Hopper");
@@ -383,8 +371,8 @@ test("a section's form closes with the bar's X, saves only a change, and asks be
   await finish(wide);
 });
 
-test("saved preferences follow into the theme, the stored preference and the account locale", options, async () => {
-  const api = await openApp({
+test("saved preferences follow into the theme, the stored preference and the account locale", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, {
     routes: {
       "PATCH /api/settings/preferences": document(settings({
         preferences: { ...settings().preferences, theme: "light", locale: "en-GB" }
@@ -411,8 +399,8 @@ test("saved preferences follow into the theme, the stored preference and the acc
   await finish(api);
 });
 
-test("a refused preference shows its message", options, async () => {
-  const api = await openApp({
+test("a refused preference shows its message", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, {
     routes: {
       "PATCH /api/settings/preferences": {
         status: 422,
@@ -432,8 +420,8 @@ test("a refused preference shows its message", options, async () => {
   await finish(api);
 });
 
-test("notifications save, and sign-in methods link through the provider and unlink in place", options, async () => {
-  const api = await openApp({
+test("notifications save, and sign-in methods link through the provider and unlink in place", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, {
     routes: {
       "PATCH /api/settings/notifications": document(settings()),
       "DELETE /api/settings/security/oauth/google": document({
@@ -468,11 +456,11 @@ test("notifications save, and sign-in methods link through the provider and unli
 // on-secondary-container, and no other row has one; its label is bold too, so the pill's colour is not its only mark.
 // Every other row's tile is primary-container with its icon in on-primary-container; the open section's tile is filled
 // primary with its icon in on-primary, so it stands out of its pill (the next test measures how far).
-test("the section list heads each section with its icon on a tonal tile, at every width", options, async () => {
+test("the section list heads each section with its icon on a tonal tile, at every width", options, async ({ browser, vite }) => {
   const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     const at = `${viewport.width}px`;
-    const api = await openApp({ viewport });
+    const api = await openApp({ browser, vite }, { viewport });
     const { page } = api;
     await page.goto("/account");
     await expect(page.getByRole("link", { name: "Preferences" }), at).toBeVisible();
@@ -558,11 +546,11 @@ test("the section list heads each section with its icon on a tonal tile, at ever
 // only where a seed's hues happen to differ. The open section's tile is primary (tone 40, 80 in dark) on its row's
 // secondary-container pill: at least 3:1 against the pill, as a graphic object needs, and its icon, on-primary, at
 // least 3:1 against the tile, for material-web's default seed and another, in light and dark.
-test("the open section's tile stands out of its row's active indicator for any seed, in light and dark", options, async (t) => {
+test("the open section's tile stands out of its row's active indicator for any seed, in light and dark", options, async ({ browser, vite }) => {
   for (const seed of ["", "#006A6A"]) {
     for (const theme of ["light", "dark"]) {
       const at = `${seed || "default seed"}, ${theme}`;
-      const api = await openApp({
+      const api = await openApp({ browser, vite }, {
         routes: { "GET /api/settings": document(settings({ preferences: { ...settings().preferences, theme } })) }
       });
       const { page } = api;
@@ -615,7 +603,7 @@ test("the open section's tile stands out of its row's active indicator for any s
         tileStandsOut: true,
         iconStandsOut: true
       });
-      t.diagnostic(`${at}: ${(await measure()).ratios}`);
+      await diagnostic(`${at}: ${(await measure()).ratios}`);
       await finish(api);
     }
   }
@@ -624,11 +612,11 @@ test("the open section's tile stands out of its row's active indicator for any s
 // The page says whose account it is: the list is headed by the account's avatar, in a container colour, its name and
 // its email, with no line of copy above it. The profile section's avatar takes the same colour, its fields their
 // leading icons, and the email, which the sign-in account manages, is a detail row to read; no developer caption shows.
-test("the section list is headed by the account, and the profile section's avatar and fields carry their colour and icons", options, async () => {
+test("the section list is headed by the account, and the profile section's avatar and fields carry their colour and icons", options, async ({ browser, vite }) => {
   const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     const at = `${viewport.width}px`;
-    const api = await openApp({ viewport });
+    const api = await openApp({ browser, vite }, { viewport });
     const { page } = api;
     await page.goto("/account");
     const account = page.getByTestId("account-settings-account");
@@ -674,7 +662,7 @@ test("the section list is headed by the account, and the profile section's avata
 
   for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }, { width: 1280, height: 900 }]) {
     const at = `${viewport.width}px`;
-    const api = await openApp({ viewport });
+    const api = await openApp({ browser, vite }, { viewport });
     const { page } = api;
     await page.goto("/account/profile");
     await expect(page.getByLabel("Display name", { exact: true }), at).toHaveValue("Ada");
@@ -754,9 +742,9 @@ test("the section list is headed by the account, and the profile section's avata
   }
 });
 
-test("account settings use Material 3 label type, trailing switches and full-width fields", options, async () => {
+test("account settings use Material 3 label type, trailing switches and full-width fields", options, async ({ browser, vite }) => {
   const email = "ada.lovelace.analytical.engine@difference-engine.example.com";
-  const api = await openApp({
+  const api = await openApp({ browser, vite }, {
     routes: { "GET /api/settings": document(settings({ profile: { ...settings().profile, email } })) }
   });
   const { page } = api;
@@ -798,14 +786,14 @@ test("account settings use Material 3 label type, trailing switches and full-wid
   await finish(api);
 });
 
-test("each section stays busy until its save or removal answers", options, async () => {
+test("each section stays busy until its save or removal answers", options, async ({ browser, vite }) => {
   const answers = {
     profile: Promise.withResolvers(),
     avatar: Promise.withResolvers(),
     preferences: Promise.withResolvers(),
     notifications: Promise.withResolvers()
   };
-  const api = await openApp({
+  const api = await openApp({ browser, vite }, {
     routes: {
       "PATCH /api/settings/profile": () => answers.profile.promise,
       "DELETE /api/settings/profile/avatar": () => answers.avatar.promise,
@@ -864,8 +852,8 @@ test("each section stays busy until its save or removal answers", options, async
   await finish(api);
 });
 
-test("the section list follows the address and the placements, and says when there is nothing to show", options, async () => {
-  const api = await openApp();
+test("the section list follows the address and the placements, and says when there is nothing to show", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
   const { page } = api;
   // A section no placement names opens none: the list, with the first section beside it on a wide window.
   await page.goto("/account/unknown");
@@ -880,15 +868,15 @@ test("the section list follows the address and the placements, and says when the
   await page.waitForURL("**/account/profile");
   await finish(api);
 
-  const empty = await openApp();
+  const empty = await openApp({ browser, vite });
   await empty.page.goto("/account?empty");
   await expect(empty.page.getByText("No account settings sections are registered.")).toBeVisible();
   await finish(empty);
 });
 
-test("settings that fail to load offer a retry", options, async () => {
+test("settings that fail to load offer a retry", options, async ({ browser, vite }) => {
   let reads = 0;
-  const api = await openApp({
+  const api = await openApp({ browser, vite }, {
     routes: {
       "GET /api/settings": () => {
         reads += 1;
@@ -904,8 +892,8 @@ test("settings that fail to load offer a retry", options, async () => {
   await finish(api);
 });
 
-test("ProfileClientElement presents its options, calls its actions and reports each outcome", options, async () => {
-  const api = await openApp();
+test("ProfileClientElement presents its options, calls its actions and reports each outcome", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
   const { page } = api;
   await page.goto("/profile-element");
   const root = page.getByTestId("profile-client-element");
@@ -962,8 +950,8 @@ test("ProfileClientElement presents its options, calls its actions and reports e
   await finish(api);
 });
 
-test("ProfileClientElement shows a refused field", options, async () => {
-  const api = await openApp();
+test("ProfileClientElement shows a refused field", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
   const { page } = api;
   await page.goto("/profile-element");
   await expect(page.getByLabel("Display name")).toHaveValue("Ada");

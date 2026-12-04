@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import path from "node:path";
 import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 import { expectMaterialBaseline } from "../../../tooling/testUtils/visualBaseline.mjs";
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
@@ -12,6 +10,7 @@ const FIXTURE_ROOT = path.resolve(TEST_DIRECTORY, "../fixtures/crud-screens");
 // Kept in the repository, outside the published package.
 const BASELINE_DIRECTORY = path.resolve(TEST_DIRECTORY, "../../../tooling/material-baselines/http-web");
 const RUN_BROWSER_TEST = process.env.JSKIT_MATERIAL_BASELINES === "1";
+const options = { tag: "@material-baselines" };
 const VIEWPORTS = Object.freeze([
   { width: 390, height: 844 },
   { width: 768, height: 1024 },
@@ -119,18 +118,16 @@ async function serveBooks(page, screen) {
   });
 }
 
-// One server and one browser for the file, the server warmed before the first test; the tests' ends close their pages
-// and the file's end stops both.
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT });
+// One server for the file (the worker's `fixtureApp`), warmed before the first test; each test's end closes its pages.
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
+test.describe.configure({ timeout: 300_000 });
+// Baseline mode only (`npm run test:material-baselines`), as before: a run without JSKIT_MATERIAL_BASELINES=1 skips them.
+test.skip(!RUN_BROWSER_TEST, "set JSKIT_MATERIAL_BASELINES=1 to check the Material 3 baselines");
 
 // A test for each window size, light and dark: 14 page loads, well inside the limit while many browser test files run
 // at once. As one test the 42 loads took 4 to 5 minutes then, at or past its 5 minute limit.
 for (const viewport of VIEWPORTS) {
-  test(`the CRUD screens keep their Material 3 baselines in light and dark at ${viewport.width}x${viewport.height}`, {
-    skip: RUN_BROWSER_TEST ? false : "set JSKIT_MATERIAL_BASELINES=1 to check the Material 3 baselines",
-    timeout: 300_000
-  }, async (t) => {
-    const { vite, browser } = await open(t);
+  test(`the CRUD screens keep their Material 3 baselines in light and dark at ${viewport.width}x${viewport.height}`, options, async ({ browser, vite }) => {
     // The app follows the system's light or dark setting, Material 3's default.
     for (const colorScheme of ["light", "dark"]) {
       const context = await browser.newContext({

@@ -1,19 +1,14 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // An edit form reads its record again while the person edits it: a realtime event, the window regaining focus or
 // Retry. Here the window regaining focus refetches it (TanStack's refetchOnWindowFocus), against a books API whose
 // record another person changes meanwhile. The page is the crud-screen-set pattern's edit page in the real shell.
-const SKIP = process.env.JSKIT_HTTP_WEB_KEPT_EDITS_BROWSER === "1"
-  ? false
-  : "set JSKIT_HTTP_WEB_KEPT_EDITS_BROWSER=1 to check that an edit form read again keeps the person's unsaved edits";
+const options = { tag: "@http-web-kept-edits-browser" };
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/crud-screens");
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT }, viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
 const JSON_API = "application/vnd.api+json";
 
 function bookDocument(record) {
@@ -76,13 +71,8 @@ function returnToWindow(page) {
   return page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
 }
 
-test("an edit form read again keeps what the person typed, takes the fields they left, and says when the server changed theirs", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
-  t.after(() => page.close());
+test("an edit form read again keeps what the person typed, takes the fields they left, and says when the server changed theirs", options, async ({ page }) => {
+  test.setTimeout(120_000);
   const server = await serveBook(page);
   await page.goto("/books/1/edit");
   const title = page.getByRole("textbox", { name: "Title" });

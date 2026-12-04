@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = path.resolve(TEST_DIRECTORY, "..");
 const FIXTURE_ROOT = path.join(PACKAGE_ROOT, "fixtures", "crud-list-date-filters");
-const RUN_BROWSER_TEST = process.env.JSKIT_HTTP_WEB_DATE_FILTER_VISUAL_INTEGRATION === "1";
+const options = { tag: "@http-web-date-filter-visual-integration" };
 const VIEWPORT_WIDTHS = Object.freeze([375, 768, 1280, 1440]);
 const QUERY = "?status=active&submittedOn=2026-04-18&arrivalDate=2026-05-04..2026-05-10";
 
@@ -76,114 +74,98 @@ async function selectPickerDayWithKeyboard(picker, day) {
   await dayButton.press("Space");
 }
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT });
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT }, locale: "en-US" });
 
-test("CRUD date filters render and operate without clipping across responsive layouts", {
-  skip: RUN_BROWSER_TEST
-    ? false
-    : "set JSKIT_HTTP_WEB_DATE_FILTER_VISUAL_INTEGRATION=1 to run the browser visual regression",
-  timeout: 180_000
-}, async (t) => {
-  const { vite: viteRuntime, browser } = await openFixture(t);
-
-  try {
-    const context = await browser.newContext({
-      baseURL: viteRuntime.baseURL,
-      locale: "en-US"
-    });
-    const page = await context.newPage();
-
-    for (const width of VIEWPORT_WIDTHS) {
-      await assertResponsiveDateControls(page, width);
-    }
-
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto(`/${QUERY}`, { waitUntil: "networkidle" });
-    assert.deepEqual(await readContract(page), {
-      values: {
-        submittedOn: "2026-04-18",
-        arrivalDate: { from: "2026-05-04", to: "2026-05-10" }
-      },
-      query: {
-        submittedOn: "2026-04-18",
-        arrivalDate: "2026-05-04..2026-05-10"
-      }
-    });
-    await page.getByText("Submitted date: Apr 18, 2026", { exact: true }).waitFor();
-    await page.getByText("Arrival: May 4, 2026 to May 10, 2026", { exact: true }).waitFor();
-    const filterSheet = await openFilters(page);
-
-    const submittedField = page.getByLabel("Submitted date", { exact: true });
-    await submittedField.focus();
-    await submittedField.press("Enter");
-    const submittedPicker = page.getByRole("dialog", { name: "Submitted date calendar" });
-    await submittedPicker.waitFor({ state: "visible" });
-    await selectPickerDayWithKeyboard(submittedPicker, 21);
-    assert.equal((await readContract(page)).values.submittedOn, "2026-04-21");
-    assert.equal((await readContract(page)).query.submittedOn, "2026-04-21");
-    assert.equal(await submittedField.evaluate((element) => element === document.activeElement), true);
-
-    const arrivalToField = page.getByLabel("Arrival to", { exact: true });
-    await arrivalToField.focus();
-    await arrivalToField.press("ArrowDown");
-    const arrivalToPicker = page.getByRole("dialog", { name: "Arrival to calendar" });
-    await arrivalToPicker.waitFor({ state: "visible" });
-    await selectPickerDayWithKeyboard(arrivalToPicker, 12);
-    assert.deepEqual((await readContract(page)).values.arrivalDate, {
-      from: "2026-05-04",
-      to: "2026-05-12"
-    });
-    assert.equal((await readContract(page)).query.arrivalDate, "2026-05-04..2026-05-12");
-
-    await arrivalToField.focus();
-    await arrivalToField.press("Enter");
-    const clearButton = page
-      .getByRole("dialog", { name: "Arrival to calendar" })
-      .getByRole("button", { name: "Clear", exact: true });
-    await clearButton.focus();
-    await clearButton.press("Space");
-    assert.deepEqual((await readContract(page)).values.arrivalDate, {
-      from: "2026-05-04",
-      to: ""
-    });
-    assert.equal((await readContract(page)).query.arrivalDate, "2026-05-04..");
-    assert.equal(await arrivalToField.evaluate((element) => element === document.activeElement), true);
-
-    const arrivalFromField = page.getByLabel("Arrival from", { exact: true });
-    await arrivalFromField.focus();
-    await arrivalFromField.press(" ");
-    await page.getByRole("dialog", { name: "Arrival from calendar" }).waitFor();
-    await page.keyboard.press("Escape");
-    assert.equal(await arrivalFromField.evaluate((element) => element === document.activeElement), true);
-
-    const clearAll = filterSheet.getByRole("button", { name: "Clear all", exact: true });
-    await clearAll.focus();
-    await clearAll.press("Space");
-    assert.deepEqual((await readContract(page)).values, {
-      submittedOn: "",
-      arrivalDate: { from: "", to: "" }
-    });
-
-    await page.setViewportSize({ width: 375, height: 812 });
-    await page.reload({ waitUntil: "networkidle" });
-    const filtersChip = page.getByRole("button", { name: /^Filters/u });
-    const filtersChipBox = await filtersChip.boundingBox();
-    assert.equal(filtersChipBox?.height, 32, "The Filters chip is Material 3's 32dp chip.");
-    assert.equal(
-      await filtersChip.evaluate((chip) => getComputedStyle(chip, "::after").height),
-      "48px",
-      "The Filters chip has a 48dp touch target."
-    );
-    const mobileSheet = await openFilters(page);
-    const mobileSheetBox = await mobileSheet.boundingBox();
-    assert.ok(mobileSheetBox && mobileSheetBox.width <= 375);
-    assert.equal(
-      await page.locator(".v-bottom-sheet").count(),
-      1,
-      "Compact windows show the filters in a bottom sheet."
-    );
-    await page.getByLabel("Arrival from", { exact: true }).waitFor({ state: "visible" });
-  } finally {
-    await browser.close();
+test("CRUD date filters render and operate without clipping across responsive layouts", options, async ({ page }) => {
+  test.setTimeout(180_000);
+  for (const width of VIEWPORT_WIDTHS) {
+    await assertResponsiveDateControls(page, width);
   }
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/${QUERY}`, { waitUntil: "networkidle" });
+  assert.deepEqual(await readContract(page), {
+    values: {
+      submittedOn: "2026-04-18",
+      arrivalDate: { from: "2026-05-04", to: "2026-05-10" }
+    },
+    query: {
+      submittedOn: "2026-04-18",
+      arrivalDate: "2026-05-04..2026-05-10"
+    }
+  });
+  await page.getByText("Submitted date: Apr 18, 2026", { exact: true }).waitFor();
+  await page.getByText("Arrival: May 4, 2026 to May 10, 2026", { exact: true }).waitFor();
+  const filterSheet = await openFilters(page);
+
+  const submittedField = page.getByLabel("Submitted date", { exact: true });
+  await submittedField.focus();
+  await submittedField.press("Enter");
+  const submittedPicker = page.getByRole("dialog", { name: "Submitted date calendar" });
+  await submittedPicker.waitFor({ state: "visible" });
+  await selectPickerDayWithKeyboard(submittedPicker, 21);
+  assert.equal((await readContract(page)).values.submittedOn, "2026-04-21");
+  assert.equal((await readContract(page)).query.submittedOn, "2026-04-21");
+  assert.equal(await submittedField.evaluate((element) => element === document.activeElement), true);
+
+  const arrivalToField = page.getByLabel("Arrival to", { exact: true });
+  await arrivalToField.focus();
+  await arrivalToField.press("ArrowDown");
+  const arrivalToPicker = page.getByRole("dialog", { name: "Arrival to calendar" });
+  await arrivalToPicker.waitFor({ state: "visible" });
+  await selectPickerDayWithKeyboard(arrivalToPicker, 12);
+  assert.deepEqual((await readContract(page)).values.arrivalDate, {
+    from: "2026-05-04",
+    to: "2026-05-12"
+  });
+  assert.equal((await readContract(page)).query.arrivalDate, "2026-05-04..2026-05-12");
+
+  await arrivalToField.focus();
+  await arrivalToField.press("Enter");
+  const clearButton = page
+    .getByRole("dialog", { name: "Arrival to calendar" })
+    .getByRole("button", { name: "Clear", exact: true });
+  await clearButton.focus();
+  await clearButton.press("Space");
+  assert.deepEqual((await readContract(page)).values.arrivalDate, {
+    from: "2026-05-04",
+    to: ""
+  });
+  assert.equal((await readContract(page)).query.arrivalDate, "2026-05-04..");
+  assert.equal(await arrivalToField.evaluate((element) => element === document.activeElement), true);
+
+  const arrivalFromField = page.getByLabel("Arrival from", { exact: true });
+  await arrivalFromField.focus();
+  await arrivalFromField.press(" ");
+  await page.getByRole("dialog", { name: "Arrival from calendar" }).waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await arrivalFromField.evaluate((element) => element === document.activeElement), true);
+
+  const clearAll = filterSheet.getByRole("button", { name: "Clear all", exact: true });
+  await clearAll.focus();
+  await clearAll.press("Space");
+  assert.deepEqual((await readContract(page)).values, {
+    submittedOn: "",
+    arrivalDate: { from: "", to: "" }
+  });
+
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.reload({ waitUntil: "networkidle" });
+  const filtersChip = page.getByRole("button", { name: /^Filters/u });
+  const filtersChipBox = await filtersChip.boundingBox();
+  assert.equal(filtersChipBox?.height, 32, "The Filters chip is Material 3's 32dp chip.");
+  assert.equal(
+    await filtersChip.evaluate((chip) => getComputedStyle(chip, "::after").height),
+    "48px",
+    "The Filters chip has a 48dp touch target."
+  );
+  const mobileSheet = await openFilters(page);
+  const mobileSheetBox = await mobileSheet.boundingBox();
+  assert.ok(mobileSheetBox && mobileSheetBox.width <= 375);
+  assert.equal(
+    await page.locator(".v-bottom-sheet").count(),
+    1,
+    "Compact windows show the filters in a bottom sheet."
+  );
+  await page.getByLabel("Arrival from", { exact: true }).waitFor({ state: "visible" });
 });

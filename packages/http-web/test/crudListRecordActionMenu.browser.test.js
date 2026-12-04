@@ -1,23 +1,14 @@
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const openFixture = sharedBrowserFixture({
-  fixtureRoot: fileURLToPath(new URL("../fixtures/record-action-menu/", import.meta.url))
-});
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/record-action-menu/", import.meta.url)) } });
+const options = { tag: "@http-web-record-action-menu-browser" };
+test.describe.configure({ timeout: 120_000 });
 
 // A list's phone cards and a wider window's table rows show the same menu.
 for (const viewport of [{ width: 390, height: 844 }, { width: 820, height: 1180 }]) {
-  test(`a list record's action menu is a menu of menu items at ${viewport.width}px`, {
-    skip: process.env.JSKIT_HTTP_WEB_RECORD_ACTION_MENU_BROWSER === "1"
-      ? false
-      : "set JSKIT_HTTP_WEB_RECORD_ACTION_MENU_BROWSER=1 to run the record action menu browser regression",
-    timeout: 120_000
-  }, async (t) => {
-    const { vite: runtime, browser } = await openFixture(t);
-    const page = await browser.newPage({ baseURL: runtime.baseURL, viewport });
+  test(`a list record's action menu is a menu of menu items at ${viewport.width}px`, options, async ({ page }) => {
+    await page.setViewportSize(viewport);
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto("/", { waitUntil: "networkidle" });

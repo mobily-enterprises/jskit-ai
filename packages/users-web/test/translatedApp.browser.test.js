@@ -4,23 +4,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
 import { en as vuetifyEnglish } from "vuetify/locale";
 import { flattenCatalog, formatMessage } from "@jskit-ai/kernel/shared/i18n";
-import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // The translation acceptance test: an app exports a pseudo-locale with
 // `jskit i18n export`, translates every message, switches to it, and no JSKIT
 // screen it opens shows English.
-const RUN = process.env.JSKIT_USERS_WEB_BROWSER_INTEGRATION === "1";
-const options = { skip: !RUN, timeout: 120_000 };
+const options = { tag: "@users-web-browser-integration" };
+test.describe.configure({ timeout: 120_000 });
 const LOCALE = "en-XA";
 const REPOSITORY_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const JSKIT_CLI = path.join(REPOSITORY_ROOT, "tooling", "jskit-catalog", "scripts", "jskit.mjs");
 const FIXTURE_ROOT = fileURLToPath(new URL("../fixtures/translated-app/", import.meta.url));
 const APP_MESSAGES = JSON.parse(fs.readFileSync(path.join(FIXTURE_ROOT, "appMessages.json"), "utf8"));
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT } });
 
 // Every ASCII letter becomes an accented one, so any ASCII word left on a page
 // is text that did not come through the translation.
@@ -56,8 +55,6 @@ let projectRoot = "";
 let english = {};
 let messages = {};
 let pseudo = {};
-let runtime = null;
-let browser = null;
 
 // Accents the letters outside {placeholders}; placeholders, quoted literals and
 // the | between plural choices stay as written.
@@ -104,8 +101,7 @@ function shown(key, params = {}) {
   return formatMessage(message, params);
 }
 
-before(async () => {
-  if (!RUN) return;
+test.beforeAll(() => {
   // A throwaway app that installs users-web, with the repository's packages as its node_modules.
   projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), "jskit-translated-app-"));
   fs.writeFileSync(path.join(projectRoot, "package.json"), JSON.stringify({
@@ -124,20 +120,18 @@ before(async () => {
   // What the app loads for the locale: the translated JSKIT file and its own messages.
   messages = { ...JSON.parse(fs.readFileSync(file, "utf8")), ...pseudoCatalog(APP_MESSAGES) };
   pseudo = flattenCatalog(messages);
-
-  runtime = await startViteFixture({ fixtureRoot: FIXTURE_ROOT });
-  browser = await chromium.launch(createChromiumLaunchOptions());
 });
 
-after(async () => {
-  await browser?.close();
-  await stopProcess(runtime);
+test.afterAll(() => {
   if (projectRoot) fs.rmSync(projectRoot, { recursive: true, force: true });
 });
 
-/** One page in the pseudo-locale with the API behind it; anything unexpected under /api is a failure. */
-async function openApp({ session = SIGNED_OUT, routes = {} } = {}) {
-  const page = await browser.newPage({ baseURL: runtime.baseURL, viewport: { width: 1280, height: 900 } });
+/**
+ * One page of the test's browser on the file's fixture app, in the pseudo-locale with the API behind it; anything
+ * unexpected under /api is a failure.
+ */
+async function openApp({ browser, vite }, { session = SIGNED_OUT, routes = {} } = {}) {
+  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   await page.addInitScript((translation) => {
@@ -222,8 +216,8 @@ test("the export holds every rendered package's English and the pseudo-locale pa
   assert.equal(shown("jskit.auth.login.field.email"), "Éɱáíĺ");
 });
 
-test("sign-in, registration and password reset show only the pseudo-locale", options, async () => {
-  const api = await openApp({
+test("sign-in, registration and password reset show only the pseudo-locale", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, {
     routes: {
       "POST /api/login": {
         status: 401,
@@ -261,7 +255,7 @@ test("sign-in, registration and password reset show only the pseudo-locale", opt
   await assertTranslated(page, "password reset sent");
   await finish(api);
 
-  const reset = await openApp({
+  const reset = await openApp({ browser, vite }, {
     routes: { "POST /api/password/recovery": { json: { ok: true } }, "POST /api/password/reset": { json: { ok: true } } }
   });
   await reset.open("/auth/reset-password#access_token=token-a&refresh_token=token-r&type=recovery");
@@ -278,9 +272,9 @@ test("sign-in, registration and password reset show only the pseudo-locale", opt
   await finish(reset);
 });
 
-test("the profile menu and a refused, then retried, sign-out show only the pseudo-locale", options, async () => {
+test("the profile menu and a refused, then retried, sign-out show only the pseudo-locale", options, async ({ browser, vite }) => {
   let failures = 1;
-  const api = await openApp({
+  const api = await openApp({ browser, vite }, {
     session: SIGNED_IN,
     routes: {
       "POST /api/logout": () => {
@@ -354,10 +348,10 @@ function settingsDocument(theme = "dark") {
   };
 }
 
-test("account settings, their feedback and a refused field show only the pseudo-locale", options, async () => {
+test("account settings, their feedback and a refused field show only the pseudo-locale", options, async ({ browser, vite }) => {
   let saves = 0;
   const limit = { limit: 32 };
-  const api = await openApp({
+  const api = await openApp({ browser, vite }, {
     session: SIGNED_IN,
     routes: {
       "GET /api/settings": settingsDocument(),
@@ -419,8 +413,8 @@ test("account settings, their feedback and a refused field show only the pseudo-
   await finish(api);
 });
 
-test("shell request recovery and http errors show only the pseudo-locale", options, async () => {
-  const api = await openApp({
+test("shell request recovery and http errors show only the pseudo-locale", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, {
     session: SIGNED_IN,
     routes: {
       "GET /api/offline": "abort",

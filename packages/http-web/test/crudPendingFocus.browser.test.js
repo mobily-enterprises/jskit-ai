@@ -1,24 +1,20 @@
 import assert from "node:assert/strict";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // A command button that is disabled while its action runs loses keyboard focus: in Chromium the focused button that
 // becomes `disabled` hands focus to the page body, so a keyboard user who pressed Save or "Load more" lands back at
 // the top of the page. These tests drive the CRUD screens (the crud-screen-set pattern's pages in the real shell) by
 // keyboard alone: Tab to the button, Enter, hold the request, then let it settle, and check that focus never fell to
 // the body, that the button read as unavailable meanwhile and that a second Enter did nothing.
-const SKIP = process.env.JSKIT_HTTP_WEB_PENDING_FOCUS_BROWSER === "1"
-  ? false
-  : "set JSKIT_HTTP_WEB_PENDING_FOCUS_BROWSER=1 to check that pending CRUD buttons keep keyboard focus";
+const options = { tag: "@http-web-pending-focus-browser" };
+test.describe.configure({ timeout: 120_000 });
 const FIXTURE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../fixtures/crud-screens");
-// The server compiles the screens before the first test, so its first page load runs warm within its limit.
-const open = sharedBrowserFixture({ fixtureRoot: FIXTURE_ROOT });
 // An expanded window: the app bar shows its actions labelled, and the list draws its table.
 const VIEWPORT = Object.freeze({ width: 1280, height: 900 });
+// The server compiles the screens before the first test, so its first page load runs warm within its limit.
+test.use({ fixtureApp: { fixtureRoot: FIXTURE_ROOT }, viewport: VIEWPORT, locale: "en-US", reducedMotion: "reduce", timezoneId: "UTC" });
 
 function book(id) {
   return {
@@ -135,17 +131,6 @@ async function tabTo(page, locator, { max = 80 } = {}) {
   throw new Error(`Tab never reached ${locator}`);
 }
 
-async function openPage(t) {
-  const { vite, browser } = await open(t);
-  return browser.newPage({
-    baseURL: vite.baseURL,
-    viewport: VIEWPORT,
-    locale: "en-US",
-    reducedMotion: "reduce",
-    timezoneId: "UTC"
-  });
-}
-
 // No second request arrives while the first is held: Enter on the pending button did nothing.
 async function expectNoSecondRequest(page, requests, label) {
   const before = requests.filter((entry) => entry.startsWith(label)).length;
@@ -154,11 +139,7 @@ async function expectNoSecondRequest(page, requests, label) {
   assert.equal(requests.filter((entry) => entry.startsWith(label)).length, before, `a second Enter sent another ${label}`);
 }
 
-test("the edit form's Save keeps focus while it saves, and a refusal that marks a field focuses that field", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openPage(t);
+test("the edit form's Save keeps focus while it saves, and a refusal that marks a field focuses that field", options, async ({ page }) => {
   const { hold, requests } = await serveBooks(page);
   await page.goto("/books/1/edit");
   await expect(page.locator(".crud-add-edit-form__fields .v-field--dirty").first()).toBeVisible();
@@ -195,8 +176,7 @@ test("the edit form's Save keeps focus while it saves, and a refusal that marks 
   await expect(page.getByRole("button", { name: "Save changes" })).not.toHaveAttribute("aria-disabled", "true");
 });
 
-test("the list's Refresh keeps focus while the list reloads", { skip: SKIP, timeout: 120_000 }, async (t) => {
-  const page = await openPage(t);
+test("the list's Refresh keeps focus while the list reloads", options, async ({ page }) => {
   const { hold, requests } = await serveBooks(page);
   await page.goto("/books");
   await expect(page.locator(".crud-list-table tbody tr").first()).toBeVisible();
@@ -219,11 +199,7 @@ test("the list's Refresh keeps focus while the list reloads", { skip: SKIP, time
   assert.equal(await watch.framesOnBody(), 0, "focus fell to the page body while Refresh was pending");
 });
 
-test("\"Load more\" keeps focus while each page loads, and the last page hands focus to its first record", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openPage(t);
+test("\"Load more\" keeps focus while each page loads, and the last page hands focus to its first record", options, async ({ page }) => {
   const { hold, requests } = await serveBooks(page, { pages: [[1, 2, 3], [4, 5, 6], [7, 8]] });
   await page.goto("/books");
   await expect(page.locator(".crud-list-table tbody tr")).toHaveCount(3);
@@ -257,11 +233,7 @@ test("\"Load more\" keeps focus while each page loads, and the last page hands f
   assert.equal(await watch.framesOnBody(), 0, "focus fell to the page body while \"Load more\" was pending");
 });
 
-test("the delete dialog's Delete keeps focus while it deletes, and stays in the dialog when the delete fails", {
-  skip: SKIP,
-  timeout: 120_000
-}, async (t) => {
-  const page = await openPage(t);
+test("the delete dialog's Delete keeps focus while it deletes, and stays in the dialog when the delete fails", options, async ({ page }) => {
   const { hold, requests } = await serveBooks(page);
   await page.goto("/books/1");
   await expect(page.locator(".crud-view-header")).toBeVisible();
