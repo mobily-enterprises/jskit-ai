@@ -139,12 +139,26 @@ async function targetFiles(relativeTarget, { repoRoot, listDirectory }) {
     .map((name) => path.posix.join(directory, name));
 }
 
-// The JSKIT_* switches each step that runs `npm run test:browser` sets to "1" on itself, one set per step: the
-// workflow splits at each step and at each job, so a job's own lines never count as its previous job's last step.
+// A workflow's steps, and each job's own lines: it splits at each step and at each job, so a job's own lines never count
+// as its previous job's last step.
+function workflowSteps(workflowSource = "") {
+  return String(workflowSource).split(/^(?=[ \t]*- (?:name|run|uses):| {2}[A-Za-z0-9_-]+:[ \t]*$)/mu);
+}
+
+// The JSKIT_* switches each step that runs `npm run test:browser:node` sets to "1" on itself, one set per step.
 function collectBrowserStepSwitches(workflowSource = "") {
-  return String(workflowSource).split(/^(?=[ \t]*- (?:name|run|uses):| {2}[A-Za-z0-9_-]+:[ \t]*$)/mu)
-    .filter((step) => /\bnpm run test:browser\b/u.test(step))
+  return workflowSteps(workflowSource)
+    .filter((step) => /\bnpm run test:browser:node\b/u.test(step))
     .map((step) => new Set([...step.matchAll(/^\s+(JSKIT_[A-Z0-9_]+):\s*["']?1["']?\s*$/gmu)].map((match) => match[1])));
+}
+
+// The Playwright tags each `playwright test` command of a workflow selects with --grep, or "all" for one with no --grep
+// (`npm run test:browser` is `playwright test`).
+function collectPlaywrightStepTags(workflowSource = "") {
+  return [...String(workflowSource).matchAll(/\b(?:playwright test|npm run test:browser)(?![\w:-])([^\n]*)/gu)].map((match) => {
+    const grep = /(?:^|\s)(?:--grep|-g)(?:=|\s+)(["']?)(\S+?)\1(?=\s|$)/u.exec(match[1]);
+    return grep ? new Set(grep[2].match(/@[a-z0-9-]+/gu) ?? []) : "all";
+  });
 }
 
 async function collectCiContractIssues({
@@ -200,33 +214,51 @@ async function collectCiContractIssues({
           );
         } else if (files.some((file) => file.endsWith(".browser.test.js"))) {
           issues.push(
-            `${workflowName} runs browser test target "${relativeTarget}" by hand; set its JSKIT_* switch to "1" on a step ` +
-            "that runs `npm run test:browser`, which picks every browser test file whose switch the step sets, so none is left out."
+            `${workflowName} runs browser test target "${relativeTarget}" by hand; select its Playwright tag with ` +
+            "`npx playwright test --grep @tag` (or set a node:test file's JSKIT_* switch to \"1\" on a step that runs " +
+            "`npm run test:browser:node`), which picks every browser test file of that group, so none is left out."
           );
         }
       }
     }
   }
 
-  // Every browser test file runs in CI: some step that runs `npm run test:browser` sets all its switches.
+  // Every browser test file runs in CI. A Playwright spec's tags are each selected by a `playwright test` command (one
+  // with no --grep selects every tag); a node:test file's switches are all set by a step that runs
+  // `npm run test:browser:node`.
   const browserSteps = Object.values(workflows || {}).flatMap((workflowSource) => collectBrowserStepSwitches(workflowSource));
-  for (const { file, switches } of browserTests) {
-    if (switches.length < 1) {
-      issues.push(`Browser test file "${file}" has no JSKIT_* switch (process.env.JSKIT_X === "1"), so \`npm run test:browser\` never picks it.`);
+  const playwrightSteps = Object.values(workflows || {}).flatMap((workflowSource) => collectPlaywrightStepTags(workflowSource));
+  for (const { file, runner = "node", switches, tags = [] } of browserTests) {
+    if (runner === "playwright") {
+      if (switches.length > 0) {
+        issues.push(`Browser test file "${file}" is a Playwright spec yet compares ${switches.join(" and ")} with "1": a ` +
+          "spec runs whenever Playwright selects it, by its tag; remove the switch.");
+      } else if (tags.length < 1) {
+        issues.push(`Browser test file "${file}" declares no Playwright tag ({ tag: "@group" } on its tests), so no CI ` +
+          "step's `--grep @group` selects it.");
+      } else {
+        const missing = tags.filter((tag) => !playwrightSteps.some((step) => step === "all" || step.has(tag)));
+        if (missing.length > 0) {
+          issues.push(`No CI step runs browser test file "${file}"'s ${missing.join(" and ")} tests: run ` +
+            `\`npx playwright test --grep ${missing[0]}\` on a step.`);
+        }
+      }
+    } else if (switches.length < 1) {
+      issues.push(`Browser test file "${file}" has no JSKIT_* switch (process.env.JSKIT_X === "1"), so \`npm run test:browser:node\` never picks it.`);
     } else if (!browserSteps.some((step) => switches.every((name) => step.has(name)))) {
       issues.push(
         `No CI step runs browser test file "${file}": set ${switches.map((name) => `${name}: "1"`).join(" and ")} ` +
-        "on a step that runs `npm run test:browser`."
+        "on a step that runs `npm run test:browser:node`."
       );
     }
   }
 
-  // Only `npm run test:browser` sets the JSKIT_* switches, and it picks browser test files only: a test a switch turns on
+  // Only `npm run test:browser:node` sets the JSKIT_* switches, and it picks browser test files only: a test a switch turns on
   // in any other file runs nowhere (`npm run verify` skips it).
   for (const { file, switches } of switchedOtherTests) {
     issues.push(
       `Test file "${file}" turns a test on with ${switches.map((name) => `${name}: "1"`).join(" and ")}, but it is not a ` +
-      "browser test file, and `npm run test:browser` picks only *.browser.test.js files, so no run runs that test: move it " +
+      "browser test file, and `npm run test:browser:node` picks only *.browser.test.js files, so no run runs that test: move it " +
       "into a .browser.test.js file."
     );
   }

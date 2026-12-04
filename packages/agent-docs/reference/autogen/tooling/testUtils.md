@@ -22,8 +22,30 @@ Exports
 ### `browserFixture.mjs`
 Exports
 - `createChromiumLaunchOptions({ env = process.env } = {})`
-- `reservePort()`
+- `reservePort`
 - `sharedBrowserFixture(viteOptions)`
+- `startCapturedProcess`
+- `startViteFixture`
+- `stopProcess`
+
+### `browserTest.mjs`
+Exports
+- `expect`
+- `expectMenuClosed`
+- `test`
+Local functions
+- `unrouteEverything(context)`
+
+### `fakeFastify.mjs`
+Exports
+- `createFakeFastifyPolicyRuntime({ csrfHandler = passCsrfProtection } = {})`
+Local functions
+- `passCsrfProtection(_request, _reply, done)`
+
+### `fixtureServer.mjs`
+Exports
+- `FIXTURE_SERVER_START_TIMEOUT_MS`
+- `reservePort()`
 - `startCapturedProcess(command, args, { cwd, env = {} } = {})`
 - `startViteFixture({ fixtureRoot, configFile = "vite.config.mjs", env = {}, port: requestedPort, cacheDir: requestedCacheDir, devServer = false } = {})`
 - `stopProcess(runtime)`
@@ -31,12 +53,6 @@ Local functions
 - `stopChild(child)`
 - `takeCacheDir(configPath)`
 - `returnCacheDir(configPath, cacheDir)`
-
-### `fakeFastify.mjs`
-Exports
-- `createFakeFastifyPolicyRuntime({ csrfHandler = passCsrfProtection } = {})`
-Local functions
-- `passCsrfProtection(_request, _reply, done)`
 
 ### `ports.mjs`
 Exports

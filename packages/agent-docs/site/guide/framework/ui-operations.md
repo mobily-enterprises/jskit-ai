@@ -128,6 +128,15 @@ per-address counters. The servers' launcher sets `JSKIT_BROWSER_TEST_SERVER=1`,
 and a server with it whose `APP_ENV` is not `test` refuses to start. Prove a
 limit with a Node test against an ordinary server.
 
+A package whose spec files each test a fixture app of their own, as JSKIT's
+own package browser tests (`<name>.browser.test.js`) do, passes `server: null`
+to `browserTestConfig()`: the configuration starts no app server, takes no
+ports and gives its workers no database, and each spec file serves its fixture
+app from a worker-scoped Playwright fixture that gives its tests their
+`baseURL` (in JSKIT's repository, `tooling/testUtils/browserTest.mjs`:
+`test.use({ fixtureApp: { fixtureRoot } })`). Everything else, the workers,
+time bounds, trace and report, is the app's configuration.
+
 The build and the snapshot are reused while their sources are unchanged, so a
 focused check never rebuilds them. After a change to the browser-test setup,
 run the suite twice: the second run says `Frontend build unchanged, reused` and
@@ -160,3 +169,10 @@ execution in 'about:srcdoc' because the document's frame is sandboxed and the
 `allow-scripts`, such as an email preview. That is the sandbox doing its job,
 not the app failing: a test that fails on console errors leaves out that line,
 and only that line.
+
+Taking DOM snapshots also changes what a test of scroll positions sees: six of
+JSKIT's own assistant transcript checks, which set a list's `scrollTop` and
+read it back, read another position with snapshots on and passed with them
+off, each time. A suite whose tests measure scroll positions keeps the trace
+without them, `trace: { ...config.use.trace, snapshots: false }`, as JSKIT's
+own `playwright.config.mjs` does.

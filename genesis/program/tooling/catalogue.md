@@ -10,6 +10,7 @@ shared ESLint presets, and workspace test helpers.
 - `tooling/jskit-catalog/scripts/verify-packages.mjs`
 - `tooling/config-eslint/src/index.js`
 - `tooling/testUtils/browserFixture.mjs`
+- `tooling/testUtils/browserTest.mjs`
 
 ## Public contract
 

@@ -120,6 +120,29 @@ test("a managed target starts no server and runs one worker unless the runner se
     "/tmp/state.json");
 });
 
+test("with server: null each spec file serves its own app: no server, port, sign-in or database, and the run keeps its bounds", () => {
+  const environment = { V64_TEST_CONCURRENCY: "4" };
+  const config = browserTestConfig({ testDir: "./packages", server: null, environment });
+  assert.equal(config.webServer, undefined);
+  assert.equal(environment.PLAYWRIGHT_PORT, undefined);
+  assert.equal(config.use.baseURL, undefined);
+  assert.equal(config.workers, 2);
+  assert.equal(config.globalTimeout, 40 * 60_000);
+  assert.deepEqual([config.timeout, config.use.actionTimeout, config.use.navigationTimeout], [60_000, 15_000, 30_000]);
+  assert.deepEqual(config.reporter, [["list"], [TIMES_REPORTER]]);
+  // A worker may open no database: its fixture apps have none.
+  const worker = { ...environment, TEST_PARALLEL_INDEX: "1" };
+  browserTestConfig({ server: null, environment: worker });
+  assert.deepEqual(JSON.parse(worker.JSKIT_TEST_DATABASE_GUARD).databases, []);
+  for (const module of [{ prepare: "tests/e2e/databases.js" }, { signIn: "tests/e2e/sign-in.mjs" }]) {
+    assert.throws(() => browserTestConfig({ server: null, ...module, environment }), /server: null starts no app server/u);
+  }
+  // Under a managed runner the run takes the runner's worker count, as an app's does.
+  assert.equal(browserTestConfig({ server: null, environment: { PLAYWRIGHT_BASE_URL: "https://preview.example.test", V64_TEST_CONCURRENCY: "4" } })
+    .workers, 1);
+  assert.equal(browserTestConfig({ server: null, environment: { ...environment, PLAYWRIGHT_WORKERS: "3" } }).workers, 3);
+});
+
 // What a local run's largest app server peaked at, which the launcher records as its servers stop (Linux).
 const SERVER_MEMORY = path.join("node_modules", ".cache", "jskit-browser-tests", "server-memory.json");
 const GIB = 1024 ** 3;

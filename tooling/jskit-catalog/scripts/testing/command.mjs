@@ -31,7 +31,7 @@ import {
 // over it. With --test-shard=<index>/<total> each run takes only its shard's files, picked by name as node --test picks
 // a shard's files, so a shard is the same files on every machine, whatever times each recorded.
 // Given no files, it takes node's default files less the helpers and fixtures under a support/ or fixtures/ folder or
-// src/test/, names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
+// src/test/ and the browser test files (`<name>.browser.test.js`, Playwright specs), names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
 // node's default misses, or when it finds no test file at all, before preparing any test database; the run's report
 // fails a file it takes that declares no tests.
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
@@ -53,6 +53,8 @@ import {
 const NAMED_PATTERN = "**/{test,test-*,*[._-]test}.{js,mjs,cjs,ts,mts,cts}";
 const FOLDER_PATTERN = "**/test/**/*.{js,mjs,cjs,ts,mts,cts}";
 const SET_APART = /(?:^|\/)(?:support|fixtures)\/|(?:^|\/)src\/test\//u;
+// A browser test file, `<name>.browser.test.js`, is a Playwright spec, which Playwright runs, not node --test.
+const BROWSER_SPEC = /\.browser\.test\.[cm]?[jt]s$/u;
 // Those files as the command's messages name them.
 const DEFAULT_FILES = "test.js, test-*.js, *.test.js, *_test.js, *-test.js, or any file under a test/ folder; jskit test " +
   "leaves out the helpers under a support/ or fixtures/ folder and src/test/";
@@ -135,10 +137,13 @@ function findTestFiles(patterns, cwd) {
   return [...new Set(files)].sort();
 }
 
-/** The test files a run given no files takes: node's default files, less the helpers and fixtures set apart. */
+/**
+ * The test files a run given no files takes: node's default files, less the helpers and fixtures set apart and the
+ * browser test files (`<name>.browser.test.js`), which are Playwright's.
+ */
 function defaultTestFiles(cwd) {
   const inTestFolders = findTestFiles([FOLDER_PATTERN], cwd).filter((file) => !SET_APART.test(file));
-  return [...new Set([...findTestFiles([NAMED_PATTERN], cwd), ...inTestFolders])].sort();
+  return [...new Set([...findTestFiles([NAMED_PATTERN], cwd), ...inTestFolders])].filter((file) => !BROWSER_SPEC.test(file)).sort();
 }
 
 /** The files named as Node tests that a run of node's default files would silently leave out. */

@@ -344,7 +344,7 @@ test("jskit test --list prints the files a run would take and their count, runs 
   });
 });
 
-test("given no files, jskit test leaves out what sits under a support/ or fixtures/ folder or src/test/ unless it is named as a test, and fails a file it takes that declares no tests", async () => {
+test("given no files, jskit test leaves out what sits under a support/ or fixtures/ folder or src/test/ unless it is named as a test, and browser test files (Playwright specs), and fails a file it takes that declares no tests", async () => {
   const helper = (name) => `export const ${name} = 1;\n`;
   await withProject({
     "test/a.test.js": MARKS("a"),
@@ -362,7 +362,9 @@ test("given no files, jskit test leaves out what sits under a support/ or fixtur
     // A package's published test helpers, beside a test of its own named as one.
     "src/test/feature.js": helper("feature"),
     "src/test/feature.test.js": MARKS("feature"),
-    "scripts/test-tool.mjs": MARKS("tool")
+    "scripts/test-tool.mjs": MARKS("tool"),
+    // A Playwright spec, which Playwright runs.
+    "test/page.browser.test.js": MARKS("page")
   }, async (root) => {
     assert.deepEqual(planTestRuns([], { cwd: root, concurrency: 2 }).paths, ["scripts/test-tool.mjs", "src/test/feature.test.js",
       "test/a.test.js", "test/helper.js", "test/support/check.test.js", "test/support/test-data.js", "test/unit/b.js"]);
@@ -373,6 +375,7 @@ test("given no files, jskit test leaves out what sits under a support/ or fixtur
     const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
     assert.equal(outcome.code, 1, said);
     for (const name of ["a", "b", "check", "feature", "tool"]) assert.ok(existsSync(path.join(root, `${name}.ran`)), `${name} did not run\n${said}`);
+    assert.equal(existsSync(path.join(root, "page.ran")), false, said);
     assert.match(outcome.stderr, new RegExp("^jskit test: 2 file\\(s\\) it takes as test files declare no tests: move each under a support/ or " +
       "fixtures/ folder, named as no test file is \\(test\\.js, test-\\*, \\*\\.test\\.\\*, \\*_test\\.\\*, \\*-test\\.\\*\\), or give it " +
       "its tests\\.\\n {2}test/helper\\.js\\n {2}test/support/test-data\\.js$", "mu"), said);

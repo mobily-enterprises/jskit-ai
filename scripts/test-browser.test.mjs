@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { browserTestFiles, switchedBrowserTestFiles, switchedOtherTestFiles } from "./test-browser.mjs";
 
-test("test:browser reads each browser test file's JSKIT_* switch, the variable it compares with \"1\"", () => {
+test("test:browser:node reads each node:test browser test file's JSKIT_* switch, the variable it compares with \"1\"", () => {
   const switches = Object.fromEntries(browserTestFiles().map(({ file, switches: names }) => [file, names]));
   // Browser test files CI's hand-kept steps left out, each with the switch that now turns it on there.
   assert.deepEqual(switches["packages/payments-web/test/paymentAccount.browser.test.js"], ["JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION"]);
@@ -23,7 +23,7 @@ test("no test of this repository is turned on by a browser switch outside a brow
     .filter((file) => file.startsWith("packages/assistant-voice/")), ["packages/assistant-voice/test/conversationExampleStarter.browser.test.js"]);
 });
 
-test("test:browser runs the browser test files whose switches are all set, and no other", () => {
+test("test:browser:node runs the node:test browser test files whose switches are all set, and no other", () => {
   assert.deepEqual(switchedBrowserTestFiles({ JSKIT_SHELL_WEB_BROWSER_INTEGRATION: "1" }), [
     "packages/shell-web/test/adaptiveShell.browser.test.js",
     "packages/shell-web/test/appEnvironmentBanner.browser.test.js",
@@ -44,16 +44,19 @@ test("test:browser runs the browser test files whose switches are all set, and n
   assert.deepEqual(switchedBrowserTestFiles({}), []);
 });
 
-test("CI's browser job and test:material-baselines run npm run test:browser, which refuses a run with no switch set", () => {
+test("test:browser is playwright test; CI's browser job selects each group by tag or switch; test:browser:node refuses no switch", () => {
   const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
-  assert.equal(scripts["test:browser"], "node ./scripts/test-browser.mjs");
+  assert.equal(scripts["test:browser"], "playwright test");
+  assert.equal(scripts["test:browser:node"], "node ./scripts/test-browser.mjs");
   assert.equal(scripts["test:material-baselines"], "JSKIT_MATERIAL_BASELINES=1 node ./scripts/test-browser.mjs");
   const workflow = readFileSync(".github/workflows/verify.yml", "utf8");
   const job = workflow.slice(workflow.indexOf("\n  browser-contracts:"), workflow.indexOf("\n  browser-database:"));
   assert.doesNotMatch(job, /jskit test/u);
-  assert.equal(job.match(/^ +run: npm run test:browser$/gmu)?.length, 23);
+  const groups = (job.match(/^ +run: npm run test:browser:node$/gmu) ?? []).length +
+    (job.match(/^ +run: npx playwright test --grep @[a-z0-9-]+$/gmu) ?? []).length;
+  assert.equal(groups, 23);
 
   const { status, stderr } = spawnSync(process.execPath, ["./scripts/test-browser.mjs"], { encoding: "utf8", env: { PATH: process.env.PATH } });
   assert.notEqual(status, 0);
-  assert.match(stderr, /test:browser found no browser test file whose switch is set: set one of JSKIT_[A-Z_]+, /u);
+  assert.match(stderr, /test:browser:node found no node:test browser test file whose switch is set: set one of JSKIT_[A-Z_]+, /u);
 });

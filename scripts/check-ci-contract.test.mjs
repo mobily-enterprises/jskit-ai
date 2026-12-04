@@ -181,8 +181,9 @@ test("CI contract verification refuses a browser test file a workflow names by h
     pickedDataTestFiles: new Set(),
     browserTests: []
   }).then((issues) => issues.filter((issue) => issue.startsWith("x.yml")));
-  const refusal = (target) => `x.yml runs browser test target "${target}" by hand; set its JSKIT_* switch to "1" on a step ` +
-    "that runs `npm run test:browser`, which picks every browser test file whose switch the step sets, so none is left out.";
+  const refusal = (target) => `x.yml runs browser test target "${target}" by hand; select its Playwright tag with ` +
+    "`npx playwright test --grep @tag` (or set a node:test file's JSKIT_* switch to \"1\" on a step that runs " +
+    "`npm run test:browser:node`), which picks every browser test file of that group, so none is left out.";
 
   for (const target of ["packages/example/test/page.browser.test.js", "packages/example/test/*.browser.test.js"]) {
     assert.deepEqual(await check(target), [refusal(target)], target);
@@ -190,7 +191,7 @@ test("CI contract verification refuses a browser test file a workflow names by h
   assert.deepEqual(await check("packages/example/test/store.mysql.test.js"), []);
 });
 
-test("CI contract verification refuses a browser test file whose switches no step that runs test:browser sets", async () => {
+test("CI contract verification refuses a node:test browser test file whose switches no step that runs test:browser:node sets", async () => {
   const workflow = [
     "jobs:",
     "  browser:",
@@ -198,7 +199,7 @@ test("CI contract verification refuses a browser test file whose switches no ste
     "      - name: Shell",
     "        env:",
     "          JSKIT_SHELL: \"1\"",
-    "        run: npm run test:browser",
+    "        run: npm run test:browser:node",
     "      - name: Not a browser run",
     "        env:",
     "          JSKIT_UNUSED: \"1\"",
@@ -207,7 +208,7 @@ test("CI contract verification refuses a browser test file whose switches no ste
     "    env:",
     "      JSKIT_JOB_LEVEL: \"1\"",
     "    steps:",
-    "      - run: npm run test:browser",
+    "      - run: npm run test:browser:node",
     ""
   ].join("\n");
   const browserTests = [
@@ -218,25 +219,61 @@ test("CI contract verification refuses a browser test file whose switches no ste
     { file: "packages/a/test/unswitched.browser.test.js", switches: [] }
   ];
   const issues = await collectCiContractIssues({
-    packageJson: { engines: { node: "^24.0.0" }, scripts: { lint: "x", "test:browser": "x" } },
+    packageJson: { engines: { node: "^24.0.0" }, scripts: { lint: "x", "test:browser:node": "x" } },
     workflows: { "x.yml": workflow },
     browserTests
   });
 
   assert.deepEqual(issues.filter((issue) => /browser test file/iu.test(issue)), [
-    "No CI step runs browser test file \"packages/a/test/both.browser.test.js\": set JSKIT_SHELL: \"1\" and JSKIT_OTHER: \"1\" on a step that runs `npm run test:browser`.",
-    "No CI step runs browser test file \"packages/a/test/unused.browser.test.js\": set JSKIT_UNUSED: \"1\" on a step that runs `npm run test:browser`.",
-    "No CI step runs browser test file \"packages/a/test/job.browser.test.js\": set JSKIT_JOB_LEVEL: \"1\" on a step that runs `npm run test:browser`.",
-    "Browser test file \"packages/a/test/unswitched.browser.test.js\" has no JSKIT_* switch (process.env.JSKIT_X === \"1\"), so `npm run test:browser` never picks it."
+    "No CI step runs browser test file \"packages/a/test/both.browser.test.js\": set JSKIT_SHELL: \"1\" and JSKIT_OTHER: \"1\" on a step that runs `npm run test:browser:node`.",
+    "No CI step runs browser test file \"packages/a/test/unused.browser.test.js\": set JSKIT_UNUSED: \"1\" on a step that runs `npm run test:browser:node`.",
+    "No CI step runs browser test file \"packages/a/test/job.browser.test.js\": set JSKIT_JOB_LEVEL: \"1\" on a step that runs `npm run test:browser:node`.",
+    "Browser test file \"packages/a/test/unswitched.browser.test.js\" has no JSKIT_* switch (process.env.JSKIT_X === \"1\"), so `npm run test:browser:node` never picks it."
   ]);
+});
+
+test("CI contract verification refuses a Playwright browser spec whose tags no playwright test --grep selects", async () => {
+  const workflow = [
+    "jobs:",
+    "  browser:",
+    "    steps:",
+    "      - name: Shell",
+    "        run: npx playwright test --grep @shell-web",
+    "      - name: Both",
+    "        run: npm run test:browser -- --grep \"@assistant-core|@assistant-runtime\"",
+    "      - name: Not a Playwright run",
+    "        run: npm run lint -- --grep @unused",
+    ""
+  ].join("\n");
+  const spec = (name, fields) => ({ file: `packages/a/test/${name}.browser.test.js`, runner: "playwright", switches: [], tags: [], ...fields });
+  const browserTests = [
+    spec("shell", { tags: ["@shell-web"] }),
+    spec("both", { tags: ["@assistant-core", "@assistant-runtime"] }),
+    spec("unused", { tags: ["@unused"] }),
+    spec("untagged"),
+    spec("switched", { switches: ["JSKIT_SHELL"], tags: ["@shell-web"] })
+  ];
+  const check = (source) => collectCiContractIssues({
+    packageJson: { engines: { node: "^24.0.0" }, scripts: { lint: "x", "test:browser": "x" } },
+    workflows: { "x.yml": source },
+    browserTests
+  }).then((issues) => issues.filter((issue) => /browser test file/iu.test(issue)));
+
+  assert.deepEqual(await check(workflow), [
+    "No CI step runs browser test file \"packages/a/test/unused.browser.test.js\"'s @unused tests: run `npx playwright test --grep @unused` on a step.",
+    "Browser test file \"packages/a/test/untagged.browser.test.js\" declares no Playwright tag ({ tag: \"@group\" } on its tests), so no CI step's `--grep @group` selects it.",
+    "Browser test file \"packages/a/test/switched.browser.test.js\" is a Playwright spec yet compares JSKIT_SHELL with \"1\": a spec runs whenever Playwright selects it, by its tag; remove the switch."
+  ]);
+  // A run with no --grep selects every tag.
+  assert.equal((await check(`${workflow}      - run: npx playwright test\n`)).filter((issue) => issue.includes("unused")).length, 0);
 });
 
 // The mounted voice starter's test sat in a test file that is not a browser test file, turned on by
 // JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION: `npm run verify` skipped it and no browser step picked it, so no run ran it.
 test("CI contract verification refuses a test that a browser switch turns on in a file that is not a browser test file", async () => {
   const issues = await collectCiContractIssues({
-    packageJson: { engines: { node: "^24.0.0" }, scripts: { "test:browser": "x" } },
-    workflows: { "x.yml": "jobs:\n  browser:\n    steps:\n      - env:\n          JSKIT_SHELL: \"1\"\n        run: npm run test:browser\n" },
+    packageJson: { engines: { node: "^24.0.0" }, scripts: { "test:browser:node": "x" } },
+    workflows: { "x.yml": "jobs:\n  browser:\n    steps:\n      - env:\n          JSKIT_SHELL: \"1\"\n        run: npm run test:browser:node\n" },
     browserTests: [],
     switchedOtherTests: [
       { file: "packages/a/test/example.test.js", switches: ["JSKIT_SHELL"] },
@@ -246,9 +283,9 @@ test("CI contract verification refuses a test that a browser switch turns on in 
 
   assert.deepEqual(issues.filter((issue) => /not a browser test file/u.test(issue)), [
     "Test file \"packages/a/test/example.test.js\" turns a test on with JSKIT_SHELL: \"1\", but it is not a browser test file, " +
-      "and `npm run test:browser` picks only *.browser.test.js files, so no run runs that test: move it into a .browser.test.js file.",
+      "and `npm run test:browser:node` picks only *.browser.test.js files, so no run runs that test: move it into a .browser.test.js file.",
     "Test file \"packages/a/test/both.test.js\" turns a test on with JSKIT_SHELL: \"1\" and JSKIT_OTHER: \"1\", but it is not a browser " +
-      "test file, and `npm run test:browser` picks only *.browser.test.js files, so no run runs that test: move it into a .browser.test.js file."
+      "test file, and `npm run test:browser:node` picks only *.browser.test.js files, so no run runs that test: move it into a .browser.test.js file."
   ]);
 });
 
@@ -293,9 +330,9 @@ test("CI contract verification finds every browser test file of this repository 
   const issues = await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows });
   assert.deepEqual(issues, []);
   // Without its step, a browser test file is refused by name.
-  const withoutPayments = workflows["verify.yml"].replace(/ +- name: [^\n]+\n +env:\n +JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: "1"\n +run: npm run test:browser\n/u, "");
+  const withoutPayments = workflows["verify.yml"].replace(/ +- name: [^\n]+\n +env:\n +JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: "1"\n +run: npm run test:browser:node\n/u, "");
   assert.notEqual(withoutPayments, workflows["verify.yml"]);
   assert.deepEqual(await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows: { "verify.yml": withoutPayments } }), [
-    "No CI step runs browser test file \"packages/payments-web/test/paymentAccount.browser.test.js\": set JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: \"1\" on a step that runs `npm run test:browser`."
+    "No CI step runs browser test file \"packages/payments-web/test/paymentAccount.browser.test.js\": set JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: \"1\" on a step that runs `npm run test:browser:node`."
   ]);
 });
