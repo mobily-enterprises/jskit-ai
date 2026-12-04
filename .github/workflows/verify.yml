@@ -95,19 +95,13 @@ jobs:
       # node:test files not yet converted whose JSKIT_* switches it sets (npm run test:browser:node). check:ci refuses a
       # browser test file no step selects, so a new one is never left out of a list.
       - name: Verify foundation loading before JavaScript
-        env:
-          JSKIT_FOUNDATION_STARTUP_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @foundation-startup-integration
 
       - name: Verify a preview can frame the application
-        env:
-          JSKIT_KERNEL_FRAMING_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @kernel-framing-browser-integration
 
       - name: Verify linked application package caching
-        env:
-          JSKIT_VITE_LINKED_PACKAGE_CACHE_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @vite-linked-package-cache-integration
 
       - name: Verify responsive CRUD date filters
         env:
@@ -135,9 +129,7 @@ jobs:
         run: npm run test:browser:node
 
       - name: Verify select typeahead while a menu opens
-        env:
-          JSKIT_CONNECTORS_WEB_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @connectors-web-browser
 
       - name: Verify Vuetify's idle loaders read no layout once patched, and Material 3 sliders
         env:
@@ -147,13 +139,8 @@ jobs:
       - name: "Verify shared assistant conversation UI: scrolling, message delivery and the transcript theme"
         run: npx playwright test --grep @assistant-core-browser-integration
 
-      - name: "Verify the ready-made assistant: its lifecycle, conversation binding and the settings pane's app bar Save"
+      - name: "Verify the ready-made assistant: its lifecycle, conversation binding, the settings pane's app bar Save and the mounted voice starter"
         run: npx playwright test --grep @assistant-runtime-browser-integration
-
-      - name: Verify the mounted voice conversation example starter
-        env:
-          JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
 
       - name: Verify the adaptive shell, the inert page behind a dialog, pending actions' focus, the environment banner and the production build
         env:
@@ -176,14 +163,10 @@ jobs:
         run: npm run test:browser:node
 
       - name: Verify the billing component's layout, keyboard actions and recoverable states
-        env:
-          JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @payments-web-browser-integration
 
       - name: Verify image uploads on real Uppy
-        env:
-          JSKIT_UPLOADS_IMAGE_WEB_BROWSER: "1"
-        run: npm run test:browser:node
+        run: npx playwright test --grep @uploads-image-web-browser
 
       - name: Verify an unknown or refused workspace opens the Not found page
         env:

@@ -7,7 +7,6 @@ import { browserTestFiles, nodeBrowserTestFiles, switchedBrowserTestFiles, switc
 test("test:browser:node reads each node:test browser test file's JSKIT_* switch, the variable it compares with \"1\"", () => {
   const switches = Object.fromEntries(browserTestFiles().map(({ file, switches: names }) => [file, names]));
   // Browser test files CI's hand-kept steps left out, each with the switch that now turns it on there.
-  assert.deepEqual(switches["packages/payments-web/test/paymentAccount.browser.test.js"], ["JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION"]);
   assert.deepEqual(switches["packages/workspaces-web/test/roleLabels.browser.test.js"], ["JSKIT_WORKSPACE_ROLE_LABELS_BROWSER"]);
   assert.deepEqual(switches["packages/shell-web/test/productionBuild.browser.test.js"], ["JSKIT_SHELL_WEB_BROWSER_INTEGRATION"]);
   assert.ok(Object.keys(switches).every((file) => /^packages\/[^/]+\/test\/[^/]+\.browser\.test\.js$/u.test(file)));
@@ -28,9 +27,11 @@ test("a browser test file that imports no node:test is a Playwright spec, whose 
 
 test("no test of this repository is turned on by a browser switch outside a browser test file", () => {
   assert.deepEqual(switchedOtherTestFiles(), []);
-  // The mounted voice starter runs in the assistant runtime's browser step.
-  assert.deepEqual(switchedBrowserTestFiles({ JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION: "1" })
-    .filter((file) => file.startsWith("packages/assistant-voice/")), ["packages/assistant-voice/test/conversationExampleStarter.browser.test.js"]);
+  // The mounted voice starter runs in the assistant runtime's browser step, by its tag.
+  assert.deepEqual(browserTestFiles().filter(({ file }) => file.startsWith("packages/assistant-voice/")), [
+    { file: "packages/assistant-voice/test/conversationExampleStarter.browser.test.js", runner: "playwright", switches: [],
+      tags: ["@assistant-runtime-browser-integration"] }
+  ]);
 });
 
 test("test:browser:node runs the node:test browser test files whose switches are all set, and no other", () => {
@@ -64,7 +65,7 @@ test("test:browser is playwright test; CI's browser job selects each group by ta
   assert.doesNotMatch(job, /jskit test/u);
   const groups = (job.match(/^ +run: npm run test:browser:node$/gmu) ?? []).length +
     (job.match(/^ +run: npx playwright test --grep @[a-z0-9-]+$/gmu) ?? []).length;
-  assert.equal(groups, 24);
+  assert.equal(groups, 23);
 
   const { status, stderr } = spawnSync(process.execPath, ["./scripts/test-browser.mjs"], { encoding: "utf8", env: { PATH: process.env.PATH } });
   assert.notEqual(status, 0);

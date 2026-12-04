@@ -43,16 +43,6 @@ jobs:
       - name: Verify the browser test specs
         run: npm run test:browser
 
-      - name: Verify foundation loading before JavaScript
-        env:
-          JSKIT_FOUNDATION_STARTUP_INTEGRATION: "1"
-        run: npm run test:browser:node
-
-      - name: Verify linked application package caching
-        env:
-          JSKIT_VITE_LINKED_PACKAGE_CACHE_INTEGRATION: "1"
-        run: npm run test:browser:node
-
       - name: Verify responsive CRUD date filters
         env:
           JSKIT_HTTP_WEB_DATE_FILTER_VISUAL_INTEGRATION: "1"
@@ -66,11 +56,6 @@ jobs:
       - name: Verify list record action menus are menus
         env:
           JSKIT_HTTP_WEB_RECORD_ACTION_MENU_BROWSER: "1"
-        run: npm run test:browser:node
-
-      - name: Verify the mounted voice conversation example starter
-        env:
-          JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION: "1"
         run: npm run test:browser:node
 
       - name: Verify the adaptive shell, the inert page behind a dialog, pending actions' focus, the environment banner and the production build

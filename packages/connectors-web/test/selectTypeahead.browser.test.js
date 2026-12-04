@@ -1,16 +1,14 @@
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const TEST_ROOT = fileURLToPath(new URL(".", import.meta.url));
-const SKIP = process.env.JSKIT_CONNECTORS_WEB_BROWSER === "1" ? false : "set JSKIT_CONNECTORS_WEB_BROWSER=1";
 const VIEWPORTS = Object.freeze([{ width: 390, height: 1000 }, { width: 1280, height: 1000 }]);
-// One fixture server and one Chromium for the file, warmed before its first test runs (sharedBrowserFixture). A server
-// per test started and compiled the app inside that test's 90 s; with 16 browser test files at once the first test
-// took up to 75 s.
-const open = sharedBrowserFixture({ fixtureRoot: TEST_ROOT, configFile: "vite.config.js" });
+const options = { tag: "@connectors-web-browser" };
+test.describe.configure({ timeout: 90_000 });
+// One fixture server for the file, warmed before its first test runs (the worker's `fixtureApp`). A server per test
+// started and compiled the app inside that test's 90 s; with 16 browser test files at once the first test took up to
+// 75 s.
+test.use({ fixtureApp: { fixtureRoot: TEST_ROOT, configFile: "vite.config.js" } });
 
 const MENU = ".v-overlay--active .v-select__content";
 
@@ -54,22 +52,17 @@ async function typeOsakaWhileTheMenuOpens(page) {
 
 // One page runs the test at both viewports, each run loading the app afresh: the page's later loads revalidate the app's
 // modules (54 KB) in the same renderer, where a new page downloads 11 MB of them into a new one and compiles them again.
-async function eachViewport(t, run) {
-  const { vite, browser } = await open(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL });
+async function eachViewport(page, run) {
   for (const viewport of VIEWPORTS) {
     await page.setViewportSize(viewport);
-    await run(page, `${viewport.width}px`);
+    await run(`${viewport.width}px`);
   }
 }
 
 // `vmenu-defaults` is an app that adds a VMenu sub-component default to JSKIT's: the form still keeps the match, as its
 // fields take the app's root defaults, not each expansion panel's (IntegrationConfigurationFields.vue).
-test("letters typed while a configuration select's menu opens show and focus their match, with or without an app's VMenu defaults", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  await eachViewport(t, async (page, at) => {
+test("letters typed while a configuration select's menu opens show and focus their match, with or without an app's VMenu defaults", options, async ({ page }) => {
+  await eachViewport(page, async (at) => {
     for (const vuetify of ["material", "vmenu-defaults"]) {
       await page.goto(`/?vuetify=${vuetify}`);
       await page.getByRole("button", { name: "Edit Redshift", exact: true }).click();
@@ -87,11 +80,8 @@ test("letters typed while a configuration select's menu opens show and focus the
 // menu's virtual list resets its item height to 0, and scrollToIndex gives up. When this test fails, a Vuetify release
 // past 4.3.2 has fixed it: delete this test, Vuetify23366.vue and the fixture's `vmenu-defaults` mode, and a menu's
 // own list may go back to VMenu defaults.
-test("Vuetify still loses a select's typeahead match under a VMenu sub-component default when a panel around it re-renders", {
-  skip: SKIP,
-  timeout: 90_000
-}, async (t) => {
-  await eachViewport(t, async (page, at) => {
+test("Vuetify still loses a select's typeahead match under a VMenu sub-component default when a panel around it re-renders", options, async ({ page }) => {
+  await eachViewport(page, async (at) => {
     await page.goto("/?vuetify=vmenu-defaults&fixture=vuetify-23366");
     const { typed } = await typeOsakaWhileTheMenuOpens(page);
     await expect(page.locator(".v-select__selection-text", { hasText: "Osaka" }), `${at}, ${typed}`).toHaveCount(1);

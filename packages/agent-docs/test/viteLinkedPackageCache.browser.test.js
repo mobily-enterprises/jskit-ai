@@ -8,16 +8,13 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { chromium } from "@playwright/test";
+import { test } from "../../../tooling/testUtils/browserTest.mjs";
 import {
-  createChromiumLaunchOptions,
   reservePort,
   startViteFixture,
   stopProcess
-} from "../../../tooling/testUtils/browserFixture.mjs";
+} from "../../../tooling/testUtils/fixtureServer.mjs";
 
 const REPOSITORY_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -26,7 +23,7 @@ const REPOSITORY_ROOT = path.resolve(
 const CLIENT_BOOTSTRAP_PLUGIN_URL = pathToFileURL(
   path.join(REPOSITORY_ROOT, "packages", "kernel", "client", "vite", "index.js")
 ).href;
-const RUN_BROWSER_TEST = process.env.JSKIT_VITE_LINKED_PACKAGE_CACHE_INTEGRATION === "1";
+const options = { tag: "@vite-linked-package-cache-integration" };
 const NEW_EXPORT = "PLANT_ASSET_EQUIPMENT_CATALOGUES";
 
 async function writeJson(filePath, value) {
@@ -159,22 +156,18 @@ async function assertCurrentModule(page, baseURL) {
   assert.match(await readLinkedModuleResponse(page), new RegExp(NEW_EXPORT, "u"));
 }
 
-test("two browser profiles receive changed exports from a linked application package", {
-  skip: RUN_BROWSER_TEST
-    ? false
-    : "set JSKIT_VITE_LINKED_PACKAGE_CACHE_INTEGRATION=1 to run the linked-package browser-cache regression",
-  timeout: 180_000
-}, async (t) => {
+test("two browser profiles receive changed exports from a linked application package", options, async ({ browser, after }) => {
+  test.setTimeout(180_000);
   const fixture = await createLinkedPackageFixture();
   const port = await reservePort();
   // An application's dev server, whose dependency cache this is about: the restarted server reuses the first server's
   // dependency cache, as an application's does.
   const cacheDir = path.join(fixture.fixtureRoot, "node_modules", ".vite");
+  // The bootstrap plugin serves nothing without APP_ENV, and tests run as APP_ENV=test (as `jskit test` set it here).
+  const env = { APP_ENV: "test" };
   let viteRuntime = null;
-  let browser = null;
-  // node:test runs this even when the test times out, so neither server nor browser outlives it.
-  t.after(async () => {
-    await browser?.close();
+  // after() runs this even when the test times out, so no server outlives it.
+  after(async () => {
     await stopProcess(viteRuntime);
     await rm(fixture.fixtureRoot, { recursive: true, force: true });
   });
@@ -183,9 +176,9 @@ test("two browser profiles receive changed exports from a linked application pac
     fixtureRoot: fixture.fixtureRoot,
     port,
     cacheDir,
+    env,
     devServer: true
   });
-  browser = await chromium.launch(createChromiumLaunchOptions());
   const profiles = await Promise.all([
     browser.newContext(),
     browser.newContext()
@@ -218,6 +211,7 @@ test("two browser profiles receive changed exports from a linked application pac
     fixtureRoot: fixture.fixtureRoot,
     port,
     cacheDir,
+    env,
     devServer: true
   });
   await Promise.all(pages.map((page) => assertCurrentModule(page, viteRuntime.baseURL)));

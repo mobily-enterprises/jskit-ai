@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
-import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
+
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/image-upload/", import.meta.url)) } });
+const options = { tag: "@uploads-image-web-browser" };
+test.describe.configure({ timeout: 240_000 });
 
 const ALLOWED_TYPES_MESSAGE = "You can only upload: image/jpeg, image/png, image/webp";
 // What Uppy's XHR upload hands upload-error for any HTTP error: its own network-error text and the XMLHttpRequest,
@@ -110,13 +112,14 @@ function assertMultipartUpload(upload, { field, name }) {
   return file;
 }
 
-async function openPage(browser, baseURL) {
-  const page = await browser.newPage({ baseURL, viewport: { width: 1280, height: 900 } });
+// Readies the test's page and returns the errors it throws.
+async function openPage(page) {
+  await page.setViewportSize({ width: 1280, height: 900 });
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  return { page, errors };
+  return errors;
 }
 
 function dashboardOf(page) {
@@ -422,30 +425,20 @@ async function checkUploadRuntime(page) {
   assert.deepEqual(unexpected, []);
 }
 
-test("Image uploads run on real Uppy in a real browser", {
-  skip: process.env.JSKIT_UPLOADS_IMAGE_WEB_BROWSER !== "1",
-  timeout: 240_000
-}, async (t) => {
-  // Stopped in after hooks, which run when a check fails or times out too (a body's `finally` doesn't after a timeout).
-  const runtime = await startViteFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/image-upload/", import.meta.url)) });
-  t.after(() => stopProcess(runtime));
-  const browser = await chromium.launch(createChromiumLaunchOptions());
-  t.after(() => browser.close());
+test.describe("Image uploads run on real Uppy in a real browser", () => {
   for (const [name, check] of [
     ["the managed avatar runtime refuses, edits, uploads, reports a server error and deletes", checkManagedAvatar],
     ["the dialog takes the app's Material 3 roles and typeface in light and dark", checkMaterialRoles],
     ["the upload runtime given only its four required callbacks refuses, uploads compressed and reports a server error", checkUploadRuntime]
   ]) {
-    await t.test(name, async () => {
-      const { page, errors } = await openPage(browser, runtime.baseURL);
+    test(name, options, async ({ page }) => {
+      const errors = await openPage(page);
       try {
         await check(page);
         assert.deepEqual(errors, []);
       } catch (error) {
         console.error(await page.locator("body").innerText().catch(() => ""));
         throw error;
-      } finally {
-        await page.close();
       }
     });
   }

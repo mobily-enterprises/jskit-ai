@@ -31,6 +31,8 @@ const inferenceUrl = "https://opencode.ai/zen/v1/chat/completions";
 
 // Only inference is synthetic. The example, file store, connection catalogue,
 // HTTP client/routes, Socket.IO transport and subscription reducer are real.
+// `t` is the test's: `t.after(fn)` runs fn when it ends, and `t.signal` aborts then (node:test's TestContext, or a
+// browser test's `after` fixture with a signal its own `after` aborts).
 async function fixture(t, { port = 0, origin = exampleOrigin } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "voice-example-interaction-"));
   const storageDirectory = join(directory, "conversations");
@@ -45,10 +47,13 @@ async function fixture(t, { port = 0, origin = exampleOrigin } = {}) {
     for (const release of releases) release();
     for (const client of clients) client.disconnect();
     try { await application?.app.close(); }
-    finally { await rm(directory, { recursive: true, force: true }); }
+    finally {
+      globalThis.fetch = realFetch;
+      await rm(directory, { recursive: true, force: true });
+    }
     assert.deepEqual(forbiddenImports, []);
   });
-  t.mock.method(globalThis, "fetch", async (input, init) => {
+  globalThis.fetch = async (input, init) => {
     const address = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
     if (address.href !== inferenceUrl) {
       assert.equal(address.origin, url, "Only the configured inference request is simulated; all application HTTP is real");
@@ -73,7 +78,7 @@ async function fixture(t, { port = 0, origin = exampleOrigin } = {}) {
       finish() { push({}, "stop"); output.close(); } });
     notify();
     return new Response(stream, { headers: { "content-type": "text/event-stream" } });
-  });
+  };
   await writeFile(integrationsPath, JSON.stringify({ schemaVersion: 1, registrations: {}, integrations: {
     assistant: { provider: "ai", accountMode: "shared", scopes: [], authentication: { method: "none" },
       settings: { model: "opencode/mimo-v2.5-free" } }

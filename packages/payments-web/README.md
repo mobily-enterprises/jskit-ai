@@ -193,7 +193,7 @@ URL cases against stand-in windows; neither runs a real browser. A separate brow
 component inputs, without a generated application or provider connection:
 
 ```sh
-JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION=1 npx jskit test packages/payments-web/test/paymentAccount.browser.test.js
+npx playwright test packages/payments-web/test/paymentAccount.browser.test.js
 ```
 
 Run that command from the JSKIT repository root with its prepared browser tools.

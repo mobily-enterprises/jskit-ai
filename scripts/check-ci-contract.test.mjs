@@ -330,10 +330,11 @@ test("CI contract verification finds every browser test file of this repository 
   const issues = await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows });
   assert.deepEqual(issues, []);
   // Without its step, a browser test file is refused by name.
-  const withoutPayments = workflows["verify.yml"].replace(/ +- name: [^\n]+\n +env:\n +JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: "1"\n +run: npm run test:browser:node\n/u, "");
+  const withoutPayments = workflows["verify.yml"].replace(/ +- name: [^\n]+\n +run: npx playwright test --grep @payments-web-browser-integration\n/u, "");
   assert.notEqual(withoutPayments, workflows["verify.yml"]);
   assert.deepEqual(await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows: { "verify.yml": withoutPayments } }), [
-    "No CI step runs browser test file \"packages/payments-web/test/paymentAccount.browser.test.js\": set JSKIT_PAYMENTS_WEB_BROWSER_INTEGRATION: \"1\" on a step that runs `npm run test:browser:node`."
+    "No CI step runs browser test file \"packages/payments-web/test/paymentAccount.browser.test.js\"'s @payments-web-browser-integration " +
+      "tests: run `npx playwright test --grep @payments-web-browser-integration` on a step."
   ]);
 });
 

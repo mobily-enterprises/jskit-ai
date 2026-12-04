@@ -2,32 +2,32 @@ import assert from "node:assert/strict";
 import { cp, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { after, beforeEach } from "node:test";
 import { fileURLToPath } from "node:url";
-import { fixture } from "./support/conversationExample.js";
+import { expect, test as base } from "../../../tooling/testUtils/browserTest.mjs";
+import { FIXTURE_SERVER_START_TIMEOUT_MS, reservePort, startViteFixture, stopProcess } from "../../../tooling/testUtils/fixtureServer.mjs";
 
 // Mount the shipped application, not the canonical binding fixture: a copy of the example with its own Vite config,
 // which proxies to the API port VOICE_EXAMPLE_API_PORT names (3042 unless set). Both servers take free ports, so the
 // test runs beside any other. The copy's Vite server is a fixture server of its own (startViteFixture): it builds the app
 // into its own cache directory, never the repository's node_modules/.vite, and serves the build with the config's proxy,
-// so the page loads a few files, never compiling anything inside its first navigation. A beforeEach hook mounts it, so
-// that work stays outside the test's own time limit (node:test starts a test's clock after its hooks, and runs none for
-// a skipped test).
-let mounted = null;
-beforeEach(async () => {
-  mounted ??= mountStarter();
-  await mounted;
+// so the page loads a few files, never compiling anything inside its first navigation. A worker fixture mounts it, so
+// that work stays outside the test's own time limit, and stops it when the worker ends.
+const test = base.extend({
+  // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
+  starter: [async ({}, use) => {
+    const starter = await mountStarter();
+    try {
+      await use(starter);
+    } finally {
+      try { await stopProcess(starter.vite); }
+      finally { await rm(starter.appDirectory, { recursive: true, force: true }); }
+    }
+  }, { scope: "worker", timeout: FIXTURE_SERVER_START_TIMEOUT_MS }]
 });
-after(async () => {
-  const starter = await mounted?.catch(() => null);
-  if (!starter) return;
-  const { stopProcess } = await import("../../../tooling/testUtils/browserFixture.mjs");
-  try { await stopProcess(starter.vite); }
-  finally { await rm(starter.appDirectory, { recursive: true, force: true }); }
-});
+const options = { tag: "@assistant-runtime-browser-integration" };
+const diagnostic = (text) => test.info().attach("diagnostic", { body: text, contentType: "application/json" });
 
 async function mountStarter() {
-  const { reservePort, startViteFixture } = await import("../../../tooling/testUtils/browserFixture.mjs");
   const [apiPort, vitePort] = [await reservePort(), await reservePort()];
   const exampleRoot = fileURLToPath(new URL("../examples/conversation/", import.meta.url));
   const appDirectory = await mkdtemp(join(tmpdir(), "voice-mounted-starter-"));
@@ -62,21 +62,22 @@ async function mountStarter() {
   }
 }
 
-test("the mounted voice starter shares five standard cards and retains its original text target", {
-  skip: process.env.JSKIT_ASSISTANT_RUNTIME_BROWSER_INTEGRATION !== "1", timeout: 120_000
-}, async t => {
-  const { chromium, expect } = await import("@playwright/test");
-  const { createChromiumLaunchOptions } = await import("../../../tooling/testUtils/browserFixture.mjs");
-  const { apiPort, vitePort, vite } = await mounted;
+test("the mounted voice starter shares five standard cards and retains its original text target", options, async ({ page, starter, after }) => {
+  test.setTimeout(120_000);
+  // The example's server module registers a resolve hook that refuses database imports, so it loads in this test's
+  // worker only, never where Playwright collects every spec file.
+  const { fixture } = await import("./support/conversationExample.js");
+  const { apiPort, vitePort, vite } = starter;
   const origin = `http://127.0.0.1:${vitePort}`;
-  const f = await fixture(t, { port: apiPort, origin });
-  let browser, page;
+  // The test's end aborts the example server's waits, as node:test's t.signal did.
+  const ended = new AbortController();
+  after(() => ended.abort());
+  const f = await fixture({ after, signal: ended.signal }, { port: apiPort, origin });
   const errors = [];
   const diagnostics = [];
   const requests = [];
   try {
-    browser = await chromium.launch(createChromiumLaunchOptions());
-    page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    await page.setViewportSize({ width: 1440, height: 1000 });
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => { if (message.type() === "error") diagnostics.push(message.text()); });
     page.on("requestfailed", request => diagnostics.push(`${request.url()}: ${request.failure()?.errorText}`));
@@ -622,10 +623,8 @@ test("the mounted voice starter shares five standard cards and retains its origi
         })
       };
     }).catch(error => ({ diagnosticError: error.message })) : null;
-    t.diagnostic(JSON.stringify({ errors, diagnostics, requests: requests.slice(-20), mounted,
+    await diagnostic(JSON.stringify({ errors, diagnostics, requests: requests.slice(-20), mounted,
       socketConnections: f.socketConnections(), vite: vite?.readOutput() }));
     throw error;
-  } finally {
-    await browser?.close();
   }
 });
