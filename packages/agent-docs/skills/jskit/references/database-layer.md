@@ -202,6 +202,36 @@ runs before then follow them:
 }
 ```
 
+When the moved migration uses the application's own tables (its `push_queue`
+keyed to its `conversations`), no `before` folder can hold it: those run
+before every application migration. It stays in `migrations/` instead, and
+the package runs after the application's migrations:
+
+```json
+{
+  "jskit": {
+    "migrations": {
+      "afterApp": ["@jskit-ai/push-core"],
+      "after": { "@jskit-ai/push-core": ["migrations/after-push-core"] }
+    }
+  }
+}
+```
+
+1. Leave the old migration where it is, and add a migration in `migrations/`
+   that renames the table aside, with its indexes and sequences where the
+   database names them after the table.
+2. The package's migration then creates its own table after every
+   application migration.
+3. A migration in the `after` folder, which runs as soon as the package's
+   have, carries the rows across and drops the renamed table.
+
+Every package or folder that runs after an `afterApp` package (its `after`
+names it, directly or through others) runs after the application's
+migrations too, so the application's own migrations can't use their tables.
+An `after` folder takes `{ directories, after }` like a `before` one, and
+runs once the package and what its `after` names have run.
+
 Each name must be an installed JSKIT package with migrations, each name in
 `after` an installed JSKIT package other than the one it runs before, and each
 folder must exist inside the application and be a folder of its own: not its
@@ -226,8 +256,10 @@ pending migrations in this order, using the default `migrationsDirectory`:
    every package its `after` names, which follow theirs in turn, each in the
    order listed. Without `after` the path order is unchanged. The
    application's `jskit.migrations.before` folders run just before the
-   package each names.
-2. Application `migrations/`.
+   package each names, and its `jskit.migrations.after` folders as soon as
+   that package has run.
+2. Application `migrations/`, then the packages `jskit.migrations.afterApp`
+   names, what runs after them and their `after` folders, in the same order.
 3. The `constraints/` subdirectory of each discovered package migration
    directory that has one, in the same order.
 4. Application `migrations/constraints/`, when it exists.
@@ -239,7 +271,8 @@ the package order. A newer timestamp in an earlier package still runs before
 every file in a later package.
 Inspect the effective `knexfile.js` configuration if the app customizes it.
 
-Every package table exists before the application's own migrations run, so a
+Every package table, except those of `afterApp` packages, exists before the
+application's own migrations run, so a
 root `migrations/` file can reference a package table directly, for example a
 `books.user_id` foreign key to `users.id`. A package's table migrations must
 never depend on an application table.

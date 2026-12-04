@@ -552,3 +552,96 @@ test("a jskit.migrations.before folder that is already a migration folder, or na
     /Package migrations cannot each run after the other/u,
     [...TAKEOVER_PACKAGES, { name: "@example/notes-core", migrations: { directories: ["migrations"], after: ["@example/push-core"] } }]);
 });
+
+// An app whose old push migration also keys a table to one of the app's own: it stays in migrations/, push-core runs
+// after the app's migrations (`jskit.migrations.afterApp`), and an `after` folder carries the rows across.
+const LATE_PACKAGES = Object.freeze([
+  TAKEOVER_PACKAGES[0],
+  {
+    name: "@example/push-core",
+    migrations: { directories: ["migrations"], after: ["@example/users-core"] },
+    files: {
+      "migrations/push_devices_initial.cjs": migration(
+        "await knex.schema.createTable(\"push_devices\", (table) => { table.increments(\"id\"); table.integer(\"user_id\").references(\"id\").inTable(\"users\"); table.text(\"token\"); });"
+      )
+    }
+  },
+  {
+    name: "@example/notes-core",
+    migrations: { directories: ["migrations"], after: ["@example/push-core"] },
+    files: { "migrations/notes_initial.cjs": migration("await knex.schema.createTable(\"notes\", (table) => table.integer(\"device_id\").references(\"id\").inTable(\"push_devices\"));") }
+  }
+]);
+const LATE_APP = Object.freeze({
+  migrations: { afterApp: ["@example/push-core"], after: { "@example/push-core": ["migrations/after-push-core"] } }
+});
+const LATE_OLD_FILES = Object.freeze({
+  "migrations/20240101_conversations.cjs": migration("await knex.schema.createTable(\"conversations\", (table) => table.increments(\"id\"));", "await knex(\"conversations\").insert({ id: 3 });"),
+  "migrations/20240102_app_push.cjs": migration(
+    "await knex.schema.createTable(\"push_devices\", (table) => { table.integer(\"owner\").references(\"id\").inTable(\"users\"); table.string(\"endpoint\"); });",
+    "await knex.schema.createTable(\"push_queue\", (table) => table.integer(\"conversation_id\").references(\"id\").inTable(\"conversations\"));",
+    "await knex(\"push_devices\").insert({ owner: 1, endpoint: \"https://push.example/1\" });"
+  )
+});
+const LATE_NEW_FILES = Object.freeze({
+  "migrations/20261204_app_push_devices_aside.cjs": migration("await knex.schema.renameTable(\"push_devices\", \"app_push_devices_before_core\");"),
+  "migrations/after-push-core/20261204_app_push_devices_carry.cjs": TAKEOVER_FILES["migrations/20261204_app_push_devices_carry.cjs"]
+});
+
+test("jskit.migrations.afterApp runs a package, and what runs after it, after the app's migrations, and an after folder just after that package", async (context) => {
+  const { appRoot, directoryOf } = await createAppWithPackages(context, LATE_PACKAGES, { app: LATE_APP, appFiles: { ...LATE_OLD_FILES, ...LATE_NEW_FILES } });
+  const { migrations } = await createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot });
+  assert.deepEqual(migrations.directory, [
+    directoryOf["@example/users-core:migrations"],
+    path.join(appRoot, "migrations"),
+    directoryOf["@example/push-core:migrations"],
+    path.join(appRoot, "migrations/after-push-core"),
+    directoryOf["@example/notes-core:migrations"]
+  ]);
+  const knex = knexFactory({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, migrations });
+  context.after(() => knex.destroy());
+  await knex.migrate.latest();
+  assert.deepEqual(await knex("knex_migrations").orderBy("id").pluck("name"), [
+    "users_initial.cjs",
+    "20240101_conversations.cjs",
+    "20240102_app_push.cjs",
+    "20261204_app_push_devices_aside.cjs",
+    "push_devices_initial.cjs",
+    "20261204_app_push_devices_carry.cjs",
+    "notes_initial.cjs"
+  ]);
+  assert.deepEqual(await knex("push_devices").select("user_id", "token"), [{ user_id: 1, token: "https://push.example/1" }]);
+});
+
+test("a database that ran the app's old push migration before push-core was installed runs the pending ones in the same order", async (context) => {
+  const { appRoot, directoryOf } = await createAppWithPackages(context, LATE_PACKAGES, { app: LATE_APP, appFiles: LATE_OLD_FILES });
+  await mkdir(path.join(appRoot, "migrations/after-push-core"));
+  const knex = knexFactory({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
+  context.after(() => knex.destroy());
+  // What production ran: users-core's migrations, then the app's.
+  await knex.migrate.latest({ directory: [directoryOf["@example/users-core:migrations"], path.join(appRoot, "migrations")], extension: "cjs", sortDirsSeparately: true });
+  for (const [file, source] of Object.entries(LATE_NEW_FILES)) await writeFile(path.join(appRoot, file), source);
+  const { migrations } = await createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot });
+  await knex.migrate.latest(migrations);
+  assert.deepEqual((await knex("knex_migrations").orderBy("id").pluck("name")).slice(3), [
+    "20261204_app_push_devices_aside.cjs",
+    "push_devices_initial.cjs",
+    "20261204_app_push_devices_carry.cjs",
+    "notes_initial.cjs"
+  ]);
+  assert.deepEqual(await knex("push_devices").select("user_id", "token"), [{ user_id: 1, token: "https://push.example/1" }]);
+  assert.deepEqual(await knex("push_queue").pluck("conversation_id"), []);
+});
+
+test("jskit.migrations.afterApp and after name installed packages with migrations, and folders of the app's own", async (context) => {
+  const refused = async (migrations, message) => {
+    const { appRoot } = await createAppWithPackages(context, LATE_PACKAGES, { app: { migrations }, appFiles: { ...LATE_OLD_FILES, ...LATE_NEW_FILES } });
+    await assert.rejects(() => createKnexMigrationConfigFromApp({ client: "pg", environment: connectionEnvironment, appRoot }), message);
+  };
+  await refused({ afterApp: "@example/push-core" }, /jskit.migrations.afterApp must be an array of package names/u);
+  await refused({ afterApp: ["@example/missing-core"] }, /afterApp names @example\/missing-core, which is not an installed JSKIT package with migrations/u);
+  await refused({ after: { "@example/missing-core": ["migrations/after-push-core"] } }, /jskit.migrations.after names @example\/missing-core/u);
+  await refused({ after: { "@example/push-core": ["migrations"] } }, /names migrations, which is the app's own migrations folder/u);
+  await refused({ before: { "@example/push-core": ["migrations/after-push-core"] }, after: { "@example/push-core": ["migrations/after-push-core"] } },
+    /names migrations\/after-push-core twice/u);
+});

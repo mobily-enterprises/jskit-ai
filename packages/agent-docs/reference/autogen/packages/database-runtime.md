@@ -44,7 +44,7 @@ Exports
 
 ### `src/server/knexMigrationConfig.js`
 Exports
-- `createKnexMigrationConfig({ client, environment, appRoot = process.cwd(), migrationsDirectory = "migrations", // readable-check: allow dependency-default - data: a list of directory paths, not a collaborator packageMigrationDirectories = [], // readable-check: allow dependency-default - data: a list of directory paths, not a collaborator packageConstraintDirectories = [] })`
+- `createKnexMigrationConfig({ client, environment, appRoot = process.cwd(), migrationsDirectory = "migrations", // readable-check: allow dependency-default - data: a list of directory paths, not a collaborator packageMigrationDirectories = [], // readable-check: allow dependency-default - data: a list of directory paths, not a collaborator afterAppMigrationDirectories = [], // readable-check: allow dependency-default - data: a list of directory paths, not a collaborator packageConstraintDirectories = [] })`
 - `createKnexMigrationConfigFromApp(options)`
 - `discoverPackageMigrationDirectories({ appRoot = process.cwd() } = {})`
 Local functions
@@ -52,7 +52,8 @@ Local functions
 - `migrationsAfterOf({ packageId, packageMetadata }, installedPackageIds)`
 - `orderPackageMigrationDirectories(directories, packageIdOf, afterOf)`
 - `packageMigrationDirectoriesOf(appRoot)`
-- `appMigrationsBeforeOf(appRoot, migrationsDirectory, packageIdOf, installedPackageIds)`
+- `appMigrationFoldersOf(side, { manifest, appRoot, migrationsDirectory, packageIdOf, installedPackageIds, named })`
+- `appMigrationsAfterAppOf(manifest, packageIdOf)`
 - `orderedMigrationDirectories(appRoot, migrationsDirectory)`
 - `packageConstraintDirectoriesOf(packageMigrationDirectories)`
 
