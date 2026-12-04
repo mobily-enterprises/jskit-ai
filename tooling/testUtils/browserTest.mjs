@@ -89,6 +89,8 @@ async function serveFixtureApp(baseURL, options) {
   return { app, stop };
 }
 
+// `vite` and `apps` are automatic: a file whose tests use only Playwright's `page` (and relative URLs) has its app served
+// before its first test too, never a host that serves nothing.
 const test = base.extend({
   // The fixture app a spec file tests (fixtureRoot, configFile, env, devServer, mode); none for a file that serves none.
   fixtureApp: [null, { scope: "worker", option: true }],
@@ -107,7 +109,7 @@ const test = base.extend({
     } finally {
       await served.stop({ release: true });
     }
-  }, { scope: "worker", timeout: FIXTURE_SERVE_TIMEOUT_MS }],
+  }, { scope: "worker", auto: true, timeout: FIXTURE_SERVE_TIMEOUT_MS }],
 
   apps: [async ({ fixtureApps: named }, use, workerInfo) => {
     if (!named) {
@@ -137,7 +139,7 @@ const test = base.extend({
       await served?.stop();
       await fetch(`${host}${FIXTURE_SELECT_PATH}`, { method: "DELETE" }).catch(() => {});
     }
-  }, { scope: "worker", timeout: MAX_FIXTURE_APPS * FIXTURE_SERVE_TIMEOUT_MS }],
+  }, { scope: "worker", auto: true, timeout: MAX_FIXTURE_APPS * FIXTURE_SERVE_TIMEOUT_MS }],
 
   // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
   after: async ({}, use) => {
