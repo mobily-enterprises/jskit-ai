@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import process from "node:process";
-import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
-import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const RUN = process.env.JSKIT_AUTH_WEB_BROWSER_INTEGRATION === "1";
-const options = { skip: !RUN, timeout: 120_000 };
+const options = { tag: "@auth-web-browser-integration" };
+test.describe.configure({ timeout: 120_000 });
 const PHONE = { width: 390, height: 844 };
 const SESSION = {
   authenticated: true,
@@ -31,19 +28,7 @@ const REQUIRED = {
   json: { error: "Confirm it's you with a code from your authenticator app.", code: "auth.secondFactor.required", params: { maxAgeSeconds: 300 } }
 };
 
-let runtime = null;
-let browser = null;
-
-before(async () => {
-  if (!RUN) return;
-  runtime = await startViteFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)) });
-  browser = await chromium.launch(createChromiumLaunchOptions());
-});
-
-after(async () => {
-  await browser?.close();
-  await stopProcess(runtime);
-});
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)) } });
 
 function refused(status, code, message) {
   return { status, json: { error: message, code, params: {} } };
@@ -53,8 +38,8 @@ function refused(status, code, message) {
  * A signed-in phone with the second-factor API behind it. `routes` answers "METHOD /path" with a list of answers, one
  * per request, the last repeated; anything else under /api is a test failure.
  */
-async function openApp(routes) {
-  const page = await browser.newPage({ baseURL: runtime.baseURL, viewport: PHONE });
+async function openApp(page, routes) {
+  await page.setViewportSize(PHONE);
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const api = { requests: [], unexpected: [], errors: [], page };
@@ -93,11 +78,10 @@ async function fitsTheScreen(page) {
 async function finish(api) {
   assert.deepEqual(api.unexpected, []);
   assert.deepEqual(api.errors, []);
-  await api.page.close();
 }
 
-test("on a phone, setting up an authenticator shows its QR code and key, a wrong code beside the field, and the recovery codes once, to download, telling the page when they are saved", options, async () => {
-  const api = await openApp({
+test("on a phone, setting up an authenticator shows its QR code and key, a wrong code beside the field, and the recovery codes once, to download, telling the page when they are saved", options, async ({ page }) => {
+  const api = await openApp(page, {
     "GET /api/second-factor": [refused(503, "", "Service unavailable."), { json: NOT_ENROLLED }, { json: ENROLLED }],
     "POST /api/second-factor/setup": [{
       json: { secret: SECRET, otpauthUrl: `otpauth://totp/Console:ada%40example.com?secret=${SECRET}&issuer=Console`, issuer: "Console", accountName: "ada@example.com" }
@@ -107,7 +91,6 @@ test("on a phone, setting up an authenticator shows its QR code and key, a wrong
       { json: { recoveryCodes: RECOVERY_CODES, verifiedAt: "2026-11-13T10:00:00.000Z" } }
     ]
   });
-  const { page } = api;
   await page.goto("/account/second-factor");
 
   // A state that cannot load says so in the page, with a way to try again.
@@ -151,8 +134,8 @@ test("on a phone, setting up an authenticator shows its QR code and key, a wrong
   await finish(api);
 });
 
-test("removing the authenticator takes a code or a recovery code, shows a wait beside the field and reports a failed request", options, async () => {
-  const api = await openApp({
+test("removing the authenticator takes a code or a recovery code, shows a wait beside the field and reports a failed request", options, async ({ page }) => {
+  const api = await openApp(page, {
     "GET /api/second-factor": [{ json: { ...ENROLLED, recoveryCodesLeft: 0 } }, { json: NOT_ENROLLED }],
     "DELETE /api/second-factor": [
       refused(429, "auth.local.secondFactor.locked", "Too many wrong codes. Try again in 1 minute."),
@@ -160,7 +143,6 @@ test("removing the authenticator takes a code or a recovery code, shows a wait b
       { json: { ok: true } }
     ]
   });
-  const { page } = api;
   await page.goto("/account/second-factor");
   await expect(page.getByText("No recovery codes left: create new ones.")).toBeVisible();
 
@@ -201,15 +183,14 @@ async function shellPageIs(page, inert) {
   return parts.length >= 2 && parts.every((part) => part.inert === (inert || part.closedDrawer));
 }
 
-test("a route that asks for a fresh code opens the step-up dialog over an inert page, runs again after the code, and Escape cancels it, focus returning to the control each time", options, async () => {
-  const api = await openApp({
+test("a route that asks for a fresh code opens the step-up dialog over an inert page, runs again after the code, and Escape cancels it, focus returning to the control each time", options, async ({ page }) => {
+  const api = await openApp(page, {
     "POST /api/console/refund": [REQUIRED, { json: { refunded: true } }, REQUIRED],
     "POST /api/second-factor/verify": [
       refused(400, "auth.local.secondFactor.codeInvalid", "That code is not right. Enter the code your authenticator app shows now."),
       { json: { verifiedAt: "2026-11-13T10:00:00.000Z", method: "code", recoveryCodesLeft: 10 } }
     ]
   });
-  const { page } = api;
   await page.goto("/console");
   await page.getByRole("button", { name: "Refund" }).click();
 
@@ -244,16 +225,15 @@ test("a route that asks for a fresh code opens the step-up dialog over an inert 
   await finish(api);
 });
 
-test("every step-up opens afresh, on an empty authenticator code with no refusal, after a recovery code as after a cancelled attempt", options, async () => {
+test("every step-up opens afresh, on an empty authenticator code with no refusal, after a recovery code as after a cancelled attempt", options, async ({ page }) => {
   const WRONG = "That code is not right. Enter the code your authenticator app shows now.";
-  const api = await openApp({
+  const api = await openApp(page, {
     "POST /api/console/refund": [REQUIRED, { json: { refunded: true } }, REQUIRED],
     "POST /api/second-factor/verify": [
       { json: { verifiedAt: "2026-11-13T10:00:00.000Z", method: "recoveryCode", recoveryCodesLeft: 9 } },
       refused(400, "auth.local.secondFactor.codeInvalid", WRONG)
     ]
   });
-  const { page } = api;
   await page.goto("/console");
   const refund = page.getByRole("button", { name: "Refund" });
   const dialog = page.getByRole("dialog", { name: "Confirm it's you" });

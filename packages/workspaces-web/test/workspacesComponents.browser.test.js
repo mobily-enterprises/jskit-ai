@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const VIEWPORTS = [
   { name: "phone", width: 390, height: 844 },
@@ -45,13 +43,13 @@ async function arrival(gate, label) {
   }
 }
 
-async function openPage(browser, baseURL, viewport) {
-  const page = await browser.newPage({ baseURL, viewport });
+async function openPage(page, viewport) {
+  await page.setViewportSize(viewport);
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  return { page, errors };
+  return { errors };
 }
 
 async function assertNoHorizontalScroll(page, label) {
@@ -259,34 +257,27 @@ async function checkInvitesSection(page, viewport) {
   assert.deepEqual(unexpected, []);
 }
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/workspaces-components/", import.meta.url)) });
+const options = { tag: "@workspaces-web-components-browser" };
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/workspaces-components/", import.meta.url)) } });
 
-test("The workspace selector and the account invitations work in a real browser", {
-  skip: process.env.JSKIT_WORKSPACES_WEB_COMPONENTS_BROWSER !== "1",
-  timeout: 240_000
-}, async (t) => {
-  const { vite: runtime, browser } = await openFixture(t);
-  try {
-    for (const [name, check] of [
-      ["the selector lists the workspaces, marks the current one and opens the chosen one", checkWorkspaceSelector],
-      ["the invitations load, list, refuse and join through the redeem endpoint", checkInvitesSection]
-    ]) {
-      for (const viewport of VIEWPORTS) {
-        await t.test(`${viewport.name}: ${name}`, async () => {
-          const { page, errors } = await openPage(browser, runtime.baseURL, viewport);
-          try {
-            await check(page, viewport);
-            assert.deepEqual(errors, []);
-          } catch (error) {
-            console.error(await page.locator("body").innerText().catch(() => ""));
-            throw error;
-          } finally {
-            await page.close();
-          }
-        });
-      }
+// Each check at each width is a test of its own, within the time limit the checks had together.
+test.describe("The workspace selector and the account invitations work in a real browser", () => {
+  test.describe.configure({ timeout: 240_000 });
+  for (const [name, check] of [
+    ["the selector lists the workspaces, marks the current one and opens the chosen one", checkWorkspaceSelector],
+    ["the invitations load, list, refuse and join through the redeem endpoint", checkInvitesSection]
+  ]) {
+    for (const viewport of VIEWPORTS) {
+      test(`${viewport.name}: ${name}`, options, async ({ page }) => {
+        const { errors } = await openPage(page, viewport);
+        try {
+          await check(page, viewport);
+          assert.deepEqual(errors, []);
+        } catch (error) {
+          console.error(await page.locator("body").innerText().catch(() => ""));
+          throw error;
+        }
+      });
     }
-  } finally {
-    await browser.close();
   }
 });

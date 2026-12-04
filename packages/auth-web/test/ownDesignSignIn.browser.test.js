@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "../../../tooling/testUtils/browserExpect.mjs";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // The own-design-sign-in pattern in an app without Vuetify: its plain HTML sign-in view and second-factor prompt, on
 // auth-web's public composables, do what DefaultLoginView and SecondFactorDialog do. The auth API is answered in the
 // page; nothing reaches a provider.
-const RUN = process.env.JSKIT_AUTH_WEB_BROWSER_INTEGRATION === "1";
-const options = { skip: !RUN, timeout: 120_000 };
+const options = { tag: "@auth-web-browser-integration" };
+test.describe.configure({ timeout: 120_000 });
 const CAPABILITIES = {
   provider: { id: "local", label: "Local" },
   features: {
@@ -30,15 +27,14 @@ const WRONG_CODE = {
   json: { error: "That code is not right. Enter the code your authenticator app shows now.", code: "auth.local.secondFactor.codeInvalid", params: {} }
 };
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/own-design-sign-in/", import.meta.url)) });
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/own-design-sign-in/", import.meta.url)) } });
 
 /**
  * A page of the app with the auth API behind it. `routes` answers "METHOD /path" with a list of answers, one per
  * request, the last repeated, or a function of the request's body; anything else under /api is a test failure.
  */
-async function openApp(t, routes) {
-  const { vite, browser } = await openFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
+async function openApp(page, routes) {
+  await page.setViewportSize({ width: 1280, height: 900 });
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const api = { session: SIGNED_OUT, requests: [], unexpected: [], errors: [], page };
@@ -80,8 +76,8 @@ async function signIn(page, email, password) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
-test("an app's own sign-in screen without Vuetify signs in with a password, shows a refusal beside the form, lands on returnTo and asks for the second factor in its own prompt", options, async (t) => {
-  const api = await openApp(t, {
+test("an app's own sign-in screen without Vuetify signs in with a password, shows a refusal beside the form, lands on returnTo and asks for the second factor in its own prompt", options, async ({ page }) => {
+  const api = await openApp(page, {
     "POST /api/login": (body) => {
       if (body.password !== "correct horse") {
         return { status: 401, json: { error: "Invalid email or password." } };
@@ -98,7 +94,6 @@ test("an app's own sign-in screen without Vuetify signs in with a password, show
       { json: { verifiedAt: "2026-11-26T10:01:00.000Z", method: "recoveryCode", recoveryCodesLeft: 9 } }
     ]
   });
-  const { page } = api;
   await page.goto("/auth/login?returnTo=%2Fconsole");
 
   // The app's own screen: its brand, its h1, its accent on the primary button, the provider the session offers, and
@@ -187,12 +182,12 @@ test("an app's own sign-in screen without Vuetify signs in with a password, show
   assert.deepEqual(api.errors, []);
 });
 
-test("an app's own sign-in screen without Vuetify registers: a field error on blur, the confirm-your-email step, and a registration that signs in and lands on returnTo", options, async (t) => {
+test("an app's own sign-in screen without Vuetify registers: a field error on blur, the confirm-your-email step, and a registration that signs in and lands on returnTo", options, async ({ page }) => {
   const registrations = [
     { json: { requiresEmailConfirmation: true, username: "Ada Lovelace" } },
     { json: { ok: true, username: "Ada Lovelace" } }
   ];
-  const api = await openApp(t, {
+  const api = await openApp(page, {
     "POST /api/register": () => {
       const answer = registrations.shift();
       if (answer.json.ok) api.session = SIGNED_IN;
@@ -202,7 +197,6 @@ test("an app's own sign-in screen without Vuetify registers: a field error on bl
   });
   // A provider that confirms email addresses, so the confirm-your-email step offers to send the email again.
   api.session = { ...SIGNED_OUT, authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmation: true } } };
-  const { page } = api;
   await page.goto("/auth/login?returnTo=%2Fconsole");
 
   await page.getByRole("radio", { name: "Create account" }).click();

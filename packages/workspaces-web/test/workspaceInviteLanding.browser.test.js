@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/invite-landing/", import.meta.url)) });
-const RUN = { skip: process.env.JSKIT_WORKSPACES_WEB_INVITE_LANDING_BROWSER !== "1", timeout: 180_000 };
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/invite-landing/", import.meta.url)) } });
+const options = { tag: "@workspaces-web-invite-landing-browser" };
+test.describe.configure({ timeout: 180_000 });
 const OTHER = "a.rather.long.address.for.a.phone@other-example.com";
 
 // The page for invitation tok-1, sent to invited@example.com in Acme, signed in as `auth`; the workspace requires
 // the invited address when `requiresSameEmail`. Answers its resolve, and records each redeem's attributes.
-async function openInvite(browser, baseURL, { auth, requiresSameEmail, viewport = { width: 1280, height: 900 } }) {
-  const page = await browser.newPage({ baseURL, viewport });
+async function openInvite(page, { auth, requiresSameEmail, viewport = { width: 1280, height: 900 } }) {
+  await page.setViewportSize(viewport);
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const errors = [];
@@ -54,12 +53,11 @@ async function openInvite(browser, baseURL, { auth, requiresSameEmail, viewport 
     });
   });
   await page.goto("/invite/tok-1");
-  return { page, errors, redeemed };
+  return { errors, redeemed };
 }
 
-test("signed in with another address, the invitation page offers to join as it, and joins once that is clicked", RUN, async (t) => {
-  const { vite, browser } = await openFixture(t);
-  const { page, errors, redeemed } = await openInvite(browser, vite.baseURL, {
+test("signed in with another address, the invitation page offers to join as it, and joins once that is clicked", options, async ({ page }) => {
+  const { errors, redeemed } = await openInvite(page, {
     auth: { authenticated: true, email: OTHER },
     requiresSameEmail: false,
     viewport: { width: 390, height: 844 }
@@ -76,9 +74,8 @@ test("signed in with another address, the invitation page offers to join as it, 
   assert.deepEqual(errors, []);
 });
 
-test("a workspace that requires the invited address offers another account only to switch accounts", RUN, async (t) => {
-  const { vite, browser } = await openFixture(t);
-  const { page, errors, redeemed } = await openInvite(browser, vite.baseURL, {
+test("a workspace that requires the invited address offers another account only to switch accounts", options, async ({ page }) => {
+  const { errors, redeemed } = await openInvite(page, {
     auth: { authenticated: true, email: "other@example.com" },
     requiresSameEmail: true
   });
@@ -92,9 +89,8 @@ test("a workspace that requires the invited address offers another account only 
   assert.deepEqual(errors, []);
 });
 
-test("signed in with the invited address, the invitation page accepts it as before", RUN, async (t) => {
-  const { vite, browser } = await openFixture(t);
-  const { page, errors, redeemed } = await openInvite(browser, vite.baseURL, {
+test("signed in with the invited address, the invitation page accepts it as before", options, async ({ page }) => {
+  const { errors, redeemed } = await openInvite(page, {
     auth: { authenticated: true, email: "Invited@Example.com" },
     requiresSameEmail: true
   });

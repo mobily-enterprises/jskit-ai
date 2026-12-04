@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
-import process from "node:process";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "../../../tooling/testUtils/browserExpect.mjs";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 // An application on Vuetify with its own design system keeps JSKIT's auth views and gives them its own button, dialog
 // frame and type classes through shell-web's UI kit (provideShellUi): each screen draws the app's components, with the
 // same behavior. The auth API is answered in the page; nothing reaches a provider.
-const RUN = process.env.JSKIT_AUTH_WEB_BROWSER_INTEGRATION === "1";
-const options = { skip: !RUN, timeout: 120_000 };
+const options = { tag: "@auth-web-browser-integration" };
+test.describe.configure({ timeout: 120_000 });
 const CAPABILITIES = {
   provider: { id: "local", label: "Local" },
   features: {
@@ -32,15 +29,14 @@ const WRONG_CODE = {
 };
 const KIT_TEXT = /\bkit-(?:title|heading|subheading|strong|lead|body|caption)\b/u;
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/app-ui-kit/", import.meta.url)) });
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/app-ui-kit/", import.meta.url)) } });
 
 /**
  * A page of the app with the auth API behind it. `routes` answers "METHOD /path" with a list of answers, one per
  * request, the last repeated, or a function of the request's body; anything else under /api is a test failure.
  */
-async function openApp(t, routes, { session = SIGNED_OUT } = {}) {
-  const { vite, browser } = await openFixture(t);
-  const page = await browser.newPage({ baseURL: vite.baseURL, viewport: { width: 1280, height: 900 } });
+async function openApp(page, routes, { session = SIGNED_OUT } = {}) {
+  await page.setViewportSize({ width: 1280, height: 900 });
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const api = { session, requests: [], unexpected: [], errors: [], page };
@@ -72,7 +68,6 @@ function bodiesOf(api, key) {
 async function finish(api) {
   assert.deepEqual(api.unexpected, []);
   assert.deepEqual(api.errors, []);
-  await api.page.close();
 }
 
 /** The kit's button of that name (a link where the view gave it an href), with what the view asked of it. */
@@ -98,13 +93,12 @@ function materialLeftovers(page, scope) {
     .map((element) => element.outerHTML.slice(0, 100)), scope);
 }
 
-test("sign-in and registration draw the app's buttons and type through the kit, and register to the confirm-your-email step", options, async (t) => {
-  const api = await openApp(t, {
+test("sign-in and registration draw the app's buttons and type through the kit, and register to the confirm-your-email step", options, async ({ page }) => {
+  const api = await openApp(page, {
     "POST /api/login": [{ status: 401, json: { error: "Invalid email or password." } }],
     "POST /api/register": [{ json: { requiresEmailConfirmation: true, username: "Ada" } }],
     "POST /api/register/confirmation/resend": [{ json: { ok: true } }]
   });
-  const { page } = api;
   await page.goto("/auth/login?returnTo=%2Fhome");
 
   const title = page.getByRole("heading", { level: 1, name: "Sign in" });
@@ -151,9 +145,8 @@ test("sign-in and registration draw the app's buttons and type through the kit, 
   await finish(api);
 });
 
-test("reset password, email change and sign-out draw the app's title and buttons through the kit", options, async (t) => {
-  const api = await openApp(t, { "POST /api/logout": [{ status: 500, json: { error: "Sign-out failed on the server." } }] }, { session: SIGNED_IN });
-  const { page } = api;
+test("reset password, email change and sign-out draw the app's title and buttons through the kit", options, async ({ page }) => {
+  const api = await openApp(page, { "POST /api/logout": [{ status: 500, json: { error: "Sign-out failed on the server." } }] }, { session: SIGNED_IN });
 
   await page.goto("/auth/email-change");
   await expect(page.getByRole("heading", { level: 1, name: "Confirm your new email" })).toHaveClass(KIT_TEXT);
@@ -174,12 +167,11 @@ test("reset password, email change and sign-out draw the app's title and buttons
   await finish(api);
 });
 
-test("the step-up dialog is the app's frame, its title in the head and Confirm in the foot, and runs the request again after a code", options, async (t) => {
-  const api = await openApp(t, {
+test("the step-up dialog is the app's frame, its title in the head and Confirm in the foot, and runs the request again after a code", options, async ({ page }) => {
+  const api = await openApp(page, {
     "POST /api/console/refund": [SECOND_FACTOR_REQUIRED, { json: { refunded: true } }, SECOND_FACTOR_REQUIRED],
     "POST /api/second-factor/verify": [WRONG_CODE, { json: { verifiedAt: "2026-11-26T10:00:00.000Z", method: "code", recoveryCodesLeft: 10 } }]
   }, { session: SIGNED_IN });
-  const { page } = api;
   await page.goto("/console");
   await page.getByRole("button", { name: "Refund" }).click();
 
@@ -219,11 +211,10 @@ test("the step-up dialog is the app's frame, its title in the head and Confirm i
   await finish(api);
 });
 
-test("the authenticator settings draw the app's buttons and type through the kit, Remove in the danger tone", options, async (t) => {
-  const api = await openApp(t, {
+test("the authenticator settings draw the app's buttons and type through the kit, Remove in the danger tone", options, async ({ page }) => {
+  const api = await openApp(page, {
     "GET /api/second-factor": [{ json: { enrolled: true, enrolledAt: "2026-11-13T10:00:00.000Z", recoveryCodesLeft: 10, verifiedAt: null } }]
   }, { session: SIGNED_IN });
-  const { page } = api;
   await page.goto("/account/second-factor");
   await expect(page.getByText(/^Authenticator app set up on /u)).toHaveClass(KIT_TEXT);
   assert.deepEqual(await kitButton(page, "Remove authenticator"), { kit: true, emphasis: "low", tone: "danger", size: "default", block: false, icon: "" });

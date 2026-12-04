@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
 const VIEWPORTS = [
   { name: "compact", width: 390, height: 844 },
@@ -18,17 +16,15 @@ function createDeferred() {
   return { promise, resolve };
 }
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/workspaces-landing/", import.meta.url)) });
+const options = { tag: "@workspaces-landing-browser" };
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/workspaces-landing/", import.meta.url)) } });
 
-test("Your workspaces keeps its layout while responding and then opens the last workspace", {
-  skip: process.env.JSKIT_WORKSPACES_LANDING_BROWSER !== "1",
-  timeout: 180_000
-}, async (t) => {
-  const { vite: runtime, browser } = await openFixture(t);
+test("Your workspaces keeps its layout while responding and then opens the last workspace", options, async ({ browser, baseURL }) => {
+  test.setTimeout(180_000);
   let page;
   try {
     for (const viewport of VIEWPORTS) {
-      page = await browser.newPage({ baseURL: runtime.baseURL, viewport });
+      page = await browser.newPage({ baseURL, viewport });
       page.setDefaultTimeout(15_000);
       page.setDefaultNavigationTimeout(60_000);
       const errors = [];
@@ -111,7 +107,5 @@ test("Your workspaces keeps its layout while responding and then opens the last 
   } catch (error) {
     console.error(await page?.locator("body").innerText());
     throw error;
-  } finally {
-    await browser.close();
   }
 });

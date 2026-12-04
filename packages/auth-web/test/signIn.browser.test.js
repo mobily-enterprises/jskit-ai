@@ -1,16 +1,12 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import process from "node:process";
-import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { chromium, expect } from "@playwright/test";
 import { materialSymbols } from "@jskit-ai/material-web/client/symbols";
-import { createChromiumLaunchOptions, startViteFixture, stopProcess } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test as base } from "../../../tooling/testUtils/browserTest.mjs";
 
-const RUN = process.env.JSKIT_AUTH_WEB_BROWSER_INTEGRATION === "1";
 // axe-core as the page runs it, to check a rule the way axe reports it on an app's screens.
 const AXE_PATH = createRequire(import.meta.url).resolve("axe-core/axe.min.js");
-const options = { skip: !RUN, timeout: 120_000 };
+const options = { tag: "@auth-web-browser-integration" };
 const GUARD_EVALUATOR_KEY = "__JSKIT_WEB_SHELL_GUARD_EVALUATOR__";
 const CAPABILITIES = {
   provider: { id: "local", label: "Local" },
@@ -31,20 +27,6 @@ const SIGNED_IN = {
   permissions: ["read"]
 };
 
-let runtime = null;
-let browser = null;
-
-before(async () => {
-  if (!RUN) return;
-  runtime = await startViteFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)) });
-  browser = await chromium.launch(createChromiumLaunchOptions());
-});
-
-after(async () => {
-  await browser?.close();
-  await stopProcess(runtime);
-});
-
 function deny(status, message) {
   return { status, json: { error: message } };
 }
@@ -53,8 +35,8 @@ function deny(status, message) {
  * One page with the auth API behind it. `routes` answers "METHOD /path" with a fulfil value or a function of the
  * request's body; anything else under /api is a test failure.
  */
-async function openApp({ session = SIGNED_OUT, routes = {}, viewport = { width: 1280, height: 900 } } = {}) {
-  const page = await browser.newPage({ baseURL: runtime.baseURL, viewport });
+async function openAppPage(browser, baseURL, { session = SIGNED_OUT, routes = {}, viewport = { width: 1280, height: 900 } } = {}) {
+  const page = await browser.newPage({ baseURL, viewport });
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   // `holdSession`, a promise, holds every session read after the first (the shell's, at boot) until it settles.
@@ -82,6 +64,15 @@ async function openApp({ session = SIGNED_OUT, routes = {}, viewport = { width: 
   });
   return api;
 }
+
+// A test opens each page it needs with `openApp(settings)` (openAppPage's settings), on the sign-in fixture app.
+const test = base.extend({
+  openApp: async ({ browser, baseURL }, use) => {
+    await use((settings) => openAppPage(browser, baseURL, settings));
+  }
+});
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/sign-in/", import.meta.url)) } });
+test.describe.configure({ timeout: 120_000 });
 
 async function finish(api) {
   assert.deepEqual(api.unexpected, []);
@@ -129,7 +120,7 @@ async function signIn(page, email, password) {
   await page.getByTestId("auth-submit").click();
 }
 
-test("password sign-in opens the requested page, remembers the account, and sign-out brings it back", options, async () => {
+test("password sign-in opens the requested page, remembers the account, and sign-out brings it back", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/login": () => {
@@ -198,7 +189,7 @@ test("password sign-in opens the requested page, remembers the account, and sign
   await finish(api);
 });
 
-test("an email error shown on blur appears in the field's own line, so the fields below it stay put", options, async () => {
+test("an email error shown on blur appears in the field's own line, so the fields below it stay put", options, async ({ openApp }) => {
   const api = await openApp();
   const { page } = api;
   await page.goto("/auth/login");
@@ -212,7 +203,7 @@ test("an email error shown on blur appears in the field's own line, so the field
   await finish(api);
 });
 
-test("every field of sign in, register, forgot password and reset has its leading icon, and an app's own icon replaces one", options, async () => {
+test("every field of sign in, register, forgot password and reset has its leading icon, and an app's own icon replaces one", options, async ({ openApp }) => {
   const api = await openApp({ routes: { "POST /api/password/recovery": { json: { ok: true } } } });
   const { page } = api;
   await page.goto("/auth/login");
@@ -243,7 +234,7 @@ test("every field of sign in, register, forgot password and reset has its leadin
   await finish(api);
 });
 
-test("a refused sign-in reports the server's error and leaves the form usable", options, async () => {
+test("a refused sign-in reports the server's error and leaves the form usable", options, async ({ openApp }) => {
   const api = await openApp({ routes: { "POST /api/login": deny(401, "Invalid email or password.") } });
   const { page } = api;
   await page.goto("/auth/login");
@@ -260,7 +251,7 @@ test("a refused sign-in reports the server's error and leaves the form usable", 
   await finish(api);
 });
 
-test("a paused password sign-in names the email address and shows the ways forward the app offers", options, async () => {
+test("a paused password sign-in names the email address and shows the ways forward the app offers", options, async ({ openApp }) => {
   const message = "Password sign-in for this email address is paused for 2 minutes after too many failed attempts. Try again after that.";
   const api = await openApp({
     routes: { "POST /api/login": { status: 429, json: { error: message, code: "auth.local.login.locked", params: { count: 2, retryAfterSeconds: 90 } } } }
@@ -280,7 +271,7 @@ test("a paused password sign-in names the email address and shows the ways forwa
   await finish(api);
 });
 
-test("a provider sign-in cancelled at the provider keeps the page and the invitation it started from", options, async () => {
+test("a provider sign-in cancelled at the provider keeps the page and the invitation it started from", options, async ({ openApp }) => {
   const api = await openApp({ routes: { "GET /api/oauth/google/start": { contentType: "text/html", body: "<p>Provider</p>" } } });
   const { page } = api;
   await page.goto("/auth/login?returnTo=/home&invitationToken=inv-1");
@@ -297,7 +288,7 @@ test("a provider sign-in cancelled at the provider keeps the page and the invita
   await finish(api);
 });
 
-test("a signed-in visitor leaves the sign-in page, on opening it and when a session starts elsewhere", options, async () => {
+test("a signed-in visitor leaves the sign-in page, on opening it and when a session starts elsewhere", options, async ({ openApp }) => {
   const signedIn = await openApp({ session: SIGNED_IN });
   await signedIn.page.goto("/auth/login?returnTo=/home");
   await waitForHome(signedIn.page);
@@ -314,7 +305,7 @@ test("a signed-in visitor leaves the sign-in page, on opening it and when a sess
   await finish(api);
 });
 
-test("a browser the shell found signed in is shown no form while sign-in checks again, and the form if its session ended", options, async () => {
+test("a browser the shell found signed in is shown no form while sign-in checks again, and the form if its session ended", options, async ({ openApp }) => {
   const api = await openApp({ session: SIGNED_IN });
   const { page } = api;
   let releaseSession;
@@ -332,7 +323,7 @@ test("a browser the shell found signed in is shown no form while sign-in checks 
   await finish(api);
 });
 
-test("a sign-in with no usable returnTo lands on the page the app names", options, async () => {
+test("a sign-in with no usable returnTo lands on the page the app names", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/login": () => {
@@ -354,7 +345,7 @@ test("a sign-in with no usable returnTo lands on the page the app names", option
   await finish(api);
 });
 
-test("the shell guard sends a signed-out visitor to sign-in, and follows the session", options, async () => {
+test("the shell guard sends a signed-out visitor to sign-in, and follows the session", options, async ({ openApp }) => {
   const api = await openApp();
   const { page } = api;
   await page.goto("/home");
@@ -384,7 +375,7 @@ test("the shell guard sends a signed-out visitor to sign-in, and follows the ses
   await finish(signedIn);
 });
 
-test("register waits for email confirmation, and the other modes reach their requests", options, async () => {
+test("register waits for email confirmation, and the other modes reach their requests", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/register": { json: { requiresEmailConfirmation: true, username: "Ada" } },
@@ -447,7 +438,7 @@ test("register waits for email confirmation, and the other modes reach their req
 });
 
 // Material 3 reflows actions that do not fit: on a phone, Confirm your email's three actions wrap inside the card.
-test("on a phone, Confirm your email's three actions wrap inside the card, none clipped", options, async () => {
+test("on a phone, Confirm your email's three actions wrap inside the card, none clipped", options, async ({ openApp }) => {
   const api = await openApp({
     viewport: { width: 390, height: 844 },
     routes: { "POST /api/register": { json: { requiresEmailConfirmation: true, username: "Ada" } } }
@@ -477,7 +468,7 @@ test("on a phone, Confirm your email's three actions wrap inside the card, none 
   await finish(api);
 });
 
-test("email confirmation takes the registration's password: the development link, a pasted link after an unconfirmed sign-in, and the emailed link", options, async () => {
+test("email confirmation takes the registration's password: the development link, a pasted link after an unconfirmed sign-in, and the emailed link", options, async ({ openApp }) => {
   const session = {
     ...SIGNED_OUT,
     authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmationCode: true } }
@@ -584,7 +575,7 @@ test("email confirmation takes the registration's password: the development link
   await finish(emailed);
 });
 
-test("while the app has no account, registering asks for the setup code and sends it", options, async () => {
+test("while the app has no account, registering asks for the setup code and sends it", options, async ({ openApp }) => {
   const api = await openApp({
     session: {
       ...SIGNED_OUT,
@@ -615,7 +606,7 @@ test("while the app has no account, registering asks for the setup code and send
   await finish(api);
 });
 
-test("OAuth starts at the provider and a callback finishes on the requested page or reports why it failed", options, async () => {
+test("OAuth starts at the provider and a callback finishes on the requested page or reports why it failed", options, async ({ openApp }) => {
   const start = await openApp({
     routes: { "GET /api/oauth/google/start": { contentType: "text/html", body: "<p>Provider</p>" } }
   });
@@ -662,7 +653,7 @@ test("OAuth starts at the provider and a callback finishes on the requested page
   await finish(failed);
 });
 
-test("password recovery exchanges the link, clears it from the address, and updates the password", options, async () => {
+test("password recovery exchanges the link, clears it from the address, and updates the password", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/password/recovery": { json: { ok: true } },
@@ -707,7 +698,7 @@ test("password recovery exchanges the link, clears it from the address, and upda
   await finish(invalid);
 });
 
-test("a failed sign-out shows the error and retries, on a phone-sized screen", options, async () => {
+test("a failed sign-out shows the error and retries, on a phone-sized screen", options, async ({ openApp }) => {
   let failures = 1;
   const api = await openApp({
     session: SIGNED_IN,
@@ -783,7 +774,7 @@ test("a failed sign-out shows the error and retries, on a phone-sized screen", o
 
 // Each auth screen's title starts the same distance into its card, so moving between them nothing jumps: a title never
 // keeps the browser's own margin above it.
-test("every auth screen's title sits at the same place in its card", options, async () => {
+test("every auth screen's title sits at the same place in its card", options, async ({ openApp }) => {
   const api = await openApp({
     viewport: { width: 390, height: 844 },
     routes: {
@@ -813,7 +804,7 @@ test("every auth screen's title sits at the same place in its card", options, as
 
 // On a phone every auth screen keeps Material 3's compact window margin, 16px on each side, with the brand row lined
 // up with the card's text; and a title's supporting line has one type role and one distance under the title.
-test("the auth screens keep the 16px compact margin, and every title's supporting line sits the same under it", options, async () => {
+test("the auth screens keep the 16px compact margin, and every title's supporting line sits the same under it", options, async ({ openApp }) => {
   const api = await openApp({
     viewport: { width: 390, height: 844 },
     routes: {
@@ -871,7 +862,7 @@ test("the auth screens keep the 16px compact margin, and every title's supportin
 
 // A text button's label is in the primary role, as Material 3 draws it: a way back, a recovery path or a way on reads
 // as an action beside the words around it, in light and dark.
-test("the auth screens' text buttons have their labels in primary, in light and dark", options, async () => {
+test("the auth screens' text buttons have their labels in primary, in light and dark", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/password/recovery": { json: { ok: true } },
@@ -914,7 +905,7 @@ test("the auth screens' text buttons have their labels in primary, in light and 
 
 // The app bar's account control leaves the bar's title and actions their room: an icon button around the avatar on
 // compact and medium windows, and on expanded ones the name beside it, ending in an ellipsis past 12rem.
-test("the account control is the avatar alone up to medium width and truncates a long name beside it on wider windows", options, async () => {
+test("the account control is the avatar alone up to medium width and truncates a long name beside it on wider windows", options, async ({ openApp }) => {
   const name = "Augusta Ada King, Countess of Lovelace and First Programmer";
   const api = await openApp({ session: { ...SIGNED_IN, username: name }, viewport: { width: 768, height: 1024 } });
   const { page } = api;
@@ -943,7 +934,7 @@ test("the account control is the avatar alone up to medium width and truncates a
 // label-content-name-mismatch counts every word drawn on the screen, aria-hidden or not, so the name begins with the
 // initials: "AF Ana Ferreira", "A ana.ferreira". axe judges a shown text of two letters or more; a single letter it
 // leaves to a person (incomplete, axe-core's isHumanInterpretable), so for "A" the name itself is the check.
-test("the account control's name holds the initials it shows on a phone and a tablet: WCAG 2.5.3 (axe label-content-name-mismatch)", options, async () => {
+test("the account control's name holds the initials it shows on a phone and a tablet: WCAG 2.5.3 (axe label-content-name-mismatch)", options, async ({ openApp }) => {
   for (const { name, shows, axeJudges } of [
     { name: "Ana Ferreira", shows: "AF", axeJudges: true },
     { name: "ana.ferreira", shows: "A", axeJudges: false }
@@ -975,7 +966,7 @@ test("the account control's name holds the initials it shows on a phone and a ta
 // Material 3's segmented button: one outline, equal segments, the selected one on secondary-container with a check.
 // Create account has no "Sign in" link of its own: the Sign in segment is the way back. Both modes say "Create
 // account" for it, and neither adds a line under its title, so the segments stay where the pointer left them.
-test("Sign in and Create account are a segmented button that stays put between them, and Create account has no way back but its segment", options, async () => {
+test("Sign in and Create account are a segmented button that stays put between them, and Create account has no way back but its segment", options, async ({ openApp }) => {
   const api = await openApp();
   const { page } = api;
   await page.goto("/auth/login");
@@ -1039,7 +1030,7 @@ test("Sign in and Create account are a segmented button that stays put between t
   await finish(api);
 });
 
-test("every auth screen has its one h1, sign-in's included", options, async () => {
+test("every auth screen has its one h1, sign-in's included", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/password/recovery": deny(400, "Recovery link expired."),
@@ -1137,7 +1128,7 @@ function unreadableText(page) {
   });
 }
 
-test("every auth screen's text, its field labels and hints included, reads at WCAG contrast in light and dark", options, async () => {
+test("every auth screen's text, its field labels and hints included, reads at WCAG contrast in light and dark", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/register": { json: { requiresEmailConfirmation: true, username: "Ada" } },
@@ -1187,7 +1178,7 @@ test("every auth screen's text, its field labels and hints included, reads at WC
   await finish(api);
 });
 
-test("an app's brand shows in a pane beside the card on wide windows and in a row above it on phones", options, async () => {
+test("an app's brand shows in a pane beside the card on wide windows and in a row above it on phones", options, async ({ openApp }) => {
   for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
     const at = `${viewport.width}px`;
     const api = await openApp({
@@ -1256,7 +1247,7 @@ test("an app's brand shows in a pane beside the card on wide windows and in a ro
 // A medium window is not a stretched phone: the card keeps its width, centred under the brand row and lined up with it.
 // On every window the card is a container on the screen's surface, lighter than it in dark and darker in light, and it
 // keeps its top as the mode changes, so nothing moves under the pointer that changed it.
-test("the card keeps its width on a tablet, sits on the surface in light and dark, and keeps its top across modes", options, async () => {
+test("the card keeps its width on a tablet, sits on the surface in light and dark, and keeps its top across modes", options, async ({ openApp }) => {
   const card = (page) => page.evaluate(() => {
     const box = (selector) => document.querySelector(selector)?.getBoundingClientRect().toJSON() || null;
     const screen = document.querySelector("[data-testid='auth-screen']");
@@ -1298,7 +1289,7 @@ test("the card keeps its width on a tablet, sits on the surface in light and dar
 
 // The submit follows the fields it sends; the providers are the other way in, after an "or", each button with its
 // provider's own mark as the provider publishes it (Google's in its four colours), not an icon in the label's colour.
-test("sign in and create account put their submit right after the fields, then the other ways in after an or, with Google's own mark", options, async () => {
+test("sign in and create account put their submit right after the fields, then the other ways in after an or, with Google's own mark", options, async ({ openApp }) => {
   const api = await openApp();
   const { page } = api;
   for (const [path, submit, provider] of [
@@ -1360,7 +1351,7 @@ test("sign in and create account put their submit right after the fields, then t
 // outlined text field 56dp. The remember choice has Material 3's 40dp state layer in a row at least 48px tall, and
 // says what it keeps and what it doesn't. An outlined button's outline is the outline role, as the fields' and the
 // segmented button's, never its label's colour, in light and dark.
-test("the auth screens' buttons are 40dp and fields 56dp, the remember choice explains itself, and outlines are the outline role", options, async () => {
+test("the auth screens' buttons are 40dp and fields 56dp, the remember choice explains itself, and outlines are the outline role", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/password/recovery": { json: { ok: true } },
@@ -1434,7 +1425,7 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
 
 // The auth-surface pattern's own pages, as an app copies them: each renders the app's view wrapper, which puts the
 // app's name (AppBrand.vue, "Reading Room") in the brand slot, so every screen says which app it signs in to.
-test("the auth-surface pattern's sign-in, reset and sign-out pages show the app's name", options, async () => {
+test("the auth-surface pattern's sign-in, reset and sign-out pages show the app's name", options, async ({ openApp }) => {
   for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
     const at = `${viewport.width}px`;
     const api = await openApp({
@@ -1472,7 +1463,7 @@ test("the auth-surface pattern's sign-in, reset and sign-out pages show the app'
   }
 });
 
-test("an app whose accounts are by invitation offers Register only to an invited person", options, async () => {
+test("an app whose accounts are by invitation offers Register only to an invited person", options, async ({ openApp }) => {
   const invitationOnly = {
     ...SIGNED_OUT,
     authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, password: { login: true, register: true, selfRegister: false } } }

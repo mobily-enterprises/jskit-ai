@@ -1,20 +1,14 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
 import { createWorkspaceRoleCatalog } from "../../workspaces-core/src/shared/roles.js";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/role-labels/", import.meta.url)) });
+const options = { tag: "@workspace-role-labels-browser" };
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/role-labels/", import.meta.url)) } });
+test.describe.configure({ timeout: 120_000 });
 
-test("Members displays configured labels but sends and reloads role IDs", {
-  skip: process.env.JSKIT_WORKSPACE_ROLE_LABELS_BROWSER !== "1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite: runtime, browser } = await openFixture(t);
-  let page;
+test("Members displays configured labels but sends and reloads role IDs", options, async ({ page }) => {
   try {
-    page = await browser.newPage({ baseURL: runtime.baseURL });
     page.setDefaultTimeout(15_000);
     page.setDefaultNavigationTimeout(60_000);
     const errors = [];
@@ -106,21 +100,13 @@ test("Members displays configured labels but sends and reloads role IDs", {
     await page.getByText(/Role: safety_manager/u).waitFor();
     assert.deepEqual(errors, []);
   } catch (error) {
-    console.error(await page?.locator("body").innerText());
+    console.error(await page.locator("body").innerText());
     throw error;
-  } finally {
-    await browser.close();
   }
 });
 
-test("Members and pending invites load a page at a time, and a refetch keeps every page loaded", {
-  skip: process.env.JSKIT_WORKSPACE_ROLE_LABELS_BROWSER !== "1",
-  timeout: 120_000
-}, async (t) => {
-  const { vite: runtime, browser } = await openFixture(t);
-  let page;
+test("Members and pending invites load a page at a time, and a refetch keeps every page loaded", options, async ({ page }) => {
   try {
-    page = await browser.newPage({ baseURL: runtime.baseURL });
     page.setDefaultTimeout(15_000);
     page.setDefaultNavigationTimeout(60_000);
     const errors = [];
@@ -189,9 +175,7 @@ test("Members and pending invites load a page at a time, and a refetch keeps eve
     }
     assert.deepEqual(errors, []);
   } catch (error) {
-    console.error(await page?.locator("body").innerText());
+    console.error(await page.locator("body").innerText());
     throw error;
-  } finally {
-    await browser.close();
   }
 });

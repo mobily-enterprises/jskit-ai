@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
-import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { expect } from "@playwright/test";
-import { sharedBrowserFixture } from "../../../tooling/testUtils/browserFixture.mjs";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-const openFixture = sharedBrowserFixture({ fixtureRoot: fileURLToPath(new URL("../fixtures/workspace-not-found/", import.meta.url)) });
+const options = { tag: "@workspaces-web-not-found-browser" };
+test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/workspace-not-found/", import.meta.url)) } });
 
 // The server answers the person's bootstrap: they are a member of acme alone; "theirs" is refused as a server before
 // JSKIT answered a non-member as not found did (forbidden), any other slug as not found.
@@ -28,13 +27,8 @@ function answerApi(page, sent) {
   });
 }
 
-test("a workspace that doesn't exist, or that the person isn't in, opens the Not found page at its address", {
-  skip: process.env.JSKIT_WORKSPACES_WEB_NOT_FOUND_BROWSER !== "1",
-  timeout: 180_000
-}, async (t) => {
-  const { vite: runtime, browser } = await openFixture(t);
-  const page = await browser.newPage({ baseURL: runtime.baseURL });
-  t.after(() => page.close());
+test("a workspace that doesn't exist, or that the person isn't in, opens the Not found page at its address", options, async ({ page }) => {
+  test.setTimeout(180_000);
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   const errors = [];
