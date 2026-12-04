@@ -387,6 +387,18 @@ test("given no files, jskit test leaves out what sits under a support/ or fixtur
   });
 });
 
+test("jskit test leaves the browser test files a glob takes to Playwright, and refuses a run of only browser test files", async () => {
+  await withProject({
+    "test/a.test.js": MARKS("a"),
+    "test/page.browser.test.js": MARKS("page")
+  }, async (root) => {
+    assert.deepEqual(planTestRuns(["test/a.test.js", "test/page.browser.test.js"], { cwd: root, concurrency: 2 }).paths, ["test/a.test.js"]);
+    assert.deepEqual(planTestRuns(["test/*.test.js"], { cwd: root, concurrency: 2 }).paths, ["test/a.test.js"]);
+    assert.throws(() => planTestRuns(["test/page.browser.test.js"], { cwd: root, concurrency: 2 }),
+      /^Error: jskit test: test\/page\.browser\.test\.js is a browser test file, a Playwright spec .*npx playwright test test\/page\.browser\.test\.js$/u);
+  });
+});
+
 // An app's database setup whose installed runtime records that a run prepared its test databases.
 const RECORDING_DATABASES = {
   "knexfile.js": "export default {};\n",
