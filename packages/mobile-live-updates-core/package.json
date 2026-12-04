@@ -77,15 +77,15 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.233",
+    "@jskit-ai/resource-core": "0.1.234",
     "json-rest-schema": "^1.0.20"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.300",
-    "@jskit-ai/http-runtime": "0.2.44",
-    "@jskit-ai/kernel": "0.2.42",
-    "@jskit-ai/mobile-capacitor": "0.2.74",
-    "@jskit-ai/resource-runtime": "0.2.67",
-    "@jskit-ai/storage-runtime": "0.1.288"
+    "@jskit-ai/database-runtime": "0.1.301",
+    "@jskit-ai/http-runtime": "0.2.45",
+    "@jskit-ai/kernel": "0.2.43",
+    "@jskit-ai/mobile-capacitor": "0.2.75",
+    "@jskit-ai/resource-runtime": "0.2.68",
+    "@jskit-ai/storage-runtime": "0.1.289"
   }
 }
