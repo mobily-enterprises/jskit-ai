@@ -121,12 +121,29 @@ test("a shared list sends the same statements at 3 conversations and at 300, and
   assert.equal(new Set(seen).size, 300, "Each conversation appears on one page, once");
 });
 
+/**
+ * A captured PostgreSQL statement in the form `knex.raw` takes: the `query` event carries it with the driver's `$1..$n`
+ * placeholders, and `knex.raw` binds `?` ones, so each `$n` becomes `?` with its value, in the order they appear, and a
+ * literal `?` is escaped.
+ */
+function knexFormStatement({ sql, bindings }) {
+  const ordered = [];
+  const text = sql.replace(/\?/gu, "\\?").replace(/\$(\d+)/gu, (_, position) => {
+    ordered.push(bindings[Number(position) - 1]);
+    return "?";
+  });
+  return { sql: text, bindings: ordered };
+}
+
 /** The plan the database chooses for `query`, as one text: MySQL's `EXPLAIN` rows, PostgreSQL's plan, SQLite's query plan. */
-async function queryPlan({ sql, bindings }) {
+async function queryPlan(query) {
   const client = String(knex.client.config.client);
-  if (/sqlite/u.test(client)) return JSON.stringify(await knex.raw(`explain query plan ${sql}`, bindings));
-  const result = await knex.raw(`explain ${sql}`, bindings);
-  return JSON.stringify(/pg|postgres/u.test(client) ? result.rows : result[0]);
+  if (/sqlite/u.test(client)) return JSON.stringify(await knex.raw(`explain query plan ${query.sql}`, query.bindings));
+  if (/pg|postgres/u.test(client)) {
+    const { sql, bindings } = knexFormStatement(query);
+    return JSON.stringify((await knex.raw(`explain ${sql}`, bindings)).rows);
+  }
+  return JSON.stringify((await knex.raw(`explain ${query.sql}`, query.bindings))[0]);
 }
 
 test("a shared list's page is found through the workspace and surface index, not by walking every conversation", async () => {
