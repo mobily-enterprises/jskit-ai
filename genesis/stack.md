@@ -49,6 +49,10 @@
 
 - Verify `application`: `npm` `run` `verify`
 
+## Test files
+
+- Files of `application`, listed with `--list`: `npm` `run` `test:packages`
+
 ## Deployment
 
 - Production: managed by `GitHub Pages` at `https://mobily-enterprises.github.io/jskit-ai/`

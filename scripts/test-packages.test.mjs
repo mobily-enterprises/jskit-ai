@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { workspaceTestGroups } from "./test-packages.mjs";
+import { spawnSync } from "node:child_process";
+import { namedTestGroups, sqliteTestGroup, workspaceTestGroups } from "./test-packages.mjs";
 
 test("npm run verify runs every package's tests and the SQLite run as one pool, after lint and the checks", async () => {
   const { scripts } = JSON.parse(await readFile("package.json", "utf8"));
@@ -66,4 +67,23 @@ test("a workspace whose test script is not jskit test fails the pool before any 
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test("named test files run in each group that takes them, and --list lists them as jskit test --list does, running nothing", () => {
+  const groups = [...workspaceTestGroups(), sqliteTestGroup()];
+  const kernelFile = namedTestGroups(groups.filter(({ name }) => name === "packages/kernel"), []).files[0];
+  assert.match(kernelFile, /^packages\/kernel\//u);
+  const named = namedTestGroups(groups, [`./${kernelFile}`, kernelFile, "README.md"]);
+  assert.deepEqual(named.files, [kernelFile]);
+  assert.deepEqual(named.untaken, ["README.md"]);
+  // The file runs in its own package's directory, as the whole run runs it there.
+  const kernel = named.groups.find(({ name }) => name === "packages/kernel");
+  assert.deepEqual(kernel.args, [path.relative("packages/kernel", kernelFile).split(path.sep).join("/")]);
+  assert.equal(kernel.cwd, path.resolve("packages/kernel"));
+  const listed = spawnSync(process.execPath, ["scripts/test-packages.mjs", "--list", kernelFile, "README.md"], { encoding: "utf8" });
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.equal(listed.stdout, `${kernelFile}\nTotal: 1 file\n`);
+  const refused = spawnSync(process.execPath, ["scripts/test-packages.mjs", "README.md"], { encoding: "utf8" });
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /no package's tests take README\.md/u);
 });

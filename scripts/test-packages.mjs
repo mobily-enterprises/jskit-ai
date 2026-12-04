@@ -7,11 +7,16 @@
 // test script is anything else fails the run before any file runs, since the pool cannot run its tests as its script
 // does and leaving them out would drop them. A workspace with no test script has none to run, as for
 // `npm --workspaces --if-present test`.
+//
+// `npm run test:packages -- <file>...` runs only those test files, each in every group that takes it, as the whole run
+// runs it there: a check of named files (the Stack's `## Test files` entry). `npm run test:packages -- --list [<file>...]`
+// prints the files such a run would take, as paths from the repository, one per line, then `Total: N file(s)`, running
+// nothing, as `jskit test --list` does; a named file no group takes is not listed.
 import { existsSync, globSync, readFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { runTestPool } from "../tooling/jskit-catalog/scripts/testing/command.mjs";
+import { runTestPool, testFilesOf } from "../tooling/jskit-catalog/scripts/testing/command.mjs";
 import { runKnexTestFiles } from "./test-sqlite.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -60,13 +65,53 @@ function workspaceTestGroups(rootDir = ROOT_DIR, env = process.env) {
   return groups;
 }
 
+const toPosix = (file) => file.split(path.sep).join("/");
+
+/**
+ * The groups narrowed to the named files, each with the files it takes, the named files some group takes, as paths
+ * from the repository, and those none takes. With no names, every group and every file.
+ * @param {Array<{ cwd: string, args: string[] }>} groups
+ * @param {string[]} names files, from the repository
+ */
+function namedTestGroups(groups, names, rootDir = ROOT_DIR) {
+  const root = path.resolve(rootDir);
+  const wanted = [...new Set(names.map((file) => toPosix(path.relative(root, path.resolve(root, file)))))];
+  const taken = new Set();
+  const narrowed = [];
+  for (const group of groups) {
+    const own = testFilesOf(group.args, { cwd: group.cwd }).map((file) => toPosix(path.relative(root, path.resolve(group.cwd, file))));
+    const mine = names.length === 0 ? own : wanted.filter((file) => own.includes(file));
+    for (const file of mine) taken.add(file);
+    if (names.length === 0) narrowed.push(group);
+    else if (mine.length > 0) narrowed.push({ ...group, args: mine.map((file) => toPosix(path.relative(group.cwd, path.join(root, file)))) });
+  }
+  return { groups: narrowed, files: [...taken].sort(), untaken: wanted.filter((file) => !taken.has(file)) };
+}
+
 /** The SQLite run's group: test:sqlite's files, run from the repository with DB_CLIENT unset. */
 function sqliteTestGroup(rootDir = ROOT_DIR) {
   return { name: "test:sqlite", cwd: path.resolve(rootDir), args: runKnexTestFiles(rootDir), env: { DB_CLIENT: "" } };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
-  process.exitCode = await runTestPool([...workspaceTestGroups(), sqliteTestGroup()]);
+  const args = process.argv.slice(2);
+  const list = args[0] === "--list";
+  const names = list ? args.slice(1) : args;
+  const option = names.find((name) => name.startsWith("-"));
+  if (option) {
+    process.stderr.write(`test:packages takes test files, after --list or alone, never ${option}.\n`);
+    process.exitCode = 2;
+  } else {
+    const named = namedTestGroups([...workspaceTestGroups(), sqliteTestGroup()], names);
+    if (list) {
+      process.stdout.write(`${[...named.files, `Total: ${named.files.length} ${named.files.length === 1 ? "file" : "files"}`].join("\n")}\n`);
+    } else if (named.untaken.length > 0) {
+      process.stderr.write(`test:packages: no package's tests take ${named.untaken.join(", ")}, so a run of them would run none of them.\n`);
+      process.exitCode = 2;
+    } else {
+      process.exitCode = await runTestPool(named.groups);
+    }
+  }
 }
 
-export { sqliteTestGroup, workspaceTestGroups };
+export { namedTestGroups, sqliteTestGroup, workspaceTestGroups };
