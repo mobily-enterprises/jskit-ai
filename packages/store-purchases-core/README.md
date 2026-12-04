@@ -33,6 +33,10 @@ The app provides `store-purchases.billing`: its `payments-core` service and vali
 the same `authorize(actor, { subjectId, action })` its web checkout uses. `action` is `"checkout"` for a purchase
 intent and `"reconcile"` for importing a report.
 
+`@jskit-ai/payments-core` is an optional peer: install it when the billing slot provides its service. An app that
+provides an object of its own leaves it out, with its tables and providers: it answers the methods its products use,
+`grantCredits`, `revokeGrant` and `inspect` for credits, and `applyStoreSubscription` for plans.
+
 ## Settings
 
 | Store | Settings |

@@ -100,5 +100,13 @@
     "@jskit-ai/payments-core": "0.2.63",
     "@jskit-ai/resource-runtime": "0.2.71",
     "@jskit-ai/users-core": "0.2.90"
+  },
+  "peerDependenciesMeta": {
+    "@jskit-ai/payments-core": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@jskit-ai/payments-core": "0.2.63"
   }
 }
