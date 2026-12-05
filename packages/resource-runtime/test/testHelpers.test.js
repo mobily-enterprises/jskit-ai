@@ -438,3 +438,17 @@ test("startTestFeatures() refuses two table owners that require each other's own
   );
   assert.deepEqual(setups, []);
 });
+
+// A feature under test waits on the same open transactions as in a server: the runtime's horizon scope comes from
+// runtime.env's DB_CHANGE_HORIZON, as ResourceRuntimeProvider reads it, so a value it refuses there is refused here.
+test("startTestFeatures() reads the horizon scope from runtime.env's DB_CHANGE_HORIZON, as a server does", async (t) => {
+  const knex = await testKnex(t);
+  await assert.rejects(
+    startTestFeatures({ knex, features: [], inputs: { "runtime.env": { DB_CHANGE_HORIZON: "everything" } } }),
+    /DB_CHANGE_HORIZON must be server or database; it is "everything"/u
+  );
+  for (const env of [{ DB_CHANGE_HORIZON: "database" }, {}]) {
+    const { stop } = await startTestFeatures({ knex, features: [], inputs: { "runtime.env": env } });
+    await stop();
+  }
+});

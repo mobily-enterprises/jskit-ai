@@ -6,6 +6,7 @@ import { createCapabilityRuntime, defineProvider } from "@jskit-ai/kernel/shared
 import { createPackageTestKnex, requireTestDatabase, tableNames, TestDatabaseMissingError } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createResourceHost } from "../server/resourceHost.js";
 import { createResourceRuntime } from "../server/resourceRuntime.js";
+import { changeHorizonScopeOf } from "../server/changeHorizon.js";
 import { expectFlatQueries } from "./expectFlatQueries.js";
 import { expectScoped } from "./expectScoped.js";
 
@@ -74,7 +75,8 @@ async function createTestResourceRuntime({ knex, logger = silentLogger, requestR
  * a registry that seals at boot, such as `crud.contracts`, is sealed. The
  * runtime's events and actions are started with them; `inputs` give anything
  * else the features require, by capability id, and `requires` names what the
- * test reads, as a feature's own requires do. `stop()` shuts them down.
+ * test reads, as a feature's own requires do. A `runtime.env` input's
+ * DB_CHANGE_HORIZON sets the runtime's horizon scope, as in a server. `stop()` shuts them down.
  * @template {Record<string, string>} R
  * @param {object} options
  * @param {import("knex").Knex} options.knex
@@ -86,7 +88,10 @@ async function createTestResourceRuntime({ knex, logger = silentLogger, requestR
  * @returns {Promise<{ capabilities: { [K in keyof R]: any }, resources: ReturnType<typeof createResourceRuntime>, stop: () => Promise<unknown> }>}
  */
 async function startTestFeatures({ knex, features, requires = {}, inputs = {}, createTables = false, logger = silentLogger }) {
-  const resources = await createTestResourceRuntime({ knex, logger, createTables });
+  // The horizon's scope comes from the given environment's DB_CHANGE_HORIZON, as ResourceRuntimeProvider reads it in an
+  // application's server, so a feature under test waits on the same transactions it does there.
+  const env = /** @type {import("@jskit-ai/kernel/server/types").RuntimeEnv | undefined} */ (inputs["runtime.env"]);
+  const resources = await createTestResourceRuntime({ knex, logger, createTables, changeHorizonScope: env ? changeHorizonScopeOf(env) : undefined });
   let capabilities = {};
   const reader = defineProvider({
     id: "test.features.reader",
