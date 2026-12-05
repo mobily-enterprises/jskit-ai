@@ -272,7 +272,7 @@ test("an install that changed, or a package laid over by hand, runs it again; wh
   assert.deepEqual((await verify(where)).ran, PARTS);
   assert.deepEqual((await verify(where)).ran, []);
 
-  for (const cache of [".cache/jskit-test", ".vite/deps", "@jskit-ai/kernel/.vite-temp"]) {
+  for (const cache of [".cache/jskit-test", ".vite/deps", "@jskit-ai/kernel/.vite-temp", ".vitest-cache/results"]) {
     await mkdir(path.join(where.app, "node_modules", cache), { recursive: true });
     await writeFile(path.join(where.app, "node_modules", cache, "written.json"), "{}\n");
   }

@@ -31,9 +31,9 @@ const SCHEMA = "jskit.verify-pass.v2";
 const CI_SCHEMA = "jskit.verify-ci-pass.v1";
 /** Where a project keeps its passes, relative to its root. */
 export const PASS_FOLDER = path.join("node_modules", ".cache", "jskit", "verify-passes");
-// What a run writes into node_modules as it goes (jskit test's file times, these records, Vite's caches), left out of
-// the installed dependencies' fingerprint.
-const RUN_CACHES = new Set([".cache", ".vite", ".vite-temp"]);
+// What a run writes into node_modules as it goes (jskit test's file times, these records, Vite's caches, Vitest's results
+// and transforms in .vitest-cache), left out of the installed dependencies' fingerprint.
+const RUN_CACHES = new Set([".cache", ".vite", ".vite-temp", ".vitest-cache"]);
 const SETTING_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*\*?$/u;
 const COMMIT_ID = /^[0-9a-f]{40}$/u;
 const CHECKOUT_NAME = /^[A-Za-z0-9][\w.-]*$/u;
@@ -407,7 +407,9 @@ const toPosix = (file) => file.split(path.sep).join("/");
  */
 export async function listPartFiles({ projectRoot, script, command, files, env }) {
   const text = String(command).trim();
-  if (JSKIT_TEST.test(text)) return testFilesOf([...text.split(/\s+/u).slice(2), ...files], { cwd: projectRoot });
+  // jskit test refuses a named file that doesn't exist; --list names it itself, as a file no part takes.
+  const existing = files.filter((file) => existsSync(path.resolve(projectRoot, file)));
+  if (JSKIT_TEST.test(text)) return testFilesOf([...text.split(/\s+/u).slice(2), ...existing], { cwd: projectRoot });
   if (!PLAYWRIGHT_TEST.test(text)) return null;
   const ran = spawnSync("npm", ["run", "--silent", script, "--", "--list", "--pass-with-no-tests", "--reporter=json", ...files],
     { cwd: projectRoot, env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });

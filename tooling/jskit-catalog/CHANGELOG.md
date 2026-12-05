@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `jskit verify` leaves `node_modules/.vitest-cache` (Vitest's results and transforms) out of the installed dependencies' fingerprint, as it leaves `.cache`, `.vite` and `.vite-temp`: a client test run that wrote there made every whole run's pass go unrecorded ("the tree or its inputs changed while it ran"). `jskit verify --list` names a file that doesn't exist as one no part takes (exit 2) again, where `jskit test`'s own refusal of a missing file answered first (exit 1).
 - `jskit test` given a file or glob that matches no file fails before running anything, naming each one, instead of leaving it out and, with none matching, running every default file in its place (also with `--list`).
 - `browserTestConfig()` takes `build: null` for an app whose server builds what it serves: the run (a local run's servers, or `jskit browser-test-server`'s) starts its servers with no frontend build of its own. JSKIT's own browser tests use it: their server is a fixture host that builds each package's fixture app on its first use.
 - **Behaviour change.** Given no files, `jskit test` leaves out browser test files (`<name>.browser.test.js`), which are Playwright specs: run under `node --test`, a spec's `test()` throws. A browser test file still written for node:test runs when named (`jskit test <file>`).
