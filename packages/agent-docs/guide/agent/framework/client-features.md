@@ -744,6 +744,12 @@ no `Authorization` header, and inside a Capacitor app no cookie either.
   hour (`ttl` in seconds). It opens that path with that query alone (changing
   either breaks it), by GET, and only while the session lives; the server
   checks it before the route's own authorization.
+- `signedUrls(paths, { ttl })` signs many paths together, as a screen showing
+  many pictures needs them: one `POST /api/session/links` per 100 paths, each
+  path signed as `signedUrl` signs its one, answered as a `Map` of each path's
+  link. A list or timeline signs what it shows in one request, within the
+  links' rate limit (60 requests a minute), where one request per picture ran
+  past it.
 - `frameUrl(path)` is the signed link for a frame showing one of the server's
   pages: it starts the frame's own session, in cookies a frame inside another
   site's page keeps (`SameSite=None`, `Secure`, `Partitioned`), lasting no

@@ -94,3 +94,37 @@ test("a signed-in browser asks for a stream's ticket and a signed link, and each
   const inIframe = (await post("/api/session/link", { path: "/api/session/frame?to=%2Freports%2F7" })).json().url;
   assert.equal((await app.inject({ method: "GET", url: inIframe, headers: { "sec-fetch-dest": "iframe" } })).statusCode, 303);
 });
+
+test("POST /api/session/links signs many paths in one request, each as /api/session/link would, at most 100", async (t) => {
+  const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-web-links-"));
+  t.after(() => fs.rm(storeDir, { recursive: true, force: true }));
+  const { service } = emailChangeService(createLocalFileBackend({ storeDir }));
+  const app = Fastify();
+  const runtime = createCapabilityRuntime({
+    inputs: { "auth.service": service, "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": app, "runtime.logger": silentLogger },
+    providers: [EventProvider, ActionProvider, HttpProvider, AuthExtensionsProvider, AuthFeature, AuthPolicyProvider, AuthWebFeature]
+  });
+  await runtime.start();
+  t.after(async () => {
+    await runtime.shutdown();
+    await app.close();
+  });
+  const cookies = sessionCookies((await service.register({ email: "ada@example.com", password: PASSWORD })).session);
+  const session = await app.inject({ method: "GET", url: "/api/session", cookies });
+  for (const cookie of session.cookies) cookies[cookie.name] = cookie.value;
+  const post = (payload, as = cookies) => app.inject({ method: "POST", url: "/api/session/links", cookies: as, headers: { "csrf-token": session.json().csrfToken }, payload });
+
+  const answered = await post({ paths: ["/api/session", "/api/session?x=1", "/api/session"] });
+  assert.equal(answered.statusCode, 200);
+  const { urls } = answered.json();
+  assert.deepEqual(Object.keys(urls), ["/api/session", "/api/session?x=1"], "each path once");
+  assert.equal((await app.inject({ method: "GET", url: urls["/api/session"] })).json().authenticated, true, "each link signs its own path in");
+
+  const many = Array.from({ length: 100 }, (_, index) => `/api/files/${index}`);
+  assert.equal(Object.keys((await post({ paths: many })).json().urls).length, 100);
+  assert.equal((await post({ paths: [...many, "/api/files/100"] })).statusCode, 400, "at most 100");
+  assert.equal((await post({ paths: [] })).statusCode, 400);
+  assert.equal((await post({ paths: ["/api/ok", "//elsewhere.test/x"] })).statusCode, 400, "each path is checked as one link's");
+  assert.equal((await post({ paths: ["/api/session"], ttlSeconds: 7200 })).statusCode, 400);
+  assert.equal((await post({ paths: ["/api/session"] }, {})).statusCode, 403, "a stranger has no CSRF");
+});

@@ -2,6 +2,9 @@ import { getHttpWebClient } from "./httpClient.js";
 import { serverUrl } from "./serverUrl.js";
 
 const SESSION_LINK_PATH = "/api/session/link";
+const SESSION_LINKS_PATH = "/api/session/links";
+// The most paths auth-web's POST /api/session/links signs in one request.
+const SESSION_LINKS_MAX_PATHS = 100;
 const SESSION_FRAME_PATH = "/api/session/frame";
 
 /**
@@ -23,6 +26,27 @@ async function signedUrl(path, {
 }
 
 /**
+ * signedUrl for many paths at once, as a screen showing many pictures needs them: one request per 100 paths
+ * (POST /api/session/links), each path signed as signedUrl signs its one.
+ * @param {Iterable<string>} paths Server paths; each is signed once.
+ * @param {{ ttl?: number, request?: (path: string, options: object) => Promise<{ urls: Record<string, string> }> }} [options]
+ * @returns {Promise<Map<string, string>>} Each path's link.
+ */
+async function signedUrls(paths, {
+  ttl = 0,
+  request = (linkPath, options) => getHttpWebClient().request(linkPath, options)
+} = {}) {
+  const unique = [...new Set(paths)];
+  const links = new Map();
+  for (let start = 0; start < unique.length; start += SESSION_LINKS_MAX_PATHS) {
+    const batch = unique.slice(start, start + SESSION_LINKS_MAX_PATHS);
+    const { urls } = await request(SESSION_LINKS_PATH, { method: "POST", body: ttl ? { paths: batch, ttlSeconds: ttl } : { paths: batch } });
+    for (const path of batch) links.set(path, serverUrl(urls[path]));
+  }
+  return links;
+}
+
+/**
  * The address for a frame (an <iframe> in an app's screen) showing one of the server's pages: a signed link that
  * starts the frame's own session, with its own cookie on the server's site, then goes on to `path`.
  * @param {string} path A page's path on the server, such as "/reports/7".
@@ -32,4 +56,4 @@ function frameUrl(path, options = {}) {
   return signedUrl(`${SESSION_FRAME_PATH}?to=${encodeURIComponent(path)}`, options);
 }
 
-export { frameUrl, signedUrl };
+export { frameUrl, signedUrl, signedUrls };

@@ -1,6 +1,6 @@
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
-import { authSessionFrameCommand, authSessionLinkCommand, authSessionTicketCommand } from "@jskit-ai/auth-core/shared/commands";
+import { authSessionFrameCommand, authSessionLinkCommand, authSessionLinksCommand, authSessionTicketCommand } from "@jskit-ai/auth-core/shared/commands";
 import { withStandardErrorResponses } from "@jskit-ai/http-runtime/shared/validators/errorResponses";
 
 /**
@@ -45,6 +45,28 @@ function registerConnectionRoutes(router, { rateLimits, service }) {
     async function (request, reply) {
       const { path, ttlSeconds } = request.input.body;
       reply.code(200).send({ url: request.signLink(path, ttlSeconds) });
+    }
+  );
+
+  // Many links in one request, each path signed as SESSION_LINK signs its one: a screen showing many pictures signs
+  // them together, within the same rate limit.
+  router.register(
+    "POST",
+    AUTH_PATHS.SESSION_LINKS,
+    {
+      auth: "required",
+      meta: { tags: ["auth"], summary: "Links that each open one server path as this session for a few minutes" },
+      body: authSessionLinksCommand.operation.body,
+      responses: withStandardErrorResponses(
+        { 200: authSessionLinksCommand.operation.response },
+        { includeValidation400: true }
+      ),
+      rateLimit: rateLimits.sessionLink
+    },
+    async function (request, reply) {
+      const { paths, ttlSeconds } = request.input.body;
+      const urls = Object.fromEntries([...new Set(paths)].map((path) => [path, request.signLink(path, ttlSeconds)]));
+      reply.code(200).send({ urls });
     }
   );
 

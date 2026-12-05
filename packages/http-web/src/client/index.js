@@ -26,5 +26,5 @@ export {
 } from "./lib/httpClient.js";
 export { openEventStream } from "./lib/eventStream.js";
 export { serverUrl } from "./lib/serverUrl.js";
-export { frameUrl, signedUrl } from "./lib/signedUrl.js";
+export { frameUrl, signedUrl, signedUrls } from "./lib/signedUrl.js";
 export { openWebSocket } from "./lib/webSocket.js";

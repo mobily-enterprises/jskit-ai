@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openEventStream } from "../src/client/lib/eventStream.js";
-import { frameUrl, signedUrl } from "../src/client/lib/signedUrl.js";
+import { frameUrl, signedUrl, signedUrls } from "../src/client/lib/signedUrl.js";
 import { openWebSocket } from "../src/client/lib/webSocket.js";
 
 /** A connection that records its address and whether it was closed. */
@@ -178,4 +178,26 @@ test("signedUrl asks the server to sign a path, with its lifetime when given", a
     ["/api/session/link", { path: "/api/invoices/7/pdf", ttlSeconds: 600 }],
     ["/api/session/link", { path: "/api/session/frame?to=%2Freports%2F7%3Ftab%3Da" }]
   ]);
+});
+
+test("signedUrls signs many paths in one request per 100, whatever their number, and answers each path's link", async () => {
+  const asked = [];
+  const request = async (path, options) => {
+    asked.push([path, options.body.paths.length, options.body.ttlSeconds]);
+    return { urls: Object.fromEntries(options.body.paths.map((each) => [each, `${each}?jskit_link=s`])) };
+  };
+  const paths = (count) => Array.from({ length: count }, (_, index) => `/api/pictures/${index}`);
+  const three = await signedUrls(paths(3), { request });
+  assert.equal(three.get("/api/pictures/2"), "/api/pictures/2?jskit_link=s");
+  assert.equal(asked.length, 1);
+  asked.length = 0;
+  const ninety = await signedUrls([...paths(90), ...paths(90)], { ttl: 600, request });
+  assert.equal(ninety.size, 90, "each path once");
+  assert.deepEqual(asked, [["/api/session/links", 90, 600]], "the same one request as for 3");
+  asked.length = 0;
+  assert.equal((await signedUrls(paths(120), { request })).size, 120);
+  assert.deepEqual(asked.map(([, count]) => count), [100, 20], "at most 100 to a request");
+  asked.length = 0;
+  assert.equal((await signedUrls([], { request })).size, 0);
+  assert.deepEqual(asked, [], "none for none");
 });

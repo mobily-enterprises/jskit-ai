@@ -612,6 +612,7 @@ Exports
 - `serverUrl`
 - `frameUrl`
 - `signedUrl`
+- `signedUrls`
 - `openWebSocket`
 
 ### `src/client/lib/connectionTicket.js`
@@ -656,6 +657,7 @@ Local functions
 Exports
 - `frameUrl(path, options = {})`
 - `signedUrl(path, { ttl = 0, request = (linkPath, options) => getHttpWebClient().request(linkPath, options) } = {})`
+- `signedUrls(paths, { ttl = 0, request = (linkPath, options) => getHttpWebClient().request(linkPath, options) } = {})`
 
 ### `src/client/lib/webSocket.js`
 Exports

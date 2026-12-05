@@ -20,6 +20,8 @@ const AUTH_PATHS = Object.freeze({
   // What a connection that cannot send headers asks for first: a ticket for one stream, or a signed link to one path.
   SESSION_TICKET: "/api/session/ticket",
   SESSION_LINK: "/api/session/link",
+  // Many signed links in one request: a screen showing many pictures signs them together.
+  SESSION_LINKS: "/api/session/links",
   // A signed link to this path starts a frame's own session, then goes on to the path in `to`.
   SESSION_FRAME: "/api/session/frame",
   // Sign-in from the phone's own Apple or Google sheet: a nonce first, then the sheet's identity token.

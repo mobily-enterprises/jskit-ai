@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `signedUrls(paths, { ttl })` signs many server paths in one request per 100 (`POST /api/session/links`) and answers a `Map` of each path's link.
 - `useUnsavedEdits` registers its form with `@jskit-ai/kernel/client`'s `registerUnsavedEdits` while its scope lives, so `pageHasUnsavedEdits()` is true while any form on the page holds unsaved edits.
 - The CRUD delete dialog's text sits 16dp under its headline, as a Material 3 dialog's does: it sat 48px under, the card text's own top padding and the paragraph's top margin (the browser's 1em, which Vuetify 4 does not reset) added to the headline's 16dp. The delete dialog's baselines (`tooling/material-baselines/http-web/crud-delete-dialog-*`) are accepted again for the shorter card, and `crudScreensMaterialBaselines.browser.test.js` measures the gap (#504).
 - A form's runtime says when the person has changed it and not saved it: `useAddEdit()` (and so the `addEdit` of `useCrudAddEdit()` and `useCrudAddEditScreen()`) answers `hasUnsavedEdits`, true while a field differs from what the form last took from the server (a read, or a save's answer), and `discardEdits()`, which gives the form those values back and ends its conflicts; `useUnsavedEdits` answers them as `hasUnsavedEdits` and `discard()`. A form's Save can wait for a change with it, and leaving the form can ask first: users-web's account settings do both. `test/addEditKeepsEdits.test.js` proves both on a real TanStack query (#504).

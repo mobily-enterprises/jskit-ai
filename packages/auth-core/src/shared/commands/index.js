@@ -27,4 +27,4 @@ export {
   authSecondFactorVerifyCommand
 } from "./authSecondFactorCommands.js";
 export { authEmailChangeConfirmCommand, authEmailChangeRequestCommand } from "./authEmailChangeCommands.js";
-export { authSessionFrameCommand, authSessionLinkCommand, authSessionTicketCommand } from "./authConnectionCommands.js";
+export { SESSION_LINKS_MAX_PATHS, authSessionFrameCommand, authSessionLinkCommand, authSessionLinksCommand, authSessionTicketCommand } from "./authConnectionCommands.js";

@@ -443,8 +443,10 @@ Exports
 
 ### `src/shared/commands/authConnectionCommands.js`
 Exports
+- `SESSION_LINKS_MAX_PATHS`
 - `authSessionFrameCommand`
 - `authSessionLinkCommand`
+- `authSessionLinksCommand`
 - `authSessionTicketCommand`
 
 ### `src/shared/commands/authDevLoginAsCommand.js`
@@ -585,8 +587,10 @@ Exports
 - `authSecondFactorVerifyCommand`
 - `authEmailChangeConfirmCommand`
 - `authEmailChangeRequestCommand`
+- `SESSION_LINKS_MAX_PATHS`
 - `authSessionFrameCommand`
 - `authSessionLinkCommand`
+- `authSessionLinksCommand`
 - `authSessionTicketCommand`
 
 ### `src/shared/index.js`
