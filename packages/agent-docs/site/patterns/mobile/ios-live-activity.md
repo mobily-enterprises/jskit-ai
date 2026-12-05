@@ -73,6 +73,6 @@ the server, end it.
 
 ## Packaged source
 
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/mobile-capacitor/patterns/ios-live-activity/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/mobile-capacitor/patterns/ios-live-activity/example)

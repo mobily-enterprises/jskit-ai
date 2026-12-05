@@ -15,7 +15,7 @@ A concrete Fastify, Vue, and JSKIT application foundation for products that do n
 
 - Id: `app/minimal-foundation`
 - Keywords: `app`, `fastify`, `foundation`, `minimal`, `server`, `vite`, `vue`
-- Owner: `@jskit-ai/agent-docs@0.1.414`
+- Owner: `@jskit-ai/agent-docs@0.1.415`
 - Requires: `@jskit-ai/http-runtime`, `@jskit-ai/kernel`
 
 ## [Adaptive-shell JSKIT application foundation](/patterns/app/shell-foundation)
@@ -24,7 +24,7 @@ A concrete JSKIT web application foundation with responsive shell navigation, se
 
 - Id: `app/shell-foundation`
 - Keywords: `app`, `foundation`, `material`, `navigation`, `placements`, `shell`, `vite`, `vue`
-- Owner: `@jskit-ai/agent-docs@0.1.414`
+- Owner: `@jskit-ai/agent-docs@0.1.415`
 - Requires: `@jskit-ai/http-runtime`, `@jskit-ai/kernel`, `@jskit-ai/shell-web`
 
 ## [Assistant surface and settings](/patterns/assistant/assistant-surface)
@@ -285,7 +285,7 @@ App icon shortcuts (static and from the screens) and a Home Screen widget fed by
 
 - Id: `mobile/android-app-actions`
 - Keywords: `android`, `app actions`, `app shortcuts`, `appwidget`, `home screen`, `mobile`, `quick actions`, `shortcuts`, `widget`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - Requires: `@capacitor/android`, `@capawesome/capacitor-app-shortcuts`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
 
 ## [Capacitor Android application](/patterns/mobile/android-application)
@@ -294,7 +294,7 @@ Wrap a JSKIT web application in a Capacitor Android shell using native Capacitor
 
 - Id: `mobile/android-application`
 - Keywords: `android`, `capacitor`, `device`, `mobile`, `native`, `shell`, `webview`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - Requires: `@capacitor/android`, `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@jskit-ai/mobile-capacitor`
 
 ## [iOS App Intents and Shortcuts](/patterns/mobile/ios-app-intents)
@@ -303,7 +303,7 @@ App Intents that Siri, Shortcuts and Spotlight run, answered from the shared sto
 
 - Id: `mobile/ios-app-intents`
 - Keywords: `app intents`, `ios`, `iphone`, `mobile`, `shortcuts`, `siri`, `spotlight`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - Requires: `@capacitor/ios`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
 
 ## [Capacitor iOS application](/patterns/mobile/ios-application)
@@ -312,7 +312,7 @@ Wrap a JSKIT web application in a Capacitor iOS shell using native Capacitor and
 
 - Id: `mobile/ios-application`
 - Keywords: `apple`, `capacitor`, `device`, `ios`, `iphone`, `mobile`, `native`, `shell`, `webview`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - Requires: `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@capacitor/ios`, `@jskit-ai/mobile-capacitor`
 
 ## [iOS Live Activity](/patterns/mobile/ios-live-activity)
@@ -321,7 +321,7 @@ A Live Activity on the Lock Screen and in the Dynamic Island, started by the app
 
 - Id: `mobile/ios-live-activity`
 - Keywords: `activitykit`, `dynamic island`, `ios`, `iphone`, `live activity`, `lock screen`, `mobile`, `push`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - Requires: `@capacitor/ios`, `@capgo/capacitor-live-activities`, `@jskit-ai/mobile-capacitor`, `@jskit-ai/push-core`
 
 ## [iOS share extension](/patterns/mobile/ios-share-extension)
@@ -330,7 +330,7 @@ Let people share files, images, links and text from other apps into a JSKIT iOS 
 
 - Id: `mobile/ios-share-extension`
 - Keywords: `app group`, `extension`, `ios`, `iphone`, `mobile`, `share`, `share sheet`, `upload`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - Requires: `@capacitor/ios`, `@capgo/capacitor-share-target`, `@jskit-ai/mobile-capacitor`
 
 ## [iOS widget](/patterns/mobile/ios-widget)
@@ -339,7 +339,7 @@ A WidgetKit Home Screen widget fed by what the app's screens write to a shared s
 
 - Id: `mobile/ios-widget`
 - Keywords: `app group`, `home screen`, `ios`, `iphone`, `mobile`, `shared store`, `widget`, `widgetkit`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.80`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.81`
 - Requires: `@capacitor/ios`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
 
 ## [Realtime application](/patterns/realtime/realtime-application)
@@ -366,7 +366,7 @@ Define a server feature through explicit capabilities and first-class actions, a
 
 - Id: `server/feature-package`
 - Keywords: `actions`, `aggregate`, `feature`, `handle`, `orchestration`, `owns`, `package`, `provider`, `repository`, `routes`, `server`, `table resource`
-- Owner: `@jskit-ai/agent-docs@0.1.414`
+- Owner: `@jskit-ai/agent-docs@0.1.415`
 - Requires: `@jskit-ai/kernel`
 
 ## [Responsive application shell](/patterns/shell/application-shell)
