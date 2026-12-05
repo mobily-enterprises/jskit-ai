@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/database-runtime-mysql",
-  "version": "0.1.306",
+  "version": "0.1.307",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -55,7 +55,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.308",
-    "@jskit-ai/kernel": "0.2.49"
+    "@jskit-ai/database-runtime": "0.1.309",
+    "@jskit-ai/kernel": "0.2.50"
   }
 }

@@ -66,6 +66,6 @@ On an iPhone: add the widget, change what it shows in the app, see it update; ta
 
 ## Packaged source
 
-- Owner: `@jskit-ai/mobile-capacitor@0.2.82`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.83`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/mobile-capacitor/patterns/ios-widget/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/mobile-capacitor/patterns/ios-widget/example)
