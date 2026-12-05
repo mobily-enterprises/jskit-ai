@@ -9,7 +9,7 @@
     "test": "jskit test --databases"
   },
   "dependencies": {
-    "@jskit-ai/database-runtime": "0.1.306",
-    "@jskit-ai/database-runtime-postgres": "0.1.303"
+    "@jskit-ai/database-runtime": "0.1.307",
+    "@jskit-ai/database-runtime-postgres": "0.1.304"
   }
 }
