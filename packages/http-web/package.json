@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/http-web",
-  "version": "0.2.94",
+  "version": "0.2.95",
   "type": "module",
   "scripts": {
     "test": "jskit test"

@@ -12,8 +12,8 @@
   "dependencies": {
     "@jskit-ai/crud-core": "0.2.86",
     "@jskit-ai/resource-crud-core": "0.1.244",
-    "@jskit-ai/users-core": "0.2.97",
-    "@jskit-ai/workspaces-core": "0.2.97"
+    "@jskit-ai/users-core": "0.2.98",
+    "@jskit-ai/workspaces-core": "0.2.98"
   },
   "peerDependencies": {
     "@jskit-ai/kernel": "0.2.50",
