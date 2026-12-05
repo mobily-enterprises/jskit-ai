@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/users-core",
-  "version": "0.2.92",
+  "version": "0.2.93",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -209,6 +209,6 @@
     "@jskit-ai/database-runtime": "0.1.306",
     "@jskit-ai/http-runtime": "0.2.49",
     "@jskit-ai/kernel": "0.2.47",
-    "@jskit-ai/resource-runtime": "0.2.73"
+    "@jskit-ai/resource-runtime": "0.2.74"
   }
 }

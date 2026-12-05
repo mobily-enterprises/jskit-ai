@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/users-web",
-  "version": "0.2.123",
+  "version": "0.2.124",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@jskit-ai/uploads-image-web": "0.2.48",
-    "@jskit-ai/users-core": "0.2.92"
+    "@jskit-ai/users-core": "0.2.93"
   },
   "peerDependencies": {
     "@jskit-ai/auth-web": "0.2.88",

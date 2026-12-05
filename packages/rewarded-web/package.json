@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/rewarded-web",
-  "version": "0.2.109",
+  "version": "0.2.110",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -60,7 +60,7 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/rewarded-core": "0.2.92"
+    "@jskit-ai/rewarded-core": "0.2.93"
   },
   "peerDependencies": {
     "@jskit-ai/http-runtime": "0.2.49",

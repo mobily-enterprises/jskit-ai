@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/store-purchases-core",
-  "version": "0.1.9",
+  "version": "0.1.10",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -97,9 +97,9 @@
     "@jskit-ai/database-runtime": "0.1.306",
     "@jskit-ai/http-runtime": "0.2.49",
     "@jskit-ai/kernel": "0.2.47",
-    "@jskit-ai/payments-core": "0.2.65",
-    "@jskit-ai/resource-runtime": "0.2.73",
-    "@jskit-ai/users-core": "0.2.92"
+    "@jskit-ai/payments-core": "0.2.66",
+    "@jskit-ai/resource-runtime": "0.2.74",
+    "@jskit-ai/users-core": "0.2.93"
   },
   "peerDependenciesMeta": {
     "@jskit-ai/payments-core": {
@@ -107,6 +107,6 @@
     }
   },
   "devDependencies": {
-    "@jskit-ai/payments-core": "0.2.65"
+    "@jskit-ai/payments-core": "0.2.66"
   }
 }
