@@ -6,7 +6,7 @@ import {
   ACTION_REMOVE_DEVICE,
   ACTION_UPDATE_SETTINGS
 } from "./pushActions.js";
-import { forgetDeviceInput, registerDeviceInput, updateSettingsInput } from "./inputSchemas.js";
+import { forgetDeviceInput, registerDeviceInput, removeDeviceInput, updateSettingsInput } from "./inputSchemas.js";
 
 const PUSH_PATHS = Object.freeze({
   OVERVIEW: "/api/push",
@@ -26,8 +26,9 @@ function registerPushRoutes(router) {
     auth: "required",
     actionId,
     meta: { tags: ["push"], summary: extra.summary },
+    ...(extra.params ? { params: extra.params } : {}),
     ...(extra.body ? { body: extra.body } : {}),
-    responses: withStandardErrorResponses({}, { includeValidation400: Boolean(extra.body) }),
+    responses: withStandardErrorResponses({}, { includeValidation400: Boolean(extra.body || extra.params) }),
     ...(extra.rateLimit ? { rateLimit: extra.rateLimit } : {})
   }, async function (request, reply) {
     reply.code(200).send(await request.executeAction({ actionId, input: input(request) }));
@@ -42,7 +43,7 @@ function registerPushRoutes(router) {
   }, (request) => request.input.body);
   route("POST", PUSH_PATHS.FORGET, ACTION_FORGET_DEVICE, { summary: "Forget this device, as signing out on it does.", body: forgetDeviceInput },
     (request) => request.input.body);
-  route("DELETE", PUSH_PATHS.DEVICE, ACTION_REMOVE_DEVICE, { summary: "Remove one of the signed-in person's devices." },
+  route("DELETE", PUSH_PATHS.DEVICE, ACTION_REMOVE_DEVICE, { summary: "Remove one of the signed-in person's devices.", params: removeDeviceInput },
     (request) => ({ id: request.input.params.id }));
   route("PUT", PUSH_PATHS.SETTINGS, ACTION_UPDATE_SETTINGS, { summary: "Save the signed-in person's notification settings.", body: updateSettingsInput },
     (request) => request.input.body);

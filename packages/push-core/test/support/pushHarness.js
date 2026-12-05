@@ -15,10 +15,11 @@ function recordingLogger() {
 /**
  * PushFeature over the package's own migrations, on SQLite in memory or the run's database (createPackageTestKnex),
  * with `users` 1 to `people` in place for the devices' foreign keys.
+ * With `router`, the routes go to that router (the kernel's, for a test over HTTP) instead of a list of their names.
  * @param {import("node:test").TestContext} t
- * @param {{ env?: Record<string, string>, people?: number }} [options]
+ * @param {{ env?: Record<string, string>, people?: number, router?: { register: Function } }} [options]
  */
-async function startPush(t, { env = { APP_ENV: "test" }, people = 3 } = {}) {
+async function startPush(t, { env = { APP_ENV: "test" }, people = 3, router = null } = {}) {
   const knex = await createPackageTestKnex(t, { environment: process.env });
   await knex.schema.createTable("users", (table) => {
     table.bigIncrements("id").unsigned().primary();
@@ -30,16 +31,16 @@ async function startPush(t, { env = { APP_ENV: "test" }, people = 3 } = {}) {
   const started = await startTestFeatures({
     knex,
     features: [PushFeature],
-    requires: { push: "push.core" },
+    requires: { push: "push.core", actions: "runtime.actions" },
     inputs: {
       "runtime.env": env,
-      "runtime.http": { router: { register: (method, path) => routes.push(`${method} ${path}`) } },
+      "runtime.http": { router: router ?? { register: (method, path) => routes.push(`${method} ${path}`) } },
       "runtime.logger": logger
     },
     logger
   });
   t.after(() => started.stop());
-  return { knex, push: started.capabilities.push, logger, routes };
+  return { knex, push: started.capabilities.push, actions: started.capabilities.actions, logger, routes };
 }
 
 /** Inserts users 1 to `count`, in chunks SQLite takes. */
