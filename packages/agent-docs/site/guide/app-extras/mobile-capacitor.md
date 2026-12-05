@@ -133,8 +133,11 @@ without its plugin:
   Android) and reloads the widgets (`androidWidgets` names Android's
   providers); `get` and `remove`. Widgets and App Intents read it.
 - `mobile.liveActivities` (`@capgo/capacitor-live-activities@^2.0.0`, iOS):
-  `start`, `update`, `end` and `pushTokens()`; the server updates an activity
-  with push-core's `updateLiveActivity`.
+  `start`, `update`, `end`, `list()` and `pushTokens()`; the server updates an
+  activity with push-core's `updateLiveActivity`. `list()` answers every
+  activity the app has running (`{ id, state, startedAt, data, pushToken }`),
+  so after the page reloads (an app restart, a live update) the app finds the
+  ones it started and ends the stale ones.
 - `mobile.appShortcuts` (`@capawesome/capacitor-app-shortcuts@^8.0.3`): the
   icon's actions, each naming one of the app's paths, which a tap opens.
 

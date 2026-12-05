@@ -1,29 +1,8 @@
-import { generateRequestDetails } from "web-push";
 import { GONE, SENT, failed, throttled } from "./outcomes.js";
+import { isPushServiceEndpoint } from "./pushServiceEndpoint.js";
 
-// The push services browsers subscribe with. The server POSTs to a subscription's endpoint, so it reaches only these,
-// over HTTPS on the default port, with no credentials in the address: never a host the person chose.
-const PUSH_SERVICE_HOSTS = Object.freeze([
-  /^fcm\.googleapis\.com$/u,
-  /^updates\.push\.services\.mozilla\.com$/u,
-  /^(?:[a-z0-9-]+\.)*push\.apple\.com$/u,
-  /^[a-z0-9-]+\.notify\.windows\.com$/u
-]);
-
-/**
- * Whether a web push endpoint is a known push service's, so the server may POST to it.
- * @param {string} endpoint
- */
-function isPushServiceEndpoint(endpoint) {
-  let url;
-  try {
-    url = new URL(String(endpoint || ""));
-  } catch {
-    return false;
-  }
-  return url.protocol === "https:" && url.port === "" && !url.username && !url.password &&
-    PUSH_SERVICE_HOSTS.some((host) => host.test(url.hostname));
-}
+// web-push, loaded at the first send: loading it as the server starts cost every start 110–130 ms, sent or not.
+let webPush = null;
 
 /**
  * Sends web push messages, encrypted for each subscription and signed with the server's VAPID key.
@@ -41,6 +20,8 @@ function createWebPushSender({ vapid, fetchImpl, now }) {
     if (!isPushServiceEndpoint(device.token) || !device.p256dh || !device.auth) {
       return GONE;
     }
+    webPush ??= import("web-push");
+    const { generateRequestDetails } = await webPush;
     const request = generateRequestDetails(
       { endpoint: device.token, keys: { p256dh: device.p256dh, auth: device.auth } },
       JSON.stringify(message),
@@ -61,4 +42,4 @@ function topicOf(group) {
   return String(group).replace(/[^A-Za-z0-9_-]/gu, "-").slice(0, 32);
 }
 
-export { createWebPushSender, isPushServiceEndpoint };
+export { createWebPushSender };

@@ -67,6 +67,7 @@ Exports
 - `LIVE_ACTIVITIES`
 - `createLiveActivities({ plugin, platform })`
 - `type LiveActivities`
+- `type LiveActivity`
 
 ### `src/client/native/liveUpdate.js`
 Exports

@@ -87,10 +87,13 @@ Exports
 - `failed(reason)`
 - `throttled(retryAfter, now)`
 
+### `src/server/senders/pushServiceEndpoint.js`
+Exports
+- `isPushServiceEndpoint(endpoint)`
+
 ### `src/server/senders/webPush.js`
 Exports
 - `createWebPushSender({ vapid, fetchImpl, now })`
-- `isPushServiceEndpoint(endpoint)`
 Local functions
 - `topicOf(group)`
 

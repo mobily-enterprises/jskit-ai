@@ -13,8 +13,19 @@ const LIVE_ACTIVITIES = "CapgoLiveActivities";
  *   Answers the activity's id.
  * @property {(id: string, data: Record<string, unknown>) => Promise<void>} update
  * @property {(id: string, data?: Record<string, unknown>) => Promise<void>} end
+ * @property {() => Promise<ReadonlyArray<LiveActivity>>} list Every activity the app has running, push token or not: after
+ *   the page reloads (an app restart, a live update of the web bundle) the app finds the ones it started, to end the stale.
  * @property {() => Promise<ReadonlyArray<{ id: string, pushToken: string }>>} pushTokens The running activities' push
  *   tokens, which ActivityKit gives a moment after start and may change; the app sends them to its server.
+ */
+
+/**
+ * @typedef {object} LiveActivity
+ * @property {string} id
+ * @property {"active" | "ended" | "dismissed" | "stale"} state
+ * @property {number} startedAt When it started, in milliseconds since the epoch; 0 when the plugin doesn't know.
+ * @property {Record<string, unknown>} data The data it shows now.
+ * @property {string} pushToken "" until ActivityKit gives one.
  */
 
 /** @type {LiveActivities} */
@@ -24,6 +35,7 @@ const NO_LIVE_ACTIVITIES = Object.freeze({
   start: async () => "",
   update: async () => {},
   end: async () => {},
+  list: async () => Object.freeze([]),
   pushTokens: async () => Object.freeze([])
 });
 
@@ -51,10 +63,20 @@ function createLiveActivities({ plugin, platform }) {
     return plugin.endActivity({ activityId: id, ...(data ? { data } : {}) });
   }
 
-  async function pushTokens() {
+  async function list() {
     const { activities = [] } = await plugin.getAllActivities();
-    return Object.freeze(activities.filter((activity) => activity.pushToken)
-      .map((activity) => Object.freeze({ id: String(activity.id || activity.activityId), pushToken: String(activity.pushToken) })));
+    return Object.freeze(activities.map((activity) => Object.freeze({
+      id: String(activity.id || activity.activityId),
+      state: String(activity.state || "active"),
+      startedAt: Number(activity.startDate) || 0,
+      data: Object.freeze({ ...activity.data }),
+      pushToken: String(activity.pushToken || "")
+    })));
+  }
+
+  async function pushTokens() {
+    return Object.freeze((await list()).filter((activity) => activity.pushToken)
+      .map(({ id, pushToken }) => Object.freeze({ id, pushToken })));
   }
 
   return Object.freeze({
@@ -63,6 +85,7 @@ function createLiveActivities({ plugin, platform }) {
     start,
     update,
     end,
+    list,
     pushTokens
   });
 }

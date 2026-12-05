@@ -3,7 +3,8 @@ import { createPublicKey, verify } from "node:crypto";
 import test from "node:test";
 import { createApnsSender } from "../src/server/senders/apns.js";
 import { createFcmSender } from "../src/server/senders/fcm.js";
-import { createWebPushSender, isPushServiceEndpoint } from "../src/server/senders/webPush.js";
+import { isPushServiceEndpoint } from "../src/server/senders/pushServiceEndpoint.js";
+import { createWebPushSender } from "../src/server/senders/webPush.js";
 import { answer, testCredentials } from "./support/credentials.js";
 
 const { vapid, apnsKey, serviceAccount } = testCredentials();

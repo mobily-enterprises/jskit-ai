@@ -3,7 +3,7 @@ import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { logSideEffect } from "@jskit-ai/kernel/server/runtime/appEnvironment";
 import { PUSH_DEVICES_PER_USER, PUSH_KIND_PATTERN } from "../shared/pushKinds.js";
 import { inQuietHours } from "./pushSettings.js";
-import { isPushServiceEndpoint } from "./senders/webPush.js";
+import { isPushServiceEndpoint } from "./senders/pushServiceEndpoint.js";
 
 // Devices sent to at once, and the consecutive failures after which a device is forgotten.
 const SEND_CONCURRENCY = 10;
