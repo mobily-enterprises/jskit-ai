@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/users-web",
-  "version": "0.2.118",
+  "version": "0.2.119",
   "type": "module",
   "scripts": {
     "test": "jskit test"
