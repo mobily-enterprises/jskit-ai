@@ -15,7 +15,7 @@ A concrete Fastify, Vue, and JSKIT application foundation for products that do n
 
 - Id: `app/minimal-foundation`
 - Keywords: `app`, `fastify`, `foundation`, `minimal`, `server`, `vite`, `vue`
-- Owner: `@jskit-ai/agent-docs@0.1.420`
+- Owner: `@jskit-ai/agent-docs@0.1.421`
 - Read: [PATTERN.md](patterns/app/minimal-foundation/PATTERN.md)
 - Examples: [example/](patterns/app/minimal-foundation/example/)
 - Requires: `@jskit-ai/http-runtime`, `@jskit-ai/kernel`
@@ -26,7 +26,7 @@ A concrete JSKIT web application foundation with responsive shell navigation, se
 
 - Id: `app/shell-foundation`
 - Keywords: `app`, `foundation`, `material`, `navigation`, `placements`, `shell`, `vite`, `vue`
-- Owner: `@jskit-ai/agent-docs@0.1.420`
+- Owner: `@jskit-ai/agent-docs@0.1.421`
 - Read: [PATTERN.md](patterns/app/shell-foundation/PATTERN.md)
 - Examples: [example/](patterns/app/shell-foundation/example/)
 - Requires: `@jskit-ai/http-runtime`, `@jskit-ai/kernel`, `@jskit-ai/shell-web`
@@ -37,7 +37,7 @@ Configure an assistant runtime for one application surface and expose its chat a
 
 - Id: `assistant/assistant-surface`
 - Keywords: `ai`, `assistant`, `chat`, `config`, `environment`, `page`, `placement`, `settings`, `surface`
-- Owner: `@jskit-ai/assistant-runtime@0.2.144`
+- Owner: `@jskit-ai/assistant-runtime@0.2.145`
 - Read: [PATTERN.md](patterns/assistant/assistant-surface/PATTERN.md)
 - Examples: [example/](patterns/assistant/assistant-surface/example/)
 - Requires: `@jskit-ai/assistant-runtime`, `@jskit-ai/connectors-catalog`, `@jskit-ai/connectors-core`, `@jskit-ai/shell-web`
@@ -70,7 +70,7 @@ Compose JSKIT authentication routes, views, profile controls, and public surface
 
 - Id: `auth/auth-surface`
 - Keywords: `account`, `auth`, `login`, `logout`, `password`, `placement`, `profile`, `reset`, `surface`
-- Owner: `@jskit-ai/auth-web@0.2.93`
+- Owner: `@jskit-ai/auth-web@0.2.94`
 - Read: [PATTERN.md](patterns/auth/auth-surface/PATTERN.md)
 - Examples: [example/](patterns/auth/auth-surface/example/)
 - Requires: `@jskit-ai/auth-core`, `@jskit-ai/auth-web`, `@jskit-ai/shell-web`
@@ -81,7 +81,7 @@ Let people sign in with the accounts they already have in an accounts hub or ano
 
 - Id: `auth/oidc-sign-in`
 - Keywords: `accounts hub`, `auth`, `authentication`, `back-channel logout`, `dynamic client registration`, `issuer`, `master login`, `oidc`, `openid connect`, `single sign-on`, `sso`
-- Owner: `@jskit-ai/auth-provider-oidc-core@0.2.104`
+- Owner: `@jskit-ai/auth-provider-oidc-core@0.2.105`
 - Read: [PATTERN.md](patterns/auth/oidc-sign-in/PATTERN.md)
 - Examples: [example/](patterns/auth/oidc-sign-in/example/)
 - Requires: `@jskit-ai/auth-provider-oidc-core`, `@jskit-ai/auth-web`
@@ -92,7 +92,7 @@ Write the sign-in screen and the second-factor prompt in an application's own de
 
 - Id: `auth/own-design-sign-in`
 - Keywords: `auth`, `custom design`, `design system`, `login`, `own look`, `second factor`, `sign in`, `step up`, `style`, `without vuetify`
-- Owner: `@jskit-ai/auth-web@0.2.93`
+- Owner: `@jskit-ai/auth-web@0.2.94`
 - Read: [PATTERN.md](patterns/auth/own-design-sign-in/PATTERN.md)
 - Examples: [example/](patterns/auth/own-design-sign-in/example/)
 - Requires: `@jskit-ai/auth-web`, `@jskit-ai/kernel`
@@ -268,7 +268,7 @@ Add a protected administration surface, settings shell, and semantic navigation 
 
 - Id: `console/console-surface`
 - Keywords: `admin`, `console`, `navigation`, `owner`, `placement`, `settings`, `surface`
-- Owner: `@jskit-ai/console-web@0.1.340`
+- Owner: `@jskit-ai/console-web@0.1.341`
 - Read: [PATTERN.md](patterns/console/console-surface/PATTERN.md)
 - Examples: [example/](patterns/console/console-surface/example/)
 - Requires: `@jskit-ai/console-core`, `@jskit-ai/console-web`, `@jskit-ai/shell-web`
@@ -301,7 +301,7 @@ Build a routed CRUD user interface as thin application pages over JSKIT's shared
 
 - Id: `crud/crud-screen-set`
 - Keywords: `actions`, `add`, `crud`, `delete`, `edit`, `filters`, `list`, `material`, `routes`, `view`, `vue`
-- Owner: `@jskit-ai/http-web@0.2.95`
+- Owner: `@jskit-ai/http-web@0.2.96`
 - Read: [PATTERN.md](patterns/crud/crud-screen-set/PATTERN.md)
 - Examples: [example/](patterns/crud/crud-screen-set/example/)
 - Requires: `@jskit-ai/http-web`, `@jskit-ai/resource-core`, `@jskit-ai/resource-crud-core`
@@ -345,7 +345,7 @@ App icon shortcuts (static and from the screens) and a Home Screen widget fed by
 
 - Id: `mobile/android-app-actions`
 - Keywords: `android`, `app actions`, `app shortcuts`, `appwidget`, `home screen`, `mobile`, `quick actions`, `shortcuts`, `widget`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.84`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.85`
 - Read: [PATTERN.md](patterns/mobile/android-app-actions/PATTERN.md)
 - Examples: [example/](patterns/mobile/android-app-actions/example/)
 - Requires: `@capacitor/android`, `@capawesome/capacitor-app-shortcuts`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
@@ -356,7 +356,7 @@ Wrap a JSKIT web application in a Capacitor Android shell using native Capacitor
 
 - Id: `mobile/android-application`
 - Keywords: `android`, `capacitor`, `device`, `mobile`, `native`, `shell`, `webview`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.84`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.85`
 - Read: [PATTERN.md](patterns/mobile/android-application/PATTERN.md)
 - Examples: [example/](patterns/mobile/android-application/example/)
 - Requires: `@capacitor/android`, `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@jskit-ai/mobile-capacitor`
@@ -367,7 +367,7 @@ App Intents that Siri, Shortcuts and Spotlight run, answered from the shared sto
 
 - Id: `mobile/ios-app-intents`
 - Keywords: `app intents`, `ios`, `iphone`, `mobile`, `shortcuts`, `siri`, `spotlight`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.84`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.85`
 - Read: [PATTERN.md](patterns/mobile/ios-app-intents/PATTERN.md)
 - Examples: [example/](patterns/mobile/ios-app-intents/example/)
 - Requires: `@capacitor/ios`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
@@ -378,7 +378,7 @@ Wrap a JSKIT web application in a Capacitor iOS shell using native Capacitor and
 
 - Id: `mobile/ios-application`
 - Keywords: `apple`, `capacitor`, `device`, `ios`, `iphone`, `mobile`, `native`, `shell`, `webview`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.84`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.85`
 - Read: [PATTERN.md](patterns/mobile/ios-application/PATTERN.md)
 - Examples: [example/](patterns/mobile/ios-application/example/)
 - Requires: `@capacitor/app`, `@capacitor/browser`, `@capacitor/cli`, `@capacitor/ios`, `@jskit-ai/mobile-capacitor`
@@ -389,7 +389,7 @@ A Live Activity on the Lock Screen and in the Dynamic Island, started by the app
 
 - Id: `mobile/ios-live-activity`
 - Keywords: `activitykit`, `dynamic island`, `ios`, `iphone`, `live activity`, `lock screen`, `mobile`, `push`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.84`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.85`
 - Read: [PATTERN.md](patterns/mobile/ios-live-activity/PATTERN.md)
 - Examples: [example/](patterns/mobile/ios-live-activity/example/)
 - Requires: `@capacitor/ios`, `@capgo/capacitor-live-activities`, `@jskit-ai/mobile-capacitor`, `@jskit-ai/push-core`
@@ -400,7 +400,7 @@ Let people share files, images, links and text from other apps into a JSKIT iOS 
 
 - Id: `mobile/ios-share-extension`
 - Keywords: `app group`, `extension`, `ios`, `iphone`, `mobile`, `share`, `share sheet`, `upload`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.84`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.85`
 - Read: [PATTERN.md](patterns/mobile/ios-share-extension/PATTERN.md)
 - Examples: [example/](patterns/mobile/ios-share-extension/example/)
 - Requires: `@capacitor/ios`, `@capgo/capacitor-share-target`, `@jskit-ai/mobile-capacitor`
@@ -411,7 +411,7 @@ A WidgetKit Home Screen widget fed by what the app's screens write to a shared s
 
 - Id: `mobile/ios-widget`
 - Keywords: `app group`, `home screen`, `ios`, `iphone`, `mobile`, `shared store`, `widget`, `widgetkit`
-- Owner: `@jskit-ai/mobile-capacitor@0.2.84`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.85`
 - Read: [PATTERN.md](patterns/mobile/ios-widget/PATTERN.md)
 - Examples: [example/](patterns/mobile/ios-widget/example/)
 - Requires: `@capacitor/ios`, `@jskit-ai/mobile-capacitor`, `capacitor-widget-bridge`
@@ -422,7 +422,7 @@ Add JSKIT realtime events with an optional Redis backplane and an explicit shell
 
 - Id: `realtime/realtime-application`
 - Keywords: `realtime`, `redis`, `socket.io`, `sockets`, `status`, `websocket`
-- Owner: `@jskit-ai/realtime@0.2.87`
+- Owner: `@jskit-ai/realtime@0.2.88`
 - Read: [PATTERN.md](patterns/realtime/realtime-application/PATTERN.md)
 - Examples: [example/](patterns/realtime/realtime-application/example/)
 - Requires: `@jskit-ai/realtime`, `@jskit-ai/shell-web`
@@ -433,7 +433,7 @@ Compose application-owned Google Publisher Tag delivery with the generic rewarde
 
 - Id: `rewards/google-rewarded`
 - Keywords: `ads`, `google`, `publisher tag`, `rewarded`, `unlock`
-- Owner: `@jskit-ai/rewarded-web@0.2.115`
+- Owner: `@jskit-ai/rewarded-web@0.2.116`
 - Read: [PATTERN.md](patterns/rewards/google-rewarded/PATTERN.md)
 - Examples: [example/](patterns/rewards/google-rewarded/example/)
 - Requires: `@jskit-ai/rewarded-web`
@@ -444,7 +444,7 @@ Define a server feature through explicit capabilities and first-class actions, a
 
 - Id: `server/feature-package`
 - Keywords: `actions`, `aggregate`, `feature`, `handle`, `orchestration`, `owns`, `package`, `provider`, `repository`, `routes`, `server`, `table resource`
-- Owner: `@jskit-ai/agent-docs@0.1.420`
+- Owner: `@jskit-ai/agent-docs@0.1.421`
 - Read: [PATTERN.md](patterns/server/feature-package/PATTERN.md)
 - Examples: [example/](patterns/server/feature-package/example/)
 - Requires: `@jskit-ai/kernel`
@@ -455,7 +455,7 @@ Compose the JSKIT responsive shell, semantic placements, settings navigation, an
 
 - Id: `shell/application-shell`
 - Keywords: `adaptive`, `app`, `layout`, `navigation`, `placement`, `responsive`, `settings`, `shell`
-- Owner: `@jskit-ai/shell-web@0.2.83`
+- Owner: `@jskit-ai/shell-web@0.2.84`
 - Read: [PATTERN.md](patterns/shell/application-shell/PATTERN.md)
 - Examples: [example/](patterns/shell/application-shell/example/)
 - Requires: `@jskit-ai/http-runtime`, `@jskit-ai/kernel`, `@jskit-ai/shell-web`
@@ -466,7 +466,7 @@ Add product routes and shell extensions through file routing, semantic placement
 
 - Id: `ui/page-and-placement`
 - Keywords: `component`, `navigation`, `outlet`, `page`, `placement`, `routes`, `section`, `shell`, `subpages`, `vue`
-- Owner: `@jskit-ai/shell-web@0.2.83`
+- Owner: `@jskit-ai/shell-web@0.2.84`
 - Read: [PATTERN.md](patterns/ui/page-and-placement/PATTERN.md)
 - Examples: [example/](patterns/ui/page-and-placement/example/)
 - Requires: `@jskit-ai/kernel`, `@jskit-ai/shell-web`
@@ -477,7 +477,7 @@ Compose an account settings route and profile, preference, notification, and sig
 
 - Id: `users/account-settings`
 - Keywords: `account`, `link provider`, `notifications`, `oauth`, `preferences`, `profile`, `settings`, `sign-in methods`, `user`, `vue`
-- Owner: `@jskit-ai/users-web@0.2.129`
+- Owner: `@jskit-ai/users-web@0.2.130`
 - Read: [PATTERN.md](patterns/users/account-settings/PATTERN.md)
 - Examples: [example/](patterns/users/account-settings/example/)
 - Requires: `@jskit-ai/http-web`, `@jskit-ai/shell-web`, `@jskit-ai/users-core`, `@jskit-ai/users-web`
@@ -510,7 +510,7 @@ Compose workspace selection, invitation, member administration, settings, and re
 
 - Id: `workspaces/workspace-surfaces`
 - Keywords: `admin`, `invite`, `member`, `navigation`, `settings`, `surface`, `switcher`, `workspace`
-- Owner: `@jskit-ai/workspaces-web@0.2.129`
+- Owner: `@jskit-ai/workspaces-web@0.2.130`
 - Read: [PATTERN.md](patterns/workspaces/workspace-surfaces/PATTERN.md)
 - Examples: [example/](patterns/workspaces/workspace-surfaces/example/)
 - Requires: `@jskit-ai/shell-web`, `@jskit-ai/workspaces-core`, `@jskit-ai/workspaces-web`
