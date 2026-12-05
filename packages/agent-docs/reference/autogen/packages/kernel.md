@@ -486,9 +486,11 @@ Local functions
 
 ### `client/index.js`
 Exports
+- `CLIENT_APP_CONFIG_GLOBAL_KEY`
 - `getClientAppConfig`
-- `resolveMobileConfig`
 - `resolveClientAssetMode`
+- `resolveMobileConfig`
+- `setClientAppConfig`
 - `createTextError`
 - `registerJskitMessages`
 - `setJskitI18n`

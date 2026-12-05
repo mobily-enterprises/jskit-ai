@@ -6,7 +6,7 @@ import { createCapabilityRuntime, defineProvider } from "@jskit-ai/kernel/shared
 import { createPackageTestKnex, requireTestDatabase, tableNames, TestDatabaseMissingError } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createResourceHost } from "../server/resourceHost.js";
 import { createResourceRuntime } from "../server/resourceRuntime.js";
-import { changeHorizonScopeOf } from "../server/changeHorizon.js";
+import { changeHorizonScopeOf, readChangeHorizon } from "../server/changeHorizon.js";
 import { expectFlatQueries } from "./expectFlatQueries.js";
 import { expectScoped } from "./expectScoped.js";
 
@@ -136,11 +136,13 @@ async function expectEveryTableOwned({ knex, runtime, infrastructureTables = [],
 
 export {
   TestDatabaseMissingError,
+  changeHorizonScopeOf,
   createPackageTestKnex,
   createTestResourceRuntime,
   expectEveryTableOwned,
   expectFlatQueries,
   expectScoped,
+  readChangeHorizon,
   requireTestDatabase,
   startTestFeatures
 };

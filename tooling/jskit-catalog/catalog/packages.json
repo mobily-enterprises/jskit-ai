@@ -1819,6 +1819,10 @@
                 "summary": "Provides the runtime.database capability: the selected driver, its Knex client and a transaction manager."
               },
               {
+                "subpath": "./server/database",
+                "summary": "createDatabase, the shared database connection (its driver and Knex client, with the pool DB_POOL_MIN and DB_POOL_MAX set): for an app's test of its pool settings."
+              },
+              {
                 "subpath": "./server/databaseSetup",
                 "summary": "Migrates the installed package graph and runs one explicit app-owned seed operation without a CLI or persistent setup record."
               },
@@ -2938,7 +2942,7 @@
               },
               {
                 "subpath": "./test",
-                "summary": "Data test helpers on a real test database: createTestResourceRuntime, startTestFeatures, expectScoped, expectFlatQueries, expectEveryTableOwned, createPackageTestKnex, requireTestDatabase and TestDatabaseMissingError."
+                "summary": "Data test helpers on a real test database: createTestResourceRuntime, startTestFeatures, expectScoped, expectFlatQueries, expectEveryTableOwned, createPackageTestKnex, requireTestDatabase, TestDatabaseMissingError, and readChangeHorizon with changeHorizonScopeOf, the change horizon a handle's changeHorizon reads."
               }
             ]
           }

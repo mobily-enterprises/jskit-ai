@@ -1,4 +1,10 @@
-export { getClientAppConfig, resolveMobileConfig, resolveClientAssetMode } from "./appConfig.js";
+export {
+  CLIENT_APP_CONFIG_GLOBAL_KEY,
+  getClientAppConfig,
+  resolveClientAssetMode,
+  resolveMobileConfig,
+  setClientAppConfig
+} from "./appConfig.js";
 export { createTextError, registerJskitMessages, setJskitI18n, useJskitText } from "./i18n.js";
 export {
   createAsyncModuleRecoveryState,

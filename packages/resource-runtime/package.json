@@ -62,7 +62,7 @@
           },
           {
             "subpath": "./test",
-            "summary": "Data test helpers on a real test database: createTestResourceRuntime, startTestFeatures, expectScoped, expectFlatQueries, expectEveryTableOwned, createPackageTestKnex, requireTestDatabase and TestDatabaseMissingError."
+            "summary": "Data test helpers on a real test database: createTestResourceRuntime, startTestFeatures, expectScoped, expectFlatQueries, expectEveryTableOwned, createPackageTestKnex, requireTestDatabase, TestDatabaseMissingError, and readChangeHorizon with changeHorizonScopeOf, the change horizon a handle's changeHorizon reads."
           }
         ]
       }

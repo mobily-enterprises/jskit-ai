@@ -7,6 +7,7 @@
   },
   "exports": {
     "./server/providers/DatabaseProvider": "./src/server/providers/DatabaseProvider.js",
+    "./server/database": "./src/server/database.js",
     "./server/databaseSetup": "./src/server/databaseSetup.js",
     "./server/knexMigrationConfig": "./src/server/knexMigrationConfig.js",
     "./server/foreignKeyMigrations": "./src/server/foreignKeyMigrations.js",
@@ -53,6 +54,10 @@
           {
             "subpath": "./server/providers/DatabaseProvider",
             "summary": "Provides the runtime.database capability: the selected driver, its Knex client and a transaction manager."
+          },
+          {
+            "subpath": "./server/database",
+            "summary": "createDatabase, the shared database connection (its driver and Knex client, with the pool DB_POOL_MIN and DB_POOL_MAX set): for an app's test of its pool settings."
           },
           {
             "subpath": "./server/databaseSetup",

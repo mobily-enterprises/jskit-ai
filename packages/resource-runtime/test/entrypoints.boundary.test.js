@@ -994,3 +994,29 @@ test("json-rest-api's fixed-English errors render from the resource-runtime cata
     assert.equal(formatMessage(catalogMessage(english, messageKeyForCode(error.code)), {}), error.message, error.code);
   }
 });
+
+test("a write json-rest-api refuses (a missing record) is logged at info, and a write that fails unexpectedly at error", async (t) => {
+  const knex = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
+  t.after(() => knex.destroy());
+  await knex.schema.createTable("notes", (table) => {
+    table.increments("id");
+    table.string("title").notNullable();
+  });
+  const calls = [];
+  const record = (level) => (...args) => calls.push({ level, message: args.at(-1) });
+  const logger = { ...silentLogger, info: record("info"), error: record("error") };
+  const { resources: runtime } = await ResourceRuntimeProvider.setup({ database: { knex }, logger });
+  const { notes } = await runtime.own("notes.feature", [
+    defineTableResource({ name: "notes", tableName: "notes", ownership: "public", schema: { title: { type: "string", required: true } } })
+  ]);
+  const failures = () => calls.filter(({ message }) => /^Error in [A-Z]+ method$/u.test(String(message)));
+
+  // As push-core answers another person's device: a 404 the route means.
+  await assert.rejects(notes.delete("404", {}), { code: "REST_API_RESOURCE" });
+  assert.deepEqual(failures().map(({ level }) => level), ["info"]);
+
+  calls.length = 0;
+  await knex.schema.dropTable("notes");
+  await assert.rejects(notes.create({ title: "lost" }, {}));
+  assert.deepEqual(failures().map(({ level }) => level), ["error"], "an unexpected failure stays an error");
+});

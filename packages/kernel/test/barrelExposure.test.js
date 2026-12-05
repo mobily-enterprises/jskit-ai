@@ -110,6 +110,7 @@ const BARREL_EXPECTATIONS = Object.freeze([
     filePath: path.join(REPO_ROOT, "packages", "kernel", "client", "index.js"),
     expectedExports: Object.freeze([
       "bootstrapClientShellApp",
+      "CLIENT_APP_CONFIG_GLOBAL_KEY",
       "createComponentInteractionEmitter",
       "createAsyncModuleRecoveryState",
       "createShellRouter",
@@ -129,6 +130,7 @@ const BARREL_EXPECTATIONS = Object.freeze([
       "registerUnsavedEdits",
       "resolveMobileConfig",
       "resolveClientBootstrapDebugEnabled",
+      "setClientAppConfig",
       "setJskitI18n",
       "shellScrollBehavior",
       "staysOnSamePage",

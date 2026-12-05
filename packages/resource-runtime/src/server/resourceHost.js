@@ -640,21 +640,34 @@ async function returnBadRequestWhenJsonRestFieldsetInvalid(run) {
 }
 
 const JSON_REST_LOG_LEVELS = Object.freeze(["trace", "debug", "info", "warn", "error", "fatal"]);
+// The codes of a write json-rest-api refuses (a missing record, a forbidden one, invalid input, a stale version): the
+// caller is answered with the refusal, as a route's own 404 or 409, so its log line is info, not an error.
+const REFUSED_WRITE_CODES = Object.freeze(new Set([
+  "REST_API_RESOURCE",
+  "REST_API_VALIDATION",
+  "REST_API_PAYLOAD",
+  "REST_API_VERSION_CONFLICT",
+  "REST_API_PRECONDITION_FAILED"
+]));
 
 /**
  * json-rest-api writes (message, ...details), console's order. The runtime logger takes pino's (fields, message),
  * and pino drops what follows a message with no %-placeholder: a starter booted against an unreachable database
  * logged "Database version observation failed" with neither its backend nor its error. So each json-rest-api
- * detail reaches the runtime logger first, as its fields: one object as it is, anything else as `details`.
+ * detail reaches the runtime logger first, as its fields: one object as it is, anything else as `details`. A write
+ * json-rest-api refuses (REFUSED_WRITE_CODES) is logged at info; every other write failure stays an error.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} logger
  */
 function jsonRestApiLogger(logger) {
   return Object.fromEntries(JSON_REST_LOG_LEVELS.map((level) => [
     level,
-    // readable-check: allow optional-call - input validation: the runtime logger has debug, info, warn and error; trace and fatal are pino's own
-    (message, ...details) => (details.length === 0
-      ? logger[level]?.(message)
-      : logger[level]?.(details.length === 1 && isRecord(details[0]) ? details[0] : { details }, message))
+    (message, ...details) => {
+      const fields = details.length === 1 && isRecord(details[0]) ? details[0] : { details };
+      const refused = level === "error" && fields.phase === "writeFailure" && REFUSED_WRITE_CODES.has(fields.code);
+      const at = refused ? "info" : level;
+      // readable-check: allow optional-call - input validation: the runtime logger has debug, info, warn and error; trace and fatal are pino's own
+      return details.length === 0 ? logger[at]?.(message) : logger[at]?.(fields, message);
+    }
   ]));
 }
 
