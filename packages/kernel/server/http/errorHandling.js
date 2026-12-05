@@ -251,7 +251,11 @@ function registerApiErrorHandler(app) {
     applyErrorHeaders(reply, error);
 
     if (isAppError(error) || error instanceof ActionRuntimeError) {
-      if (error.status >= 500 && error === refusal) {
+      // A 501 is a refusal the app means (it doesn't offer that operation), not a fault, and anyone can ask for one:
+      // logged below error level, without its stack.
+      if (error.status === 501 && error === refusal) {
+        app.log.info({ code: error.code, statusCode: 501 }, "AppError 501: not offered");
+      } else if (error.status >= 500 && error === refusal) {
         app.log.error({ err: thrown }, "AppError 5xx");
       }
       const appErrorCode = normalizedErrorCode || "app_error";

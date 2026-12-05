@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A 501 `AppError` (an operation the app deliberately doesn't offer, such as auth-core's `AUTH_OPERATION_UNSUPPORTED` on a public route) is logged at info level, without its stack, as `AppError 501: not offered`; it was logged at error level with its stack, so anyone could fill a server's error log. Every other 5xx is still logged at error level.
 - Finding the installed JSKIT packages reads each queued package's place and manifest at once, not one after another, and still takes them in the queue's order: the same packages from the same places, in about a third less time.
 - `registerUnsavedEdits(check)` and `pageHasUnsavedEdits()` (`@jskit-ai/kernel/client`): each form adds its check, and what would replace the page under the person (a live update's reload) asks first.
 - `@jskit-ai/kernel/shared/support/mobileConfig` exports `normalizeMobileConfig`, for server code that reads `config.mobile`.

@@ -641,3 +641,17 @@ test("registerApiErrorHandler passes a per-sentence messageCode next to a shared
   fastify.errorHandler(Object.assign(new Error("private"), { messageCode: "x.y" }), {}, hiddenReply);
   assert.equal(Object.hasOwn(hiddenReply.payload, "messageCode"), false);
 });
+
+test("a 501 refusal (the app doesn't offer that operation) is answered as itself and logged below error level", () => {
+  const fastify = createFastifyStub();
+  registerApiErrorHandler(fastify);
+  const reply = createReplyStub();
+  // As auth-core answers a public route whose operation the provider doesn't offer: anyone can send it, often.
+  const error = new AppError(501, "Auth operation \"verifyOtpLogin\" is not supported by the active provider.", { code: "AUTH_OPERATION_UNSUPPORTED" });
+
+  fastify.errorHandler(error, {}, reply);
+
+  assert.equal(reply.statusCode, 501);
+  assert.equal(reply.payload.code, "AUTH_OPERATION_UNSUPPORTED");
+  assert.deepEqual(fastify.logged.map(({ level, message }) => [level, message]), [["info", "AppError 501: not offered"]]);
+});
