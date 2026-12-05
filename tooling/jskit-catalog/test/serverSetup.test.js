@@ -84,7 +84,7 @@ test("jskit check accepts the foundation patterns' servers, and a server that se
   }
 });
 
-test("jskit check names a server.js that sends files with reply.sendFile() itself, which no browser keeps or gets compressed", async () => {
+test("jskit check warns of a server.js that sends files with reply.sendFile() itself, and passes until the next JSKIT release", async () => {
   const server = "import Fastify from \"fastify\";\n" +
     "const app = Fastify({ trustProxy: true });\n" +
     "app.setNotFoundHandler((request, reply) => {\n" +
@@ -92,15 +92,19 @@ test("jskit check names a server.js that sends files with reply.sendFile() itsel
     "  return reply.sendFile(request.url.slice(1), { maxAge: 1000 });\n" +
     "});\n";
   await withServer(server, async (root) => {
-    assert.deepEqual(await findings(root), ["server.js:5 server/web-build-cache"]);
-    const failure = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]).then(() => null, (error) => error);
-    assert.equal(failure?.code, 1);
-    assert.match(failure.stderr, /^server\.js:5 {2}server\/web-build-cache {2}server\.js sends a file with reply\.sendFile\(\).*createWebBuildResponses\(\{ distRoot \}\) from @jskit-ai\/kernel\/server\/http.*\n {2}https:\/\/mobily-enterprises\.github\.io\/jskit-ai\/guide\/framework\/speed-pass#serving-the-build$/mu);
+    const result = await checkServerSetup({ projectRoot: root });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.findings, []);
+    assert.deepEqual(result.warnings.map(({ file, line, rule }) => `${file}:${line} ${rule}`), ["server.js:5 server/web-build-cache"]);
+    // The exit code stays 0, and the report names the fix, the guide and the release it starts failing in.
+    const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]);
+    assert.match(stdout, /^server\.js:5 {2}server\/web-build-cache {2}warning: server\.js sends a file with reply\.sendFile\(\).*createWebBuildResponses\(\{ distRoot \}\) from @jskit-ai\/kernel\/server\/http.* It warns in this JSKIT release and fails from the next one\.\n {2}https:\/\/mobily-enterprises\.github\.io\/jskit-ai\/guide\/framework\/speed-pass#serving-the-build$/mu);
   });
   const sent = server.replace("app.setNotFoundHandler(", "const webBuild = createWebBuildResponses({ distRoot });\napp.setNotFoundHandler(")
     .replace("return reply.sendFile(", "return webBuild.sendFile(reply, ");
   await withServer(sent, async (root) => {
-    assert.deepEqual(await findings(root), []);
+    const result = await checkServerSetup({ projectRoot: root });
+    assert.deepEqual([...result.findings, ...result.warnings], []);
   });
 });
 

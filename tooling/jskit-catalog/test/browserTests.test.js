@@ -567,16 +567,22 @@ http.createServer((request, response) => {
 }).listen(Number(process.env.PORT), process.env.HOST);
 `;
 
-test("a local run stops before its tests when the app server sends its web build for browsers to fetch again, naming the fix", async () => {
+test("a local run warns, naming the fix, when the app server sends its web build for browsers to fetch again, and goes on until the next JSKIT release", async () => {
   await withProject({ ...LAUNCHER_APP, "server.mjs": REVALIDATING_SERVER }, async (root) => {
     const basePort = await freeConsecutivePorts(1);
     const launcher = launchServers(root, basePort, 1);
-    assert.equal(await exitOf(launcher.child), 1);
-    assert.match(launcher.errors, /^\/: Cache-Control is missing/mu);
-    assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: Cache-Control is "public, max-age=0"/mu);
-    assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: sent uncompressed/mu);
-    assert.match(launcher.errors, /createWebBuildResponses\(\{ distRoot \}\)/u);
-    assert.equal(await answers(basePort), false);
+    try {
+      await waitForReady(launcher.child);
+      assert.match(launcher.errors, /^\[browser-tests\] warning: the app server does not send its web build as browsers should keep it; this warns in this JSKIT release and fails from the next one:$/mu);
+      assert.match(launcher.errors, /^\/: Cache-Control is missing/mu);
+      assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: Cache-Control is "public, max-age=0"/mu);
+      assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: sent uncompressed/mu);
+      assert.match(launcher.errors, /createWebBuildResponses\(\{ distRoot \}\)/u);
+      assert.equal(await answers(basePort), true);
+    } finally {
+      launcher.child.kill("SIGTERM");
+      assert.equal(await exitOf(launcher.child), 143);
+    }
   });
 });
 
