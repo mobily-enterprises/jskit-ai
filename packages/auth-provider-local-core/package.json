@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-local-core",
-  "version": "0.2.62",
+  "version": "0.2.63",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -12,7 +12,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/auth-pass": "0.1.20",
+    "@jskit-ai/auth-pass": "0.1.21",
     "jose": "6.2.12",
     "openid-client": "6.8.8"
   },
@@ -75,7 +75,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.52",
-    "@jskit-ai/kernel": "0.2.46"
+    "@jskit-ai/auth-core": "0.2.53",
+    "@jskit-ai/kernel": "0.2.47"
   }
 }

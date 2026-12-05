@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-web",
-  "version": "0.2.87",
+  "version": "0.2.88",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -38,16 +38,16 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/auth-pass": "0.1.20",
+    "@jskit-ai/auth-pass": "0.1.21",
     "uqr": "0.1.3"
   },
   "peerDependencies": {
     "@capgo/capacitor-native-biometric": "^9.0.0",
     "@capgo/capacitor-social-login": "^9.0.0",
-    "@jskit-ai/auth-core": "0.2.52",
-    "@jskit-ai/http-runtime": "0.2.48",
-    "@jskit-ai/kernel": "0.2.46",
-    "@jskit-ai/shell-web": "0.2.78",
+    "@jskit-ai/auth-core": "0.2.53",
+    "@jskit-ai/http-runtime": "0.2.49",
+    "@jskit-ai/kernel": "0.2.47",
+    "@jskit-ai/shell-web": "0.2.79",
     "@tanstack/vue-query": "^5.90.5",
     "pinia": "^4.0.3",
     "vue": "^3.5.44",

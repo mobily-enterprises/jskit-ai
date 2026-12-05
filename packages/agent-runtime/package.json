@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/agent-runtime",
-  "version": "0.1.69",
+  "version": "0.1.70",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -11,12 +11,12 @@
   },
   "dependencies": {
     "@jskit-ai/agent": "0.1.9",
-    "@jskit-ai/resource-core": "0.1.237",
+    "@jskit-ai/resource-core": "0.1.238",
     "zod": "^4.6.7"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.305",
-    "@jskit-ai/resource-runtime": "0.2.72"
+    "@jskit-ai/database-runtime": "0.1.306",
+    "@jskit-ai/resource-runtime": "0.2.73"
   },
   "description": "Opt-in parts of the agent: its own tables (saved runs, goals, summaries, commands) and coding tools (files, commands in gVisor or a local process, to-do list, notes, goals, asking the person). PostgreSQL.",
   "jskit": {

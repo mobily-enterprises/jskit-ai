@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/users-core",
-  "version": "0.2.91",
+  "version": "0.2.92",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -19,10 +19,10 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.237",
-    "@jskit-ai/resource-crud-core": "0.1.240",
-    "@jskit-ai/storage-runtime": "0.1.292",
-    "@jskit-ai/uploads-runtime": "0.2.46",
+    "@jskit-ai/resource-core": "0.1.238",
+    "@jskit-ai/resource-crud-core": "0.1.241",
+    "@jskit-ai/storage-runtime": "0.1.293",
+    "@jskit-ai/uploads-runtime": "0.2.47",
     "json-rest-schema": "^1.0.20"
   },
   "description": "Users/account runtime plus HTTP routes for account features.",
@@ -205,10 +205,10 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.52",
-    "@jskit-ai/database-runtime": "0.1.305",
-    "@jskit-ai/http-runtime": "0.2.48",
-    "@jskit-ai/kernel": "0.2.46",
-    "@jskit-ai/resource-runtime": "0.2.72"
+    "@jskit-ai/auth-core": "0.2.53",
+    "@jskit-ai/database-runtime": "0.1.306",
+    "@jskit-ai/http-runtime": "0.2.49",
+    "@jskit-ai/kernel": "0.2.47",
+    "@jskit-ai/resource-runtime": "0.2.73"
   }
 }

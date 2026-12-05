@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/http-web",
-  "version": "0.2.89",
+  "version": "0.2.90",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -50,13 +50,13 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/resource-crud-core": "0.1.240"
+    "@jskit-ai/resource-crud-core": "0.1.241"
   },
   "peerDependencies": {
-    "@jskit-ai/http-runtime": "0.2.48",
-    "@jskit-ai/kernel": "0.2.46",
-    "@jskit-ai/realtime": "0.2.82",
-    "@jskit-ai/shell-web": "0.2.78",
+    "@jskit-ai/http-runtime": "0.2.49",
+    "@jskit-ai/kernel": "0.2.47",
+    "@jskit-ai/realtime": "0.2.83",
+    "@jskit-ai/shell-web": "0.2.79",
     "@tanstack/vue-query": "^5.90.5",
     "vue": "^3.5.13",
     "vue-router": "^5.0.4",
