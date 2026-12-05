@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/workspaces-core",
-  "version": "0.2.96",
+  "version": "0.2.97",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -26,7 +26,7 @@
   "dependencies": {
     "@jskit-ai/resource-core": "0.1.241",
     "@jskit-ai/resource-crud-core": "0.1.244",
-    "@jskit-ai/users-core": "0.2.96",
+    "@jskit-ai/users-core": "0.2.97",
     "json-rest-schema": "^1.0.20"
   },
   "description": "Workspace tenancy runtime plus HTTP routes, role catalog, and workspace config scaffolding.",
@@ -222,7 +222,7 @@
   "peerDependencies": {
     "@jskit-ai/auth-core": "0.2.56",
     "@jskit-ai/database-runtime": "0.1.309",
-    "@jskit-ai/http-runtime": "0.2.52",
+    "@jskit-ai/http-runtime": "0.2.53",
     "@jskit-ai/kernel": "0.2.50",
     "@jskit-ai/resource-runtime": "0.2.77"
   }

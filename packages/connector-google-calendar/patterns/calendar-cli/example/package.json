@@ -7,8 +7,8 @@
     "db:migrate:status": "knex --knexfile ./knexfile.js migrate:list"
   },
   "dependencies": {
-    "@jskit-ai/connectors-core": "0.2.81",
-    "@jskit-ai/connector-google-calendar": "0.2.81",
+    "@jskit-ai/connectors-core": "0.2.82",
+    "@jskit-ai/connector-google-calendar": "0.2.82",
     "@jskit-ai/database-runtime": "0.1.309",
     "@jskit-ai/database-runtime-mysql": "0.1.307",
     "@jskit-ai/kernel": "0.2.50",
