@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/resource-runtime",
-  "version": "0.2.75",
+  "version": "0.2.76",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -16,8 +16,8 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.239",
-    "@jskit-ai/resource-crud-core": "0.1.242",
+    "@jskit-ai/resource-core": "0.1.240",
+    "@jskit-ai/resource-crud-core": "0.1.243",
     "json-rest-api": "3.3.5"
   },
   "description": "The resource runtime: features own their tables through it and read and write them with scoped handles on json-rest-api.",
@@ -69,7 +69,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.307",
-    "@jskit-ai/kernel": "0.2.48"
+    "@jskit-ai/database-runtime": "0.1.308",
+    "@jskit-ai/kernel": "0.2.49"
   }
 }
