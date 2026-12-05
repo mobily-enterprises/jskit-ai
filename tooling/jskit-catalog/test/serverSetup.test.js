@@ -97,7 +97,9 @@ test("jskit check names a server.js that sends files with reply.sendFile() itsel
     assert.equal(failure?.code, 1);
     assert.match(failure.stderr, /^server\.js:5 {2}server\/web-build-cache {2}server\.js sends a file with reply\.sendFile\(\).*createWebBuildResponses\(\{ distRoot \}\) from @jskit-ai\/kernel\/server\/http.*\n {2}https:\/\/mobily-enterprises\.github\.io\/jskit-ai\/guide\/framework\/speed-pass#serving-the-build$/mu);
   });
-  await withServer(server.replace("reply.sendFile(", "webBuild.sendFile(reply, "), async (root) => {
+  const sent = server.replace("app.setNotFoundHandler(", "const webBuild = createWebBuildResponses({ distRoot });\napp.setNotFoundHandler(")
+    .replace("return reply.sendFile(", "return webBuild.sendFile(reply, ");
+  await withServer(sent, async (root) => {
     assert.deepEqual(await findings(root), []);
   });
 });

@@ -6,3 +6,4 @@ export { createActionRouteScope } from "./lib/actionRouteScope.js";
 export { registerRedirectHosts } from "./redirectHosts.js";
 export { registerSecurityHeaders } from "./securityHeaders.js";
 export { resolveTrustedProxies } from "./trustedProxies.js";
+export { createWebBuildResponses } from "./webBuild.js";

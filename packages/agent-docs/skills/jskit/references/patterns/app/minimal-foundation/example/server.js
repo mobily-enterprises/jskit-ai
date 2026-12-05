@@ -1,6 +1,10 @@
 import Fastify from "fastify";
 import SerializerSelector from "@fastify/fast-json-stringify-compiler";
-import { createCachedResponseSerializerFactory, resolveTrustedProxies } from "@jskit-ai/kernel/server/http";
+import {
+  createCachedResponseSerializerFactory,
+  createWebBuildResponses,
+  resolveTrustedProxies
+} from "@jskit-ai/kernel/server/http";
 import fastifyStatic from "@fastify/static";
 import { buildLoggerOptions } from "./server/lib/loggerOptions.js";
 import { resolveRuntimeEnv } from "./server/lib/runtimeEnv.js";
@@ -23,10 +27,6 @@ import { surfaceRuntime } from "./server/lib/surfaceRuntime.js";
 /** @typedef {import("@jskit-ai/kernel/server/types").RuntimeEnv} RuntimeEnv */
 
 const SPA_INDEX_FILE = "index.html";
-// Vite names each built file under assets/ after its content (`index-BxY3kz9a.js`), so a browser may keep one for good:
-// a new build references new names. index.html and unhashed files are revalidated on every load.
-const HASHED_ASSET = /^assets\/(?:.+\/)?[^/]+-[\w-]{8}\.[a-z0-9]+$/u;
-const HASHED_ASSET_CACHE = Object.freeze({ maxAge: 365 * 24 * 60 * 60 * 1000, immutable: true });
 const STATIC_GLOBAL_UI_PATHS = Object.freeze([
   "/assets",
   "/favicon.svg",
@@ -113,6 +113,8 @@ async function createServer({ runtimeEnv }) {
   const distRoot = path.resolve(appRoot, "dist");
   const hasWebBuild = existsSync(path.resolve(distRoot, SPA_INDEX_FILE));
   const spaDocument = hasWebBuild ? readFileSync(path.resolve(distRoot, SPA_INDEX_FILE), "utf8") : "";
+  // Content-hashed files kept for good and compressed, the page revalidated on every load.
+  const webBuild = createWebBuildResponses({ distRoot });
   const runtime = await createInstalledRuntime({
     appRoot,
     profile: resolveRuntimeProfileFromSurface({
@@ -164,9 +166,7 @@ async function createServer({ runtimeEnv }) {
     if (hasFileExtension(pathname)) {
       const staticFilePath = toStaticFilePath(pathname);
       if (hasWebBuild && staticFilePath && canServeStaticFile(distRoot, staticFilePath)) {
-        return HASHED_ASSET.test(staticFilePath)
-          ? reply.sendFile(staticFilePath, HASHED_ASSET_CACHE)
-          : reply.sendFile(staticFilePath);
+        return webBuild.sendFile(reply, staticFilePath);
       }
       return reply.code(404).send({
         message: `Route ${method}:${pathname} not found`,
@@ -179,7 +179,7 @@ async function createServer({ runtimeEnv }) {
         error: "Frontend build is not available. Run `npm run build`."
       });
     }
-    return reply.type("text/html; charset=utf-8").send(spaDocument);
+    return webBuild.sendDocument(reply, spaDocument);
   });
 
   app.log.info(

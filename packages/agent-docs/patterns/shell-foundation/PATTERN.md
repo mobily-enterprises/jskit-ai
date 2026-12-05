@@ -49,6 +49,12 @@ not convert those choices into a generator questionnaire.
 - If the application adds a production service worker, never cache Vite
   development paths. Cache JavaScript and CSS only through content-hashed
   `/assets/` URLs.
+- `server.js` sends the web build through `createWebBuildResponses({ distRoot })`
+  from `@jskit-ai/kernel/server/http`, never `reply.sendFile()` itself: its
+  `sendFile(reply, path)` keeps each content-hashed file under `assets/` for a
+  year, immutable, and compresses it with brotli or gzip; its
+  `sendDocument(reply, document)` sends the page with `Cache-Control: no-cache`
+  ([Serving the build](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/agent-docs/site/guide/framework/speed-pass.md#serving-the-build)).
 - Keep `packages/main` as composition and light glue, not a feature dumping
   ground.
 - Declare `packages/*` as an npm workspace and depend on app-local packages by

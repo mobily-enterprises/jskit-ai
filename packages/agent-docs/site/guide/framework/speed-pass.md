@@ -82,6 +82,45 @@ time from click to result on the production build, cold and warm. Keep a
 request count in the spec that reaches the screen, as a count, never as a
 time.
 
+## Serving the build
+
+A page load asks the server for the page and every file of the build it
+names: often more than eighty scripts and stylesheets. Vite names each file
+under `dist/assets/` after its content (`index-BxY3kz9a.js`), and a new build
+names new files, so a browser keeps those files for good and asks again only
+for the page. An app's `server.js` sends the build through the kernel's
+`createWebBuildResponses({ distRoot })` from `@jskit-ai/kernel/server/http`,
+as the foundations' `example/server.js` does:
+
+- `sendFile(reply, path)` sends a file of `dist/`, which the app registers
+  `@fastify/static` on. A content-hashed file under `assets/` answers
+  `Cache-Control: public, max-age=31536000, immutable`, and a hashed script,
+  stylesheet or other text over 1 KB is sent compressed with brotli or gzip,
+  whichever the browser accepts (`Vary: Accept-Encoding`), each file
+  compressed once per server process. Any other file is revalidated on each
+  load.
+- `sendDocument(reply, document)` sends the page, `dist/index.html`'s text,
+  with `Cache-Control: no-cache`, so every load asks whether a new build
+  replaced it. The page stays uncompressed: the server adds the app
+  environment's tag to it as it sends it.
+
+Two checks keep it so:
+
+- Every local browser run, once its servers answer, asks the first one for
+  `/` and for each content-hashed file that page names, as a browser that
+  accepts brotli and gzip would, and stops before its tests, naming the file
+  and the fix, when the page is not revalidated (`no-cache`, `no-store`, or
+  `max-age=0` with `must-revalidate`), when a hashed file is kept for less than
+  a year or without `immutable`, or when a script, stylesheet or other text
+  over 1 KB is sent uncompressed. It asks the app's own server, serving the
+  build the run made, so it checks what browsers will get.
+- Plain `jskit check` names each `reply.sendFile()` call in `server.js`
+  (`server/web-build-cache`): send the build with `createWebBuildResponses()`
+  instead.
+
+A spec that mocks requests with `page.route()` turns Playwright's HTTP cache
+off, so it still fetches every file on each navigation.
+
 ## Server speed
 
 ### Measure

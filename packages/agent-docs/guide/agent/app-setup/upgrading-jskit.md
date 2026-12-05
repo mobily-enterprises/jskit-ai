@@ -483,16 +483,18 @@ application:
 
 ## Cache built assets for good
 
-The foundations' `server.js` serves each content-hashed file under
-`dist/assets/` with `Cache-Control: public, max-age=31536000, immutable`, so a
-page load no longer revalidates every script and stylesheet the build made;
-`index.html` and unhashed files are still revalidated on every load. An
-application copies `HASHED_ASSET`, `HASHED_ASSET_CACHE` and the
-`reply.sendFile()` choice from its foundation's `example/server.js` into its
-own `server.js`, with the browser test "built assets are kept for good and the
-page itself is revalidated" from `example/tests/e2e/startup.spec.ts`. A spec
-that mocks requests with `page.route()` turns Playwright's HTTP cache off, so
-it still fetches every asset on each navigation.
+An application sends its web build through the kernel's
+`createWebBuildResponses({ distRoot })` from `@jskit-ai/kernel/server/http`,
+as its foundation's `example/server.js` does: its `sendFile(reply, path)` in
+place of each `reply.sendFile()` call, and its `sendDocument(reply, document)`
+for the page, replacing any `HASHED_ASSET` and `HASHED_ASSET_CACHE` copied from
+an earlier foundation. Content-hashed files under `dist/assets/` are then kept
+for good and sent compressed, and the page is revalidated on every load.
+[Serving the build](/guide/framework/speed-pass#serving-the-build) says what
+each sends, and the two checks that hold an app to it: a local browser run
+stops when the app's server sends its build any other way, and plain
+`jskit check` names a `reply.sendFile()` call in `server.js`
+(`server/web-build-cache`).
 
 ## Sign each browser worker in once
 

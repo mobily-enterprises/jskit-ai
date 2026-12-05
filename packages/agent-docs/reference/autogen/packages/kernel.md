@@ -860,6 +860,7 @@ Exports
 - `registerRedirectHosts`
 - `registerSecurityHeaders`
 - `resolveTrustedProxies`
+- `createWebBuildResponses`
 
 ### `server/http/lib/actionRouteScope.js`
 Exports
@@ -998,6 +999,13 @@ Local functions
 - `isProxyRange(entry)`
 - `listEntries(setting)`
 - `resolveEdgeAddresses(env)`
+
+### `server/http/webBuild.js`
+Exports
+- `createWebBuildResponses({ distRoot })`
+- `type FastifyReply`
+Local functions
+- `acceptedEncoding(header)`
 
 ### `server/i18n.js`
 Exports

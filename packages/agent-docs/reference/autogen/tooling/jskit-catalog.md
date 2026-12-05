@@ -54,6 +54,7 @@ Local functions
 - `answers(host, port)`
 - `refuseBusyPorts(host, ports)`
 - `waitUntilReady(url, server, name)`
+- `checkServedBuild(baseUrl)`
 - `running(server)`
 - `delay(ms)`
 - `processTree(pid)`
@@ -513,6 +514,7 @@ Exports
 Local functions
 - `fastifyNames(code)`
 - `fastifyCalls({ code, masked, position })`
+- `sendFileCalls({ masked, position })`
 
 ### `scripts/store-purchases.mjs`
 Exports
@@ -746,3 +748,14 @@ Local functions
 - `toPosix(file)`
 - `listVerify({ projectRoot, config, words, env, listPart, print, printError })`
 - `parseCommits(argv)`
+
+### `scripts/web-build-serving.mjs`
+Exports
+- `checkWebBuildServing({ baseUrl })`
+- `formatWebBuildServingReport(result)`
+Local functions
+- `directives(cacheControl)`
+- `quoted(cacheControl)`
+- `pageFinding(cacheControl)`
+- `hashedFiles(page, baseUrl)`
+- `fileFindings(baseUrl, file)`

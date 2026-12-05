@@ -42,7 +42,7 @@ test("built assets are kept for good and the page itself is revalidated", async 
   });
   const document = await page.goto("/home");
   await page.waitForLoadState("load");
-  expect(document?.headers()["cache-control"] ?? "").not.toContain("immutable");
+  expect(document?.headers()["cache-control"]).toBe("no-cache");
   expect(assets.length).toBeGreaterThan(0);
   expect(new Set(assets)).toEqual(new Set(["public, max-age=31536000, immutable"]));
 });
