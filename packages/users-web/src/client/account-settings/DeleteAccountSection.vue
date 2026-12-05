@@ -9,8 +9,12 @@ import { useDeleteAccount } from "../composables/useDeleteAccount.js";
 import { useJskitText } from "../i18n.js";
 
 // Deleting the signed-in person's own account, from the account settings (App Store guideline 5.1.1(v)); its steps are
-// useDeleteAccount's. A store subscription is the store's to cancel. Place it at `account-settings:sections` as
-// `users.web.account.delete`, with value "delete-account".
+// useDeleteAccount's. A store subscription is the store's to cancel, which a notice says with links to each store's
+// subscriptions, unless the placement's props say the app sells none (`storeSubscriptions: false`). Place it at
+// `account-settings:sections` as `users.web.account.delete`, with value "delete-account".
+const props = defineProps({
+  storeSubscriptions: { type: Boolean, default: true }
+});
 const { t } = useJskitText();
 const launch = useAuthOAuthLaunchClient();
 const errorRuntime = useShellWebErrorRuntime();
@@ -40,7 +44,7 @@ const STORE_SUBSCRIPTIONS = Object.freeze({
 <template>
   <div class="delete-account-section">
     <p class="text-body-medium mb-4">{{ t("jskit.users.deleteAccount.explain") }}</p>
-    <v-alert type="info" variant="tonal" class="mb-4">
+    <v-alert v-if="props.storeSubscriptions" type="info" variant="tonal" class="mb-4">
       {{ t("jskit.users.deleteAccount.subscriptions") }}
       <div class="mt-2">
         <a :href="STORE_SUBSCRIPTIONS.apple" target="_blank" rel="noopener" class="mr-4">{{ t("jskit.users.deleteAccount.appleSubscriptions") }}</a>

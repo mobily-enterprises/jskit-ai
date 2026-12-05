@@ -35,10 +35,10 @@ globalThis.__deleteAccountTest = {
   SecondFactorDialog: defineComponent({ props: { open: Boolean }, setup: (props) => () => h("aside", { "data-second-factor": String(props.open) }) })
 };
 
-async function render(state, app) {
+async function render(state, app, props = {}) {
   globalThis.__deleteAccountTest.state = state;
   const DeleteAccountSection = await importView();
-  const root = createSSRApp({ render: () => h(DeleteAccountSection) });
+  const root = createSSRApp({ render: () => h(DeleteAccountSection, props) });
   for (const [name, component] of Object.entries(app)) root.component(name, component);
   return renderToString(root);
 }
@@ -79,4 +79,9 @@ test("while the account is being deleted Confirm stays focusable, reads Deleting
 test("the authenticator code dialog follows the step-up's open state", async () => {
   assert.match(await render(deletion({ open: true }), VUETIFY), /data-second-factor="true"/u);
   assert.match(await render(deletion({ open: false }), VUETIFY), /data-second-factor="false"/u);
+});
+
+test("the store subscriptions notice shows unless the placement says the app sells none (storeSubscriptions: false)", async () => {
+  assert.match(await render(deletion(), VUETIFY), /apps\.apple\.com\/account\/subscriptions/u);
+  assert.doesNotMatch(await render(deletion(), VUETIFY, { storeSubscriptions: false }), /subscriptions/u);
 });

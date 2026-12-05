@@ -69,7 +69,8 @@ field questionnaires, generated-file markers, migration copies, or receipts.
 People delete their own account from the account settings, as the App Store requires of an app that lets them make
 one (guideline 5.1.1(v)). Place `users-web`'s section, `users.web.account.delete`, at `account-settings:sections` with
 `value: "delete-account"`; it is two taps from the account screen, and it says that a subscription bought in the App
-Store or Google Play is the store's to cancel, linking the stores' subscription pages.
+Store or Google Play is the store's to cancel, linking the stores' subscription pages. An app that sells no
+subscriptions leaves that notice out with `storeSubscriptions: false` in the placement's `props`.
 
 `DELETE /api/account` (`settings.security.account.delete`, the signed-in person only) deletes the account once they
 prove it is them:

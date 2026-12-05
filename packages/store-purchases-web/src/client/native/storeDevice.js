@@ -13,7 +13,7 @@ const NATIVE_PURCHASES = "NativePurchases";
  * @property {boolean} available
  * @property {"ios" | "android" | "web"} platform
  * @property {(products: ReadonlyArray<import("../types.js").StoreProduct>) => Promise<ReadonlyArray<import("../types.js").StoreOffer>>} offers
- * @property {(product: import("../types.js").StoreProduct, accountToken: string) => Promise<import("../types.js").StoreTransaction>} purchase
+ * @property {(product: import("../types.js").StoreProduct, accountToken: string) => Promise<import("../types.js").StoreTransaction | null>} purchase null when the person closed the store's sheet
  * @property {(transactionId: string) => Promise<void>} finish
  * @property {() => Promise<ReadonlyArray<import("../types.js").StoreTransaction>>} restore
  * @property {(handler: (transaction: import("../types.js").StoreTransaction) => void) => () => void} onTransaction
@@ -86,8 +86,13 @@ function createStoreDevice({ plugin, platform }) {
     return Object.freeze(found);
   }
 
-  /** Buys a product with the server's intent as the account token; answers what the server confirms. */
+  /**
+   * Buys a product with the server's intent as the account token; answers what the server confirms, or null when the
+   * person closed the store's sheet: @capgo/native-purchases rejects that with "User cancelled" on iOS and the code
+   * USER_CANCELED on Android.
+   */
   async function purchase(product, accountToken) {
+    let cancelled = false;
     const transaction = await storeCall(async () => {
       await plugin.configure({ autoFinishTransactions: false });
       return plugin.purchaseProduct({
@@ -96,9 +101,13 @@ function createStoreDevice({ plugin, platform }) {
         appAccountToken: accountToken,
         isConsumable: false,
         autoAcknowledgePurchases: false
+      }).catch((error) => {
+        if (error?.code !== "USER_CANCELED" && error?.message !== "User cancelled") throw error;
+        cancelled = true;
+        return null;
       });
     }, "jskit.storePurchases.device.purchaseUnfinished");
-    return transactionOf(transaction);
+    return cancelled ? null : transactionOf(transaction);
   }
 
   /** Finishes an iOS transaction once the server granted it; Android's the server acknowledged itself. */

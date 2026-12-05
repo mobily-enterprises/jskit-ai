@@ -6,7 +6,8 @@ App Store and Google Play purchases inside a JSKIT app built with `@jskit-ai/mob
 with its store, records it and grants it, and the phone finishes it only after that.
 
 `client.store-purchases`: `offers()` (the products with the store's own title and price), `buy({ productId, subjectId })`
-(the server's intent first, then the store's purchase with it as the account token, then the server's confirmation),
-and `restore()`. Transactions the store delivers itself (renewals, Ask to Buy approvals) are confirmed as they arrive.
+(the server's intent first, then the store's purchase with it as the account token, then the server's confirmation, or
+`{ status: "cancelled" }` when the person closed the store's sheet, which a screen need not mention), and `restore()`.
+Products that failed to load (offline) are asked for again on the next try. Transactions the store delivers itself (renewals, Ask to Buy approvals) are confirmed as they arrive.
 `useStoreProducts(storePurchases)` loads the offers for a screen. On the web it answers that purchases are made in the
 app; the web pays through `@jskit-ai/payments-web`.

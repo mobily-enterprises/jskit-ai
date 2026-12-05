@@ -83,15 +83,42 @@ test("offers show the store's own prices; restoring confirms each purchase again
   assert.equal(createStoreDevice({ plugin: null, platform: "ios" }).available, false);
 });
 
-test("a store sheet that fails or is closed, a failed restore and prices that don't load say so in the person's words", async () => {
+test("a store sheet that fails, a failed restore and prices that don't load say so in the person's words", async () => {
   const plugin = {
     ...fakeNativePurchases({}),
     async getProducts() { throw new Error("BillingClient: SERVICE_UNAVAILABLE"); },
-    async purchaseProduct() { throw new Error("USER_CANCELED (code 1)"); },
+    async purchaseProduct() { throw Object.assign(new Error("Item unavailable"), { code: "ITEM_UNAVAILABLE" }); },
     async restorePurchases() { throw new Error("SKErrorDomain error 0."); }
   };
   const device = createStoreDevice({ plugin, platform: "android" });
   await assert.rejects(device.offers(PRODUCTS), { message: "The store's prices didn't load. Check the connection, then try again." });
   await assert.rejects(device.purchase(PRODUCTS[0], "token"), { message: "The store didn't finish the purchase. Try again." });
   await assert.rejects(device.restore(), { message: "The store didn't restore your purchases. Check the connection, then try again." });
+});
+
+test("a purchase the person cancels in the store's sheet answers cancelled, on iOS and Android, and confirms nothing", async () => {
+  // @capgo/native-purchases rejects a cancel with "User cancelled" on iOS and the code USER_CANCELED on Android.
+  for (const [platform, cancelled] of [["ios", new Error("User cancelled")], ["android", Object.assign(new Error("Purchase is not purchased"), { code: "USER_CANCELED" })]]) {
+    const plugin = { ...fakeNativePurchases({}), async purchaseProduct() { throw cancelled; } };
+    const server = fakeServer();
+    const result = await createStorePurchase({ device: createStoreDevice({ plugin, platform }), request: server.request }).buy({ productId: "credits-100", subjectId: "own-1" });
+    assert.deepEqual(result, { status: "cancelled" });
+    assert.deepEqual(server.sent.map(([, path]) => path), ["/api/store-purchases/products", "/api/store-purchases/intents"], "nothing to confirm");
+  }
+});
+
+test("products that failed to load are asked for again on the next try, and kept once they load", async () => {
+  let offline = true;
+  const sent = [];
+  const request = async (path) => {
+    sent.push(path);
+    if (offline) throw new Error("Failed to fetch");
+    return PRODUCTS;
+  };
+  const purchases = createStorePurchase({ device: {}, request });
+  await assert.rejects(purchases.products(), /Failed to fetch/u);
+  offline = false;
+  assert.deepEqual(await purchases.products(), PRODUCTS);
+  await purchases.products();
+  assert.equal(sent.length, 2, "the failure is not kept; the products are");
 });

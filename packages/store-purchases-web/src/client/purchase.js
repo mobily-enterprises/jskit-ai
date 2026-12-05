@@ -16,9 +16,12 @@ const PATHS = Object.freeze({
 function createStorePurchase({ device, request }) {
   let catalogue = null;
 
-  /** The products for sale, read once from the server. */
+  /** The products for sale, read once from the server; a read that failed (offline) is asked for again next time. */
   async function products() {
-    catalogue ??= request(PATHS.PRODUCTS, { method: "GET" });
+    catalogue ??= request(PATHS.PRODUCTS, { method: "GET" }).catch((error) => {
+      catalogue = null;
+      throw error;
+    });
     return catalogue;
   }
 
@@ -32,13 +35,16 @@ function createStorePurchase({ device, request }) {
   }
 
   /**
-   * Buys a product for an account the signed-in person may buy for (`subjectId`, by the web checkout's rule).
+   * Buys a product for an account the signed-in person may buy for (`subjectId`, by the web checkout's rule). Answers
+   * the server's confirmation, or `{ status: "cancelled" }` when the person closed the store's sheet, which a screen
+   * need not mention.
    * @param {{ productId: string, subjectId: string }} input
    */
   async function buy({ productId, subjectId }) {
     const product = (await products()).find((item) => item.id === productId);
     const intent = await request(PATHS.INTENTS, { method: "POST", body: { productId, subjectId } });
-    return confirm(await device.purchase(product, intent.appAccountToken));
+    const transaction = await device.purchase(product, intent.appAccountToken);
+    return transaction ? confirm(transaction) : Object.freeze({ status: "cancelled" });
   }
 
   /** Restores the person's purchases: each confirmed again, which grants nothing twice. */
