@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-core",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -89,15 +89,15 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.236",
+    "@jskit-ai/resource-core": "0.1.237",
     "json-rest-schema": "^1.0.20",
     "web-push": "4.0.0"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.304",
-    "@jskit-ai/http-runtime": "0.2.47",
-    "@jskit-ai/kernel": "0.2.45",
-    "@jskit-ai/resource-runtime": "0.2.71",
-    "@jskit-ai/users-core": "0.2.90"
+    "@jskit-ai/database-runtime": "0.1.305",
+    "@jskit-ai/http-runtime": "0.2.48",
+    "@jskit-ai/kernel": "0.2.46",
+    "@jskit-ai/resource-runtime": "0.2.72",
+    "@jskit-ai/users-core": "0.2.91"
   }
 }

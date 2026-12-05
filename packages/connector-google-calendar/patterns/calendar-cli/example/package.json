@@ -7,11 +7,11 @@
     "db:migrate:status": "knex --knexfile ./knexfile.js migrate:list"
   },
   "dependencies": {
-    "@jskit-ai/connectors-core": "0.2.75",
-    "@jskit-ai/connector-google-calendar": "0.2.75",
-    "@jskit-ai/database-runtime": "0.1.304",
-    "@jskit-ai/database-runtime-mysql": "0.1.302",
-    "@jskit-ai/kernel": "0.2.45",
+    "@jskit-ai/connectors-core": "0.2.76",
+    "@jskit-ai/connector-google-calendar": "0.2.76",
+    "@jskit-ai/database-runtime": "0.1.305",
+    "@jskit-ai/database-runtime-mysql": "0.1.303",
+    "@jskit-ai/kernel": "0.2.46",
     "knex": "^3.1.0"
   }
 }
