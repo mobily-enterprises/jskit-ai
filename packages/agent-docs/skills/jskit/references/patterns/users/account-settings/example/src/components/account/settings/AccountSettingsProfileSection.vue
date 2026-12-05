@@ -48,7 +48,7 @@ const conflictItems = computed(() =>
         <!-- The avatar in a container colour, at the size the person chose, with its actions beside it. -->
         <div class="d-flex flex-wrap align-center ga-4 mb-6">
           <v-avatar :size="profile.avatar.size" color="primary-container" rounded="circle">
-            <v-img v-if="profile.avatar.effectiveUrl" :src="profile.avatar.effectiveUrl" cover />
+            <v-img v-if="profile.avatar.effectiveUrl" alt="" :src="profile.avatar.effectiveUrl" cover />
             <span v-else class="text-title-large">{{ profile.initials.value }}</span>
           </v-avatar>
 

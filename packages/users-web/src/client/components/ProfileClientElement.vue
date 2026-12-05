@@ -19,7 +19,7 @@
           <v-row class="mb-2">
             <v-col cols="12" md="4" class="d-flex flex-column align-center justify-center">
               <v-avatar :size="state.preferencesForm.avatarSize" color="surface-variant" rounded="circle" class="mb-3">
-                <v-img v-if="state.profileAvatar.effectiveUrl" :src="state.profileAvatar.effectiveUrl" cover />
+                <v-img v-if="state.profileAvatar.effectiveUrl" alt="" :src="state.profileAvatar.effectiveUrl" cover />
                 <span v-else class="text-title-large">{{ state.profileInitials }}</span>
               </v-avatar>
               <div class="text-body-small on-surface-variant">
