@@ -41,3 +41,18 @@ test("without the plugin, or off iOS, list answers none", async () => {
   assert.deepEqual(await createLiveActivities({ plugin: null, platform: "ios" }).list(), []);
   assert.deepEqual(await createLiveActivities({ plugin: fakeLiveActivities(), platform: "android" }).list(), []);
 });
+
+test("end takes a dismissal: immediate removes the Lock Screen card at once (a sign-out), after a time keeps it until then", async () => {
+  const ended = [];
+  const plugin = { ...fakeLiveActivities(), async endActivity(options) { ended.push(options); } };
+  const activities = createLiveActivities({ plugin, platform: "ios" });
+  await activities.end("a1");
+  await activities.end("a2", { score: 3 }, { dismissal: "immediate" });
+  await activities.end("a3", undefined, { dismissAt: 1_700_000_060_000 });
+  assert.deepEqual(ended, [
+    { activityId: "a1" },
+    { activityId: "a2", data: { score: 3 }, dismissalPolicy: "immediate" },
+    { activityId: "a3", dismissalPolicy: "after", dismissAfter: 1_700_000_060_000 }
+  ]);
+  await assert.rejects(activities.end("a4", undefined, { dismissal: "later" }), /dismissal is "immediate" or "default"/u);
+});

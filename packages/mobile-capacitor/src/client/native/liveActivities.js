@@ -12,7 +12,10 @@ const LIVE_ACTIVITIES = "CapgoLiveActivities";
  * @property {(activity: { layout: object, dynamicIslandLayout: object, data: Record<string, unknown>, staleAt?: number }) => Promise<string>} start
  *   Answers the activity's id.
  * @property {(id: string, data: Record<string, unknown>) => Promise<void>} update
- * @property {(id: string, data?: Record<string, unknown>) => Promise<void>} end
+ * @property {(id: string, data?: Record<string, unknown>, options?: { dismissal?: "immediate" | "default", dismissAt?: number }) => Promise<void>} end
+ *   Ends an activity with its last data. iOS keeps an ended card on the Lock Screen for a while (`dismissal:
+ *   "default"`); `dismissal: "immediate"` removes it at once, as at sign-out, and `dismissAt` (milliseconds since the
+ *   epoch) keeps it until then.
  * @property {() => Promise<ReadonlyArray<LiveActivity>>} list Every activity the app has running, push token or not: after
  *   the page reloads (an app restart, a live update of the web bundle) the app finds the ones it started, to end the stale.
  * @property {() => Promise<ReadonlyArray<{ id: string, pushToken: string }>>} pushTokens The running activities' push
@@ -59,8 +62,12 @@ function createLiveActivities({ plugin, platform }) {
     return plugin.updateActivity({ activityId: id, data });
   }
 
-  function end(id, data) {
-    return plugin.endActivity({ activityId: id, ...(data ? { data } : {}) });
+  async function end(id, data, { dismissal, dismissAt } = {}) {
+    if (dismissal !== undefined && dismissal !== "immediate" && dismissal !== "default") {
+      throw new TypeError(`A Live Activity's dismissal is "immediate" or "default", not ${JSON.stringify(dismissal)}; dismissAt sets a time.`);
+    }
+    const policy = dismissAt !== undefined ? { dismissalPolicy: "after", dismissAfter: Number(dismissAt) } : dismissal ? { dismissalPolicy: dismissal } : {};
+    return plugin.endActivity({ activityId: id, ...(data ? { data } : {}), ...policy });
   }
 
   async function list() {

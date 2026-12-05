@@ -23,7 +23,8 @@ function startAppSessionInsideApp(mobile) {
       server: mobile.config.appId || "jskit-app",
       biometric: mobile.config.auth.biometricUnlock
     }),
-    client: createHttpClient({ appCredentials: TOKENLESS_APP_CREDENTIALS, csrf: { enabled: false } })
+    client: createHttpClient({ appCredentials: TOKENLESS_APP_CREDENTIALS, csrf: { enabled: false } }),
+    serverAddress: mobile.config.apiBaseUrl
   }));
 }
 

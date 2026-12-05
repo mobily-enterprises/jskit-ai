@@ -19,10 +19,12 @@ const TOKENLESS_APP_CREDENTIALS = Object.freeze({
 });
 
 /**
- * @param {{ secureStore: ReturnType<typeof import("../native/secureStore.js").createSecureStore>, client: { request: Function } }} options
- *   `client` sends the store's own calls, made with TOKENLESS_APP_CREDENTIALS.
+ * @param {{ secureStore: ReturnType<typeof import("../native/secureStore.js").createSecureStore>, client: { request: Function }, serverAddress?: string }} options
+ *   `client` sends the store's own calls, made with TOKENLESS_APP_CREDENTIALS. `serverAddress` is the app's server
+ *   (config.mobile.apiBaseUrl): its origin is the one address besides a server path the token goes to.
  */
-function createAppTokenStore({ secureStore, client }) {
+function createAppTokenStore({ secureStore, client, serverAddress = "" }) {
+  const serverOrigin = serverAddress ? new URL(serverAddress).origin : "";
   let accessToken = "";
   let refreshToken = "";
   let refreshing = null;
@@ -85,6 +87,7 @@ function createAppTokenStore({ secureStore, client }) {
 
   return Object.freeze({
     active: true,
+    serverOrigin,
     authorization,
     refresh,
     save,

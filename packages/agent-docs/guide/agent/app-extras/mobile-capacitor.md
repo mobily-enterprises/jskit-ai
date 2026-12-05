@@ -139,7 +139,9 @@ without its plugin:
   activity with push-core's `updateLiveActivity`. `list()` answers every
   activity the app has running (`{ id, state, startedAt, data, pushToken }`),
   so after the page reloads (an app restart, a live update) the app finds the
-  ones it started and ends the stale ones.
+  ones it started and ends the stale ones. `end(id, data, { dismissal:
+  "immediate" })` removes the Lock Screen card at once (at sign-out, say);
+  `dismissAt` keeps it until a time, and by default iOS keeps it a while.
 - `mobile.appShortcuts` (`@capawesome/capacitor-app-shortcuts@^8.0.3`): the
   icon's actions, each naming one of the app's paths, which a tap opens.
 

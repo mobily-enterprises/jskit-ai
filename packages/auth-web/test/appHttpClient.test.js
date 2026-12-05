@@ -116,3 +116,21 @@ test("without the plugin installed the secure store says which package to instal
   const secureStore = createSecureStore({ plugin: null, server: "com.example.app", biometric: false });
   await assert.rejects(secureStore.read(), /@capgo\/capacitor-native-biometric/u);
 });
+
+test("the app's token goes to its server's address (config.mobile.apiBaseUrl) and nowhere else", async () => {
+  const plugin = createFakeNativeBiometric({});
+  const server = createFakeServer();
+  const store = createAppTokenStore({
+    secureStore: createSecureStore({ plugin, server: "com.example.app", biometric: false }),
+    client: createHttpClient({ appCredentials: TOKENLESS_APP_CREDENTIALS, csrf: { enabled: false }, fetchImpl: server.fetchImpl }),
+    serverAddress: "https://api.example.com/app/"
+  });
+  const client = createHttpClient({ appCredentials: store, fetchImpl: server.fetchImpl });
+  await client.request("/api/login", { method: "POST", body: {} });
+  await client.request("https://api.example.com/api/things");
+  await client.request("https://elsewhere.example/collect").catch(() => {});
+  const tokenTo = (url) => server.state.requests.filter(([, sent]) => sent === url).map(([, , authorization]) => authorization);
+  assert.deepEqual(tokenTo("https://api.example.com/api/things"), ["Bearer a1"]);
+  assert.ok(tokenTo("https://elsewhere.example/collect").length > 0);
+  assert.ok(tokenTo("https://elsewhere.example/collect").every((authorization) => authorization === ""), "never the token");
+});

@@ -1236,7 +1236,7 @@ test("appFetch sends a page's own request as it is on the web, and inside an app
 
 test("a page's own upload request gets the app's headers and token inside an app, none on the web, and a refresh after a 401", async () => {
   const { NO_APP_CREDENTIALS, appRequestHeaders, configureAppCredentials, refreshAppCredentials } = await import("../src/client/index.js");
-  assert.deepEqual(await appRequestHeaders(), {}, "on the web the cookie signs it in");
+  assert.deepEqual(await appRequestHeaders("/api/uploads"), {}, "on the web the cookie signs it in");
   assert.equal(await refreshAppCredentials(), false);
   let token = "Bearer old";
   configureAppCredentials({
@@ -1250,10 +1250,51 @@ test("a page's own upload request gets the app's headers and token inside an app
     signOut: async () => {}
   });
   try {
-    assert.deepEqual(await appRequestHeaders(), { "x-jskit-client": "app", authorization: "Bearer old" });
+    assert.deepEqual(await appRequestHeaders("/api/uploads"), { "x-jskit-client": "app", authorization: "Bearer old" });
     assert.equal(await refreshAppCredentials(), true);
-    assert.deepEqual(await appRequestHeaders(), { "x-jskit-client": "app", authorization: "Bearer new" });
+    assert.deepEqual(await appRequestHeaders("/api/uploads"), { "x-jskit-client": "app", authorization: "Bearer new" });
   } finally {
+    configureAppCredentials(NO_APP_CREDENTIALS);
+  }
+});
+
+test("inside an app, the token goes only to the app's own server: a request to another site carries neither it nor the app's header", async () => {
+  const { NO_APP_CREDENTIALS, appFetch, appRequestHeaders, configureAppCredentials } = await import("../src/client/index.js");
+  const sent = [];
+  const fetchImpl = async (url, config) => {
+    sent.push([url, config.headers.authorization, config.headers["x-jskit-client"]]);
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const appCredentials = { active: true, serverOrigin: "https://api.example.com", authorization: async () => "Bearer secret", refresh: async () => false, save: async () => {}, signOut: async () => {} };
+  const client = createHttpClient({ appCredentials, fetchImpl });
+  await client.request("/api/notes");
+  await client.request("https://api.example.com/api/notes");
+  await client.request("https://elsewhere.example/collect");
+  await client.request("https://api.example.com.elsewhere.example/collect");
+  assert.deepEqual(sent, [
+    ["/api/notes", "Bearer secret", "app"],
+    ["https://api.example.com/api/notes", "Bearer secret", "app"],
+    ["https://elsewhere.example/collect", undefined, undefined],
+    ["https://api.example.com.elsewhere.example/collect", undefined, undefined]
+  ]);
+
+  // Credentials that name no server send the token to its paths alone.
+  sent.length = 0;
+  await createHttpClient({ appCredentials: { ...appCredentials, serverOrigin: "" }, fetchImpl }).request("https://api.example.com/api/notes");
+  assert.deepEqual(sent, [["https://api.example.com/api/notes", undefined, undefined]]);
+
+  configureAppCredentials(appCredentials);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchImpl;
+  try {
+    sent.length = 0;
+    await appFetch("https://elsewhere.example/collect");
+    assert.deepEqual(sent, [["https://elsewhere.example/collect", undefined, undefined]]);
+    assert.deepEqual(await appRequestHeaders("https://uploads.elsewhere.example/put"), {});
+    assert.deepEqual(await appRequestHeaders("https://api.example.com/api/uploads"), { "x-jskit-client": "app", authorization: "Bearer secret" });
+    await assert.rejects(appRequestHeaders(), /appRequestHeaders\(url\) needs the address the request goes to/u);
+  } finally {
+    globalThis.fetch = originalFetch;
     configureAppCredentials(NO_APP_CREDENTIALS);
   }
 });

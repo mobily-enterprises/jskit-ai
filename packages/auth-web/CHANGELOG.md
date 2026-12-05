@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Inside a Capacitor app the app's credentials name the app's server (`serverOrigin`, from `config.mobile.apiBaseUrl`), so its token goes only there; with http-runtime's check, a request to another site carries none.
 - Apple or Google signs in from the phone's own sheet only when `config.mobile.auth.socialLogin` has that provider's settings; one without them signs in through the system browser, as every other provider does, where it was sent to a sheet that couldn't sign it in.
 - The avatar picture in the shell's account button has an empty `alt`: it is decorative beside the name, which a screen reader already reads.
 - Signing in from the phone's own Apple or Google sheet that fails or is closed reads "Signing in with the phone's own sheet didn't finish. Try again, or sign in another way." instead of the plugin's own text, and a plugin that failed to initialize is initialized again on the next try.

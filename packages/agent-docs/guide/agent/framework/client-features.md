@@ -669,13 +669,15 @@ carry an exception with the reason. Code that must read a response itself
 same request with the app's headers and token, no cookie, and one retry after
 refreshing the tokens on a 401.
 A request the page sends with its own `XMLHttpRequest`, such as an upload that
-reports its progress, takes its headers from `appRequestHeaders()` (none on
+reports its progress, takes its headers from `appRequestHeaders(url)` (none on
 the web; inside an app `x-jskit-client: app` and the token), sends no cookie
 inside an app (`withCredentials` false), and after a 401 calls
 `refreshAppCredentials()`, sending again when it answers `true`; both come from
-`@jskit-ai/http-runtime/client`. The headers carry the app's sign-in token, so
-send them only to the app's own server (a path through `serverUrl()`), never
-to another site, such as a storage service's upload address.
+`@jskit-ai/http-runtime/client`. The token goes only to the app's own server:
+a server path, or an address on `config.mobile.apiBaseUrl`'s origin. An HTTP
+client's request, `appFetch` and `appRequestHeaders(url)` to any other site
+(a storage service's upload address) carry neither the token nor the app's
+header.
 
 ```js
 // good

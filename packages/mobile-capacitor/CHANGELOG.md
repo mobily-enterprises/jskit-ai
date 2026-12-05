@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `mobile.liveActivities.end(id, data, { dismissal, dismissAt })`: `dismissal: "immediate"` removes the Lock Screen card at once (at sign-out, say), `"default"` leaves it to iOS, and `dismissAt` keeps it until a time; any other dismissal is refused.
 - `mobile.liveActivities.list()` answers every Live Activity the app has running, with its `id`, `state`, `startedAt`, `data` and `pushToken` ("" until it has one), so after the page reloads (an app restart, a live update) an app finds the ones it started and ends the stale ones; `pushTokens()` listed only those with a token.
 - The `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` handlers return the reply they send, so Fastify no longer reports `FST_ERR_REP_ALREADY_SENT`, which the kernel logged as a warning on every request.
 - Below the bundle floor, a phone that can't reach the server or fetch the bundle stays on "Updating…", which says so and offers Try again (`liveUpdates.updateFailed`), instead of showing "please update" from a store that has nothing newer for it. "Updating…" has an icon tile as "Update to keep going" has, and both screens show a failure as a tonal error banner with its icon.

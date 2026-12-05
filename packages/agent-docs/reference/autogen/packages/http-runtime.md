@@ -60,7 +60,7 @@ Exports
 Exports
 - `NO_APP_CREDENTIALS`
 - `appFetch(url, init = {})`
-- `appRequestHeaders()`
+- `appRequestHeaders(url)`
 - `configureAppCredentials(credentials)`
 - `createHttpClient({ fetchImpl = fetchWithGlobalFetch, resolveRequestUrl: resolveConfiguredRequestUrl = keepRequestUrl, hooks = {}, unsafeMethods: configuredUnsafeMethods = DEFAULT_UNSAFE_METHODS, csrf: { enabled: csrfEnabledByDefault = true, sessionPath: csrfSessionPath = "/api/session", headerName: csrfHeaderName = "csrf-token", tokenField: csrfTokenField = "csrfToken", retryableErrorCodes: csrfRetryableErrorCodes } = {}, credentials = "same-origin", readTimeoutMs = DEFAULT_READ_TIMEOUT_MS, appCredentials = PAGE_APP_CREDENTIALS } = {})`
 - `refreshAppCredentials()`
@@ -84,7 +84,8 @@ Local functions
 - `isObjectBody(value)`
 - `isQueryValuePresent(value)`
 - `appendRequestQueryToUrl(url, query = null, transport = null)`
-- `addAppHeaders(appCredentials, headers)`
+- `goesToAppServer(appCredentials, url)`
+- `addAppHeaders(appCredentials, headers, url)`
 
 ### `src/shared/clientRuntime/errors.js`
 Exports

@@ -211,7 +211,7 @@ Local functions
 ### `src/client/runtime/appTokenStore.js`
 Exports
 - `TOKENLESS_APP_CREDENTIALS`
-- `createAppTokenStore({ secureStore, client })`
+- `createAppTokenStore({ secureStore, client, serverAddress = "" })`
 
 ### `src/client/runtime/authCallbackUrlParams.js`
 Exports

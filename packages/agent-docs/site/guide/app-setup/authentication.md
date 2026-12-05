@@ -1080,7 +1080,9 @@ On the phone, `auth-web` does this for every HTTP client on the page (through
 `http-runtime`'s `configureAppCredentials`): the access token stays in memory,
 the refresh token goes to the Keychain (iOS) or the Keystore (Android) through
 `@capgo/capacitor-native-biometric` (^9), which the app installs, and a refused
-request refreshes once and goes again. With
+request refreshes once and goes again. The token goes only to the app's own
+server (a server path, or an address on `config.mobile.apiBaseUrl`'s origin);
+a request to another site carries none. With
 `config.mobile.auth.biometricUnlock: true`, the stored token is itself behind
 Face ID, Touch ID or the Android biometric prompt; a cancelled prompt shows the
 sign-in screen and keeps the session. A web page is unchanged: cookies and

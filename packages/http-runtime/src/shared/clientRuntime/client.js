@@ -145,6 +145,8 @@ function appendRequestQueryToUrl(url, query = null, transport = null) {
  * tokens when one is refused, and where a sign-in's tokens go.
  * @typedef {object} AppCredentials
  * @property {boolean} active True inside an app; a web page has none.
+ * @property {string} [serverOrigin] The app's own server's origin (config.mobile.apiBaseUrl's), the one other address
+ *   its token goes to besides a server path ("/api/..."); without it, server paths alone.
  * @property {() => Promise<string>} authorization The Authorization header value, or "" when signed out.
  * @property {() => Promise<boolean>} refresh New tokens for the refresh token; false when there are none to get.
  * @property {(appSession: { accessToken: string, refreshToken: string, expiresIn: number }) => Promise<void>} save
@@ -181,6 +183,9 @@ const PAGE_APP_CREDENTIALS = Object.freeze({
   get active() {
     return pageAppCredentials.active;
   },
+  get serverOrigin() {
+    return pageAppCredentials.serverOrigin;
+  },
   authorization: () => pageAppCredentials.authorization(),
   refresh: () => pageAppCredentials.refresh(),
   save: (appSession) => pageAppCredentials.save(appSession),
@@ -193,11 +198,36 @@ function signOutAppCredentials() {
 }
 
 /**
- * An app's request says it is one, and carries its token when it has one.
+ * Whether a request goes to the app's own server: a server path ("/api/notes", never "//host"), or an address on the
+ * credentials' server origin. The token goes nowhere else: an address on another site gets neither it nor the app's
+ * header.
+ * @param {AppCredentials} appCredentials
+ * @param {string} url
+ */
+function goesToAppServer(appCredentials, url) {
+  const text = String(url || "");
+  if (text.startsWith("/") && !text.startsWith("//")) {
+    return true;
+  }
+  const serverOrigin = String(appCredentials.serverOrigin || "");
+  try {
+    return serverOrigin !== "" && new URL(text).origin === serverOrigin;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * An app's request to its own server says it is one, and carries its token when it has one; one to another site
+ * carries neither.
  * @param {AppCredentials} appCredentials
  * @param {Record<string, string>} headers
+ * @param {string} url
  */
-async function addAppHeaders(appCredentials, headers) {
+async function addAppHeaders(appCredentials, headers, url) {
+  if (!goesToAppServer(appCredentials, url)) {
+    return;
+  }
   headers["x-jskit-client"] = "app";
   const authorization = await appCredentials.authorization();
   if (authorization) {
@@ -210,13 +240,17 @@ async function addAppHeaders(appCredentials, headers) {
  * XMLHttpRequest upload that reports its progress. On the web there are none: the cookie signs it in. Inside an app
  * they are `x-jskit-client: app` and the app's token, and the request sends no cookie (`withCredentials` false). After
  * a 401, refreshAppCredentials() renews the token once; when it answers true, send the request again with these
- * headers read anew.
+ * headers read anew. A request to another site (a storage service's upload address) gets none.
+ * @param {string} url The address the request goes to.
  * @returns {Promise<Record<string, string>>}
  */
-async function appRequestHeaders() {
+async function appRequestHeaders(url) {
+  if (typeof url !== "string" || url === "") {
+    throw new TypeError("appRequestHeaders(url) needs the address the request goes to: the app's token goes only to its own server.");
+  }
   const headers = {};
   if (PAGE_APP_CREDENTIALS.active) {
-    await addAppHeaders(PAGE_APP_CREDENTIALS, headers);
+    await addAppHeaders(PAGE_APP_CREDENTIALS, headers, url);
   }
   return headers;
 }
@@ -244,7 +278,7 @@ async function appFetch(url, init = {}) {
   }
   async function send() {
     const headers = { ...init.headers };
-    await addAppHeaders(PAGE_APP_CREDENTIALS, headers);
+    await addAppHeaders(PAGE_APP_CREDENTIALS, headers, url);
     return fetchWithGlobalFetch(url, { ...init, headers, credentials: "omit" });
   }
   const response = await send();
@@ -465,7 +499,7 @@ function createHttpClient({
     });
 
     if (appCredentials.active) {
-      await addAppHeaders(appCredentials, headers);
+      await addAppHeaders(appCredentials, headers, resolvedRequestUrl);
     }
 
     const config = {
