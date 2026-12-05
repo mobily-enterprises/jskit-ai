@@ -5,6 +5,7 @@ import { signOutAppCredentials } from "@jskit-ai/http-runtime/client";
 import { getHttpWebClient } from "@jskit-ai/http-web/client";
 import { vPending } from "@jskit-ai/shell-web/client/directives/vPending";
 import { useShellWebErrorRuntime } from "@jskit-ai/shell-web/client/error";
+import { useShellUi } from "@jskit-ai/shell-web/client/ui";
 import { useDeleteAccount } from "../composables/useDeleteAccount.js";
 import { useJskitText } from "../i18n.js";
 
@@ -16,6 +17,9 @@ const props = defineProps({
   storeSubscriptions: { type: Boolean, default: true }
 });
 const { t } = useJskitText();
+// The app's kit's buttons, as JSKIT's sign-in screens draw theirs. Confirm keeps v-pending, not the kit's pending:
+// while the account is deleted it stays focusable and reads "Deleting your account…".
+const { Button: UiButton } = useShellUi();
 const launch = useAuthOAuthLaunchClient();
 const errorRuntime = useShellWebErrorRuntime();
 const { confirming, password, deleting, passwordError, secondFactor, start, cancel, deleteAccount } = useDeleteAccount({
@@ -51,7 +55,7 @@ const STORE_SUBSCRIPTIONS = Object.freeze({
         <a :href="STORE_SUBSCRIPTIONS.google" target="_blank" rel="noopener">{{ t("jskit.users.deleteAccount.googleSubscriptions") }}</a>
       </div>
     </v-alert>
-    <v-btn v-if="!confirming" color="error" variant="tonal" prepend-icon="$delete" @click="start">{{ t("jskit.users.deleteAccount.start") }}</v-btn>
+    <UiButton v-if="!confirming" tone="danger" icon="$delete" @click="start">{{ t("jskit.users.deleteAccount.start") }}</UiButton>
     <v-form v-else novalidate @submit.prevent="deleteAccount">
       <v-text-field
         v-model="password"
@@ -65,10 +69,10 @@ const STORE_SUBSCRIPTIONS = Object.freeze({
         :readonly="deleting"
       />
       <div class="d-flex ga-2 mt-4">
-        <v-btn v-pending="deleting" type="submit" color="error">
+        <UiButton v-pending="deleting" emphasis="high" tone="danger" type="submit">
           {{ deleting ? t("jskit.users.deleteAccount.deleting") : t("jskit.users.deleteAccount.confirm") }}
-        </v-btn>
-        <v-btn variant="text" :disabled="deleting" @click="cancel">{{ t("jskit.users.deleteAccount.cancel") }}</v-btn>
+        </UiButton>
+        <UiButton emphasis="low" :disabled="deleting" @click="cancel">{{ t("jskit.users.deleteAccount.cancel") }}</UiButton>
       </div>
     </v-form>
     <SecondFactorDialog :open="secondFactor.open.value" @verified="secondFactor.verified" @cancel="secondFactor.cancel" />

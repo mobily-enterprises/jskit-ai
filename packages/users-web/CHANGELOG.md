@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The account deletion section draws its buttons with the app's UI kit (`useShellUi()`'s Button), as JSKIT's sign-in screens do: Delete account and the confirmation in the danger tone, Cancel as text. An app that provides its own kit gets its own buttons there; the confirmation still stays focusable and reads "Deleting your account…" while it runs.
 - The account deletion section (`users.web.account.delete`) leaves out its store subscriptions notice with `storeSubscriptions: false` in its placement's `props`, for an app that sells no subscriptions.
 - The avatar picture beside the account's name in Settings has an empty `alt`: it is decorative beside the name, which a screen reader already reads.
 - The account deletion section (its state in `useDeleteAccount`) asks an account with an authenticator app for its code (`auth-web`'s `SecondFactorDialog`) and then deletes it; before, it showed the server's request for a code with no way to give one. A wrong password shows beside the password field, which takes focus when the form opens; Confirm sends one request however often it is pressed and reads "Deleting your account…" while it runs; an Apple sheet that fails or is closed shows the server's words rather than the sheet's; Cancel forgets the password and any refusal. A refusal other than the password's shows in the shell's snackbar rather than an alert above the buttons, and Delete account carries the delete icon.

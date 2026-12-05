@@ -15,6 +15,7 @@ const STUBS = Object.freeze({
   "@jskit-ai/http-runtime/client": "export const signOutAppCredentials = async () => {};",
   "@jskit-ai/http-web/client": "export const getHttpWebClient = () => ({});",
   "@jskit-ai/shell-web/client/directives/vPending": "export const vPending = { getSSRProps: ({ value }) => ({ 'data-pending': String(value) }) };",
+  "@jskit-ai/shell-web/client/ui": "export const useShellUi = () => globalThis.__deleteAccountTest.ui;",
   "../composables/useDeleteAccount.js": "export const useDeleteAccount = () => globalThis.__deleteAccountTest.state;"
 });
 
@@ -32,6 +33,8 @@ const stand = (tag, props = []) => defineComponent({
 
 globalThis.__deleteAccountTest = {
   state: null,
+  // The app's kit: a Button that shows the emphasis and tone it is given.
+  ui: { Button: stand("button", ["emphasis", "tone", "type"]) },
   SecondFactorDialog: defineComponent({ props: { open: Boolean }, setup: (props) => () => h("aside", { "data-second-factor": String(props.open) }) })
 };
 
@@ -50,9 +53,9 @@ const VUETIFY = {
   VTextField: stand("input", ["autofocus", "errorMessages", "readonly", "label"])
 };
 
-function deletion({ deleting = false, passwordError = "", open = false } = {}) {
+function deletion({ deleting = false, passwordError = "", open = false, confirming = true } = {}) {
   return {
-    confirming: ref(true),
+    confirming: ref(confirming),
     password: ref("wrong"),
     deleting: ref(deleting),
     error: ref(""),
@@ -84,4 +87,11 @@ test("the authenticator code dialog follows the step-up's open state", async () 
 test("the store subscriptions notice shows unless the placement says the app sells none (storeSubscriptions: false)", async () => {
   assert.match(await render(deletion(), VUETIFY), /apps\.apple\.com\/account\/subscriptions/u);
   assert.doesNotMatch(await render(deletion(), VUETIFY, { storeSubscriptions: false }), /subscriptions/u);
+});
+
+test("its buttons are the app's kit's: Delete account and the confirmation in the danger tone, Cancel as text", async () => {
+  assert.match(await render(deletion({ confirming: false }), VUETIFY), /<button data-tone="danger"[^>]*>\s*Delete account\s*<\/button>/u);
+  const html = await render(deletion(), VUETIFY);
+  assert.match(html, /<button data-emphasis="high" data-tone="danger" data-type="submit"[^>]*>\s*Delete my account for good\s*<\/button>/u);
+  assert.match(html, /<button data-emphasis="low"[^>]*>\s*Cancel\s*<\/button>/u);
 });
