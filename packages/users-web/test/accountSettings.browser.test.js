@@ -861,7 +861,7 @@ test("the section list follows the address and the placements, and says when the
 
   await page.evaluate(() => window.accountFixture.placeSection());
   await page.getByRole("link", { name: "Extra" }).click();
-  await page.getByText("Extra section").waitFor();
+  await page.getByText("Extra section, store subscriptions false, runtime true").waitFor();
   await page.waitForURL("**/account/extra");
   await page.getByRole("link", { name: "Profile" }).click();
   await expect(page.getByLabel("Display name")).toBeVisible();

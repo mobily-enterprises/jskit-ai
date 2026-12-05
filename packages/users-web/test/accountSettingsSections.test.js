@@ -181,3 +181,10 @@ test("each section has its one-line summary: the placement's own, else users-web
     security: { key: "app.settings.security.summary", fallback: "Two-step sign-in" }
   });
 });
+
+test("a placement's own props are kept for its section, apart from those the account settings use themselves", () => {
+  const [section] = resolveAccountSettingsSections([
+    { id: "users.web.account.delete", component: {}, props: { value: "delete-account", title: "Delete account", icon: "$delete", summary: "Gone", usesSharedRuntime: false, storeSubscriptions: false } }
+  ]);
+  assert.deepEqual(section.props, { storeSubscriptions: false });
+});

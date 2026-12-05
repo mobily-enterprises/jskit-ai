@@ -211,7 +211,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
                 <div class="settings-section-detail__body">
                   <component
                     :is="shownSection.component"
-                    v-bind="shownSection.usesSharedRuntime ? { runtime } : undefined"
+                    v-bind="shownSection.usesSharedRuntime ? { ...shownSection.props, runtime } : shownSection.props"
                   />
                 </div>
               </div>

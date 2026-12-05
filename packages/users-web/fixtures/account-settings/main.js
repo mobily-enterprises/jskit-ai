@@ -29,7 +29,7 @@ import SignInMethodsSection from "../../patterns/account-settings/example/src/co
 // a double that records reports. The account surface is laid out as the account-settings pattern lays it out: /account
 // lists the sections and /account/<section> opens one, whose parent is the list.
 const sectionComponents = new Map();
-function section(value, title, component, order) {
+function section(value, title, component, order, props = {}) {
   sectionComponents.set(`fixture.section.${value}`, component);
   return {
     id: `fixture.section.${value}`,
@@ -40,7 +40,7 @@ function section(value, title, component, order) {
     surfaces: ["account"],
     order,
     componentToken: `fixture.section.${value}`,
-    props: { value, title, usesSharedRuntime: true }
+    props: { value, title, usesSharedRuntime: true, ...props }
   };
 }
 
@@ -106,7 +106,9 @@ window.accountFixture = {
   profileProps,
   profileState,
   placeSection() {
-    placements = [...placements, section("extra", "Extra", { render: () => h("p", "Extra section") }, 150)];
+    // The placement's own props reach the section, as storeSubscriptions reaches users-web's deletion section.
+    const Extra = { props: { runtime: Object, storeSubscriptions: { type: Boolean, default: true } }, setup: (given) => () => h("p", `Extra section, store subscriptions ${given.storeSubscriptions}, runtime ${Boolean(given.runtime)}`) };
+    placements = [...placements, section("extra", "Extra", Extra, 150, { storeSubscriptions: false })];
     placement.replacePlacements(placements);
   }
 };

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An account settings section gets its placement's own props (all but `value`, `title`, `icon`, `summary` and `usesSharedRuntime`, which the account settings read), beside `runtime`: `storeSubscriptions: false` on `users.web.account.delete`'s placement now reaches it, where 0.2.119 dropped it.
 - The account deletion section draws its buttons with the app's UI kit (`useShellUi()`'s Button), as JSKIT's sign-in screens do: Delete account and the confirmation in the danger tone, Cancel as text. An app that provides its own kit gets its own buttons there; the confirmation still stays focusable and reads "Deleting your account…" while it runs.
 - The account deletion section (`users.web.account.delete`) leaves out its store subscriptions notice with `storeSubscriptions: false` in its placement's `props`, for an app that sells no subscriptions.
 - The avatar picture beside the account's name in Settings has an empty `alt`: it is decorative beside the name, which a screen reader already reads.

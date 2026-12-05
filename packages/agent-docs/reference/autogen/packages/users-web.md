@@ -171,7 +171,7 @@ Exports
 Exports
 - None
 Local functions
-- `section(value, title, component, order)`
+- `section(value, title, component, order, props = {})`
 - `record(name)`
 
 ### `fixtures/account-settings/vite.config.mjs`

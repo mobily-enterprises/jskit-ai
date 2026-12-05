@@ -64,6 +64,9 @@ function resolveSectionSummary(value, summary) {
   return Object.hasOwn(ACCOUNT_SETTINGS_SECTION_SUMMARIES, value) ? ACCOUNT_SETTINGS_SECTION_SUMMARIES[value] : "";
 }
 
+// The props the account settings read for themselves; a placement's others are its section's own.
+const HOST_PROPS = Object.freeze(["value", "title", "icon", "summary", "usesSharedRuntime"]);
+
 function normalizeAccountSettingsSectionEntry(entry = null) {
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
     return null;
@@ -86,7 +89,8 @@ function normalizeAccountSettingsSectionEntry(entry = null) {
     summary: resolveSectionSummary(value, props.summary || entry.summary),
     component,
     order: Number.isFinite(Number(entry.order)) ? Number(entry.order) : 500,
-    usesSharedRuntime: props.usesSharedRuntime === true || entry.usesSharedRuntime === true
+    usesSharedRuntime: props.usesSharedRuntime === true || entry.usesSharedRuntime === true,
+    props: Object.freeze(Object.fromEntries(Object.entries(props).filter(([name]) => !HOST_PROPS.includes(name))))
   });
 }
 
