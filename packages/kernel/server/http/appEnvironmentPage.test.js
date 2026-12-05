@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { brotliCompressSync, brotliDecompressSync, gzipSync, gunzipSync } from "node:zlib";
 import test from "node:test";
 import Fastify from "fastify";
 import { createInstalledRuntime } from "@jskit-ai/kernel/server/platform";
@@ -48,6 +49,16 @@ async function createAppServer(context, env) {
     const page = Buffer.from(PAGE, "utf8");
     return reply.type("text/html").header("content-length", String(page.length)).send(page);
   });
+  // A page the application compressed itself (a web build's .br/.gz copy): its bytes are not text.
+  app.get("/brotli", async (request, reply) => {
+    const page = brotliCompressSync(Buffer.from(PAGE, "utf8"));
+    return reply.type("text/html").header("content-encoding", "br").header("content-length", String(page.length)).send(page);
+  });
+  app.get("/gzip", async (request, reply) => {
+    const page = gzipSync(Buffer.from(PAGE, "utf8"));
+    return reply.type("text/html").header("content-encoding", "gzip").header("content-length", String(page.length)).send(page);
+  });
+  app.get("/identity", async (request, reply) => reply.type("text/html").header("content-encoding", "identity").send(PAGE));
   app.setNotFoundHandler(async (request, reply) => reply.type("text/html; charset=utf-8").send(PAGE));
   return { app, logger };
 }
@@ -135,6 +146,19 @@ test("a server names its APP_ENV in every page it sends, with the right length, 
   const production = await createAppServer(context, PRODUCTION);
   assert.match((await production.app.inject({ method: "GET", url: "/" })).body,
     /<meta name="jskit-app-environment" content="production">/u);
+});
+
+test("a page the application already compressed goes out byte for byte, its encoding and length kept", async (context) => {
+  const { app } = await createAppServer(context, STAGING);
+  for (const [url, encoding, decode] of [["/brotli", "br", brotliDecompressSync], ["/gzip", "gzip", gunzipSync]]) {
+    const response = await app.inject({ method: "GET", url, headers: { "accept-encoding": "br, gzip" } });
+    assert.equal(response.statusCode, 200, url);
+    assert.equal(response.headers["content-encoding"], encoding, url);
+    assert.equal(Number(response.headers["content-length"]), response.rawPayload.length, url);
+    assert.equal(decode(response.rawPayload).toString("utf8"), PAGE, `${url} decodes to the page the application sent`);
+  }
+  const identity = await app.inject({ method: "GET", url: "/identity" });
+  assert.match(identity.body, /<meta name="jskit-app-environment" content="staging">/u, "an identity page is text and gets the tag");
 });
 
 test("a staging server real people use says so in every page it sends; without the setting it sends none", async (context) => {
