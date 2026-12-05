@@ -4,6 +4,13 @@
 // content-hashed file under /assets/ that the page names is kept for a year, immutable, and, when it is text over 1 KB,
 // sent compressed with brotli or gzip to a browser that accepts them. A server whose `/` answers no page sends no web
 // build, and is not checked.
+//
+// A format change reaches the apps in two releases. In this one, both checks of how an app sends its build, this one
+// and jskit check's server/web-build-cache (server-setup.mjs), report what they find as a warning and let the run go
+// on, so the apps and starters still sending files with reply.sendFile() move to createWebBuildResponses() first. The
+// next JSKIT release sets WEB_BUILD_SERVING_FAILS to true, and both fail from then on.
+const WEB_BUILD_SERVING_FAILS = false;
+const WEB_BUILD_SERVING_WARNING = "warns in this JSKIT release and fails from the next one";
 
 const GUIDE = "https://mobily-enterprises.github.io/jskit-ai/guide/framework/speed-pass#serving-the-build";
 const FIX = "Send the build with createWebBuildResponses({ distRoot }) from @jskit-ai/kernel/server/http: its " +
@@ -108,4 +115,4 @@ function formatWebBuildServingReport(result) {
   return [...result.findings.map(({ path, problem }) => `${path}: ${problem}`), FIX, `  ${GUIDE}`].join("\n");
 }
 
-export { checkWebBuildServing, formatWebBuildServingReport };
+export { WEB_BUILD_SERVING_FAILS, WEB_BUILD_SERVING_WARNING, checkWebBuildServing, formatWebBuildServingReport };

@@ -490,9 +490,10 @@ an earlier foundation. Content-hashed files under `dist/assets/` are then kept
 for good and sent compressed, and the page is revalidated on every load.
 [Serving the build](/guide/framework/speed-pass#serving-the-build) says what
 each sends, and the two checks that hold an app to it: a local browser run
-stops when the app's server sends its build any other way, and plain
+names the fix when the app's server sends its build any other way, and plain
 `jskit check` names a `reply.sendFile()` call in `server.js`
-(`server/web-build-cache`).
+(`server/web-build-cache`). Both warn in this JSKIT release and fail from the
+next one, so switch to `createWebBuildResponses()` before then.
 
 ## Sign each browser worker in once
 

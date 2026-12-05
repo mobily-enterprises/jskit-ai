@@ -106,19 +106,23 @@ as the foundations' `example/server.js` does:
   replaced it. The page stays uncompressed: the server adds the app
   environment's tag to it as it sends it.
 
-Two checks keep it so:
+Two checks hold an app to it. In this JSKIT release both only warn, naming
+the fix, and the run goes on; from the next JSKIT release both fail. Switch
+the app's `server.js` to `createWebBuildResponses()` now:
 
 - Every local browser run, once its servers answer, asks the first one for
   `/` and for each content-hashed file that page names, as a browser that
-  accepts brotli and gzip would, and stops before its tests, naming the file
-  and the fix, when the page is not revalidated (`no-cache`, `no-store`, or
+  accepts brotli and gzip would, and names the file and the fix when the page
+  is not revalidated (`no-cache`, `no-store`, or
   `max-age=0` with `must-revalidate`), when a hashed file is kept for less than
   a year or without `immutable`, or when a script, stylesheet or other text
-  over 1 KB is sent uncompressed. It asks the app's own server, serving the
+  over 1 KB is sent uncompressed: a warning before its tests now, and a stop
+  from the next JSKIT release. It asks the app's own server, serving the
   build the run made, so it checks what browsers will get.
 - Plain `jskit check` names each `reply.sendFile()` call in `server.js`
-  (`server/web-build-cache`): send the build with `createWebBuildResponses()`
-  instead.
+  (`server/web-build-cache`), as a warning that leaves its exit code alone now,
+  and as an error from the next JSKIT release: send the build with
+  `createWebBuildResponses()` instead.
 
 A spec that mocks requests with `page.route()` turns Playwright's HTTP cache
 off, so it still fetches every file on each navigation.

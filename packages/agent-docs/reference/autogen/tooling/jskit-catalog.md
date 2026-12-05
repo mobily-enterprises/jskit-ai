@@ -751,6 +751,8 @@ Local functions
 
 ### `scripts/web-build-serving.mjs`
 Exports
+- `WEB_BUILD_SERVING_FAILS`
+- `WEB_BUILD_SERVING_WARNING`
 - `checkWebBuildServing({ baseUrl })`
 - `formatWebBuildServingReport(result)`
 Local functions

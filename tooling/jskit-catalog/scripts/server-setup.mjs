@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { nextCodeOffset, objectArgument, objectKeys, readSourceFile } from "./data-access-source.mjs";
+import { WEB_BUILD_SERVING_FAILS, WEB_BUILD_SERVING_WARNING } from "./web-build-serving.mjs";
 
 // The server part of plain `jskit check`, read from source, never run: the app's server.js creates Fastify with a
 // trustProxy option, so behind a reverse proxy request.ip, the logs and the per-address rate limits see each visitor
@@ -11,6 +12,7 @@ import { nextCodeOffset, objectArgument, objectKeys, readSourceFile } from "./da
 // object createWebBuildResponses() returned): the kernel's web build responses keep content-hashed files for good and
 // compress them, which a hand-made send left at max-age=0 and uncompressed in most apps. How the running server
 // answers is checked by every local browser run (web-build-serving.mjs); this source read reaches the apps that run none.
+// Both warn in this JSKIT release and fail from the next one (WEB_BUILD_SERVING_FAILS).
 
 const GUIDE = "https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/authentication#sign-in-protection";
 const WEB_BUILD_GUIDE = "https://mobily-enterprises.github.io/jskit-ai/guide/framework/speed-pass#serving-the-build";
@@ -83,22 +85,28 @@ async function checkServerSetup({ projectRoot }) {
   try {
     source = await readFile(path.join(path.resolve(projectRoot), SERVER_FILE), "utf8");
   } catch (error) {
-    if (error?.code === "ENOENT") return { ok: true, findings: [], servers: 0, unread: 0 };
+    if (error?.code === "ENOENT") return { ok: true, findings: [], warnings: [], servers: 0, unread: 0 };
     throw error;
   }
   const read = readSourceFile(source);
   const calls = fastifyCalls(read);
+  const sendFiles = sendFileCalls(read);
   const findings = [
     ...calls.filter(({ status }) => status === "missing")
       .map(({ line }) => ({ file: SERVER_FILE, line, rule: RULE, message: MESSAGE, guide: GUIDE })),
-    ...sendFileCalls(read)
+    ...(WEB_BUILD_SERVING_FAILS ? sendFiles : [])
   ].sort((left, right) => left.line - right.line);
+  const warnings = WEB_BUILD_SERVING_FAILS ? [] : sendFiles;
   const count = (wanted) => calls.filter(({ status }) => status === wanted).length;
-  return { ok: findings.length < 1, findings, servers: count("set"), unread: count("unread") };
+  return { ok: findings.length < 1, findings, warnings, servers: count("set"), unread: count("unread") };
 }
 
 function formatServerSetupReport(result) {
-  const lines = result.findings.flatMap(({ file, line, rule, message, guide }) => [`${file}:${line}  ${rule}  ${message}`, `  ${guide}`]);
+  const lines = [
+    ...result.findings.flatMap(({ file, line, rule, message, guide }) => [`${file}:${line}  ${rule}  ${message}`, `  ${guide}`]),
+    ...result.warnings.flatMap(({ file, line, rule, message, guide }) =>
+      [`${file}:${line}  ${rule}  warning: ${message} It ${WEB_BUILD_SERVING_WARNING}.`, `  ${guide}`])
+  ];
   const unread = result.unread ? ` (and creates ${result.unread} whose options it reads from elsewhere)` : "";
   lines.push(result.ok
     ? `JSKIT server sets Fastify's trustProxy in ${result.servers} server(s)${unread}.`
