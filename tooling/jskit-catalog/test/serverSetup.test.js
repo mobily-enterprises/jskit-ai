@@ -84,6 +84,25 @@ test("jskit check accepts the foundation patterns' servers, and a server that se
   }
 });
 
+test("jskit check names a server.js that sends files with reply.sendFile() itself, which no browser keeps or gets compressed", async () => {
+  const server = "import Fastify from \"fastify\";\n" +
+    "const app = Fastify({ trustProxy: true });\n" +
+    "app.setNotFoundHandler((request, reply) => {\n" +
+    "  // reply.sendFile(\"old.js\") in a comment is not a call\n" +
+    "  return reply.sendFile(request.url.slice(1), { maxAge: 1000 });\n" +
+    "});\n";
+  await withServer(server, async (root) => {
+    assert.deepEqual(await findings(root), ["server.js:5 server/web-build-cache"]);
+    const failure = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]).then(() => null, (error) => error);
+    assert.equal(failure?.code, 1);
+    assert.match(failure.stderr, /^server\.js:5 {2}server\/web-build-cache {2}server\.js sends a file with reply\.sendFile\(\).*createWebBuildResponses\(\{ distRoot \}\) from @jskit-ai\/kernel\/server\/http.*\n {2}https:\/\/mobily-enterprises\.github\.io\/jskit-ai\/guide\/framework\/speed-pass#serving-the-build$/mu);
+  });
+  await withServer(server.replace("reply.sendFile(", "webBuild.sendFile(reply, "), async (root) => {
+    assert.deepEqual(await findings(root), []);
+  });
+});
+
 test("jskit check's usage names the server rule", () => {
   assert.match(usage(), /creates\s+Fastify\s+without\s+a\s+trustProxy\s+option\s+\(server\/trust-proxy\)/u);
+  assert.match(usage(), /reply\.sendFile\(\)\s+itself\s+\(server\/web-build-cache\)/u);
 });

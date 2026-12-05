@@ -551,6 +551,35 @@ function answers(port) {
   });
 }
 
+// An app server that sends its web build as most apps did before the kernel's web build responses: its page with no
+// Cache-Control, its content-hashed script revalidated on every load and never compressed.
+const REVALIDATING_SERVER = `import http from "node:http";
+const script = "export const rows = [" + Array.from({ length: 200 }, (_, index) => \`"row \${index}"\`).join(", ") + "];";
+http.createServer((request, response) => {
+  if (request.url === "/api/health") return response.end("{}");
+  if (request.url === "/assets/index-AbCd12_-.js") {
+    response.setHeader("content-type", "text/javascript; charset=utf-8");
+    response.setHeader("cache-control", "public, max-age=0");
+    return response.end(script);
+  }
+  response.setHeader("content-type", "text/html; charset=utf-8");
+  response.end('<!doctype html><script type="module" src="/assets/index-AbCd12_-.js"></script>');
+}).listen(Number(process.env.PORT), process.env.HOST);
+`;
+
+test("a local run stops before its tests when the app server sends its web build for browsers to fetch again, naming the fix", async () => {
+  await withProject({ ...LAUNCHER_APP, "server.mjs": REVALIDATING_SERVER }, async (root) => {
+    const basePort = await freeConsecutivePorts(1);
+    const launcher = launchServers(root, basePort, 1);
+    assert.equal(await exitOf(launcher.child), 1);
+    assert.match(launcher.errors, /^\/: Cache-Control is missing/mu);
+    assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: Cache-Control is "public, max-age=0"/mu);
+    assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: sent uncompressed/mu);
+    assert.match(launcher.errors, /createWebBuildResponses\(\{ distRoot \}\)/u);
+    assert.equal(await answers(basePort), false);
+  });
+});
+
 test("a local run refuses a port that already answers before it builds, prepares or starts anything", async () => {
   await withProject(LAUNCHER_APP, async (root) => {
     const basePort = await freeConsecutivePorts(2);
