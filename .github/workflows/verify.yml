@@ -154,6 +154,9 @@ jobs:
       - name: Verify workspace role labels
         run: npx playwright test --grep @workspace-role-labels-browser
 
+      - name: Verify a tapped notification reaches the window already open
+        run: npx playwright test --grep @push-web-browser
+
       - name: Verify the workspace components
         run: npx playwright test --grep @workspaces-web-components-browser
 

@@ -95,7 +95,8 @@ test("in a browser the device subscribes through JSKIT's service worker with the
       register: async (path, options) => { registered.push([path, options.scope]); return registration; },
       getRegistration: async () => registration,
       addEventListener() {},
-      removeEventListener() {}
+      removeEventListener() {},
+      startMessages() {}
     }
   };
   globalThis.PushManager ??= class {};
@@ -146,7 +147,8 @@ test("a browser that subscribed before the app used push-web is found by its pus
     serviceWorker: {
       getRegistration: async (scope) => (scope === "/" ? { pushManager: { getSubscription: async () => subscription } } : undefined),
       addEventListener() {},
-      removeEventListener() {}
+      removeEventListener() {},
+      startMessages() {}
     }
   };
   globalThis.PushManager ??= class {};

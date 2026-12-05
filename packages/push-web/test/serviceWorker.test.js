@@ -7,19 +7,21 @@ import vm from "node:vm";
 // push shows, with the app's icon and badge images, and the count the app's icon shows.
 const SOURCE = readFileSync(new URL("../src/client/serviceWorker/jskit-sw.js", import.meta.url), "utf8");
 
-function worker({ settings, appBadge = true, windows = [] } = {}) {
+// `answerAfter` stands in for the worker's wait for a page's answer to a tap: ended straight away, it is a page that never answers.
+function worker({ settings, appBadge = true, windows = [], answerAfter = setTimeout } = {}) {
   const shown = [];
   const badges = [];
+  const opened = [];
   const listeners = new Map();
   const self = {
     ...(settings ? { JSKIT_PUSH: settings } : {}),
     addEventListener: (type, listener) => listeners.set(type, listener),
     registration: { showNotification: async (title, options) => shown.push([title, options]) },
     location: { origin: "https://app.example" },
-    clients: { matchAll: async () => windows, openWindow: async () => {} },
+    clients: { matchAll: async () => windows, openWindow: async (page) => opened.push(page) },
     navigator: appBadge ? { setAppBadge: async (count) => badges.push(count), clearAppBadge: async () => badges.push("cleared") } : {}
   };
-  vm.runInNewContext(SOURCE, { self, URL });
+  vm.runInNewContext(SOURCE, { self, URL, MessageChannel, setTimeout: answerAfter, clearTimeout });
   async function push(message) {
     const waits = [];
     listeners.get("push")({ data: { json: () => message }, waitUntil: (promise) => waits.push(promise) });
@@ -30,7 +32,7 @@ function worker({ settings, appBadge = true, windows = [] } = {}) {
     listeners.get("notificationclick")({ action, notification: { close() {}, data }, waitUntil: (promise) => waits.push(promise) });
     await Promise.all(waits);
   }
-  return { push, tap, shown, badges };
+  return { push, tap, shown, badges, opened };
 }
 
 test("a push shows the app's own icon and badge images when its worker names them, and none otherwise", async () => {
@@ -58,10 +60,29 @@ test("a tap posts its page to the app's open window even when the browser refuse
   const posted = [];
   const open = {
     url: "https://app.example/home",
+    frameType: "top-level",
     focus: async () => { throw new Error("Not allowed to focus a window."); },
-    postMessage: (message) => posted.push(message)
+    // push-web's page answers on the port it is given (pushDevice.js's onTap).
+    postMessage: (message, [port]) => {
+      posted.push(message);
+      port.postMessage("taken");
+    },
+    navigate: async () => { throw new Error("The page took the tap: no navigation."); }
   };
-  await worker({ windows: [open] }).tap({ url: "/chats/7", data: { chat: 7 } }, "reply");
+  const app = worker({ windows: [open] });
+  await app.tap({ url: "/chats/7", data: { chat: 7 } }, "reply");
   // Made inside the worker's own context, whose Object is another one: compared by value.
   assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: "jskit-push-tap", url: "/chats/7", action: "reply", data: { chat: 7 } }]);
+  assert.deepEqual(app.opened, []);
+});
+
+test("a tap goes to the app's top-level window, not a frame of it, and moves a window whose page never answers", async () => {
+  const navigated = [];
+  const window = (url, frameType) => ({
+    url, frameType, focus: async () => {}, postMessage: () => {}, navigate: async (page) => navigated.push([url, page])
+  });
+  const app = worker({ windows: [window("https://app.example/frame", "nested"), window("https://app.example/quiet", "top-level")], answerAfter: (settle) => queueMicrotask(settle) });
+  await app.tap({ url: "/chats/7" });
+  assert.deepEqual(navigated, [["https://app.example/quiet", "/chats/7"]]);
+  assert.deepEqual(app.opened, []);
 });

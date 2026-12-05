@@ -59,20 +59,50 @@ function ownPage(url) {
   return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
 }
 
+// How long the window a tap goes to has to answer that its page took it, before the worker opens the page itself.
+const TAP_ANSWER_MS = 2000;
+
+// The window a tap goes to: the app's own top-level window (never a frame inside a page), the focused one first, then a
+// visible one, then the first the browser lists.
+function tapWindow(windows) {
+  const own = windows.filter((client) => client.frameType !== "nested" && new URL(client.url).origin === self.location.origin);
+  return own.find((client) => client.focused) || own.find((client) => client.visibilityState === "visible") || own[0] || null;
+}
+
+// Posts the tap to the window and answers whether its page took it: push-web's page answers on the port it is given,
+// and a page that never answers (one without push-web's client, or whose client has not started) has not taken it.
+function offerTap(client, tap) {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const settle = (taken) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(taken);
+    };
+    const timer = setTimeout(() => settle(false), TAP_ANSWER_MS);
+    channel.port1.onmessage = () => settle(true);
+    client.postMessage(tap, [channel.port2]);
+  });
+}
+
 function onNotificationClick(event) {
   event.notification.close();
   const { url, data } = event.notification.data || {};
   const page = ownPage(url);
+  const tap = { type: "jskit-push-tap", url: page, action: event.action || "", data: data || {} };
   event.waitUntil((async () => {
-    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
-    if (open) {
-      // A browser may refuse to focus the window (no user activation): its page still opens there.
-      await open.focus().catch(() => {});
-      open.postMessage({ type: "jskit-push-tap", url: page, action: event.action || "", data: data || {} });
+    const open = tapWindow(await self.clients.matchAll({ type: "window", includeUncontrolled: true }));
+    if (!open) {
+      await self.clients.openWindow(page);
       return;
     }
-    await self.clients.openWindow(page);
+    // A browser may refuse to focus the window (no user activation): its page still opens there.
+    await open.focus().catch(() => {});
+    if (await offerTap(open, tap)) return;
+    // Its page did not take the tap: the window goes to the tap's page itself, or, when this worker does not control
+    // it, a new window opens there.
+    const moved = await open.navigate(page).catch(() => null);
+    if (!moved) await self.clients.openWindow(page);
   })());
 }
 

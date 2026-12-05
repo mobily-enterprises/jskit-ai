@@ -200,11 +200,15 @@ function createWebPushDevice({ navigator, notification, storage, serviceWorker }
 
   function onTap(handler) {
     const listen = (event) => {
-      if (event.data?.type === "jskit-push-tap") {
-        handler({ url: String(event.data.url || ""), action: String(event.data.action || ""), input: "", data: event.data.data || {} });
-      }
+      if (event.data?.type !== "jskit-push-tap") return;
+      // The worker waits for this answer, and opens the tap's page itself when no page takes the tap.
+      event.ports[0]?.postMessage("taken");
+      handler({ url: String(event.data.url || ""), action: String(event.data.action || ""), input: "", data: event.data.data || {} });
     };
     navigator.serviceWorker.addEventListener("message", listen);
+    // The worker's messages wait until the page starts them, which the browser does itself only once the page has
+    // loaded: a client started sooner starts them here, now that it listens.
+    navigator.serviceWorker.startMessages();
     return () => navigator.serviceWorker.removeEventListener("message", listen);
   }
 
