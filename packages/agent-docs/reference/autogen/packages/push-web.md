@@ -77,6 +77,8 @@ Local functions
 - `showAppBadge(badge)`
 - `onPush(event)`
 - `ownPage(url)`
+- `tapWindow(windows)`
+- `offerTap(client, tap)`
 - `onNotificationClick(event)`
 
 ### `src/client/types.js`

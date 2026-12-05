@@ -199,10 +199,15 @@ function createWebPushDevice({ navigator, notification, storage, serviceWorker }
   }
 
   function onTap(handler) {
+    const taken = new Set();
     const listen = (event) => {
       if (event.data?.type !== "jskit-push-tap") return;
-      // The worker waits for this answer, and opens the tap's page itself when no page takes the tap.
+      // The worker posts the tap again until this answer, and opens the tap's page itself when no page answers: each
+      // post is answered, and the tap taken once.
       event.ports[0]?.postMessage("taken");
+      const id = String(event.data.id || "");
+      if (taken.has(id)) return;
+      taken.add(id);
       handler({ url: String(event.data.url || ""), action: String(event.data.action || ""), input: "", data: event.data.data || {} });
     };
     navigator.serviceWorker.addEventListener("message", listen);

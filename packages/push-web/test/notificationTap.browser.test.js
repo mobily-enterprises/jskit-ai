@@ -23,13 +23,35 @@ async function tap(context, url) {
   }, url);
 }
 
-test("a tap goes to the open window, whose page takes it in place", options, async ({ page, context }) => {
+const TAKEN = [{ url: "/chats/7", action: "", input: "", data: { chat: 7 } }];
+
+test("a tap goes to the open window, whose page, reloaded under the worker, takes it with the listener it attached at boot", options, async ({ page, context }) => {
   await openUnderWorker(page, "/chats?framed");
   await page.evaluate(() => { window.sameDocument = true; });
   await tap(context, "/chats/7");
   await expect(page).toHaveURL(/\/chats\/7$/u);
   // The top-level page took it, not the app's frame inside it, and without loading again.
-  expect(await page.evaluate(() => [window.taps, window.sameDocument])).toEqual([[{ url: "/chats/7", action: "", input: "", data: { chat: 7 } }], true]);
+  expect(await page.evaluate(() => [window.taps, window.sameDocument])).toEqual([TAKEN, true]);
+});
+
+test("a page whose listener was attached before the worker controlled it, on its first visit, takes the tap", options, async ({ page, context }) => {
+  await page.goto("/chats");
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  await page.evaluate(() => { window.sameDocument = true; });
+  await tap(context, "/chats/7");
+  await expect(page).toHaveURL(/\/chats\/7$/u);
+  expect(await page.evaluate(() => [window.taps, window.sameDocument])).toEqual([TAKEN, true]);
+});
+
+test("a tap that arrives while the page is still starting reaches it in place once its client listens", options, async ({ page, context }) => {
+  await openUnderWorker(page, "/late/chats");
+  await page.evaluate(() => { window.sameDocument = true; });
+  // Before the page's client starts: the first post reaches no listener (the browser drops it), so the tap is posted
+  // again until the page answers.
+  expect(await page.evaluate(() => Boolean(window.pushStarted))).toBe(false);
+  await tap(context, "/chats/7");
+  await expect(page).toHaveURL(/\/chats\/7$/u);
+  expect(await page.evaluate(() => [window.taps, window.sameDocument])).toEqual([TAKEN, true]);
 });
 
 test("a tap still opens its page in the open window when that window's page does not take it", options, async ({ page, context }) => {

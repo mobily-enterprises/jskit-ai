@@ -21,7 +21,7 @@ function worker({ settings, appBadge = true, windows = [], answerAfter = setTime
     clients: { matchAll: async () => windows, openWindow: async (page) => opened.push(page) },
     navigator: appBadge ? { setAppBadge: async (count) => badges.push(count), clearAppBadge: async () => badges.push("cleared") } : {}
   };
-  vm.runInNewContext(SOURCE, { self, URL, MessageChannel, setTimeout: answerAfter, clearTimeout });
+  vm.runInNewContext(SOURCE, { self, URL, MessageChannel, setTimeout: answerAfter, clearTimeout, setInterval, clearInterval, crypto });
   async function push(message) {
     const waits = [];
     listeners.get("push")({ data: { json: () => message }, waitUntil: (promise) => waits.push(promise) });
@@ -72,7 +72,10 @@ test("a tap posts its page to the app's open window even when the browser refuse
   const app = worker({ windows: [open] });
   await app.tap({ url: "/chats/7", data: { chat: 7 } }, "reply");
   // Made inside the worker's own context, whose Object is another one: compared by value.
-  assert.deepEqual(JSON.parse(JSON.stringify(posted)), [{ type: "jskit-push-tap", url: "/chats/7", action: "reply", data: { chat: 7 } }]);
+  const [{ id, ...tap }] = JSON.parse(JSON.stringify(posted));
+  assert.deepEqual(tap, { type: "jskit-push-tap", url: "/chats/7", action: "reply", data: { chat: 7 } });
+  assert.match(id, /^[0-9a-f-]{36}$/u);
+  assert.equal(posted.length, 1, "a page that answers is posted the tap once");
   assert.deepEqual(app.opened, []);
 });
 

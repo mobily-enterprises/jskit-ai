@@ -59,8 +59,11 @@ function ownPage(url) {
   return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
 }
 
-// How long the window a tap goes to has to answer that its page took it, before the worker opens the page itself.
-const TAP_ANSWER_MS = 2000;
+// How long the window a tap goes to has to answer that its page took it, before the worker opens the page itself, and
+// how often the tap is posted again meanwhile: a page still starting (the person tapped as it loaded) attaches
+// push-web's listener only after the first post, which then reached no listener and was lost.
+const TAP_ANSWER_MS = 3000;
+const TAP_REPOST_MS = 250;
 
 // The window a tap goes to: the app's own top-level window (never a frame inside a page), the focused one first, then a
 // visible one, then the first the browser lists.
@@ -69,19 +72,27 @@ function tapWindow(windows) {
   return own.find((client) => client.focused) || own.find((client) => client.visibilityState === "visible") || own[0] || null;
 }
 
-// Posts the tap to the window and answers whether its page took it: push-web's page answers on the port it is given,
-// and a page that never answers (one without push-web's client, or whose client has not started) has not taken it.
+// Posts the tap to the window until its page answers that it took it, and answers whether it did: push-web's page
+// answers on the port each post gives it, and takes a tap once however many posts reach it (by its `id`). A page that
+// never answers (one without push-web's client) has not taken it.
 function offerTap(client, tap) {
   return new Promise((resolve) => {
-    const channel = new MessageChannel();
+    const channels = [];
     const settle = (taken) => {
       clearTimeout(timer);
-      channel.port1.close();
+      clearInterval(reposts);
+      channels.forEach((channel) => channel.port1.close());
       resolve(taken);
     };
+    const post = () => {
+      const channel = new MessageChannel();
+      channels.push(channel);
+      channel.port1.onmessage = () => settle(true);
+      client.postMessage(tap, [channel.port2]);
+    };
     const timer = setTimeout(() => settle(false), TAP_ANSWER_MS);
-    channel.port1.onmessage = () => settle(true);
-    client.postMessage(tap, [channel.port2]);
+    const reposts = setInterval(post, TAP_REPOST_MS);
+    post();
   });
 }
 
@@ -89,7 +100,7 @@ function onNotificationClick(event) {
   event.notification.close();
   const { url, data } = event.notification.data || {};
   const page = ownPage(url);
-  const tap = { type: "jskit-push-tap", url: page, action: event.action || "", data: data || {} };
+  const tap = { type: "jskit-push-tap", id: crypto.randomUUID(), url: page, action: event.action || "", data: data || {} };
   event.waitUntil((async () => {
     const open = tapWindow(await self.clients.matchAll({ type: "window", includeUncontrolled: true }));
     if (!open) {
