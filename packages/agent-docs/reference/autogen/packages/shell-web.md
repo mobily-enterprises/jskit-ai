@@ -568,7 +568,7 @@ Local functions
 - `loadAppPlacementTopology(logger, asyncModuleRecoveryRuntime, pendingImport)`
 - `createErrorConfigToolkit(errorRuntime)`
 - `loadAppErrorConfig(logger, errorRuntime, asyncModuleRecoveryRuntime, pendingImport)`
-- `installVueErrorBridge(vueApp, errorRuntime, logger)`
+- `installVueErrorBridge(vueApp, errorRuntime, asyncModuleRecoveryRuntime, logger)`
 - `installRouterErrorBridge(router, errorRuntime, logger)`
 
 ### `src/client/requestRecovery/index.js`

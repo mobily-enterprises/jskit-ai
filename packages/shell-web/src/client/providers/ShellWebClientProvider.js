@@ -202,21 +202,27 @@ function loadAppErrorConfig(logger, errorRuntime, asyncModuleRecoveryRuntime, pe
   });
 }
 
-function installVueErrorBridge(vueApp, errorRuntime, logger) {
+function installVueErrorBridge(vueApp, errorRuntime, asyncModuleRecoveryRuntime, logger) {
   const previousHandler = vueApp.config.errorHandler;
 
   vueApp.config.errorHandler = (error, instance, info) => {
     try {
-      errorRuntime.report({
-        source: "shell-web.vue.error-handler",
-        message: String(error?.message || t("jskit.shell.error.unexpectedUi")),
-        cause: error,
-        intent: "blocking",
-        severity: "error",
-        details: {
-          info: String(info || "")
-        }
-      });
+      // A component's lazily loaded code that didn't download (a tab older than the release, a dropped connection) is
+      // the Reload banner's, as the router's is: a blocking error would leave its section blank behind a dialog.
+      if (isDynamicImportError(error)) {
+        asyncModuleRecoveryRuntime.notify(error);
+      } else {
+        errorRuntime.report({
+          source: "shell-web.vue.error-handler",
+          message: String(error?.message || t("jskit.shell.error.unexpectedUi")),
+          cause: error,
+          intent: "blocking",
+          severity: "error",
+          details: {
+            info: String(info || "")
+          }
+        });
+      }
     } catch (reportError) {
       logger.error(
         {
@@ -409,7 +415,7 @@ const ShellWebClientProvider = defineProvider({
     vueApp.provide(SHELL_REQUEST_RECOVERY_RUNTIME_KEY, requestRecoveryRuntime);
     vueApp.provide(SHELL_NAVIGATION_RUNTIME_KEY, navigationRuntime);
 
-    installVueErrorBridge(vueApp, errorRuntime, logger);
+    installVueErrorBridge(vueApp, errorRuntime, asyncModuleRecoveryRuntime, logger);
     installRouterErrorBridge(router, errorRuntime, logger);
   },
   shutdown(_dependencies, { outputs }) {

@@ -207,3 +207,17 @@ test("shell placement topology export accepts append-only objects and arrays", (
   assert.equal(resolveAppPlacementTopologyExport(topology, logger), topology);
   assert.deepEqual(resolveAppPlacementTopologyExport([], logger), []);
 });
+
+test("a component whose lazily loaded code fails to download offers the Reload banner, never a blocking error; any other error stays blocking", async () => {
+  const fixture = await startShell();
+  const dialogs = () => fixture.shell.errorPresentationStore.getState().channels.dialog.length;
+  const chunkFailed = new TypeError("Failed to fetch dynamically imported module: https://app.example/assets/SettingsSection-1a2b.js");
+
+  fixture.vueApp.config.errorHandler(chunkFailed, null, "setup function");
+  assert.equal(fixture.shell.asyncModuleRecovery.state.error, chunkFailed, "the Reload banner's notice");
+  assert.equal(dialogs(), 0, "no blocking error");
+
+  fixture.vueApp.config.errorHandler(new Error("Cannot read properties of undefined"), null, "render function");
+  assert.equal(dialogs(), 1, "an error of the screen's own is still blocking");
+  await fixture.runtime.shutdown();
+});
