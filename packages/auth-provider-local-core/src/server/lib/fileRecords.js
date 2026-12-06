@@ -206,8 +206,9 @@ function parseOAuthAttempts(content) {
   const attempts = [];
   for (const line of String(content || "").split("\n").filter(Boolean)) {
     const parts = splitLine(line, "oauth_attempt");
-    // Twelve fields, or thirteen since an attempt keeps the invitation its sign-in started from.
-    if (parts.length !== 12 && parts.length !== 13) {
+    // Twelve fields, thirteen since an attempt keeps the invitation its sign-in started from, and fourteen since it
+    // keeps the hash of the first account's setup code it started with.
+    if (parts.length < 12 || parts.length > 14) {
       throw new Error("Invalid OAuth attempt record field count.");
     }
     attempts.push({
@@ -221,7 +222,8 @@ function parseOAuthAttempts(content) {
       returnTo: decodeField(parts[9]),
       createdAt: decodeField(parts[10]),
       expiresAt: decodeField(parts[11]),
-      invitationToken: decodeField(parts[12])
+      invitationToken: decodeField(parts[12]),
+      setupCodeHash: decodeField(parts[13])
     });
   }
   return attempts;
@@ -244,7 +246,8 @@ function serializeOAuthAttempts(attempts) {
         encodeField(attempt.returnTo),
         encodeField(attempt.createdAt),
         encodeField(attempt.expiresAt),
-        encodeField(attempt.invitationToken)
+        encodeField(attempt.invitationToken),
+        encodeField(attempt.setupCodeHash)
       ].join(":")
     )
     .join("\n") + (attempts.length > 0 ? "\n" : "");

@@ -130,19 +130,29 @@ function createFirstAccountSetup({ backend, config, logger }) {
     return started;
   }
 
-  // True when the code admits the app's first account; false when an account exists and no code is needed.
-  async function admitIn(tx, setupCode) {
+  // True when the code (by its hash, "" for none) admits the app's first account; false when an account exists and no
+  // code is needed.
+  async function admitIn(tx, enteredHash) {
     if (await tx.users.hasAny()) {
       finish();
       return false;
     }
-    if (!String(setupCode || "").trim()) {
+    if (!enteredHash) {
       throw setupCodeRequired();
     }
-    if (setupCodeHash(setupCode) !== codeHash) {
+    if (enteredHash !== codeHash) {
       throw setupCodeInvalid();
     }
     return true;
+  }
+
+  /**
+   * The hash a pending provider sign-in keeps of the setup code it started with, "" for none: the code itself is
+   * never stored.
+   * @param {unknown} setupCode
+   */
+  function hashOf(setupCode) {
+    return String(setupCode || "").trim() ? setupCodeHash(setupCode) : "";
   }
 
   /**
@@ -155,18 +165,20 @@ function createFirstAccountSetup({ backend, config, logger }) {
    */
   async function admitRegistration(setupCode) {
     await start();
-    return codeHash !== null && (await backend.withTransaction((tx) => admitIn(tx, setupCode)));
+    return codeHash !== null && (await backend.withTransaction((tx) => admitIn(tx, hashOf(setupCode))));
   }
 
   /**
-   * Refuses, in the transaction that would create it, an account made by an
-   * OAuth sign-in while the first account needs its setup code: that account
-   * registers by password. Call `start()` before the transaction.
+   * Refuses, in the transaction that would create it, an account made by a
+   * provider sign-in while the first account needs its setup code, unless the
+   * sign-in started with it (`setupCodeHash`, hashOf's). Call `start()` before
+   * the transaction.
    * @param {import("../types.js").AuthLocalBackendTransaction} tx
+   * @param {string} [setupCodeHash] The hash the pending sign-in kept, "" for none.
    */
-  async function admitOAuthAccount(tx) {
+  async function admitOAuthAccount(tx, setupCodeHash = "") {
     if (codeHash !== null) {
-      await admitIn(tx, "");
+      await admitIn(tx, setupCodeHash);
     }
   }
 
@@ -192,6 +204,7 @@ function createFirstAccountSetup({ backend, config, logger }) {
     start,
     admitRegistration,
     admitOAuthAccount,
+    hashOf,
     accountCreated,
     isOwnerless,
     isWaiting

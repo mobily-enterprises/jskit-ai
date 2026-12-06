@@ -1479,3 +1479,18 @@ test("an app whose accounts are by invitation offers Register only to an invited
   await expect(page.getByTestId("auth-mode-register")).toBeVisible();
   await finish(api);
 });
+
+test("on a short window the sign-in card keeps its full height and the screen scrolls to its last button, in both tabs", options, async ({ openApp }) => {
+  const api = await openApp({ viewport: { width: 1280, height: 420 } });
+  const { page } = api;
+  for (const mode of ["login", "register"]) {
+    await page.goto(`/auth/login?returnTo=/home&mode=${mode}`);
+    const google = page.getByRole("button", { name: "Continue with Google" });
+    await expect(google).toBeAttached();
+    const card = await page.locator(".auth-card").evaluate((element) => ({ height: element.clientHeight, content: element.scrollHeight }));
+    assert.ok(card.content <= card.height + 1, `${mode}: the card is as tall as its content (${card.height}px for ${card.content}px), nothing clipped`);
+    await google.scrollIntoViewIfNeeded();
+    await expect(google).toBeInViewport();
+  }
+  await finish(api);
+});

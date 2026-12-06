@@ -15,6 +15,7 @@ import {
 import { NO_PASSWORD } from "../src/server/lib/accounts.js";
 import { sha256Base64url } from "../src/server/lib/tokens.js";
 import { resolveLocalAuthConfig } from "../src/server/lib/config.js";
+import { parseOAuthAttempts } from "../src/server/lib/fileRecords.js";
 import {
   APP_URL,
   ATTEMPT_COOKIE,
@@ -174,6 +175,45 @@ test("while a production server waits for its first account, a Google sign-in ca
   await service.register({ email: "owner@example.com", password: "correct horse battery staple", setupCode: codes[0] });
   const again = await approveAtProvider(service);
   assert.equal((await service.oauthComplete(again.input, again.request)).actor.email, issuer.account.email);
+});
+
+test("the first account can be made by a Google sign-in started with the setup code, and only with it", async (t) => {
+  const issuer = await startOidcProvider({ account: { sub: "owner-sub", email: "owner@example.com", name: "Owner" } });
+  t.after(() => issuer.close());
+  const backend = await fileBackend(t);
+  const codes = [];
+  const firstAccountSetup = createFirstAccountSetup({
+    backend,
+    config: { isStagingOrProduction: true, storeDir: backend.storeDir },
+    logger: { warn: (fields) => codes.push(fields.firstAccountSetupCode) }
+  });
+  await firstAccountSetup.start();
+  const service = createService({ backend, profileProjector: noAppProfiles, oauthProviders: [oidcProviderEntry(issuer)], firstAccountSetup });
+  const complete = async (options) => {
+    const approved = await approveAtProvider(service, options);
+    return service.oauthComplete(approved.input, approved.request);
+  };
+
+  await assert.rejects(complete(), { statusCode: 403, code: "auth.local.setup.codeRequired" }, "no code");
+  await assert.rejects(complete({ setupCode: "NOT-THE-CODE-0000" }), { statusCode: 403, code: "auth.local.setup.codeInvalid" }, "a wrong code");
+
+  // The pending sign-in keeps the code's hash, never the code.
+  await service.oauthStart({ provider: "google", returnTo: "/home", setupCode: codes[0] });
+  const attempts = parseOAuthAttempts(await fs.readFile(path.join(backend.storeDir, "oauth-attempts.passwd"), "utf8"));
+  assert.deepEqual(attempts.map(({ setupCodeHash }) => setupCodeHash), [sha256Base64url(codes[0].toUpperCase().replace(/[^0-9A-Z]/gu, ""))]);
+  assert.ok(!JSON.stringify(attempts).includes(codes[0]), "the setup code itself is not kept");
+
+  // Letter case and dashes don't matter, as for registration.
+  const owner = await complete({ setupCode: codes[0].toLowerCase() });
+  assert.equal(owner.actor.email, "owner@example.com");
+  assert.equal(owner.registered, true);
+  assert.equal(firstAccountSetup.isWaiting(), false, "the setup has ended");
+
+  // A second account, after the first, needs no code; the old code changes nothing.
+  Object.assign(issuer.account, { sub: "second-sub", email: "second@example.com", name: "Second" });
+  assert.equal((await complete()).actor.email, "second@example.com");
+  Object.assign(issuer.account, { sub: "third-sub", email: "third@example.com", name: "Third" });
+  assert.equal((await complete({ setupCode: codes[0] })).actor.email, "third@example.com");
 });
 
 test("a verified email that matches an existing account signs it in and links Google; later sign-ins match the subject", async (t) => {

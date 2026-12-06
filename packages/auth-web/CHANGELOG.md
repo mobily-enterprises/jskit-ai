@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The sign-in card no longer shrinks below its content on a short window (1280×420): it kept its overflow hidden, so its last buttons ("Continue with Google") were cut off with nothing to scroll; the screen now scrolls to them, on Sign in and Create account. A provider sign-in started while the app has no account carries the setup code entered (`setupCode` in the start's query; never kept in the tab's storage), so the first owner can sign in with Google, Microsoft or GitHub.
 - `POST /api/session/links` signs up to 100 paths in one request, each as `POST /api/session/link` signs its one, with the same expiry and rate limit, answered as `{ urls }` keyed by path: a screen showing more than 60 pictures inside an app ran past the per-path route's 60 requests a minute.
 - Inside a Capacitor app the app's credentials name the app's server (`serverOrigin`, from `config.mobile.apiBaseUrl`), so its token goes only there; with http-runtime's check, a request to another site carries none.
 - Apple or Google signs in from the phone's own sheet only when `config.mobile.auth.socialLogin` has that provider's settings; one without them signs in through the system browser, as every other provider does, where it was sent to a sheet that couldn't sign it in.

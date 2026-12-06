@@ -17,6 +17,9 @@ const AUTH_LOGIN_OAUTH_START_MESSAGES = createCommandMessages({
     returnTo: {
       pattern: AUTH_FIELD_MESSAGES.returnToInvalid,
       default: AUTH_FIELD_MESSAGES.returnToInvalid
+    },
+    setupCode: {
+      default: AUTH_FIELD_MESSAGES.setupCodeInvalid
     }
   }
 });
@@ -33,7 +36,10 @@ const authLoginOAuthStartQueryValidator = deepFreeze({
   schema: createSchema({
     returnTo: { ...oauthReturnToFieldDefinition, required: false },
     // The invitation the sign-in starts from, which the provider's sign-in hands to its end (local auth does).
-    invitationToken: { type: "string", required: false, minLength: 1, maxLength: 2048 }
+    invitationToken: { type: "string", required: false, minLength: 1, maxLength: 2048 },
+    // The first account's setup code, while the app has no account: the provider's sign-in keeps its hash, and its end
+    // makes the first account only with it (local auth does).
+    setupCode: { type: "string", required: false, minLength: 1, maxLength: 64 }
   }),
   mode: "patch",
   messages: AUTH_LOGIN_OAUTH_START_MESSAGES

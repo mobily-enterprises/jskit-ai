@@ -128,6 +128,8 @@ const localAuthOAuthAttemptResource = defineTableResource({
     returnTo: text,
     // The invitation a sign-in started from, for its end; null for one started without.
     invitationToken: { ...text, nullable: true },
+    // The hash of the first account's setup code a sign-in started with; null for one started without.
+    setupCodeHash: { ...text, nullable: true },
     expiresAt: dateTime,
     createdAt: dateTime
   },

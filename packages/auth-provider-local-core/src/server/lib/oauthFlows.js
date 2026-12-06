@@ -69,9 +69,10 @@ function createLocalOAuthFlows({
   /**
    * The attempt (state, nonce, PKCE verifier) is stored server-side under the
    * hash of a random key that only the starting browser holds in a cookie. A
-   * sign-in started from an invitation keeps its token, for the sign-in's end.
+   * sign-in started from an invitation keeps its token, and one started with the
+   * first account's setup code keeps its hash, for the sign-in's end.
    */
-  async function beginOAuthAttempt(provider, { intent, userId = "", returnTo, invitationToken = "" }) {
+  async function beginOAuthAttempt(provider, { intent, userId = "", returnTo, invitationToken = "", setupCode = "" }) {
     const browserKey = randomToken(32);
     const attempt = {
       browserKeyHash: sha256Base64url(browserKey),
@@ -83,6 +84,7 @@ function createLocalOAuthFlows({
       codeVerifier: randomToken(32),
       returnTo: normalizeReturnToPath(returnTo, { fallback: "/", allowedOrigins: [appOrigin] }),
       invitationToken: String(invitationToken || "").trim(),
+      setupCodeHash: firstAccountSetup.hashOf(setupCode),
       expiresAt: isoFromNow(OAUTH_ATTEMPT_TTL_SECONDS)
     };
     const url = await oauthClients.authorizationUrl(provider, { ...attempt, redirectUri: redirectUriFor(provider) });
@@ -97,7 +99,8 @@ function createLocalOAuthFlows({
     return beginOAuthAttempt(requireOAuthProvider(input.provider), {
       intent: "login",
       returnTo: input.returnTo,
-      invitationToken: input.invitationToken
+      invitationToken: input.invitationToken,
+      setupCode: input.setupCode
     });
   }
 
@@ -148,14 +151,14 @@ function createLocalOAuthFlows({
    * told of the invitation the sign-in started from.
    * The sign-in, and the refusal of a disabled account, are sign-in events.
    */
-  async function signInWithOAuthIdentity(identity, request, invitationToken = "") {
+  async function signInWithOAuthIdentity(identity, request, invitationToken = "", setupCodeHash = "") {
     await firstAccountSetup.start();
     const result = await backend.withTransaction(async (tx) => {
       const linked = await tx.identities.findByProviderSubject(identity.provider, identity.providerSubject);
       let user = linked ? await tx.users.findById(linked.userId) : await tx.users.findByEmail(identity.email);
       const registered = !linked && !user;
       if (registered) {
-        await firstAccountSetup.admitOAuthAccount(tx);
+        await firstAccountSetup.admitOAuthAccount(tx, setupCodeHash);
         user = await tx.users.create({
           id: createId("usr"),
           email: identity.email,
@@ -259,7 +262,7 @@ function createLocalOAuthFlows({
     const identity = await oauthClients.verifiedIdentity(provider, { callbackUrl, attempt, user: input.user });
     const result = attempt.intent === "link"
       ? await linkOAuthIdentity(request, attempt, identity, provider)
-      : await signInWithOAuthIdentity(identity, request, attempt.invitationToken);
+      : await signInWithOAuthIdentity(identity, request, attempt.invitationToken, attempt.setupCodeHash);
     return { ...result, provider: provider.id, returnTo: attempt.returnTo };
   }
 

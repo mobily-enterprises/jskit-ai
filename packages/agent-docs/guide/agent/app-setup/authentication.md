@@ -677,8 +677,13 @@ While it waits, the sign-in page's registration form shows a "Setup code"
 field (capability `features.firstAccountSetupCode`), and the register body
 takes `setupCode`; letter case, spaces and dashes do not matter. A missing code
 is refused with 403 `auth.local.setup.codeRequired`, a wrong one with 403
-`auth.local.setup.codeInvalid`. An OAuth sign-in cannot create that first
-account. The registration then follows the ordinary rules, except that it
+`auth.local.setup.codeInvalid`. A provider sign-in (Google, Microsoft, GitHub)
+creates that first account only when it starts with the code: the page sends
+the code it holds with the provider's start (`setupCode` in the start's query),
+the pending sign-in keeps only its hash, and the sign-in's return checks it
+when it would create the account, refused as above without the right code.
+The phone's own Apple or Google sheet takes no code, so a phone app's owner
+registers first. The registration then follows the ordinary rules, except that it
 needs no email confirmation: only the operator can read the code, so it signs
 the owner in at once. The code admits registrations
 until an account exists; then it stops working and its file is deleted, and

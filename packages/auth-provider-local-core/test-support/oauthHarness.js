@@ -158,10 +158,10 @@ function sessionCookies(session) {
  * the provider approve it, and returns the callback input and browser request.
  * @param {ReturnType<typeof createService>} service
  */
-async function approveAtProvider(service, { provider = "google", returnTo = "/home", cookies = {}, link = false, invitationToken } = {}) {
+async function approveAtProvider(service, { provider = "google", returnTo = "/home", cookies = {}, link = false, invitationToken, setupCode } = {}) {
   const started = link
     ? await service.startProviderLink({ cookies }, { provider, returnTo })
-    : await service.oauthStart({ provider, returnTo, ...(invitationToken && { invitationToken }) });
+    : await service.oauthStart({ provider, returnTo, ...(invitationToken && { invitationToken }), ...(setupCode && { setupCode }) });
   const callback = await followAuthorization(started.url, { redirectPrefix: REDIRECT_URI });
   return {
     started,

@@ -534,11 +534,10 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
       provider
     };
     const invitationToken = String(state.invitationToken.value || "").trim();
-    const queryPayload = {
-      returnTo: state.requestedReturnTo.value,
-      // A sign-in from an invitation keeps it to the end, where the account is set up.
-      ...(invitationToken ? { invitationToken } : {})
-    };
+    const setupCode = String(state.setupCode.value || "").trim();
+    // A sign-in from an invitation keeps it to the end, where the account is set up; one started with the setup code
+    // (the app has no account) may make the first account. The tab's storage never holds the code.
+    const queryPayload = { returnTo: state.requestedReturnTo.value, ...(invitationToken ? { invitationToken } : {}), ...(setupCode ? { setupCode } : {}) };
     try {
       ensureCommandSectionValid(
         authLoginOAuthStartCommand,

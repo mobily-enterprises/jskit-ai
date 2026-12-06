@@ -179,6 +179,25 @@ test("useLoginViewActions preserves the intended destination when starting OAuth
   });
 });
 
+test("a provider sign-in started while the app has no account carries the setup code entered, and keeps it nowhere else", async () => {
+  const state = createMinimalLoginViewState("/home");
+  state.setupCode.value = "  abcd-efgh  ";
+  const opened = [];
+  const actions = useLoginViewActions({
+    state,
+    validation: {},
+    queryClient: {},
+    errorRuntime: { report() {} },
+    oauthLaunchClient: { async open({ url }) { opened.push(url); } }
+  });
+  await actions.startOAuthSignIn("google");
+  state.setupCode.value = "";
+  await actions.startOAuthSignIn("google");
+  const expectedPath = buildAuthOauthStartPath("google");
+  assert.deepEqual(opened, [`${expectedPath}?returnTo=%2Fhome&setupCode=abcd-efgh`, `${expectedPath}?returnTo=%2Fhome`]);
+  assert.ok(!JSON.stringify(globalThis.sessionStorage ? { ...globalThis.sessionStorage } : {}).includes("abcd-efgh"), "not in the tab's storage");
+});
+
 async function runPasswordLoginWithPostLoginSession(sessionPayload) {
   clearAuthCsrfTokenCache();
   const state = createMinimalLoginViewState("/");

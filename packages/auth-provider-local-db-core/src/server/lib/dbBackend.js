@@ -159,6 +159,7 @@ function mapOAuthAttempt(record) {
     codeVerifier: text(record.codeVerifier),
     returnTo: text(record.returnTo),
     invitationToken: text(record.invitationToken),
+    setupCodeHash: text(record.setupCodeHash),
     createdAt: readDateTime(record.createdAt),
     expiresAt: readDateTime(record.expiresAt)
   };
@@ -263,6 +264,7 @@ function oauthAttemptRecord(input = {}) {
     codeVerifier: text(input.codeVerifier),
     returnTo: text(input.returnTo),
     invitationToken: input.invitationToken ? String(input.invitationToken) : null,
+    setupCodeHash: input.setupCodeHash ? String(input.setupCodeHash) : null,
     expiresAt: requiredDateTime(input.expiresAt),
     createdAt: requiredDateTime(input.createdAt)
   };

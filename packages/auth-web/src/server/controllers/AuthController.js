@@ -95,9 +95,15 @@ class AuthController {
     const provider = request.params?.provider;
     const returnTo = request.query?.returnTo;
     const invitationToken = request.query?.invitationToken;
+    const setupCode = request.query?.setupCode;
     let result;
     try {
-      result = await this.service.oauthStart(request, { provider, returnTo, ...(invitationToken ? { invitationToken } : {}) });
+      result = await this.service.oauthStart(request, {
+        provider,
+        returnTo,
+        ...(invitationToken ? { invitationToken } : {}),
+        ...(setupCode ? { setupCode } : {})
+      });
     } catch (error) {
       // An app asked for JSON, so it is answered in JSON; only a browser's navigation is redirected.
       if (!(error instanceof AppError) || error.statusCode === 500 || request.authCredentials === "app") {

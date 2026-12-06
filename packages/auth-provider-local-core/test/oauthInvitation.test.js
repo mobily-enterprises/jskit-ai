@@ -88,7 +88,7 @@ test("an invitation the app refuses, or cannot read, never fails a provider sign
     "only the failure that is not a refusal is logged");
 });
 
-test("an OAuth attempt record written before attempts kept an invitation still reads, as one without", () => {
+test("an OAuth attempt record written before attempts kept an invitation or a setup code's hash still reads, as one without", () => {
   const attempt = {
     browserKeyHash: "hash",
     provider: "google",
@@ -100,12 +100,15 @@ test("an OAuth attempt record written before attempts kept an invitation still r
     returnTo: "/invite?token=a:b",
     createdAt: "2026-11-20T10:00:00.000Z",
     expiresAt: "2026-11-20T10:10:00.000Z",
-    invitationToken: "token:with:colons"
+    invitationToken: "token:with:colons",
+    setupCodeHash: "setup-code-hash"
   };
   const line = serializeOAuthAttempts([attempt]);
   assert.deepEqual(parseOAuthAttempts(line), [attempt]);
 
   const twelveFields = `${line.trimEnd().split(":").slice(0, 12).join(":")}\n`;
-  assert.deepEqual(parseOAuthAttempts(twelveFields), [{ ...attempt, invitationToken: "" }]);
+  assert.deepEqual(parseOAuthAttempts(twelveFields), [{ ...attempt, invitationToken: "", setupCodeHash: "" }]);
+  const thirteenFields = `${line.trimEnd().split(":").slice(0, 13).join(":")}\n`;
+  assert.deepEqual(parseOAuthAttempts(thirteenFields), [{ ...attempt, setupCodeHash: "" }]);
   assert.throws(() => parseOAuthAttempts(`${line.trimEnd()}:extra\n`), /Invalid OAuth attempt record field count\./u);
 });

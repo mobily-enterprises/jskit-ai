@@ -133,6 +133,10 @@ Exports
 Exports
 - None
 
+### `migrations/auth_local_db_oauth_setup_code.cjs`
+Exports
+- None
+
 ### `migrations/auth_local_db_oauth-collation.cjs`
 Exports
 - None

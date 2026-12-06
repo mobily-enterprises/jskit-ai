@@ -400,7 +400,7 @@ Exports
 Exports
 - `APP_URL`
 - `ATTEMPT_COOKIE`
-- `approveAtProvider(service, { provider = "google", returnTo = "/home", cookies = {}, link = false, invitationToken } = {})`
+- `approveAtProvider(service, { provider = "google", returnTo = "/home", cookies = {}, link = false, invitationToken, setupCode } = {})`
 - `createService({ backend, oauthProviders, profileProjector, firstAccountSetup, env = {}, invitationContextResolver, logger })`
 - `oidcProviderEntry(issuer, { id = "google", label = "Google" } = {})`
 - `sessionCookies(session)`

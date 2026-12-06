@@ -12,6 +12,7 @@ import {
   startOidcProvider
 } from "../../auth-provider-local-core/test-support/oauthHarness.js";
 import { openSqliteLocalAuth } from "./support/localAuthRuntime.js";
+import { sha256Base64url } from "../../auth-provider-local-core/src/server/lib/tokens.js";
 
 test("provider sign-in and linking store identities and single-use attempts in the database", async (t) => {
   const issuer = await startOidcProvider();
@@ -19,10 +20,11 @@ test("provider sign-in and linking store identities and single-use attempts in t
   const { knex, backend } = await openSqliteLocalAuth(t);
   const service = createService({ backend, oauthProviders: [oidcProviderEntry(issuer)], profileProjector: noAppProfiles });
 
-  const { input, request } = await approveAtProvider(service, { invitationToken: "inv-1" });
+  const { input, request } = await approveAtProvider(service, { invitationToken: "inv-1", setupCode: "abcde-fghjk" });
   assert.equal((await knex(LOCAL_AUTH_DB_TABLES.oauthAttempts).count({ count: "*" }))[0].count, 1);
-  assert.equal((await knex(LOCAL_AUTH_DB_TABLES.oauthAttempts).first("invitation_token")).invitation_token, "inv-1",
-    "the attempt keeps the invitation its sign-in started from");
+  const stored = await knex(LOCAL_AUTH_DB_TABLES.oauthAttempts).first("invitation_token", "setup_code_hash");
+  assert.equal(stored.invitation_token, "inv-1", "the attempt keeps the invitation its sign-in started from");
+  assert.equal(stored.setup_code_hash, sha256Base64url("ABCDEFGHJK"), "and the hash of the setup code it started with, never the code");
   const result = await service.oauthComplete(input, request);
   assert.equal((await knex(LOCAL_AUTH_DB_TABLES.oauthAttempts).count({ count: "*" }))[0].count, 0);
   await assert.rejects(service.oauthComplete(input, request), { code: "auth.local.oauth.expired" });

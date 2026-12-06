@@ -226,3 +226,9 @@ test("oauth start takes the invitation a sign-in starts from, as optional text o
   assert.deepEqual(query.patch({ returnTo: "/home" }).errors, {});
   assert.ok(query.patch({ invitationToken: "x".repeat(2049) }).errors.invitationToken, "too long is refused");
 });
+
+test("oauth start takes the first account's setup code, as optional text of at most 64 characters", () => {
+  const query = authLoginOAuthStartCommand.operation.query.schema;
+  assert.deepEqual(query.patch({ returnTo: "/home", setupCode: "ABCDE-FGHJK" }).validatedObject, { returnTo: "/home", setupCode: "ABCDE-FGHJK" });
+  assert.ok(query.patch({ setupCode: "x".repeat(65) }).errors.setupCode, "too long is refused");
+});

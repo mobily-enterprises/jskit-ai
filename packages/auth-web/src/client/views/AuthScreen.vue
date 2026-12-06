@@ -87,6 +87,13 @@ const hasBrand = computed(() => Boolean(slots.brand));
   padding: max(32px, 12vh) 24px 32px;
 }
 
+/* The card and the brand row keep their content's height: the column is at least the window's height, so on a short
+   window a card allowed to shrink was cut below its content (its overflow hidden) and the screen had nothing to scroll. */
+.auth-screen__main > :slotted(*),
+.auth-screen__brand-row {
+  flex-shrink: 0;
+}
+
 /* Beside the brand pane, the card's top lines up with the app's identity at the pane's top. */
 .auth-screen--branded:not(.auth-screen--compact) .auth-screen__main {
   padding-top: var(--auth-brand-pane-padding);

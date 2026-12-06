@@ -67,3 +67,23 @@ test("an app's provider sign-in starts in JSON: the provider's address and the a
   await assert.rejects(refusing.oauthStart({ params: { provider: "nope" }, query: {}, authCredentials: "app" }, reply), { status: 400 },
     "an app's refused start is a JSON error, not a redirect to the login page");
 });
+
+test("a provider sign-in's start hands the auth service the first account's setup code, only when there is one", async () => {
+  const started = [];
+  const controller = new AuthController({
+    service: {
+      async oauthStart(_request, input) {
+        started.push(input);
+        return { url: "https://provider.test/authorize" };
+      },
+      writeOAuthStartCookies() {}
+    }
+  });
+  const reply = { location: "", redirect(url) { this.location = url; } };
+  await controller.oauthStart({ params: { provider: "google" }, query: { returnTo: "/home", setupCode: "ABCD-EFGH" } }, reply);
+  await controller.oauthStart({ params: { provider: "google" }, query: { returnTo: "/home" } }, reply);
+  assert.deepEqual(started, [
+    { provider: "google", returnTo: "/home", setupCode: "ABCD-EFGH" },
+    { provider: "google", returnTo: "/home" }
+  ]);
+});

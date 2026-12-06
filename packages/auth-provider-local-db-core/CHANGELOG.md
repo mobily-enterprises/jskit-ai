@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `auth_local_oauth_attempts.setup_code_hash` (nullable text, migration `auth_local_db_oauth_setup_code.cjs`) keeps the hash of the first account's setup code a provider sign-in started with. Run `npm run db:migrate`.
 - `sessions.rotateToken` updates only while the session's `token_hash` is still the one being rotated (`previousTokenHash`), in the UPDATE itself, and answers null when another refresh rotated it first.
 - `users.delete(userId)` deletes the account and everything that belongs to it, explicitly as well as by its foreign keys.
 - Local auth's `accountStateOf({ userId })` runs on the database backend as one select of the users table (SQLite, MariaDB/MySQL and PostgreSQL), changing no row.

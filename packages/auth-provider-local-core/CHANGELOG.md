@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A provider sign-in (Google, Microsoft, GitHub) can create the app's first account in staging and production when it starts with the setup code (`oauthStart({ setupCode })`): the pending sign-in keeps only the code's hash (`firstAccountSetup.hashOf`), and the return checks it when it would create the account, refusing no code (`auth.local.setup.codeRequired`) and a wrong one (`auth.local.setup.codeInvalid`); it was always refused. The file backend's attempt record takes a fourteenth field for it, and older records still read.
 - The optional `auth.local.identity-keys` capability (`{ apple, google }`, each a jose key set) replaces Apple's and Google's published keys for native sign-in, so an app's whole-server test signs someone in from a stand-in sheet. Startup refuses it unless `APP_ENV` is `development` or `test`, and refuses any other shape.
 - Deleting an account with a wrong password is refused with the message on the `password` field (`details.fieldErrors.password`), and an account without a password, past its ten minutes, is told why it must sign in again.
 - An app's refresh token rotates only while its session still holds the token presented (`sessions.rotateToken` writes nothing otherwise and answers null). Two refreshes racing with one token, on two servers' transactions, no longer both succeed: the loser is refused and the session ends, as any reuse ends it. The file backend's `rotateToken` takes the same condition.
