@@ -105,11 +105,12 @@ test("a user's pending invites across workspaces are listed newest first, in the
   assert.equal(response.kind, "data");
   assert.deepEqual(response.value, { pendingInvites: listed });
 
-  // Pinned as it is: the list does not check expiry, so a pending invite past its expiry is still listed as pending.
+  // A pending invite past its expiry, which nothing has marked expired yet, is not listed: the query reads only the
+  // invitations still open, and one without an expiry stays open.
   await db.knex("workspace_invites").where({ id: older.id }).update({ expires_at: "2000-01-01 00:00:00" });
-  const stale = (await services.pending.listPendingInvitesForUser(user)).find(({ id }) => id === older.id);
-  assert.equal(stale.status, "pending");
-  assert.equal(stale.expiresAt, "2000-01-01T00:00:00.000Z");
+  assert.deepEqual((await services.pending.listPendingInvitesForUser(user)).map(({ id }) => id), [newer.id]);
+  await db.knex("workspace_invites").where({ id: older.id }).update({ expires_at: null });
+  assert.deepEqual((await services.pending.listPendingInvitesForUser(user)).map(({ id }) => id), [newer.id, older.id]);
 
   assert.deepEqual(await services.pending.listPendingInvitesForUser({ id: user.id, email: "" }), []);
   await assert.rejects(services.pending.listPendingInvitesForUser(null),
@@ -273,7 +274,7 @@ test("accepting activates the membership with the invite's role and stamps the i
   assert.equal(await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, late.id), null);
 });
 
-test("refusing revokes the invite and adds no membership; redeem accepts only on an accept decision", async () => {
+test("refusing declines the invite, told apart from a withdrawn one, and adds no membership; redeem accepts only on an accept decision", async () => {
   requireTestDatabase(process.env);
   const db = await database.open();
   const services = servicesOf(db);
@@ -285,9 +286,11 @@ test("refusing revokes the invite and adds no membership; redeem accepts only on
     decision: "refused",
     workspaceId: team.workspace.id
   });
-  const revoked = await db.invites.findById(refused.id);
-  assert.equal(revoked.status, "revoked");
-  assert.match(revoked.revokedAt, ISO);
+  const declinedInvite = await db.invites.findById(refused.id);
+  assert.equal(declinedInvite.status, "declined");
+  assert.match(declinedInvite.declinedAt, ISO);
+  assert.equal(declinedInvite.revokedAt, null, "a refusal is not a withdrawal");
+  assert.equal((await services.pending.resolveInviteByToken(refused.token)).value.status, "declined");
   assert.equal(await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, user.id), null);
   await assert.rejects(services.pending.refuseInviteByToken({ user, token: refused.token }),
     errorWith(404, "workspaces.invite.invitationNotFoundOrHandled"), "refusing twice is refused");
@@ -375,4 +378,28 @@ test("an acceptance participant that fails rolls back the membership and the inv
   assert.equal(await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, member.id), null);
   assert.equal((await db.invites.findById(sent.id)).status, "pending");
   assert.deepEqual(notices, []);
+});
+
+test("the workspace's invite list leaves out expired invitations, and with includeDeclined shows those declined in the last 30 days", async () => {
+  requireTestDatabase(process.env);
+  const db = await database.open();
+  const services = servicesOf(db);
+  const team = await teamOf(db, "declined");
+  const user = await db.createProfile("declined-dot");
+  const open = await inviteTo(services, team, "open-one@example.test", "member");
+  const stale = await inviteTo(services, team, "stale-one@example.test", "member");
+  await db.knex("workspace_invites").where({ id: stale.id }).update({ expires_at: "2000-01-01 00:00:00" });
+  const recent = await inviteTo(services, team, user.email, "member");
+  await services.pending.refuseInviteByToken({ user, token: recent.token });
+  const old = await inviteTo(services, team, "old-decline@example.test", "member");
+  await db.knex("workspace_invites").where({ id: old.id }).update({ status: "declined", declined_at: "2000-01-01 00:00:00" });
+
+  const ids = async (query) => (await services.members.listInvitesResponse(team.workspace, query)).value.invites.map(({ id }) => id).sort();
+  assert.deepEqual(await ids({}), [open.id], "pending and open only");
+  assert.deepEqual(await ids({ includeDeclined: true }), [open.id, recent.id].sort(), "and the recent refusal, not the old one");
+  const declined = (await services.members.listInvitesResponse(team.workspace, { includeDeclined: true })).value.invites
+    .find(({ id }) => id === recent.id);
+  assert.equal(declined.status, "declined");
+  assert.equal(declined.email, user.email);
+  assert.match(declined.declinedAt, ISO);
 });

@@ -21,6 +21,7 @@ function normalizeInviteRecord(payload) {
     expiresAt: payload.expiresAt ? toIsoString(payload.expiresAt) : null,
     acceptedAt: payload.acceptedAt ? toIsoString(payload.acceptedAt) : null,
     revokedAt: payload.revokedAt ? toIsoString(payload.revokedAt) : null,
+    declinedAt: payload.declinedAt ? toIsoString(payload.declinedAt) : null,
     createdAt: payload.createdAt ? toIsoString(payload.createdAt) : null,
     updatedAt: payload.updatedAt ? toIsoString(payload.updatedAt) : null
   };
@@ -143,7 +144,8 @@ function createRepository({ workspaceInvites, workspaces }) {
     const rows = await queryInvites(
       {
         email: normalizedEmail,
-        status: "pending"
+        status: "pending",
+        openAt: new Date().toISOString()
       },
       options,
       { includeWorkspace: true }
@@ -164,7 +166,8 @@ function createRepository({ workspaceInvites, workspaces }) {
     const rows = await queryInvites(
       {
         workspace: normalizedWorkspaceId,
-        status: "pending"
+        status: "pending",
+        openAt: new Date().toISOString()
       },
       options,
       { includeWorkspace: true }
@@ -177,14 +180,16 @@ function createRepository({ workspaceInvites, workspaces }) {
   }
 
   /**
-   * One page of the workspace's pending invites, newest first (then oldest id), each with its workspace as
+   * One page of the workspace's open pending invites, newest first (then oldest id), each with its workspace as
    * listPendingByWorkspaceIdWithWorkspace reads it: `{ invites, next }`, where `next` is the cursor of the page after,
-   * or null on the last page. It reads one page however many invites are pending.
+   * or null on the last page. It reads one page however many invites are pending. With `includeDeclined`, the
+   * invitations declined in the last 30 days come too.
    * @param {unknown} workspaceId
-   * @param {{ size: number, after?: string }} page At most the invites handle's pageLimits().request invites.
+   * @param {{ size: number, after?: string, includeDeclined?: boolean }} page At most the invites handle's
+   *   pageLimits().request invites.
    * @param {object} [options]
    */
-  async function listPendingPageByWorkspaceId(workspaceId, { size, after }, options = {}) {
+  async function listPendingPageByWorkspaceId(workspaceId, { size, after, includeDeclined = false }, options = {}) {
     const normalizedWorkspaceId = normalizeRecordId(workspaceId, { fallback: null });
     if (!normalizedWorkspaceId) {
       return { invites: [], next: null };
@@ -192,7 +197,9 @@ function createRepository({ workspaceInvites, workspaces }) {
 
     const { records, page } = await workspaceInvites.query(
       {
-        filters: { workspace: normalizedWorkspaceId, status: "pending" },
+        filters: includeDeclined
+          ? { workspace: normalizedWorkspaceId, listedWithDeclinedAt: new Date().toISOString() }
+          : { workspace: normalizedWorkspaceId, status: "pending", openAt: new Date().toISOString() },
         sort: ["-createdAt", "id"],
         include: ["workspace"],
         page: {
@@ -300,8 +307,8 @@ function createRepository({ workspaceInvites, workspaces }) {
         });
       }
       const updatedAt = new Date().toISOString();
-      // An accepted invite records when it was accepted and a revoked one when; an expired one only its status.
-      const stamp = { accepted: { acceptedAt: updatedAt }, revoked: { revokedAt: updatedAt } }[status] ?? {};
+      // An accepted, revoked or declined invite records when; an expired one only its status.
+      const stamp = { accepted: { acceptedAt: updatedAt }, revoked: { revokedAt: updatedAt }, declined: { declinedAt: updatedAt } }[status] ?? {};
       await patchInvite(id, { status, ...stamp, updatedAt }, txOptions);
     });
   }
@@ -312,6 +319,11 @@ function createRepository({ workspaceInvites, workspaces }) {
 
   async function revokeById(inviteId, options = {}) {
     return transitionPendingById(inviteId, "revoked", options);
+  }
+
+  // The invited person refused a pending invite: it reads "declined", told apart from one the workspace withdrew.
+  async function declineById(inviteId, options = {}) {
+    return transitionPendingById(inviteId, "declined", options);
   }
 
   // A pending invite whose time ran out: it reads "expired" from then on, as one the workspace withdrew reads "revoked".
@@ -358,6 +370,7 @@ function createRepository({ workspaceInvites, workspaces }) {
     expirePendingByWorkspaceIdAndEmail,
     markAcceptedById,
     revokeById,
+    declineById,
     markExpiredById,
     findPendingByIdForWorkspace
   });

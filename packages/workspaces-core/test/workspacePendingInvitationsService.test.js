@@ -18,7 +18,7 @@ function createFixture({
   const tokenHashCalls = [];
   const resolveTokenHashCalls = [];
   const upsertCalls = [];
-  const revokeCalls = [];
+  const declineCalls = [];
   const acceptCalls = [];
   const expireCalls = [];
   const notices = [];
@@ -57,8 +57,8 @@ function createFixture({
 
         return resolvedInviteByTokenHash[String(tokenHash || "")] || null;
       },
-      async revokeById(inviteId) {
-        revokeCalls.push(Number(inviteId));
+      async declineById(inviteId) {
+        declineCalls.push(Number(inviteId));
       },
       async markAcceptedById(inviteId) {
         acceptCalls.push(Number(inviteId));
@@ -98,7 +98,7 @@ function createFixture({
       tokenHashCalls,
       resolveTokenHashCalls,
       upsertCalls,
-      revokeCalls,
+      declineCalls,
       acceptCalls,
       expireCalls,
       notices,
@@ -183,7 +183,7 @@ test("resolveInviteByToken returns safe public invite metadata without mutating 
   const resolved = (await service.resolveInviteByToken(encodedToken)).value;
 
   assert.deepEqual(calls.resolveTokenHashCalls, [tokenHash]);
-  assert.deepEqual(calls.revokeCalls, []);
+  assert.deepEqual(calls.declineCalls, []);
   assert.equal(resolved.id, "46");
   assert.equal(resolved.token, encodedToken);
   assert.equal(resolved.status, "pending");
@@ -226,7 +226,7 @@ test("resolveInviteByToken reports expired and missing invitations as terminal s
   assert.equal(expired.status, "expired");
   assert.equal(missing.status, "not_found");
   assert.equal(missing.email, "");
-  assert.deepEqual(calls.revokeCalls, []);
+  assert.deepEqual(calls.declineCalls, []);
   assert.deepEqual(calls.acceptCalls, []);
 });
 
@@ -303,12 +303,12 @@ test("acceptInviteByToken accepts opaque invite token and resolves invite by dec
   assert.deepEqual(calls.tokenHashCalls, [tokenHash, tokenHash]);
   assert.equal(calls.upsertCalls.length, 1);
   assert.deepEqual(calls.acceptCalls, [44]);
-  assert.deepEqual(calls.revokeCalls, []);
+  assert.deepEqual(calls.declineCalls, []);
   assert.equal(response.decision, "accepted");
   assert.equal(response.workspaceId, "1");
 });
 
-test("refuseInviteByToken revokes the invite and returns refused", async () => {
+test("refuseInviteByToken declines the invite and returns refused", async () => {
   const tokenHash = "c".repeat(64);
   const encodedToken = encodeInviteTokenHash(tokenHash);
   const { service, calls } = createFixture({
@@ -336,7 +336,7 @@ test("refuseInviteByToken revokes the invite and returns refused", async () => {
 
   assert.deepEqual(calls.tokenHashCalls, [tokenHash, tokenHash]);
   assert.deepEqual(calls.acceptCalls, []);
-  assert.deepEqual(calls.revokeCalls, [45]);
+  assert.deepEqual(calls.declineCalls, [45]);
   assert.equal(calls.upsertCalls.length, 0);
   assert.equal(response.decision, "refused");
   assert.equal(response.workspaceId, "1");
@@ -364,7 +364,7 @@ test("redeemInviteByToken accepts on an accept decision and refuses on any other
 
     assert.equal(response.decision, expected);
     assert.deepEqual(calls.acceptCalls, decision === "accept" ? [46] : []);
-    assert.deepEqual(calls.revokeCalls, decision === "accept" ? [] : [46]);
+    assert.deepEqual(calls.declineCalls, decision === "accept" ? [] : [46]);
   }
 });
 
@@ -511,7 +511,7 @@ test("only the invited address refuses an invitation, with anyAccount too", asyn
     service.redeemInviteByToken(OTHER_ACCOUNT, { token: encodeInviteTokenHash(tokenHash), decision: "refuse", acceptAs: "other@example.com" }),
     refusedWith(403, "workspaces.invite.emailMismatchUser")
   );
-  assert.deepEqual(calls.revokeCalls, []);
+  assert.deepEqual(calls.declineCalls, []);
 });
 
 test("redeem hands the confirmation on to the acceptance", async () => {
@@ -571,7 +571,7 @@ test("an invitation past its expiry is marked expired, not revoked, and every la
     return true;
   });
   assert.deepEqual(calls.expireCalls, [60]);
-  assert.deepEqual(calls.revokeCalls, []);
+  assert.deepEqual(calls.declineCalls, []);
 
   const after = createFixture({ invitesByTokenHash: { [tokenHash]: { ...late, status: "expired" } } }).service;
   for (const decision of ["accept", "refuse"]) {

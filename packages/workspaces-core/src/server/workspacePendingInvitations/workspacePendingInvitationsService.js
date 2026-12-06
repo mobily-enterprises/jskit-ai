@@ -105,7 +105,7 @@ function createService({
     if (status === "pending" && invite.expiresAt && new Date(invite.expiresAt).getTime() < Date.now()) {
       return "expired";
     }
-    if (["accepted", "revoked", "expired"].includes(status)) {
+    if (["accepted", "revoked", "declined", "expired"].includes(status)) {
       return status;
     }
     return "pending";
@@ -382,7 +382,7 @@ function createService({
         return resolved;
       }
       const { resolvedInvite, workspaceId } = resolved;
-      await workspaceInvitesRepository.revokeById(resolvedInvite.invite.id, transactionOptions);
+      await workspaceInvitesRepository.declineById(resolvedInvite.invite.id, transactionOptions);
       return { decision: "refused", workspaceId };
     });
   }

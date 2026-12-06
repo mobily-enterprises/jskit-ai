@@ -13,7 +13,7 @@ const database = workspacesDatabase();
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
 const RECORD_KEYS = [
   "id", "workspaceId", "email", "roleSid", "status", "tokenHash", "invitedByUserId",
-  "expiresAt", "acceptedAt", "revokedAt", "createdAt", "updatedAt"
+  "expiresAt", "acceptedAt", "revokedAt", "declinedAt", "createdAt", "updatedAt"
 ];
 
 async function teamOf(db, tag) {

@@ -39,6 +39,8 @@ const inviteSummaryOutputSchema = createSchema({
   roleSid: { type: "string", required: true, minLength: 1, maxLength: 64 },
   status: { type: "string", required: true, minLength: 1, maxLength: 64 },
   expiresAt: { type: "string", required: true, minLength: 1 },
+  // When the invited person declined it, on a declined invitation (the list's includeDeclined).
+  declinedAt: { type: "string", required: false, minLength: 1 },
   invitedByUserId: { type: "string", required: false, nullable: true, minLength: 1, pattern: RECORD_ID_PATTERN }
 });
 
@@ -46,6 +48,13 @@ const inviteSummaryOutputSchema = createSchema({
 const listPageQuerySchema = createSchema({
   cursor: { type: "string", required: false, minLength: 1, maxLength: 1024 },
   limit: { type: "number", required: false, min: 1, max: 100 }
+});
+
+// An invites list request: a page, and whether the invitations declined in the last 30 days come too.
+const invitesListQuerySchema = createSchema({
+  cursor: { type: "string", required: false, minLength: 1, maxLength: 1024 },
+  limit: { type: "number", required: false, min: 1, max: 100 },
+  includeDeclined: { type: "boolean", required: false }
 });
 
 // The cursor of the list's next page, or null on its last page.
@@ -266,7 +275,7 @@ const workspaceMembersContract = defineApiContract({
     },
     invitesList: {
       method: "GET",
-      query: listPageQuerySchema,
+      query: invitesListQuerySchema,
       output: workspaceInvitesListOutputSchema
     },
     createInvite: {

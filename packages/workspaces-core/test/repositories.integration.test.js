@@ -1425,12 +1425,13 @@ describe(`users and workspaces repositories on migrated ${databaseLabel}`, () =>
     const invite = await invites.insert({
       workspaceId: workspace.id, email: " GRACE@EXAMPLE.COM ", roleSid: " MEMBER ",
       tokenHash: " token-one ", invitedByUserId: owner.id,
-      expiresAt: new Date("2026-09-14T10:00:00.000Z")
+      // Still ahead: an invitation past its expiry is not listed as pending.
+      expiresAt: new Date("2036-09-14T10:00:00.000Z")
     });
     assert.equal(invite.workspaceId, workspace.id);
     assert.equal(invite.invitedByUserId, owner.id);
     assert.equal(invite.email, "grace@example.com");
-    assert.equal(invite.expiresAt, "2026-09-14T10:00:00.000Z");
+    assert.equal(invite.expiresAt, "2036-09-14T10:00:00.000Z");
     const pending = await invites.listPendingByEmail(" GRACE@EXAMPLE.COM ");
     assert.equal(pending.length, 1);
     assert.equal(pending[0].workspaceSlug, "invitations");

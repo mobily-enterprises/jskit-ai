@@ -2,6 +2,7 @@ import usersInitial from "../../../users-core/migrations/users_core_generic_init
 import usersUsername from "../../../users-core/migrations/users_core_profile_username.cjs";
 import usersUpdatedAt from "../../../users-core/migrations/users_core_profile_updated_at.cjs";
 import workspacesInitial from "../../migrations/workspaces_core_initial.cjs";
+import invitesDeclined from "../../migrations/workspaces_core_invites_declined.cjs";
 import membershipsAcceptedInvite from "../../migrations/workspaces_core_memberships_accepted_invite.cjs";
 import settingsInvitesRequireSameEmail from "../../migrations/workspaces_core_settings_invites_require_same_email.cjs";
 import workspaceSettingsSingleNameSource from "../../migrations/workspaces_core_workspace_settings_single_name_source.cjs";
@@ -14,6 +15,7 @@ const WORKSPACES_TEST_MIGRATIONS = Object.freeze([
   usersUsername,
   usersUpdatedAt,
   workspacesInitial,
+  invitesDeclined,
   membershipsAcceptedInvite,
   settingsInvitesRequireSameEmail,
   workspaceSettingsSingleNameSource,

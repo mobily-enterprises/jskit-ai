@@ -76,7 +76,9 @@ test("workspaces-core repository filters are declared on canonical resources", (
   assert.equal(workspaceMembershipsResource.searchSchema.users.actualField, "user_id");
   assert.equal(workspaceMembershipsResource.searchSchema.users.filterOperator, "in");
 
-  assert.deepEqual(Object.keys(workspaceInvitesResource.searchSchema), ["workspace", "email", "status", "tokenHash"]);
+  assert.deepEqual(Object.keys(workspaceInvitesResource.searchSchema), ["workspace", "email", "status", "tokenHash", "openAt", "listedWithDeclinedAt"]);
+  assert.equal(typeof workspaceInvitesResource.searchSchema.openAt.applyFilter, "function");
+  assert.equal(typeof workspaceInvitesResource.searchSchema.listedWithDeclinedAt.applyFilter, "function");
   assert.equal(workspaceInvitesResource.searchSchema.workspace.actualField, "workspace_id");
   assert.equal(workspaceInvitesResource.searchSchema.tokenHash.actualField, "token_hash");
 });

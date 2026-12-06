@@ -117,6 +117,7 @@ function createService({
       roleSid: normalizeLowerText(invite.roleSid || "member") || "member",
       status: normalizeLowerText(invite.status || "pending") || "pending",
       expiresAt: invite.expiresAt || null,
+      ...(invite.status === "declined" ? { declinedAt: invite.declinedAt } : {}),
       invitedByUserId: invite.invitedByUserId == null ? null : normalizeRecordId(invite.invitedByUserId, { fallback: null })
     };
   }
@@ -297,7 +298,8 @@ function createService({
   // One page of the workspace's pending invites, newest first, and the nextCursor of the page after.
   async function listInvitesPayload(workspace, query, options) {
     ensureWorkspaceInvitationsEnabled();
-    const page = await workspaceInvitesRepository.listPendingPageByWorkspaceId(workspace.id, listPage(query), options);
+    const page = await workspaceInvitesRepository.listPendingPageByWorkspaceId(workspace.id,
+      { ...listPage(query), includeDeclined: query.includeDeclined === true }, options);
 
     return withRoleCatalog({
       workspace: mapMembersWorkspace(workspace),
