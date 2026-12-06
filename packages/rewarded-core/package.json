@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/rewarded-core",
-  "version": "0.2.99",
+  "version": "0.2.100",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -125,11 +125,11 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/crud-core": "0.2.87",
+    "@jskit-ai/crud-core": "0.2.88",
     "@jskit-ai/resource-core": "0.1.242",
     "@jskit-ai/resource-crud-core": "0.1.245",
-    "@jskit-ai/users-core": "0.2.99",
-    "@jskit-ai/workspaces-core": "0.2.99",
+    "@jskit-ai/users-core": "0.2.100",
+    "@jskit-ai/workspaces-core": "0.2.100",
     "json-rest-schema": "^1.0.20"
   },
   "peerDependencies": {

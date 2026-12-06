@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/store-purchases-web",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -53,7 +53,7 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/store-purchases-core": "0.1.16"
+    "@jskit-ai/store-purchases-core": "0.1.17"
   },
   "peerDependencies": {
     "@capgo/native-purchases": "^9.0.0",

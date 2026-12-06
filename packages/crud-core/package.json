@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/crud-core",
-  "version": "0.2.87",
+  "version": "0.2.88",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
