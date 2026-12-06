@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-voice",
-  "version": "0.2.145",
+  "version": "0.2.146",
   "type": "module",
   "description": "Duplex voice conversations with application-owned targets and authorization, and the speech service engine with its client.",
   "scripts": {
@@ -21,7 +21,7 @@
     "examples"
   ],
   "dependencies": {
-    "@jskit-ai/assistant-core": "0.2.132",
+    "@jskit-ai/assistant-core": "0.2.133",
     "ws": "^8.23.0"
   },
   "jskit": {
@@ -67,8 +67,8 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/http-web": "0.2.96",
-    "@jskit-ai/kernel": "0.2.50",
+    "@jskit-ai/http-web": "0.2.97",
+    "@jskit-ai/kernel": "0.2.51",
     "vue": "^3.5.13",
     "vuetify": "^4.3.0"
   },
