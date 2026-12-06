@@ -156,7 +156,13 @@ test("with the database scope a horizon passes another database's open transacti
   t.after(async () => {
     if (!holder.isCompleted()) await holder.rollback();
     await elsewhere.destroy();
-    await knex.raw("drop database if exists ??", [other]);
+    // A connection of its own: createPackageTestKnex's after hook, registered first, has destroyed `knex` by now.
+    const dropper = knexFactory({ client: "pg", connection: { ...connection, password: connection.password }, pool: { min: 0, max: 1 } });
+    try {
+      await dropper.raw("drop database if exists ??", [other]);
+    } finally {
+      await dropper.destroy();
+    }
   });
   const { rows: [{ xid }] } = await holder.raw("select pg_current_xact_id()::text as xid");
   const { messages: serverWide } = await (await createTestResourceRuntime({ knex })).own("server.feature", [messageResource]);
