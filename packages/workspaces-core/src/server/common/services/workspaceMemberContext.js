@@ -7,14 +7,15 @@ import { buildVisibilityContribution } from "../contributors/workspaceRouteVisib
 
 /**
  * The actor of a signed-in request by the user this profile is, as every auth provider that keeps users' profiles
- * builds it from its own account and the profile.
- * @param {{ id: string, authProvider: string, authProviderUserSid: string, email: string, displayName: string }} profile
+ * builds it from its own account and the profile: its address confirmed as the profile says (emailVerified).
+ * @param {{ id: string, authProvider: string, authProviderUserSid: string, email: string, emailVerified?: boolean, displayName: string }} profile
  */
 function memberActorOf(profile) {
   return normalizeAuthActor({
     provider: profile.authProvider,
     providerUserId: profile.authProviderUserSid,
     email: profile.email,
+    emailVerified: profile.emailVerified,
     displayName: profile.displayName,
     appUserId: profile.id,
     profileSource: "users"

@@ -18,7 +18,9 @@
           "otp": "Request a one-time login code and verify it below.",
           "confirmEmailSentTo": "Open the confirmation link sent to {email} to finish signing in.",
           "confirmEmailInbox": "Open the confirmation link from your inbox to finish signing in.",
-          "confirmEmailPassword": "Enter your password to finish confirming your email."
+          "confirmEmailPassword": "Enter your password to finish confirming your email.",
+          "forgotLogged": "Enter your email address to get a password reset link.",
+          "confirmEmailLogged": "Open your confirmation link to finish signing in."
         },
         "submit": {
           "login": "Sign in",
@@ -37,7 +39,7 @@
           "password": "Password",
           "confirmPassword": "Confirm password",
           "otpCode": "One-time code",
-          "confirmationCode": "Confirmation link or code",
+          "confirmationCode": "Confirmation link",
           "registrationPassword": "Password you registered with",
           "setupCode": "Setup code"
         },
@@ -51,6 +53,11 @@
           "useDevLink": "Confirm with this link",
           "passwordHint": "Confirming your email needs the password you chose when you registered.",
           "linkOpened": "Enter the password you chose when you registered. If you did not register, or no longer know that password, register again."
+        },
+        "emailDelivery": {
+          "resetLogged": "This server sends no email: the password reset link is written to the app's server log.",
+          "confirmationLogged": "This server sends no email: the confirmation link is written to the app's server log.",
+          "stagingInbox": "This is a staging server: its emails go to the staging test inbox, not to the address entered."
         },
         "firstAccount": {
           "explain": "This app has no account yet. Its first account becomes its owner, so it needs the setup code the server wrote in its log when it started, or that its hosting service shows its owner."
@@ -86,6 +93,7 @@
         },
         "passwordsMismatch": "Passwords do not match.",
         "resetSent": "Password reset instructions sent.",
+        "resetLogged": "Reset requested. If an account exists for that email, its reset link is in the app's server log: this server sends no email.",
         "otpSent": "One-time code sent. Check your inbox.",
         "error": {
           "sessionNotActive": "Login succeeded but the session is not active yet. Please retry.",

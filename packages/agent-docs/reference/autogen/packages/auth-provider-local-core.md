@@ -57,6 +57,7 @@ Exports
 Local functions
 - `isNormalSession(session)`
 - `isDevAuthSession(session)`
+- `emailVerifiedOf(user)`
 - `buildProfile(user)`
 - `buildActor(user, profile)`
 
@@ -72,6 +73,7 @@ Local functions
 - `resolveRecoveryDelivery(env, { emailRecovery, isStagingOrProduction })`
 - `resolveConfirmationDelivery(env, { emailConfirmationSender, isStagingOrProduction, selfRegistration })`
 - `resolveEmailChangeDelivery({ emailChangeSender, isStagingOrProduction })`
+- `resolveEmailDelivery(env)`
 - `resolvePasswordMinLength(env)`
 - `listSetting(value)`
 - `resolveNativeSignInAudiences(env)`

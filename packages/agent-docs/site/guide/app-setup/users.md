@@ -62,6 +62,37 @@ records, pagination, and workspace isolation where relevant.
 Do not copy users-core tables or services into the application. Do not add
 field questionnaires, generated-file markers, migration copies, or receipts.
 
+## Change password
+
+People change their password from the account settings. Place `users-web`'s section, `users.web.account.security`,
+at `account-settings:sections` with `value: "security"` and `usesSharedRuntime: true`, as the app places
+`users.web.account.delete`: `users-web` registers the component token and places no section itself. Its list entry
+has the `$lock` icon and the summary "Change your password" unless the placement's `props` name others.
+
+The section asks for the current password, the new one and its confirmation, and sends them to
+`POST /api/settings/security/change-password` (`settings.security.password.change`, the signed-in person only). A
+confirmation that does not match shows on its field and sends nothing. Each refusal about a field shows beside it:
+a validation error on its field, and local auth's wrong current password (401 `auth.local.password.currentInvalid`)
+beside the current password. Any other refusal goes to the shell's snackbar. While it runs, Change password stays
+focusable and reads "Changing password…". Once changed, the fields clear and the snackbar says the password changed,
+and that the person's other devices were signed out when the provider says it did (`otherSessionsSignedOut` in the
+answer: local auth does).
+
+The section reads the password method of the account's security status (`runtime.security.status`, from the
+settings), so it needs `usesSharedRuntime: true`; without the runtime it shows the form, and the server refuses what
+it can't do. It always asks for the current password, since every provider checks it on this route (local auth's
+method says so with `requiresCurrentPassword: true` for an account with a password). Instead of the form it explains:
+
+- for an account without a password (the method is not `configured`; it signs in with a linked account), that it
+  sets one through "Forgot password" on the sign-in page, which emails a link to set it, since no provider sets a
+  first password here without one;
+- for an account whose password sign-in is turned off (`configured` but not `enabled`, as Supabase's
+  `passwordSignInEnabled: false`), that there is no password to change here;
+- for a sign-in without passwords (no password method), that there is none to change.
+
+Local auth signs out the person's other sessions when the password changes, in the same transaction, and keeps the
+session that changed it; a wrong current password changes nothing and signs out nothing.
+
 ## Deleting an account
 
 People delete their own account from the account settings, as the App Store requires of an app that lets them make

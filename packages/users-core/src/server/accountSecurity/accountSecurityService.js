@@ -42,7 +42,9 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
       response: returnJsonApiMeta({
         message: "Password updated.",
         messageCode: "users.security.passwordUpdated",
-        messageParams: {}
+        messageParams: {},
+        // Whether the provider signed the person's other sessions out with the change (local auth does).
+        otherSessionsSignedOut: result?.otherSessionsSignedOut === true
       })
     };
   }

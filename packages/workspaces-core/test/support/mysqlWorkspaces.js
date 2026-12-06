@@ -31,6 +31,16 @@ const ROLE_CATALOG = createWorkspaceRoleCatalog({
   }
 });
 
+function profileOf(name, emailVerified) {
+  return {
+    authProvider: "local",
+    authProviderUserSid: `identity-${name}`,
+    email: `${name}@example.test`,
+    emailVerified,
+    displayName: name
+  };
+}
+
 async function openDatabase(cleanups) {
   // A lettered copy of TEST_DB_NAME, claimed with createPackageTestKnex() on MySQL; its teardown is one of the file's.
   const knex = await createPackageTestKnex({ after: (cleanup) => cleanups.push(cleanup) }, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
@@ -74,13 +84,10 @@ async function openDatabase(cleanups) {
       defaultInvitesRequireSameEmail: false,
       defaultColorSettings: {}
     }),
-    // A user whose email and identity carry `name`.
-    createProfile: (name, options) => profiles.upsert({
-      authProvider: "local",
-      authProviderUserSid: `identity-${name}`,
-      email: `${name}@example.test`,
-      displayName: name
-    }, options)
+    // A user whose email and identity carry `name`, with that address confirmed.
+    createProfile: (name, options) => profiles.upsert(profileOf(name, true), options),
+    // A user whose email and identity carry `name`, holding an address it never confirmed.
+    createUnconfirmedProfile: (name, options) => profiles.upsert(profileOf(name, false), options)
   });
 }
 

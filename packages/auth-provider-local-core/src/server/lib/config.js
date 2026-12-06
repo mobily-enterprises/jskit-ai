@@ -8,6 +8,7 @@ import { AUTH_PASSWORD_MIN_LENGTH } from "@jskit-ai/auth-core/shared/authConstra
 import { resolveAuthCookieSameSite } from "@jskit-ai/auth-core/server/utils";
 import { parsePositiveInteger } from "@jskit-ai/kernel/server/runtime";
 import { assertDevelopmentOnlySettings } from "@jskit-ai/kernel/server/runtime/appEnvironment";
+import { appEnvironment, stagingReachesRealPeople } from "@jskit-ai/kernel/shared/support/appEnvironment";
 import { SETUP_CODE_ENV, SETUP_CODE_MIN_CHARACTERS, normalizedSetupCode } from "./firstAccountSetup.js";
 import { resolveOAuthProviders } from "./oauth.js";
 import { resolveSignInThrottle } from "./signInThrottle.js";
@@ -180,6 +181,25 @@ function resolveEmailChangeDelivery({ emailChangeSender, isStagingOrProduction }
 }
 
 /**
+ * How the emails local auth sends (password reset, confirmation, email change)
+ * reach people, as the kernel's deliverMessage sends them by APP_ENV: "email"
+ * in production, and in staging that real people use
+ * (STAGING_REACHES_REAL_PEOPLE=true); "staging-redirect" in other staging with
+ * STAGING_EMAIL_TO set, where each goes only to that address; "log" in staging
+ * without STAGING_EMAIL_TO, development and test, where each is only written to
+ * the application's log. The sign-in screens say so, so nobody waits for an
+ * email that never comes.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
+ * @returns {"email" | "staging-redirect" | "log"}
+ */
+function resolveEmailDelivery(env) {
+  const environment = appEnvironment(env);
+  if (environment === "production" || stagingReachesRealPeople(env)) return "email";
+  if (environment === "staging" && String(env.STAGING_EMAIL_TO ?? "").trim()) return "staging-redirect";
+  return "log";
+}
+
+/**
  * The shortest password local auth accepts: AUTH_LOCAL_PASSWORD_MIN_LENGTH, or 8.
  * It can be raised, up to 64, but not lowered below 8.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
@@ -269,6 +289,7 @@ function resolveLocalAuthConfig({ appRoot, env, fileBackend, emailRecovery, emai
     confirmationDelivery,
     emailConfirmation: confirmationDelivery !== "off",
     emailChangeDelivery,
+    emailDelivery: resolveEmailDelivery(env),
     passwordMinLength: resolvePasswordMinLength(env),
     signInThrottle: resolveSignInThrottle(env),
     // The trusted issuer's key, audience and resource of one-time pass sign-in (AUTH_PASS_*), or null while it is off.

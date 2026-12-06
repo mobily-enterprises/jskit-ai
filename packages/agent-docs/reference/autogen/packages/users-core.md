@@ -108,6 +108,7 @@ Exports
 Local functions
 - `normalizeProfileRecord(payload = null)`
 - `normalizeCreatePayload(payload = {})`
+- `emailVerifiedOf(payload)`
 - `usernameBaseFromEmail(email)`
 - `buildUsernameCandidate(baseUsername, suffix)`
 - `duplicateTargetsEmail(error)`
@@ -262,6 +263,10 @@ Exports
 - None
 
 ### `migrations/users_core_generic_initial.cjs`
+Exports
+- None
+
+### `migrations/users_core_profile_email_verified.cjs`
 Exports
 - None
 

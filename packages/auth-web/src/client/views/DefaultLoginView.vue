@@ -94,6 +94,12 @@
               </UiButton>
             </div>
 
+            <!-- Where the confirmation email goes when not to the address registered: only the server log, or the staging
+                 test inbox. -->
+            <p v-if="emailDeliveryNotice" class="email-delivery-notice mb-5" :class="text.body" role="status" data-testid="auth-email-delivery-notice">
+              {{ emailDeliveryNotice }}
+            </p>
+
             <div v-if="confirmationUrl" class="email-confirmation-dev-link mb-5" data-testid="auth-confirmation-dev-link">
               <p class="on-surface-variant mb-2" :class="text.body">{{ t("jskit.auth.login.confirmEmail.devLink") }}</p>
               <p class="email-confirmation-url mb-3" :class="text.caption">{{ confirmationUrl }}</p>
@@ -229,6 +235,12 @@
               @click:append-inner="toggleConfirmPasswordVisibility"
               @blur="confirmPasswordTouched = true"
             />
+
+            <!-- Where the reset email goes when not to the address entered: only the server log, or the staging test inbox.
+                 It stays after sending. -->
+            <p v-if="isForgot && emailDeliveryNotice" class="email-delivery-notice mb-5" :class="text.body" role="status" data-testid="auth-email-delivery-notice">
+              {{ emailDeliveryNotice }}
+            </p>
 
             <v-text-field
               v-if="isOtp"
@@ -428,6 +440,7 @@ const {
   canResendEmailConfirmation,
   canEnterConfirmationCode,
   needsFirstAccountSetupCode,
+  emailDeliveryNotice,
   setupCode,
   confirmationUrl,
   confirmationCode,
@@ -659,6 +672,7 @@ function toggleConfirmPasswordVisibility() {
   content: "";
 }
 
+.email-delivery-notice,
 .sign-in-paused {
   border-radius: 12px;
   background: rgb(var(--v-theme-surface-container-high));

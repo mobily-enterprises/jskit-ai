@@ -20,6 +20,7 @@ function normalizeProfileRecord(payload = null) {
     authProvider: normalizeLowerText(payload.authProvider),
     authProviderUserSid: normalizeText(payload.authProviderUserSid),
     email: normalizeLowerText(payload.email),
+    emailVerified: payload.emailVerified === true || payload.emailVerified === 1,
     username: normalizeUsername(payload.username),
     displayName: normalizeText(payload.displayName),
     avatarStorageKey: normalizeNullableString(payload.avatarStorageKey),
@@ -43,6 +44,10 @@ function normalizeCreatePayload(payload = {}) {
   if (Object.hasOwn(source, "email")) {
     normalized.email = normalizeLowerText(source.email);
   }
+  // Left out when the caller does not know, so a profile keeps what it has.
+  if (typeof source.emailVerified === "boolean") {
+    normalized.emailVerified = source.emailVerified;
+  }
   if (Object.hasOwn(source, "username")) {
     normalized.username = normalizeUsername(source.username);
   }
@@ -60,6 +65,11 @@ function normalizeCreatePayload(payload = {}) {
   }
 
   return normalized;
+}
+
+// The emailVerified a write sets: none when the caller did not say, so the stored one stays.
+function emailVerifiedOf(payload) {
+  return typeof payload.emailVerified === "boolean" ? { emailVerified: payload.emailVerified } : {};
 }
 
 function usernameBaseFromEmail(email) {
@@ -248,6 +258,12 @@ function createRepository({ userProfiles, userSettings }) {
     }, options);
   }
 
+  /**
+   * Creates the profile of an identity, or updates its email, display name and, when given, emailVerified (a new one
+   * without it is unconfirmed), keeping its username.
+   * @param {object} profileLike
+   * @param {import("@jskit-ai/resource-runtime/server/types").ResourceCallOptions} [options]
+   */
   async function upsert(profileLike = {}, options = {}) {
     const normalizedPayload = normalizeCreatePayload(profileLike);
     const identity = normalizeIdentity({
@@ -279,7 +295,7 @@ function createRepository({ userProfiles, userSettings }) {
           )
         );
 
-        return patchProfile(existing.id, { email, displayName, username }, txOptions);
+        return patchProfile(existing.id, { email, ...emailVerifiedOf(normalizedPayload), displayName, username }, txOptions);
       }
 
       const username = await resolveUniqueUsername(
@@ -294,6 +310,7 @@ function createRepository({ userProfiles, userSettings }) {
           authProvider: identity.provider,
           authProviderUserSid: identity.providerUserId,
           email,
+          emailVerified: normalizedPayload.emailVerified === true,
           displayName,
           username,
           createdAt: new Date().toISOString()
@@ -348,7 +365,7 @@ function createRepository({ userProfiles, userSettings }) {
    * identity fails. On PostgreSQL the id sequence does not move past a given
    * id, so an import advances it (setval) before the table creates profiles of
    * its own again.
-   * @param {{ id: unknown, authProvider: string, authProviderUserSid: string, email: string, displayName: string, username?: string, avatarStorageKey?: string | null, avatarVersion?: string | null, avatarUpdatedAt?: Date | string | null }} profile
+   * @param {{ id: unknown, authProvider: string, authProviderUserSid: string, email: string, emailVerified?: boolean, displayName: string, username?: string, avatarStorageKey?: string | null, avatarVersion?: string | null, avatarUpdatedAt?: Date | string | null }} profile
    * @param {import("@jskit-ai/resource-runtime/server/types").ResourceCallOptions} [options]
    */
   async function createWithId(profile, options = {}) {

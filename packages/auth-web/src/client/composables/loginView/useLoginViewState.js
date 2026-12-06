@@ -135,6 +135,28 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
   const canResendEmailConfirmation = computed(() => authCapabilities.value.features.emailConfirmation === true);
   const canEnterConfirmationCode = computed(() => authCapabilities.value.features.emailConfirmationCode === true);
   const needsFirstAccountSetupCode = computed(() => authCapabilities.value.features.firstAccountSetupCode === true);
+  // How the provider's emails reach people: "email", "staging-redirect" (only the staging test inbox) or "log" (only
+  // written to the app's server log, as in development, test and staging without STAGING_EMAIL_TO).
+  const emailDelivery = computed(() => authCapabilities.value.features.emailDelivery);
+  // A password reset link goes only to the server log: development's logged link ("dev-log"), or an installed sender
+  // on a server whose emails are logged. Development's link in the response ("dev-response") is not logged.
+  const recoveryLinkLogged = computed(() => {
+    const { delivery } = authCapabilities.value.features.passwordRecovery;
+    return delivery === "dev-log" || (delivery === "email" && emailDelivery.value === "log");
+  });
+  // Said on the forgot password and confirm email screens where their emails do not reach the address entered, so
+  // nobody waits for one that never comes; "" where they do, and where the confirmation link is already on the page.
+  const emailDeliveryNotice = computed(() => {
+    if (isForgot.value) {
+      if (recoveryLinkLogged.value) return t("jskit.auth.login.emailDelivery.resetLogged");
+      return authCapabilities.value.features.passwordRecovery.delivery === "email" && emailDelivery.value === "staging-redirect"
+        ? t("jskit.auth.login.emailDelivery.stagingInbox")
+        : "";
+    }
+    if (!isEmailConfirmationPending.value || confirmationUrl.value || confirmationLinkToken.value) return "";
+    if (emailDelivery.value === "log") return t("jskit.auth.login.emailDelivery.confirmationLogged");
+    return emailDelivery.value === "staging-redirect" ? t("jskit.auth.login.emailDelivery.stagingInbox") : "";
+  });
   const showRememberedAccount = computed(
     () => (isLogin.value || isOtp.value) && useRememberedAccount.value && Boolean(rememberedAccount.value)
   );
@@ -154,11 +176,17 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
       if (confirmationLinkToken.value) {
         return t("jskit.auth.login.subtitle.confirmEmailPassword");
       }
+      if (emailDelivery.value === "log") {
+        return t("jskit.auth.login.subtitle.confirmEmailLogged");
+      }
       const maskedEmail = maskEmail(pendingEmailConfirmationAddress.value);
       if (maskedEmail) {
         return t("jskit.auth.login.subtitle.confirmEmailSentTo", { email: maskedEmail });
       }
       return t("jskit.auth.login.subtitle.confirmEmailInbox");
+    }
+    if (isForgot.value && recoveryLinkLogged.value) {
+      return t("jskit.auth.login.subtitle.forgotLogged");
     }
     return modeText(AUTH_SUBTITLE_BY_MODE);
   });
@@ -390,6 +418,9 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     canResendEmailConfirmation,
     canEnterConfirmationCode,
     needsFirstAccountSetupCode,
+    emailDelivery,
+    recoveryLinkLogged,
+    emailDeliveryNotice,
     showRememberedAccount,
     rememberedAccountDisplayName,
     rememberedAccountMaskedEmail,

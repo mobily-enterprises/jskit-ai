@@ -188,8 +188,11 @@ function createLocalAccounts({
     const password = await passwords.hashPassword(input.password);
     // The first account, admitted by the setup code only the operator can read, and an invited person need no link,
     // nor does a registration the application's confirmation mode chose to confirm without one.
-    const emailProven = firstAccount || invitationProvesEmail(profileOptions.invitation, email);
-    if (config.emailConfirmation && !emailProven && !(await emailConfirmation.confirmsWithoutLink(email))) {
+    // Each of these is an address proven at creation, so the account is created confirmed (emailVerifiedAt). With
+    // confirmation off, any other registration is created unconfirmed.
+    const emailProven = firstAccount || invitationProvesEmail(profileOptions.invitation, email) ||
+      (config.emailConfirmation && (await emailConfirmation.confirmsWithoutLink(email)));
+    if (config.emailConfirmation && !emailProven) {
       return emailConfirmation.begin({ email, displayName, password, invitation: normalizeInvitationInput(input.invitation) });
     }
     const result = await backend.withTransaction(async (tx) => {
@@ -201,7 +204,8 @@ function createLocalAccounts({
         id: createId("usr"),
         email,
         displayName,
-        password
+        password,
+        ...(emailProven && { emailVerifiedAt: new Date().toISOString() })
       });
       return {
         user,

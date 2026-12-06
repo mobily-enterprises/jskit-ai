@@ -32,7 +32,7 @@
  * @property {string} [password] The password, the new password and the registration's password ("$lock").
  * @property {string} [confirmPassword] The password typed again ("$lock").
  * @property {string} [otpCode] The one-time code ("$key").
- * @property {string} [confirmationCode] The email confirmation's link or code ("$key").
+ * @property {string} [confirmationCode] The email confirmation link field ("$key").
  * @property {string} [setupCode] The first account's setup code ("$key").
  */
 

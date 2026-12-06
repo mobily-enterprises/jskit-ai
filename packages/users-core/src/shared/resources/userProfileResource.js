@@ -112,6 +112,13 @@ const userProfileTableResource = defineTableResource({
       search: true,
       setter: (value) => normalizeUsername(value)
     },
+    // Whether the person's sign-in provider says they confirmed this email address, as the identity sync at their
+    // last sign-in wrote it: false for a profile no sign-in has synced since the column came.
+    emailVerified: {
+      type: "boolean",
+      defaultTo: false,
+      storage: { column: "email_verified" }
+    },
     displayName: {
       type: "string",
       required: true,

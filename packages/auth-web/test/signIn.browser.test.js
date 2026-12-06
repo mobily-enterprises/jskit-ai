@@ -541,10 +541,10 @@ test("email confirmation takes the registration's password: the development link
   await signIn(signingIn.page, "ada@example.com", "Correct-horse-1");
   await expect(signingIn.page.getByText("Confirm your email", { exact: true })).toBeVisible();
   await expect(signingIn.page.getByText("Confirm your email address before signing in")).toBeVisible();
-  await signingIn.page.getByLabel("Confirmation link or code").fill(
+  await signingIn.page.getByLabel("Confirmation link").fill(
     "http://localhost:5173/auth/login?confirmation_token=pasted-token-2"
   );
-  await signingIn.page.getByLabel("Confirmation link or code").press("Enter");
+  await signingIn.page.getByLabel("Confirmation link").press("Enter");
   await waitForHome(signingIn.page);
   assert.deepEqual(confirmations.at(-1), "pasted-token-2");
   await finish(signingIn);
@@ -573,6 +573,56 @@ test("email confirmation takes the registration's password: the development link
   await waitForHome(emailed.page);
   assert.deepEqual(confirmations.slice(-3), ["expired-token", "emailed-token-3", "emailed-token-3"]);
   await finish(emailed);
+});
+
+test("where the server only logs its emails, forgot password and confirm email say no email is sent and the link is in the server log", options, async ({ openApp }) => {
+  const session = {
+    ...SIGNED_OUT,
+    authCapabilities: {
+      ...CAPABILITIES,
+      features: {
+        ...CAPABILITIES.features,
+        passwordRecovery: { request: true, complete: true, delivery: "email" },
+        emailConfirmationCode: true,
+        emailDelivery: "log"
+      }
+    }
+  };
+  const api = await openApp({ session });
+  Object.assign(api.routes, {
+    "POST /api/password/forgot": {
+      json: { ok: true, message: "If an account exists for that email, password reset instructions have been sent." }
+    },
+    "POST /api/login": {
+      status: 403,
+      json: {
+        error: "Confirm your email address before signing in: open the link we emailed you, or ask for a new one.",
+        code: "auth.login.emailUnconfirmed"
+      }
+    }
+  });
+  const { page } = api;
+  const resetLogged = "This server sends no email: the password reset link is written to the app's server log.";
+  await page.goto("/auth/login?mode=forgot&returnTo=/home");
+  await expect(page.getByText("Enter your email address to get a password reset link.")).toBeVisible();
+  await expect(page.getByTestId("auth-email-delivery-notice")).toHaveText(resetLogged);
+  await page.getByLabel("Email").fill("ada@example.com");
+  await page.getByTestId("auth-submit").click();
+  await expect.poll(async () => (await reports(page)).at(-1)?.message).toBe(
+    "Reset requested. If an account exists for that email, its reset link is in the app's server log: this server sends no email."
+  );
+  // The notice stays once the request is sent.
+  await expect(page.getByTestId("auth-email-delivery-notice")).toHaveText(resetLogged);
+
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await signIn(page, "ada@example.com", "Correct-horse-1");
+  await expect(page.getByText("Confirm your email", { exact: true })).toBeVisible();
+  await expect(page.getByText("Open your confirmation link to finish signing in.")).toBeVisible();
+  await expect(page.getByTestId("auth-email-delivery-notice")).toHaveText(
+    "This server sends no email: the confirmation link is written to the app's server log."
+  );
+  await expect(page.getByLabel("Confirmation link", { exact: true })).toBeVisible();
+  await finish(api);
 });
 
 test("while the app has no account, registering asks for the setup code and sends it", options, async ({ openApp }) => {

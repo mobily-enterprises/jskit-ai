@@ -223,7 +223,8 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
       method: "POST",
       body: forgotPayload
     });
-    setInfoMessage(t("jskit.auth.login.resetSent"), "auth-web.default-login-view:password-reset-sent");
+    // Where reset links are only logged, the answer says so, still never whether the address has an account.
+    setInfoMessage(t(state.recoveryLinkLogged.value ? "jskit.auth.login.resetLogged" : "jskit.auth.login.resetSent"), "auth-web.default-login-view:password-reset-sent");
   }
 
   async function submitOtp({ normalizedEmail, shouldRememberAccount }) {

@@ -159,6 +159,7 @@ Exports
 Local functions
 - `normalizeAuthProviderId(value)`
 - `normalizeProviderUserId(value)`
+- `emailConfirmedOf(supabaseUser)`
 
 ### `src/server/lib/profileModes.js`
 Exports

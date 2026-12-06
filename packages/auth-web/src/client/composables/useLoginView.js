@@ -56,6 +56,9 @@ function useLoginView({ fallbackReturnTo = "" } = {}) {
     canResendEmailConfirmation: state.canResendEmailConfirmation,
     canEnterConfirmationCode: state.canEnterConfirmationCode,
     needsFirstAccountSetupCode: state.needsFirstAccountSetupCode,
+    // Where the forgot password and confirm email screens' emails go when not to the address entered: "" or the
+    // sentence that says so (no email sent here and the link in the app's server log, or the staging test inbox).
+    emailDeliveryNotice: state.emailDeliveryNotice,
     setupCode: state.setupCode,
     confirmationUrl: state.confirmationUrl,
     confirmationCode: state.confirmationCode,

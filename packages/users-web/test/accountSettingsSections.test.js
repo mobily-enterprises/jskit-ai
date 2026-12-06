@@ -188,3 +188,9 @@ test("a placement's own props are kept for its section, apart from those the acc
   ]);
   assert.deepEqual(section.props, { storeSubscriptions: false });
 });
+
+test("users-web's Security section, placed without an icon or a summary, has the lock icon and its own summary", () => {
+  const [section] = resolveAccountSettingsSections([{ component: {}, props: { value: "security", title: "Security" } }]);
+  assert.equal(section.icon, "$lock");
+  assert.equal(section.summary, "jskit.users.accountSettings.summary.security");
+});

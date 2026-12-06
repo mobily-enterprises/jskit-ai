@@ -290,8 +290,10 @@ workspace, inside the acceptance's transaction.
 
 ### Who may accept an invitation
 
-By default only the account whose email is the invited address may accept an
-invitation (403 `workspaces.invite.emailMismatchUser` for any other).
+By default only the account whose email is the invited address, confirmed (see
+[An address the account never confirmed](#an-address-the-account-never-confirmed)),
+may accept an invitation (403 `workspaces.invite.emailMismatchUser` for any
+other).
 `config.workspaceInvitations.anyAccount: true` lets any signed-in account holding
 the link accept it, after saying so:
 
@@ -337,6 +339,44 @@ locale, message }`, where `message` is the rendered `{ subject, text, html }`
 (`jskit.workspaces.inviteAcceptedEmail.*`, in the inviter's saved locale). A mailer
 without the method sends nothing. A failure is logged and never undoes the
 acceptance. The environment's delivery rules apply as they do to invitations.
+
+### An address the account never confirmed
+
+The invited address is an account's email only once the account confirmed it.
+Each sign-in provider says whether it did, as `emailVerified` (boolean) on the
+signed-in actor and on the users-core profile its sign-in synchronizes (the
+`users` table's `email_verified` column, added by users-core's
+`users_core_profile_email_verified` migration):
+
+- Local auth: true once the account proved its address (its `emailVerifiedAt`):
+  by its confirmation link, a confirmed email change, an account a provider
+  sign-in created, or at registration for the first account the setup code
+  admits, a registration an invitation sent to that address proved, and one the
+  `auth.local.confirmation-mode` confirmed without a link. With
+  `AUTH_LOCAL_EMAIL_CONFIRMATION=false`, any other registration is unconfirmed.
+- OIDC: always true, since a sign-in the issuer answers with
+  `email_verified: false` is refused.
+- Supabase: the Supabase user's `email_confirmed_at`, or its `confirmed_at` when
+  it has no `email_confirmed_at`. An ordinary request's token does not say, so
+  the stored profile keeps what the last sign-in wrote.
+
+An account holding the invited address unconfirmed is any other account:
+
+- `pendingInvites` (in the bootstrap, and the `workspace.invitations.pending.list`
+  action) is empty for it, so it never receives an invitation's token.
+- Accepting or refusing, by the emailed link or in the app
+  (`workspace.invite.redeem`), answers it exactly as another address: 403
+  `workspaces.invite.emailMismatchUser`, or, where `anyAccount` lets another
+  account join, 409 `workspaces.invite.differentEmailUnconfirmed` until
+  `acceptAs` names its email, after which the inviter is told as for another
+  address. It cannot tell whether an invitation exists for its address.
+- An unknown, used, expired or withdrawn invitation is refused as before.
+
+A profile written before the migration, or by a sign-in that did not say, reads
+`emailVerified: false` until the person's provider synchronizes it: with local
+auth and OIDC at their next signed-in request, with Supabase at their next
+sign-in or session refresh. Until then they see no pending invitations, and
+accept by link only where another account could.
 
 ### Invitation email
 

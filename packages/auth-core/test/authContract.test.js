@@ -147,6 +147,7 @@ test("normalizeAuthActor builds the canonical actor", () => {
     provider: "supabase",
     providerUserId: "abc-123",
     email: "ada@example.com",
+    emailVerified: false,
     displayName: "Ada",
     appUserId: "42",
     profileSource: "users"
@@ -157,6 +158,20 @@ test("normalizeAuthActor builds the canonical actor", () => {
     Object.hasOwn(normalizeAuthResult({ authenticated: true, actor, profile: actor }), "profile"),
     false
   );
+});
+
+test("normalizeAuthActor says the address is confirmed only when its provider says exactly so", () => {
+  const actorWith = (emailVerified) => normalizeAuthActor({
+    provider: "local",
+    providerUserId: "provider-user-1",
+    email: "local@example.com",
+    ...(emailVerified === undefined ? {} : { emailVerified })
+  });
+
+  assert.equal(actorWith(true).emailVerified, true);
+  for (const value of [false, undefined, "true", 1, null]) {
+    assert.equal(actorWith(value).emailVerified, false, String(value));
+  }
 });
 
 test("normalizeAuthActor preserves opaque app user ids", () => {

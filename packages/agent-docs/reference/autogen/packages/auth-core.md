@@ -311,6 +311,7 @@ Exports
 
 ### `src/shared/authCapabilities.js`
 Exports
+- `AUTH_EMAIL_DELIVERIES`
 - `AUTH_PASSWORD_RECOVERY_DELIVERIES`
 - `AUTH_OPERATION_FEATURES`
 - `normalizeAuthProviderId(value, { fallback = "unknown" } = {})`
@@ -322,6 +323,7 @@ Local functions
 - `normalizeProviderLabel(value, providerId)`
 - `normalizeOAuthProviderEntries(value)`
 - `normalizeRecoveryDelivery(value, { request = false, complete = false } = {})`
+- `normalizeEmailDelivery(value)`
 
 ### `src/shared/authConstraints.js`
 Exports

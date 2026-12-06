@@ -144,7 +144,7 @@ test("pending and resolved invitation responses derive labels while acceptance s
     invitationsAnyAccount: false,
     async notifyInviter() {}
   });
-  const user = { id: "11", email: invite.email };
+  const user = { id: "11", email: invite.email, emailVerified: true };
   const pending = output(workspacePendingInvitationsContract, "list", { pendingInvites: await service.listPendingInvitesForUser(user) });
   const resolved = output(workspacePendingInvitationsContract, "resolve", (await service.resolveInviteByToken(token)).value);
   assert.equal(pending.pendingInvites[0].roleLabel, "Operator");

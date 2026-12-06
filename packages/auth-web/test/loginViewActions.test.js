@@ -3,6 +3,7 @@ import test from "node:test";
 import { buildAuthOauthStartPath } from "@jskit-ai/auth-core/shared/authPaths";
 import { useLoginViewActions } from "../src/client/composables/loginView/useLoginViewActions.js";
 import { clearAuthCsrfTokenCache } from "../src/client/runtime/authHttpClient.js";
+import { confirmationTokenFromInput } from "../src/client/composables/loginView/confirmationLink.js";
 
 function createJsonResponse(payload = {}, { status = 200 } = {}) {
   return {
@@ -651,4 +652,40 @@ test("an address the sign-in link names wins over a remembered account with anot
     ["", "wrong@example.com"]
   ], "only a link naming another address sets the remembered account aside");
   assert.equal(JSON.parse(localStorage.values.get("auth.rememberedAccount")).email, "wrong@example.com", "it stays remembered");
+});
+
+/** The message a forgot password request shows once answered, on a server that only logs its reset links or not. */
+async function forgotPasswordAnswer(t, recoveryLinkLogged) {
+  clearAuthCsrfTokenCache();
+  t.after(clearAuthCsrfTokenCache);
+  const state = { ...createMinimalLoginViewState("/"), isForgot: { value: true }, recoveryLinkLogged: { value: recoveryLinkLogged } };
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    if (url === "/api/session") return createJsonResponse({ authenticated: false, csrfToken: "csrf" });
+    assert.equal(`${options.method} ${url}`, "POST /api/password/forgot");
+    // Answered the same whether or not the address has an account.
+    return createJsonResponse({ ok: true, message: "If an account exists for that email, password reset instructions have been sent." });
+  });
+  const reports = [];
+  const actions = useLoginViewActions({
+    state,
+    validation: { canSubmit: { value: true } },
+    queryClient: { fetchQuery: ({ queryFn }) => queryFn() },
+    errorRuntime: { report: (entry) => reports.push(entry) }
+  });
+  await actions.submitAuth();
+  assert.equal(state.errorMessage.value, "");
+  return state.infoMessage.value;
+}
+
+test("a sent password reset says where its link went when this server only logs its emails, never whether the account exists", async (t) => {
+  assert.equal(await forgotPasswordAnswer(t, false), "Password reset instructions sent.");
+  assert.equal(
+    await forgotPasswordAnswer(t, true),
+    "Reset requested. If an account exists for that email, its reset link is in the app's server log: this server sends no email."
+  );
+});
+
+test("the Confirmation link field takes the whole link, or the bare code inside it", () => {
+  assert.equal(confirmationTokenFromInput(" http://localhost:5173/auth/login?confirmation_token=abc123 "), "abc123");
+  assert.equal(confirmationTokenFromInput(" abc123 "), "abc123");
 });

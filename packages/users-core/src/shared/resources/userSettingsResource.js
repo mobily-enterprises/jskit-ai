@@ -231,7 +231,8 @@ const passwordChangeBodySchema = createSchema({
 
 const passwordChangeOutputSchema = createSchema({
   ok: { type: "boolean", required: true },
-  message: { type: "string", required: true, minLength: 1 }
+  message: { type: "string", required: true, minLength: 1 },
+  otherSessionsSignedOut: { type: "boolean", required: false }
 });
 
 const passwordMethodToggleBodySchema = createSchema({

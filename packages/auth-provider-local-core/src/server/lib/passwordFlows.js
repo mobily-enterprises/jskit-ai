@@ -164,6 +164,12 @@ function createLocalPasswordFlows({ backend, config, deliveries, passwords, prof
     };
   }
 
+  /**
+   * Changes the signed-in person's password after checking their current one, and signs out each of their other
+   * sessions, keeping the one that asked.
+   * @param {object} request
+   * @param {{ currentPassword: string, newPassword: string }} input
+   */
   async function changePassword(request, input) {
     validatePasswordInput(input.newPassword, config.passwordMinLength);
     const authResult = await sessions.authenticateRequest(request);
@@ -182,13 +188,18 @@ function createLocalPasswordFlows({ backend, config, deliveries, passwords, prof
         throw new AppError(401, "Current password is invalid.", { code: "auth.local.password.currentInvalid" });
       }
       await tx.users.updatePassword(user.id, password);
+      // Whoever knew the old password is signed out everywhere but here.
+      await tx.sessions.revokeForUser(user.id, { exceptSessionId: authResult.sessionId });
     });
+    sessions.forgetRequestAuthentication(request);
 
     return {
       ok: true,
       message: "Password updated.",
       messageCode: "auth.local.password.changed",
-      messageParams: {}
+      messageParams: {},
+      // Every other session of the person was signed out with the change.
+      otherSessionsSignedOut: true
     };
   }
 

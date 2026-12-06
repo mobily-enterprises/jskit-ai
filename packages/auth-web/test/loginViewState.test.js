@@ -54,3 +54,77 @@ test("a browser the shell found signed in is shown no form, unless it opened a c
   assert.equal(stateAt(t, "?confirmation_token=abc", { signedIn: true }).redirectingSignedIn.value, false);
   assert.equal(stateAt(t, "?code=abc&state=xyz&provider=google", { signedIn: true }).redirectingSignedIn.value, false);
 });
+
+// Local auth's capabilities, with password recovery delivered as `recovery` and emails reaching people as `emailDelivery`.
+function capabilities(emailDelivery, recovery = "email") {
+  return {
+    authCapabilities: {
+      provider: { id: "local" },
+      features: {
+        password: { login: true, register: true },
+        passwordRecovery: { request: true, complete: true, delivery: recovery },
+        emailConfirmation: true,
+        emailConfirmationCode: true,
+        emailDelivery
+      }
+    }
+  };
+}
+
+const RESET_LOGGED = "This server sends no email: the password reset link is written to the app's server log.";
+const CONFIRMATION_LOGGED = "This server sends no email: the confirmation link is written to the app's server log.";
+const STAGING_INBOX = "This is a staging server: its emails go to the staging test inbox, not to the address entered.";
+
+test("on a server whose emails are only logged, the forgot password screen says no email is sent and where the link is", (t) => {
+  for (const [emailDelivery, recovery] of [["log", "email"], ["log", "dev-log"], ["email", "dev-log"]]) {
+    const state = stateAt(t, "?mode=forgot");
+    state.applyCapabilities(capabilities(emailDelivery, recovery));
+    assert.equal(state.isForgot.value, true);
+    assert.equal(state.emailDeliveryNotice.value, RESET_LOGGED, `${emailDelivery} ${recovery}`);
+    assert.equal(state.authSubtitle.value, "Enter your email address to get a password reset link.");
+  }
+  const staging = stateAt(t, "?mode=forgot");
+  staging.applyCapabilities(capabilities("staging-redirect"));
+  assert.equal(staging.emailDeliveryNotice.value, STAGING_INBOX);
+  assert.equal(staging.authSubtitle.value, "We will send password reset instructions to your email.");
+
+  const real = stateAt(t, "?mode=forgot");
+  real.applyCapabilities(capabilities("email"));
+  assert.equal(real.emailDeliveryNotice.value, "");
+  // Development's link in the response says nothing of the log.
+  const inResponse = stateAt(t, "?mode=forgot");
+  inResponse.applyCapabilities(capabilities("log", "dev-response"));
+  assert.equal(inResponse.emailDeliveryNotice.value, "");
+});
+
+test("the confirm email screen says where its link goes, unless the link is on the page already", (t) => {
+  const logged = stateAt(t, "");
+  logged.applyCapabilities(capabilities("log"));
+  logged.enterEmailConfirmationPendingState({ emailAddress: "ada@example.com" });
+  assert.equal(logged.emailDeliveryNotice.value, CONFIRMATION_LOGGED);
+  assert.equal(logged.authSubtitle.value, "Open your confirmation link to finish signing in.");
+
+  const staging = stateAt(t, "");
+  staging.applyCapabilities(capabilities("staging-redirect"));
+  staging.enterEmailConfirmationPendingState({ emailAddress: "ada@example.com" });
+  assert.equal(staging.emailDeliveryNotice.value, STAGING_INBOX);
+
+  // Development's link in the response, and a page opened from the link, need no word about email.
+  const withDevLink = stateAt(t, "");
+  withDevLink.applyCapabilities(capabilities("log"));
+  withDevLink.enterEmailConfirmationPendingState({ emailAddress: "ada@example.com", confirmationUrl: "http://localhost/x" });
+  assert.equal(withDevLink.emailDeliveryNotice.value, "");
+  const fromLink = stateAt(t, "");
+  fromLink.applyCapabilities(capabilities("log"));
+  fromLink.enterEmailConfirmationPendingState({ linkToken: "abc" });
+  assert.equal(fromLink.emailDeliveryNotice.value, "");
+
+  const real = stateAt(t, "");
+  real.applyCapabilities(capabilities("email"));
+  real.enterEmailConfirmationPendingState({ emailAddress: "ada@example.com" });
+  assert.equal(real.emailDeliveryNotice.value, "");
+  // Sign in has no notice.
+  const signIn = stateAt(t, "");
+  signIn.applyCapabilities(capabilities("log"));
+  assert.equal(signIn.emailDeliveryNotice.value, "");
+});

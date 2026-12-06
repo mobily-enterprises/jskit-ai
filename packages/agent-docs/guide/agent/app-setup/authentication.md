@@ -455,8 +455,9 @@ invitation passed through as given, with no resolver installed, or whose
 context names no email, proves nothing. Any other registration keeps waiting,
 with no account, profile or session, and answers
 `requiresEmailConfirmation: true`; the sign-in page then
-shows "Confirm your email", with a button to send a new link and a field for
-the link or its code. Confirming takes the link's code and the password the
+shows "Confirm your email", with a button to send a new link and a
+**Confirmation link** field, where the person pastes the emailed link (the
+bare code inside it works too). Confirming takes the link's code and the password the
 registration was made with (`POST /api/register/confirm` with
 `{ token, password }`): opening the link (`/auth/login?confirmation_token=...`)
 asks for that password, and right after registering the page keeps the one
@@ -509,6 +510,19 @@ the answer. So no code may depend on the sender having run, such as code that
 confirms a registration with the link its sender was given: in development,
 test and staging without `STAGING_EMAIL_TO` that code gets no link. The
 recovery sender is called the same way.
+
+So that nobody waits for an email that never comes, local auth's capabilities
+say how its emails reach people, in `features.emailDelivery`, worked out from
+`APP_ENV` the same way: `"email"` in production and on a staging server that
+real people use; `"staging-redirect"` in other staging with `STAGING_EMAIL_TO`
+set; `"log"` in development, test and staging without `STAGING_EMAIL_TO`,
+where each email is only written to the application's log. A provider that
+does not say means `"email"`. Where it is `"log"`, the sign-in page's
+"Confirm your email" screen says "This server sends no email: the confirmation
+link is written to the app's server log."; where it is `"staging-redirect"`,
+it says "This is a staging server: its emails go to the staging test inbox,
+not to the address entered." It says neither when the link is on the page
+already: development's link in the answer, or a page opened from the link.
 
 An application that confirms new accounts at once while its email isn't set up
 says so with the optional `auth.local.confirmation-mode` capability, a function
@@ -890,13 +904,29 @@ request has answered. When the sender rejects, local auth logs the failure
 with the address (never the link), and the person sees the same answer as for
 any email; a delivery failure someone must act on belongs in the sender's own
 monitoring, since an answer that reported it would say the account exists. A
-stopping server waits up to 10 seconds for the emails still being sent. Asking
+stopping server waits up to 10 seconds for the emails still being sent. The
+request is also limited per client address (`passwordForgot`, 5 a minute by
+default; see [Sign-in protection](#sign-in-protection)), and its link works
+once. Asking
 for a new confirmation link (`resendRegisterConfirmation`) and the
 `auth.local.confirmation-sender` work the same way; a new registration's link
 is still sent before its answer, which already says whether the email is
 taken. A test that composes the library directly and reads the sent email
 waits for it: it passes `deliveries: createLocalDeliveries({ logger })` to
 `createLocalAuthService()` and awaits `deliveries.settled()`.
+
+Where the reset link reaches nobody's inbox, the sign-in page's forgot
+password screen says so, before and after sending: with
+`features.passwordRecovery.delivery` `"dev-log"` (development without a
+sender), or `"email"` with `features.emailDelivery` `"log"` (see
+[Email confirmation](#email-confirmation-local-auth)), it says "This server
+sends no email: the password reset link is written to the app's server log.",
+and the answer to a request says "Reset requested. If an account exists for
+that email, its reset link is in the app's server log: this server sends no
+email.", still never whether the account exists. With `"email"` and
+`"staging-redirect"` it says that emails go to the staging test inbox.
+Development's `"dev-response"` delivery puts the link in the request's answer,
+which the sign-in page does not show, so the screen says nothing there.
 
 Staging and production are `APP_ENV=staging` and `APP_ENV=production` (see
 [Environments](/guide/framework/environments)), which the host that serves the

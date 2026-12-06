@@ -44,6 +44,10 @@ const authenticatedProfileSchema = createSchema({
     type: "string",
     required: false,
     nullable: true
+  },
+  emailVerified: {
+    type: "boolean",
+    required: false
   }
 });
 
@@ -64,6 +68,9 @@ function requireAuthenticatedProfile(profileLike, { context = "authenticated pro
   }
   if (Object.hasOwn(source, "avatarVersion")) {
     candidate.avatarVersion = source.avatarVersion;
+  }
+  if (typeof source.emailVerified === "boolean") {
+    candidate.emailVerified = source.emailVerified;
   }
 
   const { validatedObject, errors } = authenticatedProfileSchema.create(candidate);

@@ -41,6 +41,24 @@ test("an app signs in through a self-registered client and keeps its own session
   assert.equal(signedOut.clearSession, true);
 });
 
+test("an address the issuer signs in is confirmed, in the profile it syncs and the actor, at sign-in and later requests", async (t) => {
+  const issuer = await startMockIssuer();
+  const rp = await createRelyingParty({ issuer });
+  t.after(async () => {
+    await rp.close();
+    await issuer.close();
+  });
+  const { input, request } = await signInAtIssuer(rp);
+  const result = await rp.service.oauthComplete(input, request);
+  assert.equal(result.actor.emailVerified, true);
+  assert.deepEqual(rp.syncedProfiles.map(({ emailVerified }) => emailVerified), [true]);
+
+  const signedIn = requestAt(APP_ORIGIN, { jskit_oidc_session: result.session.token });
+  assert.equal((await rp.service.authenticateRequest(signedIn)).actor.emailVerified, true);
+  assert.equal((await rp.service.authenticateRequest(signedIn, { syncProfile: false })).actor.emailVerified, true);
+  assert.ok(rp.syncedProfiles.every(({ emailVerified }) => emailVerified === true));
+});
+
 test("authentication without profile sync reads the users row and never writes it", async (t) => {
   const issuer = await startMockIssuer();
   const rp = await createRelyingParty({ issuer });

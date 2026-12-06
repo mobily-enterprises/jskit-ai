@@ -20,6 +20,7 @@ const UsersWebClientProvider = defineProvider({
     components.register("users.web.home.tools.widget", UsersHomeToolsWidget);
     components.register("users.web.profile.element", ProfileClientElement);
     // Loaded only when the account settings open it.
+    components.register("users.web.account.security", defineAsyncComponent(() => import("../account-settings/SecuritySection.vue")));
     components.register("users.web.account.delete", defineAsyncComponent(() => import("../account-settings/DeleteAccountSection.vue")));
     shell.bootstrapHandlers.register(createUsersBootstrapUserHandler());
   }

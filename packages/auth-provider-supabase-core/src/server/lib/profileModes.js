@@ -2,7 +2,10 @@ import { normalizeEmail } from "@jskit-ai/auth-core/server/utils";
 import { normalizeObject } from "@jskit-ai/kernel/shared/support/normalize";
 import { SUPABASE_PROVIDER_ID } from "./profileMirror.js";
 
-/** In profile mode "provider", the profile is the Supabase user itself: its id, email and name. */
+/**
+ * In profile mode "provider", the profile is the Supabase user itself: its id, email, whether that email is confirmed
+ * (emailVerified, when the sign-in says) and name.
+ */
 function createProviderProfileProjector() {
   async function findByIdentity() {
     return null;
@@ -20,6 +23,7 @@ function createProviderProfileProjector() {
       authProvider: String(profile.authProvider || SUPABASE_PROVIDER_ID).trim() || SUPABASE_PROVIDER_ID,
       authProviderUserSid,
       email,
+      ...(typeof profile.emailVerified === "boolean" ? { emailVerified: profile.emailVerified } : {}),
       displayName: String(profile.displayName || email.split("@")[0] || "User").trim(),
       profileSource: "auth-provider"
     };

@@ -79,8 +79,9 @@ export async function verifyInvitationTransactions(t, db) {
     workspace: { defaultInviteRole: "member" },
     roles: { owner: { assignable: false, permissions: ["*"] }, member: { assignable: true, permissions: [] } }
   } });
+  // A user who confirmed their address, so an invitation to it is theirs.
   const profile = (name) => profiles.upsert({
-    authProvider: "local", authProviderUserSid: name, email: `${name}@example.test`, displayName: name
+    authProvider: "local", authProviderUserSid: name, email: `${name}@example.test`, emailVerified: true, displayName: name
   });
   let sequence = 0;
   async function fixture({ mailer = true, inviteRepository = invites } = {}) {

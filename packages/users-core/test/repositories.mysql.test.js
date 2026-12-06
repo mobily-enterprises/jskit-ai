@@ -74,7 +74,7 @@ test("a profile reads back normalized, by id, email or identity; an unknown one 
   const db = await database.open();
   const created = await db.profiles.upsert(identityOf("reads", { email: " Reads@Example.TEST ", authProvider: " LOCAL " }));
   assert.deepEqual(Object.keys(created), [
-    "id", "authProvider", "authProviderUserSid", "email", "username", "displayName",
+    "id", "authProvider", "authProviderUserSid", "email", "emailVerified", "username", "displayName",
     "avatarStorageKey", "avatarVersion", "avatarUpdatedAt", "createdAt", "updatedAt"
   ]);
   assert.match(created.id, /^\d+$/u);
@@ -83,6 +83,7 @@ test("a profile reads back normalized, by id, email or identity; an unknown one 
   assert.equal(created.username, "reads", "the username comes from the email's local part");
   assert.match(created.createdAt, ISO);
   assert.equal(created.avatarStorageKey, null);
+  assert.equal(created.emailVerified, false, "a profile written without saying is unconfirmed");
 
   assert.deepEqual(await db.profiles.findById(created.id), created);
   assert.deepEqual(await db.profiles.findByEmail(" READS@example.test "), created);
@@ -414,4 +415,30 @@ test("a users list reads by display name, then email", async () => {
   }
   const page = await db.profiles.query({ filters: { q: "sort-" }, page: { size: 10 } }, {});
   assert.deepEqual(page.records.map(({ email }) => email), ["sort-a@example.test", "sort-b@example.test", "sort-c@example.test"]);
+});
+
+test("the sign-in sync stores whether the identity's address is confirmed, and a change of it alone is a change", async () => {
+  requireTestDatabase(process.env);
+  const db = await database.open();
+  const created = await db.profileProjector.syncIdentityProfile(identityOf("verify-new", { emailVerified: false }));
+  assert.equal(created.emailVerified, false);
+  assert.equal((await db.profiles.findById(created.id)).emailVerified, false);
+
+  // An ordinary request's check sees a confirmation alone as a change and writes it.
+  const confirmed = await db.profileProjector.syncIdentityProfile(identityOf("verify-new", { emailVerified: true }), { onlyWhenChanged: true });
+  assert.equal(confirmed.id, created.id);
+  assert.equal(confirmed.emailVerified, true);
+  assert.equal((await db.profiles.findById(created.id)).emailVerified, true);
+
+  // An identity that says nothing about its address keeps what was stored.
+  assert.equal((await db.profileProjector.syncIdentityProfile(identityOf("verify-new"))).emailVerified, true);
+  // A confirmation lost (an address changed to one not yet confirmed) is a change too.
+  assert.equal((await db.profileProjector.syncIdentityProfile(
+    identityOf("verify-new", { emailVerified: false }), { onlyWhenChanged: true })).emailVerified, false);
+
+  // A new profile whose identity says nothing is unconfirmed, as is one written before the column, until it is synced.
+  assert.equal((await db.profileProjector.syncIdentityProfile(identityOf("verify-silent"))).emailVerified, false);
+  const older = await db.profiles.findById(await insertProfile(db, "verify-older"));
+  assert.equal(older.emailVerified, false);
+  assert.equal((await db.profiles.upsert(identityOf("verify-older", { emailVerified: true }))).emailVerified, true);
 });

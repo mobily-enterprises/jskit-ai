@@ -6,6 +6,7 @@ import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import usersInitial from "../../migrations/users_core_generic_initial.cjs";
 import usersUsername from "../../migrations/users_core_profile_username.cjs";
 import usersUpdatedAt from "../../migrations/users_core_profile_updated_at.cjs";
+import usersEmailVerified from "../../migrations/users_core_profile_email_verified.cjs";
 import { createUsersExtensions } from "../../src/server/usersExtensions.js";
 import { createUsersIdentity } from "../../src/server/usersIdentity.js";
 import { userProfileTableResource } from "../../src/shared/resources/userProfileResource.js";
@@ -14,7 +15,7 @@ import { userSettingsTableResource } from "../../src/shared/resources/userSettin
 // The migrated users tables in a database of the test file's own, made on first use and dropped when the file ends:
 // on MariaDB/MySQL a database named after TEST_DB_NAME with the file's suffix, on PostgreSQL a schema of that name in
 // TEST_DB_NAME. Each test keeps to its own users.
-const MIGRATIONS = [usersInitial, usersUsername, usersUpdatedAt];
+const MIGRATIONS = [usersInitial, usersEmailVerified, usersUsername, usersUpdatedAt];
 
 // A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
 const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"

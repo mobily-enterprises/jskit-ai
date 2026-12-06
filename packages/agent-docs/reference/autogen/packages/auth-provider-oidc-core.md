@@ -147,7 +147,7 @@ Exports
 - `signInAtIssuer(rp, { origin = APP_ORIGIN, returnTo = "/home" } = {})`
 Local functions
 - `createDatabase()`
-- `createProfileProjector(knex)`
+- `createProfileProjector(knex, synced = [])`
 - `createUsersProfiles(knex)`
 
 ### `test-support/mockIssuer.js`

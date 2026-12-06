@@ -81,7 +81,8 @@
           "notifications": "Updates and alerts we send you",
           "push": "Notifications on your phones and browsers",
           "signInMethods": "Password and linked accounts",
-          "deleteAccount": "Delete your account and its data"
+          "deleteAccount": "Delete your account and its data",
+          "security": "Change your password"
         }
       },
       "homeTools": {
@@ -99,6 +100,21 @@
         "deleting": "Deleting your account…",
         "cancel": "Cancel",
         "failed": "Your account wasn't deleted. Try again."
+      },
+      "security": {
+        "explain": "Enter your current password, then your new one twice. Changing it signs you out on your other devices.",
+        "currentPassword": "Current password",
+        "newPassword": "New password",
+        "confirmPassword": "Confirm new password",
+        "change": "Change password",
+        "changing": "Changing password…",
+        "mismatch": "The new passwords don't match.",
+        "changed": "Your password was changed.",
+        "changedSignedOut": "Your password was changed, and your other devices were signed out.",
+        "failed": "Your password wasn't changed. Try again.",
+        "notSet": "Your account has no password. To set one, sign out and choose “Forgot password” on the sign-in page: we'll email you a link to set it.",
+        "disabled": "Password sign-in is turned off for your account, so there is no password to change here.",
+        "unavailable": "You sign in to this app without a password, so there is none to change."
       }
     }
   }

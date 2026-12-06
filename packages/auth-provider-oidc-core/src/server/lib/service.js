@@ -51,11 +51,16 @@ function displayNameFrom(claims, email) {
   return (name || email.split("@")[0] || "User").slice(0, 160);
 }
 
+// An address an issuer signs in is confirmed: a sign-in the issuer says is unconfirmed (email_verified false) is
+// refused (identityFromTokens), so every identity here carries a confirmed address.
+const EMAIL_VERIFIED = true;
+
 function buildProfile(identity) {
   return {
     authProvider: AUTH_OIDC_PROVIDER_ID,
     authProviderUserSid: identity.sub,
     email: identity.email,
+    emailVerified: EMAIL_VERIFIED,
     displayName: identity.displayName,
     profileSource: "auth-provider"
   };
@@ -67,6 +72,7 @@ function buildResult(identity, { session = null, appProfile = null } = {}) {
       provider: AUTH_OIDC_PROVIDER_ID,
       providerUserId: identity.sub,
       email: identity.email,
+      emailVerified: EMAIL_VERIFIED,
       displayName: identity.displayName,
       appUserId: appProfile?.id || null,
       profileSource: appProfile ? "users" : "auth-provider"

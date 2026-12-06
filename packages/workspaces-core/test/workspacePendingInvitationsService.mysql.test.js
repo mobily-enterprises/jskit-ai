@@ -403,3 +403,97 @@ test("the workspace's invite list leaves out expired invitations, and with inclu
   assert.equal(declined.email, user.email);
   assert.match(declined.declinedAt, ISO);
 });
+
+// An account holding an address it never confirmed (local auth with AUTH_LOCAL_EMAIL_CONFIRMATION off) is never the
+// invited address: it is told of no invitation, and is refused one exactly as any other account is.
+test("an account that never confirmed the invited address sees no invitation and is refused it, by link and in the app alike", async () => {
+  requireTestDatabase(process.env);
+  const db = await database.open();
+  const services = servicesOf(db);
+  const team = await teamOf(db, "unconfirmed");
+  const squatter = await db.createUnconfirmedProfile("unconfirmed-sam");
+  const sent = await inviteTo(services, team, squatter.email, "admin");
+  const saved = await db.invites.findById(sent.id);
+  const listedToken = encodeInviteTokenHash(saved.tokenHash);
+  assert.equal(squatter.emailVerified, false);
+
+  assert.deepEqual(await services.pending.listPendingInvitesForUser(await db.profiles.findById(squatter.id)), [],
+    "the bootstrap's list, of the stored profile");
+  assert.deepEqual((await services.pending.listPendingInvitesResponse(squatter)).value, { pendingInvites: [] }, "the action's list");
+  // The emailed link's token and the opaque token the app would have listed, accepting and refusing, all answer what
+  // another account is answered.
+  const mismatch = errorWith(403, "workspaces.invite.emailMismatchUser", "Invitation email does not match authenticated user.");
+  for (const token of [sent.token, listedToken]) {
+    await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token }), mismatch);
+    await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token }), mismatch);
+    await assert.rejects(services.pending.redeemInviteByToken(squatter, { token, decision: "accept" }), mismatch);
+  }
+  assert.equal((await db.invites.findById(sent.id)).status, "pending");
+  assert.equal(await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, squatter.id), null);
+  // A user named without saying whether its address is confirmed is unconfirmed.
+  const { emailVerified: _emailVerified, ...silent } = squatter;
+  assert.deepEqual(await services.pending.listPendingInvitesForUser(silent), []);
+  await assert.rejects(services.pending.acceptInviteByToken({ user: silent, token: sent.token }), mismatch);
+
+  // A wrong, withdrawn or expired invitation is refused as it always is.
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: encodeInviteTokenHash("e".repeat(64)) }),
+    errorWith(404, "workspaces.invite.invitationNotFoundOrHandled"));
+  const withdrawn = await inviteTo(services, team, "unconfirmed-other@example.test", "member");
+  await services.members.revokeInvite(team.workspace, withdrawn.id);
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: withdrawn.token }),
+    errorWith(404, "workspaces.invite.invitationNotFoundOrHandled"));
+});
+
+test("with anyAccount, an account that never confirmed the invited address joins only as another account would", async () => {
+  requireTestDatabase(process.env);
+  const db = await database.open();
+  const notices = [];
+  const services = servicesOf(db, noInviteAcceptanceParticipant, { anyAccount: true, notices });
+  const team = await teamOf(db, "unconfirmed-any");
+  const squatter = await db.createUnconfirmedProfile("unconfirmed-any-tess");
+  const sent = await inviteTo(services, team, squatter.email, "member");
+
+  assert.deepEqual(await services.pending.listPendingInvitesForUser(squatter), []);
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: sent.token }),
+    errorWith(409, "workspaces.invite.differentEmailUnconfirmed"), "it must confirm it joins as itself");
+  await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token: sent.token }),
+    errorWith(403, "workspaces.invite.emailMismatchUser"), "only the invited address refuses");
+  await services.pending.acceptInviteByToken({ user: squatter, token: sent.token, acceptAs: squatter.email });
+  assert.deepEqual(notices.map(({ invite, user }) => [invite.email, user.email]), [[squatter.email, squatter.email]],
+    "the inviter is told, as of any other account");
+
+  await db.settings.updateSettingsByWorkspaceId(team.workspace.id, { invitesRequireSameEmail: true });
+  const strict = await inviteTo(services, team, squatter.email, "admin");
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: strict.token, acceptAs: squatter.email }),
+    errorWith(403, "workspaces.invite.emailMismatchUser"));
+});
+
+test("an account that confirmed the invited address sees the invitation and accepts it, by link and in the app alike", async () => {
+  requireTestDatabase(process.env);
+  const db = await database.open();
+  const services = servicesOf(db);
+  const linkTeam = await teamOf(db, "confirmed-link");
+  const appTeam = await teamOf(db, "confirmed-app");
+  const user = await db.createProfile("confirmed-uma");
+  assert.equal(user.emailVerified, true);
+  const byLink = await inviteTo(services, linkTeam, user.email, "admin");
+  const inApp = await inviteTo(services, appTeam, user.email, "admin");
+
+  const listed = await services.pending.listPendingInvitesForUser(await db.profiles.findById(user.id));
+  assert.deepEqual(listed.map(({ id }) => id).sort(), [byLink.id, inApp.id].sort(), "the bootstrap's list, of the stored profile");
+  const appToken = listed.find(({ id }) => id === inApp.id).token;
+
+  const answers = [
+    await services.pending.redeemInviteByToken(user, { token: byLink.token, decision: "accept" }),
+    await services.pending.redeemInviteByToken(user, { token: appToken, decision: "accept" })
+  ];
+  assert.deepEqual(answers.map(({ value }) => value), [
+    { decision: "accepted", workspaceId: linkTeam.workspace.id },
+    { decision: "accepted", workspaceId: appTeam.workspace.id }
+  ]);
+  for (const team of [linkTeam, appTeam]) {
+    const membership = await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, user.id);
+    assert.deepEqual({ roleSid: membership.roleSid, status: membership.status }, { roleSid: "admin", status: "active" });
+  }
+  assert.deepEqual(await services.pending.listPendingInvitesForUser(user), []);
+});

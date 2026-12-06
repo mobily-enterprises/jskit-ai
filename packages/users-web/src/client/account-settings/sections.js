@@ -21,6 +21,8 @@ const ACCOUNT_SETTINGS_SECTION_ICONS = Object.freeze({
   // push-web's notifications on phones and browsers (push.web.settings.section).
   push: "$notifications",
   "sign-in-methods": "$key",
+  // users-web's password change (users.web.account.security).
+  security: "$lock",
   "delete-account": "$delete"
 });
 const ACCOUNT_SETTINGS_SECTION_ICON = "$settings";
@@ -32,6 +34,7 @@ const ACCOUNT_SETTINGS_SECTION_SUMMARIES = Object.freeze({
   notifications: "jskit.users.accountSettings.summary.notifications",
   push: "jskit.users.accountSettings.summary.push",
   "sign-in-methods": "jskit.users.accountSettings.summary.signInMethods",
+  security: "jskit.users.accountSettings.summary.security",
   "delete-account": "jskit.users.accountSettings.summary.deleteAccount"
 });
 

@@ -19,8 +19,13 @@ function createRefusingAuthService() {
     async authenticateRequest() {
       return { authenticated: false };
     },
+    // Answers every password reset the same, as a provider must whether or not the address has an account (local
+    // auth's own test of that: auth-provider-local-core/test/accountEnumeration.test.js).
+    async requestPasswordReset() {
+      return { ok: true, message: "If an account exists for that email, password reset instructions have been sent." };
+    },
     getCapabilities() {
-      return { provider: { id: "local", label: "Local" }, features: {} };
+      return { provider: { id: "local", label: "Local" }, features: { passwordRecovery: { request: true, complete: true, delivery: "email" } } };
     },
     async refreshAppSession() {
       throw new AppError(401, "Sign in again.", { code: "auth.session.required" });
@@ -117,4 +122,23 @@ test("an app's refresh and sign-out, public and each a token lookup, are refused
     assert.deepEqual(statuses.slice(limit.max), Array(5).fill(429), path);
     assert.equal(last.json().code, "kernel.http.rateLimited");
   }
+});
+
+test("password reset requests from one address are refused past their limit, each allowed one answered the same, with or without an account", async (t) => {
+  const app = await startAuthWeb(t);
+  const limit = DEFAULT_AUTH_RATE_LIMITS.passwordForgot;
+  assert.ok(limit?.max > 0, "a password reset request has a limit");
+  const answers = [];
+  for (let attempt = 0; attempt < limit.max + 3; attempt += 1) {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/password/forgot",
+      remoteAddress: "203.0.113.11",
+      payload: { email: attempt % 2 === 0 ? "ada@example.com" : `nobody-${attempt}@example.com` }
+    });
+    answers.push([response.statusCode, response.json().message ?? response.json().code]);
+  }
+  const same = [200, "If an account exists for that email, password reset instructions have been sent."];
+  assert.deepEqual(answers.slice(0, limit.max), Array(limit.max).fill(same));
+  assert.deepEqual(answers.slice(limit.max), Array(3).fill([429, "kernel.http.rateLimited"]));
 });

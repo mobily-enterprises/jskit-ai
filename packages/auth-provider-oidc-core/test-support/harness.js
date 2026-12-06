@@ -28,8 +28,9 @@ async function createDatabase() {
   return knex;
 }
 
-// Stands in for users-core: one users row per (auth_provider, auth_provider_user_sid).
-function createProfileProjector(knex) {
+// Stands in for users-core: one users row per (auth_provider, auth_provider_user_sid). `synced` keeps each profile
+// the provider synchronized, as it passed it.
+function createProfileProjector(knex, synced = []) {
   async function findByIdentity(profile) {
     const row = await knex("users").where({ auth_provider: profile.authProvider, auth_provider_user_sid: profile.authProviderUserSid }).first();
     return row ? { id: String(row.id), email: row.email, displayName: row.display_name } : null;
@@ -37,6 +38,7 @@ function createProfileProjector(knex) {
   return {
     findByIdentity,
     async syncIdentityProfile(profile) {
+      synced.push(profile);
       const existing = await findByIdentity(profile);
       if (existing) {
         await knex("users").where({ id: existing.id }).update({ email: profile.email, display_name: profile.displayName });
@@ -89,13 +91,14 @@ async function createRelyingParty({ issuer, env = {}, fetchImpl = globalThis.fet
     }
   });
   const store = createOidcStore({ database: { knex }, profiles: createUsersProfiles(knex), now });
+  const syncedProfiles = [];
   const logger = { info() {}, warn() {} };
   const issuerClient = createIssuerClient({ config, store, logger, fetchImpl, now });
   const service = createOidcAuthService({
     config,
     store,
     issuer: issuerClient,
-    profileProjector: createProfileProjector(knex),
+    profileProjector: createProfileProjector(knex, syncedProfiles),
     logger,
     now
   });
@@ -107,6 +110,7 @@ async function createRelyingParty({ issuer, env = {}, fetchImpl = globalThis.fet
     issuerClient,
     service,
     backchannel,
+    syncedProfiles,
     async close() {
       await knex.destroy();
       await rm(appRoot, { recursive: true, force: true });

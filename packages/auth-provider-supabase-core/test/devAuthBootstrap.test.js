@@ -222,6 +222,7 @@ test("dev auth bootstrap returns the canonical actor", async () => {
     provider: "supabase",
     providerUserId: "supabase-user-7",
     email: "ada@example.com",
+    emailVerified: false,
     displayName: "Ada Example",
     appUserId: "7",
     profileSource: "users"

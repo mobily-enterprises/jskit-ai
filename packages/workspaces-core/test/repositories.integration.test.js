@@ -171,10 +171,12 @@ describe(`users and workspaces repositories on migrated ${databaseLabel}`, () =>
     }
   });
 
+  // A user who confirmed their address.
   const createProfile = (name, options) => profiles.upsert({
     authProvider: "local",
     authProviderUserSid: `identity-${name}`,
     email: `${name}@example.com`,
+    emailVerified: true,
     displayName: name
   }, options);
 
@@ -464,6 +466,7 @@ describe(`users and workspaces repositories on migrated ${databaseLabel}`, () =>
     provider: "local",
     providerUserId: profile.authProviderUserSid,
     email: profile.email.toLowerCase(),
+    emailVerified: profile.emailVerified,
     displayName: profile.displayName,
     appUserId: profile.id,
     profileSource: "users"

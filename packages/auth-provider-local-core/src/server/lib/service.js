@@ -133,6 +133,8 @@ function createLocalAuthService({
       emailConfirmationCode: config.emailConfirmation,
       // Off in staging and production without an auth.local.email-change-sender, which sends the links.
       emailChange: config.emailChangeDelivery !== "off",
+      // How its emails reach people as APP_ENV sends them: "email", "staging-redirect" (STAGING_EMAIL_TO) or "log".
+      emailDelivery: config.emailDelivery,
       profileUpdate: true,
       providerLinking: {
         start: oauthEnabled,

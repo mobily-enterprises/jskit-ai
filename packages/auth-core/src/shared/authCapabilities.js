@@ -1,6 +1,9 @@
 import { normalizeOAuthProviderId } from "./oauthProviders.js";
 
 const AUTH_PASSWORD_RECOVERY_DELIVERIES = Object.freeze(["email", "dev-log", "dev-response", "disabled"]);
+// How a provider's emails reach people: really ("email"); only to the staging test inbox, STAGING_EMAIL_TO
+// ("staging-redirect"); or only written to the application's log ("log"). A provider that says nothing sends real email.
+const AUTH_EMAIL_DELIVERIES = Object.freeze(["email", "staging-redirect", "log"]);
 
 /**
  * The auth.service operations that depend on a feature of getCapabilities(),
@@ -100,6 +103,11 @@ function normalizeRecoveryDelivery(value, { request = false, complete = false } 
   return request || complete ? "disabled" : "disabled";
 }
 
+function normalizeEmailDelivery(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  return AUTH_EMAIL_DELIVERIES.includes(normalized) ? normalized : "email";
+}
+
 function normalizeAuthCapabilities(value = {}) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const providerSource = source.provider && typeof source.provider === "object" ? source.provider : {};
@@ -164,6 +172,7 @@ function normalizeAuthCapabilities(value = {}) {
       firstAccountSetupCode: normalizeBoolean(featuresSource.firstAccountSetupCode),
       // An account's email changes once a link sent to the new address is used.
       emailChange: normalizeBoolean(featuresSource.emailChange),
+      emailDelivery: normalizeEmailDelivery(featuresSource.emailDelivery),
       profileUpdate: normalizeBoolean(featuresSource.profileUpdate),
       providerLinking: Object.freeze({
         start: normalizeBoolean(providerLinkingSource.start),
@@ -204,6 +213,7 @@ function isAuthOperationSupported(capabilities, operationName) {
 }
 
 export {
+  AUTH_EMAIL_DELIVERIES,
   AUTH_PASSWORD_RECOVERY_DELIVERIES,
   AUTH_OPERATION_FEATURES,
   normalizeAuthProviderId,

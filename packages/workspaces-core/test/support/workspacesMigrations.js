@@ -1,6 +1,7 @@
 import usersInitial from "../../../users-core/migrations/users_core_generic_initial.cjs";
 import usersUsername from "../../../users-core/migrations/users_core_profile_username.cjs";
 import usersUpdatedAt from "../../../users-core/migrations/users_core_profile_updated_at.cjs";
+import usersEmailVerified from "../../../users-core/migrations/users_core_profile_email_verified.cjs";
 import workspacesInitial from "../../migrations/workspaces_core_initial.cjs";
 import invitesDeclined from "../../migrations/workspaces_core_invites_declined.cjs";
 import membershipsAcceptedInvite from "../../migrations/workspaces_core_memberships_accepted_invite.cjs";
@@ -12,6 +13,7 @@ import workspacesDropColor from "../../migrations/workspaces_core_workspaces_dro
 // without the index and collation ones the tests that need them run themselves.
 const WORKSPACES_TEST_MIGRATIONS = Object.freeze([
   usersInitial,
+  usersEmailVerified,
   usersUsername,
   usersUpdatedAt,
   workspacesInitial,

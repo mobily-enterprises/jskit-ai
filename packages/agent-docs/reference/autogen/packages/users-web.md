@@ -32,6 +32,12 @@ Local functions
 - `resolveSectionSummary(value, summary)`
 - `stopListening()`
 
+### `src/client/account-settings/SecuritySection.vue`
+Exports
+- None
+Local functions
+- `notify(message, severity)`
+
 ### `src/client/bootstrap/user-bootstrap-handler.js`
 Exports
 - `createUsersBootstrapUserHandler()`
@@ -92,6 +98,11 @@ Exports
 ### `src/client/composables/useAccountSettingsRuntime.js`
 Exports
 - `useAccountSettingsRuntime()`
+
+### `src/client/composables/useChangePassword.js`
+Exports
+- `passwordFormMode(securityStatus)`
+- `useChangePassword({ request, securityStatus = null, report, announce })`
 
 ### `src/client/composables/useDeleteAccount.js`
 Exports

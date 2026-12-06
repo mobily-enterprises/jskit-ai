@@ -23,6 +23,17 @@ function normalizeProviderUserId(value) {
 }
 
 /**
+ * Whether a Supabase user confirmed their email: its email_confirmed_at, or its confirmed_at when it has no
+ * email_confirmed_at.
+ * @param {object} supabaseUser
+ */
+function emailConfirmedOf(supabaseUser) {
+  return Object.hasOwn(supabaseUser, "email_confirmed_at")
+    ? Boolean(supabaseUser.email_confirmed_at)
+    : Boolean(supabaseUser.confirmed_at);
+}
+
+/**
  * The app profile mirrored from a Supabase user or its token claims, and the
  * actor an auth result carries for it.
  * @param {object} dependencies
@@ -68,6 +79,8 @@ function createSupabaseProfileMirror({ config, profiles }) {
       authProvider: identity.authProvider,
       authProviderUserSid: identity.authProviderUserSid,
       email,
+      // Left out when the sign-in does not say (a token's claims), so the stored profile keeps its own.
+      ...(typeof source.emailVerified === "boolean" ? { emailVerified: source.emailVerified } : {}),
       displayName
     };
   }
@@ -124,6 +137,7 @@ function createSupabaseProfileMirror({ config, profiles }) {
       authProvider: SUPABASE_PROVIDER_ID,
       authProviderUserSid: supabaseUserId,
       email,
+      emailVerified: emailConfirmedOf(supabaseUser),
       displayName: resolveDisplayName(supabaseUser, email)
     }, profileOptions);
   }
@@ -134,6 +148,7 @@ function createSupabaseProfileMirror({ config, profiles }) {
         provider: profile?.authProvider || SUPABASE_PROVIDER_ID,
         providerUserId: profile?.authProviderUserSid || profile?.id,
         email: profile?.email,
+        emailVerified: profile?.emailVerified,
         displayName: profile?.displayName,
         appUserId: profileProjectionEnabled ? profile?.id : null,
         profileSource: profile?.profileSource || (profileProjectionEnabled ? "users" : "auth-provider")

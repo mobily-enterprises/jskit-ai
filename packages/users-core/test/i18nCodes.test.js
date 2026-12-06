@@ -55,7 +55,7 @@ test("password change codes its field error and its success message", async () =
   );
 
   const { response } = await service.changePassword({}, { newPassword: "new-password", confirmPassword: "new-password" });
-  assert.deepEqual(response.value, { message: "Password updated.", messageCode: "users.security.passwordUpdated", messageParams: {} });
+  assert.deepEqual(response.value, { message: "Password updated.", messageCode: "users.security.passwordUpdated", messageParams: {}, otherSessionsSignedOut: false });
   assert.equal(catalogEnglish(response.value.messageCode), response.value.message);
 });
 
@@ -100,4 +100,15 @@ test("user settings reads canonicalize locales saved lowercased", async () => {
   const settings = await repository.findByUserId("7");
   assert.equal(settings.locale, "en-US");
   assert.equal(settings.theme, "dark");
+});
+
+test("a password change says whether the provider signed the person's other sessions out", async () => {
+  const serviceWith = (result) => createAccountSecurityService({
+    userSettingsRepository: {},
+    userProfilesRepository: emptyProfiles,
+    authService: { async changePassword() { return result; } }
+  });
+  const body = { currentPassword: "old-password", newPassword: "new-password", confirmPassword: "new-password" };
+  assert.equal((await serviceWith({ session: null, otherSessionsSignedOut: true }).changePassword({}, body)).response.value.otherSessionsSignedOut, true);
+  assert.equal((await serviceWith({ session: null }).changePassword({}, body)).response.value.otherSessionsSignedOut, false);
 });

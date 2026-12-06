@@ -127,7 +127,8 @@ test("listPendingInvitesForUser returns raw pending invite rows", async () => {
 
   const pendingInvites = await service.listPendingInvitesForUser({
     id: "7",
-    email: "chiara@example.com"
+    email: "chiara@example.com",
+    emailVerified: true
   });
 
   assert.equal(pendingInvites.length, 1);
@@ -152,7 +153,7 @@ test("listPendingInvitesResponse answers the pending list action with the rows a
       }
     ]
   });
-  const user = { id: "7", email: "chiara@example.com" };
+  const user = { id: "7", email: "chiara@example.com", emailVerified: true };
 
   assert.deepEqual(
     await service.listPendingInvitesResponse(user),
@@ -295,6 +296,7 @@ test("acceptInviteByToken accepts opaque invite token and resolves invite by dec
     user: {
       id: "7",
       email: "chiara@example.com",
+      emailVerified: true,
       displayName: "Chiara"
     },
     token: encodedToken
@@ -329,6 +331,7 @@ test("refuseInviteByToken declines the invite and returns refused", async () => 
     user: {
       id: "7",
       email: "chiara@example.com",
+      emailVerified: true,
       displayName: "Chiara"
     },
     token: encodedToken
@@ -343,7 +346,7 @@ test("refuseInviteByToken declines the invite and returns refused", async () => 
 });
 
 test("redeemInviteByToken accepts on an accept decision and refuses on any other", async () => {
-  const user = { id: "7", email: "chiara@example.com", displayName: "Chiara" };
+  const user = { id: "7", email: "chiara@example.com", emailVerified: true, displayName: "Chiara" };
   for (const [decision, expected] of [["accept", "accepted"], ["refuse", "refused"]]) {
     const tokenHash = "d".repeat(64);
     const { service, calls } = createFixture({
@@ -389,7 +392,7 @@ for (const transactionOutcome of ["committed", "unknown", "rolledBack"]) {
       invitationsAnyAccount: false,
       async notifyInviter() {}
     });
-    await assert.rejects(service.acceptInviteByToken({ user: { id: "1", email: "a@example.test" }, token: "valid-token" }),
+    await assert.rejects(service.acceptInviteByToken({ user: { id: "1", email: "a@example.test", emailVerified: true }, token: "valid-token" }),
       (error) => error === failure && error.cause === cause);
   });
 }
@@ -474,7 +477,7 @@ test("the invited address accepts as before, whatever its case, with no confirma
   const { service, calls } = createFixture({ anyAccount: true, inviteByTokenHash: { [tokenHash]: pendingInvite(tokenHash) } });
 
   const response = await service.acceptInviteByToken({
-    user: { id: "8", email: "INVITED@example.com", displayName: "Ivy" },
+    user: { id: "8", email: "INVITED@example.com", emailVerified: true, displayName: "Ivy" },
     token: encodeInviteTokenHash(tokenHash)
   });
 
@@ -563,7 +566,7 @@ test("an invitation past its expiry is marked expired, not revoked, and every la
   const token = encodeInviteTokenHash(tokenHash);
   const late = pendingInvite(tokenHash, { email: "late@example.com", expiresAt: "2000-01-01T00:00:00.000Z" });
   const { service, calls } = createFixture({ inviteByTokenHash: { [tokenHash]: late } });
-  const user = { id: "9", email: "late@example.com" };
+  const user = { id: "9", email: "late@example.com", emailVerified: true };
 
   await assert.rejects(service.acceptInviteByToken({ user, token }), (error) => {
     assert.equal(error.code, "workspaces.invite.expired");

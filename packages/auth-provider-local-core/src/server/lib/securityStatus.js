@@ -36,7 +36,8 @@ function createLocalSecurityStatus({ backend, config, oauthProvidersById, sessio
         enabled: passwordSet,
         canDisable: false,
         supportsSecretUpdate: true,
-        requiresCurrentPassword: false
+        // changePassword always checks the current password.
+        requiresCurrentPassword: passwordSet
       },
       // canEnable links the provider and canDisable unlinks it, as for Supabase.
       ...oauthProviders.map((provider) => {

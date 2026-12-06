@@ -60,6 +60,12 @@ function createService({
     return normalizeLowerText(left) === normalizeLowerText(right);
   }
 
+  // Whether the user is the invitation's own address: its email, confirmed (emailVerified, which the user's sign-in
+  // provider gives). An account holding the address unconfirmed is any other account.
+  function isInvitedAddress(invite, user) {
+    return user.emailVerified === true && sameEmail(invite.email, user.email);
+  }
+
   // Whether only the invitation's own address may accept it: always without anyAccount, else as its workspace says.
   async function requiresSameEmail(workspaceId, options) {
     return !invitationsAnyAccount || workspaceSettingsRepository.findInvitesRequireSameEmail(workspaceId, options);
@@ -176,9 +182,11 @@ function createService({
 
   /**
    * The pending invitation the token names and the signed-in user who decides it. None is 404, or 409 expired for an
-   * invitation that expired. The invited address decides it; another account only accepts it, only with anyAccount
+   * invitation that expired. The invited address (the user's email, confirmed: see isInvitedAddress) decides it;
+   * another account, including one holding the address unconfirmed, only accepts it, only with anyAccount
    * and only where its workspace does not require the invited address (403 otherwise), and only once it confirmed it
    * joins as itself: `acceptAs` is its own email (409 workspaces.invite.differentEmailUnconfirmed otherwise).
+   * `invitedAddress` says which.
    * @param {object} user
    * @param {string} token
    * @param {{ decision: "accept" | "refuse", acceptAs?: string }} decision
@@ -198,7 +206,8 @@ function createService({
       });
     }
 
-    if (!sameEmail(invite.email, actor.email)) {
+    const invitedAddress = isInvitedAddress(invite, actor);
+    if (!invitedAddress) {
       if (decision !== "accept" || await requiresSameEmail(invite.workspaceId, options)) {
         throw new AppError(403, "Invitation email does not match authenticated user.", {
           code: "workspaces.invite.emailMismatchUser"
@@ -215,14 +224,21 @@ function createService({
 
     return {
       user: actor,
-      invite
+      invite,
+      invitedAddress
     };
   }
 
+  /**
+   * The pending invitations sent to the user's address, with the tokens that accept them: none unless the user
+   * confirmed that address (emailVerified true), so an account holding an address it never confirmed is told of none.
+   * @param {object} user
+   * @param {object} [options]
+   */
   async function listPendingInvitesForUser(user, options = {}) {
     const actor = requireAuthenticatedInviteUser(user);
     const actorEmail = normalizeLowerText(actor.email);
-    if (!actorEmail) {
+    if (!actorEmail || actor.emailVerified !== true) {
       return [];
     }
 
@@ -329,8 +345,8 @@ function createService({
 
   /**
    * Accepts the invitation the token names for the signed-in user, in one transaction of its own: the membership,
-   * the acceptance participant's writes and the invitation's state commit or roll back together. When the user's
-   * email is not the invited one (see requirePendingInviteForUserByToken), the inviter is told once it committed.
+   * the acceptance participant's writes and the invitation's state commit or roll back together. When the user is not
+   * the invited address (see requirePendingInviteForUserByToken), the inviter is told once it committed.
    * @param {{ user: object, token: string, acceptAs?: string }} input
    * @param {object} [options]
    */
@@ -359,10 +375,10 @@ function createService({
       // Repository locking options stay internal to this service: the participant gets the transaction's own options.
       await acceptanceParticipant(acceptance, txOptions);
       await workspaceInvitesRepository.markAcceptedById(resolvedInvite.invite.id, transactionOptions);
-      return { decision: "accepted", workspaceId, acceptance };
+      return { decision: "accepted", workspaceId, acceptance, invitedAddress: resolvedInvite.invitedAddress };
     });
-    const { acceptance, ...answer } = accepted;
-    if (acceptance.invite.email !== acceptance.user.email) {
+    const { acceptance, invitedAddress, ...answer } = accepted;
+    if (!invitedAddress) {
       await notifyInviter(acceptance, options);
     }
     return answer;

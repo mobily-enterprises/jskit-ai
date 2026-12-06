@@ -19,12 +19,20 @@ function isAuthenticatingSession(session) {
   return isNormalSession(session) || isDevAuthSession(session) || session?.purpose === FRAME_SESSION_PURPOSE;
 }
 
+// An account's address is confirmed once it proved it (emailVerifiedAt): by its link, a confirmed email change, or at
+// creation (an account a provider sign-in made, the first account, a registration an invitation or the confirmation
+// mode proved).
+function emailVerifiedOf(user) {
+  return Boolean(user.emailVerifiedAt);
+}
+
 function buildProfile(user) {
   return {
     id: user.id,
     authProvider: PROVIDER_ID,
     authProviderUserSid: user.id,
     email: user.email,
+    emailVerified: emailVerifiedOf(user),
     displayName: user.displayName,
     profileSource: "auth-provider"
   };
@@ -36,6 +44,7 @@ function buildActor(user, profile) {
     provider: PROVIDER_ID,
     providerUserId: user.id,
     email: user.email,
+    emailVerified: emailVerifiedOf(user),
     displayName: user.displayName,
     appUserId: profile?.id || null,
     profileSource
@@ -87,7 +96,7 @@ function findExistingAppProfile(user, profileProjector) {
  * false), reads the existing app profile instead of synchronizing it. When the
  * application keeps profiles, a user without one is not signed in. An ordinary
  * request (`onlyWhenChanged`) synchronizes only a missing profile or one whose
- * email or display name no longer matches the user; a sign-in or a session
+ * email, confirmation (emailVerified) or display name no longer matches the user; a sign-in or a session
  * refresh synchronizes in full.
  * @param {object} input
  * @param {boolean} input.appProfileProjection True when the application keeps profiles.

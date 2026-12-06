@@ -28,6 +28,9 @@ function buildNormalizedIdentityProfile(profileLike) {
     authProvider: identity.authProvider,
     authProviderUserSid: identity.authProviderUserSid,
     email,
+    // Whether the sign-in provider says the address is confirmed; left out when it does not say, so the stored one
+    // stays (a new profile is then unconfirmed).
+    ...(typeof source.emailVerified === "boolean" ? { emailVerified: source.emailVerified } : {}),
     displayName,
     username: normalizeLowerText(source.username)
   };
@@ -40,6 +43,7 @@ function profileNeedsUpdate(existing, nextProfile) {
 
   return (
     existing.email !== nextProfile.email ||
+    (Object.hasOwn(nextProfile, "emailVerified") && existing.emailVerified !== nextProfile.emailVerified) ||
     existing.displayName !== nextProfile.displayName ||
     existing.authProvider !== nextProfile.authProvider ||
     existing.authProviderUserSid !== nextProfile.authProviderUserSid
@@ -81,6 +85,7 @@ function createService({ userProfilesRepository, resolveLifecycleContributors, u
         authProvider: normalized.authProvider,
         authProviderUserSid: normalized.authProviderUserSid,
         email: normalized.email,
+        ...(Object.hasOwn(normalized, "emailVerified") ? { emailVerified: normalized.emailVerified } : {}),
         displayName: normalized.displayName,
         username: normalized.username
       },
@@ -90,8 +95,10 @@ function createService({ userProfilesRepository, resolveLifecycleContributors, u
 
   /**
    * Creates or updates the users row of a signed-in identity, ensures its settings and runs the lifecycle
-   * contributors (personal workspace provisioning). With `onlyWhenChanged`, an existing row that already
-   * matches the identity is answered after one read, without that work: an ordinary request's check. A first
+   * contributors (personal workspace provisioning). The profile's `emailVerified` (boolean) is whether the provider
+   * says the person confirmed the address: a profile whose identity does not say keeps its stored one, and a new one
+   * starts unconfirmed. With `onlyWhenChanged`, an existing row that already matches the identity (its email,
+   * emailVerified, display name and identity) is answered after one read, without that work: an ordinary request's check. A first
    * sign-in that loses its insert to the same identity's other first sign-in answers the winner's profile, so there
    * is one user either way; inside a caller's transaction (`trx`) that loss fails the caller's transaction instead.
    * `invitation` is the invitation the sign-in carries, as the auth invitation context resolver resolved it (a

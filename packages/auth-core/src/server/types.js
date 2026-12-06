@@ -66,7 +66,9 @@
  * @typedef {object} AuthProfileProjector
  * @property {(profile: object, options?: { onlyWhenChanged?: boolean }) => Promise<object | null>} syncIdentityProfile
  *   Creates or updates the application's profile of a signed-in identity and answers it,
- *   or null when the application keeps no profiles. Providers synchronize in full at sign-in and
+ *   or null when the application keeps no profiles. The profile a provider passes carries `emailVerified`
+ *   (boolean) when the provider knows whether the person confirmed the address; the projector stores it, keeps the
+ *   stored one when it is left out, and counts a change of it as a change. Providers synchronize in full at sign-in and
  *   at each session refresh; an ordinary request passes `onlyWhenChanged`, which answers an
  *   existing profile that already matches the identity after one read and synchronizes only a
  *   missing or changed one.

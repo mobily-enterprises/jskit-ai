@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The actor carries `emailVerified`, true only when the provider says the address is confirmed, and the auth profile projector passes it on. Auth capabilities take `features.emailDelivery` (`AUTH_EMAIL_DELIVERIES`); a provider that names none reads `"email"`.
 - The OAuth start command's query takes an optional `setupCode` (at most 64 characters), the first account's setup code, which local auth's provider sign-in checks when it would create the first account.
 - `AUTH_PATHS.SESSION_LINKS` (`/api/session/links`) and `authSessionLinksCommand`: up to `SESSION_LINKS_MAX_PATHS` (100) paths, each checked as `authSessionLinkCommand` checks its one, answered as `{ urls }`, each path's link.
 - A signed link covers its query as well as its path, so changing a frame link's `to` (or any signed link's query) breaks it. `POST /api/session/link`'s `path` and `/api/session/frame`'s `to` refuse a `\` anywhere and a `/\` start, which browsers read as `//` (another site).

@@ -22,6 +22,14 @@ function createAuthIdentityId(provider, providerUserId) {
   return `${provider}:${providerUserId}`;
 }
 
+/**
+ * The canonical signed-in actor, or null without a provider user id or an email. `emailVerified` is true only when
+ * the provider says exactly `true`: the person confirmed this address (local auth: the account's emailVerifiedAt;
+ * OIDC: a provider that never answers email_verified false; Supabase: the user's email confirmation). Anything else,
+ * including a provider that does not say, is false.
+ * @param {object} [value]
+ * @param {{ provider?: string, profileSource?: string }} [options]
+ */
 function normalizeAuthActor(value = {}, options = {}) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const provider = normalizeAuthProviderId(source.provider || options.provider, {
@@ -46,6 +54,7 @@ function normalizeAuthActor(value = {}, options = {}) {
     provider,
     providerUserId,
     email,
+    emailVerified: source.emailVerified === true,
     displayName,
     appUserId,
     profileSource: String(source.profileSource || options.profileSource || "auth-provider").trim() || "auth-provider"

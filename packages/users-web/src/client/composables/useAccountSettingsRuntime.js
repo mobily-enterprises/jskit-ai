@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useTheme } from "vuetify";
 import { useRoute } from "vue-router";
@@ -133,6 +133,9 @@ function useAccountSettingsRuntime() {
     unlinkingProvider: ""
   });
   const savedLocale = ref("");
+  // The account's security status as the settings last gave it (null before they load): its sign-in methods, which
+  // the Security section reads for the password method.
+  const securityStatus = shallowRef(null);
 
   // The account control's initials for the same person (auth-web's rule).
   const profileInitials = computed(
@@ -189,8 +192,9 @@ function useAccountSettingsRuntime() {
     profileAvatar.version = nextAvatar.version == null ? null : String(nextAvatar.version);
   }
 
-  function applySignInMethods(securityStatus) {
-    const authMethods = Array.isArray(securityStatus?.authMethods) ? securityStatus.authMethods : [];
+  function applySignInMethods(status) {
+    securityStatus.value = status && typeof status === "object" ? status : null;
+    const authMethods = Array.isArray(status?.authMethods) ? status.authMethods : [];
     signInMethodList.value = authMethods
       .filter((method) => method?.kind === "oauth" && method.provider)
       .map((method) => Object.freeze({
@@ -526,6 +530,10 @@ function useAccountSettingsRuntime() {
     unlink: unlinkSignInMethod
   };
 
+  const security = {
+    status: securityStatus
+  };
+
   // The forms' unsaved edits, which only the open section's form can hold: leaving the settings asks first, and
   // discarding gives every form back what it last took from the server.
   const forms = [profileAddEdit, preferencesAddEdit, notificationsAddEdit];
@@ -549,7 +557,8 @@ function useAccountSettingsRuntime() {
     profile,
     preferences,
     notifications,
-    signInMethods
+    signInMethods,
+    security
   };
 }
 
