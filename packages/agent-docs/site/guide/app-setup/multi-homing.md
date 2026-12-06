@@ -376,6 +376,12 @@ auth and OIDC at their next signed-in request, with Supabase at their next
 sign-in or session refresh. Until then they see no pending invitations, and
 accept by link only where another account could.
 
+When an invitation is made or withdrawn, its recipient (the account its address
+belongs to) hears `workspace.invitations.received.changed`: an `invitation`
+change `created` or `deleted`, its id the invitation's. A page that shows the
+person's invitations listens for that name, beside the `users.bootstrap.changed`
+the same change also sends.
+
 ### Invitation email
 
 To send invitation email, provide the optional `workspaces.invite-mailer`

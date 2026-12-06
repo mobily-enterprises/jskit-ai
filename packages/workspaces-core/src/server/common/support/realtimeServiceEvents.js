@@ -39,6 +39,22 @@ function createInviteRecipientBootstrapAudience({ inviteRecipientUserIds }) {
 }
 
 /**
+ * The invitation the recipient received (`created`) or that was withdrawn from them (`deleted`), by name:
+ * `workspace.invitations.received.changed`, to the invite's recipient (createInviteRecipientBootstrapAudience), so an
+ * app's page listens for it without telling it apart from other bootstrap changes.
+ * @param {{ operation: "created" | "deleted", inviteId: (execution: object) => unknown, audience: object }} event
+ */
+function createInvitationReceivedEvent({ operation, inviteId, audience }) {
+  return createEntityChangedActionEvent({
+    source: "workspace",
+    entity: "invitation",
+    operation,
+    entityId: inviteId,
+    realtime: { event: "workspace.invitations.received.changed", audience }
+  });
+}
+
+/**
  * @param {object} event
  * @param {string} event.workspaceEntity
  * @param {string} event.workspaceOperation
@@ -137,6 +153,7 @@ function createInviteDecisionEvents() {
 
 export {
   createInviteRecipientBootstrapAudience,
+  createInvitationReceivedEvent,
   createInviteDecisionEvents,
   createWorkspaceEntityAndBootstrapEvents
 };

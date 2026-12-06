@@ -6,6 +6,7 @@ import { resolveActionUser } from "@jskit-ai/users-core/server/resolveActionUser
 import { workspaceMembersContract } from "../../shared/resources/workspaceMembersResource.js";
 import {
   createInviteRecipientBootstrapAudience,
+  createInvitationReceivedEvent,
   createWorkspaceEntityAndBootstrapEvents
 } from "../common/support/realtimeServiceEvents.js";
 import { workspaceSlugParamsValidator } from "../common/validators/routeParamsValidator.js";
@@ -69,20 +70,28 @@ function createWorkspaceMembersActions({ workspaceMembersService }) {
   const inviteRecipientAudience = createInviteRecipientBootstrapAudience({
     inviteRecipientUserIds: workspaceMembersService.inviteRecipientUserIds
   });
-  const inviteCreatedEvents = createWorkspaceEntityAndBootstrapEvents({
-    workspaceEntity: "invite",
-    workspaceOperation: "created",
-    workspaceRealtimeEvent: "workspace.invites.changed",
-    bootstrapEntityId: ({ result }) => jsonApiResultValue(result).createdInviteId,
-    bootstrapAudience: inviteRecipientAudience
-  });
-  const inviteRevokedEvents = createWorkspaceEntityAndBootstrapEvents({
-    workspaceEntity: "invite",
-    workspaceOperation: "updated",
-    workspaceRealtimeEvent: "workspace.invites.changed",
-    bootstrapEntityId: ({ result }) => jsonApiResultValue(result).revokedInviteId,
-    bootstrapAudience: inviteRecipientAudience
-  });
+  const createdInviteId = ({ result }) => jsonApiResultValue(result).createdInviteId;
+  const revokedInviteId = ({ result }) => jsonApiResultValue(result).revokedInviteId;
+  const inviteCreatedEvents = Object.freeze([
+    ...createWorkspaceEntityAndBootstrapEvents({
+      workspaceEntity: "invite",
+      workspaceOperation: "created",
+      workspaceRealtimeEvent: "workspace.invites.changed",
+      bootstrapEntityId: createdInviteId,
+      bootstrapAudience: inviteRecipientAudience
+    }),
+    createInvitationReceivedEvent({ operation: "created", inviteId: createdInviteId, audience: inviteRecipientAudience })
+  ]);
+  const inviteRevokedEvents = Object.freeze([
+    ...createWorkspaceEntityAndBootstrapEvents({
+      workspaceEntity: "invite",
+      workspaceOperation: "updated",
+      workspaceRealtimeEvent: "workspace.invites.changed",
+      bootstrapEntityId: revokedInviteId,
+      bootstrapAudience: inviteRecipientAudience
+    }),
+    createInvitationReceivedEvent({ operation: "deleted", inviteId: revokedInviteId, audience: inviteRecipientAudience })
+  ]);
   return Object.freeze([
     Object.freeze({
       id: "workspace.roles.list",

@@ -166,3 +166,25 @@ test("accepting an invitation declares directory/member refresh while refusal do
     "workspace.invites.changed"
   ]);
 });
+
+test("making or withdrawing an invite publishes a named event to its recipient, workspace.invitations.received.changed", async () => {
+  const [create, revoke] = ["workspace.invite.create", "workspace.invite.revoke"].map((id) => createWorkspaceMembersActions({
+    workspaceMembersService: { async inviteRecipientUserIds() { return ["55"]; } }
+  }).find((entry) => entry.id === id));
+  const context = {
+    actor: { id: 7 },
+    visibilityContext: { visibility: "workspace", scopeKind: "workspace", scopeOwnerId: 11 },
+    requestMeta: { resolvedWorkspaceContext: { workspace: { id: 11, slug: "acme" } } }
+  };
+  const named = async (action, input, result) => (await Promise.all(action.events.map((builder) => builder({ input, result, context }))))
+    .find((event) => event?.realtime?.event === "workspace.invitations.received.changed");
+  const made = await named(create, { workspaceSlug: "acme", email: "reader@example.test", roleSid: "member" }, returnJsonApiData({ createdInviteId: 91 }));
+  assert.deepEqual([made.source, made.entity, made.operation, made.entityId], ["workspace", "invitation", "created", "91"]);
+  assert.deepEqual(await made.realtime.audience.audienceUsers({ event: made, options: {} }), ["55"], "the invite's recipient");
+  const withdrawn = await named(revoke, { workspaceSlug: "acme", inviteId: "92" }, returnJsonApiData({ revokedInviteId: 92 }));
+  // Withdrawn: gone from the recipient's invitations (an action event's operation is created, updated or deleted).
+  assert.deepEqual([withdrawn.entity, withdrawn.operation, withdrawn.entityId], ["invitation", "deleted", "92"]);
+  // The bootstrap change is still published, for pages that refresh on it.
+  const all = await Promise.all(create.events.map((builder) => builder({ input: {}, result: returnJsonApiData({ createdInviteId: 91 }), context })));
+  assert.ok(all.some((event) => event?.realtime?.event === "users.bootstrap.changed"));
+});

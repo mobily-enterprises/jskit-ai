@@ -80,6 +80,7 @@ Local functions
 ### `src/server/common/support/realtimeServiceEvents.js`
 Exports
 - `createInviteRecipientBootstrapAudience({ inviteRecipientUserIds })`
+- `createInvitationReceivedEvent({ operation, inviteId, audience })`
 - `createInviteDecisionEvents()`
 - `createWorkspaceEntityAndBootstrapEvents({ workspaceEntity, workspaceOperation, workspaceRealtimeEvent, bootstrapEntityId = workspaceId, bootstrapAudience = "event_scope" })`
 Local functions
