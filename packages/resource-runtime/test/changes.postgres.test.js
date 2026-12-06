@@ -149,7 +149,9 @@ test("with the database scope a horizon passes another database's open transacti
   await knex.raw("drop database if exists ??", [other]);
   await knex.raw("create database ??", [other]);
   const { default: knexFactory } = await import("knex");
-  const elsewhere = knexFactory({ client: "pg", connection: { ...knex.client.config.connection, database: other }, pool: { min: 0, max: 1 } });
+  // Knex keeps the connection's password as a property a spread leaves out, so it is named.
+  const { connection } = knex.client.config;
+  const elsewhere = knexFactory({ client: "pg", connection: { ...connection, password: connection.password, database: other }, pool: { min: 0, max: 1 } });
   const holder = await elsewhere.transaction();
   t.after(async () => {
     if (!holder.isCompleted()) await holder.rollback();

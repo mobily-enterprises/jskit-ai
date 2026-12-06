@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The optional `vue-i18n` peer is `^11.4.25`: 11.1.10 to 11.4.21 (with `@intlify/core-base` and `@intlify/shared`) carry GHSA-786j-gfwp-vhm5 and GHSA-9qc3-h48f-7h96, where a translation could escape `escapeParameter` or `sanitizeTranslatedHtml`.
 - `@jskit-ai/kernel/client` exports `setClientAppConfig` and `CLIENT_APP_CONFIG_GLOBAL_KEY`, so a client test sets the app config (a phone app's `mobile.apiBaseUrl`) without the internal global.
 - A 501 `AppError` (an operation the app deliberately doesn't offer, such as auth-core's `AUTH_OPERATION_UNSUPPORTED` on a public route) is logged at info level, without its stack, as `AppError 501: not offered`; it was logged at error level with its stack, so anyone could fill a server's error log. Every other 5xx is still logged at error level.
 - Finding the installed JSKIT packages reads each queued package's place and manifest at once, not one after another, and still takes them in the queue's order: the same packages from the same places, in about a third less time.

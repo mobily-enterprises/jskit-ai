@@ -73,7 +73,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "peerDependencies": {
-    "vue-i18n": "^11.4.16"
+    "vue-i18n": "^11.4.25"
   },
   "peerDependenciesMeta": {
     "vue-i18n": {

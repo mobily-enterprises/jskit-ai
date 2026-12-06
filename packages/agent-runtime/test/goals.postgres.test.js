@@ -84,7 +84,7 @@ test("the round cap stops a goal that never completes, and says so", { skip: DAT
   assert.equal(goal.rounds, 3);
   assert.match(goal.reason, /limit of 3 rounds/u);
   assert.equal(recorded.at(-1).text, "Stopped working on the goal", "the person is told");
-  assert.match(recorded.at(-1).detail, /^Stopped after 3 rounds without finishing: Endless\.\. Ask to carry on to continue\.$/u);
+  assert.match(recorded.at(-1).detail, /^Stopped after 3 rounds without finishing: Endless\. Ask to carry on to continue\.$/u);
   assert.equal(notified.at(-1), "messages");
 });
 

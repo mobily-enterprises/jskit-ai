@@ -590,7 +590,7 @@ test("jskit test --databases gives each test file running at once its own restor
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
 }, async (context) => {
   const { appRoot, name, server, env } = await fixtureApplication(context, "cli", {
-    tests: { "a.test.js": FIXTURE_TEST("a", "b"), "b.test.js": FIXTURE_TEST("b", "a") },
+    tests: { "a.integration.test.js": FIXTURE_TEST("a", "b"), "b.integration.test.js": FIXTURE_TEST("b", "a") },
     concurrency: 2
   });
   const { stderr } = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env });
@@ -633,7 +633,7 @@ test("jskit test --databases gives each test file running at once its own restor
 
   // A focused run of one file restores one database from the stored snapshot: neither file wrote to its own, so it
   // copies no table.
-  const focused = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases", "test/a.test.js"], { cwd: appRoot, env });
+  const focused = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases", "test/a.integration.test.js"], { cwd: appRoot, env });
   assert.match(focused.stderr, /jskit test: 1 test database\(s\) from .+_cli ready in \d+ms: stored snapshot, restore \d+ms of 0 table\(s\)/u);
 });
 
@@ -643,7 +643,7 @@ test("jskit test --databases gives a file that follows another on the same copy 
   // Three files one at a time, on the run's database and its spare: at least one follows another on the same copy,
   // which the run or the file itself restored.
   const { appRoot, name, env } = await fixtureApplication(context, "rows", {
-    tests: { "a.test.js": FIXTURE_ROWS_TEST("a"), "b.test.js": FIXTURE_ROWS_TEST("b"), "c.test.js": FIXTURE_ROWS_TEST("c") },
+    tests: { "a.integration.test.js": FIXTURE_ROWS_TEST("a"), "b.integration.test.js": FIXTURE_ROWS_TEST("b"), "c.integration.test.js": FIXTURE_ROWS_TEST("c") },
     concurrency: 1
   });
   const { stderr } = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env });
@@ -690,8 +690,8 @@ test("jskit test --databases keeps a spare database ready, so a file that follow
 }, async (context) => {
   // One file at a time on the run's database and its spare: a and b each end once the other database is ready.
   const { appRoot, name, server, env } = await fixtureApplication(context, "spare", {
-    tests: { "a.test.js": FIXTURE_SPARE_TEST("a", { waitForOthers: true }),
-      "b.test.js": FIXTURE_SPARE_TEST("b", { waitForOthers: true }), "c.test.js": FIXTURE_SPARE_TEST("c") },
+    tests: { "a.integration.test.js": FIXTURE_SPARE_TEST("a", { waitForOthers: true }),
+      "b.integration.test.js": FIXTURE_SPARE_TEST("b", { waitForOthers: true }), "c.integration.test.js": FIXTURE_SPARE_TEST("c") },
     concurrency: 1
   });
   const { stderr } = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env });
@@ -722,7 +722,7 @@ test("a jskit test --databases run whose file leaves its database in a state no 
 }, async (context) => {
   // a leaves a view in its database and ends once the spare is ready, which b takes: the files pass, the run does not.
   const { appRoot, name, env } = await fixtureApplication(context, "view", {
-    tests: { "a.test.js": FIXTURE_SPARE_TEST("a", { waitForOthers: true, view: true }), "b.test.js": FIXTURE_SPARE_TEST("b") },
+    tests: { "a.integration.test.js": FIXTURE_SPARE_TEST("a", { waitForOthers: true, view: true }), "b.integration.test.js": FIXTURE_SPARE_TEST("b") },
     concurrency: 1
   });
   const failed = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env })
@@ -738,7 +738,7 @@ test("a test file that finds no database of its run ready restores one itself, a
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
 }, async (context) => {
   const { appRoot, name, server, env } = await fixtureApplication(context, "own", {
-    tests: { "a.test.js": FIXTURE_SPARE_TEST("a") },
+    tests: { "a.integration.test.js": FIXTURE_SPARE_TEST("a") },
     concurrency: 1
   });
   const environment = { ...process.env, DB_NAME: `${name}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
@@ -757,7 +757,7 @@ test("a test file that finds no database of its run ready restores one itself, a
   } finally {
     await admin.destroy();
   }
-  await execFileAsync(process.execPath, ["--import", pathToFileURL(run.preload).href, "--test", "test/a.test.js"], { cwd: appRoot,
+  await execFileAsync(process.execPath, ["--import", pathToFileURL(run.preload).href, "--test", "test/a.integration.test.js"], { cwd: appRoot,
     env: { ...env, JSKIT_TEST_DATABASES: directory } });
   assert.deepEqual(await seenBy(appRoot, ["a"]), [{ db: name, titles: ["Written by the migration"] }]);
   assert.match(await readFile(path.join(directory, "files"), "utf8"), /^restored \d+\n$/u);

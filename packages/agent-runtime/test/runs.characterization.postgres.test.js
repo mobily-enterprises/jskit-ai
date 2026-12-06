@@ -20,7 +20,7 @@ test("createRuns answers a conversation's saved state in fixed shapes", { skip: 
   const runs = createRuns(await agentOwner(knex));
   assert.equal(runs.limits, RUN_LIMITS, "the default limits object itself");
   assert.deepEqual(RUN_LIMITS, { staleSeconds: 60, heartbeatMs: 15000 });
-  assert.deepEqual(Object.keys(runs).sort(), ["claim", "heartbeat", "limits", "release", "save", "saved", "takeOverStalled"]);
+  assert.deepEqual(Object.keys(runs).sort(), ["claim", "heartbeat", "limits", "nextStale", "release", "save", "saved", "takeOverStalled"]);
   assert.ok(Object.isFrozen(runs));
 
   assert.equal(await runs.saved(1), undefined, "a conversation never claimed has nothing saved");
