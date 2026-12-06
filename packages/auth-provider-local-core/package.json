@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-local-core",
-  "version": "0.2.69",
+  "version": "0.2.70",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -75,7 +75,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.59",
+    "@jskit-ai/auth-core": "0.2.60",
     "@jskit-ai/kernel": "0.2.51"
   }
 }
