@@ -360,17 +360,31 @@ signed-in actor and on the users-core profile its sign-in synchronizes (the
   it has no `email_confirmed_at`. An ordinary request's token does not say, so
   the stored profile keeps what the last sign-in wrote.
 
-An account holding the invited address unconfirmed is any other account:
+An account holding the invited address unconfirmed is not the invited address:
 
 - `pendingInvites` (in the bootstrap, and the `workspace.invitations.pending.list`
-  action) is empty for it, so it never receives an invitation's token.
-- Accepting or refusing, by the emailed link or in the app
-  (`workspace.invite.redeem`), answers it exactly as another address: 403
-  `workspaces.invite.emailMismatchUser`, or, where `anyAccount` lets another
+  action) is empty for it, so it never receives an invitation's token from the
+  app.
+- Holding an invitation's token means the person opened the emailed link.
+  Accepting or refusing an invitation sent to its own address, by the emailed
+  link or in the app (`workspace.invite.redeem`), answers 403
+  `workspaces.invite.addressUnconfirmed`, "Confirm your email address to accept
+  this invitation: your account settings' Security section sends you a
+  confirmation link.", and changes nothing. This holds with `anyAccount` too,
+  `acceptAs` or not, and in a workspace whose `invitesRequireSameEmail` setting
+  is on: it never joins as another account at its own address. Once it
+  confirms the address it is the invited address. The invitation page
+  (`/invite/:token`) shows this message under its **Accept** button.
+- An invitation sent to another address is refused as for any other account:
+  403 `workspaces.invite.emailMismatchUser`, or, where `anyAccount` lets another
   account join, 409 `workspaces.invite.differentEmailUnconfirmed` until
   `acceptAs` names its email, after which the inviter is told as for another
-  address. It cannot tell whether an invitation exists for its address.
-- An unknown, used, expired or withdrawn invitation is refused as before.
+  address.
+- An unknown, used or withdrawn invitation is refused as before (404), and one
+  already marked expired with 409 `workspaces.invite.expired`. One past its
+  expiry that nothing has marked expired yet answers 409
+  `workspaces.invite.expired` too, rather than asking the person to confirm
+  their address for an invitation they could no longer accept.
 
 A profile written before the migration, or by a sign-in that did not say, reads
 `emailVerified: false` until the person's provider synchronizes it: with local
@@ -686,7 +700,9 @@ participant. Acceptance and refusal refuse to run inside the caller's
 transaction; revocation can join one or open its own.
 
 Acceptance/refusal return 401 for unauthenticated access, 403 for a recipient
-email mismatch, 409 `workspaces.invite.differentEmailUnconfirmed` for another
+email mismatch, 403 `workspaces.invite.addressUnconfirmed` for the invited
+address held unconfirmed (see
+[An address the account never confirmed](#an-address-the-account-never-confirmed)), 409 `workspaces.invite.differentEmailUnconfirmed` for another
 address that has not confirmed (see [Who may accept an invitation](#who-may-accept-an-invitation))
 and 404 for a missing or handled invitation. An expired invitation is marked
 `expired` and committed before returning 409 `workspaces.invite.expired` with

@@ -85,13 +85,14 @@ Exports
 
 ### `src/server/lib/emailChange.js`
 Exports
-- `createLocalEmailChange({ backend, config, deliveries, emailChangeSender, passwords, profileProjector, sessions })`
+- `createLocalEmailChange({ backend, config, confirmationSender, deliveries, emailChangeSender, passwords, profileProjector, sessions })`
 - `createLoggedEmailChangeSender(logger)`
 Local functions
 - `fieldRefusal(status, { code, message, field })`
 - `passwordInvalidError()`
 - `sameEmailError()`
 - `emailTakenError()`
+- `alreadyConfirmedError()`
 - `linkInvalidError()`
 
 ### `src/server/lib/emailConfirmation.js`
@@ -369,6 +370,16 @@ Exports
 - `type AuthLocalSessions`
 
 ### test-support
+
+### `test-support/addressConfirmationScenario.js`
+Exports
+- `addressConfirmationService(backend, { env = {}, config = {} } = {})`
+- `exerciseAddressConfirmation(t, backend)`
+- `exerciseRefusedAddressConfirmationLinks(t, backend)`
+Local functions
+- `recordingProjector()`
+- `sessionCookies(session)`
+- `tokenOf(url)`
 
 ### `test-support/appSessionScenario.js`
 Exports

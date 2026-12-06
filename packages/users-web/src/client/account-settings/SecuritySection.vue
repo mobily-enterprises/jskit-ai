@@ -5,12 +5,15 @@ import { vPending } from "@jskit-ai/shell-web/client/directives/vPending";
 import { useShellWebErrorRuntime } from "@jskit-ai/shell-web/client/error";
 import { useShellUi } from "@jskit-ai/shell-web/client/ui";
 import { useChangePassword } from "../composables/useChangePassword.js";
+import { useConfirmEmailAddress } from "../composables/useConfirmEmailAddress.js";
 import { useJskitText } from "../i18n.js";
 
 // Changing the signed-in person's password, from the account settings; its steps are useChangePassword's. Place it at
 // `account-settings:sections` as `users.web.account.security`, with value "security" and `usesSharedRuntime: true`, so
 // it reads the account's security status from the settings (`runtime.security.status`) and shows, instead of the
-// form, why an account without a password, or with password sign-in turned off, has none to change here.
+// form, why an account without a password, or with password sign-in turned off, has none to change here. Where the
+// status says the account's email address isn't confirmed (`emailConfirmed: false`), it offers a link that confirms
+// it, through useConfirmEmailAddress.
 const props = defineProps({
   runtime: { type: Object, default: null }
 });
@@ -23,6 +26,12 @@ const errorRuntime = useShellWebErrorRuntime();
 const PASSWORD_CHANGE_TRANSPORT = Object.freeze({
   kind: "jsonapi-resource",
   requestType: "user-password-changes",
+  responseKind: "meta"
+});
+// And with a JSON:API meta document to a `user-email-confirmations` resource.
+const EMAIL_CONFIRMATION_TRANSPORT = Object.freeze({
+  kind: "jsonapi-resource",
+  requestType: "user-email-confirmations",
   responseKind: "meta"
 });
 
@@ -38,14 +47,27 @@ function notify(message, severity) {
   });
 }
 
+const securityStatus = computed(() => props.runtime?.security?.status?.value ?? null);
+
 const { mode, currentPassword, newPassword, confirmPassword, errors, saving, changePassword } = useChangePassword({
   request: (body) => getHttpWebClient().request("/api/settings/security/change-password", {
     method: "POST",
     body,
     transport: PASSWORD_CHANGE_TRANSPORT
   }),
-  securityStatus: computed(() => props.runtime?.security?.status?.value ?? null),
+  securityStatus,
   // A refusal and the success go to the shell's snackbar, which never pushes the form's actions down.
+  report: (message) => notify(message, "error"),
+  announce: (message) => notify(message, "success")
+});
+
+const { needed: confirmationNeeded, sending, confirmationUrl, sendLink } = useConfirmEmailAddress({
+  request: () => getHttpWebClient().request("/api/settings/security/email/confirm", {
+    method: "POST",
+    body: {},
+    transport: EMAIL_CONFIRMATION_TRANSPORT
+  }),
+  securityStatus,
   report: (message) => notify(message, "error"),
   announce: (message) => notify(message, "success")
 });
@@ -53,6 +75,16 @@ const { mode, currentPassword, newPassword, confirmPassword, errors, saving, cha
 
 <template>
   <div class="security-section">
+    <div v-if="confirmationNeeded" class="mb-6">
+      <p class="text-body-medium mb-2">{{ t("jskit.users.security.emailUnconfirmed") }}</p>
+      <UiButton v-pending="sending" type="button" @click="sendLink">
+        {{ t("jskit.users.security.sendConfirmation") }}
+      </UiButton>
+      <p v-if="confirmationUrl" class="text-body-medium mt-2 mb-0">
+        {{ t("jskit.users.security.confirmationDevelopment") }}
+        <a :href="confirmationUrl" class="security-section__link">{{ confirmationUrl }}</a>
+      </p>
+    </div>
     <p v-if="mode === 'notSet'" class="text-body-medium mb-0">{{ t("jskit.users.security.notSet") }}</p>
     <p v-else-if="mode === 'disabled'" class="text-body-medium mb-0">{{ t("jskit.users.security.disabled") }}</p>
     <p v-else-if="mode === 'unavailable'" class="text-body-medium mb-0">{{ t("jskit.users.security.unavailable") }}</p>
@@ -95,5 +127,9 @@ const { mode, currentPassword, newPassword, confirmPassword, errors, saving, cha
 .security-section {
   padding: 1rem 0;
   max-width: 600px;
+}
+
+.security-section__link {
+  overflow-wrap: anywhere;
 }
 </style>

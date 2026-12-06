@@ -136,6 +136,7 @@
       "emailChange": {
         "title": "Confirm your new email",
         "done": "Your email is now {email}.",
+        "addressConfirmed": "Your email address {email} is confirmed.",
         "linkMissing": "Open this page from the link in the email.",
         "failed": "Unable to change your email.",
         "continue": "Continue"

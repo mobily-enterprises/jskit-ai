@@ -4052,6 +4052,11 @@
                 "summary": "Set or change password for authenticated user."
               },
               {
+                "method": "POST",
+                "path": "/api/settings/security/email/confirm",
+                "summary": "Send the authenticated user a link that confirms their email address."
+              },
+              {
                 "method": "PATCH",
                 "path": "/api/settings/security/methods/password",
                 "summary": "Enable or disable password sign-in method."

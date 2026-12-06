@@ -289,6 +289,19 @@ function createTx(state, touched) {
         mark("users");
         return clone(user);
       },
+      // Using an emailed link proves the account owns its email address; the first proof is kept.
+      async markEmailVerified(userId) {
+        const user = state.users.find((entry) => entry.id === userId);
+        if (!user) {
+          return null;
+        }
+        if (!user.emailVerifiedAt) {
+          user.emailVerifiedAt = nowIso();
+          user.updatedAt = user.emailVerifiedAt;
+          mark("users");
+        }
+        return clone(user);
+      },
       async updatePendingEmail(userId, pendingEmail) {
         const user = state.users.find((entry) => entry.id === userId);
         if (!user) {

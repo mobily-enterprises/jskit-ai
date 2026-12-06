@@ -172,6 +172,8 @@ function normalizeAuthCapabilities(value = {}) {
       firstAccountSetupCode: normalizeBoolean(featuresSource.firstAccountSetupCode),
       // An account's email changes once a link sent to the new address is used.
       emailChange: normalizeBoolean(featuresSource.emailChange),
+      // A signed-in account whose address was never proved asks for a link that confirms it (requestAddressConfirmation).
+      addressConfirmation: normalizeBoolean(featuresSource.addressConfirmation),
       emailDelivery: normalizeEmailDelivery(featuresSource.emailDelivery),
       profileUpdate: normalizeBoolean(featuresSource.profileUpdate),
       providerLinking: Object.freeze({

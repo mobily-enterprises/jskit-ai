@@ -58,6 +58,7 @@ test("account API contracts expose canonical validators for the operations they 
     "preferencesUpdate",
     "notificationsUpdate",
     "passwordChange",
+    "emailConfirm",
     "passwordMethodToggle",
     "oauthLinkStart",
     "oauthUnlink",

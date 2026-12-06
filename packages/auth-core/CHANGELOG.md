@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Auth capabilities take `features.addressConfirmation`; `requestAddressConfirmation` is an optional `AuthService` operation, and the email-change confirm command's answer takes `confirmed`.
 - The actor carries `emailVerified`, true only when the provider says the address is confirmed, and the auth profile projector passes it on. Auth capabilities take `features.emailDelivery` (`AUTH_EMAIL_DELIVERIES`); a provider that names none reads `"email"`.
 - The OAuth start command's query takes an optional `setupCode` (at most 64 characters), the first account's setup code, which local auth's provider sign-in checks when it would create the first account.
 - `AUTH_PATHS.SESSION_LINKS` (`/api/session/links`) and `authSessionLinksCommand`: up to `SESSION_LINKS_MAX_PATHS` (100) paths, each checked as `authSessionLinkCommand` checks its one, answered as `{ urls }`, each path's link.

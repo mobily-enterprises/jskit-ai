@@ -104,6 +104,10 @@ Exports
 - `passwordFormMode(securityStatus)`
 - `useChangePassword({ request, securityStatus = null, report, announce })`
 
+### `src/client/composables/useConfirmEmailAddress.js`
+Exports
+- `useConfirmEmailAddress({ request, securityStatus = null, report, announce })`
+
 ### `src/client/composables/useDeleteAccount.js`
 Exports
 - `useDeleteAccount({ request, reauthorizeNatively, forgetAppCredentials, leave, report })`

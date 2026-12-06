@@ -131,6 +131,12 @@ test("email change is a capability of its own, which each email change operation
   }
 });
 
+test("address confirmation is a capability a provider offers or not, off unless it says so", () => {
+  assert.equal(normalizeAuthCapabilities({ features: { password: { login: true } } }).features.addressConfirmation, false);
+  assert.equal(normalizeAuthCapabilities({ features: { addressConfirmation: true } }).features.addressConfirmation, true);
+  assert.equal(normalizeAuthCapabilities({ features: { addressConfirmation: "yes" } }).features.addressConfirmation, false);
+});
+
 test("normalizeAuthActor builds the canonical actor", () => {
   const actor = normalizeAuthActor({
     provider: "supabase",

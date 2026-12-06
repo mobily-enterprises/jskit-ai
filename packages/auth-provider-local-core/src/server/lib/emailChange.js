@@ -8,6 +8,8 @@ import { signToken, verifySignedToken } from "./tokens.js";
 const EMAIL_CHANGE_LINK_TTL_SECONDS = 24 * 60 * 60;
 // What the link's signed token is for, so no other token the session secret signs is taken for one.
 const EMAIL_CHANGE_PURPOSE = "email-change";
+// An address confirmation's link, which confirms the account's current address on the same page.
+const ADDRESS_CONFIRMATION_PURPOSE = "address-confirmation";
 // A password reset's recovery tokens (passwordFlows.js): those sent to the old address end with the change.
 const RESET_TOKEN_PREFIX = "rec_";
 
@@ -38,6 +40,9 @@ const sameEmailError = () =>
   fieldRefusal(400, { code: "auth.local.emailChange.sameEmail", message: "That is already your email address.", field: "email" });
 const emailTakenError = () =>
   fieldRefusal(409, { code: "auth.local.emailChange.emailTaken", message: "An account already exists for this email.", field: "email" });
+const alreadyConfirmedError = () => new AppError(409, "Your email address is already confirmed.", {
+  code: "auth.local.addressConfirmation.alreadyConfirmed"
+});
 const linkInvalidError = () => new AppError(400, "This email change link is invalid, used or expired. Ask for the change again.", {
   code: "auth.local.emailChange.linkInvalid"
 });
@@ -50,25 +55,60 @@ const linkInvalidError = () => new AppError(400, "This email change link is inva
  * the link (confirmEmailChange) changes the email, which the link proved, ends the password resets sent to the old
  * address, and tells the old address. The links and notices go through `auth.local.email-change-sender` after the
  * request has answered (deliveries). The account's sessions stay signed in.
+ *
+ * Confirming the current address: the signed-in person of an account whose address was never proved (one created
+ * while AUTH_LOCAL_EMAIL_CONFIRMATION was off) asks for a link to it (requestAddressConfirmation). The link is signed
+ * the same way for its own purpose, names the account and its address, works for a day, opens the email change page
+ * and goes through `auth.local.confirmation-sender`, the registration's confirmation sender, after the request has
+ * answered. Using it while the account still has that address confirms it (confirmEmailChange answers `confirmed`),
+ * even on a server without email change.
  * @param {object} dependencies
  * @param {import("../types.js").AuthLocalBackend} dependencies.backend
  * @param {import("../types.js").AuthLocalConfig} dependencies.config
+ * @param {import("../types.js").AuthLocalConfirmationSender} dependencies.confirmationSender The
+ *   `auth.local.confirmation-sender`, or one made by createLoggedConfirmationSender: it sends the address confirmation
+ *   links.
  * @param {import("../types.js").AuthLocalDeliveries} dependencies.deliveries
  * @param {import("../types.js").AuthLocalEmailChangeSender} dependencies.emailChangeSender
  * @param {import("../types.js").AuthLocalPasswords} dependencies.passwords
  * @param {import("@jskit-ai/auth-core/server/types").AuthProfileProjector} dependencies.profileProjector
  * @param {import("../types.js").AuthLocalSessions} dependencies.sessions
  */
-function createLocalEmailChange({ backend, config, deliveries, emailChangeSender, passwords, profileProjector, sessions }) {
+function createLocalEmailChange({
+  backend,
+  config,
+  confirmationSender,
+  deliveries,
+  emailChangeSender,
+  passwords,
+  profileProjector,
+  sessions
+}) {
   if (!emailChangeSender) {
     throw new TypeError("createLocalEmailChange() takes emailChangeSender, the auth.local.email-change-sender that sends its links.");
   }
+  if (!confirmationSender) {
+    throw new TypeError("createLocalEmailChange() takes confirmationSender, the auth.local.confirmation-sender that sends address confirmation links.");
+  }
   const enabled = config.emailChangeDelivery !== "off";
 
-  function linkFor(user, email) {
+  function linkFor(user, email, purpose = EMAIL_CHANGE_PURPOSE) {
     const exp = Math.floor(Date.now() / 1000) + EMAIL_CHANGE_LINK_TTL_SECONDS;
-    const token = signToken({ purpose: EMAIL_CHANGE_PURPOSE, sub: user.id, email, exp }, config.sessionSecret);
+    const token = signToken({ purpose, sub: user.id, email, exp }, config.sessionSecret);
     return `${config.appPublicUrl}/auth/email-change?token=${encodeURIComponent(token)}`;
+  }
+
+  /** The signed-in account, or the session refusal. */
+  async function signedInUser(request) {
+    const authResult = await sessions.authenticateRequest(request);
+    if (authResult.authenticated !== true) {
+      throw createAuthError(AUTH_TEXTS.sessionRequired);
+    }
+    const user = await backend.withTransaction((tx) => tx.users.findById(authResult.actor.providerUserId));
+    if (!user) {
+      throw createAuthError(AUTH_TEXTS.sessionRequired);
+    }
+    return user;
   }
 
   /**
@@ -143,12 +183,53 @@ function createLocalEmailChange({ backend, config, deliveries, emailChangeSender
   }
 
   /**
-   * Uses the link: while it is the account's waiting change, the email changes to it.
+   * The signed-in person asks for a link that confirms their account's current address, sent through the
+   * confirmation sender once the request has answered. Where registration answers its link (`dev-response`, in
+   * development and test only), the answer carries this one too.
+   * @param {object} request
+   * @returns {Promise<{ ok: true, email: string, confirmationUrl?: string }>}
+   */
+  async function requestAddressConfirmation(request) {
+    const user = await signedInUser(request);
+    if (user.emailVerifiedAt) {
+      throw alreadyConfirmedError();
+    }
+    const { email } = user;
+    const confirmationUrl = linkFor(user, email, ADDRESS_CONFIRMATION_PURPOSE);
+    deliveries.send("the address confirmation email", email, () => confirmationSender({ email, confirmationUrl }));
+    return { ok: true, email, ...(config.confirmationDelivery === "dev-response" && { confirmationUrl }) };
+  }
+
+  /**
+   * Uses an address confirmation link: while the account still has the address it names, the address is confirmed,
+   * keeping an earlier proof, and the application's profile takes it now.
+   * @param {{ sub: string, email: string }} payload The link's verified token.
+   */
+  async function confirmAddress(payload) {
+    const email = String(payload.email);
+    const confirmed = await backend.withTransaction(async (tx) => {
+      const user = await tx.users.findById(String(payload.sub));
+      if (!user || user.email !== email) {
+        throw linkInvalidError();
+      }
+      return tx.users.markEmailVerified(user.id);
+    });
+    // After the transaction, as for an email change.
+    await buildProfileChangePayload({ user: confirmed, profileProjector });
+    return { ok: true, email, confirmed: true };
+  }
+
+  /**
+   * Uses the link: while it is the account's waiting change, the email changes to it. An address confirmation's link
+   * confirms the account's address instead, even without email change.
    * @param {{ token: string }} input
    */
   async function confirmEmailChange(input) {
-    if (!enabled) return throwUnsupportedAuthOperation("confirmEmailChange");
     const payload = verifySignedToken(String(input?.token || ""), config.sessionSecret);
+    if (payload?.purpose === ADDRESS_CONFIRMATION_PURPOSE && payload.sub && payload.email) {
+      return confirmAddress(payload);
+    }
+    if (!enabled) return throwUnsupportedAuthOperation("confirmEmailChange");
     if (payload?.purpose !== EMAIL_CHANGE_PURPOSE || !payload.sub || !payload.email) {
       throw linkInvalidError();
     }
@@ -176,6 +257,7 @@ function createLocalEmailChange({ backend, config, deliveries, emailChangeSender
   return Object.freeze({
     requestEmailChange,
     requestEmailChangeForUser,
+    requestAddressConfirmation,
     confirmEmailChange
   });
 }

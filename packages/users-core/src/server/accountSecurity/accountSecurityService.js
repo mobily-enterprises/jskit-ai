@@ -1,5 +1,6 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { requireSecondFactor } from "@jskit-ai/auth-core/server/secondFactor";
+import { throwUnsupportedAuthOperation } from "@jskit-ai/auth-core/server/unsupportedOperation";
 import { createValidationError } from "@jskit-ai/kernel/server/runtime";
 import { returnJsonApiData, returnJsonApiMeta } from "@jskit-ai/http-runtime/shared";
 import {
@@ -47,6 +48,30 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
         otherSessionsSignedOut: result?.otherSessionsSignedOut === true
       })
     };
+  }
+
+  /**
+   * Sends the signed-in person a link that confirms their email address, through the provider's
+   * `requestAddressConfirmation`; a provider without it refuses as an unsupported auth operation (501), and the
+   * provider's own refusals (an address already confirmed, say) pass on. The answer carries the address the link went
+   * to and, where the provider gives it (development and tests, where no email is sent), the link.
+   * @param {object} request
+   */
+  async function requestEmailConfirmation(request) {
+    // readable-check: allow method-probe - optional operation: requestAddressConfirmation is an optional auth.service operation
+    if (typeof authService.requestAddressConfirmation !== "function") {
+      throwUnsupportedAuthOperation("requestAddressConfirmation");
+    }
+    const result = await authService.requestAddressConfirmation(request);
+    const confirmationUrl = String(result?.confirmationUrl || "");
+    return returnJsonApiMeta({
+      ok: true,
+      message: "Confirmation link sent.",
+      messageCode: "users.security.addressConfirmationSent",
+      messageParams: {},
+      email: String(result?.email || ""),
+      ...(confirmationUrl ? { confirmationUrl } : {})
+    });
   }
 
   async function setPasswordMethodEnabled(request, user, payload) {
@@ -139,6 +164,7 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
   return Object.freeze({
     deleteAccount,
     changePassword,
+    requestEmailConfirmation,
     // readable-check: allow setter-seam - not a slot: setPasswordMethodEnabled is a service operation
     setPasswordMethodEnabled,
     startOAuthProviderLink,

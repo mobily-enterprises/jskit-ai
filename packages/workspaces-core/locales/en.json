@@ -35,6 +35,7 @@
         "tokenRequired": "Invite token is required.",
         "tokenInvalid": "Invite token is invalid.",
         "emailMismatchUser": "Invitation email does not match authenticated user.",
+        "addressUnconfirmed": "Confirm your email address to accept this invitation: your account settings' Security section sends you a confirmation link.",
         "emailMismatchAccount": "Invitation email does not match account email.",
         "notAvailable": "Invitation is not available.",
         "mailerUnconfigured": "No workspace invite mailer is configured.",

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `POST /api/settings/security/email/confirm` (`settings.security.email.confirm`, the signed-in person, 5 per 15 minutes) asks the provider for a link confirming the person's address; 501 `AUTH_OPERATION_UNSUPPORTED` where the provider has none.
 - `users.email_verified` (migration `users_core_profile_email_verified.cjs`, run `npm run db:migrate`) stores whether the person's address is confirmed, written at each sign-in sync; existing profiles read unconfirmed until their next sync. A password change's answer says whether the provider signed the person's other sessions out (`otherSessionsSignedOut`).
 - Deleting an account publishes `account.deletion-check` (`{ userId, email }`) before `account.deleting`: a listener that throws there refuses the deletion before any package removes anything.
 - `DELETE /api/account` (`settings.security.account.delete`): the signed-in person deletes their own account after proving it is them (a recent second factor when enrolled, then the provider's proof); `account.deleting` is published before the profile and settings go, and the provider then deletes the sign-in account.

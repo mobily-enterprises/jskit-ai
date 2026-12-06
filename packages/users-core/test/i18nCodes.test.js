@@ -112,3 +112,14 @@ test("a password change says whether the provider signed the person's other sess
   assert.equal((await serviceWith({ session: null, otherSessionsSignedOut: true }).changePassword({}, body)).response.value.otherSessionsSignedOut, true);
   assert.equal((await serviceWith({ session: null }).changePassword({}, body)).response.value.otherSessionsSignedOut, false);
 });
+
+test("the address confirmation link's success message is coded", async () => {
+  const service = createAccountSecurityService({
+    userSettingsRepository: {},
+    userProfilesRepository: emptyProfiles,
+    authService: { async requestAddressConfirmation() { return { ok: true, email: "ada@example.com" }; } }
+  });
+  const { value } = await service.requestEmailConfirmation({});
+  assert.equal(value.messageCode, "users.security.addressConfirmationSent");
+  assert.equal(catalogEnglish(value.messageCode, value.messageParams), value.message);
+});

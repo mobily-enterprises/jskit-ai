@@ -17,6 +17,7 @@
       "security": {
         "passwordConfirmationMismatch": "Password confirmation does not match.",
         "passwordUpdated": "Password updated.",
+        "addressConfirmationSent": "Confirmation link sent.",
         "currentPasswordInvalid": "Current password is invalid.",
         "newPasswordRequired": "New password is required.",
         "newPasswordMinLength": "New password must be at least {min} characters.",

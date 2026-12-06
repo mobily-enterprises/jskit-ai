@@ -335,3 +335,31 @@ test("avatar upload operation accepts the internal multipart stream field", () =
   assert.equal(parsed.value.mimeType, "image/png");
   assert.equal(parsed.value.fileName, "avatar.png");
 });
+
+test("asking for an address confirmation link is a rate-limited signed-in POST that sends the action's meta answer", async () => {
+  const routes = await registerRoutes();
+  const route = findRoute(routes, { method: "POST", path: "/api/settings/security/email/confirm" });
+  assert.ok(route, "POST /api/settings/security/email/confirm is registered");
+  assert.equal(route.auth, "required");
+  assert.equal(route.actionId, "settings.security.email.confirm");
+  assert.equal(route.transport?.kind, "jsonapi-resource");
+  // Each request sends an email, so a few in fifteen minutes.
+  assert.deepEqual(route.rateLimit, { max: 5, timeWindowMs: 15 * 60_000 });
+
+  const calls = [];
+  const response = { __jskitJsonApiResult: true, kind: "meta", value: { ok: true, message: "Confirmation link sent.", email: "ada@example.com" } };
+  const reply = createReplyDouble();
+  await route.handler(
+    createActionRequest({
+      input: { body: {} },
+      executeAction: async (payload) => {
+        calls.push(payload);
+        return response;
+      }
+    }),
+    reply
+  );
+  assert.deepEqual(calls, [{ actionId: "settings.security.email.confirm", input: {} }]);
+  assert.equal(reply.statusCode, 200);
+  assert.equal(reply.payload, response);
+});

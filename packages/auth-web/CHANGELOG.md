@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The email-change page says "Your email address {email} is confirmed." when its link confirmed the account's current address.
 - Where the server only logs its emails (`features.emailDelivery: "log"`), the forgot-password and confirm-email screens say plainly that no email will come and that the link is in the app's server log; on a staging server whose email goes to its test inbox they say so. The confirm field reads "Confirmation link" (a pasted bare token still works).
 - The sign-in card no longer shrinks below its content on a short window (1280×420): it kept its overflow hidden, so its last buttons ("Continue with Google") were cut off with nothing to scroll; the screen now scrolls to them, on Sign in and Create account. A provider sign-in started while the app has no account carries the setup code entered (`setupCode` in the start's query; never kept in the tab's storage), so the first owner can sign in with Google, Microsoft or GitHub.
 - `POST /api/session/links` signs up to 100 paths in one request, each as `POST /api/session/link` signs its one, with the same expiry and rate limit, answered as `{ urls }` keyed by path: a screen showing more than 60 pictures inside an app ran past the per-path route's 60 requests a minute.

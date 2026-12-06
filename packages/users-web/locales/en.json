@@ -114,7 +114,12 @@
         "failed": "Your password wasn't changed. Try again.",
         "notSet": "Your account has no password. To set one, sign out and choose “Forgot password” on the sign-in page: we'll email you a link to set it.",
         "disabled": "Password sign-in is turned off for your account, so there is no password to change here.",
-        "unavailable": "You sign in to this app without a password, so there is none to change."
+        "unavailable": "You sign in to this app without a password, so there is none to change.",
+        "emailUnconfirmed": "Your email address isn't confirmed.",
+        "sendConfirmation": "Send a confirmation link",
+        "confirmationSent": "A confirmation link was sent to {email}.",
+        "confirmationDevelopment": "Development: no email is sent, so here is the link.",
+        "confirmationFailed": "The confirmation link wasn't sent. Try again."
       }
     }
   }

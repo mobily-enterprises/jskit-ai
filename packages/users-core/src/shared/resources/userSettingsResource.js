@@ -235,6 +235,17 @@ const passwordChangeOutputSchema = createSchema({
   otherSessionsSignedOut: { type: "boolean", required: false }
 });
 
+// The answer to a request for a link that confirms the signed-in person's email address: the address it went to, and,
+// in development and tests only, where no email is sent, the link itself.
+const emailConfirmOutputSchema = createSchema({
+  ok: { type: "boolean", required: true },
+  message: { type: "string", required: true, minLength: 1 },
+  messageCode: { type: "string", required: false, minLength: 1 },
+  messageParams: { type: "object", required: false },
+  email: { type: "string", required: true, minLength: 1 },
+  confirmationUrl: { type: "string", required: false, minLength: 1 }
+});
+
 const passwordMethodToggleBodySchema = createSchema({
   enabled: {
     type: "boolean",
@@ -420,6 +431,11 @@ const userSettingsContract = defineApiContract({
       method: "POST",
       body: passwordChangeBodySchema,
       output: passwordChangeOutputSchema
+    },
+    emailConfirm: {
+      method: "POST",
+      body: createSchema({}),
+      output: emailConfirmOutputSchema
     },
     passwordMethodToggle: {
       method: "PATCH",

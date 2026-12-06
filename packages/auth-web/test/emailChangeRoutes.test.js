@@ -13,6 +13,7 @@ import { EventProvider } from "@jskit-ai/kernel/server/runtime";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createCapabilityRuntime } from "@jskit-ai/kernel/shared/capabilities";
 import { createLocalFileBackend } from "../../auth-provider-local-core/src/server/lib/index.js";
+import { addressConfirmationService } from "../../auth-provider-local-core/test-support/addressConfirmationScenario.js";
 import { emailChangeService } from "../../auth-provider-local-core/test-support/emailChangeScenario.js";
 import { sessionCookies } from "../../auth-provider-local-core/test-support/oauthHarness.js";
 import { AuthWebFeature } from "../src/server/AuthWebFeature.js";
@@ -20,11 +21,14 @@ import { DEFAULT_AUTH_RATE_LIMITS } from "../src/server/authRateLimits.js";
 
 const PASSWORD = "correct horse battery staple";
 
-/** The auth routes over local auth in a store of the test's own, whose email-change sender keeps what it sends. */
-async function startApp(t, config = {}) {
+/**
+ * The auth routes over local auth in a store of the test's own, whose email-change sender keeps what it sends; or,
+ * with `serviceFor`, the local auth service it makes from the backend, with its takeSent.
+ */
+async function startApp(t, config = {}, serviceFor = emailChangeService) {
   const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-web-email-change-"));
   t.after(() => fs.rm(storeDir, { recursive: true, force: true }));
-  const { service, takeSent } = emailChangeService(createLocalFileBackend({ storeDir }));
+  const { service, takeSent } = serviceFor(createLocalFileBackend({ storeDir }));
   const app = Fastify();
   const runtime = createCapabilityRuntime({
     inputs: {
@@ -84,6 +88,17 @@ test("the signed-in person asks to change their email, and the link's page confi
   assert.deepEqual(confirmed.json(), { ok: true, email: "new@example.com" });
   await refused(await stranger("/api/email-change/confirm", { token }), 400, "auth.local.emailChange.linkInvalid");
   assert.equal((await service.login({ email: "new@example.com", password: PASSWORD })).actor.email, "new@example.com");
+});
+
+test("the email change page's route confirms an account's current address with its address confirmation link", async (t) => {
+  const { app, service, takeSent } = await startApp(t, {}, addressConfirmationService);
+  const registered = await service.register({ email: "ada@example.com", password: PASSWORD });
+  await service.requestAddressConfirmation({ cookies: sessionCookies(registered.session) });
+  const { confirmations: [link] } = await takeSent();
+  const stranger = await browser(app, service);
+  const confirmed = await stranger("/api/email-change/confirm", { token: new URL(link.confirmationUrl).searchParams.get("token") });
+  assert.equal(confirmed.statusCode, 200, confirmed.body);
+  assert.deepEqual(confirmed.json(), { ok: true, email: "ada@example.com", confirmed: true });
 });
 
 test("asking for an email change, and confirming one, are each limited per address", async (t) => {

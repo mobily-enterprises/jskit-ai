@@ -1002,6 +1002,40 @@ name. The database backend keeps the waiting change in
 and sets `email_verified_at` and `email_changed_at` when the link is used; the
 account's sessions then answer that time as `request.credentialsChangedAt.email`.
 
+### Confirming an existing account's address
+
+An account registered while `AUTH_LOCAL_EMAIL_CONFIRMATION=false` never proved
+its address: its `emailVerifiedAt` is empty, and its profile and actor carry
+`emailVerified: false`, so features that act only on confirmed addresses (such
+as showing workspace invitations) skip it. Local auth reports
+`features.addressConfirmation: true`, and the signed-in person of such an
+account asks for a link to their current address with
+`authService.requestAddressConfirmation(request)`. It has no route of its own:
+the application calls it from its own action, for example on the account
+settings, where `getSecurityStatus()` answers `emailConfirmed` (whether
+`emailVerifiedAt` is set).
+
+- It answers `{ ok: true, email }`, the account's current address, and also
+  `confirmationUrl` where a registration answers its link (development and
+  test without a confirmation sender), never in staging or production.
+- An address already confirmed is refused with status 409 and
+  `auth.local.addressConfirmation.alreadyConfirmed` ("Your email address is
+  already confirmed."); a request without a session with
+  `auth.session.required`.
+- The link goes through `auth.local.confirmation-sender`, given
+  `{ email, confirmationUrl }` as for a registration's link and sent as
+  `APP_ENV` says, after the request has answered. Without one, the link is
+  only logged, in every environment, so a staging or production server needs
+  the sender for the person to receive it.
+- The link opens the email change page (`/auth/email-change?token=...`) and
+  works for a day, even on a server without email change. Using it while the
+  account still has that address sets `emailVerifiedAt` (an earlier proof is
+  kept), updates the application's profile at once, and answers
+  `{ ok: true, email, confirmed: true }`; the page then says "Your email
+  address {email} is confirmed." A link whose address the account no longer
+  has, an expired one and an altered one are refused with
+  `auth.local.emailChange.linkInvalid`.
+
 ## Google, Microsoft and GitHub sign-in with local auth
 
 Local auth signs people in through Google, Microsoft and GitHub when the

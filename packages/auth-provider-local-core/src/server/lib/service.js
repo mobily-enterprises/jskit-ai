@@ -53,7 +53,7 @@ function fetchFromNetwork(url, init) {
  * @param {import("../types.js").AuthLocalConfirmationSender} dependencies.confirmationSender The
  *   `auth.local.confirmation-sender`, or one made by createLoggedConfirmationSender.
  * @param {import("../types.js").AuthLocalDeliveries} [dependencies.deliveries] Sends the password reset, new
- *   confirmation link and email change emails, and hands over the sign-in events, after their requests have answered;
+ *   confirmation link, address confirmation and email change emails, and hands over the sign-in events, after their requests have answered;
  *   by default, its own, whose settled() nothing waits for. The provider passes the one its shutdown waits for.
  * @param {import("../types.js").AuthLocalEmailChangeSender} dependencies.emailChangeSender The
  *   `auth.local.email-change-sender`, or one made by createLoggedEmailChangeSender.
@@ -133,6 +133,8 @@ function createLocalAuthService({
       emailConfirmationCode: config.emailConfirmation,
       // Off in staging and production without an auth.local.email-change-sender, which sends the links.
       emailChange: config.emailChangeDelivery !== "off",
+      // A signed-in account whose address was never proved asks for a link to it, through the confirmation sender.
+      addressConfirmation: true,
       // How its emails reach people as APP_ENV sends them: "email", "staging-redirect" (STAGING_EMAIL_TO) or "log".
       emailDelivery: config.emailDelivery,
       profileUpdate: true,
@@ -194,6 +196,7 @@ function createLocalAuthService({
   const emailChange = createLocalEmailChange({
     backend,
     config,
+    confirmationSender,
     deliveries,
     emailChangeSender,
     passwords,
@@ -299,6 +302,7 @@ function createLocalAuthService({
     requestEmailChange: emailChange.requestEmailChange,
     requestEmailChangeForUser: emailChange.requestEmailChangeForUser,
     confirmEmailChange: emailChange.confirmEmailChange,
+    requestAddressConfirmation: emailChange.requestAddressConfirmation,
     getSecurityStatus: securityStatus.getSecurityStatus,
     // readable-check: allow setter-seam - not a slot: setPasswordSignInEnabled is an auth.service operation
     setPasswordSignInEnabled,

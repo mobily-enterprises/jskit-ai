@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Security section says "Your email address isn't confirmed." with **Send a confirmation link** when the account's address is unconfirmed (`emailConfirmed: false`), and shows the link itself in development.
 - A Security section, `users.web.account.security`, changes the password from the account settings: the current password, the new one twice, field refusals beside their fields, other sessions signed out (said only when the provider did). The app places it at `account-settings:sections` with `value: "security"` and `usesSharedRuntime: true`; it explains instead when the account has no password or password sign-in is off.
 - An account settings section gets its placement's own props (all but `value`, `title`, `icon`, `summary` and `usesSharedRuntime`, which the account settings read), beside `runtime`: `storeSubscriptions: false` on `users.web.account.delete`'s placement now reaches it, where 0.2.119 dropped it.
 - The account deletion section draws its buttons with the app's UI kit (`useShellUi()`'s Button), as JSKIT's sign-in screens do: Delete account and the confirmation in the danger tone, Cancel as text. An app that provides its own kit gets its own buttons there; the confirmation still stays focusable and reads "Deleting your account…" while it runs.

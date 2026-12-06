@@ -93,6 +93,24 @@ method says so with `requiresCurrentPassword: true` for an account with a passwo
 Local auth signs out the person's other sessions when the password changes, in the same transaction, and keeps the
 session that changed it; a wrong current password changes nothing and signs out nothing.
 
+### Confirming the email address
+
+Where the account's security status says the address isn't confirmed (`emailConfirmed: false`), the section also
+shows "Your email address isn't confirmed." with a "Send a confirmation link" button; local auth's accounts created
+with email confirmation off start that way. Where `emailConfirmed` is `true` or absent, it shows nothing about it. The
+button sends `POST /api/settings/security/email/confirm` (`settings.security.email.confirm`: the signed-in person
+only, the `api` channel only, excluded from the assistant; an empty body; at most 5 requests in 15 minutes from one
+client address). The route calls the installed auth service's `requestAddressConfirmation(request)` and answers with
+the meta `{ ok: true, message: "Confirmation link sent.", messageCode: "users.security.addressConfirmationSent",
+email, confirmationUrl? }`. A provider without `requestAddressConfirmation` refuses with 501
+`AUTH_OPERATION_UNSUPPORTED`, and the provider's own refusals pass on (local auth refuses an address already
+confirmed with 409 `auth.local.addressConfirmation.alreadyConfirmed`).
+
+While it runs, the button stays focusable and sends one request however often it is pressed. Once sent, the snackbar
+says "A confirmation link was sent to {email}."; a refusal goes to the snackbar in the server's words. The answer
+carries `confirmationUrl` only in development and tests, where no email is sent: the section then shows
+"Development: no email is sent, so here is the link." with the link.
+
 ## Deleting an account
 
 People delete their own account from the account settings, as the App Store requires of an app that lets them make

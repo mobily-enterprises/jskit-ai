@@ -68,6 +68,25 @@ function createAccountSecurityActions({ accountSecurityService }) {
       execute: (input, context) => accountSecurityService.changePassword(resolveRequest(context), input)
     }),
     Object.freeze({
+      id: "settings.security.email.confirm",
+      version: 1,
+      kind: "command",
+      // Only the person's own request sends them a confirmation email.
+      channels: ["api"],
+      surfaces: ["*"],
+      permission: {
+        require: "authenticated"
+      },
+      input: userSettingsContract.operations.emailConfirm.body,
+      output: null,
+      extensions: {
+        assistant: {
+          exclude: "Use the authenticated account security screen; a confirmation link is sent to the person's own address at their request."
+        }
+      },
+      execute: (_input, context) => accountSecurityService.requestEmailConfirmation(resolveRequest(context))
+    }),
+    Object.freeze({
       id: "settings.security.password_method.toggle",
       version: 1,
       kind: "command",

@@ -17,7 +17,8 @@
  *   updatePassword(userId: string, passwordRecord: object): Promise<object | null>,
  *   updateProfile(userId: string, updates: object): Promise<object | null>,
  *   updatePendingEmail(userId: string, pendingEmail: string): Promise<object | null>,
- *   updateEmail(userId: string, email: string): Promise<object | null>
+ *   updateEmail(userId: string, email: string): Promise<object | null>,
+ *   markEmailVerified(userId: string): Promise<object | null>
  * }} users `findAllByEmail` answers every account with the email, enabled or not, which a store whose emails are
  *   unique answers as one or none: a service key acts as a user by email only when exactly one enabled account has it.
  *   `hasAny` answers whether any account exists. A user whose `disabled` is true has every sign-in and session
@@ -27,7 +28,9 @@
  *   `updateEmail` changes the email to a confirmed address and clears it, refusing an email another account has with
  *   a ConflictError. A user's `passwordChangedAt` is when its password last changed and `emailChangedAt` when its
  *   email did ("" when it has not since they were kept): `updatePassword` (a reset and a change alike) and
- *   `updateEmail` set them now, in the same write; creating an account sets neither.
+ *   `updateEmail` set them now, in the same write; creating an account sets neither. `markEmailVerified` sets a user's
+ *   `emailVerifiedAt` (when its address was proved) to now unless it has one, keeping the first proof, and answers the
+ *   user, or null when there is none.
  * @property {{
  *   create(input: object): Promise<object>,
  *   findById(sessionId: string): Promise<object | null>,

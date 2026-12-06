@@ -45,6 +45,16 @@ const emailChangeOutputValidator = deepFreeze({
   mode: "replace"
 });
 
+// A confirmed link answers the same, and `confirmed: true` when it confirmed the account's current address.
+const emailChangeConfirmOutputValidator = deepFreeze({
+  schema: createSchema({
+    ok: { type: "boolean", required: true },
+    email: { ...authEmailFieldDefinition, required: true },
+    confirmed: { type: "boolean", required: false }
+  }),
+  mode: "replace"
+});
+
 const authEmailChangeRequestCommand = deepFreeze({
   command: "auth.emailChange.request",
   operation: {
@@ -75,7 +85,7 @@ const authEmailChangeConfirmCommand = deepFreeze({
       mode: "create",
       messages: AUTH_EMAIL_CHANGE_CONFIRM_MESSAGES
     }),
-    response: emailChangeOutputValidator,
+    response: emailChangeConfirmOutputValidator,
     messages: AUTH_EMAIL_CHANGE_CONFIRM_MESSAGES,
     idempotent: false,
     invalidates: ["auth.session.read"]

@@ -4,6 +4,9 @@ import { returnJsonApiData } from "@jskit-ai/http-runtime/shared";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { normalizeLowerText, normalizeRecordId, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 
+const ADDRESS_UNCONFIRMED_MESSAGE =
+  "Confirm your email address to accept this invitation: your account settings' Security section sends you a confirmation link.";
+
 /**
  * @param {object} dependencies
  * @param {import("../types.js").WorkspaceInvitesRepository} dependencies.workspaceInvitesRepository
@@ -61,7 +64,7 @@ function createService({
   }
 
   // Whether the user is the invitation's own address: its email, confirmed (emailVerified, which the user's sign-in
-  // provider gives). An account holding the address unconfirmed is any other account.
+  // provider gives). An account holding the address unconfirmed is not, and is told to confirm it first.
   function isInvitedAddress(invite, user) {
     return user.emailVerified === true && sameEmail(invite.email, user.email);
   }
@@ -182,8 +185,9 @@ function createService({
 
   /**
    * The pending invitation the token names and the signed-in user who decides it. None is 404, or 409 expired for an
-   * invitation that expired. The invited address (the user's email, confirmed: see isInvitedAddress) decides it;
-   * another account, including one holding the address unconfirmed, only accepts it, only with anyAccount
+   * invitation that expired. The invited address (the user's email, confirmed: see isInvitedAddress) decides it; an
+   * account holding the address unconfirmed neither accepts nor refuses it, in every mode, until it confirms the
+   * address (403 workspaces.invite.addressUnconfirmed); another account only accepts it, only with anyAccount
    * and only where its workspace does not require the invited address (403 otherwise), and only once it confirmed it
    * joins as itself: `acceptAs` is its own email (409 workspaces.invite.differentEmailUnconfirmed otherwise).
    * `invitedAddress` says which.
@@ -207,6 +211,13 @@ function createService({
     }
 
     const invitedAddress = isInvitedAddress(invite, actor);
+    if (!invitedAddress && sameEmail(invite.email, actor.email)) {
+      // An invitation already past its expiry says so, rather than sending the person to confirm their address for it.
+      if (invite.expiresAt && Date.parse(invite.expiresAt) <= Date.now()) {
+        throw invitationExpiredError();
+      }
+      throw new AppError(403, ADDRESS_UNCONFIRMED_MESSAGE, { code: "workspaces.invite.addressUnconfirmed" });
+    }
     if (!invitedAddress) {
       if (decision !== "accept" || await requiresSameEmail(invite.workspaceId, options)) {
         throw new AppError(403, "Invitation email does not match authenticated user.", {

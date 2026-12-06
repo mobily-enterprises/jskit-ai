@@ -4,7 +4,8 @@ import { useJskitText } from "../i18n.js";
 
 /**
  * The email change page without its look: it confirms the link it was opened with once (`status` "checking", then
- * "done" or "error"), and `message` says what happened. `DefaultEmailChangeView` renders it in Material 3; an app with
+ * "done" or "error"), and `message` says what happened: the new email, or, for an address confirmation's link, that the
+ * account's address is confirmed. `DefaultEmailChangeView` renders it in Material 3; an app with
  * its own design system renders it in its own (`@jskit-ai/auth-web/client/composables/useEmailChangeView`).
  */
 export function useEmailChangeView() {
@@ -18,7 +19,8 @@ export function useEmailChangeView() {
     window.history.replaceState(window.history.state, "", window.location.pathname);
     status.value = result.status === "done" ? "done" : "error";
     if (result.status === "done") {
-      message.value = t("jskit.auth.emailChange.done", { email: result.email });
+      const doneKey = result.confirmed ? "jskit.auth.emailChange.addressConfirmed" : "jskit.auth.emailChange.done";
+      message.value = t(doneKey, { email: result.email });
     } else if (result.status === "missing") {
       message.value = t("jskit.auth.emailChange.linkMissing");
     } else {

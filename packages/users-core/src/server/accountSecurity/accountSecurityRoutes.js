@@ -68,6 +68,38 @@ function registerAccountSecurityRoutes(router, { authService }) {
     }
   );
 
+  // Sends the signed-in person a link that confirms their email address. Each request sends an email, so a few in
+  // fifteen minutes.
+  router.register(
+    "POST",
+    "/api/settings/security/email/confirm",
+    {
+      auth: "required",
+      actionId: "settings.security.email.confirm",
+      meta: {
+        tags: ["settings"],
+        summary: "Send the authenticated user a link that confirms their email address"
+      },
+      ...createJsonApiResourceRouteContract({
+        requestType: "user-email-confirmations",
+        body: userSettingsContract.operations.emailConfirm.body,
+        output: userSettingsContract.operations.emailConfirm.output,
+        outputKind: "meta"
+      }),
+      rateLimit: {
+        max: 5,
+        timeWindow: "15 minutes"
+      }
+    },
+    async function requestEmailConfirmation(request, reply) {
+      const response = await request.executeAction({
+        actionId: "settings.security.email.confirm",
+        input: request.input.body || {}
+      });
+      reply.code(200).send(response);
+    }
+  );
+
   router.register(
     "PATCH",
     "/api/settings/security/methods/password",

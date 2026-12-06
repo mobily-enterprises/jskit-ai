@@ -56,7 +56,7 @@ function createLocalSecurityStatus({ backend, config, oauthProvidersById, sessio
         };
       })
     ];
-    return buildSecurityStatusFromAuthMethodsStatus(
+    const status = buildSecurityStatusFromAuthMethodsStatus(
       {
         methods,
         minimumEnabledMethods: 1,
@@ -76,6 +76,8 @@ function createLocalSecurityStatus({ backend, config, oauthProvidersById, sessio
         }
       }
     );
+    // Whether the account proved its address (emailVerifiedAt): one that never did can ask for a link to it.
+    return { ...status, emailConfirmed: Boolean(user.emailVerifiedAt) };
   }
 
   async function getSecurityStatus(request) {

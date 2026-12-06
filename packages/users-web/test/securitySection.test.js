@@ -14,7 +14,8 @@ const STUBS = Object.freeze({
   "@jskit-ai/shell-web/client/directives/vPending": "export const vPending = { getSSRProps: ({ value }) => ({ 'data-pending': String(value) }) };",
   "@jskit-ai/shell-web/client/error": "export const useShellWebErrorRuntime = () => ({ report() {} });",
   "@jskit-ai/shell-web/client/ui": "export const useShellUi = () => globalThis.__securitySectionTest.ui;",
-  "../composables/useChangePassword.js": "export const useChangePassword = () => globalThis.__securitySectionTest.state;"
+  "../composables/useChangePassword.js": "export const useChangePassword = () => globalThis.__securitySectionTest.state;",
+  "../composables/useConfirmEmailAddress.js": "export const useConfirmEmailAddress = () => globalThis.__securitySectionTest.confirmation;"
 });
 
 const importView = () => importComponent(VIEW, STUBS);
@@ -31,6 +32,7 @@ const stand = (tag, props = []) => defineComponent({
 
 globalThis.__securitySectionTest = {
   state: null,
+  confirmation: null,
   ui: { Button: stand("button", ["emphasis", "tone", "type"]) }
 };
 
@@ -40,8 +42,19 @@ const VUETIFY = {
   VTextField: stand("input", ["autocomplete", "errorMessages", "readonly", "label", "type"])
 };
 
-async function render(state) {
+/** useConfirmEmailAddress's state: nothing to confirm unless `needed`. */
+function confirmation({ needed = false, sending = false, confirmationUrl = "" } = {}) {
+  return {
+    needed: ref(needed),
+    sending: ref(sending),
+    confirmationUrl: ref(confirmationUrl),
+    sendLink() {}
+  };
+}
+
+async function render(state, confirmationState = confirmation()) {
   globalThis.__securitySectionTest.state = state;
+  globalThis.__securitySectionTest.confirmation = confirmationState;
   const SecuritySection = await importView();
   const root = createSSRApp({ render: () => h(SecuritySection, { runtime: null }) });
   for (const [name, component] of Object.entries(VUETIFY)) root.component(name, component);
@@ -96,4 +109,29 @@ test("an account without a password, with password sign-in turned off, or on a s
   const unavailable = await render(change({ mode: "unavailable" }));
   assert.doesNotMatch(unavailable, /<form/u);
   assert.match(unavailable, /You sign in to this app without a password, so there is none to change\./u);
+});
+
+test("an account whose address isn't confirmed is told so, with a button that sends a confirmation link", async () => {
+  const html = await render(change(), confirmation({ needed: true }));
+  assert.match(html, /Your email address isn&#39;t confirmed\./u);
+  assert.match(html, /<button[^>]*data-pending="false"[^>]*>\s*Send a confirmation link\s*<\/button>/u);
+  assert.doesNotMatch(html, /Development: no email is sent/u);
+  // Beside it the password form stays as it was.
+  assert.match(html, /<form/u);
+
+  const sending = await render(change(), confirmation({ needed: true, sending: true }));
+  assert.match(sending, /<button[^>]*data-pending="true"[^>]*>\s*Send a confirmation link\s*<\/button>/u);
+  assert.doesNotMatch(sending, /<button[^>]*disabled/u);
+});
+
+test("in development the confirmation link shows, since no email is sent", async () => {
+  const url = "http://localhost:3000/auth/confirm?token=t";
+  const html = await render(change(), confirmation({ needed: true, confirmationUrl: url }));
+  assert.match(html, /Development: no email is sent, so here is the link\./u);
+  assert.match(html, /<a[^>]*href="http:\/\/localhost:3000\/auth\/confirm\?token=t"[^>]*>http:\/\/localhost:3000\/auth\/confirm\?token=t<\/a>/u);
+});
+
+test("an account whose address is confirmed, or whose sign-in doesn't say, sees nothing about confirming it", async () => {
+  const html = await render(change(), confirmation({ needed: false }));
+  assert.doesNotMatch(html, /isn&#39;t confirmed|Send a confirmation link|Development: no email is sent/u);
 });

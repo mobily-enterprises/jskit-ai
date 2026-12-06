@@ -12,6 +12,9 @@
           "linkInvalid": "This email change link is invalid, used or expired. Ask for the change again.",
           "accountNotFound": "There is no such account."
         },
+        "addressConfirmation": {
+          "alreadyConfirmed": "Your email address is already confirmed."
+        },
         "password": {
           "tooShort": "Password must be at least {min} characters.",
           "currentInvalid": "Current password is invalid.",

@@ -405,8 +405,12 @@ test("the workspace's invite list leaves out expired invitations, and with inclu
 });
 
 // An account holding an address it never confirmed (local auth with AUTH_LOCAL_EMAIL_CONFIRMATION off) is never the
-// invited address: it is told of no invitation, and is refused one exactly as any other account is.
-test("an account that never confirmed the invited address sees no invitation and is refused it, by link and in the app alike", async () => {
+// invited address: it is told of no invitation. Holding an invitation to that address, it is told to confirm the
+// address first; holding one to another address, it is refused as any other account is.
+const addressUnconfirmed = errorWith(403, "workspaces.invite.addressUnconfirmed",
+  "Confirm your email address to accept this invitation: your account settings' Security section sends you a confirmation link.");
+
+test("an account that never confirmed the invited address sees no invitation and is told to confirm it, by link and in the app alike", async () => {
   requireTestDatabase(process.env);
   const db = await database.open();
   const services = servicesOf(db);
@@ -420,31 +424,49 @@ test("an account that never confirmed the invited address sees no invitation and
   assert.deepEqual(await services.pending.listPendingInvitesForUser(await db.profiles.findById(squatter.id)), [],
     "the bootstrap's list, of the stored profile");
   assert.deepEqual((await services.pending.listPendingInvitesResponse(squatter)).value, { pendingInvites: [] }, "the action's list");
-  // The emailed link's token and the opaque token the app would have listed, accepting and refusing, all answer what
-  // another account is answered.
-  const mismatch = errorWith(403, "workspaces.invite.emailMismatchUser", "Invitation email does not match authenticated user.");
+  // The emailed link's token and the opaque token the app would have listed, accepting and refusing, all answer that
+  // the address must be confirmed first.
   for (const token of [sent.token, listedToken]) {
-    await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token }), mismatch);
-    await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token }), mismatch);
-    await assert.rejects(services.pending.redeemInviteByToken(squatter, { token, decision: "accept" }), mismatch);
+    await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token }), addressUnconfirmed);
+    await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token }), addressUnconfirmed);
+    await assert.rejects(services.pending.redeemInviteByToken(squatter, { token, decision: "accept" }), addressUnconfirmed);
+    await assert.rejects(services.pending.redeemInviteByToken(squatter, { token, decision: "refuse" }), addressUnconfirmed);
   }
   assert.equal((await db.invites.findById(sent.id)).status, "pending");
   assert.equal(await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, squatter.id), null);
   // A user named without saying whether its address is confirmed is unconfirmed.
   const { emailVerified: _emailVerified, ...silent } = squatter;
   assert.deepEqual(await services.pending.listPendingInvitesForUser(silent), []);
-  await assert.rejects(services.pending.acceptInviteByToken({ user: silent, token: sent.token }), mismatch);
+  await assert.rejects(services.pending.acceptInviteByToken({ user: silent, token: sent.token }), addressUnconfirmed);
 
-  // A wrong, withdrawn or expired invitation is refused as it always is.
+  // An invitation to another address is refused as for any other account.
+  const mismatch = errorWith(403, "workspaces.invite.emailMismatchUser", "Invitation email does not match authenticated user.");
+  const other = await inviteTo(services, team, "unconfirmed-someone@example.test", "member");
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: other.token }), mismatch);
+  await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token: other.token }), mismatch);
+
+  // A wrong, withdrawn, used or expired invitation is refused as it always is.
   await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: encodeInviteTokenHash("e".repeat(64)) }),
     errorWith(404, "workspaces.invite.invitationNotFoundOrHandled"));
-  const withdrawn = await inviteTo(services, team, "unconfirmed-other@example.test", "member");
+  const withdrawn = await inviteTo(services, team, squatter.email, "member");
   await services.members.revokeInvite(team.workspace, withdrawn.id);
   await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: withdrawn.token }),
     errorWith(404, "workspaces.invite.invitationNotFoundOrHandled"));
+  const used = await inviteTo(services, team, squatter.email, "member");
+  await db.knex("workspace_invites").where({ id: used.id }).update({ status: "accepted" });
+  await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token: used.token }),
+    errorWith(404, "workspaces.invite.invitationNotFoundOrHandled"));
+  const expiring = await inviteTo(services, team, squatter.email, "member");
+  await db.knex("workspace_invites").where({ id: expiring.id }).update({ expires_at: "2000-01-01 00:00:00" });
+  // Past its expiry but not yet marked expired, it is told the invitation expired, not to confirm an address for nothing.
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: expiring.token }),
+    errorWith(409, "workspaces.invite.expired"));
+  await db.knex("workspace_invites").where({ id: expiring.id }).update({ status: "expired" });
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: expiring.token }),
+    errorWith(409, "workspaces.invite.expired"));
 });
 
-test("with anyAccount, an account that never confirmed the invited address joins only as another account would", async () => {
+test("with anyAccount, an account that never confirmed the invited address is still told to confirm it, and joins elsewhere as another account would", async () => {
   requireTestDatabase(process.env);
   const db = await database.open();
   const notices = [];
@@ -454,17 +476,29 @@ test("with anyAccount, an account that never confirmed the invited address joins
   const sent = await inviteTo(services, team, squatter.email, "member");
 
   assert.deepEqual(await services.pending.listPendingInvitesForUser(squatter), []);
-  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: sent.token }),
+  // Its own address: joining as itself would read as joining as that address, so it confirms the address first.
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: sent.token }), addressUnconfirmed);
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: sent.token, acceptAs: squatter.email }),
+    addressUnconfirmed);
+  await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token: sent.token }), addressUnconfirmed);
+  assert.equal((await db.invites.findById(sent.id)).status, "pending");
+
+  // Another address: it follows another account's rules.
+  const other = await inviteTo(services, team, "unconfirmed-any-someone@example.test", "member");
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: other.token }),
     errorWith(409, "workspaces.invite.differentEmailUnconfirmed"), "it must confirm it joins as itself");
-  await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token: sent.token }),
+  await assert.rejects(services.pending.refuseInviteByToken({ user: squatter, token: other.token }),
     errorWith(403, "workspaces.invite.emailMismatchUser"), "only the invited address refuses");
-  await services.pending.acceptInviteByToken({ user: squatter, token: sent.token, acceptAs: squatter.email });
-  assert.deepEqual(notices.map(({ invite, user }) => [invite.email, user.email]), [[squatter.email, squatter.email]],
+  await services.pending.acceptInviteByToken({ user: squatter, token: other.token, acceptAs: squatter.email });
+  assert.deepEqual(notices.map(({ invite, user }) => [invite.email, user.email]), [["unconfirmed-any-someone@example.test", squatter.email]],
     "the inviter is told, as of any other account");
 
   await db.settings.updateSettingsByWorkspaceId(team.workspace.id, { invitesRequireSameEmail: true });
   const strict = await inviteTo(services, team, squatter.email, "admin");
   await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: strict.token, acceptAs: squatter.email }),
+    addressUnconfirmed);
+  const strictOther = await inviteTo(services, team, "unconfirmed-any-strict@example.test", "admin");
+  await assert.rejects(services.pending.acceptInviteByToken({ user: squatter, token: strictOther.token, acceptAs: squatter.email }),
     errorWith(403, "workspaces.invite.emailMismatchUser"));
 });
 

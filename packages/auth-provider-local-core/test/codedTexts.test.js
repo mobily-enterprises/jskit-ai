@@ -66,6 +66,9 @@ test("local auth errors carry codes whose English is the thrown message", async 
     (error) => assertCoded(error, "auth.local.register.confirmationInvalid"));
   await assert.rejects(() => confirming.confirmRegistration({ token, password: "wrong password" }),
     (error) => assertCoded(error, "auth.local.register.confirmationPasswordInvalid"));
+  const confirmed = await confirming.confirmRegistration({ token, password: "correct horse" });
+  await assert.rejects(() => confirming.requestAddressConfirmation({ cookies: sessionCookies(confirmed.session) }),
+    (error) => assertCoded(error, "auth.local.addressConfirmation.alreadyConfirmed"));
 
   const disabled = await createService(t, { APP_ENV: "production", NODE_ENV: "production", AUTH_LOCAL_RECOVERY_DEV_OUTPUT: "" });
   await assert.rejects(() => disabled.requestPasswordReset({ email: "ada@example.com" }),
