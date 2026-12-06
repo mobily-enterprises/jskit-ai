@@ -1107,3 +1107,33 @@ test("unsaved actions say so, are offered directly only to a caller that keeps t
   }, "A malformed declaration stops the catalogue instead of dropping the action");
   assert.throws(() => catalog.resolveToolSet(context, { offerUnsaved: "yes" }), /offerUnsaved must be a boolean/);
 });
+
+test("a tool call's server fault is logged with its tool, action and error, though the model is told only that it failed; a refusal is not", async () => {
+  let failure = null;
+  const actions = createActions([action({ execute: async () => { throw failure; } })]);
+  const logged = [];
+  const logger = { error: (fields, message) => logged.push({ fields, message }), warn() {}, info() {}, debug() {} };
+  const catalog = createServiceToolCatalog(actions, { logger });
+  const context = { actor: { id: "7" }, surface: "admin" };
+  const toolSet = catalog.resolveToolSet(context);
+  const call = () => catalog.executeToolCall({ toolName: "demo_books_list", argumentsText: "{}", context, toolSet });
+
+  failure = new TypeError("Cannot read properties of undefined (reading 'type')");
+  // A failed query changed nothing, so the turn goes on (#507).
+  assert.deepEqual(await call(), { ok: false, error: { code: "assistant_tool_failed", message: "Tool call failed.", status: 500, changedNothing: true } });
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].message, "Assistant tool call failed");
+  assert.equal(logged[0].fields.tool, "demo_books_list");
+  assert.equal(logged[0].fields.actionId, "demo.books.list");
+  assert.equal(logged[0].fields.status, 500);
+  assert.equal(logged[0].fields.err, failure, "the error itself, with its stack");
+
+  failure = new NotFoundError("Not found.");
+  await call();
+  assert.equal(logged.length, 1, "a refusal is the action's answer, not a fault");
+
+  // Without a logger, the catalogue still answers as before.
+  const silent = createServiceToolCatalog(actions);
+  failure = new TypeError("boom");
+  assert.equal((await silent.executeToolCall({ toolName: "demo_books_list", argumentsText: "{}", context, toolSet: silent.resolveToolSet(context) })).error.status, 500);
+});

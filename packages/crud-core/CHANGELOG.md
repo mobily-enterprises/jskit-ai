@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A test proves a generated list action searched by `searchSchema.q` takes `{ q, limit }` at the top of its input, directly and through the assistant's catalogue, and answers what `filter[q]` answers over HTTP, for a table resource named otherwise than its contract's namespace (fixed in 0.2.67, #503); an input it can't take is refused as a 4xx with its reason.
 - The `crud/crud-feature-package` pattern gives `@jskit-ai/config-eslint`'s larger file limit: files under 1,200 lines (it said 750); functions stay under 600.
 - A CRUD feature's record routes and its view, update and delete actions take the record ids its contract's `recordId` says (`@jskit-ai/resource-crud-core`'s `defineCrudContract`), in place of the kernel's positive-integer `recordIdParamsValidator`, so the assistant and the HTTP routes view, change and delete a legacy row 0 that the owner's `normalizeId` keeps (jskit-ai#503). A contract without `recordId` takes positive integers as before.
 - A CRUD list or view's sparse fieldset for its own records, named by the contract's namespace as its routes and the assistant's description name it (`fields[job_kinds]=name`), narrows them when the table resource's name is not the namespace in camelCase (`taskTypes` as `job_kinds`; jskit-ai#503). The service passed the namespace key on, and json-rest-api refused it with "Unknown resource type 'jobKinds' requested in sparse fields"; it now names that fieldset by the table resource.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `createServiceToolCatalog(actions, { logger })` logs each tool call's server fault (a 5xx) at error level as "Assistant tool call failed", with its tool, action id, code, status and the error itself; the model is still told only "Tool call failed.", and a refusal (4xx) is not logged. Without a logger nothing changes. Before, such a failure left no server log line at all.
 - A query action whose own execution fails, whatever its status (an `AppError(503, "Web search is not set up.")`, a provider outage behind a read), is a known outcome (#507): the service tool catalogue's failure result says `changedNothing: true`, from the action's declared kind, so the call is recorded complete, the model gets the error and the turn goes on. It ended the turn with "The application operation did not return a verified result." (`conversation_tool_outcome_unknown`), though a query changes nothing. A command's 5xx keeps that unknown outcome.
 
 - A Codex provider error with no person's Stop ends its turn "failed" whatever the timing. The run's cleanup interrupts the native turn, and Codex can report that interrupt before answering it; the report waited the grace for a failure's details (`codexFailureDetailGraceMs`), and when the grace ended first its checkpoint wrote the turn "interrupted" while the run was still finishing, which the run's own "failed" then left in place. The run's failure now replaces that interrupted ending.

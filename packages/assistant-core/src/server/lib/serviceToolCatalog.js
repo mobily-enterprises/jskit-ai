@@ -396,6 +396,8 @@ function resultOwner(context) {
  * @param {number} [options.maxToolArgumentBytes]
  * @param {number} [options.maxToolResultBytes]
  * @param {number} [options.maxToolCalls] A turn's application tool calls with these tools; without it, the runtime's.
+ * @param {{ error: (fields: object, message: string) => void }} [options.logger] Logs each tool call's server fault (a
+ *   5xx), with its tool, action and error: the model is told only that the call failed. Without it, nothing is logged.
  */
 function createServiceToolCatalog(
   actions,
@@ -409,7 +411,8 @@ function createServiceToolCatalog(
     maxToolArgumentBytes: rawMaxToolArgumentBytes = DEFAULT_MAX_TOOL_ARGUMENT_BYTES,
     maxToolResultBytes: rawMaxToolResultBytes = DEFAULT_MAX_TOOL_RESULT_BYTES,
     maxToolCalls: rawMaxToolCalls,
-    includeActionsWithoutOutput = false
+    includeActionsWithoutOutput = false,
+    logger = null
   } = {}
 ) {
   // readable-check: allow method-probe - input validation: the application passes its action runtime
@@ -760,9 +763,10 @@ function createServiceToolCatalog(
       };
     }
 
+    let payload = {};
     try {
       ensureToolArgumentsSize(argumentsText, maxToolArgumentBytes);
-      const payload = parseToolPayload(argumentsText);
+      payload = parseToolPayload(argumentsText);
       const owner = resultOwner(context);
       const readOn = READ_ON[state.mode];
       const readsOnInDiscovery = state.mode === "discovery" && state.offerResultReader &&
@@ -797,7 +801,15 @@ function createServiceToolCatalog(
       return fit(await executeActionEntry(entry, payload, context), entry);
     } catch (error) {
       onFailure(error);
-      return resolveToolFailure(error);
+      const failure = resolveToolFailure(error);
+      if (logger && failure.error?.status >= 500) {
+        const actionId = normalizedToolName === DISCOVERY_TOOL_NAMES.execute
+          ? normalizeText(payload.actionId)
+          : descriptor.actionId;
+        logger.error({ tool: normalizedToolName, actionId, code: failure.error.code, status: failure.error.status, err: error },
+          "Assistant tool call failed");
+      }
+      return failure;
     }
   }
 

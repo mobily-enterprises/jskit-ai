@@ -4,10 +4,11 @@ import { normalizeObject } from "@jskit-ai/kernel/shared/support/normalize";
 import { resolveAssistantSurfacesConfig } from "../../shared/assistantSurfaces.js";
 import { resolveAssistantServerConfig } from "./assistantServerConfig.js";
 
-function buildCatalogOptions(appConfig = {}, surfaceId = "") {
+function buildCatalogOptions(appConfig = {}, surfaceId = "", logger = null) {
   const surfaceConfig = resolveAssistantServerConfig(appConfig, surfaceId);
 
   return Object.freeze({
+    ...(logger ? { logger } : {}),
     barredActionIds: surfaceConfig.barredActionIds || [],
     skipActionPrefixes: Object.freeze(["assistant.", ...(surfaceConfig.toolSkipActionPrefixes || [])]),
     ...(surfaceConfig.maxToolArgumentBytes ? { maxToolArgumentBytes: surfaceConfig.maxToolArgumentBytes } : {}),
@@ -37,8 +38,9 @@ function requireContextSurfaceId(context) {
  * @param {object} [options]
  * @param {Record<string, any>} [options.appConfig] The server configuration that holds `assistantServer`.
  * @param {typeof createServiceToolCatalog} [options.createCatalog]
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} [options.logger] Logs each tool call's server fault.
  */
-function createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog = createServiceToolCatalog } = {}) {
+function createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog = createServiceToolCatalog, logger = null } = {}) {
   // readable-check: allow method-probe - input validation: an application hands over its action catalogue
   if (!actions || typeof actions.listDefinitions !== "function") {
     throw new Error("createSurfaceAwareToolCatalog requires runtime.actions.");
@@ -53,7 +55,7 @@ function createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog 
       return cache.get(surfaceId);
     }
 
-    const nextCatalog = createCatalog(actions, buildCatalogOptions(normalizedAppConfig, surfaceId));
+    const nextCatalog = createCatalog(actions, buildCatalogOptions(normalizedAppConfig, surfaceId, logger));
     cache.set(surfaceId, nextCatalog);
     return nextCatalog;
   }
@@ -65,7 +67,7 @@ function createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog 
 
   function toOpenAiToolSchema(tool) {
     if (!schemaCatalog) {
-      schemaCatalog = createCatalog(actions, buildCatalogOptions(normalizedAppConfig, ""));
+      schemaCatalog = createCatalog(actions, buildCatalogOptions(normalizedAppConfig, "", logger));
     }
 
     return schemaCatalog.toOpenAiToolSchema(tool);

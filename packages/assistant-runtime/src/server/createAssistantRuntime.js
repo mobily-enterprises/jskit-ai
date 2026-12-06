@@ -125,7 +125,7 @@ function createAssistantRuntime({
   } = repositories;
   const workspaceScopeSupport = workspaces?.scope || null;
   const aiClientFactory = createAssistantAiClientFactory({ appConfig: config, env, aiConnections });
-  const toolCatalog = createSurfaceAwareToolCatalog(actionCatalogue, { appConfig: config });
+  const toolCatalog = createSurfaceAwareToolCatalog(actionCatalogue, { appConfig: config, logger });
   const configService = createAssistantConfigService({
     assistantConfigRepository,
     consoleService: consoleRuntime?.services?.access || null,

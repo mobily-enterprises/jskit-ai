@@ -146,3 +146,22 @@ test("an application reaches the surface-aware tool catalog through the package'
   const server = await import("@jskit-ai/assistant-runtime/server");
   assert.equal(server.createSurfaceAwareToolCatalog, createSurfaceAwareToolCatalog);
 });
+
+test("each surface's catalogue logs a tool call's server fault through the runtime's logger", async () => {
+  const actions = createActionCatalogue();
+  actions.register({ contributorId: "test.documents", domain: "test", actions: [{
+    id: "documents.list", version: 1, kind: "query", channels: ["automation"], surfaces: ["home"],
+    permission: { require: "authenticated" },
+    input: { schema: createSchema({}), mode: "patch" },
+    output: { schema: createSchema({ ok: { type: "boolean", required: true } }), mode: "replace" },
+    execute: async () => { throw new TypeError("Cannot read properties of undefined (reading 'type')"); }
+  }] });
+  const logged = [];
+  const logger = { error: (fields, message) => logged.push([fields.actionId, message]), warn() {}, info() {}, debug() {} };
+  const catalog = createSurfaceAwareToolCatalog(actions, { appConfig: {}, logger });
+  const context = { actor: { id: "owner" }, surface: "home" };
+  const toolSet = catalog.resolveToolSet(context);
+  const result = await catalog.executeToolCall({ toolName: toolSet.tools[0].name, argumentsText: "{}", context, toolSet });
+  assert.equal(result.error.status, 500);
+  assert.deepEqual(logged, [["documents.list", "Assistant tool call failed"]]);
+});

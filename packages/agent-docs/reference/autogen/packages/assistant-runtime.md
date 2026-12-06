@@ -501,9 +501,9 @@ Exports
 
 ### `src/server/support/createSurfaceAwareToolCatalog.js`
 Exports
-- `createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog = createServiceToolCatalog } = {})`
+- `createSurfaceAwareToolCatalog(actions, { appConfig = {}, createCatalog = createServiceToolCatalog, logger = null } = {})`
 Local functions
-- `buildCatalogOptions(appConfig = {}, surfaceId = "")`
+- `buildCatalogOptions(appConfig = {}, surfaceId = "", logger = null)`
 - `requireContextSurfaceId(context)`
 
 ### `src/server/support/pageContext.js`
