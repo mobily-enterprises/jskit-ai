@@ -146,8 +146,9 @@ function createLocalOAuthFlows({
   }
 
   /**
-   * Subject first, then a verified email that matches an existing user, then a
-   * new user created like register; profile sync then provisions it as usual,
+   * Subject first, then a verified email that matches an existing user whose
+   * address is confirmed (or that has no password), then a new user created
+   * like register, its address confirmed; profile sync then provisions it as usual,
    * told of the invitation the sign-in started from.
    * The sign-in, and the refusal of a disabled account, are sign-in events.
    */
@@ -163,7 +164,9 @@ function createLocalOAuthFlows({
           id: createId("usr"),
           email: identity.email,
           displayName: normalizeDisplayName(identity.name, identity.email),
-          password: NO_PASSWORD
+          password: NO_PASSWORD,
+          // The provider vouched for the address.
+          emailVerifiedAt: new Date().toISOString()
         });
       }
       if (!user) {
@@ -171,6 +174,14 @@ function createLocalOAuthFlows({
       }
       if (user.disabled) {
         return { disabled: user };
+      }
+      // A matching address joins only an account that proved it owns it, or one with no password (a provider made it,
+      // for a verified address). Otherwise whoever registered the address first, unconfirmed, would keep the password
+      // and sessions of the account its real owner then signs in to; refusing changes nothing of the account.
+      if (!linked && !registered && hasPassword(user) && !user.emailVerifiedAt) {
+        throw new AppError(409, "An account with this email address exists, but its address was never confirmed. Sign in with its password and link this provider in your account settings, or reset its password from the email link.", {
+          code: "auth.local.oauth.emailUnconfirmed"
+        });
       }
       if (!linked) {
         await tx.identities.create({

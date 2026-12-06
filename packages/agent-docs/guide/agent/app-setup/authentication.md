@@ -1025,7 +1025,15 @@ Security behavior:
 
 A sign-in matches the provider subject first. Otherwise a verified email that
 matches an existing user signs that user in and links the provider identity,
-and a new email creates the user the way `register` does: the
+but only when that account's address is confirmed (by its emailed link, a
+confirmed email change, or a provider) or it has no password. An account whose
+address was never confirmed, such as one registered while email confirmation is
+off, is refused with 409 `auth.local.oauth.emailUnconfirmed` and left as it is:
+otherwise whoever registered someone else's address first would keep its
+password and sessions after its owner signed in. Its owner signs in with the
+password and links the provider in the account settings, or resets the
+password from the emailed link first. A new email creates the user the way
+`register` does, its address confirmed by the provider: the
 `auth.local.user.registered` hook runs and profile synchronization provisions
 the personal workspace. An account created this way has no password until
 password recovery sets one. Sessions are ordinary local sessions; provider

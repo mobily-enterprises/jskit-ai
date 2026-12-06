@@ -76,11 +76,11 @@ function createUsersProfileSync() {
   return { profileProjector, profiles, provisioned };
 }
 
-async function googleSetup(t, { account, profileProjector = noAppProfiles } = {}) {
+async function googleSetup(t, { account, profileProjector = noAppProfiles, env } = {}) {
   const issuer = await startOidcProvider({ account });
   t.after(() => issuer.close());
   const backend = await fileBackend(t);
-  const service = createService({ backend, profileProjector, oauthProviders: [oidcProviderEntry(issuer)] });
+  const service = createService({ backend, profileProjector, oauthProviders: [oidcProviderEntry(issuer)], ...(env && { env }) });
   return { issuer, backend, service };
 }
 
@@ -216,9 +216,12 @@ test("the first account can be made by a Google sign-in started with the setup c
   assert.equal((await complete({ setupCode: codes[0] })).actor.email, "third@example.com");
 });
 
-test("a verified email that matches an existing account signs it in and links Google; later sign-ins match the subject", async (t) => {
-  const { issuer, service } = await googleSetup(t);
-  const existing = await service.register({ email: issuer.account.email, password: "correct horse battery" });
+test("a verified email that matches an account whose address is confirmed signs it in and links Google; later sign-ins match the subject", async (t) => {
+  // Email confirmation on (its default): the account is made by its emailed link, which confirms the address.
+  const { issuer, service } = await googleSetup(t, { env: { AUTH_LOCAL_EMAIL_CONFIRMATION: "" } });
+  const registration = await service.register({ email: issuer.account.email, password: "correct horse battery" });
+  const token = new URL(registration.confirmationUrl).searchParams.get("confirmation_token");
+  const existing = await service.confirmRegistration({ token, password: "correct horse battery" });
 
   const first = await approveAtProvider(service);
   const linked = await service.oauthComplete(first.input, first.request);
@@ -237,6 +240,30 @@ test("a verified email that matches an existing account signs it in and links Go
   const again = await service.oauthComplete(later.input, later.request);
   assert.equal(again.actor.providerUserId, existing.actor.providerUserId);
   assert.equal(again.actor.email, issuer.account.email);
+});
+
+test("a provider sign-in never joins an account whose address was never confirmed; it keeps its password and sessions, and nothing links", async (t) => {
+  // Email confirmation off: a registration makes its account at once, its address unproven.
+  const { issuer, backend, service } = await googleSetup(t, { account: { sub: "owner-sub", email: "owner@example.com", name: "Owner" } });
+  const squatter = await service.register({ email: issuer.account.email, password: "the squatter's password" });
+
+  const approved = await approveAtProvider(service);
+  await assert.rejects(service.oauthComplete(approved.input, approved.request), { statusCode: 409, code: "auth.local.oauth.emailUnconfirmed" });
+  await backend.withTransaction(async (tx) => {
+    const user = await tx.users.findByEmail(issuer.account.email);
+    assert.equal(user.id, squatter.actor.providerUserId, "no second account");
+    assert.deepEqual(await tx.identities.listForUser(user.id), [], "Google is not linked to it");
+  });
+  // Nothing about the account changed: refusing joins nothing and takes nothing over.
+  assert.equal((await service.login({ email: issuer.account.email, password: "the squatter's password" })).actor.providerUserId, squatter.actor.providerUserId);
+
+  // No account with the address: the sign-in makes one, its address confirmed by the provider, so a later provider joins it.
+  Object.assign(issuer.account, { sub: "fresh-sub", email: "fresh@example.com" });
+  const fresh = await approveAtProvider(service);
+  const made = await service.oauthComplete(fresh.input, fresh.request);
+  assert.equal(made.registered, true);
+  const stored = await backend.withTransaction((tx) => tx.users.findByEmail("fresh@example.com"));
+  assert.ok(stored.emailVerifiedAt, "the provider vouched for the address");
 });
 
 test("a provider sign-in of a disabled account is told the account is disabled, and links nothing", async (t) => {

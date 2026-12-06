@@ -21,9 +21,9 @@ function parseUsers(content) {
   const users = [];
   for (const line of String(content || "").split("\n").filter(Boolean)) {
     const parts = splitLine(line, "user");
-    // Twelve fields, thirteen since an account keeps its waiting email change, or fifteen since it keeps when its
-    // password and email last changed.
-    if (parts.length !== 12 && parts.length !== 13 && parts.length !== 15) {
+    // Twelve fields, thirteen since an account keeps its waiting email change, fifteen since it keeps when its
+    // password and email last changed, or sixteen since it keeps when its address was confirmed.
+    if (![12, 13, 15, 16].includes(parts.length)) {
       throw new Error("Invalid user record field count.");
     }
     users.push({
@@ -41,7 +41,8 @@ function parseUsers(content) {
       disabled: parts[11] === "1",
       pendingEmail: decodeField(parts[12]),
       passwordChangedAt: decodeField(parts[13]),
-      emailChangedAt: decodeField(parts[14])
+      emailChangedAt: decodeField(parts[14]),
+      emailVerifiedAt: decodeField(parts[15])
     });
   }
   return users;
@@ -66,7 +67,8 @@ function serializeUsers(users) {
         user.disabled ? "1" : "0",
         encodeField(user.pendingEmail),
         encodeField(user.passwordChangedAt),
-        encodeField(user.emailChangedAt)
+        encodeField(user.emailChangedAt),
+        encodeField(user.emailVerifiedAt)
       ].join(":")
     )
     .join("\n") + (users.length > 0 ? "\n" : "");

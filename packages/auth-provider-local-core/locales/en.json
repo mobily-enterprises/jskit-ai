@@ -52,6 +52,7 @@
           "emailMissing": "{provider} did not share an email address.",
           "emailUnverified": "{provider} has not confirmed your email address, so this account can't sign in here.",
           "accountUnavailable": "This account can't sign in.",
+          "emailUnconfirmed": "An account with this email address exists, but its address was never confirmed. Sign in with its password and link this provider in your account settings, or reset its password from the email link.",
           "identityTaken": "This {provider} account is already linked to another account.",
           "notLinked": "{provider} is not linked to this account.",
           "lastMethod": "Add a password or link another sign-in method before removing this one."

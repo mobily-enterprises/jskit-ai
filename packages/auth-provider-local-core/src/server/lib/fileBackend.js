@@ -227,7 +227,8 @@ function createTx(state, touched) {
           disabled: input.disabled === true,
           pendingEmail: input.pendingEmail || "",
           passwordChangedAt: input.passwordChangedAt || "",
-          emailChangedAt: input.emailChangedAt || ""
+          emailChangedAt: input.emailChangedAt || "",
+          emailVerifiedAt: input.emailVerifiedAt || ""
         };
         state.users.push(user);
         mark("users");
@@ -309,6 +310,8 @@ function createTx(state, touched) {
         user.email = email;
         user.pendingEmail = "";
         user.emailChangedAt = nowIso();
+        // The change is confirmed by its emailed link, which proves the new address.
+        user.emailVerifiedAt = user.emailChangedAt;
         user.updatedAt = user.emailChangedAt;
         mark("users");
         return clone(user);

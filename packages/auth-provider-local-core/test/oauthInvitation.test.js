@@ -6,7 +6,7 @@ import test from "node:test";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createLocalFileBackend } from "../src/server/lib/index.js";
-import { parseOAuthAttempts, serializeOAuthAttempts } from "../src/server/lib/fileRecords.js";
+import { parseOAuthAttempts, parseUsers, serializeOAuthAttempts, serializeUsers } from "../src/server/lib/fileRecords.js";
 import { approveAtProvider, createService, oidcProviderEntry, startOidcProvider } from "../test-support/oauthHarness.js";
 
 /**
@@ -111,4 +111,25 @@ test("an OAuth attempt record written before attempts kept an invitation or a se
   const thirteenFields = `${line.trimEnd().split(":").slice(0, 13).join(":")}\n`;
   assert.deepEqual(parseOAuthAttempts(thirteenFields), [{ ...attempt, setupCodeHash: "" }]);
   assert.throws(() => parseOAuthAttempts(`${line.trimEnd()}:extra\n`), /Invalid OAuth attempt record field count\./u);
+});
+
+test("a user record keeps when its address was confirmed, and one written before that still reads, as unconfirmed", () => {
+  const user = {
+    id: "usr_ada",
+    email: "ada@example.com",
+    displayName: "Ada",
+    password: { algorithm: "scrypt", version: "1", salt: "salt", hash: "hash" },
+    createdAt: "2026-11-20T10:00:00.000Z",
+    updatedAt: "2026-11-20T10:00:00.000Z",
+    disabled: false,
+    pendingEmail: "",
+    passwordChangedAt: "",
+    emailChangedAt: "",
+    emailVerifiedAt: "2026-11-20T10:05:00.000Z"
+  };
+  const line = serializeUsers([user]);
+  assert.deepEqual(parseUsers(line), [user]);
+  const fifteenFields = `${line.trimEnd().split(":").slice(0, 15).join(":")}\n`;
+  assert.deepEqual(parseUsers(fifteenFields), [{ ...user, emailVerifiedAt: "" }]);
+  assert.throws(() => parseUsers(`${line.trimEnd()}:extra\n`), /Invalid user record field count\./u);
 });
