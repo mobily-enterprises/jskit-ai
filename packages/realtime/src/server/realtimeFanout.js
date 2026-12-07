@@ -3,16 +3,20 @@
 import { createHash, randomUUID } from "node:crypto";
 
 const DELIVERIES_TABLE = "realtime_deliveries";
-// PostgreSQL's notification channel: a channel is the whole database's, so each schema's table has its own (wakeChannel),
-// and servers of another application, or another test, in another schema of the same database never wake this one.
+// PostgreSQL's notification channel: a channel is the whole database's, so each schema's table has its own (its
+// schema's hash after WAKE_CHANNEL), and servers of another application, or another test, in another schema of the same
+// database never wake this one. Servers before @jskit-ai/realtime 0.2.93 (JSKIT 0.2.184) notify and listen on
+// WAKE_CHANNEL alone, with no payload; while they may still run beside newer ones in a rolling deploy, a server also
+// notifies WAKE_CHANNEL, with its schema's hash as the payload, and listens on it, woken by an empty payload (an older
+// server's) or its own schema's hash. Drop WAKE_CHANNEL in a later release, once no older server can be running.
 const WAKE_CHANNEL = "jskit_realtime_deliveries";
 
 /**
- * The channel of the realtime_deliveries table in `schema`: its servers wake only each other.
+ * The hash of `schema` that names its channel and marks its notifications on WAKE_CHANNEL; "" when it is unknown.
  * @param {string} schema
  */
-function wakeChannel(schema) {
-  return schema ? `${WAKE_CHANNEL}_${createHash("sha256").update(schema).digest("hex").slice(0, 16)}` : WAKE_CHANNEL;
+function schemaKey(schema) {
+  return schema ? createHash("sha256").update(schema).digest("hex").slice(0, 16) : "";
 }
 // The server's timer. MySQL, MariaDB and SQLite read the events published since the last read on each. On PostgreSQL,
 // where a NOTIFY wakes the server at once, it reads only while an id a later one passed is still awaited, and
@@ -60,6 +64,7 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
   let receive = async () => {};
   let lastId = 0;
   let channel = WAKE_CHANNEL;
+  let key = "";
   /** Ids a later id passed before they committed: inclusive ranges, each with when it was noticed. */
   let lateRanges = [];
   let lastPrunedAt = 0;
@@ -93,7 +98,8 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
   async function publish(envelope) {
     const at = now();
     await knex(DELIVERIES_TABLE).insert({ origin, envelope: JSON.stringify(envelope), created_at: at });
-    if (postgres) await knex.raw("select pg_notify(?, '')", [channel]);
+    // Its schema's channel, and the shared one older servers listen on, marked with its schema.
+    if (postgres) await knex.raw("select pg_notify(?, ''), pg_notify(?, ?)", [channel, WAKE_CHANNEL, key]);
     // Beside the publish, not in it: on MySQL and MariaDB the delete can wait on the lock of another server's
     // uncommitted insert.
     if (pruning || at - lastPrunedAt < PRUNE_EVERY_MS) return;
@@ -184,8 +190,10 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
     lastListenedAt = now();
     const connection = await knex.client.acquireConnection();
     try {
-      connection.on("notification", () => {
+      connection.on("notification", (message) => {
         lastHeardAt = now();
+        // On the shared channel, another schema's newer server names its schema; an older server names none.
+        if (message?.channel === WAKE_CHANNEL && channel !== WAKE_CHANNEL && message.payload && message.payload !== key) return;
         wake();
       });
       connection.on("error", (error) => {
@@ -194,6 +202,7 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
       });
       connection.on("end", () => dropListener(connection));
       await connection.query(`LISTEN ${channel}`);
+      if (channel !== WAKE_CHANNEL) await connection.query(`LISTEN ${WAKE_CHANNEL}`);
       listener = connection;
       lastHeardAt = now();
     } catch (error) {
@@ -274,7 +283,8 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
     if (postgres) {
       // The schema the table's statements resolve to, as every server sharing it sees it.
       const resolved = await knex.raw("select current_schema() as schema");
-      channel = wakeChannel(String(resolved?.rows?.[0]?.schema || ""));
+      key = schemaKey(String(resolved?.rows?.[0]?.schema || ""));
+      channel = key ? `${WAKE_CHANNEL}_${key}` : WAKE_CHANNEL;
       await listen();
       // What was published between reading the newest id and the LISTEN.
       wake();
@@ -295,7 +305,7 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
       const connection = listener;
       listener = null;
       try {
-        await connection.query(`UNLISTEN ${channel}`);
+        await connection.query("UNLISTEN *");
       } finally {
         await knex.client.releaseConnection(connection);
       }

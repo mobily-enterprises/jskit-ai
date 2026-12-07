@@ -220,3 +220,39 @@ test("a server listens and notifies on its schema's channel", async (t) => {
   });
   assert.ok(notified);
 });
+
+// A rolling deploy runs servers before @jskit-ai/realtime 0.2.93 (WAKE_CHANNEL alone, no payload) beside newer ones.
+test("beside older servers: their empty NOTIFY on the shared channel wakes a newer server, another schema's marked one does not, and a publish notifies both channels", async (t) => {
+  const database = await openPostgresDouble(t);
+  const notifies = [];
+  database.knex.raw = async (sql, bindings) => {
+    if (/current_schema/u.test(sql)) return { rows: [{ schema: "tenant_a" }] };
+    notifies.push({ sql, bindings });
+    return {};
+  };
+  const clock = { at: 1_000_000 };
+  await withServer(t, database, clock, async ({ received }) => {
+    const [listener] = database.connections;
+    const own = listener.sent[0].replace(/^LISTEN /u, "");
+    assert.deepEqual(listener.sent.slice(0, 2), [`LISTEN ${own}`, "LISTEN jskit_realtime_deliveries"], "both channels");
+    const key = own.slice("jskit_realtime_deliveries_".length);
+    database.statements.reset();
+
+    await insertEvent(database.sqlite, clock);
+    listener.emit("notification", { channel: "jskit_realtime_deliveries", payload: "0123456789abcdef" });
+    await database.statements.settled();
+    assert.equal(database.statements.reads(), 0, "another schema's newer server is ignored");
+
+    listener.emit("notification", { channel: "jskit_realtime_deliveries", payload: "" });
+    await database.statements.settled();
+    assert.equal(received.length, 1, "an older server's NOTIFY wakes it");
+
+    notifies.length = 0;
+    const server = createDatabaseFanout({ database: { knex: database.knex }, logger, now: () => clock.at });
+    await server.start(async () => {});
+    await server.publish(ENVELOPE);
+    await server.stop();
+    const published = notifies.find(({ sql }) => /pg_notify/u.test(sql));
+    assert.deepEqual(published.bindings, [own, "jskit_realtime_deliveries", key], "its own channel, and the shared one marked with its schema");
+  });
+});

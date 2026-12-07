@@ -257,6 +257,40 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
     }
   });
 
+  // During a rolling deploy, servers before @jskit-ai/realtime 0.2.93 notify and listen on jskit_realtime_deliveries
+  // alone, with no payload.
+  test("an older server's NOTIFY wakes a newer one, and a newer one's publish wakes an older one", { skip: skip || (notifies ? false : "NOTIFY is PostgreSQL's") }, async (t) => {
+    const knex = await openDatabase(t);
+    await realtimeDeliveries.up(knex);
+    const received = [];
+    const server = createDatabaseFanout({ database: { knex }, logger });
+    await server.start(async (value) => { received.push(value); });
+    const older = await knex.client.acquireConnection();
+    const heard = [];
+    older.on("notification", (message) => heard.push(message));
+    await older.query("LISTEN jskit_realtime_deliveries");
+    try {
+      // An older server's publish: its row, then a NOTIFY on the shared channel with no payload.
+      await knex("realtime_deliveries").insert({ origin: "older-server", envelope: JSON.stringify({ eventName: "older.changed", payload: {}, targets: { broadcastAllClients: true, rooms: [] } }), created_at: Date.now() });
+      await knex.raw("select pg_notify('jskit_realtime_deliveries', '')");
+      for (const started = Date.now(); received.length === 0;) {
+        assert.ok(Date.now() - started < 4_000, "the older server's NOTIFY woke the newer one");
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      heard.length = 0;
+      await server.publish({ eventName: "newer.changed", payload: {}, targets: { broadcastAllClients: true, rooms: [] } });
+      for (const started = Date.now(); heard.length === 0;) {
+        assert.ok(Date.now() - started < 4_000, "the newer server's publish notified the shared channel an older server listens on");
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      assert.match(heard[0].payload, /^[0-9a-f]{16}$/u, "marked with its schema");
+    } finally {
+      await older.query("UNLISTEN *");
+      await knex.client.releaseConnection(older);
+      await server.stop();
+    }
+  });
+
   test("an idle server deletes nothing over a minute, and reads the table only where nothing wakes it", { skip }, async (t) => {
     const knex = await openDatabase(t);
     await realtimeDeliveries.up(knex);
