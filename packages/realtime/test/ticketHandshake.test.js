@@ -37,7 +37,7 @@ async function ticketServer(t) {
     logger,
     authService,
     audiences: createAudienceContributors(),
-    takeTicket(ticket, purpose) {
+    async takeTicket(ticket, purpose) {
       taken.push([ticket, purpose]);
       const credentials = tickets.get(ticket) || null;
       tickets.delete(ticket);

@@ -254,4 +254,20 @@
  * @property {AuthRealtimePolicy} [realtime]
  */
 
+/**
+ * Where connection tickets are kept between the request that asks for one and the stream that spends it: the
+ * `auth.connection-tickets` capability. Every server of a deployment shares one, so a stream may reach any of them.
+ * @typedef {object} ConnectionTicketStore
+ * @property {(ticket: string, entry: ConnectionTicketEntry) => void | Promise<void>} put Keeps the ticket's entry.
+ * @property {(ticket: string) => ConnectionTicketEntry | null | Promise<ConnectionTicketEntry | null>} take The ticket's
+ *   entry, once: of two takes at once, on one server or two, only one answers it. Null when it is unknown or taken.
+ */
+
+/**
+ * @typedef {object} ConnectionTicketEntry
+ * @property {"events" | "socket"} purpose
+ * @property {number} expiresAt When it expires, in milliseconds since the epoch.
+ * @property {{ app: boolean, authorization: string, cookie: string }} credentials The issuing request's credentials.
+ */
+
 export {};

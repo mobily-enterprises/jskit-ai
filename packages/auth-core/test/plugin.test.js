@@ -459,8 +459,8 @@ test("a ticket signs one stream in with its issuer's cookies, and a signed link 
     }
   }, { appEnv: "test", linkSecret: "test-link-secret" })(app);
 
-  app.get("/api/ticket", { config: { authPolicy: "required" } }, (request) => ({
-    ticket: request.issueConnectionTicket("events")
+  app.get("/api/ticket", { config: { authPolicy: "required" } }, async (request) => ({
+    ticket: await request.issueConnectionTicket("events")
   }));
   app.get("/api/link", { config: { authPolicy: "required" } }, (request) => ({
     url: request.signLink("/api/files/7")

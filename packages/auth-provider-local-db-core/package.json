@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-local-db-core",
-  "version": "0.1.237",
+  "version": "0.1.238",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -11,11 +11,11 @@
     "./server/types": "./src/server/types.js"
   },
   "dependencies": {
-    "@jskit-ai/auth-provider-local-core": "0.2.70",
+    "@jskit-ai/auth-provider-local-core": "0.2.71",
     "@jskit-ai/resource-core": "0.1.242"
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.60",
+    "@jskit-ai/auth-core": "0.2.61",
     "@jskit-ai/database-runtime": "0.1.310",
     "@jskit-ai/kernel": "0.2.51",
     "@jskit-ai/resource-runtime": "0.2.78"
@@ -28,7 +28,8 @@
         "auth.local.backend",
         "auth.local.accounts",
         "auth.local.sessions",
-        "auth.local.recovery"
+        "auth.local.recovery",
+        "auth.connection-tickets"
       ],
       "requires": [
         "runtime.database",
@@ -78,6 +79,9 @@
             },
             {
               "tableName": "auth_local_used_passes"
+            },
+            {
+              "tableName": "auth_local_connection_tickets"
             }
           ]
         }
@@ -86,7 +90,7 @@
         "surfaces": [
           {
             "subpath": "./server/providers/AuthLocalDatabaseBackendProvider",
-            "summary": "Provides the database-backed local authentication repository contract (auth.local.backend) and the owner APIs of its accounts, sessions and recovery tokens (auth.local.accounts, auth.local.sessions, auth.local.recovery)."
+            "summary": "Provides the database-backed local authentication repository contract (auth.local.backend) and the owner APIs of its accounts, sessions and recovery tokens (auth.local.accounts, auth.local.sessions, auth.local.recovery), and a connection ticket store every server sharing the database uses (auth.connection-tickets)."
           },
           {
             "subpath": "./server/lib/index",
@@ -101,7 +105,8 @@
           "auth.local.backend",
           "auth.local.accounts",
           "auth.local.sessions",
-          "auth.local.recovery"
+          "auth.local.recovery",
+          "auth.connection-tickets"
         ]
       }
     },

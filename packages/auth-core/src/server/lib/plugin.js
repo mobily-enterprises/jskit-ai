@@ -1,6 +1,6 @@
 import fastifyCookie from "@fastify/cookie";
 import fastifyCsrfProtection from "@fastify/csrf-protection";
-import { createConnectionTickets } from "./connectionTickets.js";
+import { createConnectionTickets, createMemoryTicketStore } from "./connectionTickets.js";
 import { LINK_PARAM, createSignedLinks } from "./signedLinks.js";
 import { safeRequestUrl } from "@jskit-ai/kernel/server/runtime/requestUrl";
 import { isStagingOrProduction } from "@jskit-ai/kernel/shared/support/appEnvironment";
@@ -138,18 +138,19 @@ function authPolicyPlugin(deps = {}, options = {}) {
   };
   const csrfCookieHostOnly = csrfCookieSecure && csrfCookieOptions.path === "/" && !csrfCookieOptions.domain;
   const appOrigins = new Set(options.appOrigins || []);
-  const tickets = createConnectionTickets();
+  // Tickets are kept in the store a deployment of several servers shares, when given; else in this process.
+  const tickets = createConnectionTickets({ store: options.connectionTicketStore || createMemoryTicketStore() });
   const links = options.linkSecret ? createSignedLinks({ secret: options.linkSecret }) : null;
 
   /**
    * A stream's request (EventSource, WebSocket) takes the credentials of the request that asked for its ticket; a
    * signed link's request is signed in through its session. Both only for GET, and before anything reads credentials.
    */
-  function applyConnectionCredentials(fastify, request) {
+  async function applyConnectionCredentials(fastify, request) {
     const query = request.method === "GET" && request.query && typeof request.query === "object" ? request.query : {};
     if (query.jskit_ticket) {
       const purpose = String(request.headers?.upgrade || "").toLowerCase() === "websocket" ? "socket" : "events";
-      const credentials = tickets.take(String(query.jskit_ticket), purpose);
+      const credentials = await tickets.take(String(query.jskit_ticket), purpose);
       // Spent here, so a route's own query validation never sees it.
       delete query.jskit_ticket;
       if (!credentials) {
@@ -203,10 +204,10 @@ function authPolicyPlugin(deps = {}, options = {}) {
     fastify.decorateRequest("authSessionId", "");
     // A signed link's session and user ({ sessionId, userId }), which signs its request in.
     fastify.decorateRequest("linkedSession", null);
-    // A ticket's credentials, once (`{ app, authorization, cookie }`), or null: for a connection Fastify's hooks never
-    // see, such as the realtime socket's handshake.
+    // A ticket's credentials, once (`{ app, authorization, cookie }`), or null, as a promise: for a connection Fastify's
+    // hooks never see, such as the realtime socket's handshake.
     fastify.decorate("takeConnectionTicket", (ticket, purpose) => tickets.take(String(ticket || ""), purpose));
-    // A ticket for one stream (purpose "events" or "socket") carrying this request's credentials.
+    // A ticket for one stream (purpose "events" or "socket") carrying this request's credentials, as a promise.
     fastify.decorateRequest("issueConnectionTicket", function issueConnectionTicket(purpose) {
       return tickets.issue(this, purpose);
     });
@@ -240,7 +241,7 @@ function authPolicyPlugin(deps = {}, options = {}) {
 
       const meta = resolveAuthPolicyMeta(resolveRouteConfig(request));
       const bearer = meta.credentials === "bearer";
-      const linked = bearer ? "" : applyConnectionCredentials(fastify, request);
+      const linked = bearer ? "" : await applyConnectionCredentials(fastify, request);
       // An app's request on a route that takes cookies: it carries its token instead, from an app's origin only. It
       // sends no cookie, so a forged cross-site request has nothing to ride on, and it takes no CSRF token.
       const app = !bearer && isAppRequest(request);

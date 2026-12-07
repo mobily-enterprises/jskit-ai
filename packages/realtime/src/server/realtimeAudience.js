@@ -458,12 +458,12 @@ function ticketInvalidError() {
  * Takes the ticket a handshake carries (`auth.ticket`), once, and keeps its credentials on the socket; true when there
  * is none, false when it is not valid.
  * @param {import("socket.io").Socket} socket
- * @param {(ticket: string, purpose: "socket") => object | null} takeTicket
+ * @param {(ticket: string, purpose: "socket") => Promise<object | null> | object | null} takeTicket
  */
-function takeHandshakeTicket(socket, takeTicket) {
+async function takeHandshakeTicket(socket, takeTicket) {
   const ticket = String(socket.handshake.auth?.ticket || "");
   if (!ticket) return true;
-  const credentials = takeTicket(ticket, "socket");
+  const credentials = await takeTicket(ticket, "socket");
   if (!credentials) return false;
   socket[TICKET_CREDENTIALS] = credentials;
   return true;
@@ -515,7 +515,7 @@ function holdUntilLoginEnds(socket, actor, holdSocket, logger) {
  * @param {import("socket.io").Server} dependencies.io
  * @param {RuntimeLogger} dependencies.logger
  * @param {AuthService | null} dependencies.authService Absent when no auth.service is installed.
- * @param {(ticket: string, purpose: "socket") => object | null} dependencies.takeTicket A handshake ticket's
+ * @param {(ticket: string, purpose: "socket") => Promise<object | null> | object | null} dependencies.takeTicket A handshake ticket's
  *   credentials, once (auth-core's `fastify.takeConnectionTicket`).
  */
 function registerSocketAuthentication({ io, logger, authService, takeTicket }) {
@@ -523,7 +523,7 @@ function registerSocketAuthentication({ io, logger, authService, takeTicket }) {
   const required = realtimeAuthenticationRequired(authService);
   io.use(async (socket, next) => {
     try {
-      if (!takeHandshakeTicket(socket, takeTicket)) {
+      if (!(await takeHandshakeTicket(socket, takeTicket))) {
         next(ticketInvalidError());
         return;
       }

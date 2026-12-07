@@ -1,4 +1,5 @@
 import { defineFeature } from "@jskit-ai/kernel/server/features";
+import { connectionTicketStore } from "../lib/connectionTicketStore.js";
 import { createLocalDbBackend, createLocalDbOwners } from "../lib/dbBackend.js";
 import { createIdentityStore } from "../lib/identityStore.js";
 import { LOCAL_AUTH_RESOURCES } from "../lib/localAuthResources.js";
@@ -15,14 +16,17 @@ const AuthLocalDatabaseBackendProvider = defineFeature({
   // Local sign-in writes its own records, timestamps included, before anyone is signed in.
   systemScope: "local sign-in keeps its own accounts, sessions and tokens, which no user owns",
   requires: {
-    // Only the identity links, whose composite key no table resource names, use the database itself.
+    // Only the identity links, whose composite key no table resource names, and the connection tickets, which a take
+    // must delete in one statement that answers how many rows it removed, use the database itself.
     database: "runtime.database"
   },
   provides: {
     backend: "auth.local.backend",
     accounts: "auth.local.accounts",
     sessions: "auth.local.sessions",
-    recovery: "auth.local.recovery"
+    recovery: "auth.local.recovery",
+    // Connection tickets every server sharing the database finds (auth-core's auth policy takes them).
+    connectionTickets: "auth.connection-tickets"
   },
   /**
    * @param {object} dependencies
@@ -38,7 +42,8 @@ const AuthLocalDatabaseBackendProvider = defineFeature({
       backend: createLocalDbBackend({ resources, identities, context }),
       accounts: owners.accounts,
       sessions: owners.sessions,
-      recovery: owners.recovery
+      recovery: owners.recovery,
+      connectionTickets: connectionTicketStore({ database })
     };
   }
 });

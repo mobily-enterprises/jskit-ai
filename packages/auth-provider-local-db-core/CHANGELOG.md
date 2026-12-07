@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Provides `auth.connection-tickets`, auth-core's shared connection ticket store, in a new table `auth_local_connection_tickets` (migration `auth_local_db_sign_in_tickets.cjs`; run your migrations): a ticket asked for on one server opens its stream on any server sharing the database. A row is keyed by the SHA-256 of its ticket and holds the asking request's credentials on the server only, until its stream spends it or it expires (30 seconds, in epoch milliseconds); each new ticket first deletes the expired rows by the expiry's index. A take is one `DELETE` whose count of removed rows decides it, so of two takes at once, on one server or two, only one succeeds. The table is listed in `LOCAL_AUTH_INFRASTRUCTURE_TABLES` and `LOCAL_AUTH_DB_TABLES.connectionTickets`.
 - `auth_local_oauth_attempts.setup_code_hash` (nullable text, migration `auth_local_db_oauth_setup_code.cjs`) keeps the hash of the first account's setup code a provider sign-in started with. Run `npm run db:migrate`.
 - `sessions.rotateToken` updates only while the session's `token_hash` is still the one being rotated (`previousTokenHash`), in the UPDATE itself, and answers null when another refresh rotated it first.
 - `users.delete(userId)` deletes the account and everything that belongs to it, explicitly as well as by its foreign keys.

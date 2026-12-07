@@ -14,7 +14,9 @@ const AuthPolicyProvider = defineProvider({
     env: "runtime.env"
   },
   optional: {
-    authService: "auth.service"
+    authService: "auth.service",
+    // A ticket store every server shares (such as local auth's database backend); without one, each server keeps its own.
+    connectionTickets: "auth.connection-tickets"
   },
   provides: {
     policy: "auth.policy"
@@ -40,7 +42,7 @@ const AuthPolicyProvider = defineProvider({
     });
     return { policy: createAuthPolicy({ authService: authService ?? everyoneSignedOut, extensions, env }) };
   },
-  async boot({ fastify }, { outputs }) {
+  async boot({ fastify, connectionTickets }, { outputs }) {
     const policy = outputs.policy;
     await authPolicyPlugin(
       {
@@ -48,7 +50,7 @@ const AuthPolicyProvider = defineProvider({
         resolveContext: policy.resolveContext,
         hasPermission: policy.hasPermission
       },
-      policy.options
+      { ...policy.options, connectionTicketStore: connectionTickets ?? null }
     )(fastify);
   }
 });

@@ -5,10 +5,15 @@ description: Run a JSKIT app as several copies behind a load balancer, with file
 
 # Run on More than One Server
 
-An app can run as several copies, on one machine or several, behind a load
-balancer that sends each request to any of them. The copies share the
-database. What one copy keeps on its own disk or in its own memory, the others
-never see. Settle each item below before starting a second copy.
+Every JSKIT app is multi-instance by default: it runs as several copies, on
+one machine or several, behind a load balancer that sends each request to any
+of them, with no sticky routing. The copies share the database. What one copy
+keeps on its own disk or in its own memory, the others never see, so state a
+later request must find (a single-use ticket, a challenge, a lock) is kept in
+the database or another store every copy shares, and only data that is truly
+the process's own stays in its memory. Settle each item below before starting a
+second copy; a gap JSKIT still has is listed as one, never as a reason to route
+a browser to one copy.
 
 ## Files
 
@@ -66,6 +71,14 @@ sees the saved conversation when it opens it again.
   see [Environments](/guide/framework/environments)) refuse to start without
   the session secrets; in development and test a missing one is generated into
   a file on each machine, so set them there too for several copies.
+- A stream's or socket's single-use ticket (`POST /api/session/ticket`) may be
+  asked for on one copy and spent on another. Local sign-in's database
+  backend keeps tickets in `auth_local_connection_tickets` (by the ticket's
+  hash, for 30 seconds, taken once by one `DELETE`), which its migration
+  creates. An app on another sign-in provider gives auth-core a shared store
+  through the `auth.connection-tickets` capability (`put(ticket, entry)` and
+  `take(ticket)`, which answers an entry once); without one, each copy keeps
+  its own tickets and refuses the others' (401, `auth.ticket.invalid`).
 - On an empty staging or production database each copy makes its own
   first-account setup code, and a code from one copy is refused by the others.
   Set `AUTH_LOCAL_SETUP_CODE` on every copy, or run one copy until the first
@@ -80,8 +93,8 @@ sees the saved conversation when it opens it again.
   copies.
 - An assistant conversation's one-turn-at-a-time check, steer and stop act on
   the copy running the turn. Sent to another copy, a second message is not
-  refused and a stop does not stop the turn. Sticky sessions keep a browser's
-  requests on one copy.
+  refused and a stop does not stop the turn. This is a gap JSKIT has yet to
+  close.
 - `@jskit-ai/agent-runtime` writes command output under the system's temporary
   folder, so another copy cannot read a command's full output; point
   `createCommands`' `outputDir` at a folder every copy shares.

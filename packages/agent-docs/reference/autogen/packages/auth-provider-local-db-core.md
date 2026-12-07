@@ -14,6 +14,10 @@ Use this on demand; do not load the full index at startup.
 
 ### src
 
+### `src/server/lib/connectionTicketStore.js`
+Exports
+- `connectionTicketStore({ database })`
+
 ### `src/server/lib/dateTimes.js`
 Exports
 - `nowIso()`
@@ -164,6 +168,12 @@ Exports
 ### `migrations/auth_local_db_sign_in_facts.cjs`
 Exports
 - None
+
+### `migrations/auth_local_db_sign_in_tickets.cjs`
+Exports
+- None
+Local functions
+- `createConnectionTickets(knex)`
 
 ### `migrations/auth_local_db_used_passes-collation.cjs`
 Exports

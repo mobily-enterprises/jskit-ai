@@ -730,9 +730,10 @@ no `Authorization` header, and inside a Capacitor app no cookie either.
   handler)`, whose listeners stay across reconnections and which returns the
   function that stops, `connection` (the open one, or null), and `close()`;
   the socket's `send(data)` answers false while it reconnects. Signed out, a
-  stream goes without a ticket, as a public one does. Tickets live in the
-  server's process, so a deployment of several servers routes a stream to the
-  server that issued its ticket (sticky routing).
+  stream goes without a ticket, as a public one does. A ticket may be spent on
+  any server: tickets are kept in the store every server shares
+  (`auth.connection-tickets`), which local sign-in's database backend provides
+  (see [Run on More than One Server](/guide/app-setup/more-than-one-server)).
 - `openWebSocket(path, { reconnect: false })` is one socket for a protocol that
   recovers itself (assistant voice, with its own handshake): it signs in with a
   ticket the same way, its `close` listeners hear it drop, nothing opens it

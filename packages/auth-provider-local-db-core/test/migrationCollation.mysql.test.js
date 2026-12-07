@@ -133,8 +133,9 @@ test("a database whose tables differ from its default creates each new table in 
 
   const tables = await collations(knex);
   assert.deepEqual(Object.keys(tables), [
-    "auth_local_identities", "auth_local_oauth_attempts", "auth_local_recovery", "auth_local_registrations",
-    "auth_local_second_factors", "auth_local_sessions", "auth_local_sign_in_failures", "auth_local_used_passes", "auth_local_users"
+    "auth_local_connection_tickets", "auth_local_identities", "auth_local_oauth_attempts", "auth_local_recovery",
+    "auth_local_registrations", "auth_local_second_factors", "auth_local_sessions", "auth_local_sign_in_failures",
+    "auth_local_used_passes", "auth_local_users"
   ]);
   for (const [table, collation] of Object.entries(tables)) assert.equal(collation, TABLES_COLLATION, table);
   assert.equal(await hasSecondFactorKey(knex), true);
@@ -156,6 +157,7 @@ test("a database the released migrations left half-migrated recovers on the next
     "auth_local_db_sessions_app_tokens.cjs",
     "auth_local_db_sessions_metadata.cjs",
     "auth_local_db_sign_in_facts.cjs",
+    "auth_local_db_sign_in_tickets.cjs",
     "auth_local_db_used_passes.cjs",
     "auth_local_db_users_disabled_message.cjs",
     "auth_local_db_users_email_verified.cjs",

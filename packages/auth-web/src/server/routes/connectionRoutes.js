@@ -25,7 +25,7 @@ function registerConnectionRoutes(router, { rateLimits, service }) {
       rateLimit: rateLimits.sessionTicket
     },
     async function (request, reply) {
-      reply.code(200).send({ ticket: request.issueConnectionTicket(request.input.body.purpose) });
+      reply.code(200).send({ ticket: await request.issueConnectionTicket(request.input.body.purpose) });
     }
   );
 

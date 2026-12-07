@@ -11,6 +11,7 @@ import protectionMigration from "../../migrations/auth_local_db_protection.cjs";
 import sessionsAppTokensMigration from "../../migrations/auth_local_db_sessions_app_tokens.cjs";
 import sessionsMetadataMigration from "../../migrations/auth_local_db_sessions_metadata.cjs";
 import signInFactsMigration from "../../migrations/auth_local_db_sign_in_facts.cjs";
+import signInTicketsMigration from "../../migrations/auth_local_db_sign_in_tickets.cjs";
 import usedPassesMigration from "../../migrations/auth_local_db_used_passes.cjs";
 import disabledMessageMigration from "../../migrations/auth_local_db_users_disabled_message.cjs";
 import emailVerifiedMigration from "../../migrations/auth_local_db_users_email_verified.cjs";
@@ -28,6 +29,7 @@ const LOCAL_AUTH_MIGRATIONS = Object.freeze([
   sessionsAppTokensMigration,
   sessionsMetadataMigration,
   signInFactsMigration,
+  signInTicketsMigration,
   usedPassesMigration,
   disabledMessageMigration,
   emailVerifiedMigration,
@@ -58,10 +60,13 @@ async function localAuthRuntimeInputs(knex) {
 async function startLocalAuthRecords(knex) {
   const { inputs } = await localAuthRuntimeInputs(knex);
   // An application table of the test's own, whose handle opens the caller's transactions.
-  await knex.schema.createTable("test_app_records", (table) => {
-    table.increments("id");
-    table.string("note", 40);
-  });
+  // A second start on the same database (a second server) finds it made.
+  if (!(await knex.schema.hasTable("test_app_records"))) {
+    await knex.schema.createTable("test_app_records", (table) => {
+      table.increments("id");
+      table.string("note", 40);
+    });
+  }
   const { appRecords } = await inputs["runtime.resources"].own("test.app", [defineTableResource({
     name: "appRecords",
     tableName: "test_app_records",
@@ -75,7 +80,8 @@ async function startLocalAuthRecords(knex) {
       backend: "auth.local.backend",
       accounts: "auth.local.accounts",
       sessions: "auth.local.sessions",
-      recovery: "auth.local.recovery"
+      recovery: "auth.local.recovery",
+      connectionTickets: "auth.connection-tickets"
     },
     setup(received) {
       capabilities = received;

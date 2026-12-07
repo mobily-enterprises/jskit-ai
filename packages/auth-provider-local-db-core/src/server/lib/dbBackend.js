@@ -26,11 +26,12 @@ const TABLES = Object.freeze({
   signInFailures: "auth_local_sign_in_failures",
   registrations: "auth_local_registrations",
   secondFactors: "auth_local_second_factors",
-  passes: "auth_local_used_passes"
+  passes: "auth_local_used_passes",
+  connectionTickets: "auth_local_connection_tickets"
 });
 
 // The tables local sign-in keeps outside table resources, for an app test's expectEveryTableOwned infrastructureTables.
-const INFRASTRUCTURE_TABLES = Object.freeze([IDENTITIES_TABLE]);
+const INFRASTRUCTURE_TABLES = Object.freeze([IDENTITIES_TABLE, TABLES.connectionTickets]);
 
 // A session's conditional update compares only whose session it is and where it stands.
 const SESSION_CONDITIONS = Object.freeze(["userId", "purpose", "revokedAt"]);

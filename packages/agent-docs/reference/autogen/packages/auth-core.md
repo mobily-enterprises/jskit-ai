@@ -158,7 +158,8 @@ Local functions
 
 ### `src/server/lib/connectionTickets.js`
 Exports
-- `createConnectionTickets({ now = Date.now } = {})`
+- `createConnectionTickets({ store, now = Date.now })`
+- `createMemoryTicketStore({ now = Date.now } = {})`
 
 ### `src/server/lib/errors.js`
 Exports
@@ -270,6 +271,8 @@ Exports
 - `type AuthSecondFactorSetup`
 - `type AuthLogoutResult`
 - `type AuthService`
+- `type ConnectionTicketStore`
+- `type ConnectionTicketEntry`
 
 ### `src/server/unsupportedOperation.js`
 Exports

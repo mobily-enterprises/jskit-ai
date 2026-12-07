@@ -47,7 +47,8 @@ test("accounts: create answers the account it wrote, reads find it by id and ema
     signInFailures: "auth_local_sign_in_failures",
     registrations: "auth_local_registrations",
     secondFactors: "auth_local_second_factors",
-    passes: "auth_local_used_passes"
+    passes: "auth_local_used_passes",
+    connectionTickets: "auth_local_connection_tickets"
   });
   assert.equal(await backend.withTransaction((tx) => tx.users.hasAny()), false);
 
@@ -483,7 +484,7 @@ test("the owner APIs answer as the backend does and join a caller's transaction,
 test("every local sign-in table is a table resource or one of LOCAL_AUTH_INFRASTRUCTURE_TABLES", async (context) => {
   const { knex, resourceRuntime } = await openLocalAuthDatabase(context);
   await expectEveryTableOwned({ knex, runtime: resourceRuntime, infrastructureTables: LOCAL_AUTH_INFRASTRUCTURE_TABLES, environment: process.env });
-  await assert.rejects(expectEveryTableOwned({ knex, runtime: resourceRuntime, environment: process.env }), /Tables no feature owns: auth_local_identities\./u);
+  await assert.rejects(expectEveryTableOwned({ knex, runtime: resourceRuntime, environment: process.env }), /Tables no feature owns: auth_local_connection_tickets, auth_local_identities\./u);
 });
 
 test("the local sign-in table resources declare exactly the foreign keys the migrations create", async (context) => {
