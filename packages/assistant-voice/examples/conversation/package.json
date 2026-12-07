@@ -16,7 +16,7 @@
     "@jskit-ai/http-runtime": "0.2.56",
     "@jskit-ai/kernel": "0.2.53",
     "@jskit-ai/material-web": "0.1.21",
-    "@jskit-ai/realtime": "0.2.92",
+    "@jskit-ai/realtime": "0.2.93",
     "@jskit-ai/shell-web": "0.2.87",
     "@tanstack/vue-query": "^5.90.5",
     "fastify": "^5.12.7",

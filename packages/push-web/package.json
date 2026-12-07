@@ -76,7 +76,7 @@
   "peerDependencies": {
     "@capacitor/push-notifications": "^9.0.2",
     "@jskit-ai/auth-web": "0.2.101",
-    "@jskit-ai/http-web": "0.2.100",
+    "@jskit-ai/http-web": "0.2.101",
     "@jskit-ai/kernel": "0.2.53",
     "@jskit-ai/shell-web": "0.2.87",
     "vue": "^3.5.44",

@@ -21,7 +21,7 @@
   },
   "peerDependencies": {
     "@jskit-ai/auth-web": "0.2.101",
-    "@jskit-ai/http-web": "0.2.100",
+    "@jskit-ai/http-web": "0.2.101",
     "@jskit-ai/kernel": "0.2.53",
     "@jskit-ai/shell-web": "0.2.87",
     "@jskit-ai/users-web": "0.2.139",

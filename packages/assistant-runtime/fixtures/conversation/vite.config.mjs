@@ -1,6 +1,7 @@
 import { createMemoryTurnRequests } from "../../test/support/memoryTurnRequests.js";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createChatService } from "../../src/server/services/chatService.js";
+import { createMemoryTurnLeases } from "../../test/support/memoryTurnLeases.js";
 import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../../src/server/support/personContext.js";
 import { ASSISTANT_STREAM_WRITER_METHODS } from "../../src/server/support/assistantStreamWriter.js";
 import { createAssistantConversationRuntime } from "../../src/server/createAssistantRuntime.js";
@@ -125,7 +126,8 @@ export default defineConfig({
               attachments: dependencies.attachments
             });
             const service = createChatService({ ...dependencies, conversationRuntime, conversationStorage,
-              turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger: silentLogger }) });
+              turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger: silentLogger }),
+              turnLeases: createMemoryTurnLeases() });
             const streamWriter = Object.fromEntries(ASSISTANT_STREAM_WRITER_METHODS.map(method => [method, event => send(stream, event)]));
             try { await service.streamChat({ ...payload, targetSurfaceId: "admin" }, { streamWriter, abortSignal: controller.signal, context: { actor: { id: "1" } } }); }
             catch (error) { if (!res.destroyed) send(stream, { type: "error", message: error.message }); }

@@ -197,3 +197,26 @@ test("an event whose NOTIFY never came is read at the next check of the quiet co
     assert.equal(received.length, 1, "the check found it and the server read it");
   });
 });
+
+// Each schema's table has its own channel, so servers in other schemas of the same database never wake this one.
+test("a server listens and notifies on its schema's channel", async (t) => {
+  const database = await openPostgresDouble(t);
+  const notified = [];
+  database.knex.raw = async (sql, bindings) => {
+    if (/current_schema/u.test(sql)) return { rows: [{ schema: "tenant_a" }] };
+    notified.push(bindings?.[0]);
+    return {};
+  };
+  const clock = { at: 1_000_000 };
+  await withServer(t, database, clock, async () => {
+    const [listener] = database.connections;
+    const channel = listener.sent[0].replace(/^LISTEN /u, "");
+    assert.match(channel, /^jskit_realtime_deliveries_[0-9a-f]{16}$/u, "the schema's own channel");
+  });
+  const other = await openPostgresDouble(t);
+  other.knex.raw = async (sql) => (/current_schema/u.test(sql) ? { rows: [{ schema: "tenant_b" }] } : {});
+  await withServer(t, other, { at: 1_000_000 }, async () => {
+    assert.notEqual(other.connections[0].sent[0], database.connections[0].sent[0], "another schema listens elsewhere");
+  });
+  assert.ok(notified);
+});

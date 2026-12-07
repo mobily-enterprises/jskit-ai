@@ -137,6 +137,8 @@ Local functions
 Exports
 - `createDatabaseFanout({ database, logger, now = () => Date.now() })`
 - `type DeliveryEnvelope`
+Local functions
+- `wakeChannel(schema)`
 
 ### `src/server/RealtimeProvider.js`
 Exports

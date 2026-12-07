@@ -220,6 +220,43 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
     }
   });
 
+  // A NOTIFY channel is the whole database's: the servers of another application, or another test file, in another
+  // schema of the same database publish without waking this one.
+  test("a server is woken only by its own schema's events, never by another schema's in the same database", { skip: skip || (notifies ? false : "NOTIFY is PostgreSQL's") }, async (t) => {
+    const [ours, theirs] = [await openDatabase(t), await openDatabase(t)];
+    await realtimeDeliveries.up(ours);
+    await realtimeDeliveries.up(theirs);
+    const statements = countStatements(ours);
+    const received = [];
+    const server = createDatabaseFanout({ database: { knex: ours }, logger });
+    const neighbour = createDatabaseFanout({ database: { knex: ours }, logger });
+    const other = createDatabaseFanout({ database: { knex: theirs }, logger });
+    await server.start(async (value) => { received.push(value); });
+    await neighbour.start(async () => {});
+    await other.start(async () => {});
+    const event = (eventName) => ({ eventName, payload: {}, targets: { broadcastAllClients: true, rooms: [] } });
+    try {
+      await statements.settled();
+      statements.reset();
+      // A listener gets notifications in commit order: once the neighbour's later event has arrived, the other
+      // schema's earlier NOTIFY would have woken the server already.
+      await other.publish(event("theirs.changed"));
+      await neighbour.publish(event("ours.changed"));
+      for (const started = Date.now(); received.length === 0;) {
+        assert.ok(Date.now() - started < 4_000, "the server's own schema's NOTIFY woke it");
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await statements.settled();
+      assert.deepEqual(received.map((envelope) => envelope.eventName), ["ours.changed"]);
+      // Both servers on this schema read once, for its own event; the other schema's woke neither.
+      assert.equal(statements.reads(), 2, "one read each, for their own schema's event");
+    } finally {
+      await other.stop();
+      await neighbour.stop();
+      await server.stop();
+    }
+  });
+
   test("an idle server deletes nothing over a minute, and reads the table only where nothing wakes it", { skip }, async (t) => {
     const knex = await openDatabase(t);
     await realtimeDeliveries.up(knex);
@@ -228,28 +265,14 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
     t.mock.timers.enable({ apis: ["setInterval"] });
     const server = createDatabaseFanout({ database: { knex }, logger, now: () => clock.at });
     await server.start(async () => {});
-    // PostgreSQL's channel is the whole database's, and other test files publish in schemas of their own: a
-    // notification of theirs wakes this server too, and is counted here.
-    const overheard = notifies ? await knex.client.acquireConnection() : null;
-    let notifications = 0;
-    overheard?.on("notification", () => { notifications += 1; });
-    await overheard?.query("LISTEN jskit_realtime_deliveries");
     try {
       await statements.settled();
       statements.reset();
       await elapse(t, clock, statements, 60_000);
       assert.equal(statements.deletes(), 0, "nothing is deleted while nothing is published");
-      if (notifies) {
-        assert.ok(statements.reads() <= notifications,
-          `NOTIFY wakes the server, so it reads only when notified (${statements.reads()} reads, ${notifications} notifications)`);
-      } else {
-        assert.equal(statements.reads(), 120, "the server reads every 500 ms");
-      }
+      // On PostgreSQL the table's channel is its schema's, so other files' servers in their own schemas never wake it.
+      assert.equal(statements.reads(), notifies ? 0 : 120, notifies ? "an idle server woken by NOTIFY reads nothing" : "the server reads every 500 ms");
     } finally {
-      if (overheard) {
-        await overheard.query("UNLISTEN jskit_realtime_deliveries");
-        await knex.client.releaseConnection(overheard);
-      }
       await server.stop();
       // Before the after hooks, so the pool's own interval is cleared for real when the database closes.
       t.mock.timers.reset();
