@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/database-runtime-postgres",
-  "version": "0.1.309",
+  "version": "0.1.310",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -20,8 +20,8 @@
     "pg": "^8.13.1"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.312",
-    "@jskit-ai/kernel": "0.2.53"
+    "@jskit-ai/database-runtime": "0.1.313",
+    "@jskit-ai/kernel": "0.2.54"
   },
   "jskit": {
     "kind": "runtime",

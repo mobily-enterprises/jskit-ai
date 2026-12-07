@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/storage-runtime",
-  "version": "0.1.299",
+  "version": "0.1.300",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -63,6 +63,6 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.53"
+    "@jskit-ai/kernel": "0.2.54"
   }
 }

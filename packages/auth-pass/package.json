@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-pass",
-  "version": "0.1.27",
+  "version": "0.1.28",
   "type": "module",
   "description": "One-time signed sign-in passes (Ed25519, one person, one application, one resource, about a minute): signPass for the issuer, verifyPass and its refusals for the application. It installs no providers, so an application with its own sign-in can check passes with it alone.",
   "repository": {
@@ -16,7 +16,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.53"
+    "@jskit-ai/kernel": "0.2.54"
   },
   "jskit": {
     "kind": "runtime",

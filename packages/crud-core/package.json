@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/crud-core",
-  "version": "0.2.90",
+  "version": "0.2.91",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -20,8 +20,8 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.244",
-    "@jskit-ai/resource-crud-core": "0.1.247",
+    "@jskit-ai/resource-core": "0.1.245",
+    "@jskit-ai/resource-crud-core": "0.1.248",
     "json-rest-api": "3.3.5",
     "json-rest-schema": "^1.0.20"
   },
@@ -54,8 +54,8 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/http-runtime": "0.2.56",
-    "@jskit-ai/kernel": "0.2.53",
-    "@jskit-ai/resource-runtime": "0.2.80"
+    "@jskit-ai/http-runtime": "0.2.57",
+    "@jskit-ai/kernel": "0.2.54",
+    "@jskit-ai/resource-runtime": "0.2.81"
   }
 }
