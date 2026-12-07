@@ -6,10 +6,11 @@ import test from "node:test";
 import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createFirstAccountSetup, createLocalAuthService } from "../../../auth-provider-local-core/src/server/lib/index.js";
 import { localServiceOptions } from "../../../auth-provider-local-core/test-support/localService.js";
+import { approveAtProvider, oidcProviderEntry, startOidcProvider } from "../../../auth-provider-local-core/test-support/oauthHarness.js";
 import { startLocalAuthRecords } from "./localAuthRuntime.js";
 
 // Two servers on one database, behind a router that sends each request to either: of two first registrations at once
-// exactly one is the app's first account, and of two confirmations of one link at once exactly one creates the account.
+// exactly one is the app's first account, as is exactly one of two first provider sign-ups, and of two confirmations of one link at once exactly one creates the account.
 
 const ROUNDS = 3;
 const PASSWORD = "correct horse battery staple";
@@ -73,9 +74,10 @@ async function emptyAccounts(knex) {
 function firstAccountRaceCases(open, { database = false, skip = false, oneWriter = false } = {}) {
   /**
    * Two production servers on one database, each a backend of its own whose named calls wait for the other server's:
-   * a start of each server, as its provider starts it, answering its logged setup code and its service.
+   * a start of each server, as its provider starts it, answering its logged setup code and its service. With
+   * `issuers`, each server signs in with its own Google stand-in, so each server's sign-up is another person's.
    */
-  async function twoServers(context, suffix, env, calls) {
+  async function twoServers(context, suffix, env, calls, { issuers = [] } = {}) {
     if (database) requireTestDatabase(process.env);
     const { knex, backend: first } = await open(context, suffix);
     const { backend: second } = await startLocalAuthRecords(knex);
@@ -89,13 +91,16 @@ function firstAccountRaceCases(open, { database = false, skip = false, oneWriter
     });
     const startRound = async () => {
       const wait = oneWriter ? async () => {} : meeting();
-      return Promise.all([first, second].map(async (backend) => {
+      return Promise.all([first, second].map(async (backend, index) => {
         const codes = [];
         const logger = { info() {}, warn: (fields) => codes.push(fields.firstAccountSetupCode), error() {}, debug() {} };
         const firstAccountSetup = createFirstAccountSetup({ backend, config: options.config, logger });
         await firstAccountSetup.start();
         const service = createLocalAuthService({
           ...options,
+          ...(issuers[index] && {
+            config: { ...options.config, oauthProviders: [oidcProviderEntry(issuers[index])], oauthEnabled: true }
+          }),
           backend: meetingBefore(backend, calls, wait, made),
           logger,
           firstAccountSetup,
@@ -148,6 +153,45 @@ function firstAccountRaceCases(open, { database = false, skip = false, oneWriter
       assert.equal(answers[1 - owner].reason.status, closed.status, label);
       assert.equal(answers[1 - owner].reason.code, closed.code, label);
       assert.deepEqual((await rows(knex, "auth_local_users")).map((user) => user.email), [emails[owner]], label);
+    }
+  });
+
+  test("of two first provider sign-ups at once, on two servers, exactly one is the first account and the other an ordinary one", { skip }, async (context) => {
+    const accounts = [{}, {}];
+    const issuers = await Promise.all(accounts.map((account) => startOidcProvider({ account })));
+    context.after(() => Promise.all(issuers.map((issuer) => issuer.close())));
+    const { knex, made, startRound } = await twoServers(context, "da_local_oauth", {},
+      ["users.create", "users.createFirst"], { issuers });
+
+    for (let round = 0; round < ROUNDS; round += 1) {
+      await emptyAccounts(knex);
+      const emails = [`owner-a${round}@example.com`, `owner-b${round}@example.com`];
+      accounts.forEach((account, index) => Object.assign(account, { sub: `sub-${index}-${round}`, email: emails[index], name: `Owner ${index}` }));
+      const servers = await startRound();
+      made.length = 0;
+      // Each person starts on their server with the setup code, then both return from the provider at once. A
+      // production server's attempt cookie is a __Host- one, so each returns as an app, sending its attempt's key.
+      const approved = [];
+      for (const { service, setupCode } of servers) {
+        approved.push(await approveAtProvider(service, { setupCode }));
+      }
+      const answers = await Promise.allSettled(servers.map(({ service }, index) => service.oauthComplete(
+        { ...approved[index].input, attempt: approved[index].started.attempt },
+        { authCredentials: "app" }
+      )));
+
+      const label = `round ${round}: ${JSON.stringify(answers.map((answer) => answer.status === "fulfilled" ? "in" : answer.reason?.code))} ${JSON.stringify(made)}`;
+      for (const answer of answers) {
+        assert.equal(answer.status, "fulfilled", label);
+        assert.equal(answer.value.registered, true, label);
+        assert.ok(answer.value.session.access_token, label);
+      }
+      const users = await knex("auth_local_users").select("email", "first_account").orderBy("email");
+      assert.deepEqual(users.map((user) => user.email), emails, label);
+      assert.equal(users.filter((user) => Boolean(user.first_account)).length, 1, label);
+      assert.equal((await knex("auth_local_identities").select()).length, 2, label);
+      // Both read no account before either wrote, so both tried to be the first; one transaction, run again, was not.
+      if (!oneWriter) assert.equal(made.filter((call) => call === "users.createFirst").length, 2, label);
     }
   });
 

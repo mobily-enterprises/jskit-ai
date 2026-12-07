@@ -143,6 +143,45 @@ test("the rounds' loop learns when to look again in one read of the active goals
   assert.deepEqual(handle.statements[0][1].filters, { status: "active" });
 });
 
+test("a goal loop's drain waits for its last look's read, so nothing reaches the database after it", async () => {
+  // The look finds nothing due, then reads when to look next; that read is still out when the server stops.
+  let answer = null;
+  const answered = new Promise((resolve) => { answer = resolve; });
+  let reading = null;
+  const read = new Promise((resolve) => { reading = resolve; });
+  const statements = [];
+  const handle = {
+    withTransaction: (options, work) => work(options),
+    claim: async () => {
+      statements.push("claim");
+      return [];
+    },
+    aggregate: async () => {
+      statements.push("aggregate");
+      reading();
+      await answered;
+      return [{}];
+    }
+  };
+  const unused = async () => { throw new Error("nothing is due, so no hook is called"); };
+  const goals = createGoals({
+    resources: { agentGoals: handle }, systemContext: () => ({}), runs: {},
+    find: unused, respond: unused, claim: unused, record: unused
+  });
+  const loop = goals.start();
+  await read;
+  let drained = false;
+  const draining = loop.drain(5000).then(() => { drained = true; });
+  await settle();
+  assert.equal(drained, false, "the drain waits while the look's read is out");
+  answer();
+  await draining;
+  const done = statements.length;
+  await settle();
+  assert.deepEqual(statements, ["claim", "aggregate"], "one look, and nothing sent after the drain");
+  assert.equal(statements.length, done);
+});
+
 test("a goal that stops at its limit adds a full stop after its objective only when it ends in none", async () => {
   const recorded = [];
   for (const objective of ["A big job.", "Is it done?", "Tidy the files"]) {

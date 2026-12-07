@@ -178,15 +178,15 @@ function createFirstAccountSetup({ backend, config, logger }) {
   /**
    * Refuses, in the transaction that would create it, an account made by a
    * provider sign-in while the first account needs its setup code, unless the
-   * sign-in started with it (`setupCodeHash`, hashOf's). Call `start()` before
-   * the transaction.
+   * sign-in started with it (`setupCodeHash`, hashOf's). Answers true when the
+   * setup code admitted it as the app's first account, which the transaction
+   * then creates with `users.createFirst`. Call `start()` before the transaction.
    * @param {import("../types.js").AuthLocalBackendTransaction} tx
    * @param {string} [setupCodeHash] The hash the pending sign-in kept, "" for none.
+   * @returns {Promise<boolean>}
    */
   async function admitOAuthAccount(tx, setupCodeHash = "") {
-    if (codeHash !== null) {
-      await admitIn(tx, setupCodeHash);
-    }
+    return codeHash !== null && admitIn(tx, setupCodeHash);
   }
 
   /** Called once this server has created an account: the code stops working. */

@@ -148,7 +148,8 @@ function createLocalOAuthFlows({
   /**
    * Subject first, then a verified email that matches an existing user whose
    * address is confirmed (or that has no password), then a new user created
-   * like register, its address confirmed; profile sync then provisions it as usual,
+   * like register (the app's first account by users.createFirst when the setup
+   * code admitted it), its address confirmed; profile sync then provisions it as usual,
    * told of the invitation the sign-in started from.
    * The sign-in, and the refusal of a disabled account, are sign-in events.
    */
@@ -159,15 +160,19 @@ function createLocalOAuthFlows({
       let user = linked ? await tx.users.findById(linked.userId) : await tx.users.findByEmail(identity.email);
       const registered = !linked && !user;
       if (registered) {
-        await firstAccountSetup.admitOAuthAccount(tx, setupCodeHash);
-        user = await tx.users.create({
+        const input = {
           id: createId("usr"),
           email: identity.email,
           displayName: normalizeDisplayName(identity.name, identity.email),
           password: NO_PASSWORD,
           // The provider vouched for the address.
           emailVerifiedAt: new Date().toISOString()
-        });
+        };
+        // Admitted by the setup code, it is created as the app's first account only while the app has none, so of
+        // two at once, on one server or several, exactly one is; createFirst answers null for the other, which is not
+        // the first after all and signs up as any other provider sign-up.
+        const first = await firstAccountSetup.admitOAuthAccount(tx, setupCodeHash);
+        user = (first && (await tx.users.createFirst(input))) || (await tx.users.create(input));
       }
       if (!user) {
         throw new AppError(401, "This account can't sign in.", { code: "auth.local.oauth.accountUnavailable" });

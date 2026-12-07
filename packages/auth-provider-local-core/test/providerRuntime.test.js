@@ -511,6 +511,34 @@ test("an installed auth.local.backend without withRecords or withTransaction ref
   assert.equal(await startup([]), "started", "a backend with both starts");
 });
 
+// auth-provider-local-core 0.2.74 (JSKIT 0.2.184) made users.createFirst a record every auth.local.backend gives: an
+// app's own backend without it would start, then fail its first registration; it now refuses to start, naming it.
+test("an installed auth.local.backend whose records have no users.createFirst refuses to start, naming it and what it must do", async () => {
+  const startup = async (omit) => {
+    try {
+      await createStartedApp({
+        installBackend(storeDir) {
+          const backend = createLocalFileBackend({ storeDir });
+          const withoutCreateFirst = (records) => (omit ? { ...records, users: { ...records.users, createFirst: undefined } } : records);
+          return {
+            withTransaction: (callback) => backend.withTransaction((records) => callback(withoutCreateFirst(records))),
+            withRecords: (callback) => backend.withRecords((records) => callback(withoutCreateFirst(records)))
+          };
+        }
+      });
+      return "started";
+    } catch (error) {
+      return String(error.details?.cause?.message || error.message || "");
+    }
+  };
+  assert.equal(await startup(true),
+    "The installed auth.local.backend's records have no users.createFirst. users.createFirst(input) creates the account " +
+    "only while no account exists, and answers it, or null when one does: of two calls at once, on one server or two, " +
+    "exactly one creates (since @jskit-ai/auth-provider-local-core 0.2.74, JSKIT 0.2.184). " +
+    "Add it to the provider of auth.local.backend (@jskit-ai/auth-provider-local-core's CHANGELOG says how).");
+  assert.equal(await startup(false), "started");
+});
+
 test("a production server with AUTH_LOCAL_RECOVERY_DEV_OUTPUT set refuses to start, saying what to remove", async () => {
   await assert.rejects(
     () => createStartedApp({

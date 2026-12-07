@@ -342,6 +342,7 @@ Local functions
 Exports
 - `AuthLocalProvider`
 Local functions
+- `requireRecordMethods(backend)`
 - `requireBackendMethods(backend)`
 - `sendAsAppEnvironmentSays({ env, logger, sender, name })`
 - `checkedIdentityKeys(identityKeys, env)`

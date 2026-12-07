@@ -259,13 +259,19 @@ test("a server that stops hands its goal round over at once: the round stops mid
   assert.ok(started, "this server's round started");
   // The other server's loop looks once now (the round is this server's) and next in an hour.
   const loop = other.start();
-  context.after(() => loop.drain(1000));
-
-  const before = performance.now();
-  await stopping.start().drain(20_000);
-  const took = performance.now() - before;
-  for (let waited = 0; (await knex("agent_goals").where({ conversation_id: 7 }).first()).status !== "complete" && waited < 5000; waited += 25) {
-    await new Promise((resolve) => setTimeout(resolve, 25));
+  let took;
+  try {
+    const before = performance.now();
+    await stopping.start().drain(20_000);
+    took = performance.now() - before;
+    for (let waited = 0; (await knex("agent_goals").where({ conversation_id: 7 }).first()).status !== "complete" && waited < 5000; waited += 25) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  } finally {
+    // The other server stops before the test's database closes, as an app's loops drain before its database does:
+    // the goal is complete before that server's last look ends, and the look's query reaching a closing pool waited on
+    // the pool's 60-second acquire timer, which held the test file open.
+    await loop.drain(5000);
   }
   assert.ok(took < 5000, `handed over without waiting for the drain's time (${Math.round(took)} ms)`);
   assert.ok(stoppedBy instanceof Error, `the stop ended its model call (${stoppedBy})`);

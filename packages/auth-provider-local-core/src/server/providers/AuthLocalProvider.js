@@ -35,6 +35,34 @@ const BACKEND_METHODS = Object.freeze({
     "withTransaction, as the file backend does."
 });
 
+// What each record method local auth calls on an installed auth.local.backend's records must do, for the refusal that
+// names one missing.
+const RECORD_METHODS = Object.freeze({
+  "users.createFirst": "users.createFirst(input) creates the account only while no account exists, and answers it, " +
+    "or null when one does: of two calls at once, on one server or two, exactly one creates (since " +
+    "@jskit-ai/auth-provider-local-core 0.2.74, JSKIT 0.2.184)."
+});
+
+/**
+ * Refuses, as the server starts, an installed auth.local.backend whose records have no method local auth calls, which
+ * would otherwise fail at the first request that calls it. Reading the records runs no statement.
+ * @param {import("../types.js").AuthLocalBackend} backend
+ */
+async function requireRecordMethods(backend) {
+  const missing = await backend.withRecords((records) => Object.keys(RECORD_METHODS).filter((path) => {
+    const [group, name] = path.split(".");
+    // readable-check: allow method-probe - input validation: an application supplies its own auth.local.backend
+    return typeof records?.[group]?.[name] !== "function";
+  }));
+  if (missing.length === 0) return;
+  throw new Error([
+    `The installed auth.local.backend's records have no ${missing.join(" and no ")}.`,
+    ...missing.map((path) => RECORD_METHODS[path]),
+    `Add ${missing.length === 1 ? "it" : "them"} to the provider of auth.local.backend ` +
+      "(@jskit-ai/auth-provider-local-core's CHANGELOG says how)."
+  ].join(" "));
+}
+
 /**
  * Refuses, as the server starts, an installed auth.local.backend without a method local auth calls, which would
  * otherwise fail at the first request that calls it: each signed-in request, for withRecords.
@@ -173,7 +201,10 @@ const AuthLocalProvider = defineProvider({
   ) {
     const identityKeySets = checkedIdentityKeys(identityKeys, env);
     const fileBackend = backend === null;
-    if (!fileBackend) requireBackendMethods(backend);
+    if (!fileBackend) {
+      requireBackendMethods(backend);
+      await requireRecordMethods(backend);
+    }
     const emailRecovery = recoverySender !== null;
     const emailConfirmationSender = confirmationSender !== null;
     const emailedChange = emailChangeSender !== null;
