@@ -64,7 +64,7 @@ function isDuplicateError(error) {
  * @param {OidcKnownUsers | null} dependencies.profiles users-core's `users.profiles`, or null when the app keeps no users.
  * @param {() => number} [dependencies.now]
  */
-function createOidcStore({ database, profiles, now = Date.now }) {
+function createOidcStore({ database, profiles, now = () => Date.now() }) {
   const { knex } = database;
   const stamp = () => new Date(now());
 

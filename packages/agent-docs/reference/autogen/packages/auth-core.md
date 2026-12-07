@@ -158,8 +158,8 @@ Local functions
 
 ### `src/server/lib/connectionTickets.js`
 Exports
-- `createConnectionTickets({ store, now = Date.now })`
-- `createMemoryTicketStore({ now = Date.now } = {})`
+- `createConnectionTickets({ store, now = () => Date.now() })`
+- `createMemoryTicketStore({ now = () => Date.now() } = {})`
 
 ### `src/server/lib/errors.js`
 Exports
@@ -215,7 +215,7 @@ Exports
 ### `src/server/lib/signedLinks.js`
 Exports
 - `LINK_PARAM`
-- `createSignedLinks({ secret, now = Date.now })`
+- `createSignedLinks({ secret, now = () => Date.now() })`
 
 ### `src/server/membershipAccess.js`
 Exports

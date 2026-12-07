@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - `mobile.liveActivities.end(id, data, { dismissal, dismissAt })`: `dismissal: "immediate"` removes the Lock Screen card at once (at sign-out, say), `"default"` leaves it to iOS, and `dismissAt` keeps it until a time; any other dismissal is refused.
 - `mobile.liveActivities.list()` answers every Live Activity the app has running, with its `id`, `state`, `startedAt`, `data` and `pushToken` ("" until it has one), so after the page reloads (an app restart, a live update) an app finds the ones it started and ends the stale ones; `pushTokens()` listed only those with a token.
 - The `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json` handlers return the reply they send, so Fastify no longer reports `FST_ERR_REP_ALREADY_SENT`, which the kernel logged as a warning on every request.

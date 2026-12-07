@@ -12,7 +12,7 @@ function transactionKey(secret) {
 }
 
 /** @param {{ secret: string, now?: () => number }} options */
-function createTransactionSealer({ secret, now = Date.now }) {
+function createTransactionSealer({ secret, now = () => Date.now() }) {
   const key = transactionKey(secret);
 
   function seal(attempt) {

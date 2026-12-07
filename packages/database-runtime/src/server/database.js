@@ -2,6 +2,7 @@ import diagnosticsChannel from "node:diagnostics_channel";
 import { normalizeDatabaseClient, toKnexClientId } from "../shared/databaseClient.js";
 import { resolveKnexConnectionFromEnvironment, resolveKnexPool } from "../shared/databaseConnection.js";
 import { loadKnexFactory } from "./knexFactory.js";
+import { RATE_LIMITS_TABLE } from "./rateLimits.js";
 import { refuseNonTestDatabase } from "./testDatabaseGuard.js";
 
 // The diagnostics channel that carries each statement the shared Knex sends (Knex's `query` event: its `sql`,
@@ -54,4 +55,8 @@ function createDatabase({ driver, env }) {
   });
 }
 
-export { RUNTIME_QUERY_CHANNEL, createDatabase };
+// The tables database-runtime keeps outside table resources (its migration's `http_rate_limits`, the shared route
+// rate-limit counts), for an app test's expectEveryTableOwned infrastructureTables.
+const DATABASE_RUNTIME_INFRASTRUCTURE_TABLES = Object.freeze([RATE_LIMITS_TABLE]);
+
+export { DATABASE_RUNTIME_INFRASTRUCTURE_TABLES, RUNTIME_QUERY_CHANNEL, createDatabase };

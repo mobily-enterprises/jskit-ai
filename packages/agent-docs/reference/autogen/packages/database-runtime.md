@@ -16,6 +16,7 @@ Use this on demand; do not load the full index at startup.
 
 ### `src/server/database.js`
 Exports
+- `DATABASE_RUNTIME_INFRASTRUCTURE_TABLES`
 - `RUNTIME_QUERY_CHANNEL`
 - `createDatabase({ driver, env })`
 Local functions
@@ -79,7 +80,7 @@ Exports
 ### `src/server/rateLimits.js`
 Exports
 - `RATE_LIMITS_TABLE`
-- `createDatabaseRateLimits({ knex, logger, now = Date.now })`
+- `createDatabaseRateLimits({ knex, logger, now = () => Date.now() })`
 Local functions
 - `toBucketKey(bucket)`
 

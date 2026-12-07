@@ -9,7 +9,7 @@
     "test": "jskit test --databases"
   },
   "dependencies": {
-    "@jskit-ai/database-runtime": "0.1.311",
-    "@jskit-ai/database-runtime-mysql": "0.1.309"
+    "@jskit-ai/database-runtime": "0.1.312",
+    "@jskit-ai/database-runtime-mysql": "0.1.310"
   }
 }

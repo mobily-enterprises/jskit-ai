@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - A phone source that fails other than by the person cancelling (the camera or photos refused, the scanner or file picker failing) rejects with the person's words (`jskit.uploads.nativeSource.*Failed`) instead of the plugin's own text.
 
 ## 0.2.0 - 2026-10-29

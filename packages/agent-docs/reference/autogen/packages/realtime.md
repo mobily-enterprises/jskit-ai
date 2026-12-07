@@ -135,7 +135,7 @@ Local functions
 
 ### `src/server/realtimeFanout.js`
 Exports
-- `createDatabaseFanout({ database, logger, now = Date.now })`
+- `createDatabaseFanout({ database, logger, now = () => Date.now() })`
 - `type DeliveryEnvelope`
 
 ### `src/server/RealtimeProvider.js`
@@ -147,6 +147,7 @@ Local functions
 
 ### `src/server/runtime.js`
 Exports
+- `REALTIME_INFRASTRUCTURE_TABLES`
 - `createSocketIoServer({ httpServer = null, fastify = null, options = {}, ServerCtor = SocketIoServer } = {})`
 - `closeSocketIoServer(io)`
 - `REDIS_URL_ENV_KEY`

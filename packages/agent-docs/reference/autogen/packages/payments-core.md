@@ -23,7 +23,7 @@ Local functions
 
 ### `src/server/checkout.js`
 Exports
-- `createPaymentCheckoutService({ adapter, store, payments, merchantScope, returnUrl, authorize, appEnv, topUps, clock = Date.now })`
+- `createPaymentCheckoutService({ adapter, store, payments, merchantScope, returnUrl, authorize, appEnv, topUps, clock = () => Date.now() })`
 Local functions
 - `checkRequestId(requestId)`
 - `checkBillingEmail(email)`
@@ -81,7 +81,7 @@ Local functions
 
 ### `src/server/service.js`
 Exports
-- `createPaymentService({ store, configuration, clock = Date.now })`
+- `createPaymentService({ store, configuration, clock = () => Date.now() })`
 - `PaymentError`
 Local functions
 - `fail(code, message, status, options)`

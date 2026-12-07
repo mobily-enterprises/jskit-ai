@@ -14,7 +14,7 @@ import { ConnectorError } from "./errors.js";
  * @param {number} [options.fileMode]
  * @param {() => number} [options.now]
  */
-function createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = Date.now }) {
+function createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = () => Date.now() }) {
   if (typeof directory !== "string" || !path.isAbsolute(directory)) throw new TypeError("Use an absolute private runtime directory.");
   // readable-check: allow method-probe - input validation: the application passes its credential protection
   if (typeof protection?.seal !== "function" || typeof protection?.open !== "function") throw new TypeError("Credential protection is required.");

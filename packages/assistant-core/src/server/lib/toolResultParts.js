@@ -152,7 +152,7 @@ function resultUnknownError() {
  * room is cut but not kept.
  * @param {{ maxResultBytes: number, now?: () => number }} options
  */
-function createToolResultParts({ maxResultBytes, now = Date.now }) {
+function createToolResultParts({ maxResultBytes, now = () => Date.now() }) {
   const kept = new Map();
   let keptCharacters = 0;
 

@@ -20,7 +20,7 @@ class BackchannelLogoutError extends Error {
  * @param {typeof fetch} [dependencies.fetchImpl] The fetch that reads the issuer's signing keys.
  * @param {() => number} [dependencies.now]
  */
-function createBackchannelLogout({ config, store, issuer, fetchImpl = globalThis.fetch, now = Date.now }) {
+function createBackchannelLogout({ config, store, issuer, fetchImpl = globalThis.fetch, now = () => Date.now() }) {
   let keySet = null;
 
   async function keys() {

@@ -22,7 +22,7 @@ Local functions
 
 ### `src/server/connectionService.js`
 Exports
-- `createConnectionService({ configuration, providers, resolveReference, store, authorize, executionMode = "application", fetchImpl = globalThis.fetch, now = Date.now, appEnv, logger = console })`
+- `createConnectionService({ configuration, providers, resolveReference, store, authorize, executionMode = "application", fetchImpl = globalThis.fetch, now = () => Date.now(), appEnv, logger = console })`
 Local functions
 - `publicConnection(connection)`
 - `connectionMatches(connection, integration, providerId, registration)`
@@ -71,7 +71,7 @@ Exports
 
 ### `src/server/fileConnectionStore.js`
 Exports
-- `createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = Date.now })`
+- `createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = () => Date.now() })`
 
 ### `src/server/fileStorage.js`
 Exports

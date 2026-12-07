@@ -8,6 +8,7 @@ import { EventProvider } from "@jskit-ai/kernel/server/runtime";
 import { RealtimeProvider } from "../../src/server/RealtimeProvider.js";
 import { createDatabaseFanout } from "../../src/server/realtimeFanout.js";
 import realtimeDeliveries from "../../migrations/realtime_deliveries.cjs";
+import { countStatements, elapse } from "./fanoutStatements.js";
 
 // Two servers of one application, each its own runtime and HTTP server, sharing one database and no Redis, as several
 // copies behind a router without sticky routing run. A browser's socket reaches one of them only.
@@ -91,12 +92,16 @@ async function afterMarker(server, ...sockets) {
 
 const named = (received, name) => received.filter((value) => value === name).length;
 
+const ENVELOPE = Object.freeze({ eventName: "item.changed", payload: {}, targets: { broadcastAllClients: false, rooms: ["user:1"] } });
+
+const countRows = async (knex) => Number((await knex("realtime_deliveries").count({ count: "*" }).first()).count);
+
 /**
  * The cross-server delivery cases, on the database `openDatabase` gives: a Knex of the test's own, emptied after it.
  * @param {(context: import("node:test").TestContext) => Promise<import("knex").Knex>} openDatabase
  * @param {{ skip?: string | false, laterCommits?: boolean, notifies?: boolean }} [options] `laterCommits` where ids
  *   can commit out of order (MySQL, MariaDB and PostgreSQL, not SQLite's single writer); `notifies` where NOTIFY wakes
- *   the other servers at once (PostgreSQL), long before their five-second timer would read.
+ *   the other servers at once (PostgreSQL), which read the table only when woken.
  */
 function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = true, notifies = false } = {}) {
   async function openServers(t, count) {
@@ -120,7 +125,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
       await first.publish({ userId: 1 }, "item.changed");
       await first.publish("all_clients", "secret.changed");
       await afterMarker(first, ...sockets);
-      if (notifies) assert.ok(Date.now() - startedAt < 4_000, "NOTIFY woke the other server before its timer read");
+      if (notifies) assert.ok(Date.now() - startedAt < 4_000, "NOTIFY woke the other server at once");
       assert.equal(named(aliceOnSecond.received, "item.changed"), 1, "Alice's socket on the other server gets it once");
       assert.equal(named(aliceOnFirst.received, "item.changed"), 1, "Alice's socket on the publishing server gets it once");
       assert.equal(named(bobOnSecond.received, "item.changed"), 0, "Bob is outside Alice's room on the other server");
@@ -182,31 +187,72 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
       }
     });
 
-  test("events older than two minutes are deleted, so the table holds only recent ones", { skip }, async (t) => {
+  test("a publish deletes the events older than two minutes, at most once every 30 seconds", { skip }, async (t) => {
     const knex = await openDatabase(t);
     await realtimeDeliveries.up(knex);
-    let clock = 1_000_000;
-    const now = () => clock;
-    const envelope = { eventName: "item.changed", payload: {}, targets: { broadcastAllClients: false, rooms: ["user:1"] } };
-    const publisher = createDatabaseFanout({ database: { knex }, logger, now });
-    await publisher.publish(envelope);
-    await publisher.publish(envelope);
-    clock += 60_000;
-    await publisher.publish(envelope);
-    clock += 61_000;
+    const clock = { at: 1_000_000 };
+    const statements = countStatements(knex);
+    const publisher = createDatabaseFanout({ database: { knex }, logger, now: () => clock.at });
+    // Each publish's delete, which runs beside it, has ended before the next publish.
+    const publish = async () => {
+      await publisher.publish(ENVELOPE);
+      await statements.settled();
+    };
+    await publish();
+    await publish();
+    clock.at += 60_000;
+    await publish();
+    clock.at += 61_000;
     const received = [];
-    const reader = createDatabaseFanout({ database: { knex }, logger, now });
+    const reader = createDatabaseFanout({ database: { knex }, logger, now: () => clock.at });
     await reader.start(async (value) => { received.push(value); });
     try {
-      const deadline = Date.now() + 10_000;
-      while ((await knex("realtime_deliveries").count({ count: "*" }).first()).count > 1 && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      }
-      assert.equal(Number((await knex("realtime_deliveries").count({ count: "*" }).first()).count), 1,
-        "the two events published more than two minutes ago are deleted, the later one kept");
+      await statements.settled();
       assert.deepEqual(received, [], "a server that starts reads none of the events stored before it");
+      await publish();
+      assert.equal(await countRows(knex), 2, "the two events published more than two minutes ago are deleted, the later ones kept");
+      clock.at += 10_000;
+      await publish();
+      assert.equal(statements.deletes(), 3,
+        "the first publish, the one 60 s later and the one 61 s after that delete; the one 10 s after the last does not");
     } finally {
       await reader.stop();
+    }
+  });
+
+  test("an idle server deletes nothing over a minute, and reads the table only where nothing wakes it", { skip }, async (t) => {
+    const knex = await openDatabase(t);
+    await realtimeDeliveries.up(knex);
+    const clock = { at: 1_000_000 };
+    const statements = countStatements(knex);
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const server = createDatabaseFanout({ database: { knex }, logger, now: () => clock.at });
+    await server.start(async () => {});
+    // PostgreSQL's channel is the whole database's, and other test files publish in schemas of their own: a
+    // notification of theirs wakes this server too, and is counted here.
+    const overheard = notifies ? await knex.client.acquireConnection() : null;
+    let notifications = 0;
+    overheard?.on("notification", () => { notifications += 1; });
+    await overheard?.query("LISTEN jskit_realtime_deliveries");
+    try {
+      await statements.settled();
+      statements.reset();
+      await elapse(t, clock, statements, 60_000);
+      assert.equal(statements.deletes(), 0, "nothing is deleted while nothing is published");
+      if (notifies) {
+        assert.ok(statements.reads() <= notifications,
+          `NOTIFY wakes the server, so it reads only when notified (${statements.reads()} reads, ${notifications} notifications)`);
+      } else {
+        assert.equal(statements.reads(), 120, "the server reads every 500 ms");
+      }
+    } finally {
+      if (overheard) {
+        await overheard.query("UNLISTEN jskit_realtime_deliveries");
+        await knex.client.releaseConnection(overheard);
+      }
+      await server.stop();
+      // Before the after hooks, so the pool's own interval is cleared for real when the database closes.
+      t.mock.timers.reset();
     }
   });
 }

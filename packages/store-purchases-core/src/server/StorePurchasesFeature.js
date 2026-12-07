@@ -19,7 +19,7 @@ import { readStoreSettings } from "./storeSettings.js";
 function storesFromSettings(settings, appEnv) {
   return {
     apple: settings.apple ? createAppleStore({ settings: settings.apple, onlineChecks: appEnv === "production" }) : null,
-    google: settings.google ? createPlayStore({ settings: settings.google, fetchImpl: globalThis.fetch, now: Date.now }) : null
+    google: settings.google ? createPlayStore({ settings: settings.google, fetchImpl: globalThis.fetch, now: () => Date.now() }) : null
   };
 }
 
@@ -66,7 +66,7 @@ const StorePurchasesFeature = defineFeature({
       events,
       logger,
       systemOptions: Object.freeze({ context: systemContext("record, grant and take back store purchases for the account each one credits") }),
-      now: Date.now
+      now: () => Date.now()
     });
     registerStorePurchaseRoutes(http.router);
     registerStoreNotificationRoutes(http.router, { storePurchases });

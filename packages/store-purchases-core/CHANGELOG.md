@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - `@jskit-ai/payments-core` is an optional peer: an app that provides `store-purchases.billing` with its own money no longer gets payments-core installed, nor its migrations and providers. An app that grants into payments-core installs it itself.
 - Its migrations declare `"after": ["@jskit-ai/users-core"]`: `store_purchases_intents` creates a key to `users` with its table, and ran before users-core created it on a new database (path order), which MySQL and PostgreSQL refuse.
 - A Google Play notification is believed only when its push token was issued to the push subscription's own account, with its email verified: `STORE_GOOGLE_NOTIFICATION_SERVICE_ACCOUNT`, else the Play service account's `client_email`. Before, any Google-signed token for the audience passed, and Google signs one for any service account that asks, so a forged voided-purchase notification could take a grant back.

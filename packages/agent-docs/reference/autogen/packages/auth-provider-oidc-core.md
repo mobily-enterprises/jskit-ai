@@ -18,7 +18,7 @@ Use this on demand; do not load the full index at startup.
 Exports
 - `BACKCHANNEL_LOGOUT_EVENT`
 - `BackchannelLogoutError`
-- `createBackchannelLogout({ config, store, issuer, fetchImpl = globalThis.fetch, now = Date.now })`
+- `createBackchannelLogout({ config, store, issuer, fetchImpl = globalThis.fetch, now = () => Date.now() })`
 
 ### `src/server/lib/config.js`
 Exports
@@ -44,7 +44,7 @@ Exports
 
 ### `src/server/lib/issuer.js`
 Exports
-- `createIssuerClient({ config, store, logger, fetchImpl = globalThis.fetch, now = Date.now })`
+- `createIssuerClient({ config, store, logger, fetchImpl = globalThis.fetch, now = () => Date.now() })`
 - `registrationMetadata(origin, appName)`
 Local functions
 - `unreachable(error, logger)`
@@ -67,7 +67,7 @@ Local functions
 ### `src/server/lib/service.js`
 Exports
 - `SESSION_COOKIE`
-- `createOidcAuthService({ config, store, issuer, profileProjector, logger, now = Date.now })`
+- `createOidcAuthService({ config, store, issuer, profileProjector, logger, now = () => Date.now() })`
 Local functions
 - `sha256(value)`
 - `cookiesOf(request)`
@@ -82,7 +82,7 @@ Local functions
 Exports
 - `OIDC_CLIENT_INFRASTRUCTURE_TABLES`
 - `TABLES`
-- `createOidcStore({ database, profiles, now = Date.now })`
+- `createOidcStore({ database, profiles, now = () => Date.now() })`
 - `type OidcKnownUsers`
 Local functions
 - `toDate(value)`
@@ -94,7 +94,7 @@ Local functions
 ### `src/server/lib/transactionCookie.js`
 Exports
 - `TRANSACTION_COOKIE`
-- `createTransactionSealer({ secret, now = Date.now })`
+- `createTransactionSealer({ secret, now = () => Date.now() })`
 - `transactionCookieOptions(secure, maxAge = TRANSACTION_TTL_SECONDS)`
 Local functions
 - `transactionKey(secret)`

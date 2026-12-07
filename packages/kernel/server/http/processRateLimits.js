@@ -8,7 +8,7 @@ const WINDOW_LIMIT = 5000;
  * first forgets the windows at the front that have ended, and the oldest while the process holds WINDOW_LIMIT.
  * @param {{ now?: () => number }} [options]
  */
-function createProcessRateLimits({ now = Date.now } = {}) {
+function createProcessRateLimits({ now = () => Date.now() } = {}) {
   /** @type {Map<string, { hits: number, endsAt: number }>} */
   const windows = new Map();
 

@@ -35,7 +35,7 @@ function providerUnavailable(error) {
  *   `topUps` as `offer`, and `credit`, the application's function that adds a paid top-up to its own balance.
  * @param {() => number} [dependencies.clock]
  */
-function createPaymentCheckoutService({ adapter, store, payments, merchantScope, returnUrl, authorize, appEnv, topUps, clock = Date.now }) {
+function createPaymentCheckoutService({ adapter, store, payments, merchantScope, returnUrl, authorize, appEnv, topUps, clock = () => Date.now() }) {
   // readable-check: allow method-probe - input validation: the application passes its billable-subject authorization
   if (typeof authorize !== "function") throw new TypeError("Supply the application's billable-subject authorization function.");
   if (!APP_ENVIRONMENTS.includes(appEnv)) throw new TypeError("Supply appEnv, the application's APP_ENV: appEnvironment(env).");

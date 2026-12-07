@@ -145,7 +145,7 @@ const MobileCapacitorClientProvider = defineProvider({
       onNativeUpdateRequired: () => {
         updateRequired.value = true;
       },
-      now: Date.now,
+      now: () => Date.now(),
       logger: console
     });
     const restoreFetch = installCapacitorAwareGlobalFetch({

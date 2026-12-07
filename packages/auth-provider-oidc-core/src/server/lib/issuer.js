@@ -43,7 +43,7 @@ function unreachable(error, logger) {
  * @param {import("openid-client").CustomFetch} [dependencies.fetchImpl] The fetch every issuer request uses.
  * @param {() => number} [dependencies.now]
  */
-function createIssuerClient({ config, store, logger, fetchImpl = globalThis.fetch, now = Date.now }) {
+function createIssuerClient({ config, store, logger, fetchImpl = globalThis.fetch, now = () => Date.now() }) {
   const issuerUrl = config.issuer ? new URL(config.issuer) : null;
   const insecure = Boolean(issuerUrl && issuerUrl.protocol === "http:" && isLoopbackHostname(issuerUrl.hostname));
   const requestOptions = {

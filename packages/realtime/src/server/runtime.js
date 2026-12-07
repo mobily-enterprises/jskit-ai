@@ -347,7 +347,12 @@ async function closeSocketIoRedisConnections({ pubClient, subClient }) {
   }
 }
 
+// The tables realtime keeps outside table resources (its migration's `realtime_deliveries`, the queue that carries
+// events between servers), for an app test's expectEveryTableOwned infrastructureTables.
+const REALTIME_INFRASTRUCTURE_TABLES = Object.freeze(["realtime_deliveries"]);
+
 export {
+  REALTIME_INFRASTRUCTURE_TABLES,
   createSocketIoServer,
   closeSocketIoServer,
   REDIS_URL_ENV_KEY,

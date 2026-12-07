@@ -55,6 +55,6 @@ On an iPhone: ask Siri each phrase, run each from the Shortcuts app, find them i
 
 ## Packaged source
 
-- Owner: `@jskit-ai/mobile-capacitor@0.2.87`
+- Owner: `@jskit-ai/mobile-capacitor@0.2.88`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/mobile-capacitor/patterns/ios-app-intents/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/mobile-capacitor/patterns/ios-app-intents/example)

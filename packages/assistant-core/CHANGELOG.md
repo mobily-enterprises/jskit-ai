@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - The API provider replays an earlier turn's recorded application action results, and a check's carry-on its own steps, as the model read them, no longer cut past 6,000 characters (`clipOldResult`, removed from `@jskit-ai/agent`), so the prompt cache matches them.
 - `createServiceToolCatalog(actions, { logger })` logs each tool call's server fault (a 5xx) at error level as "Assistant tool call failed", with its tool, action id, code, status and the error itself; the model is still told only "Tool call failed.", and a refusal (4xx) is not logged. Without a logger nothing changes. Before, such a failure left no server log line at all.
 - A query action whose own execution fails, whatever its status (an `AppError(503, "Web search is not set up.")`, a provider outage behind a read), is a known outcome (#507): the service tool catalogue's failure result says `changedNothing: true`, from the action's declared kind, so the call is recorded complete, the model gets the error and the turn goes on. It ended the turn with "The application operation did not return a verified result." (`conversation_tool_outcome_unknown`), though a query changes nothing. A command's 5xx keeps that unknown outcome.

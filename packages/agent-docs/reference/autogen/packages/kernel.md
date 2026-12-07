@@ -957,7 +957,7 @@ Local functions
 
 ### `server/http/processRateLimits.js`
 Exports
-- `createProcessRateLimits({ now = Date.now } = {})`
+- `createProcessRateLimits({ now = () => Date.now() } = {})`
 
 ### `server/http/redirectHosts.js`
 Exports

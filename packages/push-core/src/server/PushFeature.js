@@ -32,7 +32,7 @@ const PushFeature = defineFeature({
    * @param {(reason: string) => object} capabilities.systemContext
    */
   setup({ env, events, http, logger, resources, systemContext }) {
-    const { senders, vapidPublicKey, close } = createPushSenders({ env, fetchImpl: globalThis.fetch, now: Date.now });
+    const { senders, vapidPublicKey, close } = createPushSenders({ env, fetchImpl: globalThis.fetch, now: () => Date.now() });
     const push = createPush({
       devices: createDeviceRegistry({ pushDevices: resources.pushDevices }),
       settings: createPushSettings({ pushSettings: resources.pushSettings }),
@@ -41,7 +41,7 @@ const PushFeature = defineFeature({
       environment: appEnvironment(env),
       logger,
       systemOptions: Object.freeze({ context: systemContext("send notifications to people's devices and move a device to the person signed in on it") }),
-      now: Date.now,
+      now: () => Date.now(),
       close
     });
     registerPushRoutes(http.router);

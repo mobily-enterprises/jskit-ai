@@ -64,7 +64,7 @@ async function grant(tx, { reference: id, units: quantity, expiresAt }, now) {
  * @param {import("./types.js").PaymentConfiguration} dependencies.configuration
  * @param {() => number} [dependencies.clock]
  */
-function createPaymentService({ store, configuration, clock = Date.now }) {
+function createPaymentService({ store, configuration, clock = () => Date.now() }) {
   // readable-check: allow method-probe - input validation: the application passes its own payment store
   if (typeof store?.withAccount !== "function" || typeof store?.inspect !== "function") {
     throw new TypeError(

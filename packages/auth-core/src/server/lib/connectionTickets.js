@@ -15,7 +15,7 @@ const PURPOSES = Object.freeze(["events", "socket"]);
  * @param {{ now?: () => number }} [options]
  * @returns {import("../types.js").ConnectionTicketStore}
  */
-function createMemoryTicketStore({ now = Date.now } = {}) {
+function createMemoryTicketStore({ now = () => Date.now() } = {}) {
   const tickets = new Map();
 
   function put(ticket, entry) {
@@ -42,7 +42,7 @@ function createMemoryTicketStore({ now = Date.now } = {}) {
  * Tickets kept in `store`: a shared one (`auth.connection-tickets`) for several servers, or createMemoryTicketStore().
  * @param {{ store: import("../types.js").ConnectionTicketStore, now?: () => number }} options
  */
-function createConnectionTickets({ store, now = Date.now }) {
+function createConnectionTickets({ store, now = () => Date.now() }) {
   const tickets = store;
 
   /**

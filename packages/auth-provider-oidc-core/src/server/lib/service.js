@@ -93,7 +93,7 @@ function buildResult(identity, { session = null, appProfile = null } = {}) {
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
  * @param {() => number} [dependencies.now]
  */
-function createOidcAuthService({ config, store, issuer, profileProjector, logger, now = Date.now }) {
+function createOidcAuthService({ config, store, issuer, profileProjector, logger, now = () => Date.now() }) {
   const sealer = createTransactionSealer({ secret: config.sessionSecret, now });
   const secureCookies = config.isStagingOrProduction;
   // Staging and production sessions use a host-only __Host- cookie, like the other providers.

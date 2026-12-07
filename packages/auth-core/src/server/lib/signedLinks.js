@@ -10,7 +10,7 @@ const MAX_TTL_SECONDS = 60 * 60;
 const LINK_PARAM = "jskit_link";
 
 /** @param {{ secret: string, now?: () => number }} options */
-function createSignedLinks({ secret, now = Date.now }) {
+function createSignedLinks({ secret, now = () => Date.now() }) {
   function signature(payload) {
     return createHmac("sha256", secret).update(payload).digest("base64url");
   }

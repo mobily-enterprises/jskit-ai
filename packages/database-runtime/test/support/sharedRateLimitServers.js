@@ -146,4 +146,4 @@ async function proveEndedWindowsRestartAndAreDeleted(knex) {
   assert.equal(await rateLimits.deleteExpired(), 0, "a window still open is kept");
 }
 
-export { proveAlternatingHitsShareOneCount, proveConcurrentHitsCountExactly, proveEndedWindowsRestartAndAreDeleted };
+export { migrateDeclaredTables, proveAlternatingHitsShareOneCount, proveConcurrentHitsCountExactly, proveEndedWindowsRestartAndAreDeleted };

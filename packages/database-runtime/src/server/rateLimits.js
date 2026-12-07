@@ -25,7 +25,7 @@ function toBucketKey(bucket) {
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
  * @param {() => number} [dependencies.now]
  */
-function createDatabaseRateLimits({ knex, logger, now = Date.now }) {
+function createDatabaseRateLimits({ knex, logger, now = () => Date.now() }) {
   const returnsRows = detectDialectFromClient(knex) !== "mysql";
   let timer = null;
   let cleanup = Promise.resolve();

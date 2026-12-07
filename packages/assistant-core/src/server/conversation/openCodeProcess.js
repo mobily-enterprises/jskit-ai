@@ -475,7 +475,7 @@ export async function readOpenCodeZenModelIds({
   fetchImpl = globalThis.fetch,
   timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS,
   wait = delay,
-  now = Date.now
+  now = () => Date.now()
 } = {}) {
   if (typeof fetchImpl !== "function") {
     throw new TypeError("OpenCode Zen catalogue reads require fetch().");

@@ -24,7 +24,7 @@ const UploadsNativeSourceProvider = defineProvider({
       fileUrl: mobile.fileUrl,
       // readable-check: allow no-raw-network - platform object: it reads a file the phone's plugin left on the device (mobile.fileUrl), never the server
       fetchImpl: (url) => globalThis.fetch(url),
-      now: Date.now
+      now: () => Date.now()
     }));
     return {};
   }

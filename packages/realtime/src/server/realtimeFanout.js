@@ -5,15 +5,24 @@ import { randomUUID } from "node:crypto";
 const DELIVERIES_TABLE = "realtime_deliveries";
 // PostgreSQL's notification channel: one per database, whatever schema the table is in.
 const WAKE_CHANNEL = "jskit_realtime_deliveries";
-// How often a server reads the events published since the last it read: on PostgreSQL a NOTIFY wakes it at once, so
-// the timer only catches a notification its listening connection missed.
+// The server's timer. MySQL, MariaDB and SQLite read the events published since the last read on each. On PostgreSQL,
+// where a NOTIFY wakes the server at once, it reads only while an id a later one passed is still awaited, and
+// otherwise sends nothing: a notification to a listening connection is not lost, and the next read by id catches up.
 const POLL_MS = 500;
-const POSTGRES_POLL_MS = 5_000;
+// While PostgreSQL's LISTEN fails, how often the server tries it again, reading the events on each try meanwhile.
+const LISTEN_RETRY_MS = 5_000;
+// A listening connection that has heard nothing for this long is asked whether an event newer than the last one read
+// exists: a connection that died silently is replaced instead of waiting unheard (one that gets no answer within the
+// timeout is ended), and an event whose NOTIFY never went out (its publisher stopped between its insert and its
+// notify) is read, in the same one statement a minute.
+const LISTENER_CHECK_MS = 60_000;
+const LISTENER_CHECK_TIMEOUT_MS = 10_000;
 const PAGE_SIZE = 200;
 // An id taken by an insert that has not committed yet is read for this long after a later id was read, then given up:
 // a publish's insert commits on its own, within milliseconds, unless it failed.
 const LATE_COMMIT_MS = 10_000;
-// Events are kept two minutes, longer than any server takes to read them, and deleted by the created_at index.
+// Events are kept two minutes, longer than any server takes to read them, and deleted by the created_at index when a
+// server publishes, at most once every PRUNE_EVERY_MS: a database nobody publishes to gains no rows to delete.
 const RETENTION_MS = 120_000;
 const PRUNE_EVERY_MS = 30_000;
 
@@ -26,14 +35,15 @@ const PRUNE_EVERY_MS = 30_000;
  * read, a page at a time, so a read costs the events it reads, never the stored history, and starts after the last
  * event stored when it started. An id that a later one passed before it committed is read again until it commits, or
  * LATE_COMMIT_MS later; each event is handed over once. A server skips its own events, which it delivered as it
- * published them. PostgreSQL wakes the servers with NOTIFY; MySQL, MariaDB and SQLite read every POLL_MS.
+ * published them. PostgreSQL wakes the servers with NOTIFY, and a server reads after each LISTEN; MySQL, MariaDB and
+ * SQLite read every POLL_MS. A publish deletes the events older than RETENTION_MS, at most once every PRUNE_EVERY_MS.
  * @param {object} dependencies
  * @param {import("@jskit-ai/database-runtime/server/types").RuntimeDatabase} dependencies.database The application's
  *   database (`runtime.database`).
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
  * @param {() => number} [dependencies.now]
  */
-function createDatabaseFanout({ database, logger, now = Date.now }) {
+function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
   const { knex } = database;
   const origin = randomUUID();
   const postgres = knex.client.config.client === "pg";
@@ -45,17 +55,40 @@ function createDatabaseFanout({ database, logger, now = Date.now }) {
   let lastPrunedAt = 0;
   let timer = null;
   /** @type {Promise<void> | null} */
+  let ticking = null;
+  /** @type {Promise<void> | null} */
   let reading = null;
   let readAgain = false;
   let failing = false;
   let stopped = true;
   /** PostgreSQL's listening connection, taken from the pool for as long as the server runs. */
   let listener = null;
+  let lastListenedAt = 0;
+  /** When the listening connection last showed it was alive: its LISTEN, a notification or an answered check. */
+  let lastHeardAt = 0;
+  /** @type {Promise<void> | null} */
+  let checking = null;
+  /** @type {Promise<void> | null} */
+  let pruning = null;
+
+  async function prune(at) {
+    try {
+      await knex(DELIVERIES_TABLE).where("created_at", "<", at - RETENTION_MS).delete();
+    } catch (error) {
+      logger.warn({ error }, "Realtime could not delete its old events; a publish 30 seconds later tries again.");
+    }
+  }
 
   /** @param {DeliveryEnvelope} envelope */
   async function publish(envelope) {
-    await knex(DELIVERIES_TABLE).insert({ origin, envelope: JSON.stringify(envelope), created_at: now() });
+    const at = now();
+    await knex(DELIVERIES_TABLE).insert({ origin, envelope: JSON.stringify(envelope), created_at: at });
     if (postgres) await knex.raw("select pg_notify(?, '')", [WAKE_CHANNEL]);
+    // Beside the publish, not in it: on MySQL and MariaDB the delete can wait on the lock of another server's
+    // uncommitted insert.
+    if (pruning || at - lastPrunedAt < PRUNE_EVERY_MS) return;
+    lastPrunedAt = at;
+    pruning = prune(at).finally(() => { pruning = null; });
   }
 
   async function handOver(row) {
@@ -102,17 +135,10 @@ function createDatabaseFanout({ database, logger, now = Date.now }) {
     }
   }
 
-  async function prune(at) {
-    if (at - lastPrunedAt < PRUNE_EVERY_MS) return;
-    lastPrunedAt = at;
-    await knex(DELIVERIES_TABLE).where("created_at", "<", at - RETENTION_MS).delete();
-  }
-
   async function readOnce() {
     const at = now();
     await readLateCommits(at);
     await readNew(at);
-    await prune(at);
   }
 
   /** Reads what was published since the last read; a wake during a read reads again after it. */
@@ -145,9 +171,13 @@ function createDatabaseFanout({ database, logger, now = Date.now }) {
   }
 
   async function listen() {
+    lastListenedAt = now();
     const connection = await knex.client.acquireConnection();
     try {
-      connection.on("notification", wake);
+      connection.on("notification", () => {
+        lastHeardAt = now();
+        wake();
+      });
       connection.on("error", (error) => {
         logger.warn({ error }, "Realtime's PostgreSQL LISTEN connection failed; it listens again.");
         dropListener(connection);
@@ -155,21 +185,71 @@ function createDatabaseFanout({ database, logger, now = Date.now }) {
       connection.on("end", () => dropListener(connection));
       await connection.query(`LISTEN ${WAKE_CHANNEL}`);
       listener = connection;
+      lastHeardAt = now();
     } catch (error) {
       await knex.client.releaseConnection(connection);
       throw error;
     }
   }
 
-  async function tick() {
-    if (postgres && !listener) {
+  /**
+   * Asks the listening connection for an event newer than the last one read, and reads when there is one. A
+   * connection that fails or does not answer is ended (pg ends a connection with a statement in flight at once) and
+   * goes back to the pool, which discards it; the timer then listens again.
+   */
+  async function checkListener(connection) {
+    let timeout = null;
+    try {
+      await Promise.race([
+        connection.query(`SELECT id FROM ${DELIVERIES_TABLE} WHERE id > $1 LIMIT 1`, [lastId]).then((result) => {
+          if (result?.rows?.length) wake();
+        }),
+        new Promise((_resolve, reject) => {
+          timeout = setTimeout(() => reject(new Error("The LISTEN connection did not answer its check.")), LISTENER_CHECK_TIMEOUT_MS);
+        })
+      ]);
+      lastHeardAt = now();
+      return;
+    } catch (error) {
+      if (listener !== connection) return;
+      logger.warn({ error }, "Realtime's PostgreSQL LISTEN connection failed its check; it listens again.");
+    } finally {
+      clearTimeout(timeout);
+    }
+    await connection.end().catch(() => {});
+    dropListener(connection);
+  }
+
+  /** PostgreSQL's timer: listens again after a lost connection, reads awaited ids, and checks a quiet connection. */
+  async function tickPostgres() {
+    const at = now();
+    if (!listener) {
+      if (at - lastListenedAt < LISTEN_RETRY_MS) return;
       try {
         await listen();
       } catch (error) {
-        logger.warn({ error }, "Realtime could not LISTEN on PostgreSQL; it reads on its timer meanwhile.");
+        logger.warn({ error }, "Realtime could not LISTEN on PostgreSQL; it reads every 5 seconds meanwhile.");
       }
+      // What was published while the server was not listening.
+      wake();
+      return;
     }
-    wake();
+    if (lateRanges.length > 0) wake();
+    if (!checking && at - lastHeardAt >= LISTENER_CHECK_MS) {
+      lastHeardAt = at;
+      const connection = listener;
+      checking = checkListener(connection).finally(() => { checking = null; });
+    }
+  }
+
+  function tick() {
+    if (stopped) return;
+    if (!postgres) {
+      wake();
+      return;
+    }
+    if (ticking) return;
+    ticking = tickPostgres().finally(() => { ticking = null; });
   }
 
   /**
@@ -181,15 +261,23 @@ function createDatabaseFanout({ database, logger, now = Date.now }) {
     lastId = Number(latest?.id) || 0;
     receive = receiveEnvelope;
     stopped = false;
-    if (postgres) await listen();
-    timer = setInterval(tick, postgres ? POSTGRES_POLL_MS : POLL_MS);
+    if (postgres) {
+      await listen();
+      // What was published between reading the newest id and the LISTEN.
+      wake();
+    }
+    timer = setInterval(tick, POLL_MS);
     timer.unref();
   }
 
   async function stop() {
     stopped = true;
     clearInterval(timer);
+    await ticking;
+    // A check in flight ends within its timeout, and a connection that failed it is not sent UNLISTEN.
+    await checking;
     await reading;
+    await pruning;
     if (listener) {
       const connection = listener;
       listener = null;

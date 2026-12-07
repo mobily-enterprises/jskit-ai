@@ -58,8 +58,11 @@ last one it read and delivers each to its own sockets once, after the copy a
 browser is connected to authenticates and authorizes that socket
 (`authorizeEvent`) as it does for its own events. On PostgreSQL, `NOTIFY`
 wakes the copies at once, and each copy keeps one connection from its pool
-listening; on MySQL, MariaDB and SQLite each copy reads every 500 ms. Events
-are kept for two minutes. Run `npm run db:migrate` before starting the new
+listening: an idle copy reads nothing, and asks that connection once a minute
+for an event newer than the last it read, which also finds an event whose
+`NOTIFY` never went out. On MySQL, MariaDB and SQLite each copy reads every
+500 ms. Events older than two minutes are deleted when a copy publishes, at
+most once every 30 seconds. Run `npm run db:migrate` before starting the new
 version: a copy with a database refuses to start without the table. A copy
 without a database delivers only to its own browsers. Alternatively, every
 copy names the same Redis, which then carries the events and the table is

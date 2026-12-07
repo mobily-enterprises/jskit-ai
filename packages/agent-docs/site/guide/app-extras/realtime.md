@@ -261,7 +261,8 @@ Every server that shares the application's database delivers every server's
 events to its own browsers, with no extra setting: realtime writes each event
 to its `realtime_deliveries` table (its migration ships with
 `@jskit-ai/realtime`) and the other servers read it, on PostgreSQL woken by
-`NOTIFY`, elsewhere every 500 ms. Each receiving server checks its own sockets
+`NOTIFY` (an idle server asks its listening connection once a minute for an
+event it missed), elsewhere every 500 ms. Each receiving server checks its own sockets
 before delivering, as it does for its own events. Set `REALTIME_REDIS_URL` to
 the same Redis on every server to carry events through Redis instead, for
 example when the servers share no database or need lower latency on MySQL.

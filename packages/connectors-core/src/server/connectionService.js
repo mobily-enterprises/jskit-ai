@@ -74,7 +74,7 @@ function createConnectionService({
   authorize,
   executionMode = "application",
   fetchImpl = globalThis.fetch,
-  now = Date.now,
+  now = () => Date.now(),
   appEnv,
   logger = console
 }) {

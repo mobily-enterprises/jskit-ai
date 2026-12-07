@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - An address the issuer signs in is recorded as confirmed (`emailVerified: true`), as the provider already refuses one the issuer says is unconfirmed.
 - `accountStateOf` answers `AUTH_OPERATION_UNSUPPORTED`, as the other second-factor operations do.
 - `verifySecondFactorOf` answers `AUTH_OPERATION_UNSUPPORTED`, as the other second-factor operations do.

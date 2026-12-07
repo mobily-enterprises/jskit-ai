@@ -1549,7 +1549,7 @@ Exports
 - `openCodeConversationAgents({ sessionEnvironmentRegistry = "" } = {})`
 - `createOpenCodeConversationServer({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, stateDirectory, databasePath, sessionEnvironmentRegistry, connection, maxOutputTokens, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, readinessPollMs, signal })`
 - `createOpenCodeServerProcess({ command = "opencode", execution = createLocalConversationExecution(), env, workdir, privateRoot, directory = "", connections = [], port = 0, fetchImpl = globalThis.fetch, allowAttachmentDirectories = false, expectedVersion = OPENCODE_EXPECTED_VERSION, readinessTimeoutMs = OPENCODE_READY_TIMEOUT_MS, readinessPollMs = OPENCODE_READY_POLL_MS, onStarted = ignoreServerStart, onFailure = ignoreServerFailure, executionLimits, signal })`
-- `readOpenCodeZenModelIds({ fetchImpl = globalThis.fetch, timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS, wait = delay, now = Date.now } = {})`
+- `readOpenCodeZenModelIds({ fetchImpl = globalThis.fetch, timeoutMs = OPENCODE_ZEN_CATALOG_TIMEOUT_MS, wait = delay, now = () => Date.now() } = {})`
 - `readOpenCodeCatalog({ createServerProcess, privateRoot = "", workdir = "" } = {})`
 - `verifyOpenCodeApiKey({ apiKey = "", agentId = openCodeConversationAgent(), prepareCommand, modelId = "", modelProviderId = "", privateRoot = "", workdir = "" } = {})`
 - `OPENCODE_EXPECTED_VERSION`
@@ -2242,7 +2242,7 @@ Exports
 - `KEPT_RESULT_MILLISECONDS`
 - `RESULT_READ_ACTION_ID`
 - `RESULT_READ_TOOL`
-- `createToolResultParts({ maxResultBytes, now = Date.now })`
+- `createToolResultParts({ maxResultBytes, now = () => Date.now() })`
 Local functions
 - `pieceWidth(json, index, inString)`
 - `escapedBytes(json, index, width)`
