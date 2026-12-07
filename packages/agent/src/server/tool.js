@@ -14,7 +14,10 @@ export function createTool(definition) {
 
 /**
  * Tools as the model is offered them, by their key: the schema in the form the model is shown,
- * input checked against the original before `execute` runs.
+ * input checked against the original before `execute` runs. The call keeps the model's own
+ * arguments, in its own key order, as the next request and the transcript replay them: the parsed
+ * input (keys in the schema's order, defaults added) goes only to `execute`, so the prompt cache
+ * matches what the model wrote.
  */
 export function modelTools(tools = {}) {
   return Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, {
@@ -22,9 +25,9 @@ export function modelTools(tools = {}) {
     inputSchema: tool.parameters ? jsonSchema(tool.parameters) : jsonSchema(toolSchema(tool.inputSchema), {
       validate: (value) => {
         const checked = tool.inputSchema.safeParse(value);
-        return checked.success ? { success: true, value: checked.data } : { success: false, error: checked.error };
+        return checked.success ? { success: true, value } : { success: false, error: checked.error };
       }
     }),
-    execute: (input, context) => tool.execute(input, context)
+    execute: (input, context) => tool.execute(tool.parameters ? input : tool.inputSchema.parse(input), context)
   }]));
 }

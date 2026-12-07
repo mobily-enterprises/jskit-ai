@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MockLanguageModelV4 } from "ai/test";
-import { compactMessages, runLoop } from "../src/server/index.js";
+import { z } from "zod";
+import { chatModel, compactMessages, createTool, runLoop } from "../src/server/index.js";
 
 const USAGE = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -39,23 +40,46 @@ test("an omitted callback option takes its named default", async () => {
 });
 
 // A prompt cache reuses only an unchanged start, and the state note changes every turn (it
-// carries the time): ahead of the history it would leave the whole history uncached.
-test("from one turn to the next, the prompt starts with everything the previous turn sent except its note", async () => {
-  const model = answering("Hi there.");
+// carries the time): ahead of the history it would leave the whole history uncached. Replayed
+// as the model read and wrote it (the note in its place, the reasoning, the model's own argument
+// order, results as sent), the previous turn caches through its end.
+test("the next turn's request begins, byte for byte, with the previous turn's last request and its output", async () => {
+  const bodies = [];
+  const outputs = [
+    { reasoning_content: "They want the account named.", content: "",
+      tool_calls: [{ id: "call_1", type: "function", function: { name: "rename", arguments: '{"acknowledgement":"On it","name":"Ada"}' } }] },
+    { reasoning_content: "Renamed; say so.", content: "Renamed it to Ada." },
+    { reasoning_content: "Nothing to look up.", content: "Tomorrow is clear." }
+  ];
+  const fetch = async (_url, request) => {
+    bodies.push(JSON.parse(request.body));
+    const message = { role: "assistant", ...outputs[bodies.length - 1] };
+    return new Response(JSON.stringify({ id: `r${bodies.length}`, created: 0, model: "deepseek-v4-flash",
+      choices: [{ index: 0, message, finish_reason: message.tool_calls ? "tool_calls" : "stop" }],
+      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 } }), { headers: { "content-type": "application/json" } });
+  };
+  const model = chatModel({ apiKey: "test", model: "deepseek-v4-flash", baseURL: "http://deepseek.test", fetch });
+  const inputs = [];
+  // The schema lists the keys in another order than the model writes them, and adds a default.
+  const tools = { rename: createTool({ id: "rename", description: "Rename the account.",
+    inputSchema: z.object({ name: z.string(), acknowledgement: z.string(), loud: z.boolean().default(false) }),
+    execute: (input) => {
+      inputs.push(input);
+      return { renamed: true, log: "x".repeat(10000) };
+    } }) };
   const note = (time) => `Current state, from the system:\n- The time: ${time} UTC.`;
-  const first = await loop({ model, summary: "They asked about the weather.", state: note("10:00") });
-  const history = [{ role: "user", content: "Hello" }, ...first.transcript, { role: "user", content: "And tomorrow?" }];
-  await loop({ model, history, summary: "They asked about the weather.", state: note("10:10") });
+  const ask = (history, time) => loop({ model, tools, history, state: note(time), maxSteps: 5 });
 
-  const [before, after] = model.doGenerateCalls.map((call) => call.prompt);
-  const said = ({ role, content }) => ({ role, content });
-  assert.deepEqual(said(before.at(-1)), { role: "user", content: [{ type: "text", text: note("10:00") }] }, "The note is the last message");
-  assert.deepEqual(said(after.at(-1)), { role: "user", content: [{ type: "text", text: note("10:10") }] });
-  assert.deepEqual(after.slice(0, before.length - 1), before.slice(0, -1), "The next turn's prompt starts with the previous one, without its note");
-  assert.equal(before[0].role, "system");
-  assert.match(before[0].content, /They asked about the weather/u, "The summary stays in the system prompt");
-  assert.doesNotMatch(before[0].content, /The time:/u, "The note is not in the system prompt");
-  assert.deepEqual(after.slice(before.length - 1, -1).map((message) => message.role), ["assistant", "user"], "Then the previous reply and the new request");
+  const first = await ask([{ role: "user", content: "Rename me to Ada" }], "10:00");
+  await ask([{ role: "user", content: "Rename me to Ada" }, ...first.transcript, { role: "user", content: "And tomorrow?" }], "10:10");
+
+  assert.deepEqual(inputs, [{ name: "Ada", acknowledgement: "On it", loud: false }], "The tool still gets its parsed input");
+  const [, last, next] = bodies;
+  const output = { role: "assistant", content: outputs[1].content, reasoning_content: outputs[1].reasoning_content };
+  const replayed = JSON.stringify([...last.messages, output]).slice(0, -1);
+  assert.equal(JSON.stringify(next.messages).slice(0, replayed.length), replayed);
+  assert.equal(last.messages.find((message) => message.tool_calls).tool_calls[0].function.arguments, outputs[0].tool_calls[0].function.arguments, "The model's own arguments, within the turn too");
+  assert.equal(next.messages.at(-1).content, note("10:10"), "The new note is the last message");
 });
 
 test("the account of a reply that stopped early reads the person's request, not the state note", async () => {
@@ -103,6 +127,7 @@ test("a model asking for two tool calls a step ends, near its tool-call limit, w
   assert.deepEqual(model.doGenerateCalls.map(withheld), [false, false, true], "The third step withholds the tools");
   assert.match(lastText(model.doGenerateCalls[2]), /answer the person from what you have gathered/u);
   assert.match(lastText(model.doGenerateCalls[2]), /what you could not check/u);
+  assert.equal(result.transcript.at(-2).content, lastText(model.doGenerateCalls[2]), "The transcript keeps the note where the model read it");
   assert.equal(result.text, "Here is what I found, and what I could not check.");
   assert.equal(result.account, undefined);
   assert.equal(result.unfinished, undefined);

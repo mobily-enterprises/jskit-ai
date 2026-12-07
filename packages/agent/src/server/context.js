@@ -50,23 +50,6 @@ export function trimOldResults(messages, left = new Set(), limits = TURN_LIMITS)
     : message));
 }
 
-// An earlier turn's tool result, as later turns read it: past `OLD_RESULT_CHARS` it's cut, saying
-// so (a whole page or file isn't needed twice; the model can look again). The same cut every
-// time, so the prompt cache isn't disturbed.
-export const OLD_RESULT_CHARS = 6000;
-export function clipOldResult(message) {
-  if (message.role !== "tool" || !Array.isArray(message.content)) return message;
-  return {
-    ...message,
-    content: message.content.map((part) => {
-      if (part.type !== "tool-result") return part;
-      // readable-check: allow no-dual-shape - data: a tool result's output is { type, value } in model messages and the bare value in transcripts stored before that
-      const text = typeof part.output?.value === "string" ? part.output.value : JSON.stringify(part.output?.value ?? part.output ?? null);
-      return text.length > OLD_RESULT_CHARS ? { ...part, output: { type: "text", value: `${text.slice(0, OLD_RESULT_CHARS)}… [the rest of this result is no longer shown]` } } : part;
-    })
-  };
-}
-
 // The sizes above are for a window of about a million tokens. For a model with a smaller one
 // (`contextTokens`), each shrinks in proportion: when to summarise, how much is kept word for
 // word, where a long turn's old results give way and the last-resort cut.

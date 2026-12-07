@@ -1,6 +1,6 @@
 import { APICallError, defaultSettingsMiddleware, extractReasoningMiddleware, wrapLanguageModel } from "ai";
 import {
-  LEAKED_MARKUP, REASONING_EFFORT, TOOL_CALL_LIMIT, checkTexts, clipOldResult, compactMessages, createTool, reasoningAt, remindOnRepeat, reportsActions,
+  LEAKED_MARKUP, REASONING_EFFORT, TOOL_CALL_LIMIT, checkTexts, compactMessages, createTool, reasoningAt, remindOnRepeat, reportsActions,
   runLoop, stoppedShort, stripNotes, toolRecord, unsupportedClaims, windowLimits, withinBudget, withoutClosingWords, withoutMarkup
 } from "@jskit-ai/agent/server";
 import { AI_REASONING_EFFORTS } from "../../lib/providers/common.js";
@@ -80,7 +80,7 @@ const content = message => message.content?.length
 const providerCallId = id => id.replace(/^reply-\d+:/u, "");
 
 // A saved turn as model messages: the authored request, its recorded application
-// actions with their results (long old results cut, as the engine reads them), the answer.
+// actions with their results (as the model read them, so the prompt cache matches), the answer.
 function turnMessages(turn) {
   return [
     ...(turn.user ? [{ role: "user", content: content({ ...turn.user, text: conversationRequestText(turn.user) }) }] : []),
@@ -88,8 +88,8 @@ function turnMessages(turn) {
     ...(turn.metadata?.applicationTools || []).filter(call => call.result).flatMap(call => [
       { role: "assistant", content: [{ type: "tool-call", toolCallId: providerCallId(call.id), toolName: call.name,
         input: call.arguments ? JSON.parse(call.arguments) : {} }] },
-      clipOldResult({ role: "tool", content: [{ type: "tool-result", toolCallId: providerCallId(call.id), toolName: call.name,
-        output: { type: "json", value: toolOutput(call.result) } }] })
+      { role: "tool", content: [{ type: "tool-result", toolCallId: providerCallId(call.id), toolName: call.name,
+        output: { type: "json", value: toolOutput(call.result) } }] }
     ]),
     ...(turn.assistant ? [{ role: "assistant", content: turn.assistant.text }] : [])
   ];
@@ -408,7 +408,7 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
         check = name;
         await withdraw(name);
         const steps = withoutClosingWords(transcript);
-        const next = await pass([...messages, ...steps.map(clipOldResult), { role: "user", content: note }]);
+        const next = await pass([...messages, ...steps, { role: "user", content: note }]);
         ({ text, unfinished } = next);
         transcript = [...steps, ...next.transcript];
       }

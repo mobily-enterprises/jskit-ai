@@ -5,14 +5,14 @@
   },
   "release": {
     "packages": {
-      "@jskit-ai/agent": "0.1.9",
-      "@jskit-ai/agent-docs": "0.1.426",
-      "@jskit-ai/agent-runtime": "0.1.75",
+      "@jskit-ai/agent": "0.1.10",
+      "@jskit-ai/agent-docs": "0.1.427",
+      "@jskit-ai/agent-runtime": "0.1.76",
       "@jskit-ai/architecture-inspector": "0.1.50",
-      "@jskit-ai/assistant-core": "0.2.134",
-      "@jskit-ai/assistant-runtime": "0.2.147",
-      "@jskit-ai/assistant-voice": "0.2.147",
-      "@jskit-ai/assistant-voice-sherpa": "0.1.194",
+      "@jskit-ai/assistant-core": "0.2.135",
+      "@jskit-ai/assistant-runtime": "0.2.148",
+      "@jskit-ai/assistant-voice": "0.2.148",
+      "@jskit-ai/assistant-voice-sherpa": "0.1.195",
       "@jskit-ai/auth-core": "0.2.60",
       "@jskit-ai/auth-pass": "0.1.25",
       "@jskit-ai/auth-provider-local-core": "0.2.70",
@@ -33,7 +33,7 @@
       "@jskit-ai/database-runtime-postgres": "0.1.307",
       "@jskit-ai/http-runtime": "0.2.54",
       "@jskit-ai/http-web": "0.2.97",
-      "@jskit-ai/jskit-catalog": "0.2.178",
+      "@jskit-ai/jskit-catalog": "0.2.179",
       "@jskit-ai/kernel": "0.2.51",
       "@jskit-ai/material-web": "0.1.21",
       "@jskit-ai/mobile-capacitor": "0.2.86",
@@ -79,7 +79,7 @@
   "packages": [
     {
       "packageId": "@jskit-ai/agent",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "description": "A working agent loop on the AI SDK: reasoning on every step, retries, tools, room inside a long turn, checks on every reply and summaries for a 1M-token window. No tables.",
       "jskit": {
         "kind": "runtime",
@@ -118,7 +118,7 @@
     },
     {
       "packageId": "@jskit-ai/agent-runtime",
-      "version": "0.1.75",
+      "version": "0.1.76",
       "description": "Opt-in parts of the agent: its own tables (saved runs, goals, summaries, commands) and coding tools (files, commands in gVisor or a local process, to-do list, notes, goals, asking the person). PostgreSQL.",
       "jskit": {
         "kind": "runtime",
@@ -178,7 +178,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/agent": "0.1.9",
+          "@jskit-ai/agent": "0.1.10",
           "@jskit-ai/resource-core": "0.1.242",
           "zod": "^4.6.7"
         },
@@ -190,7 +190,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-core",
-      "version": "0.2.134",
+      "version": "0.2.135",
       "description": "Reusable assistant client/server/shared primitives without surface-specific routes or settings ownership.",
       "jskit": {
         "kind": "runtime",
@@ -356,7 +356,7 @@
           "@ai-sdk/perplexity": "^4.0.43",
           "@ai-sdk/togetherai": "^3.0.49",
           "@ai-sdk/xai": "^4.0.58",
-          "@jskit-ai/agent": "0.1.9",
+          "@jskit-ai/agent": "0.1.10",
           "@jskit-ai/resource-core": "0.1.242",
           "@openrouter/ai-sdk-provider": "^3.0.0",
           "ai": "^7.0.152",
@@ -374,7 +374,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-runtime",
-      "version": "0.2.147",
+      "version": "0.2.148",
       "description": "Capability-based assistant runtime with per-surface chat, transcripts, settings, and action tools.",
       "jskit": {
         "kind": "runtime",
@@ -480,7 +480,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/assistant-core": "0.2.134",
+          "@jskit-ai/assistant-core": "0.2.135",
           "@jskit-ai/resource-core": "0.1.242",
           "json-rest-schema": "^1.0.20"
         },
@@ -500,7 +500,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice",
-      "version": "0.2.147",
+      "version": "0.2.148",
       "description": "Duplex voice conversations with application-owned targets and authorization, and the speech service engine with its client.",
       "jskit": {
         "kind": "runtime",
@@ -546,7 +546,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/assistant-core": "0.2.134",
+          "@jskit-ai/assistant-core": "0.2.135",
           "ws": "^8.23.0"
         },
         "peerDependencies": {
@@ -559,7 +559,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice-sherpa",
-      "version": "0.1.194",
+      "version": "0.1.195",
       "description": "Optional native Sherpa speech engine and explicit model preparation for assistant voice.",
       "jskit": {
         "kind": "runtime",
@@ -597,7 +597,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/assistant-voice": "0.2.147",
+          "@jskit-ai/assistant-voice": "0.2.148",
           "sherpa-onnx-node": "1.13.6"
         }
       }
@@ -4824,7 +4824,7 @@
         "@jskit-ai/shell-web"
       ],
       "packageId": "@jskit-ai/assistant-runtime",
-      "packageVersion": "0.2.147",
+      "packageVersion": "0.2.148",
       "documentPath": "patterns/assistant-surface/PATTERN.md",
       "examplePath": "patterns/assistant-surface/example",
       "files": [
@@ -4859,7 +4859,7 @@
         "@jskit-ai/assistant-core"
       ],
       "packageId": "@jskit-ai/assistant-core",
-      "packageVersion": "0.2.134",
+      "packageVersion": "0.2.135",
       "documentPath": "patterns/model-sized-results/PATTERN.md",
       "examplePath": "patterns/model-sized-results/example",
       "files": [

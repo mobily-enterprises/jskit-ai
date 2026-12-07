@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SUMMARY_LIMITS as LIMITS, clipOldResult, cutPoint, estimateTokens, transcriptText } from "../src/server/index.js";
+import { SUMMARY_LIMITS as LIMITS, cutPoint, estimateTokens, transcriptText } from "../src/server/index.js";
 
 // Compaction's pure parts: where to cut, what the summariser reads, and how an earlier reply's tool
 // calls are replayed.
@@ -25,14 +25,14 @@ test("the summariser reads each message as a line, tool calls with their argumen
     { role: "assistant", content: [{ type: "text", text: "The page says hello." }] }
   ];
   // The model messages an app replays for "Open it" and the reply that answered it.
-  const history = [{ role: "user", content: "Open it" }, ...transcript.map(clipOldResult)];
+  const history = [{ role: "user", content: "Open it" }, ...transcript];
   const text = transcriptText(history);
   assert.match(text, /^Person: Open it$/mu);
   assert.match(text, /Bot used openWebPage\(\{"url":"https:\/\/example\.com"\}\)/u);
   assert.match(text, /Result of openWebPage: x{100}/u);
   assert.match(text, /^Bot: The page says hello\.$/mu);
   assert.ok(!text.includes("x".repeat(900)), "the summariser reads results shortened");
-  assert.ok(estimateTokens(history) > 1500 && estimateTokens(history) < 2000);
+  assert.ok(estimateTokens(history) > 5000 && estimateTokens(history) < 5500, "the replayed history counts the whole result");
   const named = transcriptText([{ role: "user", content: "Ada: what's next?" }, { role: "assistant", content: "Plan step 2." }, { role: "user", content: [{ type: "image", image: "data" }] }], { named: true });
   assert.equal(named, "Ada: what's next?\nBot: Plan step 2.\nPerson: [a picture]", "in a group, people's lines already say who");
 });

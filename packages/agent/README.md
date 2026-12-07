@@ -129,9 +129,8 @@ The instructions are the app's, but what was learned writing them belongs with t
 | Before a reply | if summarising fell behind, the reply **summarises first** instead of cutting (`compactMessages`) | past **550k** |
 | Last resort | if summarising fails, the oldest messages give way, **and the model is told** (`withinBudget`) | past **600k** |
 | Inside one turn | the oldest tool results become a one-line note ("run the tool again if you need it"), never the newest 20; once left out they stay out, so the cache keeps hitting (`trimOldResults`) | past **700k**, down to **500k** |
-| Old results in history | a long tool result from an earlier turn is clipped (`clipOldResult`) | 6,000 characters |
 | Each tool result | command output shows its first and last 8,000 characters; the **whole output is a file**; files are read in parts (`textPart`) | parts of 120,000 characters; whole outputs up to 16 MB |
-| The prompt's start | instructions, then summary, then history; the state note after the history, as the last message, so the next turn's prompt starts with everything this one sent except its note | 65–95% of input cached |
+| The prompt's start | instructions, then summary, then history; the state note after the history, as the last message. The returned transcript replays the turn as the model read and wrote it (the note in its place, the reasoning, the model's own tool arguments, results as sent), so the next turn's prompt starts with everything this turn's last request sent and the model's answer | 65–95% of input cached |
 
 ## 6. Keeping things in mind
 

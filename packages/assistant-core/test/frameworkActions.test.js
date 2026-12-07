@@ -102,7 +102,7 @@ const context = { actor: { id: "7" }, surface: "admin", workspace, workspaceSlug
     "workspace.members.manage", "workspace.members.invite", "workspace.invites.revoke"] };
 
 test("every account, workspace, console and assistant automation action has a contract or documented exclusion", () => {
-  assert.equal(specifications.length, 32);
+  assert.equal(specifications.length, 33);
   let direct = 0;
   for (const spec of specifications) {
     const assistant = spec.extensions?.assistant;

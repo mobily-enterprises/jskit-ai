@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import fsPromises, { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import fsPromises, { lstat, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -464,6 +464,11 @@ function zombieLeaderStat(text, threads) {
 test("a process whose main thread exited while its other threads run is identified and stopped, never taken as ended", linuxOnly, async (t) => {
   const { child, identity, owned } = await ownedLinuxGroup(t);
   const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve(signal)));
+  // Node starts its other threads only after spawning: until then the leader is the process's one thread.
+  for (const started = Date.now(); (await readdir(`/proc/${child.pid}/task`)).length < 2;) {
+    assert.ok(Date.now() - started < 5000, "the child Node process starts a second thread");
+    await delay(10);
+  }
   // Such a process's leader shows Z with its threads still counted, and its environment, the leader's memory released,
   // only to root (EACCES). Its other threads, in /proc/<pid>/task, run on with the process's environment.
   const asZombieLeader = (threads) => async (readFile, target, ...rest) => {

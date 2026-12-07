@@ -24,7 +24,9 @@ const CALLS_SPENT = "I reached the most tool calls I make in one go";
  * `history` is the conversation as model messages. The summary and any other system messages in it
  * go into the system prompt, after the instructions, in that order. The state note, which changes
  * every turn (it carries the time), is sent after the history as the last message, so the
- * provider's prompt cache keeps the whole history from one turn to the next.
+ * provider's prompt cache keeps the whole history from one turn to the next. The returned
+ * transcript replays the turn as the model read and wrote it (the note, the reasoning, the model's
+ * own tool arguments, the results as sent), so the next turn's prompt matches through its end.
  * Returns { text, transcript, unfinished?, account? }; `unfinished` (out of steps or time) means the
  * job can carry on from here, and `account` is the account the reply ends with, when it ends with
  * one, so a check that sends a reply back can leave the engine's own words alone. With `onText(text)` the reply streams: each step's words so far, as they
@@ -60,9 +62,10 @@ export async function runLoop({
   // the person's request from `conversation`.
   const sent = state ? [...conversation, { role: "user", content: state }] : conversation;
 
-  // Each step reports only its own messages; the run's transcript is all of them, in order.
+  // Each step reports only its own messages; the run's transcript is all of them, in order, after
+  // the state note they were generated after: replayed next turn, the prompt matches this one's.
   const done = [];
-  const generated = [];
+  const generated = state ? [{ role: "user", content: state }] : [];
   const left = new Set();
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), deadlineMs);
@@ -95,7 +98,9 @@ export async function runLoop({
         if (remaining > 0 && remaining >= widest) return trimmed === current ? {} : { messages: trimmed };
         // The calls left cannot cover another step like the widest so far: this one answers without tools.
         final = true;
-        return { toolChoice: "none", messages: [...trimmed, { role: "user", content: ANSWER_NOW }] };
+        // The note stays in the transcript, where the model read it.
+        generated.push({ role: "user", content: ANSWER_NOW });
+        return { toolChoice: "none", messages: [...trimmed, generated.at(-1)] };
       },
       onStepFinish: async (step) => {
         done.push(step);
@@ -175,16 +180,21 @@ function systemPrompt(model, parts) {
 }
 
 /**
- * A reply's stored transcript keeps its tool calls and results; reasoning and provider
- * bookkeeping are dropped.
+ * A reply's stored transcript replays what the model read and wrote: the state note, its reasoning
+ * (with the provider's options a reasoning part needs, such as Anthropic's signature), its tool calls
+ * and results. Other provider bookkeeping is dropped.
  */
 export function cleanTranscript(messages = []) {
   return messages.map((message) => ({
     role: message.role,
     content: Array.isArray(message.content)
-      ? message.content.filter((part) => part.type !== "reasoning").map(({ providerOptions, ...part }) => part)
+      ? message.content.map((part) => (part.type === "reasoning" ? part : withoutProviderOptions(part)))
       : message.content
   }));
+}
+
+function withoutProviderOptions({ providerOptions, ...part }) {
+  return part;
 }
 
 /**
