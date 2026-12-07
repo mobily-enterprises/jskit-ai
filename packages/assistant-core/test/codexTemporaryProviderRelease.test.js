@@ -126,6 +126,7 @@ test("a running Temporary turn keeps Codex; it stops a short idle after the turn
   // A history read while the turn runs must not release its process either.
   await f.commands.readCodexAppServerConversation("session-1", { conversationId: "chat-1", persistent: true });
   f.emit({ method: "turn/started", params: { threadId: "chat-1", turn: { id: "turn-2", status: "inProgress" } } });
+  // jskit-test: fixed-wait - past the fixture's 20 ms idle stop, in which the running turn's process must keep running
   await delay(80);
   assert.equal(f.runtime.running, true, "the running turn's process was stopped");
   assert.equal(f.runtime.stops, 0);
@@ -141,6 +142,7 @@ test("an active Temporary goal keeps Codex between its turns until the goal ends
   });
   f.emit({ method: "thread/goal/updated", params: { threadId: "chat-1", goal: { status: "active" } } });
   f.emit({ method: "turn/completed", params: { threadId: "chat-1", turn: { id: "turn-2", status: "completed" } } });
+  // jskit-test: fixed-wait - past the fixture's 20 ms idle stop, in which the active goal's process must keep running
   await delay(80);
   assert.equal(f.runtime.running, true, "the goal's process was stopped between its turns");
   f.emit({ method: "thread/goal/updated", params: { threadId: "chat-1", goal: { status: "complete" } } });

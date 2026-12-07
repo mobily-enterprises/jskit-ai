@@ -158,9 +158,12 @@ const message = serverMessage(error);          // translated, or the English sen
 const fieldMessages = fieldErrorMessages(error); // { field: text }
 ```
 
-To give the app's own errors codes, throw them with a code and params and add
-the app's English and translations to its vue-i18n messages under the key the
-code maps to:
+To give the app's own errors codes, throw them with a code and params, register
+the app's English with `registerJskitMessages` from `@jskit-ai/kernel/client`
+(a code is translated only when the English the server sent equals the English
+registered for it), and add the translations to its vue-i18n messages under the
+key the code maps to. English only in the vue-i18n messages translates nothing:
+the person sees the English the server sent.
 
 ```js
 throw new AppError(409, "That slug is taken.", { code: "app.project.slugTaken" });
@@ -187,6 +190,10 @@ const schema = {
 // en: { jskit: { app: { project: {
 //   nameRequired: "Name is required.", nameTooLong: "Use at most {max} characters." } } } }
 ```
+
+The app's English for these codes is registered with `registerJskitMessages`,
+as for its own errors above; a code whose English is not registered is shown as
+the English the server sent.
 
 The server still sends the English in `details.fieldErrors` and adds the code
 and params to `details.fieldErrorCodes`, so an untranslated app shows exactly

@@ -365,8 +365,10 @@ test("JSKIT's app guidance block links the guide and keeps only the rules no che
   // then 3,600, which the owner approved on 30 Nov for richer guidance rather than squeezing it, since the paragraph
   // on fixing a slow or failing suite (run it whole first, keep each file's and test's time, read that run, never run
   // a passed check again) came back after a cut to fit 3,000 had left only its link: 3,247 then, with about 10% to
-  // spare.
-  assert.ok(block.length <= 3600, `the block has ${block.length} characters`);
+  // spare. Then 3,800, for the two rules the owner asked every app's agent to read first: told to update JSKIT, run
+  // npm run jskit:update and move no JSKIT version by hand (28 Nov), and watch a long run's log, stopping a stalled
+  // process by the id it started rather than waiting on it (3 Dec): 3,755 with them.
+  assert.ok(block.length <= 3800, `the block has ${block.length} characters`);
 });
 
 test("the typed features guide's Running the checks names exactly what the foundations' verify runs, in its order", async () => {

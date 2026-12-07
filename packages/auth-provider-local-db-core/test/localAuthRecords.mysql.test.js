@@ -426,6 +426,7 @@ test("concurrent failed sign-ins for one email each count: find holds the email'
   // Each failure reads the count, waits as a password check does, then saves one more.
   const fail = () => backend.withTransaction(async (tx) => {
     const failures = await tx.signInFailures.find("guess@example.com");
+    // jskit-test: fixed-wait - the latency of the password check this stand-in simulates, between the read and the save
     await new Promise((resolve) => setTimeout(resolve, 20));
     return tx.signInFailures.save({ email: "guess@example.com", failures: failures.failures + 1, lastFailedAt: CREATED });
   });

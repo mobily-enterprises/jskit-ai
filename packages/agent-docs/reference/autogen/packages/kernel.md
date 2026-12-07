@@ -859,6 +859,7 @@ Exports
 - `attachDirectRequestActionExecutor`
 - `createCachedResponseSerializerFactory`
 - `createActionRouteScope`
+- `createProcessRateLimits`
 - `registerRedirectHosts`
 - `registerSecurityHeaders`
 - `resolveTrustedProxies`

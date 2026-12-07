@@ -65,6 +65,11 @@
     "vuetify": "^4.3.0"
   },
   "description": "Web shell layout runtime with outlet-based placement contributions.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/shell-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

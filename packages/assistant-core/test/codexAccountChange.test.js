@@ -210,7 +210,11 @@ test("a stale Codex runtime is retired after its turn completes and its paused g
   busy = false;
   notificationTask.resolve();
   for (const callback of subscribers) callback({ method: "turn/completed", params: { threadId: "thread-1" } });
-  await new Promise(resolve => setTimeout(resolve, 20));
+  // The idle runtime retires, then the goal continues: wait for that last step.
+  for (const deadline = Date.now() + 2_000; !calls.includes("continue:session-1:thread-1");) {
+    assert.ok(Date.now() < deadline, `the goal never continued after the turn completed: ${calls.join(", ")}`);
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
   assert.deepEqual(calls.slice(-3), ["retire:runtime:/old:idle", "context:project-a", "continue:session-1:thread-1"]);
   assert.equal(subscribers.size, 0, "A retired runtime leaves no observer behind");
 });

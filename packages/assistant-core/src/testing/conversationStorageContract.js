@@ -64,6 +64,27 @@ async function verifyRevisions(storage, scope) {
   await assert.rejects(changes(-2), TypeError);
 }
 
+/**
+ * When the storage keeps turn leases (readTurnLease and writeTurnLease), as a storage several servers share must: a
+ * conversation starts with none, a write is saved only over the version it names (0 for none) and saves the next one,
+ * exactly one of two writes over one version is saved, and leases stay scoped and detached.
+ */
+async function verifyTurnLeases(storage, scope, other) {
+  // readable-check: allow method-probe - optional operation: only a storage that keeps turn leases has them checked
+  if (typeof storage.readTurnLease !== "function" || typeof storage.writeTurnLease !== "function") return;
+  assert.equal(await storage.readTurnLease(scope), null, "A conversation starts without a turn lease.");
+  assert.equal(await storage.writeTurnLease(scope, 0, { holder: "turn-a", expiresAt: 1 }), true, "The first lease is written over version 0.");
+  assert.equal(await storage.writeTurnLease(scope, 0, { holder: "turn-b", expiresAt: 2 }), false, "A write over a version no longer saved writes nothing.");
+  assert.deepEqual(await storage.readTurnLease(scope), { version: 1, lease: { holder: "turn-a", expiresAt: 1 } });
+  const written = await Promise.all([storage.writeTurnLease(scope, 1, { holder: "turn-c" }), storage.writeTurnLease(scope, 1, { holder: "turn-d" })]);
+  assert.equal(written.filter(Boolean).length, 1, "Of two writes over one version, exactly one is saved.");
+  const saved = await storage.readTurnLease(scope);
+  assert.equal(saved.version, 2);
+  saved.lease.holder = "client edit";
+  assert.notEqual((await storage.readTurnLease(scope)).lease.holder, "client edit", "Reads must be detached snapshots.");
+  assert.equal(await storage.readTurnLease(other), null, "Turn leases must remain scoped.");
+}
+
 /** Run against an app's isolated adapter fixture; never point this at production data. */
 export async function verifyConversationStorageContract(storage, { runtime = false } = {}) {
   const transcript = createConversationTranscript({ storage, clock: () => new Date("2026-01-01T00:00:00Z") });
@@ -164,6 +185,7 @@ export async function verifyConversationStorageContract(storage, { runtime = fal
     assert.deepEqual(await storage.read(scope, transaction => transaction.readSummary()), summary,
       "Failed runtime writes must preserve the summary.");
     await verifyRevisions(storage, scope);
+    await verifyTurnLeases(storage, scope, other);
     // An answer keeps the withdrawn draft it replaced, and an answer that replaces it later carries only its own (in the
     // other scope, whose checks are done, so the first keeps the turns its callers count).
     const draft = { text: "I've booked Friday at ten.", check: "unsupported" };

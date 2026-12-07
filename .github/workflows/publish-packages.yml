@@ -1,5 +1,10 @@
 name: Publish Packages
 
+# npm trusted publishing: the publish job uploads every @jskit-ai package through this job's GitHub Actions OIDC
+# identity, with provenance, and no npm token exists in or is read by this workflow. Each package's trusted publisher
+# on npmjs.com names this repository, this file (publish-packages.yml) and the npm-publish environment. Run it from
+# main once the release commit (`jskit-release prepare`, committed and pushed) is on main and its Verify run passed:
+# `jskit-release publish --trusted-publishing` refuses any other commit, and commits and pushes nothing.
 on:
   workflow_dispatch:
     inputs:
@@ -12,12 +17,19 @@ on:
 permissions:
   contents: read
 
+# One publish at a time; a second waits rather than cancelling one mid-upload.
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
 env:
   npm_config_engine_strict: "true"
   npm_config_strict_allow_scripts: "true"
 
 jobs:
   browser-contracts:
+    # A release is published from main only.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # It runs every browser test spec, as verify's browser job does; 20 minutes, as there.
     timeout-minutes: 20
@@ -48,6 +60,15 @@ jobs:
   publish:
     needs: browser-contracts
     runs-on: ubuntu-latest
+    # The environment each package's npm trusted publisher names: only a job in it can publish, and its protection rules
+    # (required reviewers, say) gate every release.
+    environment: npm-publish
+    permissions:
+      contents: read
+      # jskit-release's CI gate reads the GitHub Actions runs of the commit it publishes.
+      actions: read
+      # npm trusted publishing: npm exchanges this job's OIDC token for a one-time publish credential.
+      id-token: write
     # The release source is verified as verify.yml's verify job verifies a commit: the data tests never skip, and each
     # MariaDB one makes and drops a database of its own beside TEST_DB_NAME on this server (check:ci refuses a step that
     # runs them without one).
@@ -65,10 +86,11 @@ jobs:
           --health-timeout=5s
           --health-retries=10
     steps:
+      # The exact commit the run was started on, detached: jskit-release refuses it unless it is still origin's main.
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -90,16 +112,20 @@ jobs:
           TEST_DB_NAME: jskit_data_test
         run: npm run verify
 
+      # Trusted publishing: no NPM_TOKEN or NODE_AUTH_TOKEN (jskit-release refuses either), and setup-node is given no
+      # registry-url, whose .npmrc would read NODE_AUTH_TOKEN. GH_TOKEN only lets the CI gate read this commit's runs:
+      # every GitHub Actions run on push of it must have passed, Verify's included.
       - name: Publish coordinated packages
         shell: bash
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          npm --version
           if [[ "${{ inputs.dry_run }}" == "true" ]]; then
-            npm run npm-publish:dry-run
+            npm run npm-publish:dry-run -- --trusted-publishing
           else
-            npm run npm-publish
+            npm run npm-publish -- --trusted-publishing
           fi
 
       - name: Verify published registry state

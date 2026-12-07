@@ -66,6 +66,11 @@
     "vuetify": "^4.3.0"
   },
   "description": "Reusable assistant client/server/shared primitives without surface-specific routes or settings ownership.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/assistant-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

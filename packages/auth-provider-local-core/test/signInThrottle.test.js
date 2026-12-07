@@ -6,7 +6,7 @@ import test from "node:test";
 import { createLocalAuthService, createLocalFileBackend } from "../src/server/lib/index.js";
 import { resolveLocalAuthConfig } from "../src/server/lib/config.js";
 import { localServiceOptions } from "../test-support/localService.js";
-import { exerciseSignInThrottle } from "../test-support/signInThrottleScenario.js";
+import { THROTTLE_ALONE_ENV, exerciseSignInThrottle } from "../test-support/signInThrottleScenario.js";
 
 const PASSWORD = "correct horse battery staple";
 
@@ -19,7 +19,7 @@ async function startService(t, env = {}) {
 
 test("failed sign-ins make the account wait, doubling, and a success forgets them (file backend)", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-06T10:00:00.000Z") });
-  await exerciseSignInThrottle(t, await startService(t));
+  await exerciseSignInThrottle(t, await startService(t, THROTTLE_ALONE_ENV));
 });
 
 test("the longest wait caps the doubling", async (t) => {

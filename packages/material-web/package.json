@@ -3,6 +3,11 @@
   "version": "0.1.21",
   "type": "module",
   "description": "Exact Material 3 for JSKIT Vuetify apps: seed-generated light and dark schemes, Material Symbols Rounded icon aliases, Roboto Flex and Material 3 component defaults.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/material-web"
+  },
   "exports": {
     "./client": "./src/client/index.js",
     "./client/symbols": "./src/client/symbols.js",

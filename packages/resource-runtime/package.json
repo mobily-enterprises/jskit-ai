@@ -21,6 +21,11 @@
     "json-rest-api": "3.3.5"
   },
   "description": "The resource runtime: features own their tables through it and read and write them with scoped handles on json-rest-api.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/resource-runtime"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

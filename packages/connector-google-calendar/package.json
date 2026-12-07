@@ -2,6 +2,11 @@
   "name": "@jskit-ai/connector-google-calendar",
   "version": "0.2.86",
   "description": "Google Calendar account configuration and event operations for JSKIT connectors.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/connector-google-calendar"
+  },
   "type": "module",
   "scripts": {
     "test": "jskit test"

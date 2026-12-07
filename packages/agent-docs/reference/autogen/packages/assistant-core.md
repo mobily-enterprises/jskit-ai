@@ -1295,7 +1295,7 @@ Local functions
 
 ### `src/server/conversation/conversationEntries.js`
 Exports
-- `createConversationEntries({ storage, transcript, streams, providers, events, catalog, defaultEngine, defaultIntegrationId, persistCommentary, completedEnvelope })`
+- `createConversationEntries({ storage, transcript, streams, providers, events, turnLeases, catalog, defaultEngine, defaultIntegrationId, persistCommentary, completedEnvelope })`
 - `type ConversationDriver`
 - `type ActiveTurn`
 - `type ConversationRequest`
@@ -1320,7 +1320,7 @@ Exports
 
 ### `src/server/conversation/conversationHandles.js`
 Exports
-- `createConversationHandles({ entries, storage, defaultHost, events, reads, sending, goals, delivery, stopping, replacement, completedResponses, completedEnvelope, persistCommentary, defaultIntegrationId })`
+- `createConversationHandles({ entries, storage, defaultHost, events, reads, sending, goals, delivery, stopping, replacement, completedResponses, relay, completedEnvelope, persistCommentary, defaultIntegrationId })`
 - `type ConversationEntry`
 - `type HostConversation`
 - `type ConversationHandles`
@@ -1329,7 +1329,7 @@ Local functions
 
 ### `src/server/conversation/conversationReads.js`
 Exports
-- `createConversationReads({ storage, transcript, streams, attachmentsOffered, completedEnvelope })`
+- `createConversationReads({ storage, transcript, streams, turnLeases, attachmentsOffered, completedEnvelope })`
 - `pendingSuccessor(state)`
 - `retainedSegments(state)`
 - `submittedMessage(turn)`
@@ -1360,17 +1360,18 @@ Exports
 
 ### `src/server/conversation/conversationSending.js`
 Exports
-- `createConversationSending({ storage, events, entries, reads, turns, onDeliveryTiming, deliveryHostStages, completedEnvelope, maximumInput, messageAuthor })`
+- `createConversationSending({ storage, events, entries, reads, turns, turnLeases, onDeliveryTiming, deliveryHostStages, completedEnvelope, maximumInput, messageAuthor })`
 - `type ConversationEntry`
 - `type ConversationRequest`
 - `type ConversationSending`
 Local functions
 - `cancelledMessage()`
+- `busy(entry)`
 - `sameRequest(left, right)`
 
 ### `src/server/conversation/conversationStopping.js`
 Exports
-- `createConversationStopping({ storage, entries, events, delivery })`
+- `createConversationStopping({ storage, entries, events, delivery, turnLeases })`
 - `type ConversationEntry`
 - `type ConversationStopping`
 
@@ -1381,6 +1382,25 @@ Exports
 - `type ActiveTurn`
 - `type ConversationRequest`
 - `type ConversationTurnDelivery`
+
+### `src/server/conversation/conversationTurnLeases.js`
+Exports
+- `CONVERSATION_TURN_LEASE_TIMING`
+- `NO_TURN_LEASE`
+- `conversationTurnLeaseStore(storage)`
+- `createConversationTurnLeases({ store, timing, logger, now = Date.now })`
+- `createConversationTurnRelay({ leases, events, storage, heartbeatMs, logger })`
+- `missingTurnLeaseMethods(storage)`
+- `noTurnToSteer()`
+- `type ConversationEntry`
+- `type ConversationTurnLeases`
+- `type ConversationTurnRelay`
+Local functions
+- `steerUncertain()`
+- `createProcessTurnLeaseStore()`
+- `savedRefusal(error)`
+- `keptRefusal(saved)`
+- `endedSteers(steers, keepTaken = false)`
 
 ### `src/server/conversation/conversationTurns.js`
 Exports
@@ -1785,7 +1805,7 @@ Local functions
 
 ### `src/server/conversation/runtime.js`
 Exports
-- `createConversationRuntime({ engine: defaultEngine = "api", defaultIntegrationId, storage: suppliedStorage, authorize, connections, apiClientFactory, apiHistory, apiTurnNote, messageAuthor, actions, toolPolicy, toolCatalog, attachments: suppliedAttachments, fetch, host: defaultHost, onDeliveryTiming, hostDeliveryStages, persistCommentary = true, completedEnvelope = false, limits = DEFAULT_LIMITS })`
+- `createConversationRuntime({ engine: defaultEngine = "api", defaultIntegrationId, storage: suppliedStorage, authorize, connections, apiClientFactory, apiHistory, apiTurnNote, messageAuthor, actions, toolPolicy, toolCatalog, attachments: suppliedAttachments, fetch, host: defaultHost, onDeliveryTiming, hostDeliveryStages, persistCommentary = true, completedEnvelope = false, limits = DEFAULT_LIMITS, turnLease = CONVERSATION_TURN_LEASE_TIMING, logger = silentLogger })`
 
 ### `src/server/conversation/runtimeStateUpgrade.js`
 Exports
@@ -2536,6 +2556,7 @@ Exports
 Local functions
 - `turnFactsAndReads(transaction)`
 - `verifyRevisions(storage, scope)`
+- `verifyTurnLeases(storage, scope, other)`
 
 ### `src/testing/nativeCodex.js`
 Exports

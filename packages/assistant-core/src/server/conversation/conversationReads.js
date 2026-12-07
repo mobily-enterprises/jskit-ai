@@ -29,10 +29,20 @@ const pendingSuccessor = state => state.engine !== "api" && state.predecessors.f
  * @param {import("../types.js").ReentrantConversationStorage | null} dependencies.storage
  * @param {import("../types.js").ConversationTranscript | null} dependencies.transcript
  * @param {import("../types.js").ConversationStreams} dependencies.streams
+ * @param {import("./conversationTurnLeases.js").ConversationTurnLeases} dependencies.turnLeases
  * @param {boolean} dependencies.attachmentsOffered Whether the application resolves message attachments.
  * @param {boolean} dependencies.completedEnvelope
  */
-function createConversationReads({ storage, transcript, streams, attachmentsOffered, completedEnvelope }) {
+function createConversationReads({ storage, transcript, streams, turnLeases, attachmentsOffered, completedEnvelope }) {
+  /**
+   * Whether another server runs a turn of this stored conversation: its turn holds the conversation's lease
+   * (conversationTurnLeases), which this server's own turn never does while it runs here.
+   * @param {ConversationEntry} entry
+   */
+  async function runsElsewhere(entry) {
+    return !entry.conversation && !entry.active && Boolean(await turnLeases.runningElsewhere(entry.id));
+  }
+
   // Each entry's history reader, or null when it has none; a storage's operations don't change.
   const histories = new WeakMap();
 
@@ -204,6 +214,7 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
     const request = savedRequest && (entry.engine === "api" || savedRequest.attempted || savedRequest.inspectionOnly ||
       entry.active?.requests.has(savedRequest.messageId)) ? savedRequest : null;
     const streaming = entry.conversation ? await entry.conversation.readStream() : streams.read(entry.id);
+    const elsewhere = await runsElsewhere(entry);
     // The error shown, and a stop's fields with it, come from the first of these that has one.
     const failed = [entry, nativeTurn, request, last].find(source => source?.error) || null;
     const error = failed?.error || "";
@@ -216,9 +227,9 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
       segmentId: state.segmentId,
       replacement: state.replacement ? { operationId: state.replacement.request?.operationId || state.replacement.operationId,
         reason: state.replacement.reason, segmentId: state.replacement.segmentId } : null,
-      status: entry.storageFailure || entry.executionFailure ? "unavailable" : entry.active || nativeTurn?.active ? "working" : state.replacement ? "replacement-pending"
+      status: entry.storageFailure || entry.executionFailure ? "unavailable" : entry.active || elsewhere || nativeTurn?.active ? "working" : state.replacement ? "replacement-pending"
         : state.request && (entry.engine === "api" || state.request.attempted || state.request.inspectionOnly) ? "unconfirmed" : "ready",
-      phase: entry.phase || (nativeTurn?.active && nativeTurn.status !== "observation_lost" ? ["compacting", "background"].includes(nativeTurn.phase) ? nativeTurn.phase : "working" : ""),
+      phase: entry.phase || (elsewhere ? "working" : "") || (nativeTurn?.active && nativeTurn.status !== "observation_lost" ? ["compacting", "background"].includes(nativeTurn.phase) ? nativeTurn.phase : "working" : ""),
       error,
       ...stateErrorFields(error, failed?.stopped),
       goal: entry.goal || null,
@@ -232,6 +243,7 @@ function createConversationReads({ storage, transcript, streams, attachmentsOffe
 
   return Object.freeze({
     capabilities,
+    runsElsewhere,
     readTranscript,
     nativeHistory,
     readSummary,

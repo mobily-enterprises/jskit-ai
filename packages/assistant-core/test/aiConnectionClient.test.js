@@ -458,6 +458,7 @@ test("a stream cancelled mid-way leaves no unhandled rejection under strict reje
     await send({ choices: [{ index: 0, delta: { content: "Late text" } }] }).catch(() => {});
     await writer.close().catch(() => {});
     if ((await ending)?.message !== "Stopped") throw new Error("The stream did not end with the abort reason.");
+    // jskit-test: fixed-wait - the window in which a late rejection must not reach --unhandled-rejections=strict
     await new Promise(resolve => setTimeout(resolve, 200));
     process.stdout.write("clean");
   `;

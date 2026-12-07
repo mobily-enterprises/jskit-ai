@@ -121,6 +121,7 @@ async function messageWaitsForTheOtherServersTurn(t, databases) {
 
   const second = b.stream({ messageId: "second", conversationId, input: "And Sunday?" });
   await eventually(() => second.events.length > 0, "The second message's stream starts while it waits");
+  // jskit-test: fixed-wait - the window in which server B must run no second turn beside server A's
   await delay(200);
   assert.deepEqual(second.events.map(event => event.type), ["meta"], JSON.stringify(second.events));
   assert.equal(b.model.requests.length, 0, "Server B runs no second turn beside server A's");

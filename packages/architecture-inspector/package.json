@@ -2,6 +2,11 @@
   "name": "@jskit-ai/architecture-inspector",
   "version": "0.1.52",
   "description": "Static Vue architecture inspector for the portable architecture-inspection command contract.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/architecture-inspector"
+  },
   "type": "module",
   "files": [
     "src"

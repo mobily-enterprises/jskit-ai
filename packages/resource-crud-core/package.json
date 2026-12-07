@@ -17,6 +17,11 @@
     "@jskit-ai/resource-core": "0.1.244"
   },
   "description": "CRUD contracts on table resources, with their field, lookup, filter, and namespace support.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/resource-crud-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

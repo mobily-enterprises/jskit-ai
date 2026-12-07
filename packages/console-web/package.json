@@ -9,6 +9,11 @@
     "@jskit-ai/console-core": "0.2.107"
   },
   "description": "Authenticated console surface scaffold and surface policy wiring.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/console-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

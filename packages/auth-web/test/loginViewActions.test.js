@@ -685,6 +685,54 @@ test("a sent password reset says where its link went when this server only logs 
   );
 });
 
+/** The message a resent confirmation link shows, on a server whose emails reach people as `emailDelivery`. */
+async function resentConfirmationAnswer(t, emailDelivery) {
+  clearAuthCsrfTokenCache();
+  t.after(clearAuthCsrfTokenCache);
+  const state = {
+    ...createMinimalLoginViewState("/"),
+    isEmailConfirmationPending: { value: true },
+    pendingEmailConfirmationAddress: { value: "ada@example.com" },
+    emailDelivery: { value: emailDelivery }
+  };
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    if (url === "/api/session") return createJsonResponse({ authenticated: false, csrfToken: "csrf" });
+    assert.equal(`${options.method} ${url}`, "POST /api/register/confirmation/resend");
+    // Answered the same whether or not a registration waits for the address.
+    return createJsonResponse({
+      ok: true,
+      message: "If a registration is waiting for that email, a new confirmation link has been sent.",
+      messageCode: "auth.local.register.confirmationResent"
+    });
+  });
+  const actions = useLoginViewActions({
+    state,
+    validation: {},
+    queryClient: { fetchQuery: ({ queryFn }) => queryFn() },
+    errorRuntime: { report() {} }
+  });
+  await actions.resendRegisterConfirmationEmail();
+  assert.equal(state.errorMessage.value, "");
+  return state.infoMessage.value;
+}
+
+test("a resent confirmation link says where it went on staging, never whether a registration waits", async (t) => {
+  assert.equal(
+    await resentConfirmationAnswer(t, "email"),
+    "If a registration is waiting for that email, a new confirmation link has been sent."
+  );
+  assert.equal(
+    await resentConfirmationAnswer(t, "staging-redirect"),
+    "If a registration is waiting for that email, its new confirmation link went to the staging test inbox " +
+      "(STAGING_EMAIL_TO): this is staging, so no email was sent to that address."
+  );
+  assert.equal(
+    await resentConfirmationAnswer(t, "log"),
+    "If a registration is waiting for that email, its new confirmation link is written to the app's server log: " +
+      "this server sends no email."
+  );
+});
+
 test("the Confirmation link field takes the whole link, or the bare code inside it", () => {
   assert.equal(confirmationTokenFromInput(" http://localhost:5173/auth/login?confirmation_token=abc123 "), "abc123");
   assert.equal(confirmationTokenFromInput(" abc123 "), "abc123");

@@ -11,6 +11,11 @@
     "./locales/en.json": "./locales/en.json"
   },
   "description": "App Store and Google Play purchases in the app: the store's own prices, buying with the server's intent, restoring, and every transaction confirmed by the server before it is finished.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/store-purchases-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

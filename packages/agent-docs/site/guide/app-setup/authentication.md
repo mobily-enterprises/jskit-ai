@@ -99,7 +99,7 @@ without the request paying a transaction's `BEGIN` and `COMMIT`.
 
 ## Sign-in protection
 
-Two limits slow down password guessing, and both are on by default.
+Three limits slow down password guessing, and all are on by default.
 
 **Per client address.** Every auth route that can be abused by repetition
 declares a `rateLimit`, which the kernel enforces for each client address. A
@@ -179,11 +179,28 @@ are kept in the file store (`sign-in-failures.passwd`) or, with
 `@jskit-ai/auth-provider-local-db-core`, in the `auth_local_sign_in_failures`
 table (run `npm run db:migrate`).
 
+**Attempts per account (local auth).** Each email address may try password
+sign-in 10 times in 15 minutes, right passwords included, whether or not it has
+an account. Each attempt is counted before its password is checked, in
+`runtime.http.rate-limits`, so every server of an application with
+`@jskit-ai/database-runtime` shares one count (the `http_rate_limits` table;
+run `npm run db:migrate`), and attempts sent at once all count; without it,
+each server counts its own. An attempt over the limit is refused, without
+checking the password, until the window ends: status 429, the same code
+`auth.local.login.locked` (so `DefaultLoginView` shows the other ways forward),
+`messageCode` `auth.local.login.rateLimited` ("Password sign-in for this email
+address is paused for 15 minutes after too many attempts. Try again after
+that."), `params.count` minutes, `params.retryAfterSeconds` and `Retry-After`.
+Provider sign-in, one-time pass sign-in and password recovery are not limited by
+it, and sessions already signed in stay signed in.
+
 | Env | Default | Meaning |
 | --- | --- | --- |
 | `AUTH_LOCAL_SIGN_IN_FAILURES_BEFORE_WAIT` | `5` | Failed sign-ins in a row before the account waits, 1 to 100. |
 | `AUTH_LOCAL_SIGN_IN_FIRST_WAIT_SECONDS` | `30` | The first wait. |
 | `AUTH_LOCAL_SIGN_IN_MAX_WAIT_SECONDS` | `3600` | The longest wait, at least the first. |
+| `AUTH_LOCAL_SIGN_IN_ATTEMPTS_PER_ACCOUNT` | `10` | Password sign-in attempts one email address may make in a window, right passwords included. |
+| `AUTH_LOCAL_SIGN_IN_ATTEMPTS_WINDOW_SECONDS` | `900` | That window, at most 86400. |
 | `AUTH_LOCAL_PASSWORD_MIN_LENGTH` | `8` | The shortest password local auth accepts, 8 to 64. |
 
 NIST SP 800-63B-4 asks for at least 15 characters when a password is the only
@@ -516,11 +533,19 @@ real people use; `"staging-redirect"` in other staging with `STAGING_EMAIL_TO`
 set; `"log"` in development, test and staging without `STAGING_EMAIL_TO`,
 where each email is only written to the application's log. A provider that
 does not say means `"email"`. Where it is `"log"`, the sign-in page's
-"Confirm your email" screen says "This server sends no email: the confirmation
-link is written to the app's server log."; where it is `"staging-redirect"`,
-it says "This is a staging server: its emails go to the staging test inbox,
-not to the address entered." It says neither when the link is on the page
-already: development's link in the answer, or a page opened from the link.
+"Confirm your email" screen says "No email was sent to {masked address}: this
+server sends no email (as on staging without STAGING_EMAIL_TO, and in
+development), so the confirmation link is written to the app's server log.";
+where it is `"staging-redirect"`, its supporting line reads "Open the
+confirmation link from the staging test inbox to finish signing in." and it
+says "This is staging: no email was sent to {masked address}. Staging sends its
+emails only to its test inbox (STAGING_EMAIL_TO), so the confirmation link is
+there." In both, it shows "Please confirm your email address. After
+confirmation, you can sign in." in place of the answer's "check your email",
+and "Resend confirmation email" says where the new link went, never whether a
+registration waits. It says no notice when the link is on the page already:
+development's link in the answer, or a page opened from the link. Where it is
+`"email"`, the screen is as before.
 
 An application that confirms new accounts at once while its email isn't set up
 says so with the optional `auth.local.confirmation-mode` capability, a function

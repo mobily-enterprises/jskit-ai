@@ -11,6 +11,11 @@
     "./locales/en.json": "./locales/en.json"
   },
   "description": "Live updates for an app's phone screens, self-hosted: signed bundles kept and offered by the app's own server, per channel, with withdraw, pin and pause.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/mobile-live-updates-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

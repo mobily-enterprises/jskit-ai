@@ -3,6 +3,11 @@
   "version": "0.2.72",
   "type": "module",
   "description": "Application-owned payment configuration, subscription access, prepaid top-ups and transactional usage credits.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/payments-core"
+  },
   "exports": {
     "./shared": "./src/shared/configuration.js",
     "./shared/topUps": "./src/shared/topUps.js",

@@ -30,10 +30,13 @@ function createCountServer(t) {
   });
   t.after(() => app.close());
   const failures = [];
+  const hookEnded = Promise.withResolvers();
   registerApiErrorHandler(app);
   app.addHook("onError", async (_request, _reply, error) => {
+    // jskit-test: fixed-wait - the latency of a logging or monitoring onError hook this stand-in simulates
     await delay(5);
     failures.push(error);
+    hookEnded.resolve();
   });
   registerRoutes(app, {
     routes: [{
@@ -47,7 +50,7 @@ function createCountServer(t) {
     }],
     actions: { execute() {} }
   });
-  return { app, logs, failures };
+  return { app, logs, failures, hookEnded: hookEnded.promise };
 }
 
 test("a response its serializer refuses answers 500, logged with its route, and the server keeps serving", async (t) => {
@@ -55,12 +58,15 @@ test("a response its serializer refuses answers 500, logged with its route, and 
   const onRejection = (reason) => rejections.push(reason);
   process.on("unhandledRejection", onRejection);
   t.after(() => process.off("unhandledRejection", onRejection));
-  const { app, logs, failures } = createCountServer(t);
+  const { app, logs, failures, hookEnded } = createCountServer(t);
 
   const refused = await app.inject({ method: "GET", url: "/counts?refused=1" });
   assert.equal(refused.statusCode, 500);
   assert.deepEqual(refused.json(), { error: "Internal server error.", code: "internal_server_error", params: {} });
-  await delay(50);
+  // The onError hook ends, then a turn of the event loop, in which a second send Fastify made itself would have
+  // rejected and been reported as unhandled.
+  await hookEnded;
+  await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(rejections, []);
   assert.equal(failures.length, 1);
   assert.match(failures[0].message, /does not match schema definition/);

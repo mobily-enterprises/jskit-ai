@@ -83,6 +83,7 @@ test("Claude controls correlate out-of-order replies and events apply backpressu
     }
   });
   const client = createClaudeJsonClient({ stream, onEvent: async (frame) => {
+    // jskit-test: fixed-wait - the latency of a slow event consumer this stand-in simulates, which the reader must wait for
     await new Promise((resolve) => setTimeout(resolve, 5));
     observed.push(frame.number);
   } });
@@ -133,6 +134,7 @@ test("Claude's interrupt is the plain control and reports its receipt between th
       subtype: "success", request_id: frame.request_id, response: { still_queued: [] } } })}\n${JSON.stringify({ type: "event", number: 2 })}\n`);
   });
   const client = createClaudeJsonClient({ stream, onEvent: async frame => {
+    // jskit-test: fixed-wait - the latency of a slow event consumer this stand-in simulates, which the reader must wait for
     await new Promise(resolve => setTimeout(resolve, 5));
     observed.push(frame.number);
   } });

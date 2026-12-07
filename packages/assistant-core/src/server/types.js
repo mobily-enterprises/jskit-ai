@@ -17,6 +17,11 @@
  * @property {<T>(scope: string, operation: (transaction: object) => Promise<T>) => Promise<T>} read
  * @property {<T>(scope: string, operation: (transaction: object) => Promise<T>) => Promise<T>} write
  * @property {(scope: string) => Promise<void>} [deleteConversation]
+ * @property {(scope: string) => Promise<{ version: number, lease: object } | null>} [readTurnLease] The conversation's turn
+ *   lease (conversationTurnLeases), as every server sharing the storage reads it; null before its first write. A storage
+ *   several servers share must keep it, with writeTurnLease; without both, turns are shared only within one process.
+ * @property {(scope: string, version: number, lease: object) => Promise<boolean>} [writeTurnLease] Saves `lease` as the
+ *   next version only while the saved version is still `version` (0 when none is saved); false when it is not.
  */
 
 /**

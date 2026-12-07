@@ -152,6 +152,7 @@ const BARREL_EXPECTATIONS = Object.freeze([
       "createActionRouteScope",
       "createCachedResponseSerializerFactory",
       "createCapabilityHttpRuntime",
+      "createProcessRateLimits",
       "createWebBuildResponses",
       "registerRedirectHosts",
       "registerSecurityHeaders",

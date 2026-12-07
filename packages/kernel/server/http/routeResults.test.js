@@ -34,6 +34,7 @@ function createAnswersServer(t) {
   t.after(() => app.close());
   registerApiErrorHandler(app);
   app.addHook("onError", async () => {
+    // jskit-test: fixed-wait - the latency of a logging or monitoring onError hook this stand-in simulates
     await delay(5);
   });
   const router = createRouter();

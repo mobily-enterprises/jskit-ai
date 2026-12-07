@@ -401,7 +401,12 @@ data that is truly the process's own stays in its memory.**
   is not reported: most belong to one call, one child process or a registry
   filled at boot, and the code alone cannot tell them from a factory built
   once per process that keeps request state. Review a factory's collections
-  by reading them, against the same rule.
+  by reading them, against the same rule: a factory's own collection is
+  per-process when it holds a connection, client or token cache, a registry
+  filled at boot, the state of one call or one socket, or a flag that only
+  skips a check the database still makes; it is a gap when a later request on
+  another copy must find what it holds (a ticket, a used token, a lock, a due
+  mark) or when it alone decides access.
 
 Why: what one copy keeps in its memory, the other copies never see, so a
 ticket asked for on one copy is refused on another, and a stop sent to
@@ -1619,6 +1624,17 @@ A run whose tree and commits passed then runs nothing, and its log names the
 run that passed; delete the artifact to verify them again. A failed or
 cancelled run records nothing, so the next one verifies. Without a token to
 read the artifacts, or when GitHub refuses, the run verifies.
+
+### A long run is watched
+
+Watch a long run's log (a test run, build, migration or CI job) as it runs. A
+process quiet far longer than its work needs has stalled: stop it by the
+process id you started, never by name, find out why and report what its log
+showed; never wait on it. Stopping by name can end
+another run on the same machine. `jskit test` stops a stalled file itself
+only late, at twice its bound or ten times the time it last took, at least two
+minutes ([Test files run in parallel](#test-files-run-in-parallel)), long after
+its log went quiet; other commands may never stop one.
 
 ### Lint rules
 

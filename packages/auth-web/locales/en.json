@@ -20,7 +20,8 @@
           "confirmEmailInbox": "Open the confirmation link from your inbox to finish signing in.",
           "confirmEmailPassword": "Enter your password to finish confirming your email.",
           "forgotLogged": "Enter your email address to get a password reset link.",
-          "confirmEmailLogged": "Open your confirmation link to finish signing in."
+          "confirmEmailLogged": "Open your confirmation link to finish signing in.",
+          "confirmEmailStaging": "Open the confirmation link from the staging test inbox to finish signing in."
         },
         "submit": {
           "login": "Sign in",
@@ -56,8 +57,11 @@
         },
         "emailDelivery": {
           "resetLogged": "This server sends no email: the password reset link is written to the app's server log.",
-          "confirmationLogged": "This server sends no email: the confirmation link is written to the app's server log.",
-          "stagingInbox": "This is a staging server: its emails go to the staging test inbox, not to the address entered."
+          "confirmationLogged": "No email was sent to {email}: this server sends no email (as on staging without STAGING_EMAIL_TO, and in development), so the confirmation link is written to the app's server log.",
+          "stagingInbox": "This is a staging server: its emails go to the staging test inbox, not to the address entered.",
+          "confirmationStaging": "This is staging: no email was sent to {email}. Staging sends its emails only to its test inbox (STAGING_EMAIL_TO), so the confirmation link is there.",
+          "resentStaging": "If a registration is waiting for that email, its new confirmation link went to the staging test inbox (STAGING_EMAIL_TO): this is staging, so no email was sent to that address.",
+          "resentLogged": "If a registration is waiting for that email, its new confirmation link is written to the app's server log: this server sends no email."
         },
         "firstAccount": {
           "explain": "This app has no account yet. Its first account becomes its owner, so it needs the setup code the server wrote in its log when it started, or that its hosting service shows its owner."

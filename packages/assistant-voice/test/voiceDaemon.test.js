@@ -295,6 +295,7 @@ test("connection and speech limits default to the engine's pool", async t => {
 test("replies to four clients synthesize at once on an engine with four synthesis workers", async t => {
   const engine = fakeSpeechEngine();
   engine.synthesize = async (_text, { onAudio, signal }) => {
+    // jskit-test: fixed-wait - the synthesis time this stand-in engine simulates, which four replies must overlap
     await new Promise(resolve => setTimeout(resolve, 300));
     if (!signal.aborted) onAudio(Buffer.from([1, 0, 2, 0]));
     return { cancelled: signal.aborted, sampleRate: 22_050, samples: 2 };

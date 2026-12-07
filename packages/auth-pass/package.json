@@ -3,6 +3,11 @@
   "version": "0.1.27",
   "type": "module",
   "description": "One-time signed sign-in passes (Ed25519, one person, one application, one resource, about a minute): signPass for the issuer, verifyPass and its refusals for the application. It installs no providers, so an application with its own sign-in can check passes with it alone.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/auth-pass"
+  },
   "scripts": {
     "test": "jskit test"
   },

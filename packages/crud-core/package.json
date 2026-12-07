@@ -26,6 +26,11 @@
     "json-rest-schema": "^1.0.20"
   },
   "description": "Shared server-side CRUD service, repository, route, and query helpers.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/crud-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

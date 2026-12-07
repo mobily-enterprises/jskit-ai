@@ -177,6 +177,7 @@ test("one AssistantFeature composes host access and declared data while settings
     async subscribe(listener) { observers.add(listener); return () => observers.delete(listener); }
   };
   const conversationRuntime = {
+    missingTurnLeaseMethods: [],
     conversationDataSchema: createSchema({ clientId: { type: "string", required: true, minLength: 1 } }),
     conversationConfigurationSchema: createSchema({ effort: { type: "string", required: true, enum: ["low"] } }),
     conversationSelectionSchema: createSchema({ modelChoice: { type: "string", required: true, enum: ["offered"] } }),

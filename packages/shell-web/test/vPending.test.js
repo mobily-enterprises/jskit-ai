@@ -62,7 +62,8 @@ function scope(fields) {
   return { querySelectorAll: () => fields };
 }
 
-const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+// The directive moves focus from a timer of 0 ms set as the action settles; a later one of the same delay runs after it.
+const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 test("a pending button reads as unavailable and cancels its activation until it settles", () => {
   const document = createDocument();

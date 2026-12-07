@@ -11,7 +11,7 @@ import { assertDevelopmentOnlySettings } from "@jskit-ai/kernel/server/runtime/a
 import { appEnvironment, stagingReachesRealPeople } from "@jskit-ai/kernel/shared/support/appEnvironment";
 import { SETUP_CODE_ENV, SETUP_CODE_MIN_CHARACTERS, normalizedSetupCode } from "./firstAccountSetup.js";
 import { resolveOAuthProviders } from "./oauth.js";
-import { resolveSignInThrottle } from "./signInThrottle.js";
+import { resolveSignInAttempts, resolveSignInThrottle } from "./signInThrottle.js";
 
 const DEFAULT_STORE_DIR = ".jskit/auth";
 
@@ -292,6 +292,8 @@ function resolveLocalAuthConfig({ appRoot, env, fileBackend, emailRecovery, emai
     emailDelivery: resolveEmailDelivery(env),
     passwordMinLength: resolvePasswordMinLength(env),
     signInThrottle: resolveSignInThrottle(env),
+    // How many password sign-ins one email address may try in a window, on every server sharing the rate-limit counts.
+    signInAttempts: resolveSignInAttempts(env),
     // The trusted issuer's key, audience and resource of one-time pass sign-in (AUTH_PASS_*), or null while it is off.
     passSignIn: resolvePassSignInFromEnv(env),
     devAuth

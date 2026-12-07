@@ -294,6 +294,7 @@ test("a page whose typeface is slow shows in the fallback font within the shell'
     const { first } = await places(page);
     const mountedAt = await page.evaluate(() => window.__fixtureMount.at);
     await diagnostic(`content first seen ${Math.round(first.validate.at - mountedAt)} ms after the shell mounted, Roboto Flex held`);
+    // jskit-test: fixed-wait - the slow connection's time for the held font, after which nothing may have moved
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, fontAskedAt + SLOW_FONT_MS - Date.now())));
     await settle(page);
 

@@ -19,6 +19,11 @@
     "@capacitor/core": "^9.0.0"
   },
   "description": "Thin Capacitor client integration for JSKIT mobile-shell launch routing and auth callback completion.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/mobile-capacitor"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

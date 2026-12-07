@@ -78,6 +78,7 @@ test("Codex cancellation waits for an application effect after closing the nativ
   await entered.promise;
   let finished = false;
   const stopping = f.conversation.cancel().then(() => { finished = true; });
+  // jskit-test: fixed-wait - the window in which the cancel must not finish while the application effect runs
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(finished, false);
   complete.resolve({ value: 42 });

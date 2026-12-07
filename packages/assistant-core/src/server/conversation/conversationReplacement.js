@@ -51,7 +51,9 @@ function createConversationReplacement({ storage, providers, events, entries, re
         Object.keys(input).some(key => !keys.includes(key))) {
       throw failure("Replacement needs an operationId, exact predecessor segment, and an engine-change, model-change or renewal reason.", "conversation_replacement_request_invalid", 400, { messageCode: "assistant.conversation.replacementRequestInvalid" });
     }
-    if (entry.active) throw failure("Stop the current turn before replacing its native conversation.", "conversation_busy", 409, { messageCode: "assistant.conversation.stopBeforeReplace" });
+    if (entry.active || await reads.runsElsewhere(entry)) {
+      throw failure("Stop the current turn before replacing its native conversation.", "conversation_busy", 409, { messageCode: "assistant.conversation.stopBeforeReplace" });
+    }
     if (entry.storageFailure) throw entry.storageFailure;
     if (entry.conversation) {
       const state = await entries.readState(entry);

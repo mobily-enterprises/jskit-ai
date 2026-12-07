@@ -2,9 +2,10 @@ import { isDeepStrictEqual } from "node:util";
 import { createConversationDeliveryTiming, recordNoDeliveryTiming } from "./deliveryTiming.js";
 import { codexAppServerTurnStateFromAgentRun } from "./codexTurn.js";
 import { conversationAttachmentIds } from "./attachments.js";
-import { failure } from "./conversationRefusals.js";
+import { failure, stopReason } from "./conversationRefusals.js";
 import { retainedSegments, submittedMessage } from "./conversationReads.js";
 import { serial } from "./conversationEvents.js";
+import { NO_TURN_LEASE, noTurnToSteer } from "./conversationTurnLeases.js";
 import { conversationMessageAuthor } from "../../shared/conversation/patches.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
@@ -46,6 +47,14 @@ import { conversationMessageAuthor } from "../../shared/conversation/patches.js"
 const cancelledMessage = () => Object.assign(failure("This message was cancelled. Send it again as a new message.", "conversation_message_cancelled", 409,
   { messageCode: "assistant.conversation.messageCancelled" }), { delivery: "not-sent" });
 
+/**
+ * The refusal of a message sent while another turn runs, which only an engine that steers says it could steer.
+ * @param {ConversationEntry} entry
+ */
+const busy = entry => entry.driver.capabilities.steering
+  ? failure("Wait for this answer or use steer to send another instruction.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForAnswer" })
+  : failure("Wait for this answer, or stop it, before sending another message.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForAnswerOrStop" });
+
 /** Whether a saved request and a new message carry the same content. */
 const sameRequest = (left, right) => left.text === right.text && (left.origin || "user") === right.origin &&
   isDeepStrictEqual(left.author, right.author) &&
@@ -61,14 +70,54 @@ const sameRequest = (left, right) => left.text === right.text && (left.origin ||
  * @param {import("./conversationEntries.js").ConversationEntries} dependencies.entries
  * @param {import("./conversationReads.js").ConversationReads} dependencies.reads
  * @param {import("./conversationTurns.js").ConversationTurns} dependencies.turns
+ * @param {import("./conversationTurnLeases.js").ConversationTurnLeases} dependencies.turnLeases
  * @param {import("../types.js").ConversationDeliveryTimingObserver | undefined} dependencies.onDeliveryTiming
  * @param {readonly string[]} dependencies.deliveryHostStages
  * @param {boolean} dependencies.completedEnvelope
  * @param {number} dependencies.maximumInput
  * @param {import("../types.js").ConversationMessageAuthor | undefined} dependencies.messageAuthor
  */
-function createConversationSending({ storage, events, entries, reads, turns, onDeliveryTiming, deliveryHostStages, completedEnvelope, maximumInput,
-  messageAuthor }) {
+function createConversationSending({ storage, events, entries, reads, turns, turnLeases, onDeliveryTiming, deliveryHostStages, completedEnvelope,
+  maximumInput, messageAuthor }) {
+  /**
+   * How a stored conversation's turn holds its lease (conversationTurnLeases): what it answers, which its server
+   * writes at each beat; a Stop marked through any server stops it; another server that took the lease over after
+   * this one stopped renewing it ends it here; and a steer queued through any server is delivered to it.
+   * @param {ConversationEntry} entry
+   */
+  function leaseHandlers(entry) {
+    const turnOf = held => entry.active?.lease === held ? entry.active : null;
+    return {
+      current(held) {
+        const active = turnOf(held);
+        return { turnId: active?.request.turnId ?? null, messageIds: active ? [...active.requests.keys()] : [] };
+      },
+      onStop(stop, held) {
+        const active = turnOf(held);
+        if (active && !active.controller.signal.aborted) active.controller.abort(stopReason(stop));
+      },
+      onLost(held) {
+        const active = turnOf(held);
+        if (active && !active.controller.signal.aborted) {
+          active.controller.abort(new Error("Another server took this answer over after this server stopped renewing it."));
+        }
+      },
+      onSteer(steer, held) {
+        const active = turnOf(held);
+        if (!active) {
+          held.settleSteer(steer.messageId, { error: noTurnToSteer() });
+          return;
+        }
+        const input = { messageId: steer.messageId, text: steer.text, steer: true,
+          ...(steer.attachmentIds.length ? { attachmentIds: steer.attachmentIds } : {}), ...(steer.data !== undefined ? { data: steer.data } : {}) };
+        // The steer runs as its running turn's person, whose own it must be (admitSend's author check on its server).
+        serial(entry, () => admitSend(entry, active.request.context, input, steer.origin))
+          .then(admission => admission.receipt || admission.promise)
+          .then(receipt => held.settleSteer(steer.messageId, { receipt }), error => held.settleSteer(steer.messageId, { error }));
+      }
+    };
+  }
+
   /**
    * @param {ConversationEntry} entry
    * @param {object} context
@@ -207,6 +256,18 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
       await working.done;
       return admitSend(entry, context, input, origin, goal, originalInput, wakeOptions, deliveryTiming, grant);
     }
+    // A turn another server runs holds the conversation's lease: a second message is refused here as it is there, and
+    // a steer is queued for that server, which delivers it to the turn it runs.
+    const remote = !working && !entry.conversation ? await turnLeases.runningElsewhere(entry.id) : null;
+    if (remote) {
+      if (!input.steer || goal) throw busy(entry);
+      if (remote.authorId && remote.authorId !== (message.author?.id ?? null)) {
+        throw failure("Another person's answer is running. Send your message when it finishes.", "conversation_steer_other_author", 409,
+          { messageCode: "assistant.conversation.steerOtherAuthor" });
+      }
+      return { promise: turnLeases.steer(entry.id, { messageId: message.messageId, text: message.text, origin, attachmentIds,
+        ...(data !== undefined ? { data } : {}) }) };
+    }
     const nativeSteering = !working && (nativeState.nativeTurn?.active || entry.driver.canonicalTranscript && nativeState.binding?.codexAppServerRun &&
       codexAppServerTurnStateFromAgentRun(nativeState.binding.codexAppServerRun).active);
     if (completedEnvelope && entry.engine === "claude" &&
@@ -215,9 +276,7 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
       throw failure("Completed Claude responses cannot share a native steering turn. Wait for the response or stop it.", "conversation_not_steerable", 409, { messageCode: "assistant.conversation.completedClaudeNotSteerable" });
     }
     // Only an engine that steers is told it could.
-    if (working && !input.steer && !goal && !entry.conversation) throw entry.driver.capabilities.steering
-      ? failure("Wait for this answer or use steer to send another instruction.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForAnswer" })
-      : failure("Wait for this answer, or stop it, before sending another message.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForAnswerOrStop" });
+    if (working && !input.steer && !goal && !entry.conversation) throw busy(entry);
     if (input.steer && (!working && !nativeSteering || working?.finishing) && !(nativePending?.attempted || nativePending?.inspectionOnly)) {
       const previousState = nativeState?.nativeTurn?.runState || nativeState?.nativeTurn?.state ||
         (await reads.lastTranscriptTurn(entry))?.metadata?.runtime?.status;
@@ -232,6 +291,17 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
     }
     if (goal && working?.finishing) throw failure("Wait for the current turn to finish saving before starting the goal.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForTurnSaving" });
     if (working && (!working.request.admissionSettled || working.steering)) throw failure("Wait for the pending instruction to be admitted before steering again.", "conversation_busy", 409, { messageCode: "assistant.conversation.waitForInstructionAdmission" });
+    // A turn of a stored conversation starts only once it holds the conversation's lease, which no other server's turn holds.
+    let lease = NO_TURN_LEASE;
+    if (!working && !entry.conversation) {
+      const claimed = await turnLeases.claim(entry.id, { messageId: message.messageId, authorId: message.author?.id ?? null, ...leaseHandlers(entry) });
+      if (!claimed.held) throw input.steer ? noTurnToSteer() : busy(entry);
+      lease = claimed.held;
+      if (claimed.abandoned) {
+        try { await entries.interruptAbandoned(entry); }
+        catch (error) { await lease.release(); throw error; }
+      }
+    }
     const barrier = working ? Promise.withResolvers() : null;
     if (barrier) working.steering = barrier.promise;
     const release = () => {
@@ -274,7 +344,7 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
       if (entry.engine === "claude" && markedResponse && typeof metadata.runtime.request.nativeToolAttempt === "boolean") nativeToolAttempt = metadata.runtime.request.nativeToolAttempt;
       await transaction.writeMetadata(metadata);
       return metadata.runtime.configuration;
-    }); } catch (error) { release(); throw error; }
+    }); } catch (error) { release(); await lease.release(); throw error; }
     deliveryTiming("request-saved");
     /** @type {ConversationRequest} */
     const request = { input: message, originalInput, operation, context, at: requestAt, deliveryTiming,
@@ -287,7 +357,7 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
       working.submit(request).catch(error => request.admission.reject(error)).finally(release);
       return { promise: request.admission.promise };
     }
-    turns.start(entry, request, configuration);
+    turns.start(entry, request, configuration, lease);
     return { promise: request.admission.promise };
   }
 

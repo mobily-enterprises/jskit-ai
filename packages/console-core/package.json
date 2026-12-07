@@ -17,6 +17,11 @@
     "json-rest-schema": "^1.0.20"
   },
   "description": "Console runtime: console settings schema, bootstrap flags, actions, and HTTP routes.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/console-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

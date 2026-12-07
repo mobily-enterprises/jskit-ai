@@ -84,7 +84,7 @@ test("jskit check accepts the foundation patterns' servers, and a server that se
   }
 });
 
-test("jskit check warns of a server.js that sends files with reply.sendFile() itself, and passes until the next JSKIT release", async () => {
+test("jskit check fails a server.js that sends files with reply.sendFile() itself, naming the fix and the guide", async () => {
   const server = "import Fastify from \"fastify\";\n" +
     "const app = Fastify({ trustProxy: true });\n" +
     "app.setNotFoundHandler((request, reply) => {\n" +
@@ -93,18 +93,40 @@ test("jskit check warns of a server.js that sends files with reply.sendFile() it
     "});\n";
   await withServer(server, async (root) => {
     const result = await checkServerSetup({ projectRoot: root });
-    assert.equal(result.ok, true);
-    assert.deepEqual(result.findings, []);
-    assert.deepEqual(result.warnings.map(({ file, line, rule }) => `${file}:${line} ${rule}`), ["server.js:5 server/web-build-cache"]);
-    // The exit code stays 0, and the report names the fix, the guide and the release it starts failing in.
-    const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]);
-    assert.match(stdout, /^server\.js:5 {2}server\/web-build-cache {2}warning: server\.js sends a file with reply\.sendFile\(\).*createWebBuildResponses\(\{ distRoot \}\) from @jskit-ai\/kernel\/server\/http.* It warns in this JSKIT release and fails from the next one\.\n {2}https:\/\/mobily-enterprises\.github\.io\/jskit-ai\/guide\/framework\/speed-pass#serving-the-build$/mu);
+    assert.equal(result.ok, false);
+    assert.deepEqual(await findings(root), ["server.js:5 server/web-build-cache"]);
+    // It is an error, not a warning: the exit code is 1, and the report names the fix and the guide section.
+    const failure = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]).then(() => null, (error) => error);
+    assert.equal(failure?.code, 1);
+    assert.doesNotMatch(failure.stderr + failure.stdout, /warning:|warns in this JSKIT release/u);
+    assert.match(failure.stderr, /^server\.js:5 {2}server\/web-build-cache {2}server\.js sends a file with reply\.sendFile\(\).*createWebBuildResponses\(\{ distRoot \}\) from @jskit-ai\/kernel\/server\/http.*\n {2}https:\/\/mobily-enterprises\.github\.io\/jskit-ai\/guide\/framework\/speed-pass#serving-the-build$/mu);
   });
   const sent = server.replace("app.setNotFoundHandler(", "const webBuild = createWebBuildResponses({ distRoot });\napp.setNotFoundHandler(")
     .replace("return reply.sendFile(", "return webBuild.sendFile(reply, ");
   await withServer(sent, async (root) => {
-    const result = await checkServerSetup({ projectRoot: root });
-    assert.deepEqual([...result.findings, ...result.warnings], []);
+    assert.deepEqual(await findings(root), []);
+  });
+});
+
+test("jskit check passes a reply.sendFile() call excused with its reason on the line before, and fails one excused without a reason", async () => {
+  const server = (excuse) => "import Fastify from \"fastify\";\n" +
+    "const app = Fastify({ trustProxy: true });\n" +
+    "app.setNotFoundHandler((request, reply) => {\n" +
+    `  ${excuse}\n` +
+    "  return reply.sendFile(request.url.slice(1), { maxAge: 31536000000, immutable: true });\n" +
+    "});\n";
+  await withServer(server("// readable-check: allow server/web-build-cache - the build writes .br and .gz copies @fastify/static sends"), async (root) => {
+    assert.deepEqual(await findings(root), []);
+  });
+  for (const excuse of ["// readable-check: allow server/web-build-cache", "// readable-check: allow server/web-build-cache - ", "// readable-check: allow server/trust-proxy - not this rule"]) {
+    await withServer(server(excuse), async (root) => {
+      assert.deepEqual(await findings(root), ["server.js:5 server/web-build-cache"], excuse);
+    });
+  }
+  // The message names the exception, and that a browser run still checks what the server sends.
+  await withServer(server(""), async (root) => {
+    const [finding] = (await checkServerSetup({ projectRoot: root })).findings;
+    assert.match(finding.message, /readable-check: allow server\/web-build-cache - <reason>/u);
   });
 });
 

@@ -40,6 +40,8 @@ const STATE_ERROR_MESSAGES = Object.freeze([
     messageCode: "assistant.conversation.submissionInterrupted" },
   { message: "The application restarted before this answer completed. The request was not replayed.",
     messageCode: "assistant.conversation.restartInterrupted" },
+  { message: "The server running this answer stopped before it completed. The request was not replayed.",
+    messageCode: "assistant.conversation.serverStopped" },
   { message: "Copied into a stopped development environment. This request was not replayed.",
     messageCode: "assistant.conversation.copiedInterrupted" },
   { message: "The application operation result could not be saved. Restore storage access and retry saving.",

@@ -1,6 +1,11 @@
 {
   "name": "@jskit-ai/storage-runtime",
   "version": "0.1.299",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/storage-runtime"
+  },
   "type": "module",
   "scripts": {
     "test": "jskit test"

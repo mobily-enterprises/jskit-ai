@@ -203,7 +203,7 @@
  * @property {string} ip
  * @property {string} userAgent
  * @property {string} at
- * @property {"invalidCredentials" | "locked" | "unconfirmed" | "disabled"} [reason]
+ * @property {"invalidCredentials" | "locked" | "rateLimited" | "unconfirmed" | "disabled"} [reason]
  * @property {string} [provider]
  */
 

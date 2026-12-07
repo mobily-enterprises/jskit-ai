@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, onScopeDispose, reactive, ref, toRef, toValue, watch, watchPostEffect } from "vue";
 import { AssistantConversationElement } from "@jskit-ai/assistant-core/client/conversation";
+import AssistantMemoryDialog from "./AssistantMemoryDialog.vue";
 import { useAssistantRuntime } from "../composables/useAssistantRuntime.js";
 import { mapAssistantConversationTurns, toolStatusText } from "../support/assistantRuntimeState.js";
 import { DEFAULT_CONVERSATION_TITLE } from "../../shared/assistantRuntimeConfig.js";
@@ -18,6 +19,8 @@ const props = defineProps({
   welcomeMessage: { type: String, default: undefined },
   placeholder: { type: String, default: undefined },
   showToolActivity: { type: Boolean, default: true },
+  // Shows the workspace's assistant memory dialog, on a surface whose server keeps it (assistantServer.<id>.memory).
+  memory: { type: Boolean, default: false },
   connections: { type: Array, default: () => [] },
   attachments: { type: /** @type {import("vue").PropType<AssistantAttachments>} */ (Object), default: null },
   suggestions: { type: /** @type {import("vue").PropType<AssistantSuggestions>} */ (Object), default: null },
@@ -38,6 +41,7 @@ const state = reactive(runtime.state);
 const conversation = ref(null);
 const root = ref(null);
 const historyOpen = ref(false);
+const memoryOpen = ref(false);
 // Page mode owns viewport sizing; compact mode fills the host's bounded pane.
 onMounted(() => {
   const syncPageOffset = () => {
@@ -144,6 +148,7 @@ defineExpose({ focus: () => conversation.value?.focus() });
     <div class="assistant-surface__toolbar">
       <span class="assistant-surface__title">{{ conversationTitle(selectedConversation, "jskit.assistant.runtime.surface.newConversation") }}</span>
       <v-btn variant="text" @click="historyOpen = true">{{ t("jskit.assistant.runtime.surface.conversations") }}</v-btn>
+      <v-btn v-if="memory" variant="text" :disabled="!state.hasRuntimeScope" @click="memoryOpen = true">{{ t("jskit.assistant.runtime.memory.open") }}</v-btn>
       <v-menu v-if="showToolActivity && state.pendingToolEvents.length" location="bottom end">
         <template #activator="{ props: menuProps }">
           <v-btn v-bind="menuProps" variant="text">{{ t("jskit.assistant.runtime.surface.activity") }}</v-btn>
@@ -166,6 +171,8 @@ defineExpose({ focus: () => conversation.value?.focus() });
       </template>
       <template #composer-tools><slot name="composer-tools" :runtime="runtime" /></template>
     </AssistantConversationElement>
+
+    <AssistantMemoryDialog v-if="memory" v-model="memoryOpen" :surface-id="surfaceId" />
 
     <v-dialog v-model="historyOpen" max-width="640" scrollable :aria-label="t('jskit.assistant.runtime.surface.conversations')">
       <v-card class="assistant-surface__history">

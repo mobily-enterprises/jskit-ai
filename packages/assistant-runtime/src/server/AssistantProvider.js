@@ -1,12 +1,16 @@
 import { defineFeature } from "@jskit-ai/kernel/server/features";
 import { actionIds } from "./actionIds.js";
 import { createAssistantActions } from "./actions.js";
+import { createAssistantMemoryActions } from "./assistantMemoryActions.js";
+import { registerAssistantMemoryRoutes } from "./assistantMemoryRoutes.js";
 import { createHostedAssistant } from "./hostedAssistant.js";
 import { registerRoutes } from "./registerRoutes.js";
 import { registerConversationSubscriptions } from "./registerConversationSubscriptions.js";
 import { NO_INSTRUCTIONS, NO_PERSON_CONTEXT } from "./support/personContext.js";
 import { assertConversationVisibility } from "./support/assistantServerConfig.js";
+import { assertAssistantMemory, assistantMemorySurfaces } from "./support/assistantMemoryConfig.js";
 import { NO_TURN_GUARD } from "./support/turnGuard.js";
+import { assertConversationTurnsShared } from "./support/conversationTurnSharing.js";
 
 /** @typedef {import("./types.js").AssistantRuntime} AssistantRuntime */
 /** @typedef {import("./types.js").ConversationAccess} ConversationAccess */
@@ -72,12 +76,14 @@ const AssistantFeature = defineFeature({
       assertConversationAccess(conversationAccess, conversationRuntime);
     }
     assertConversationVisibility(dependencies.config, { hosted: Boolean(conversationRuntime) });
+    assertAssistantMemory(dependencies.config, { hosted: Boolean(conversationRuntime) });
     let assistant;
     if (conversationRuntime) {
       // readable-check: allow method-probe - input validation: the host supplies its conversation runtime
       if (typeof conversationRuntime.open !== "function") {
         throw new TypeError("assistant.conversations requires createConversationRuntime().");
       }
+      assertConversationTurnsShared({ conversationRuntime, env: dependencies.env, logger: dependencies.logger });
       // A host that supplies its conversations builds their instructions, so it
       // composes assistant.instructions and assistant.personContext into them itself,
       // with createPersonContextPrompt;
@@ -119,11 +125,17 @@ const AssistantFeature = defineFeature({
       assistantConfigService,
       workspaceScopeSupport: dependencies.workspaces?.scope || null
     });
+    // A workspace's assistant memory, on the surfaces that keep it (assistantServer.<id>.memory): the routes of its dialog.
+    if (assistantMemorySurfaces(dependencies.config).length) {
+      registerAssistantMemoryRoutes(dependencies.http.router, {
+        config: dependencies.config, workspaceScopeSupport: dependencies.workspaces?.scope || null
+      });
+    }
     subscriptionLifecycle.set(assistant, { actions: actionCatalogue, release: releaseNoSubscriptions });
     return { assistant };
   },
   actions({ assistant, conversationAccess, config, workspaces }) {
-    return createAssistantActions({
+    const actions = createAssistantActions({
       assistantConfigService: assistant.services.config,
       chatService: assistant.services.chat,
       conversationRuntime: assistant.conversationRuntime,
@@ -135,6 +147,10 @@ const AssistantFeature = defineFeature({
       workspaceScopeSupport: workspaces?.scope || null,
       config
     });
+    // Only the database-backed assistant keeps a memory: setup refused it for conversations an application supplies.
+    const memorySurfaces = assistantMemorySurfaces(config);
+    if (!memorySurfaces.length) return actions;
+    return Object.freeze([...actions, ...createAssistantMemoryActions({ memories: assistant.services.memories, surfaces: memorySurfaces })]);
   },
   boot({ conversationRuntime, conversationAccess, realtime, events, config, env, workspaces, logger }, { outputs }) {
     // Every action is registered by now: a surface whose always-available actions outnumber its slots lists the first

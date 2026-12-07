@@ -212,11 +212,58 @@ and `JSKIT_RELEASE_RETRY_DELAY_MS` change that), then moves `latest` to it with
 served meanwhile. If the wait fails, the catalog stays under `next`; rerunning
 the publish uploads nothing and moves `latest` once npm serves the versions.
 
-`npm run release` verifies and then runs `npm run npm-publish`. The GitHub
-publish workflow runs the same command with read-only repository access, so it
-publishes only source whose preparation is already committed; a release that
-still needs preparation fails there at its push. Successful publication can be
-repeated without creating versions or uploading already matching releases.
+`npm run release` verifies and then runs `npm run npm-publish`. Successful
+publication can be repeated without creating versions or uploading already
+matching releases.
+
+### Publishing from GitHub Actions (npm trusted publishing)
+
+The GitHub publish workflow, `.github/workflows/publish-packages.yml`, publishes
+with [npm trusted publishing](https://docs.npmjs.com/trusted-publishers): npm
+authenticates each upload with the job's GitHub Actions OIDC identity and
+records provenance, and no npm token exists in, or is read by, the workflow.
+Start it by hand (Actions, Publish Packages, Run workflow) on `main`; its
+`dry_run` input reports the plan without uploading. It checks out the exact
+commit it was started on, runs the browser test specs and `npm run verify`
+again, then runs `npm run npm-publish -- --trusted-publishing` in the
+`npm-publish` GitHub environment, with `permissions: id-token: write` (and
+`actions: read` for the CI gate), and finally `npm run verify:registry`.
+
+`jskit-release publish --trusted-publishing`:
+
+- refuses unless it runs in a GitHub Actions job that can ask for its OIDC
+  identity (`GITHUB_ACTIONS`, `ACTIONS_ID_TOKEN_REQUEST_URL` and
+  `ACTIONS_ID_TOKEN_REQUEST_TOKEN` set), with npm 11.5.1 or later, and with
+  neither `NPM_TOKEN` nor `NODE_AUTH_TOKEN` set (npm would fall back to a token);
+- refuses `--ci-override`: the workflow publishes only a commit whose GitHub
+  Actions runs on push all passed (the same CI gate as above, Verify's
+  included), and HEAD must still be origin's `main`;
+- uploads only a release HEAD already holds, on `main` too, and commits and
+  pushes nothing: a HEAD that still needs preparation is refused, naming the
+  fix. Land the release commit first: `npm run release:prepare` on `main` (or in
+  a session, then Save), commit with the printed message and push, wait for its
+  Verify run to pass, then start the workflow;
+- passes `--provenance` to every `npm publish`, writes no npm configuration and
+  runs no `npm whoami`;
+- refuses, before any upload, a package whose `package.json` `repository.url`
+  does not name the workflow's repository (`GITHUB_REPOSITORY`, else origin)
+  exactly, since npm rejects its provenance, and a package npm has never had,
+  since trusted publishing cannot create a package: publish its first version
+  from a maintainer's machine, then add its trusted publisher;
+- moves no dist-tag: it uploads the catalog under `latest` once npm serves every
+  version the catalog pins as latest, and a rerun uploads it when that wait
+  failed. A catalog a token publish left under `next` is refused, naming the
+  `npm dist-tag add` command a maintainer runs.
+
+On npmjs.com each published `@jskit-ai/*` package needs a trusted publisher
+(Settings, Trusted publishing, GitHub Actions) naming the organization
+`mobily-enterprises`, the repository `jskit-ai`, the workflow filename
+`publish-packages.yml` and the environment `npm-publish`, with `npm publish`
+allowed; once a package's first trusted publish succeeds, its Publishing access
+becomes "Require two-factor authentication and disallow tokens". A newly
+created trusted publisher must complete a publish within 48 hours or it expires,
+so add them for the packages a release will publish (its dry run lists them)
+just before starting the workflow.
 
 After a JSKIT release, the repositories built on JSKIT move their pins only
 through their maintainers' pin-run command, which runs `jskit-release pin` and
@@ -253,9 +300,10 @@ candidate branch and fast-forwards the starter branch only after its CI
 passes); since that commit must sit directly on origin's branch, the checkout
 must match origin's branch exactly. The two cannot be combined.
 
-Supply `NPM_TOKEN` in the command's environment, with publishing access to the
-JSKIT packages. The same scripts run locally, in CI and in a hosted editor. In a
-hosted editor, store `NPM_TOKEN` as a secret in the JSKIT project's development
+From a maintainer's machine or a hosted editor (not the workflow), supply
+`NPM_TOKEN` in the command's environment, with publishing access to the JSKIT
+packages; that token path stays until every package publishes through the
+workflow and its Publishing access disallows tokens. In a hosted editor, store `NPM_TOKEN` as a secret in the JSKIT project's development
 environment; managed shell commands receive the saved value.
 Keep credentials out of source and chat. The publisher creates a private
 temporary npm configuration and removes it after publishing or failure.

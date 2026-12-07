@@ -12,6 +12,11 @@
     "./locales/en.json": "./locales/en.json"
   },
   "description": "App Store and Google Play purchases confirmed by JSKIT's own server, recorded in a money ledger and granted into payments-core, with refunds taken back and reports reconciled.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/store-purchases-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

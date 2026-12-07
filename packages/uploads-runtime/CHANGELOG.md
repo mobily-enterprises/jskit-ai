@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix: a file larger than `readSingleMultipartFile`'s `maxBytes` is refused as too large (`uploads.file.tooLarge`) by `readUploadBuffer` instead of being kept cut short at `maxBytes`. @fastify/multipart ends such a file's stream early with `truncated` set, without an error, so its first `maxBytes` bytes were read as the whole file; users-core's avatar upload kept a cut 5 MB image the same way.
 - Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - A phone source that fails other than by the person cancelling (the camera or photos refused, the scanner or file picker failing) rejects with the person's words (`jskit.uploads.nativeSource.*Failed`) instead of the plugin's own text.
 

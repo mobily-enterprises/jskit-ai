@@ -197,6 +197,7 @@ export async function fixture(t, options = {}) {
             : { data: [...thread.turns].reverse(), nextCursor: null });
           state.completionReadDelayMs = 0;
           log({ historyReadHeld: { threadId: thread.id, turnId: state.runningTurn.id, delayMs } });
+          // jskit-test: fixed-wait - the latency of a slow full-history read this stand-in simulates
           await new Promise(resolve => setTimeout(resolve, delayMs));
           log({ historyReadReturned: { threadId: thread.id, turnId: state.runningTurn.id } });
           return reply(snapshot);

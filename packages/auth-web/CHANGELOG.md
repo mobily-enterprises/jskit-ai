@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The confirm-email screen no longer promises an email that never comes. On staging whose emails go to its test inbox (`features.emailDelivery: "staging-redirect"`) it says "This is staging: no email was sent to a***@example.com", that the link is in the test inbox (STAGING_EMAIL_TO), and asks to open it from there; where the server only logs its emails (`"log"`) it says no email was sent to that address and that the link is in the app's server log. In both, the register and sign-in answers' "check your email" gives way to "Please confirm your email address", and "Resend confirmation email" says where the new link went. Where emails reach people (`"email"`) the screen is unchanged.
 - `POST /api/session/ticket` awaits auth-core's ticket store, which may be shared by every server (`auth.connection-tickets`).
 - The email-change page says "Your email address {email} is confirmed." when its link confirmed the account's current address.
 - Where the server only logs its emails (`features.emailDelivery: "log"`), the forgot-password and confirm-email screens say plainly that no email will come and that the link is in the app's server log; on a staging server whose email goes to its test inbox they say so. The confirm field reads "Confirmation link" (a pasted bare token still works).

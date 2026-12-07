@@ -23,7 +23,7 @@ Exports
 - `NO_PASSWORD`
 - `accountDisabledError(user)`
 - `admittedByInvitation(invitationContextResolver, profileOptions)`
-- `createLocalAccounts({ appProfileProjection, backend, config, emailConfirmation, firstAccountSetup, invitationContextResolver, passwords, profileProjector, sessions })`
+- `createLocalAccounts({ appProfileProjection, backend, config, emailConfirmation, firstAccountSetup, invitationContextResolver, passwords, profileProjector, rateLimits, sessions })`
 - `hasPassword(user)`
 - `normalizeDisplayName(value, email)`
 - `registrationClosedError()`
@@ -281,7 +281,7 @@ Exports
 
 ### `src/server/lib/service.js`
 Exports
-- `createLocalAuthService({ backend, config, confirmationMode = confirmEveryRegistrationByLink, confirmationSender, deliveries: givenDeliveries = null, emailChangeSender, firstAccountSetup: givenFirstAccountSetup = null, invitationContextResolver, logger, passIdentity = noPassIdentities, passwordStrategy, profileProjector, recoverySender, secondFactorEvents, signInEvents, identityKeySets = PUBLISHED_IDENTITY_KEYS, appleFetch = fetchFromNetwork })`
+- `createLocalAuthService({ backend, config, confirmationMode = confirmEveryRegistrationByLink, confirmationSender, deliveries: givenDeliveries = null, emailChangeSender, firstAccountSetup: givenFirstAccountSetup = null, invitationContextResolver, logger, passIdentity = noPassIdentities, passwordStrategy, profileProjector, rateLimits, recoverySender, secondFactorEvents, signInEvents, identityKeySets = PUBLISHED_IDENTITY_KEYS, appleFetch = fetchFromNetwork })`
 Local functions
 - `fetchFromNetwork(url, init)`
 
@@ -318,7 +318,9 @@ Exports
 - `forgottenFailuresBefore(now)`
 - `nextFailures(throttle, record, now)`
 - `recordSignInFailure(throttle, record, email, now)`
+- `resolveSignInAttempts(env)`
 - `resolveSignInThrottle(env)`
+- `signInAttemptsError(waitMs)`
 - `signInLockedError(waitMs)`
 - `signInWaitMs(record, now)`
 - `waitParams(waitMs)`
@@ -455,6 +457,11 @@ Exports
 Local functions
 - `sessionCookies(session)`
 
+### `test-support/signInAttemptsScenario.js`
+Exports
+- `attemptsRefusedFor(seconds)`
+- `exerciseSignInAttempts(t, servers, { limit, windowSeconds })`
+
 ### `test-support/signInFactsScenario.js`
 Exports
 - `FIREFOX`
@@ -465,5 +472,6 @@ Local functions
 
 ### `test-support/signInThrottleScenario.js`
 Exports
+- `THROTTLE_ALONE_ENV`
 - `exerciseSignInThrottle(t, service)`
 - `lockedFor(seconds)`

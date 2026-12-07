@@ -1,12 +1,19 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { existsSync, rmSync } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { create } from "tar";
 import { runGenerators } from "../../../../scripts/check-generated-files.mjs";
+
+// The fixture is a checkout made under umask 0022, as on CI, whatever the umask the tests start under: every file the
+// tests, npm and the release CLI write is 644 (755 for an executable), and the tarballs the fixture publishes as the
+// registry's baseline hold the modes a release publishes. Under a Vibe64 session's 0007 they held 640, so every
+// unchanged package differed from its baseline in mode alone. The tests of a checkout made under 0007 make one
+// themselves (release-pack-modes.test.mjs).
+process.umask(0o022);
 
 const realNpm = execFileSync("sh", ["-c", "command -v npm"], { encoding: "utf8" }).trim();
 // Every real npm the tests start (here, and the fake npm's handoff below) runs without its update notifier: a pack with
@@ -98,6 +105,14 @@ async function filesHolding(directory, text) {
   return found;
 }
 
+// Copies a file of the JSKIT checkout into the fixture with the mode Git records for it (755 when its owner may run it,
+// else 644), as a clone made on CI has it: copyFile keeps the source file's own mode, and a file this checkout wrote
+// under a Vibe64 session's umask 0007 is 660, which npm packs as 640 into the fixture's baseline.
+async function copySourceFile(from, to) {
+  await copyFile(from, to);
+  await chmod(to, statSync(from).mode & 0o100 ? 0o755 : 0o644);
+}
+
 async function makePublicationTemplate(publisher, directory) {
   const repo = path.join(directory, "repo");
   const tools = path.join(directory, "tools");
@@ -105,7 +120,7 @@ async function makePublicationTemplate(publisher, directory) {
   await mkdir(path.join(repo, "tooling"));
   await mkdir(tools);
   for (const file of ["agent-docs-outputs.mjs", "agent-docs-source-symbols.mjs", "check-generated-files.mjs", "check-generated-reference-paths.mjs", "build-agent-docs.mjs"]) {
-    await copyFile(path.join(sourceRoot, "scripts", file), path.join(repo, "scripts", file));
+    await copySourceFile(path.join(sourceRoot, "scripts", file), path.join(repo, "scripts", file));
   }
   if (publisher === "jskit") {
     // Its prepare command's generators import JSKIT's own dependencies.
@@ -133,7 +148,7 @@ async function makePublicationTemplate(publisher, directory) {
   // refusal it applies, capacitor.mjs), which a pin runs.
   for (const file of ["build-catalog.mjs", "capacitor.mjs", "files.mjs", "framework-packages.mjs", "pattern-assets.mjs",
     "project-install.mjs", "project-manifests.mjs", "project-migrations.mjs", "project-packages.mjs"]) {
-    await copyFile(path.join(sourceRoot, "tooling/jskit-catalog/scripts", file), path.join(catalogScripts, file));
+    await copySourceFile(path.join(sourceRoot, "tooling/jskit-catalog/scripts", file), path.join(catalogScripts, file));
   }
   await mkdir(path.join(repo, "packages/kernel/shared"), { recursive: true });
   await mkdir(path.join(repo, "packages/agent-docs/site/guide"), { recursive: true });
@@ -156,8 +171,11 @@ const path=require('node:path');
 const crypto=require('node:crypto');
 const {spawnSync}=require('node:child_process');
 const args=process.argv.slice(2);
+// The npm version a trusted publish checks (RELEASE_TEST_NPM_VERSION), answered before any log: it is no registry call.
+if(args[0]==='--version'){console.log(process.env.RELEASE_TEST_NPM_VERSION||'11.20.0');process.exit(0);}
 const config=args.includes('--userconfig')?args[args.indexOf('--userconfig')+1]:null;
-const entry={args,cwd:process.cwd(),config,pid:process.pid,start:Date.now(),updateNotifier:process.env.npm_config_update_notifier??null};
+const entry={args,cwd:process.cwd(),config,pid:process.pid,start:Date.now(),updateNotifier:process.env.npm_config_update_notifier??null,
+  authEnv:Boolean(process.env.NPM_TOKEN||process.env.NODE_AUTH_TOKEN)};
 if(config){entry.mode=fs.statSync(config).mode&0o777;entry.tokenPresent=Boolean(process.env.NPM_TOKEN);}
 if(args[0]==='install'&&fs.existsSync('package-lock.json'))entry.lockKeys=Object.keys(JSON.parse(fs.readFileSync('package-lock.json','utf8')).packages||{});
 if(args[0]==='publish')entry.integrity='sha512-'+crypto.createHash('sha512').update(fs.readFileSync(args[1])).digest('base64');

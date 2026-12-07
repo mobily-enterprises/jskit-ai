@@ -275,6 +275,14 @@ function installGlobals(values) {
   };
 }
 
+/** Polls `check` until it holds, failing with `message` after two seconds. */
+async function until(check, message) {
+  for (const deadline = Date.now() + 2_000; !check();) {
+    assert.ok(Date.now() < deadline, message);
+    await new Promise(resolve => setTimeout(resolve, 2));
+  }
+}
+
 async function flushVue() {
   await vue.nextTick();
   await new Promise(setImmediate);
@@ -1378,9 +1386,8 @@ for (const text of ["Stop talking", "Please stop speaking.", "Stap talking", "Be
     await flushVue(); view.media[0].resolve(); await press;
     const turnId = view.voice.activeListenTurnId.value;
     socket.receive({ type: "transcript.partial", turnId, text, revision: 1 });
-    await new Promise(resolve => setTimeout(resolve, 150));
     await flushVue();
-    if (silence) assert.equal(view.sources[0].stopped, true, "the command stops playback while held");
+    if (silence) await until(() => view.sources[0].stopped, "the command stops playback while held");
     await call.finishPushToTalk();
     socket.receive({ type: "transcript.final", turnId, text });
     await flushVue();
@@ -1889,9 +1896,7 @@ test(`live partial words retain their chat identity and ${JSON.stringify(command
   socket.receive(new Int16Array([1, 2]).buffer);
   await flushVue();
   socket.receive({ type: "transcript.partial", turnId, text: command, revision: 3 });
-  await new Promise(resolve => setTimeout(resolve, 150));
-  await flushVue();
-  assert.equal(view.sources[0].stopped, true);
+  await until(() => view.sources[0].stopped, "the silence command never stopped playback");
   assert.equal(view.voice.listening.value, true);
   socket.receive({ type: "transcript.endpoint", turnId, text: command, revision: 3 });
   await flushVue();

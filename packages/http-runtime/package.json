@@ -1,6 +1,11 @@
 {
   "name": "@jskit-ai/http-runtime",
   "version": "0.2.56",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/http-runtime"
+  },
   "type": "module",
   "scripts": {
     "test": "jskit test"

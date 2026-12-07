@@ -36,6 +36,14 @@ async function readUploadBuffer(
     throw new TypeError("Upload stream is required.");
   }
 
+  const tooLarge = () => {
+    const maxMb = Math.floor(maxBytes / (1024 * 1024));
+    return buildUploadFieldError(
+      fieldName,
+      `${label} file is too large. Maximum allowed size is ${maxMb}MB.`,
+      { code: "uploads.file.tooLarge", params: { label, maxMb } }
+    );
+  };
   const chunks = [];
   let total = 0;
 
@@ -44,15 +52,16 @@ async function readUploadBuffer(
     total += bufferChunk.length;
 
     if (total > maxBytes) {
-      const maxMb = Math.floor(maxBytes / (1024 * 1024));
-      throw buildUploadFieldError(
-        fieldName,
-        `${label} file is too large. Maximum allowed size is ${maxMb}MB.`,
-        { code: "uploads.file.tooLarge", params: { label, maxMb } }
-      );
+      throw tooLarge();
     }
 
     chunks.push(bufferChunk);
+  }
+
+  // A multipart file past its part's size limit (readSingleMultipartFile's maxBytes) ends early with `truncated`
+  // set, its bytes cut at the limit: it is too large, never a file to keep.
+  if (stream.truncated === true) {
+    throw tooLarge();
   }
 
   if (chunks.length === 0) {

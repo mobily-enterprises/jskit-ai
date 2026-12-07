@@ -1,6 +1,11 @@
 {
   "name": "@jskit-ai/auth-core",
   "version": "0.2.64",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/auth-core"
+  },
   "type": "module",
   "scripts": {
     "test": "jskit test"

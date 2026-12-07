@@ -2,6 +2,11 @@
   "name": "@jskit-ai/jskit-catalog",
   "version": "0.2.186",
   "description": "Published metadata catalog for JSKIT package metadata.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "tooling/jskit-catalog"
+  },
   "type": "module",
   "files": [
     "app-guidance",

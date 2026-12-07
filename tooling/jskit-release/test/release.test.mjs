@@ -32,7 +32,8 @@ test("release commands have one explicit intent", () => {
     branch: "main",
     registry: "https://registry.npmjs.org",
     from: [],
-    ciOverride: ""
+    ciOverride: "",
+    trustedPublishing: false
   });
   assert.deepEqual(parseArgs(["publish", "--dry-run", "--registry", "registry.example.test/", "--cwd", "/tmp/target"]), {
     intent: "publish",
@@ -43,7 +44,8 @@ test("release commands have one explicit intent", () => {
     branch: "main",
     registry: "https://registry.example.test",
     from: [],
-    ciOverride: ""
+    ciOverride: "",
+    trustedPublishing: false
   });
   assert.deepEqual(parseArgs(["pin", "--from", "/tmp/a", "--from=/tmp/b", "--cwd=/tmp/target"]).from, ["/tmp/a", "/tmp/b"]);
   assert.equal(parseArgs(["pin", "--from", "/tmp/a", "--no-commit"]).noCommit, true);
@@ -299,4 +301,15 @@ test("publication takes a commit whose CI on push all passed, and names what is 
     "Production is down; the red job is the unrelated list search");
   assert.throws(() => parseArgs(["publish", "--ci-override", "ok"]), /requires the reason/u);
   assert.throws(() => parseArgs(["prepare", "--ci-override", "a reason in words"]), /Unknown argument/u);
+});
+
+// npm trusted publishing (GitHub Actions OIDC) replaces the long-lived npm token: --trusted-publishing is publish's
+// mode for the publish workflow, and the overriding of CI is a maintainer's own decision, never the workflow's.
+test("--trusted-publishing is publish's mode alone, and never overrides CI", () => {
+  assert.equal(parseArgs(["publish", "--trusted-publishing"]).trustedPublishing, true);
+  assert.equal(parseArgs(["publish", "--trusted-publishing", "--dry-run"]).dryRun, true);
+  assert.throws(() => parseArgs(["prepare", "--trusted-publishing"]), /Unknown argument: --trusted-publishing/u);
+  assert.throws(() => parseArgs(["pin", "--from", "/tmp/a", "--trusted-publishing"]), /Unknown argument: --trusted-publishing/u);
+  assert.throws(() => parseArgs(["publish", "--trusted-publishing", "--ci-override", "Production is down, publish anyway"]),
+    /--ci-override cannot be combined with --trusted-publishing: the publish workflow publishes only a commit whose CI passed/u);
 });

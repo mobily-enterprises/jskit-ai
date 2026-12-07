@@ -252,6 +252,7 @@ test("reconnect now opens a fresh transport while Socket.IO waits out its backof
   assert.equal((await disconnected)[0], "transport close");
   assert.equal(client.active, true);
   client.connect();
+  // jskit-test: fixed-wait - the window in which plain connect() must open no transport, its 60 s backoff still running
   await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(client.connected, false, "plain connect() waits for the 60 s backoff");
   const connected = once(client, "connect", { signal: AbortSignal.timeout(5_000) });

@@ -93,12 +93,14 @@ async function startHub({ env = {}, knex = null, port = null, now, googleEndpoin
     async stop({ keepDatabase = false } = {}) {
       await issuer.close();
       await app.close();
-      // Let the client side notice the closed keep-alive sockets.
-      await new Promise((resolve) => setTimeout(resolve, 50));
       if (!keepDatabase) await database.destroy();
     },
     async restart() {
       await this.stop({ keepDatabase: true });
+      // A hub on the same port takes the old one's clients: they must first notice its closed keep-alive sockets, which
+      // their connection pool shows no sign of.
+      // jskit-test: fixed-wait - the window in which the clients notice the stopped hub's closed keep-alive sockets
+      await new Promise((resolve) => setTimeout(resolve, 50));
       return startHub({ env, knex: database, port: listenPort, now, googleEndpoints, fetchImpl, appRoot, catalogs });
     }
   };

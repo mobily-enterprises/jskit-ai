@@ -65,6 +65,7 @@ test("Stop asks the server to stop the conversation's turn, and Send stays off u
 
   runtime.actions.cancelStream();
   assert.deepEqual(cancels, ["5"], "Stop reaches the server, which a proxy may never tell that the stream was aborted");
+  // jskit-test: fixed-wait - the window in which the turn must keep counting as running, the server not yet stopped
   await delay(20);
   runtime.state.input.value = "And next week?";
   assert.equal(runtime.state.isStreaming.value, true, "The turn counts as running until the server has stopped it");

@@ -60,6 +60,7 @@ function readBar(page) {
 // The bar once it has settled: read again after a pause, the same, so nothing switched back and forth meanwhile.
 async function settledBar(page, at) {
   const first = await readBar(page);
+  // jskit-test: fixed-wait - the window in which the settled bar must not switch back and forth
   await page.waitForTimeout(400);
   const again = await readBar(page);
   assert.deepEqual(again, first, `${at}: the bar settles`);

@@ -19,6 +19,11 @@
     "@jskit-ai/resource-runtime": "0.2.80"
   },
   "description": "Opt-in parts of the agent: its own tables (saved runs, goals, summaries, commands) and coding tools (files, commands in gVisor or a local process, to-do list, notes, goals, asking the person). PostgreSQL.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/agent-runtime"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

@@ -282,6 +282,7 @@ test("a pending OpenCode session start retains the shared server while another s
 test("a timed-out shared health probe preserves active conversations and allows retry", async () => {
   let slow = false;
   const f = fixture({ healthTimeoutMs: 100, health: async ({ signal }) => {
+    // jskit-test: fixed-wait - the latency of a hung health probe this stand-in simulates, which the probe's signal ends
     if (slow) await delay(5_000, undefined, { signal });
     return { healthy: true };
   } });
@@ -312,6 +313,7 @@ test("a timed-out shared health probe preserves active conversations and allows 
 test("a timed-out readiness probe does not classify the shared process as unhealthy", async () => {
   let slow = false;
   const f = fixture({ healthTimeoutMs: 100, health: async ({ signal }) => {
+    // jskit-test: fixed-wait - the latency of a hung health probe this stand-in simulates, which the probe's signal ends
     if (slow) await delay(5_000, undefined, { signal });
     return { healthy: true };
   } });
@@ -338,6 +340,7 @@ test("a shared server that answers its health probes late is healthy, neither fa
   // Later than the fixed 1-second probe this bound replaced, as a busy host answers; like OpenCode's client, the
   // fake gives up when the probe's signal aborts.
   const f = fixture({ health: async ({ signal }) => {
+    // jskit-test: fixed-wait - the latency of a late health answer this stand-in simulates, past the old fixed 1 s probe
     if (late) await delay(1_100, undefined, { signal });
     return { healthy: true };
   } });

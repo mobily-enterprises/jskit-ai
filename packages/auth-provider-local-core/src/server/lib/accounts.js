@@ -5,7 +5,13 @@ import { normalizeEmail } from "@jskit-ai/auth-core/server/utils";
 import { AUTH_TEXTS, authFieldErrorDetails, createAuthError } from "@jskit-ai/auth-core/server/authTexts";
 import { invitationAsGiven } from "@jskit-ai/auth-core/server/authExtensions";
 import { DEV_AUTH_SESSION_PURPOSE, buildAuthPayload, buildAuthResult, buildProfileChangePayload, findExistingAppProfile } from "./authPayloads.js";
-import { forgottenFailuresBefore, recordSignInFailure, signInLockedError, signInWaitMs } from "./signInThrottle.js";
+import {
+  forgottenFailuresBefore,
+  recordSignInFailure,
+  signInAttemptsError,
+  signInLockedError,
+  signInWaitMs
+} from "./signInThrottle.js";
 import { createId, randomToken } from "./tokens.js";
 
 /** An account created through a provider has no password until recovery sets one. */
@@ -148,7 +154,8 @@ function registrationClosedError() {
  * be confirmed while config.emailConfirmation is on, unless an invitation sent
  * to that email or the first account's setup code admits it, or the
  * application's confirmation mode confirms it without a link), signing in with its
- * password (failures slow the account down, as config.signInThrottle says) or
+ * password (failures slow the account down, as config.signInThrottle says, and
+ * each email address has config.signInAttempts attempts a window) or
  * as a dev user, and renaming it. Whether a registration is the app's first
  * account is decided in the transaction that creates it (the backend's
  * users.createFirst), so of two at once, on one server or several, exactly one is.
@@ -161,6 +168,8 @@ function registrationClosedError() {
  * @param {import("@jskit-ai/auth-core/server/types").AuthInvitationContextResolver} dependencies.invitationContextResolver
  * @param {import("../types.js").AuthLocalPasswords} dependencies.passwords
  * @param {import("@jskit-ai/auth-core/server/types").AuthProfileProjector} dependencies.profileProjector
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeHttpRateLimits} dependencies.rateLimits Where each email
+ *   address's sign-in attempts are counted.
  * @param {import("../types.js").AuthLocalSessions} dependencies.sessions
  */
 function createLocalAccounts({
@@ -172,8 +181,12 @@ function createLocalAccounts({
   invitationContextResolver,
   passwords,
   profileProjector,
+  rateLimits,
   sessions
 }) {
+  if (!rateLimits) {
+    throw new TypeError("createLocalAccounts() takes rateLimits, the runtime.http.rate-limits each email address's sign-in attempts count in.");
+  }
   const { devAuth } = config;
 
   // A feature's resolver gives an invitation only while it can be used, so one it resolved that was sent to this
@@ -279,12 +292,23 @@ function createLocalAccounts({
    * nobody knows, as long as checking a wrong one takes. A successful sign-in,
    * or a password reset, forgets the failures. A disabled account's right
    * password is refused with the account's message; its wrong one is an
-   * ordinary failure. The sign-in, or its refusal with the reason, is a
-   * sign-in event.
+   * ordinary failure. Before any of that, each attempt counts against its email
+   * address's config.signInAttempts, right passwords included, in one atomic hit
+   * of the rate-limit counts every server shares; one over them is refused
+   * unchecked until the window ends. The sign-in, or its refusal with the reason,
+   * is a sign-in event.
    */
   async function login(input, request = null) {
     const email = validateEmailInput(input.email);
     const password = String(input.password || "");
+    // Counted before the password is checked, and outside the transaction, so attempts sent at once, to any server,
+    // all count and none holds a second database connection.
+    const attempt = await rateLimits.hit(`auth.local.sign-in ${email}`, config.signInAttempts.windowMs);
+    if (attempt.hits > config.signInAttempts.limit) {
+      const userId = (await backend.withRecords((records) => records.users.findByEmail(email)))?.id || "";
+      sessions.recordSignInEvent("failed", { method: "password", reason: "rateLimited", userId, email }, request);
+      throw signInAttemptsError(attempt.ttlMs);
+    }
     const outcome = await backend.withTransaction(async (tx) => {
       const now = Date.now();
       const failures = await tx.signInFailures.find(email);

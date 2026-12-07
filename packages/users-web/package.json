@@ -28,6 +28,11 @@
     "vuetify": "^4.0.0"
   },
   "description": "Users web module with account, profile, and user-specific shell UI.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/users-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

@@ -330,6 +330,8 @@
         "shutdownUnconfirmed": "Native conversation shutdown was not confirmed.",
         "submissionInterrupted": "The previous submission was interrupted. Check delivery before submitting it again.",
         "restartInterrupted": "The application restarted before this answer completed. The request was not replayed.",
+        "serverStopped": "The server running this answer stopped before it completed. The request was not replayed.",
+        "steerUnconfirmed": "The server running this answer stopped before it confirmed this instruction.",
         "copiedInterrupted": "Copied into a stopped development environment. This request was not replayed.",
         "operationResultUnsaved": "The application operation result could not be saved. Restore storage access and retry saving.",
         "progressUnsaved": "Conversation progress could not be saved. Restore access to its storage before continuing.",

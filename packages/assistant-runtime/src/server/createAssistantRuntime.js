@@ -6,9 +6,11 @@ import { createAiClient, createAiConnectionClient } from "@jskit-ai/assistant-co
 import { createConversationRuntime } from "@jskit-ai/assistant-core/server/conversation";
 import { createSqlConversationStorage } from "./sqlConversationStorage.js";
 import { createService as createAssistantConfigService } from "./services/assistantConfigService.js";
+import { createAssistantMemories } from "./services/assistantMemoryService.js";
 import { createChatService } from "./services/chatService.js";
 import { createTranscriptService } from "./services/transcriptService.js";
 import { resolveAssistantAiConfig, resolveAssistantServerConfig, sharesConversations } from "./support/assistantServerConfig.js";
+import { createAssistantMemoryPrompt } from "./support/assistantMemoryPrompt.js";
 import { createSurfaceAwareToolCatalog } from "./support/createSurfaceAwareToolCatalog.js";
 import { createPersonContextPrompt } from "./support/personContext.js";
 import { createTurnAdmission } from "./support/turnGuard.js";
@@ -91,7 +93,7 @@ function createAssistantAiClientFactory(config = {}) {
  * @param {import("@jskit-ai/kernel/server/types").ActionCatalogue} dependencies.actionCatalogue
  * @param {import("@jskit-ai/kernel/server/types").RuntimeConfig} dependencies.config
  * @param {import("@jskit-ai/console-core/server/types").ConsoleCore | null} dependencies.consoleRuntime
- * @param {{ config: AssistantConfigRepository, conversations: ConversationsRepository, messages: MessagesRepository, turnRequests: TurnRequestsRepository }} dependencies.repositories
+ * @param {import("./types.js").AssistantRepositories} dependencies.repositories
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} dependencies.env
  * @param {AiConnectionResolver | null} dependencies.aiConnections
  * @param {AssistantAttachments | null} dependencies.attachments
@@ -122,7 +124,8 @@ function createAssistantRuntime({
     conversations: conversationsRepository,
     messages: messagesRepository,
     turnRequests,
-    turnLeases
+    turnLeases,
+    memories: memoriesRepository
   } = repositories;
   const workspaceScopeSupport = workspaces?.scope || null;
   const aiClientFactory = createAssistantAiClientFactory({ appConfig: config, env, aiConnections });
@@ -134,6 +137,8 @@ function createAssistantRuntime({
     workspaceScopeSupport
   });
   const transcriptService = createTranscriptService({ conversationsRepository, messagesRepository });
+  // Each workspace's assistant memory, which a surface that keeps it (assistantServer.<id>.memory) reads into every turn.
+  const memories = createAssistantMemories({ repository: memoriesRepository, appConfig: config, workspaceScopeSupport, events, logger });
   // The runtime and the chat service share one storage, so the rows one saves are in the other's cache.
   const conversationStorage = createSqlConversationStorage({ conversationsRepository, messagesRepository });
   const conversationRuntime = createAssistantConversationRuntime({
@@ -149,7 +154,9 @@ function createAssistantRuntime({
     transcriptService,
     serviceToolCatalog: toolCatalog,
     assistantConfigService: configService,
-    personContextPrompt: createPersonContextPrompt({ personContext, instructions, logger }),
+    personContextPrompt: createAssistantMemoryPrompt({
+      prompt: createPersonContextPrompt({ personContext, instructions, logger }), memories
+    }),
     turnAdmission: createTurnAdmission({ turnGuard, logger }),
     appConfig: config,
     workspaceScopeSupport,
@@ -163,9 +170,10 @@ function createAssistantRuntime({
       conversations: conversationsRepository,
       messages: messagesRepository,
       turnRequests,
-      turnLeases
+      turnLeases,
+      memories: memoriesRepository
     }),
-    services: Object.freeze({ chat: chatService, config: configService, transcript: transcriptService }),
+    services: Object.freeze({ chat: chatService, config: configService, transcript: transcriptService, memories }),
     aiClientFactory,
     toolCatalog
   });

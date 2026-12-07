@@ -57,13 +57,21 @@ async function openConversation(t, { status = "ready", storage = memoryStorage()
   return { runtime, scope, sent, storage };
 }
 
+/** Polls `check` until it holds, failing with `message` after two seconds. */
+async function until(check, message) {
+  for (const deadline = Date.now() + 2_000; !check();) {
+    assert.ok(Date.now() < deadline, message);
+    await delay(1);
+  }
+}
+
 const saved = storage => JSON.parse(storage.getItem("chat:1:draft") || "{}");
 
 test("a draft whose send ends before any delivery record goes back to the draft", async t => {
   const { runtime, sent } = await openConversation(t);
   runtime.draft.value = "First words";
   void runtime.submitDraft({ message: "First words" });
-  await delay(1);
+  await until(() => sent.length > 0, "the first message never went out");
   assert.equal(sent.length, 1, "the first message is in flight");
   // A binding that neither queues nor steers refuses a second send while the first is in flight.
   runtime.draft.value = "Second words";
@@ -78,7 +86,7 @@ test("a deferred draft message not yet sent returns to the saved draft when its 
   const first = await openConversation(t, { status: "working", deferWhileWorking: true, storage });
   first.runtime.draft.value = "Follow-up words";
   void first.runtime.submitDraft({ message: "Follow-up words" });
-  await delay(1);
+  await until(() => first.runtime.delivery.state.messages.length > 0, "the follow-up never reached the delivery queue");
   assert.equal(first.runtime.delivery.state.messages[0]?.status, "pending", "the follow-up waits for the working turn");
   first.runtime.draft.value = "Typed later";
   first.scope.stop();
@@ -97,7 +105,7 @@ test("a dispatched draft message stays saved as unconfirmed when its conversatio
   const first = await openConversation(t, { storage });
   first.runtime.draft.value = "Sent words";
   void first.runtime.submitDraft({ message: "Sent words" });
-  await delay(1);
+  await until(() => first.sent.length > 0, "the message never went out");
   assert.equal(first.sent.length, 1);
   first.scope.stop();
   assert.equal(saved(storage).draft, "");

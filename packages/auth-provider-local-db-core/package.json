@@ -21,6 +21,11 @@
     "@jskit-ai/resource-runtime": "0.2.80"
   },
   "description": "Database-backed local auth storage backend for JSKIT local auth.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/auth-provider-local-db-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

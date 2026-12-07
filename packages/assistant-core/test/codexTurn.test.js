@@ -3284,6 +3284,7 @@ for (const change of ["detail", "expiry", "repeat", "cleanup", "successor", "for
     if (change === "cleanup") f.owner.clearSessionRecoveryTimers(f.sessionId);
     if (change === "successor") f.run = { ...f.run, providerTurnId: "successor", providerStatus: "inProgress" };
     if (["cleanup", "successor"].includes(change)) {
+      // jskit-test: fixed-wait - past the cleared finalizing timer's deadline, in which it must record and notify nothing
       await new Promise(resolve => setTimeout(resolve, 60));
       await f.drain();
       assert.equal(f.owner.finalizingTimers.size, 0);

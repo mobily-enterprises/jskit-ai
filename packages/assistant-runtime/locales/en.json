@@ -139,7 +139,28 @@
           "selectWorkspace": "Select a workspace to configure assistant settings.",
           "updateFailed": "Unable to update assistant settings.",
           "updateForbidden": "You do not have permission to change the assistant's instructions."
+        },
+        "memory": {
+          "open": "Memory",
+          "title": "Assistant memory",
+          "subtitle": "A note the assistant reads in every conversation of this workspace, and keeps up to date. Every member can read and change it. Never put secrets or private data in it.",
+          "label": "Memory",
+          "loading": "Loading the memory",
+          "neverChanged": "Nobody has written the memory yet.",
+          "lastChanged": "Last changed by {name}, {time}",
+          "someone": "someone",
+          "conflict": "Someone else saved the memory while you were editing it ({changed}). Your text is kept: Save replaces theirs, Discard shows theirs.",
+          "discard": "Discard",
+          "save": "Save",
+          "saving": "Saving…",
+          "tooLong": "The memory holds at most {max} characters.",
+          "loadFailed": "The memory could not be read.",
+          "saveFailed": "The memory could not be saved."
         }
+      },
+      "memory": {
+        "unavailable": "This assistant keeps no memory.",
+        "stale": "The assistant memory changed since it was read. Read it again and rewrite it from there."
       }
     },
     "errors": {

@@ -609,6 +609,7 @@ test("a supplied goal view keeps its pinned target and refreshes through the ret
   const beforeFocus = reads;
   await f.page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await f.page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  // jskit-test: fixed-wait - the window in which focus and visibility must request no goal state
   await f.page.waitForTimeout(100);
   assert.equal(reads, beforeFocus, "Focus and visibility do not request goal state");
   await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().goalState.value.pending)).toBe(false);

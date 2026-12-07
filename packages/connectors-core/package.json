@@ -2,6 +2,11 @@
   "name": "@jskit-ai/connectors-core",
   "version": "0.2.86",
   "description": "Portable integration configuration and server-side account connection runtime.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/connectors-core"
+  },
   "type": "module",
   "scripts": {
     "test": "jskit test"

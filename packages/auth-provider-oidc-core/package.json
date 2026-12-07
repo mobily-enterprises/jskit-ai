@@ -25,6 +25,11 @@
     "oidc-provider": "9.12.2"
   },
   "description": "Sign in through any OpenID Connect issuer: self-registration or a static client, app-owned sessions, and back-channel logout.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/auth-provider-oidc-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

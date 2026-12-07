@@ -71,7 +71,7 @@ test("Claude exposes the durable native identity before dispatch and respects a 
   await f.first.close();
   const driver = createClaudeConversationDriver(f.driverOptions);
   const readBinding = () => f.storage.read("conversation", async tx => (await tx.readMetadata()).runtime.binding);
-  const provider = await driver.open({ binding: await readBinding(),
+  const provider = await driver.open({ reconnect: true, binding: await readBinding(),
     writeBinding: binding => f.storage.write("conversation", async tx => {
       const metadata = await tx.readMetadata();
       metadata.runtime.binding = binding;
@@ -798,6 +798,7 @@ test("Claude cancellation waits for an application effect after closing the nati
   await entered.promise;
   let finished = false;
   const stopping = f.conversation.cancel().then(() => { finished = true; });
+  // jskit-test: fixed-wait - the window in which the cancel must not finish while the application effect runs
   await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(finished, false);
   complete.resolve({ value: 42 });
@@ -1415,7 +1416,7 @@ test("the same Claude driver reopens a verified closed conversation after retryi
   await f.first.close();
   const driver = createClaudeConversationDriver(f.driverOptions);
   const readBinding = () => f.storage.read("conversation", async tx => (await tx.readMetadata()).runtime.binding);
-  const open = async () => driver.open({ binding: await readBinding(),
+  const open = async () => driver.open({ reconnect: true, binding: await readBinding(),
     writeBinding: binding => f.storage.write("conversation", async tx => {
       const metadata = await tx.readMetadata();
       metadata.runtime.binding = binding;
@@ -1613,7 +1614,7 @@ for (const saveFails of [false, true]) test(`Claude retains failed-start custody
   const driver = createClaudeConversationDriver(f.driverOptions);
   const readBinding = () => f.storage.read("conversation", async tx => (await tx.readMetadata()).runtime.binding);
   let rejectSave = saveFails;
-  const open = async () => driver.open({ binding: await readBinding(),
+  const open = async () => driver.open({ reconnect: true, binding: await readBinding(),
     async writeBinding(binding) {
       if (rejectSave && binding.executionId === executionId) throw bindingError;
       await f.storage.write("conversation", async tx => {
@@ -1645,7 +1646,7 @@ for (const saveFails of [false, true]) test(`Claude retains failed-start custody
     assert.deepEqual(stops, [executionId]);
     if (!saveFails) {
       const restarted = createClaudeConversationDriver(f.driverOptions);
-      await assert.rejects(restarted.open({ binding: await readBinding(),
+      await assert.rejects(restarted.open({ reconnect: true, binding: await readBinding(),
         writeBinding() { assert.fail("Unconfirmed cleanup cannot release the saved binding."); },
         onFailure() {}
       }), /cleanup could not be confirmed/);
@@ -1683,7 +1684,7 @@ test("opening an inert Claude successor binding does not write through the provi
   // A replacement opens its successor before the runtime commits the new owner.
   const writeBinding = () => { throw new Error("A retired provider cannot change a native binding."); };
   for (const binding of [await driver.createBinding(), { ...await driver.createBinding(), pausedGoal: null, blockedGoal: null }]) {
-    const provider = await driver.open({ binding, writeBinding, onFailure() {} });
+    const provider = await driver.open({ reconnect: true, binding, writeBinding, onFailure() {} });
     await provider.dispose();
   }
 });
@@ -1712,7 +1713,7 @@ test("original scoped Claude history resumes from the authorized credential home
     input: { messageId, text }, signal: new AbortController().signal,
     beforeDispatch() {}, accept() {}, onMessage() {}, onEvent() {}
   });
-  const first = await original.open({ binding: await readBinding(), writeBinding, onFailure() {} });
+  const first = await original.open({ reconnect: true, binding: await readBinding(), writeBinding, onFailure() {} });
   try { await run(first, "original", "Original scoped words"); }
   finally { await first.dispose(); }
   const receipt = await readBinding();
@@ -1729,20 +1730,20 @@ test("original scoped Claude history resumes from the authorized credential home
   assert.match(originalHistory, /Original scoped words/);
   const scoped = createClaudeConversationDriver({ ...f.driverOptions,
     host: { ...f.driverOptions.host, env } });
-  await assert.rejects(scoped.open({ binding: receipt, writeBinding, onFailure() {} }), /another working directory or credential home/);
+  await assert.rejects(scoped.open({ reconnect: true, binding: receipt, writeBinding, onFailure() {} }), /another working directory or credential home/);
   const binding = { ...receipt, scopeWorkdir };
   for (const wrong of [{ ...binding, scopeWorkdir: await realpath(foreignHome) },
     { ...binding, scopeWorkdir: "" }, { ...binding, workdir: await realpath(foreignHome) },
     { ...binding, configRoot: foreignHome }]) {
-    await assert.rejects(scoped.open({ binding: wrong, writeBinding, onFailure() {} }), /another working directory or credential home/);
+    await assert.rejects(scoped.open({ reconnect: true, binding: wrong, writeBinding, onFailure() {} }), /another working directory or credential home/);
   }
   const differentHome = createClaudeConversationDriver({ ...f.driverOptions,
     host: { ...f.driverOptions.host, env: { ...env, HOME: foreignHome } } });
-  await assert.rejects(differentHome.open({ binding, writeBinding, onFailure() {} }), /another working directory or credential home/);
+  await assert.rejects(differentHome.open({ reconnect: true, binding, writeBinding, onFailure() {} }), /another working directory or credential home/);
   assert.equal((await f.trace()).filter(row => row.args?.includes("--print")).length, 1);
   assert.equal(await readFile(historyPath, "utf8"), originalHistory);
   await writeBinding(binding);
-  const resumed = await scoped.open({ binding: await readBinding(), writeBinding, onFailure() {} });
+  const resumed = await scoped.open({ reconnect: true, binding: await readBinding(), writeBinding, onFailure() {} });
   try { await run(resumed, "resumed", "Continue original scope"); }
   finally { await resumed.dispose(); }
   const saved = await readBinding();
@@ -1758,12 +1759,12 @@ test("original scoped Claude history resumes from the authorized credential home
   assert.deepEqual((await f.trace()).filter(row => row.frame?.type === "user").map(row => row.frame.message.content),
     ["Original scoped words", "Continue original scope"]);
   await writeFile(f.account, "another@example.test");
-  const changed = await scoped.open({ binding: await readBinding(), writeBinding, onFailure() {} });
+  const changed = await scoped.open({ reconnect: true, binding: await readBinding(), writeBinding, onFailure() {} });
   try { await assert.rejects(run(changed, "foreign-account", "Must not send"), /another Claude account/); }
   finally { await changed.dispose(); }
   const api = createClaudeConversationDriver({ ...f.driverOptions,
     host: { ...f.driverOptions.host, env: { ...env, ANTHROPIC_AUTH_TOKEN: "different-api-identity" } } });
-  const changedApi = await api.open({ binding: await readBinding(), writeBinding, onFailure() {} });
+  const changedApi = await api.open({ reconnect: true, binding: await readBinding(), writeBinding, onFailure() {} });
   try { await assert.rejects(run(changedApi, "foreign-api", "Must not send"), /another Claude account/); }
   finally { await changedApi.dispose(); }
   assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 2);

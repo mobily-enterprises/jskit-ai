@@ -31,6 +31,11 @@
     "vuetify": "^4.3.0"
   },
   "description": "Workspace web module: workspace selector, tools widget, workspace surfaces, members UI, and settings hosts.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/workspaces-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

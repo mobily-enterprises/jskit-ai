@@ -1,0 +1,163 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { existsSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+
+// npm trusted publishing: the publish workflow (.github/workflows/publish-packages.yml) publishes through GitHub
+// Actions OIDC, with no npm token. `jskit-release publish --trusted-publishing` runs there.
+const REPOSITORY = "mobily-enterprises/jskit-ai";
+const REPOSITORY_URL = `git+https://github.com/${REPOSITORY}.git`;
+// A GitHub Actions job granted `permissions: id-token: write`, with no npm token anywhere.
+const OIDC = {
+  NPM_TOKEN: "", NODE_AUTH_TOKEN: "", GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: REPOSITORY,
+  ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.actions.invalid/request", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-token"
+};
+
+async function setManifest(record, change) {
+  const file = path.join(record.dir, "package.json");
+  const manifest = JSON.parse(await readFile(file, "utf8"));
+  change(manifest);
+  await writeFile(file, JSON.stringify(manifest) + "\n");
+}
+
+// The fixture's packages (and, with `catalog`, the catalog that pins them) published as 1.0.0; then each package names
+// its repository (`repositories`, by package index: a URL, or null for none), and, with `added`, a package npm never
+// had joins; that change is prepared, committed and pushed to main, as a maintainer's `jskit-release prepare` lands
+// the release commit the workflow publishes. From then on any push from the checkout leaves a marker and fails.
+async function trustedFixture(t, { catalog = false, repositories = [], added = false, prepared = true } = {}) {
+  const f = await publicationFixture(t, "jskit");
+  if (catalog) await f.addPackage("@jskit-ai/jskit-catalog", { files: ["catalog", "scripts"] });
+  await publishFixtureBaseline(f);
+  if (added) await f.addPackage("@jskit-ai/c");
+  for (const [index, record] of f.packages.entries()) {
+    const url = index in repositories ? repositories[index] : REPOSITORY_URL;
+    await setManifest(record, manifest => {
+      if (url) manifest.repository = { type: "git", url };
+      else delete manifest.repository;
+    });
+  }
+  if (!prepared) await writeFile(path.join(f.packages[0].dir, "index.js"), "export const value = 2;\n");
+  await f.syncLockfile();
+  f.git("add", ".");
+  f.git("commit", "-qm", "Name the repository");
+  if (prepared) {
+    const prepare = f.run(["prepare"]);
+    assert.equal(prepare.status, 0, prepare.stderr);
+    f.git("add", ".");
+    f.git("commit", "-qm", "Release");
+  }
+  f.git("push", "--quiet", "origin", "main");
+  f.pushMarker = path.join(f.directory, "pushed");
+  await writeFile(path.join(f.repo, ".git/hooks/pre-push"), `#!/bin/sh\ntouch "${f.pushMarker}"\nexit 1\n`, { mode: 0o755 });
+  f.head = () => f.git("rev-parse", "HEAD").toString().trim();
+  return f;
+}
+
+const uploads = calls => calls.filter(call => call.args[0] === "publish")
+  .map(call => [path.basename(call.args[1]), call.args[call.args.indexOf("--tag") + 1]]);
+
+test("publish --trusted-publishing uploads the release main holds with provenance and no token, and commits and pushes nothing", async t => {
+  const f = await trustedFixture(t);
+  const head = f.head();
+  const calls = (await f.calls()).length;
+  // actions/checkout leaves the job on the main branch: trusted publishing still only uploads what HEAD holds.
+  assert.equal(f.git("branch", "--show-current").toString().trim(), "main");
+  const result = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(result.status, 0, result.stderr);
+  const made = (await f.calls()).slice(calls);
+  assert.deepEqual(uploads(made), [["jskit-ai-a-1.0.1.tgz", "latest"], ["jskit-ai-b-1.0.1.tgz", "latest"]]);
+  for (const call of made.filter(call => call.args[0] === "publish")) assert.ok(call.args.includes("--provenance"), call.args.join(" "));
+  // npm authenticates each upload with the job's OIDC identity: no token file, no token in its environment, no whoami.
+  assert.deepEqual(made.filter(call => call.args.includes("--userconfig") || call.config || call.authEnv).map(call => call.args.join(" ")), []);
+  assert.equal(made.some(call => call.args[0] === "whoami"), false);
+  assert.equal(f.head(), head, "nothing was bumped or committed");
+  assert.equal(f.git("status", "--porcelain").toString(), "");
+  assert.equal(existsSync(f.pushMarker), false, "nothing was pushed");
+});
+
+test("publish --trusted-publishing refuses an npm token, a run outside a GitHub Actions job with id-token: write, and an old npm, before any npm call", async t => {
+  const f = await trustedFixture(t);
+  const calls = (await f.calls()).length;
+  const cases = [
+    [{ NPM_TOKEN: "npm_secret" }, /--trusted-publishing publishes with GitHub Actions OIDC, never an npm token, and NPM_TOKEN is set: remove it from the job/u],
+    [{ NODE_AUTH_TOKEN: "npm_secret" }, /--trusted-publishing publishes with GitHub Actions OIDC, never an npm token, and NODE_AUTH_TOKEN is set: remove it from the job/u],
+    [{ GITHUB_ACTIONS: "" }, /--trusted-publishing runs only in a GitHub Actions job \(the publish workflow\)/u],
+    [{ ACTIONS_ID_TOKEN_REQUEST_URL: "" }, /--trusted-publishing needs the job's OIDC identity: give the job `permissions: id-token: write`/u],
+    [{ RELEASE_TEST_NPM_VERSION: "11.5.0" }, /npm trusted publishing needs npm 11\.5\.1 or later; this job has npm 11\.5\.0/u]
+  ];
+  for (const [env, refusal] of cases) {
+    const result = f.run(["publish", "--trusted-publishing"], { ...OIDC, ...env });
+    assert.equal(result.status, 1, JSON.stringify(env));
+    assert.match(result.stderr, refusal);
+  }
+  assert.deepEqual((await f.calls()).slice(calls), [], "no npm call: each run is refused before preparing");
+  assert.equal(existsSync(f.pushMarker), false);
+});
+
+test("publish --trusted-publishing on main refuses, naming the fix, a HEAD that still needs preparation, and commits nothing", async t => {
+  const f = await trustedFixture(t, { prepared: false });
+  const head = f.head();
+  const result = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Trusted publishing uploads only a release HEAD already holds, and preparing it would change \d+ file/u);
+  assert.match(result.stderr, /run `jskit-release prepare` on main, commit and push the release commit, and run the publish workflow again once its CI passes/u);
+  assert.deepEqual(uploads(await f.calls()), []);
+  assert.equal(f.head(), head);
+  assert.equal(f.git("status", "--porcelain").toString(), "", "the refused preparation changed nothing");
+  assert.equal(existsSync(f.pushMarker), false);
+});
+
+test("publish --trusted-publishing refuses, before any upload, a package whose repository is not the workflow's, and so does its dry run", async t => {
+  const f = await trustedFixture(t, { repositories: [REPOSITORY_URL, null] });
+  const refusal = /npm trusted publishing publishes provenance, which needs each package's package\.json repository\.url to name github\.com\/mobily-enterprises\/jskit-ai exactly, and these do not:\n- @jskit-ai\/b \(no repository\)/u;
+  const dryRun = f.run(["publish", "--trusted-publishing", "--dry-run"], { ...OIDC, ACTIONS_ID_TOKEN_REQUEST_URL: "" });
+  assert.equal(dryRun.status, 1);
+  assert.match(dryRun.stderr, refusal);
+  const result = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, refusal);
+  assert.deepEqual(uploads(await f.calls()), []);
+});
+
+test("publish --trusted-publishing refuses, before any upload, a package npm has never had", async t => {
+  const f = await trustedFixture(t, { added: true });
+  const result = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /npm trusted publishing cannot create a package, and npm has never had @jskit-ai\/c: publish its first version from a maintainer's machine \(jskit-release publish\), add its trusted publisher on npmjs\.com, then run the publish workflow again/u);
+  assert.deepEqual(uploads(await f.calls()), []);
+});
+
+test("publish --trusted-publishing uploads the catalog under latest only once npm serves its pins, and never moves a dist-tag", async t => {
+  const f = await trustedFixture(t, { catalog: true });
+  const calls = (await f.calls()).length;
+  const waited = f.run(["publish", "--trusted-publishing"],
+    { ...OIDC, JSKIT_RELEASE_RETRY_DELAY_MS: "0", JSKIT_RELEASE_SERVE_ATTEMPTS: "2", RELEASE_TEST_HIDE_VERSION: "1.0.1" });
+  assert.equal(waited.status, 1);
+  assert.match(waited.stderr, /@jskit-ai\/jskit-catalog@1\.0\.1 is not uploaded yet: trusted publishing uploads it under latest once npm serves every version it pins as latest, and it does not serve these yet:\n- @jskit-ai\/a@1\.0\.1 \(not served, latest 1\.0\.0\)/u);
+  const first = (await f.calls()).slice(calls);
+  assert.deepEqual(uploads(first), [["jskit-ai-a-1.0.1.tgz", "latest"], ["jskit-ai-b-1.0.1.tgz", "latest"]]);
+
+  const rerun = f.run(["publish", "--trusted-publishing"], { ...OIDC, JSKIT_RELEASE_RETRY_DELAY_MS: "0" });
+  assert.equal(rerun.status, 0, rerun.stderr);
+  const all = (await f.calls()).slice(calls);
+  assert.deepEqual(uploads(all.slice(first.length)), [["jskit-ai-jskit-catalog-1.0.1.tgz", "latest"]]);
+  assert.equal(all.some(call => call.args[0] === "dist-tag"), false);
+  const registry = JSON.parse(await readFile(path.join(f.directory, "registry.json"), "utf8"));
+  assert.deepEqual(registry["#tags"]["@jskit-ai/jskit-catalog"], { latest: "1.0.1" });
+});
+
+test("publish --trusted-publishing refuses, naming the command, a catalog a token publish left under next", async t => {
+  const f = await trustedFixture(t, { catalog: true });
+  // A maintainer's token publish whose wait for npm failed: the catalog is up under next, latest still on 1.0.0.
+  const local = f.run(["publish"], { JSKIT_RELEASE_RETRY_DELAY_MS: "0", JSKIT_RELEASE_SERVE_ATTEMPTS: "1", RELEASE_TEST_HIDE_VERSION: "1.0.1" });
+  assert.equal(local.status, 1);
+  const calls = (await f.calls()).length;
+  const result = f.run(["publish", "--trusted-publishing"], { ...OIDC, JSKIT_RELEASE_RETRY_DELAY_MS: "0" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /@jskit-ai\/jskit-catalog@1\.0\.1 is published under next and latest names 1\.0\.0: trusted publishing moves no dist-tag, so move it from a maintainer's machine: npm dist-tag add @jskit-ai\/jskit-catalog@1\.0\.1 latest/u);
+  const made = (await f.calls()).slice(calls);
+  assert.deepEqual(uploads(made), []);
+  assert.equal(made.some(call => call.args[0] === "dist-tag"), false);
+});

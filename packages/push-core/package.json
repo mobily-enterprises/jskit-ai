@@ -13,6 +13,11 @@
     "./locales/en.json": "./locales/en.json"
   },
   "description": "Notifications to people's browsers and phones: one device registry, one send through web push, APNs and FCM, and each person's notification settings.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/push-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

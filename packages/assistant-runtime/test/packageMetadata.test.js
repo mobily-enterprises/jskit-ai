@@ -23,6 +23,7 @@ test("assistant-runtime registers providers without install-time authoring machi
   assert.deepEqual((await readdir(path.join(PACKAGE_ROOT, "migrations"))).sort(), [
     "assistant_config_initial-collation.cjs",
     "assistant_config_initial.cjs",
+    "assistant_memories.cjs",
     "assistant_transcripts_initial-collation.cjs",
     "assistant_transcripts_initial.cjs",
     "assistant_transcripts_summary.cjs",
@@ -35,6 +36,7 @@ test("assistant-runtime registers providers without install-time authoring machi
     "constraints"
   ]);
   assert.deepEqual((await readdir(path.join(PACKAGE_ROOT, "migrations", "constraints"))).sort(), [
+    "assistant_memories_foreign_keys.cjs",
     "assistant_users_foreign_keys.cjs",
     "assistant_workspaces_foreign_keys.cjs"
   ]);

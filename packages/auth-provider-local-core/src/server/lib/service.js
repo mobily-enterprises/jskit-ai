@@ -67,6 +67,9 @@ function fetchFromNetwork(url, init) {
  *   `auth.local.password-strategy`, or scryptPasswordStrategy.
  * @param {import("@jskit-ai/auth-core/server/types").AuthProfileProjector} dependencies.profileProjector The
  *   `auth.profile.projector`, or noAppProfiles.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeHttpRateLimits} dependencies.rateLimits Where each email
+ *   address's sign-in attempts are counted: the `runtime.http.rate-limits` every server of the application shares, or
+ *   kernel's createProcessRateLimits() for counts in this process alone.
  * @param {import("../types.js").AuthLocalRecoverySender} dependencies.recoverySender The
  *   `auth.local.recovery-sender`, or one made by createLoggedRecoverySender.
  * @param {import("../types.js").AuthLocalSecondFactorEvents} dependencies.secondFactorEvents The
@@ -91,6 +94,7 @@ function createLocalAuthService({
   passIdentity = noPassIdentities,
   passwordStrategy,
   profileProjector,
+  rateLimits,
   recoverySender,
   secondFactorEvents,
   signInEvents,
@@ -182,6 +186,7 @@ function createLocalAuthService({
     invitationContextResolver,
     passwords,
     profileProjector,
+    rateLimits,
     sessions
   });
   const passwordFlows = createLocalPasswordFlows({

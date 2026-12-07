@@ -111,8 +111,15 @@ async function mountFailingLoad(t, status, useRuntime, {
     ? createShellRequestRecoveryRuntime({ queryClient, errorRuntime: shell, logger: silentLogger })
     : null;
   requestRecovery?.install();
+  // The query cache calls its listeners in the order they subscribed, so once this one sees the read fail, the request
+  // recovery observer, subscribed before it, has already seen that failure and reported it or left it out.
+  let cacheSawFailure = false;
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    cacheSawFailure ||= event.type === "updated" && event.action?.type === "error";
+  });
   app.mount(node("root"));
   t.after(() => {
+    unsubscribe();
     requestRecovery?.dispose();
     app.unmount();
     queryClient.clear();
@@ -122,7 +129,7 @@ async function mountFailingLoad(t, status, useRuntime, {
     () => reports.some((event) => event.intent === "resource-load"),
     `Expected a load notice for a ${describeStatus(status)} failure.`
   );
-  return { runtime, reports, requests };
+  return { runtime, reports, requests, cacheSawFailure: () => cacheSawFailure };
 }
 
 // The load notices' Retry, checked against what the failure should offer: the action, or null for a refusal.
@@ -293,8 +300,8 @@ for (const [name, useRuntime] of Object.entries(SCREEN_READS)) {
       message: NETWORK_FAILURE,
       shellRequestRecovery: true
     });
-    // Long enough for the request recovery observer, which reports from the query cache's events, to have spoken.
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    // The request recovery observer reports from the query cache's events: it has spoken once the cache told of the failure.
+    await waitFor(mounted.cacheSawFailure, "Expected the query cache to tell of the failed read.");
 
     assert.deepEqual(mounted.reports.map((event) => event.intent), ["resource-load"]);
     assertRetryOffer(mounted, { status: undefined, retry: true });

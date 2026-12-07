@@ -852,6 +852,7 @@ test("the drawer is wide enough for its identity's name", options, async ({ page
   // It stays at that width: no jump once settled.
   const settled = (await fit()).width;
   assert.ok(settled <= 360, `the drawer is ${settled}px wide`);
+  // jskit-test: fixed-wait - the window in which the settled drawer must not change its width
   await page.waitForTimeout(300);
   await settle();
   assert.equal((await fit()).width, settled);

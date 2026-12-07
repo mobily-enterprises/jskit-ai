@@ -20,6 +20,9 @@ import { createConversationGoals } from "./conversationGoals.js";
 import { createConversationReplacement } from "./conversationReplacement.js";
 import { createNativeConversationLifecycle } from "./nativeConversationLifecycle.js";
 import { createConversationHandles } from "./conversationHandles.js";
+import { CONVERSATION_TURN_LEASE_TIMING, conversationTurnLeaseStore, createConversationTurnLeases, createConversationTurnRelay,
+  missingTurnLeaseMethods } from "./conversationTurnLeases.js";
+import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 
 /** The limits of an application that sets none: each takes its default. */
 const DEFAULT_LIMITS = Object.freeze({});
@@ -47,11 +50,15 @@ const DEFAULT_LIMITS = Object.freeze({});
  * @param {boolean} [options.persistCommentary]
  * @param {boolean} [options.completedEnvelope]
  * @param {import("../types.js").ConversationLimits} [options.limits]
+ * @param {{ heartbeatMs?: number, leaseMs?: number, pollMs?: number }} [options.turnLease] How a running turn holds its
+ *   conversation's lease (conversationTurnLeases' CONVERSATION_TURN_LEASE_TIMING when left out).
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} [options.logger]
  */
 // readable-check: allow method-probe - input validation: the facilities an application hands the runtime are checked before it is built
 export function createConversationRuntime({ engine: defaultEngine = "api", defaultIntegrationId, storage: suppliedStorage, authorize, connections,
   apiClientFactory, apiHistory, apiTurnNote, messageAuthor, actions, toolPolicy, toolCatalog, attachments: suppliedAttachments, fetch, host: defaultHost, onDeliveryTiming,
-  hostDeliveryStages, persistCommentary = true, completedEnvelope = false, limits = DEFAULT_LIMITS }) {
+  hostDeliveryStages, persistCommentary = true, completedEnvelope = false, limits = DEFAULT_LIMITS, turnLease = CONVERSATION_TURN_LEASE_TIMING,
+  logger = silentLogger }) {
   if (typeof authorize !== "function") throw new TypeError("Conversation access requires an authorize function.");
   if (onDeliveryTiming !== undefined && typeof onDeliveryTiming !== "function") throw new TypeError("Delivery timing requires a server-owned observer.");
   const deliveryHostStages = normalizeConversationDeliveryHostStages(hostDeliveryStages);
@@ -94,13 +101,22 @@ export function createConversationRuntime({ engine: defaultEngine = "api", defau
     throw new TypeError("Invalid conversation request time limit.");
   }
 
+  const leaseTiming = { ...CONVERSATION_TURN_LEASE_TIMING, ...turnLease };
+  for (const [name, value] of Object.entries(leaseTiming)) {
+    if (!Number.isSafeInteger(value) || value < 1) throw new TypeError(`The turn lease's ${name} must be a positive whole number.`);
+  }
+  // A runtime-stored conversation's running turn, its Stop and its steers are found through the storage's turn leases,
+  // on whichever server a request reaches; a storage without them shares its leases only within this process.
+  const turnLeases = createConversationTurnLeases({ store: conversationTurnLeaseStore(suppliedStorage), timing: leaseTiming, logger });
+
   function assertRuntimeOpen() {
     if (closed) throw failure("This conversation runtime is closed.", "conversation_runtime_closed", 409, { messageCode: "assistant.conversation.runtimeClosed" });
   }
 
   const events = createConversationEvents({ authorize, isClosed, storage, streams, completedEnvelope });
-  const reads = createConversationReads({ storage, transcript, streams, attachmentsOffered: suppliedAttachments !== undefined, completedEnvelope });
-  const entries = createConversationEntries({ storage, transcript, streams, providers, events, catalog, defaultEngine, defaultIntegrationId,
+  const reads = createConversationReads({ storage, transcript, streams, turnLeases, attachmentsOffered: suppliedAttachments !== undefined, completedEnvelope });
+  const relay = createConversationTurnRelay({ leases: turnLeases, events, storage, heartbeatMs: leaseTiming.heartbeatMs, logger });
+  const entries = createConversationEntries({ storage, transcript, streams, providers, events, turnLeases, catalog, defaultEngine, defaultIntegrationId,
     persistCommentary, completedEnvelope });
   const delivery = createConversationDelivery({ storage, transcript, events, entries, reads, limits, persistCommentary, completedEnvelope,
     maximumFinalReply, maximumCompletedOutput });
@@ -109,15 +125,15 @@ export function createConversationRuntime({ engine: defaultEngine = "api", defau
     maximumAttachmentBytes });
   const turns = createConversationTurns({ storage, streams, events, entries, reads, delivery, turnDelivery, catalog, apiHistory, apiTurnNote, isClosed,
     completedEnvelope, maximumToolCalls, maximumFinalReply, maximumCompletedOutput, timeoutMs: limits.timeoutMs });
-  const sending = createConversationSending({ storage, events, entries, reads, turns, onDeliveryTiming, deliveryHostStages, completedEnvelope,
-    maximumInput, messageAuthor });
-  const stopping = createConversationStopping({ storage, entries, events, delivery });
+  const sending = createConversationSending({ storage, events, entries, reads, turns, turnLeases, onDeliveryTiming, deliveryHostStages, completedEnvelope,
+    maximumInput, messageAuthor, logger });
+  const stopping = createConversationStopping({ storage, entries, events, delivery, turnLeases });
   const goals = createConversationGoals({ events, entries, reads, sending, stopping, catalog });
   const replacement = createConversationReplacement({ storage, providers, events, entries, reads, delivery, completedEnvelope, defaultIntegrationId,
     maximumContinuity });
   const lifecycle = createNativeConversationLifecycle({ authorize, defaultHost, hostPrepares, providers, entries, events, stopping, assertRuntimeOpen });
   const handles = createConversationHandles({ entries, storage, defaultHost, events, reads, sending, goals, delivery, stopping, replacement,
-    completedResponses, completedEnvelope, persistCommentary, defaultIntegrationId });
+    completedResponses, relay, completedEnvelope, persistCommentary, defaultIntegrationId });
 
   // Persistent and scoped conversations run under the host's own admission and write lease. These
   // operations share the scoped owner and open no entry or queue here.
@@ -211,6 +227,9 @@ export function createConversationRuntime({ engine: defaultEngine = "api", defau
   }
 
   return Object.freeze({
+    // The turn lease methods the storage lacks, without which its conversations' turns are shared only within this
+    // process; none for a runtime whose host prepares every conversation, under its own admission.
+    missingTurnLeaseMethods: storage ? missingTurnLeaseMethods(suppliedStorage) : Object.freeze([]),
     projectStoredPersistentConversation,
     readPersistentConversation,
     // A native read's input for the output after a record's cursor; it opens nothing, so it needs no open runtime.

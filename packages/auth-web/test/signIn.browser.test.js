@@ -619,9 +619,55 @@ test("where the server only logs its emails, forgot password and confirm email s
   await expect(page.getByText("Confirm your email", { exact: true })).toBeVisible();
   await expect(page.getByText("Open your confirmation link to finish signing in.")).toBeVisible();
   await expect(page.getByTestId("auth-email-delivery-notice")).toHaveText(
-    "This server sends no email: the confirmation link is written to the app's server log."
+    "No email was sent to a***@example.com: this server sends no email (as on staging without STAGING_EMAIL_TO, " +
+      "and in development), so the confirmation link is written to the app's server log."
   );
+  // The sign-in answer's "open the link we emailed you" is not repeated, as no email was sent.
+  await expect(page.getByText("Please confirm your email address. After confirmation, you can sign in.")).toBeVisible();
   await expect(page.getByLabel("Confirmation link", { exact: true })).toBeVisible();
+  await finish(api);
+});
+
+test("on staging, registering says no email was sent to the address and that the link is in the staging test inbox", options, async ({ openApp }) => {
+  const session = {
+    ...SIGNED_OUT,
+    authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmation: true, emailDelivery: "staging-redirect" } }
+  };
+  const api = await openApp({
+    session,
+    routes: {
+      "POST /api/register": {
+        status: 201,
+        json: {
+          ok: true,
+          requiresEmailConfirmation: true,
+          message: "Check your email to confirm the account before logging in.",
+          messageCode: "auth.register.confirmEmail"
+        }
+      },
+      "POST /api/register/confirmation/resend": {
+        json: { ok: true, message: "If a registration is waiting for that email, a new confirmation link has been sent." }
+      }
+    }
+  });
+  const { page } = api;
+  await page.goto("/auth/login?returnTo=/home&mode=register");
+  await page.getByLabel("Email").fill("ada@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
+  await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
+  await page.getByTestId("auth-submit").click();
+  await expect(page.getByText("Confirm your email", { exact: true })).toBeVisible();
+  await expect(page.getByText("Open the confirmation link from the staging test inbox to finish signing in.")).toBeVisible();
+  await expect(page.getByTestId("auth-email-delivery-notice")).toHaveText(
+    "This is staging: no email was sent to a***@example.com. Staging sends its emails only to its test inbox " +
+      "(STAGING_EMAIL_TO), so the confirmation link is there."
+  );
+  await expect(page.getByText("Check your email to confirm the account before logging in.")).toHaveCount(0);
+  await page.getByRole("button", { name: "Resend confirmation email" }).click();
+  await expect.poll(async () => (await reports(page)).at(-1)?.message).toBe(
+    "If a registration is waiting for that email, its new confirmation link went to the staging test inbox " +
+      "(STAGING_EMAIL_TO): this is staging, so no email was sent to that address."
+  );
   await finish(api);
 });
 

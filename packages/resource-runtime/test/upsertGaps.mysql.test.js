@@ -14,7 +14,20 @@ import { ownMysqlDatabase } from "./support/mysqlDatabase.js";
 const inWorkspace = (id) => Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: String(id) }) }) });
 // The counters have no owners; a workspace's request uses them, as the PostgreSQL lock tests' balances.
 const PUBLIC = inWorkspace(1);
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// Resolves once another connection of this database runs a locking read, which waits while the record's holder keeps
+// it: its user sees its own connections in PROCESSLIST without the PROCESS privilege. Fails at once if `waiter` ends.
+async function lockingReadOf(knex, waiter) {
+  let ended = false;
+  waiter.then(() => (ended = true), () => (ended = true));
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
+    assert.equal(ended, false, "the lock answered without waiting for the record's holder");
+    const [[{ waiting }]] = await knex.raw("SELECT COUNT(*) AS waiting FROM information_schema.PROCESSLIST WHERE DB = DATABASE() " +
+      "AND COMMAND = 'Query' AND INFO LIKE '%for update%' AND INFO NOT LIKE '%PROCESSLIST%'");
+    if (Number(waiting) > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.fail("no locking read waited for the record within 5 s");
+}
 const outcomeOf = (promise) => promise.then(() => "saved", (error) => String(error?.code ?? error?.cause?.code ?? error?.message));
 
 // A table with no owners keyed by an id the server computes, as lockOrCreate takes.
@@ -86,7 +99,7 @@ async function holdTransaction(handle, options) {
 }
 
 test("lockOrCreate's work reads what the record's previous holder committed: its lock comes before any plain read", async (t) => {
-  const { counters } = await database(t, "da_gap_lock_first");
+  const { knex, counters } = await database(t, "da_gap_lock_first");
   await counters.lockOrCreate({ id: "hot", amount: 0 }, PUBLIC, () => undefined);
   const first = await holdTransaction(counters, PUBLIC);
   const second = await holdTransaction(counters, PUBLIC);
@@ -99,7 +112,7 @@ test("lockOrCreate's work reads what the record's previous holder committed: its
     const pending = counters.lockOrCreate({ id: "hot", amount: 0 }, second.txOptions, async (_record, txOptions) =>
       (await txOptions.trx("counters").orderBy("id").select("id")).map(({ id }) => id));
     pending.catch(() => {});
-    await pause(300);
+    await lockingReadOf(knex, pending);
     await first.commit();
     seen = await pending;
     await second.commit();

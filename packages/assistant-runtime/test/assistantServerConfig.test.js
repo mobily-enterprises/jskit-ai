@@ -50,6 +50,7 @@ test("assistant server config resolves per-surface AI config without app-level g
     answerChecks: true,
     conversations: "private",
     whileAnswering: "interrupt",
+    memory: "none",
     settingsUpdatePermission: null
   });
   assert.deepEqual(resolveAssistantAiConfig({ appConfig, env }, "admin"), {

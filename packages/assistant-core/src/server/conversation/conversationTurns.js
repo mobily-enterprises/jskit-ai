@@ -27,6 +27,8 @@ const HISTORY_FILE_MESSAGES = 20;
  * @property {(request: ConversationRequest) => Promise<void>} submit Delivers a steering request into the turn.
  * @property {(input: object) => unknown} nativeCheckpoint Saves the admitted work of a native turn its owner completed.
  * @property {Promise<void>} done Settles once the turn saved its progress and ended.
+ * @property {{ token: string | null, settleSteer: Function, release: () => Promise<void> }} lease The conversation's turn
+ *   lease it holds (conversationTurnLeases), given back as it ends; NO_TURN_LEASE for a host's conversation.
  * @property {ReturnType<typeof setTimeout>} [timer]
  * @property {boolean} [timedOut]
  * @property {Promise<void> | null} [steering] Settles once a steering request is reserved.
@@ -91,13 +93,14 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
    * @param {ConversationEntry} entry
    * @param {ConversationRequest} request
    * @param {object} configuration
+   * @param {ActiveTurn["lease"]} lease The conversation's turn lease, which the turn's sender took for it.
    */
-  function start(entry, request, configuration) {
+  function start(entry, request, configuration, lease) {
     /** @type {ActiveTurn} */
     const active = { request, requests: new Map([[request.input.messageId, request]]), controller: new AbortController(),
       driver: entry.driver, engine: entry.engine, segmentId: entry.segmentId, bindingOwner: entry.bindingOwner,
       goalOwner: request.input.goal ? request : null, rejectionSaves: new Map(), nativeCheckpoint: recordNoNativeCheckpoint,
-      nativeTurns: new Set() };
+      nativeTurns: new Set(), lease };
     entry.active = active;
     entry.error = "";
     entry.stopped = null;
@@ -540,6 +543,8 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       entry.storageFailure.cause = saveError;
       problem ||= saveError;
     }
+    // The lease is given back once the turn's progress is saved, so the next turn, on any server, reads it.
+    await active.lease.release();
     if (!initial.admissionSettled) initial.admission.reject(problem || Object.assign(new Error("The engine did not acknowledge the message."), {
       messageCode: "assistant.conversation.messageNotAcknowledged", messageParams: {}
     }));

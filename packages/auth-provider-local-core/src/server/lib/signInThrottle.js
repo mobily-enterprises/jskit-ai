@@ -16,6 +16,19 @@ const DEFAULT_SIGN_IN_THROTTLE = Object.freeze({
 /** NIST SP 800-63B: at most 100 consecutive failed attempts on one account. */
 const MAX_FAILURES_BEFORE_WAIT = 100;
 
+/**
+ * The sign-in attempts one email address may make in a window, right passwords included, on every server sharing
+ * the rate-limit counts. Above a person's mistypes and the five failures before the first wait, so the failure wait
+ * stays the first answer to guessing; it caps what the failure wait does not count, such as attempts sent at once.
+ */
+const DEFAULT_SIGN_IN_ATTEMPTS = Object.freeze({
+  limit: 10,
+  windowSeconds: 15 * 60
+});
+
+/** The longest window of sign-in attempts: a day. */
+const MAX_ATTEMPTS_WINDOW_SECONDS = 24 * 60 * 60;
+
 /** An account's failures are forgotten a day after its last one. */
 const FORGET_FAILURES_AFTER_MS = 24 * 60 * 60 * 1000;
 
@@ -58,6 +71,23 @@ function resolveSignInThrottle(env) {
     failuresBeforeWait,
     firstWaitMs: firstWaitSeconds * 1000,
     maxWaitMs: maxWaitSeconds * 1000
+  });
+}
+
+/**
+ * How many sign-in attempts one email address may make in a window, from AUTH_LOCAL_SIGN_IN_ATTEMPTS_PER_ACCOUNT and
+ * AUTH_LOCAL_SIGN_IN_ATTEMPTS_WINDOW_SECONDS.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
+ */
+function resolveSignInAttempts(env) {
+  const limit = readSetting(env, "AUTH_LOCAL_SIGN_IN_ATTEMPTS_PER_ACCOUNT", DEFAULT_SIGN_IN_ATTEMPTS.limit);
+  const windowSeconds = readSetting(env, "AUTH_LOCAL_SIGN_IN_ATTEMPTS_WINDOW_SECONDS", DEFAULT_SIGN_IN_ATTEMPTS.windowSeconds);
+  if (windowSeconds > MAX_ATTEMPTS_WINDOW_SECONDS) {
+    throw new Error(`AUTH_LOCAL_SIGN_IN_ATTEMPTS_WINDOW_SECONDS must be at most ${MAX_ATTEMPTS_WINDOW_SECONDS}.`);
+  }
+  return Object.freeze({
+    limit,
+    windowMs: windowSeconds * 1000
   });
 }
 
@@ -136,12 +166,34 @@ function signInLockedError(waitMs) {
   });
 }
 
+/**
+ * The refusal of a password sign-in while its email address has made all its attempts of the window
+ * (resolveSignInAttempts), with the minutes to wait; Retry-After gives the exact seconds. It keeps the code of the
+ * failure wait, `auth.local.login.locked`, which the sign-in page branches on to show the other ways forward, with a
+ * sentence of its own (`messageCode`). Like that one, it names the email address, never an account.
+ * @param {number} waitMs
+ */
+function signInAttemptsError(waitMs) {
+  const params = waitParams(waitMs);
+  const unit = params.count === 1 ? "minute" : "minutes";
+  const message = `Password sign-in for this email address is paused for ${params.count} ${unit} after too many attempts. Try again after that.`;
+  return new AppError(429, message, {
+    code: "auth.local.login.locked",
+    params,
+    messageCode: "auth.local.login.rateLimited",
+    messageParams: params,
+    headers: { "retry-after": String(params.retryAfterSeconds) }
+  });
+}
+
 export {
   DEFAULT_SIGN_IN_THROTTLE,
   forgottenFailuresBefore,
   nextFailures,
   recordSignInFailure,
+  resolveSignInAttempts,
   resolveSignInThrottle,
+  signInAttemptsError,
   signInLockedError,
   signInWaitMs,
   waitParams

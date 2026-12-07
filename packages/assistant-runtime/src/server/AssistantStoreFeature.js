@@ -2,11 +2,13 @@ import { defineFeature } from "@jskit-ai/kernel/server/features";
 import {
   assistantConfigResource,
   assistantConversationsResource,
+  assistantMemoriesResource,
   assistantMessagesResource,
   assistantTurnLeasesResource,
   assistantTurnRequestsResource
 } from "./repositories/assistantResources.js";
 import { createRepository as createConfigRepository } from "./repositories/assistantConfigRepository.js";
+import { createRepository as createMemoriesRepository } from "./repositories/assistantMemoriesRepository.js";
 import { createRepository as createConversationsRepository } from "./repositories/conversationsRepository.js";
 import { createRepository as createMessagesRepository } from "./repositories/messagesRepository.js";
 import { createRepository as createTurnLeasesRepository } from "./repositories/turnLeasesRepository.js";
@@ -28,12 +30,13 @@ function createAssistantRepositories({ resources, systemContext }) {
       systemContext
     }),
     turnRequests: createTurnRequestsRepository({ turnRequests: resources.assistantTurnRequests, systemContext }),
-    turnLeases: createTurnLeasesRepository({ turnLeases: resources.assistantTurnLeases, systemContext })
+    turnLeases: createTurnLeasesRepository({ turnLeases: resources.assistantTurnLeases, systemContext }),
+    memories: createMemoriesRepository({ memories: resources.assistantMemories, systemContext })
   });
 }
 
 // The database-backed assistant's tables: settings, conversations, messages,
-// request receipts and the leases of running turns. An application that keeps its assistant in the database
+// request receipts, the leases of running turns and each workspace's assistant memory. An application that keeps its assistant in the database
 // registers this feature beside AssistantFeature, which takes its repositories;
 // an application that supplies assistant.conversations does not.
 const AssistantStoreFeature = defineFeature({
@@ -44,7 +47,8 @@ const AssistantStoreFeature = defineFeature({
     assistantConversationsResource,
     assistantMessagesResource,
     assistantTurnRequestsResource,
-    assistantTurnLeasesResource
+    assistantTurnLeasesResource,
+    assistantMemoriesResource
   ],
   systemScope: "the assistant reads and writes its rows by the actor, workspace and surface its own access checks resolved, and keeps global settings that every workspace shares",
   provides: {

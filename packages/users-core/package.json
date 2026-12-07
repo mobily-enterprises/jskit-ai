@@ -26,6 +26,11 @@
     "json-rest-schema": "^1.0.20"
   },
   "description": "Users/account runtime plus HTTP routes for account features.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/users-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

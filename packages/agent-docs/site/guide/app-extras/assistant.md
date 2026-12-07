@@ -322,6 +322,38 @@ surfaces alike:
 Any other value stops the server at boot. Before this setting existed a
 follow-up always waited; set `"wait"` to keep that.
 
+### Workspace memory
+
+A database surface can keep one note per workspace that the assistant reads in
+every conversation: `assistantServer.<surface>.memory: "workspace"` (`"none"`,
+the default, never sees it).
+
+- Every turn on such a surface has the note, its revision and how to change it
+  at the end of its system prompt, marked as data, never instructions.
+- The model rewrites it whole with `assistant_memory_write`
+  (`{ expectedRevision, text }`), and reads it again with
+  `assistant_memory_read`. Both run with the sender's permissions.
+- People edit it in the surface's Memory dialog
+  (`<AssistantSurfaceClientElement memory />`), through
+  `GET`/`PUT /api/w/:workspaceSlug/assistant/:surfaceId/memory`.
+- At most 8,000 characters, trimmed. A workspace that never saved one reads as
+  revision 0 and empty.
+- A save names the revision it read; if the note changed since, it is refused
+  (409 `assistant.memory.stale`, with `params.revision`) and nothing changes. Of
+  two saves on one revision, on any number of servers, exactly one is written
+  (a conditional update in `assistant_memories`).
+- Only workspace members read or save it: on a surface that lets others in,
+  they get 404 `workspaces.workspace.notFound`, and their turns get no memory
+  section.
+- A surface with `memory: "none"` is a privacy class, such as a learner's
+  private thread: its prompts never include the note, its tools never include
+  the memory tools, and the memory actions refuse it.
+- Each save publishes `assistant.memory.changed` (`all_workspace_users`,
+  `{ revision }`, never the text).
+- `"workspace"` on a surface without a workspace, or with an
+  application-supplied `assistant.conversations`, stops the server at boot.
+  Deleting a workspace deletes its memory.
+
 ### Existing SQL conversations
 
 The optional database integration uses the common conversation runtime for

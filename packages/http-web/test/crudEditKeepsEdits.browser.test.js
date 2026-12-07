@@ -108,13 +108,17 @@ test("an edit form read again keeps what the person typed, takes the fields they
   await expect(notice).toContainText("Title changed to “Dune, theirs” while you were editing.");
   await notice.getByRole("button", { name: "Keep your Title" }).click();
   await expect(notice.getByRole("button")).toHaveCount(0);
+  // The read again also brings a new Author, a field the person left: once the form shows it, it has taken that read.
+  server.record = { ...server.record, author: "F. Herbert" };
+  const reread = server.holdRead();
   await returnToWindow(page);
-  await page.waitForTimeout(500);
+  await (await reread)();
+  await expect(author).toHaveValue("F. Herbert");
   await expect(notice.getByRole("button")).toHaveCount(0);
   await expect(title).toHaveValue("Dune, mine");
 
   await page.getByRole("button", { name: "Save changes" }).click();
   await expect.poll(() => server.saves.length).toBe(1);
   assert.equal(server.saves[0].title, "Dune, mine");
-  assert.equal(server.saves[0].author, "Frank Herbert");
+  assert.equal(server.saves[0].author, "F. Herbert");
 });

@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+
+/** Polls `check` until it holds, failing with `message` after two seconds. */
+async function until(check, message) {
+  for (const deadline = Date.now() + 2_000; !check();) {
+    assert.ok(Date.now() < deadline, message);
+    await delay(1);
+  }
+}
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
 import { openCodeServerForDirectory } from "../src/server/conversation/openCodeNativeSession.js";
 
@@ -87,7 +95,7 @@ test("an OpenCode connection change leaves running work alone and reloads idle d
   let published = false;
   const changed = await runtime.invalidateRuntimes({ modelProviderId: "deepseek", publish() { published = true; } },
     { release: {}, connections: async () => saved });
-  await delay(10);
+  await until(() => native.calls.length >= 2, "The idle directory never reloaded.");
   assert.deepEqual(changed, { closed: 0, ok: true });
   assert.equal(published, true);
   assert.deepEqual(native.calls, [["key", "deepseek", "new-key"], ["reload", "/work/idle"]]);
@@ -99,7 +107,7 @@ test("an OpenCode connection change leaves running work alone and reloads idle d
   assert.equal(peer.abortController.signal.aborted, false);
   running.answer(native);
   assert.equal((await running.monitor).state, "completed");
-  await delay(10);
+  await until(() => native.calls.length > 2, "The busy directory never reloaded once its turn ended.");
   assert.deepEqual(native.calls.slice(2), [["reload", "/work/busy"]], "The busy directory reloads once its turn ends.");
 });
 
@@ -116,7 +124,7 @@ test("new work in a directory with a turn in flight starts after that turn ends 
   const waiting = temporaryTurn(runtime, target, "temporary");
   assert.equal((await temporaryTurn(runtime, elsewhere, "unrelated")).status, "inProgress",
     "Another directory's new work does not wait.");
-  await delay(30);
+  // Had the waiting prompt started before the turn ended, it would come before the reload in the order checked below.
   assert.equal(native.calls.some(([kind, , id]) => kind === "prompt" && id === "temporary"), false);
   running.answer(native);
   await running.monitor;

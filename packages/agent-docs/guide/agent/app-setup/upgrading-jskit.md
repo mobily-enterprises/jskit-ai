@@ -61,6 +61,16 @@ catalog:
 npm run jskit:update
 ```
 
+Told to update, upgrade or bump JSKIT, or anything like it, run
+`npm run jskit:update` and move no JSKIT version by hand: never edit an
+`@jskit-ai/*` version in a `package.json` or run
+`npm install @jskit-ai/<package>@<version>`. A version moved by hand leaves the
+graph off its catalog, which `jskit check` refuses. Where this project's own
+rules say who moves its JSKIT versions, such as a repository whose maintainers
+move it to a release with `jskit-release pin`, follow them instead, still
+editing no version or pin by hand. The app's `AGENTS.md` block says the same
+([Agent instructions](/guide/framework/typed-features#agent-instructions)).
+
 The updater rejects unknown JSKIT packages and private JSKIT overrides during
 preflight, before changing any manifest. It removes a package a release retired
 (`@jskit-ai/json-rest-api-core`, replaced by `@jskit-ai/resource-runtime`) and
@@ -492,10 +502,11 @@ an earlier foundation. Content-hashed files under `dist/assets/` are then kept
 for good and sent compressed, and the page is revalidated on every load.
 [Serving the build](/guide/framework/speed-pass#serving-the-build) says what
 each sends, and the two checks that hold an app to it: a local browser run
-names the fix when the app's server sends its build any other way, and plain
-`jskit check` names a `reply.sendFile()` call in `server.js`
-(`server/web-build-cache`). Both warn in this JSKIT release and fail from the
-next one, so switch to `createWebBuildResponses()` before then.
+stops, naming the fix, when the app's server sends its build any other way, and
+plain `jskit check` fails on a `reply.sendFile()` call in `server.js`
+(`server/web-build-cache`). Both warned for one JSKIT release and now fail, so
+an app still sending its build with `reply.sendFile()` fails both until it
+switches to `createWebBuildResponses()`.
 
 ## Sign each browser worker in once
 

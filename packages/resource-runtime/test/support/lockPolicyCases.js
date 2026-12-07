@@ -142,6 +142,7 @@ async function lockWaitOf(knex, id, waiter) {
     }
   };
   if (id === null) {
+    // jskit-test: fixed-wait - the window in which the lock must still wait for the writer, where no lock wait is visible
     await new Promise((resolve) => setTimeout(resolve, 300));
     running();
     return;

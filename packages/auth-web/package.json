@@ -55,6 +55,11 @@
     "vuetify": "^4.3.0"
   },
   "description": "Auth web module: Fastify auth routes plus web login/sign-out scaffolds.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/auth-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

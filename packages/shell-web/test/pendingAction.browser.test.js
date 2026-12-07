@@ -62,6 +62,17 @@ async function tabTo(page, locator, { max = 80 } = {}) {
 
 const presses = (page) => page.getByTestId("fixture-pending-presses");
 
+// Resolves once the page has drawn twice since the keys pressed before it: a press the page counted (its handler counts
+// as the key's event runs) has drawn its count by then.
+function drawn(page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+// Resolves after the timers of 0 ms the page set before it, such as v-pending's move of focus as an action settles.
+function timersRun(page) {
+  return page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+}
+
 // Tab to the action's button, press Enter, and check it while it runs: focused, unavailable, a second Enter ignored;
 // then settle it and check focus stayed on it throughout.
 async function checkPendingAction(page, { testId, name, running, idle }) {
@@ -78,7 +89,7 @@ async function checkPendingAction(page, { testId, name, running, idle }) {
   await expect(button).not.toHaveAttribute("disabled");
   await page.keyboard.press("Enter");
   await page.keyboard.press(" ");
-  await page.waitForTimeout(200);
+  await drawn(page);
   await expect(presses(page)).toContainText(`${name}=1`);
   await expect(button).toBeFocused();
 
@@ -122,7 +133,7 @@ test("a dialog's v-pending action keeps focus, ignores a second press and focuse
   await expect(send).toBeFocused();
   await expect(send).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Enter");
-  await page.waitForTimeout(200);
+  await drawn(page);
   await expect(page.getByTestId("fixture-invite-presses")).toHaveText("1");
 
   await page.evaluate(() => globalThis.settleFixtureInvite("Already invited."));
@@ -136,7 +147,7 @@ test("a dialog's v-pending action keeps focus, ignores a second press and focuse
   await expect(page.getByTestId("fixture-invite-presses")).toHaveText("2");
   await page.evaluate(() => globalThis.settleFixtureInvite());
   await expect(send).toHaveText("Send invite");
-  await page.waitForTimeout(100);
+  await timersRun(page);
   await expect(send).toBeFocused();
 
   // A refusal that marks a radio group whose first choice is disabled focuses its first enabled choice.
@@ -156,7 +167,7 @@ test("a form's implicit submission does nothing while its v-pending submit butto
   await expect(page.getByTestId("fixture-invite-presses")).toHaveText("1");
   await expect(page.getByTestId("fixture-send-invite")).toHaveText("Sending…");
   await name.press("Enter");
-  await page.waitForTimeout(200);
+  await drawn(page);
   await expect(page.getByTestId("fixture-invite-presses")).toHaveText("1");
   await page.evaluate(() => globalThis.settleFixtureInvite());
   await expect(page.getByTestId("fixture-send-invite")).toHaveText("Send invite");

@@ -129,6 +129,20 @@ function normalizeConversationVisibility(entry, targetSurfaceId) {
 }
 
 /**
+ * Whether a surface's conversations read and rewrite their workspace's assistant memory (`memory`): "workspace" does,
+ * "none", as when absent, never sees it. A surface that keeps "none" is a privacy class, such as a learner's private
+ * thread: neither its turns nor its tools ever read the workspace's memory.
+ * @param {Record<string, unknown>} entry
+ * @param {string} targetSurfaceId
+ */
+function normalizeMemory(entry, targetSurfaceId) {
+  const value = entry.memory;
+  if (value === undefined) return "none";
+  if (value === "workspace" || value === "none") return value;
+  throw new TypeError(`assistantServer.${targetSurfaceId}.memory must be "workspace" or "none".`);
+}
+
+/**
  * What a message sent while the conversation's answer is being written does (`whileAnswering`): "interrupt", as when
  * absent, stops that answer and is answered next with the whole conversation in view, or "wait", which lets the answer
  * finish and answers the message after it.
@@ -185,6 +199,7 @@ function resolveAssistantServerConfigMap(appConfig) {
       answerChecks: normalizeAnswerChecks(entry, targetSurfaceId),
       conversations: normalizeConversationVisibility(entry, targetSurfaceId),
       whileAnswering: normalizeWhileAnswering(entry, targetSurfaceId),
+      memory: normalizeMemory(entry, targetSurfaceId),
       settingsUpdatePermission: normalizeSettingsUpdatePermission(entry.settingsUpdatePermission, targetSurfaceId)
     });
   }

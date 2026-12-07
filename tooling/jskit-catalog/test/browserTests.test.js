@@ -321,6 +321,7 @@ test("the frontend build is keyed on what it read: a server-only edit reuses it;
       const rebuilds = async () => {
         // File times come from a coarse clock, a tick of a few milliseconds: an edit in the tick a build starts in counts
         // as made while it ran.
+        // jskit-test: fixed-wait - a tick of the file system's coarse clock, so an edit falls before or after a build
         await new Promise((resolve) => setTimeout(resolve, 20));
         return (await buildFrontend({ appRoot: root, run })).built;
       };
@@ -366,7 +367,7 @@ test("every file at the app's root is a build input except other dotfiles and no
     let builds = 0;
     const run = async () => {
       builds += 1;
-      // Long enough for the other run to find the lock held.
+      // jskit-test: fixed-wait - the window in which the other run must find the build lock held, which it shows no sign of
       await new Promise((resolve) => setTimeout(resolve, 300));
       await mkdir(path.join(root, "dist"), { recursive: true });
       await writeFile(path.join(root, "dist", "index.html"), `<!-- build ${builds} -->`);
@@ -567,22 +568,19 @@ http.createServer((request, response) => {
 }).listen(Number(process.env.PORT), process.env.HOST);
 `;
 
-test("a local run warns, naming the fix, when the app server sends its web build for browsers to fetch again, and goes on until the next JSKIT release", async () => {
+test("a local run stops before its tests when the app server sends its web build for browsers to fetch again, naming the fix", async () => {
   await withProject({ ...LAUNCHER_APP, "server.mjs": REVALIDATING_SERVER }, async (root) => {
     const basePort = await freeConsecutivePorts(1);
     const launcher = launchServers(root, basePort, 1);
-    try {
-      await waitForReady(launcher.child);
-      assert.match(launcher.errors, /^\[browser-tests\] warning: the app server does not send its web build as browsers should keep it; this warns in this JSKIT release and fails from the next one:$/mu);
-      assert.match(launcher.errors, /^\/: Cache-Control is missing/mu);
-      assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: Cache-Control is "public, max-age=0"/mu);
-      assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: sent uncompressed/mu);
-      assert.match(launcher.errors, /createWebBuildResponses\(\{ distRoot \}\)/u);
-      assert.equal(await answers(basePort), true);
-    } finally {
-      launcher.child.kill("SIGTERM");
-      assert.equal(await exitOf(launcher.child), 143);
-    }
+    assert.equal(await exitOf(launcher.child), 1);
+    assert.doesNotMatch(launcher.errors, /warning:|warns in this JSKIT release/u);
+    assert.match(launcher.errors, /The app server does not send its web build as browsers should keep it:/u);
+    assert.match(launcher.errors, /^\/: Cache-Control is missing/mu);
+    assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: Cache-Control is "public, max-age=0"/mu);
+    assert.match(launcher.errors, /^\/assets\/index-AbCd12_-\.js: sent uncompressed/mu);
+    assert.match(launcher.errors, /createWebBuildResponses\(\{ distRoot \}\)/u);
+    assert.match(launcher.errors, /guide\/framework\/speed-pass#serving-the-build/u);
+    assert.equal(await answers(basePort), false);
   });
 });
 
@@ -753,6 +751,7 @@ test("jskit browser-test-server stopped by a host's repeated signals still stops
       const exited = exitOf(target.child);
       for (const signal of ["SIGTERM", "SIGHUP", "SIGTERM", "SIGINT"]) {
         if (target.child.exitCode === null && target.child.signalCode === null) target.child.kill(signal);
+        // jskit-test: fixed-wait - the gap between a person's repeated signals, each arriving while the servers stop
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
       assert.equal(await exited, 143, `ended by ${target.child.signalCode || target.child.exitCode}: ${target.output}${target.errors}`);

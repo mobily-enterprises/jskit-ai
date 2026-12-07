@@ -34,6 +34,25 @@ async function signInNativelyIfOffered(oauthLaunchClient, provider) {
   return typeof oauthLaunchClient.signInNatively === "function" && await oauthLaunchClient.signInNatively(provider);
 }
 
+// Where a resent confirmation link went when not to the address: staging's test inbox, or the server log.
+const RESENT_KEY_BY_EMAIL_DELIVERY = Object.freeze({
+  "staging-redirect": "jskit.auth.login.emailDelivery.resentStaging",
+  log: "jskit.auth.login.emailDelivery.resentLogged"
+});
+
+/**
+ * What a resent confirmation link says: the server's answer where emails reach people, or where development put the
+ * link on the page; otherwise where the link went instead, never whether a registration waits.
+ * @param {{ confirmationUrl?: string } | null | undefined} resendResult
+ * @param {string | undefined} emailDelivery The capability `features.emailDelivery`.
+ */
+function resentConfirmationMessage(resendResult, emailDelivery) {
+  const { serverMessage, t } = useJskitText();
+  const resentKey = RESENT_KEY_BY_EMAIL_DELIVERY[emailDelivery];
+  if (resentKey && !resendResult?.confirmationUrl) return t(resentKey);
+  return serverMessage(resendResult).trim() || t("jskit.auth.login.confirmEmail.resent");
+}
+
 /**
  * @param {{
  *   state: import("../../types.js").LoginViewState,
@@ -441,7 +460,7 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
         method: "POST",
         body: resendPayload
       });
-      const info = serverMessage(resendResult).trim() || t("jskit.auth.login.confirmEmail.resent");
+      const info = resentConfirmationMessage(resendResult, state.emailDelivery?.value);
       if (resendResult?.confirmationUrl) {
         state.confirmationUrl.value = resendResult.confirmationUrl;
       }

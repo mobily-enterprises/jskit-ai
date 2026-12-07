@@ -1,6 +1,6 @@
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
 
-// The assistant's five tables. The repositories normalize every value before
+// The assistant's six tables. The repositories normalize every value before
 // they write it, so text is stored exactly as given (noTrim), and dates are
 // written as UTC database date-times. Each declares the foreign keys its
 // migrations always create; the workspace_id keys exist only where the
@@ -136,8 +136,26 @@ const assistantTurnLeasesResource = defineTableResource({
   }
 });
 
+// A workspace's assistant memory, one row per workspace, keyed by its id. Every server reaches it by the workspace id
+// once the caller checked the person's membership, so only this feature's system context does (ownership "system").
+const assistantMemoriesResource = defineTableResource({
+  name: "assistantMemories",
+  tableName: "assistant_memories",
+  ownership: "system",
+  idProperty: "workspace_id",
+  schema: {
+    id: { type: "id", primary: true, required: true, storage: { column: "workspace_id" } },
+    text: textField({ storage: { column: "memory_text" } }),
+    revision: { type: "integer" },
+    updatedByUserId: { type: "id", nullable: true },
+    updatedByName: textField({ nullable: true }),
+    updatedAt: dateTimeField({ nullable: true })
+  }
+});
+
 export {
   assistantConfigResource,
+  assistantMemoriesResource,
   assistantTurnLeasesResource,
   assistantConversationsResource,
   assistantMessagesResource,

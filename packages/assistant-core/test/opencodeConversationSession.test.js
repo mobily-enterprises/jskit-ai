@@ -687,6 +687,7 @@ test("intermediate tool messages cannot finish a turn and cancellation drains an
   assert.equal((await f.conversation.read()).status, "working");
   let finished = false;
   const stopping = f.conversation.cancel().then(() => { finished = true; });
+  // jskit-test: fixed-wait - the window in which the cancel must not finish while the application effect runs
   await delay(50);
   assert.equal(finished, false);
   complete.resolve({ value: 42 });
@@ -1452,6 +1453,7 @@ test("opted bound OpenCode Stop drains its invoked application action through th
   const signal = await entered.promise;
   let stopped = false;
   const stopping = main.handle.cancel().then(() => { stopped = true; });
+  // jskit-test: fixed-wait - the window in which the Stop must not finish while the application effect runs
   await delay(50);
   assert.equal(stopped, false);
   assert.equal(signal.aborted, true);

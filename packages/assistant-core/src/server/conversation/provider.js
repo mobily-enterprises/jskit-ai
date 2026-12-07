@@ -31,8 +31,12 @@ export function createConversationProviderFactory({ connections, apiClientFactor
     return driver;
   }
 
-  function open(driver, { binding, conversation, onFailure, writeBinding }) {
-    return driver.open({ binding, conversation, onFailure, writeBinding });
+  /**
+   * Opens the driver's provider over one binding. `reconnect` says no live server runs the binding's native turn, so
+   * an execution it names was left by a server that stopped, and the provider may stop it.
+   */
+  function open(driver, { binding, conversation, onFailure, writeBinding, reconnect }) {
+    return driver.open({ binding, conversation, onFailure, writeBinding, reconnect });
   }
 
   return Object.freeze({

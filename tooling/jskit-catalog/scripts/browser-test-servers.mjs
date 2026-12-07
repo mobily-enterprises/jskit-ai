@@ -16,8 +16,8 @@
 // when it stops, so they never pile up in the cache, nor outlive the sessions they hold. Each app server, and what it
 // starts, reaches only this machine and the test database (testing/network-guard.mjs).
 // Once the servers answer, a run that built the frontend asks the first how it sends that build (web-build-serving.mjs),
-// and names the fix when browsers would fetch its content-hashed files again on every load, get them uncompressed, or
-// keep its page: a warning in this JSKIT release, which stops the run from the next one.
+// and stops, naming the fix, when browsers would fetch its content-hashed files again on every load, get them
+// uncompressed, or keep its page.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createWriteStream, fstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -29,12 +29,7 @@ import { pathToFileURL } from "node:url";
 import { buildFrontend } from "./browser-test-build.mjs";
 import { useTestAppEnvironment } from "./testing/environment.mjs";
 import { networkGuardEnvironment } from "./testing/network-guard.mjs";
-import {
-  WEB_BUILD_SERVING_FAILS,
-  WEB_BUILD_SERVING_WARNING,
-  checkWebBuildServing,
-  formatWebBuildServingReport
-} from "./web-build-serving.mjs";
+import { checkWebBuildServing, formatWebBuildServingReport } from "./web-build-serving.mjs";
 
 const SETTINGS_VARIABLE = "JSKIT_BROWSER_TESTS";
 const LOG_DIRECTORY = path.join("test-results", "browser-test-servers");
@@ -122,21 +117,14 @@ async function waitUntilReady(url, server, name) {
   throw new Error(`${name} was not ready at ${url} within ${READY_TIMEOUT_MS / 1000}s.`);
 }
 
-/**
- * Names the fix when the server at `baseUrl` sends the build it serves the wrong way: a warning, and the run goes on,
- * until the JSKIT release that sets WEB_BUILD_SERVING_FAILS, which stops it.
- */
+/** Stops the run, naming the fix, when the server at `baseUrl` sends the build it serves the wrong way. */
 async function checkServedBuild(baseUrl) {
   const result = await checkWebBuildServing({ baseUrl });
   const report = formatWebBuildServingReport(result);
-  if (result.findings.length < 1) {
-    console.log(`[browser-tests] ${report}`);
-  } else if (WEB_BUILD_SERVING_FAILS) {
+  if (result.findings.length > 0) {
     throw new Error(`The app server does not send its web build as browsers should keep it:\n${report}`);
-  } else {
-    console.error("[browser-tests] warning: the app server does not send its web build as browsers should keep it; " +
-      `this ${WEB_BUILD_SERVING_WARNING}:\n${report}`);
   }
+  console.log(`[browser-tests] ${report}`);
 }
 
 const servers = [];

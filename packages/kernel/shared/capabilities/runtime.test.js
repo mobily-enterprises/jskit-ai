@@ -371,7 +371,9 @@ test("shutdown stops every provider and reports each failing provider by id", as
   ]);
 });
 
-test("diagnostics name the provider whose shutdown is still running and how long each took", async () => {
+test("diagnostics name the provider whose shutdown is still running and how long each took", async (t) => {
+  // The clock moves only when the test moves it, so the pending provider's elapsed time is exact.
+  t.mock.timers.enable({ apis: ["Date"] });
   const held = Promise.withResolvers();
   const runtime = createCapabilityRuntime({ providers: [
     shutdownProvider("feature.a-slow", () => held.promise),
@@ -382,14 +384,19 @@ test("diagnostics name the provider whose shutdown is still running and how long
   assert.deepEqual(runtime.diagnostics().providerShutdowns, []);
 
   const stopping = runtime.shutdown();
-  await new Promise((resolve) => setTimeout(resolve, 30));
+  // The shutdown reaches the slow provider, the quick one stopped before it.
+  for (let turn = 0; runtime.diagnostics().providerShutdowns.length < 2; turn += 1) {
+    assert.ok(turn < 100, "the shutdown never reached the slow provider");
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  t.mock.timers.tick(30);
   const pending = runtime.diagnostics().providerShutdowns;
   assert.deepEqual(pending.map(({ id, status }) => ({ id, status })), [
     { id: "feature.b-quick", status: "stopped" },
     { id: "feature.a-slow", status: "stopping" }
   ], "providers without a shutdown hook are not listed");
   assert.ok(pending.every(({ durationMs }) => Number.isInteger(durationMs) && durationMs >= 0));
-  assert.ok(pending[1].durationMs >= 20, "the pending provider reports its elapsed time");
+  assert.equal(pending[1].durationMs, 30, "the pending provider reports its elapsed time");
 
   held.resolve();
   assert.deepEqual(await stopping, ["feature.c-plain", "feature.b-quick", "feature.a-slow"]);

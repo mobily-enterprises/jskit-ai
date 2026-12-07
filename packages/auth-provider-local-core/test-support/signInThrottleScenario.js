@@ -3,6 +3,10 @@ import { AUTH_TEXTS } from "@jskit-ai/auth-core/server/authTexts";
 
 const PASSWORD = "correct horse battery staple";
 
+// The scenario makes more sign-in attempts than an email address has in a window (signInAttemptsScenario.js), so its
+// service is given more, for the failure wait alone to answer each one.
+const THROTTLE_ALONE_ENV = Object.freeze({ AUTH_LOCAL_SIGN_IN_ATTEMPTS_PER_ACCOUNT: "100" });
+
 /**
  * Checks one refusal of a waiting account: status, code, the wait in minutes
  * and seconds, and the Retry-After header.
@@ -23,7 +27,7 @@ function lockedFor(seconds) {
 
 /**
  * The per-account sign-in throttle with its default settings, against any
- * backend: run with Date mocked through `t.mock.timers`.
+ * backend whose service has THROTTLE_ALONE_ENV: run with Date mocked through `t.mock.timers`.
  * @param {import("node:test").TestContext} t
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} service
  */
@@ -71,4 +75,4 @@ async function exerciseSignInThrottle(t, service) {
   assert.equal((await signIn(PASSWORD)).actor.email, "ada@example.com");
 }
 
-export { exerciseSignInThrottle, lockedFor };
+export { THROTTLE_ALONE_ENV, exerciseSignInThrottle, lockedFor };

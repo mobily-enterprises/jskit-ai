@@ -135,6 +135,7 @@ async function tabTo(page, locator, { max = 80 } = {}) {
 async function expectNoSecondRequest(page, requests, label) {
   const before = requests.filter((entry) => entry.startsWith(label)).length;
   await page.keyboard.press("Enter");
+  // jskit-test: fixed-wait - the window in which the ignored Enter must send no second request
   await page.waitForTimeout(300);
   assert.equal(requests.filter((entry) => entry.startsWith(label)).length, before, `a second Enter sent another ${label}`);
 }

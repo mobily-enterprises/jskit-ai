@@ -158,12 +158,11 @@ test("settings read again keep an unsaved prompt and say when the server changed
     response.request().method() === "GET" && response.url().endsWith("/api/assistant/console/settings"));
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
   await readAgain;
-  // The page has applied the response well within this; the prompt is still what the person typed.
-  await page.waitForTimeout(250);
-  await expect(prompt(page)).toHaveValue("Answer in two sentences.");
-
+  // The notice comes from the same merge of the response that would have replaced the prompt: once it shows, the
+  // page has applied the response, and the prompt is still what the person typed.
   const notice = page.locator(".assistant-settings-client-element").getByRole("status");
   await expect(notice).toContainText("System prompt changed to “Answer in French.” while you were editing.");
+  await expect(prompt(page)).toHaveValue("Answer in two sentences.");
   await notice.getByRole("button", { name: "Use the new System prompt" }).click();
   await expect(prompt(page)).toHaveValue("Answer in French.");
   await expect(notice.getByRole("button")).toHaveCount(0);

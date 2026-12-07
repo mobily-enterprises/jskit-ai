@@ -388,7 +388,7 @@ export function createClaudeConversationDriver({
     return { conversationId: randomUUID(), workdir: await realpath(workdir), configRoot, executionId: "", sent: false };
   }
 
-  async function open({ binding, writeBinding, onFailure: reportFailure, conversation }) {
+  async function open({ binding, writeBinding, onFailure: reportFailure, conversation, reconnect }) {
     const supplied = conversation?.native;
     const scoped = supplied?.scoped;
     let owner = supplied?.owner;
@@ -408,7 +408,8 @@ export function createClaudeConversationDriver({
         });
       }
       owner = standaloneOwner();
-      const context = { key: scopeWorkdir, workdir: binding.workdir, binding, reportFailure,
+      // The execution of a turn another server runs is that server's: this one neither reclaims nor stops it.
+      const context = { key: scopeWorkdir, workdir: binding.workdir, binding: reconnect ? binding : { ...binding, executionId: "" }, reportFailure,
         async updateBinding(patch) {
           const next = { ...context.binding, ...patch };
           await writeBinding(next);
@@ -418,7 +419,7 @@ export function createClaudeConversationDriver({
       entry = await owner.open(context, { conversationId: binding.conversationId, mainId: binding.conversationId, create: true });
       // An unknown execution is never reclaimed by PID or silently abandoned.
       // Managed hosts can prove cleanup using their durable execution identity.
-      if (binding.executionId) await entry.nativeTurn.stopProcess("The application reconnected to this conversation.");
+      if (binding.executionId && reconnect) await entry.nativeTurn.stopProcess("The application reconnected to this conversation.");
     }
     const acquire = supplied ? owner.acquire : (() => entry);
     const control = { current: null, disposed: false, cleanupFailure: null };

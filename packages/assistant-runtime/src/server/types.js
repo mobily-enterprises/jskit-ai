@@ -19,7 +19,9 @@
 /** @typedef {ReturnType<typeof import("./repositories/messagesRepository.js").createRepository>} MessagesRepository */
 /** @typedef {ReturnType<typeof import("./repositories/turnRequestsRepository.js").createRepository>} TurnRequestsRepository */
 /** @typedef {ReturnType<typeof import("./repositories/turnLeasesRepository.js").createRepository>} TurnLeasesRepository */
-/** @typedef {{ config: AssistantConfigRepository, conversations: ConversationsRepository, messages: MessagesRepository, turnRequests: TurnRequestsRepository, turnLeases: TurnLeasesRepository }} AssistantRepositories The `assistant.repositories` capability: the database-backed assistant's repositories, which AssistantStoreFeature provides. */
+/** @typedef {ReturnType<typeof import("./repositories/assistantMemoriesRepository.js").createRepository>} AssistantMemoriesRepository */
+/** @typedef {ReturnType<typeof import("./services/assistantMemoryService.js").createAssistantMemories>} AssistantMemories Each workspace's assistant memory: its reads, its revisioned saves and its section of a turn's system prompt. */
+/** @typedef {{ config: AssistantConfigRepository, conversations: ConversationsRepository, messages: MessagesRepository, turnRequests: TurnRequestsRepository, turnLeases: TurnLeasesRepository, memories: AssistantMemoriesRepository }} AssistantRepositories The `assistant.repositories` capability: the database-backed assistant's repositories, which AssistantStoreFeature provides. */
 
 /** @typedef {import("@jskit-ai/workspaces-core/server/types").WorkspacesCore["scope"]} WorkspaceScopeSupport The workspace route support of `workspaces.core`: its route params, the action input they build and the workspace an action runs in. */
 

@@ -514,7 +514,7 @@ Exports
 Local functions
 - `fastifyNames(code)`
 - `fastifyCalls({ code, masked, position })`
-- `sendFileCalls({ masked, position })`
+- `sendFileCalls({ source, masked, position })`
 
 ### `scripts/store-purchases.mjs`
 Exports
@@ -751,8 +751,6 @@ Local functions
 
 ### `scripts/web-build-serving.mjs`
 Exports
-- `WEB_BUILD_SERVING_FAILS`
-- `WEB_BUILD_SERVING_WARNING`
 - `checkWebBuildServing({ baseUrl })`
 - `formatWebBuildServingReport(result)`
 Local functions

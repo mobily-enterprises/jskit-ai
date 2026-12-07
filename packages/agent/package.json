@@ -15,6 +15,11 @@
     "zod": "^4.6.7"
   },
   "description": "A working agent loop on the AI SDK: reasoning on every step, retries, tools, room inside a long turn, checks on every reply and summaries for a 1M-token window. No tables.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/agent"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

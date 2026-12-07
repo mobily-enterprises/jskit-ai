@@ -579,6 +579,7 @@ test("a turn sent while its conversation's turn runs waits for that turn, then r
   // message waits for that answer instead of being refused.
   let secondSettled = false;
   const second = harness.run("Second question", { messageId: "message_2" }).finally(() => { secondSettled = true; });
+  // jskit-test: fixed-wait - the window in which the second turn must wait while the first runs
   await delay(20);
   assert.equal(secondSettled, false, "the second turn waits while the first runs");
   assert.equal(harness.completionRequests.length, 1, "the model hears nothing of the second turn yet");
@@ -618,6 +619,7 @@ test("Stop stops the person's own running turn on the server, without its stream
     { context: { actor: { id: actorId } } });
 
   assert.deepEqual(await stop("2"), { conversationId: "conversation_1", cancelled: false }, "another person's Stop changes nothing");
+  // jskit-test: fixed-wait - the window in which another person's Stop must not end the turn
   await delay(20);
   assert.equal(settled, false, "the turn still runs");
   assert.deepEqual(await stop("1"), { conversationId: "conversation_1", cancelled: true });

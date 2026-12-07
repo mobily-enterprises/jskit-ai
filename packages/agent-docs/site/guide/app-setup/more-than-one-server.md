@@ -83,9 +83,10 @@ With the database-backed assistant, the person who sent a message reads its
 answer live on their own request, and the other members of a shared
 conversation are told through realtime, on every copy, when it changes, and
 read it again. A conversation an application supplies through
-`assistant.conversations` streams its live progress only to the browsers
-subscribed through the copy running its turn; a browser on another copy sees
-the saved conversation when it opens it again.
+`assistant.conversations` streams its reply's text only to the browsers
+subscribed through the copy running its turn; a browser on another copy is told
+within a second when the turn starts, admits a message and ends, and reads the
+saved conversation again.
 
 ## Sign-in sessions
 
@@ -109,9 +110,14 @@ the saved conversation when it opens it again.
   the delete that removed its row; the other answers as a used link.
 - OIDC sign-in keeps sessions in the database, and Supabase sign-in in the
   browser's cookies; both work on any copy.
+- The workspace assistant memory is kept in `assistant_memories`, and a save is
+  a conditional update, so of two copies saving one revision exactly one is
+  written.
 - Every copy needs the same `AUTH_LOCAL_SESSION_SECRET`,
-  `AUTH_LOCAL_SECOND_FACTOR_KEY`, `AUTH_OIDC_SESSION_SECRET` and
-  `OIDC_HUB_SECRET`, as the app uses them. Staging and production (`APP_ENV`,
+  `AUTH_LOCAL_SECOND_FACTOR_KEY`, `AUTH_OIDC_SESSION_SECRET`,
+  `OIDC_HUB_SECRET` and `AUTH_LINK_SECRET`, as the app uses them. Without
+  `AUTH_LINK_SECRET`, development and test make one for each process, so a
+  signed link made by one copy is refused by another (`auth.link.invalid`). Staging and production (`APP_ENV`,
   see [Environments](/guide/framework/environments)) refuse to start without
   the session secrets; in development and test a missing one is generated into
   a file on each machine, so set them there too for several copies.
@@ -158,8 +164,12 @@ the saved conversation when it opens it again.
   and the messages waiting behind it. A turn whose copy stopped is failed 15
   seconds after its last renewal, when the next message or Stop takes its
   lease over. An application that supplies its own `assistant.conversations`
-  keeps the running turn, steer and stop in the memory of the copy running the
-  turn: a gap JSKIT has yet to close. Local engines (Claude, Codex, OpenCode)
+  gets the same from its conversation storage's turn leases,
+  `readTurnLease(scope)` and `writeTurnLease(scope, version, lease)` (written
+  only over the version it names; `verifyConversationStorageContract` checks
+  them); a copy whose storage lacks them refuses to start in staging and
+  production unless `JSKIT_ASSISTANT_CONVERSATIONS_STAGING_OR_PRODUCTION_ACK=true`
+  says the app runs as one copy. Local engines (Claude, Codex, OpenCode)
   run a process on one machine, so their conversations are bound to the host
   running that process.
 - `@jskit-ai/agent-runtime` saves a command's cut output in `runtime.storage`

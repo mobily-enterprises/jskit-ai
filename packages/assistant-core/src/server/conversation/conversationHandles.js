@@ -67,12 +67,13 @@ function assertHostConversation(conversation, { id, configuration, representatio
  * @param {import("./conversationStopping.js").ConversationStopping} dependencies.stopping
  * @param {import("./conversationReplacement.js").ConversationReplacement} dependencies.replacement
  * @param {import("./completedResponses.js").CompletedResponses} dependencies.completedResponses
+ * @param {import("./conversationTurnLeases.js").ConversationTurnRelay} dependencies.relay
  * @param {boolean} dependencies.completedEnvelope
  * @param {boolean} dependencies.persistCommentary
  * @param {string | undefined} dependencies.defaultIntegrationId
  */
 function createConversationHandles({ entries, storage, defaultHost, events, reads, sending, goals, delivery, stopping, replacement,
-  completedResponses, completedEnvelope, persistCommentary, defaultIntegrationId }) {
+  completedResponses, relay, completedEnvelope, persistCommentary, defaultIntegrationId }) {
   /**
    * What a handle reads: a scoped conversation's own result, a bound conversation's native result,
    * a logical conversation's snapshot from its own read, or the snapshot of its saved state.
@@ -193,7 +194,9 @@ function createConversationHandles({ entries, storage, defaultHost, events, read
         if (entry.conversation?.commands) throw failure("Use the conversation's authorized selection operation.", "conversation_authorized_selection_required", 400, { messageCode: "assistant.conversation.authorizedSelectionRequired" });
         return serial(entry, async () => {
           await events.access(context, id, "configure", entry);
-          if (entry.active) throw failure("Stop the current turn before changing its settings.", "conversation_busy", 409, { messageCode: "assistant.conversation.stopBeforeSettings" });
+          if (entry.active || await reads.runsElsewhere(entry)) {
+            throw failure("Stop the current turn before changing its settings.", "conversation_busy", 409, { messageCode: "assistant.conversation.stopBeforeSettings" });
+          }
           if (entry.storageFailure) throw entry.storageFailure;
           if (entry.executionFailure) throw entry.executionFailure;
           if (entry.conversation) {
@@ -222,7 +225,13 @@ function createConversationHandles({ entries, storage, defaultHost, events, read
         if (typeof listener !== "function") throw new TypeError("A conversation listener is required.");
         const subscription = { context, listener, authorizedAt: Date.now() };
         entry.listeners.add(subscription);
-        return () => entry.listeners.delete(subscription);
+        if (entry.conversation) return () => entry.listeners.delete(subscription);
+        // A stored conversation's turn can run on another server: its subscribers here hear it through its lease.
+        const unfollow = relay.follow(entry);
+        return () => {
+          unfollow();
+          return entry.listeners.delete(subscription);
+        };
       },
       async dispose(options) {
         await events.access(context, id, "dispose", entry);

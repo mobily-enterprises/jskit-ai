@@ -11,6 +11,11 @@
     "./shared/tableResource": "./src/shared/tableResource.js"
   },
   "description": "Table resources (one per table: fields, columns, ownership) and API contracts (HTTP operations), with schema-definition normalization.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/resource-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

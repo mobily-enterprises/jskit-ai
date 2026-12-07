@@ -32,6 +32,11 @@
     "@jskit-ai/resource-runtime": "0.2.80"
   },
   "description": "Capability-based assistant runtime with per-surface chat, transcripts, settings, and action tools.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/assistant-runtime"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {
@@ -92,6 +97,9 @@
             },
             {
               "tableName": "assistant_turn_leases"
+            },
+            {
+              "tableName": "assistant_memories"
             }
           ]
         }

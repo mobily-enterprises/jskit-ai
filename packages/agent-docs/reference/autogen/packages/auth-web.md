@@ -78,6 +78,7 @@ Exports
 - `useLoginViewActions({ state, validation, queryClient, errorRuntime, oauthLaunchClient })`
 Local functions
 - `signInNativelyIfOffered(oauthLaunchClient, provider)`
+- `resentConfirmationMessage(resendResult, emailDelivery)`
 
 ### `src/client/composables/loginView/useLoginViewState.js`
 Exports

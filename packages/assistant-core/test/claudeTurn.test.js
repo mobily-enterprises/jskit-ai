@@ -3607,6 +3607,7 @@ for (const action of ["set", "resume"]) test(`Claude ${action} waits for its exa
   const updating = f.conversation.updateGoal({ action, objective: "Finish the checks", expectedGoalId: previous.id,
     messageId: "delayed-goal", expectedSegmentId: `claude:${f.conversationId}` }).then(result => { finished = true; return result; });
   while (!(await f.binding.transcript.hasMessage("delayed-goal"))) await delay(1);
+  // jskit-test: fixed-wait - the window in which admission must not return the previous goal as the command's result
   await delay(20);
   assert.equal(finished, false, "Admission must not return the previous goal as the command's result");
   attached.resolve();

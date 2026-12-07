@@ -66,6 +66,11 @@
     "@jskit-ai/material-web": "0.1.21"
   },
   "description": "Neutral Vue request, command, resource, and CRUD UI runtime for JSKIT web applications.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/http-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

@@ -2,6 +2,11 @@
   "name": "@jskit-ai/agent-docs",
   "version": "0.1.434",
   "description": "Distributed JSKIT agent references, prompts, guides, and generated reference maps.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/agent-docs"
+  },
   "type": "module",
   "files": [
     "guide",

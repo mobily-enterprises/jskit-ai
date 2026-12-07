@@ -23,6 +23,11 @@
     "./server/types": "./src/server/types.js"
   },
   "description": "OpenID Connect accounts hub: one sign-in for all of an owner's apps, with approval of every production app.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/oidc-issuer-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

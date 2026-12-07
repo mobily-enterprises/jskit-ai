@@ -17,6 +17,11 @@
     "openid-client": "6.8.8"
   },
   "description": "Local auth provider with a file backend default, no database requirement, and optional Google, Microsoft and GitHub sign-in.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/auth-provider-local-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

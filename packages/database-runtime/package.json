@@ -1,6 +1,11 @@
 {
   "name": "@jskit-ai/database-runtime",
   "version": "0.1.312",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/database-runtime"
+  },
   "type": "module",
   "scripts": {
     "test": "jskit test"

@@ -3,6 +3,7 @@ import {
   createDeferredAuthService
 } from "@jskit-ai/auth-core/server/deferredAuthService";
 import { noAppProfiles } from "@jskit-ai/auth-core/server/noAppProfiles";
+import { createProcessRateLimits } from "@jskit-ai/kernel/server/http";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { deliverMessage } from "@jskit-ai/kernel/server/runtime/appEnvironment";
 import { appEnvironment } from "@jskit-ai/kernel/shared/support/appEnvironment";
@@ -144,6 +145,7 @@ const AuthLocalProvider = defineProvider({
     passIdentity: "auth.local.pass-identity",
     passwordStrategy: "auth.local.password-strategy",
     profileProjector: "auth.profile.projector",
+    rateLimits: "runtime.http.rate-limits",
     recoverySender: "auth.local.recovery-sender",
     secondFactorEvents: "auth.local.second-factor-events",
     signInEvents: "auth.local.sign-in-events"
@@ -173,6 +175,9 @@ const AuthLocalProvider = defineProvider({
    *   when one is installed: required while AUTH_PASS_PUBLIC_KEY turns on pass sign-in.
    * @param {import("../types.js").AuthLocalPasswordStrategy | null} dependencies.passwordStrategy The `auth.local.password-strategy`, when one is installed.
    * @param {import("@jskit-ai/auth-core/server/types").AuthProfileProjector | null} dependencies.profileProjector The `auth.profile.projector`, when one is installed.
+   * @param {import("@jskit-ai/kernel/server/types").RuntimeHttpRateLimits | null} dependencies.rateLimits The
+   *   `runtime.http.rate-limits` every server of the application shares (`@jskit-ai/database-runtime`'s), when one is
+   *   installed: each email address's sign-in attempts count there, or else in this process alone.
    * @param {import("../types.js").AuthLocalRecoverySender | null} dependencies.recoverySender The `auth.local.recovery-sender`, when one is installed.
    * @param {import("../types.js").AuthLocalSecondFactorEvents | null} dependencies.secondFactorEvents The
    *   `auth.local.second-factor-events`, when one is installed.
@@ -193,6 +198,7 @@ const AuthLocalProvider = defineProvider({
       passIdentity,
       passwordStrategy,
       profileProjector,
+      rateLimits,
       recoverySender,
       secondFactorEvents,
       signInEvents
@@ -246,6 +252,7 @@ const AuthLocalProvider = defineProvider({
       passIdentity: passIdentity ?? noPassIdentities,
       passwordStrategy: passwordStrategy ?? scryptPasswordStrategy,
       profileProjector: profileProjector ?? noAppProfiles,
+      rateLimits: rateLimits ?? createProcessRateLimits(),
       recoverySender: emailRecovery
         ? sendAsAppEnvironmentSays({ env, logger, sender: recoverySender, name: "password reset" })
         : createLoggedRecoverySender(logger),

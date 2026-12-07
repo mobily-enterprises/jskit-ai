@@ -13,6 +13,11 @@
     "./locales/en.json": "./locales/en.json"
   },
   "description": "Notifications on the client: registers this browser or phone with push-core, shows the notification settings, and opens a tapped notification's page.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/push-web"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

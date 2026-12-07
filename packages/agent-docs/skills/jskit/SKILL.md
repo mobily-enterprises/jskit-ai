@@ -101,6 +101,18 @@ try guessed source directories. Import subpaths are `exports` aliases, not
 physical paths: resolve them through installed `package.json#exports` or
 `import.meta.resolve()` when following an import.
 
+## Update JSKIT
+
+Told to update, upgrade or bump JSKIT, or anything like it, run
+`npm run jskit:update` and move no JSKIT version by hand: never edit an
+`@jskit-ai/*` version in a `package.json` or run
+`npm install @jskit-ai/<package>@<version>`. Where this project's own rules say
+who moves its JSKIT versions (a repository whose maintainers move it to a
+release with `jskit-release pin`, say), follow them instead, still editing no
+version or pin by hand. The updater moves every `@jskit-ai/*` entry to the
+latest published catalog, installs it, checks the result and rewrites the
+JSKIT block in `AGENTS.md`; run `npm run db:migrate` when it says to.
+
 ## Implement a change
 
 Read the matching pattern and reference, then implement the smallest complete
@@ -144,6 +156,11 @@ a declared test target: give the runner the package script (on Vibe64,
 that write run only on a test target with its own database, never on the
 person's development target or database. There is no current JSKIT Doctor command; ignore
 old CLI authoring-history diagnoses. Never expose environment values.
+
+Watch a long run's log (a test run, build, migration or CI job) as it runs. A
+process quiet far longer than its work needs has stalled: stop it by the
+process id you started, never by name, find out why and report what its log
+showed; never wait on it.
 
 Tests and requests take the time their work needs, no more: count a list's or
 save's queries at a few rows and at a realistic number and

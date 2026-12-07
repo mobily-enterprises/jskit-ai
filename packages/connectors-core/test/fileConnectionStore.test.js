@@ -117,6 +117,7 @@ test("independent processes serialize updates to the same connection", async (t)
     import { setTimeout } from 'node:timers/promises';
     const store = createFileConnectionStore({ directory: process.argv[1], protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: 'current' }), env: { APP_ENV: 'test' } });
     for (let i = 0; i < 3; i++) await store.withConnection(${JSON.stringify(identity)}, async ({ connection, save }) => {
+      // jskit-test: fixed-wait - the time an update holds the connection between its read and its save, which another process's update must wait out
       await setTimeout(15);
       await save({ count: connection.count + 1 });
     });

@@ -242,6 +242,7 @@ test("Claude status shares one read per account and invalidates only when its cr
   let email = "first@example.test";
   const input = { env: { CLAUDE_CONFIG_DIR: configRoot }, credentialHome: { home }, commandRunner: async () => {
     calls += 1;
+    // jskit-test: fixed-wait - the latency of the claude auth status command this stand-in simulates, which the eight reads share
     await new Promise((resolve) => setTimeout(resolve, 20));
     return { ok: true, stdout: JSON.stringify({ loggedIn: true, email, authMethod: "claude.ai" }) };
   } };

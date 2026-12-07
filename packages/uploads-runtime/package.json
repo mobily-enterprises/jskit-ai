@@ -20,6 +20,11 @@
     "@fastify/multipart": "^10.1.1"
   },
   "description": "Reusable upload runtime primitives for multipart parsing, policy validation, and blob storage.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/uploads-runtime"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

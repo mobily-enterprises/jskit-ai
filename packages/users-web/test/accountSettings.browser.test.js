@@ -92,6 +92,7 @@ async function idleSecond(page) {
     };
   }
   const start = await reading();
+  // jskit-test: fixed-wait - the idle second whose component updates and CPU time the check measures
   await page.waitForTimeout(1000);
   const end = await reading();
   return { updates: end.updates - start.updates, busy: end.cpu - start.cpu };

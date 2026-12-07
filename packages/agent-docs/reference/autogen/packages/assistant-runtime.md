@@ -21,6 +21,13 @@ Exports
 - `type AssistantSuggestions`
 - `type AssistantModelChoices`
 
+### `src/client/components/AssistantMemoryDialog.vue`
+Exports
+- None
+Local functions
+- `changedLine(entry)`
+- `save()`
+
 ### `src/client/components/AssistantSettingsClientElement.vue`
 Exports
 - None
@@ -87,6 +94,10 @@ Local functions
 - `useRequiredRealtimeSocket()`
 - `conversationBindingSetup({ socket, boundedTask })`
 - `createConversationBinding({ conversationId, endpoint = "", surfaceId = "", hostSurfaceId = "", workspaceSlug, actorKey: suppliedActorKey, api: suppliedApi, socket: suppliedSocket, active = true, onEvent, clearDraftOn: suppliedClearDraftOn, queueWhileSending, deferWhileWorking = false, admitWhileWorking = false, draftWhileLoading = false, draftStorage, application, boundedTask, data, attachments, suggestions, models, questions, goal, presentation }, setup)`
+
+### `src/client/composables/useAssistantMemory.js`
+Exports
+- `useAssistantMemory({ surfaceId, request = assistantHttpClient.request })`
 
 ### `src/client/composables/useAssistantRuntime.js`
 Exports
@@ -207,6 +218,24 @@ Local functions
 ### `src/server/AssistantMcpFeature.js`
 Exports
 - `AssistantMcpFeature`
+
+### `src/server/assistantMemoryActions.js`
+Exports
+- `ACTION_READ_ASSISTANT_MEMORY`
+- `ACTION_WRITE_ASSISTANT_MEMORY`
+- `createAssistantMemoryActions({ memories, surfaces })`
+- `type AssistantMemories`
+
+### `src/server/assistantMemoryRoutes.js`
+Exports
+- `registerAssistantMemoryRoutes(router, { config, workspaceScopeSupport })`
+
+### `src/server/assistantMemorySchemas.js`
+Exports
+- `assistantMemoryOutput`
+- `assistantMemoryReadInput`
+- `assistantMemoryWriteBody`
+- `assistantMemoryWriteInput`
 
 ### `src/server/AssistantProvider.js`
 Exports
@@ -354,9 +383,16 @@ Local functions
 - `mapConfigRecord(record = {})`
 - `createDefaultRecord({ targetSurfaceId = "", workspaceId = null } = {})`
 
+### `src/server/repositories/assistantMemoriesRepository.js`
+Exports
+- `createRepository({ memories, systemContext })`
+Local functions
+- `mapMemoryRecord(record)`
+
 ### `src/server/repositories/assistantResources.js`
 Exports
 - `assistantConfigResource`
+- `assistantMemoriesResource`
 - `assistantTurnLeasesResource`
 - `assistantConversationsResource`
 - `assistantMessagesResource`
@@ -411,6 +447,15 @@ Exports
 - `createService({ assistantConfigRepository, consoleService, appConfig, workspaceScopeSupport })`
 - `type AssistantConfigRepository`
 - `type WorkspaceScopeSupport`
+
+### `src/server/services/assistantMemoryService.js`
+Exports
+- `createAssistantMemories({ repository, appConfig, workspaceScopeSupport, events, logger })`
+- `type AssistantMemoriesRepository`
+- `type WorkspaceScopeSupport`
+Local functions
+- `isWorkspaceMember(context)`
+- `memoryPromptSection({ revision, text })`
 
 ### `src/server/services/chatService.js`
 Exports
@@ -472,6 +517,16 @@ Exports
 Local functions
 - `isRecord(value)`
 
+### `src/server/support/assistantMemoryConfig.js`
+Exports
+- `assertAssistantMemory(appConfig, { hosted })`
+- `assistantMemorySurfaces(appConfig)`
+- `keepsAssistantMemory(appConfig, targetSurfaceId)`
+
+### `src/server/support/assistantMemoryPrompt.js`
+Exports
+- `createAssistantMemoryPrompt({ prompt, memories })`
+
 ### `src/server/support/assistantRouteContext.js`
 Exports
 - `requireWorkspaceAssistantRouteParams(workspaceScopeSupport = null)`
@@ -494,6 +549,7 @@ Local functions
 - `normalizeMaxAlwaysAvailableTools(entry, targetSurfaceId)`
 - `normalizeAnswerChecks(entry, targetSurfaceId)`
 - `normalizeConversationVisibility(entry, targetSurfaceId)`
+- `normalizeMemory(entry, targetSurfaceId)`
 - `normalizeWhileAnswering(entry, targetSurfaceId)`
 - `normalizeEffort(value, name)`
 - `readPrefixedEnvValue(env = {}, prefix = "", key = "")`
@@ -506,6 +562,11 @@ Exports
 ### `src/server/support/assistantSurface.js`
 Exports
 - `requireAssistantSurface(appConfig = {}, targetSurfaceId = "")`
+
+### `src/server/support/conversationTurnSharing.js`
+Exports
+- `CONVERSATIONS_STAGING_OR_PRODUCTION_ACK_ENV_KEY`
+- `assertConversationTurnsShared({ conversationRuntime, env, logger })`
 
 ### `src/server/support/createSurfaceAwareToolCatalog.js`
 Exports
@@ -563,6 +624,8 @@ Exports
 - `type MessagesRepository`
 - `type TurnRequestsRepository`
 - `type TurnLeasesRepository`
+- `type AssistantMemoriesRepository`
+- `type AssistantMemories`
 - `type AssistantRepositories`
 - `type WorkspaceScopeSupport`
 - `type ConversationAccess`
@@ -571,6 +634,11 @@ Exports
 - `type AssistantPersonContext`
 - `type AssistantTurnDecision`
 - `type AssistantTurnGuard`
+
+### `src/shared/assistantMemory.js`
+Exports
+- `ASSISTANT_MEMORY_CHANGED`
+- `ASSISTANT_MEMORY_MAX_CHARACTERS`
 
 ### `src/shared/assistantRuntimeConfig.js`
 Exports
@@ -598,6 +666,8 @@ Exports
 ### `src/shared/index.js`
 Exports
 - `assistantRuntimeConfig`
+- `ASSISTANT_MEMORY_CHANGED`
+- `ASSISTANT_MEMORY_MAX_CHARACTERS`
 - `defineAssistantSurface`
 - `normalizeAssistantConfigScope`
 - `resolveAssistantSurfaceConfig`
@@ -666,6 +736,12 @@ Exports
 Exports
 - None
 
+### `migrations/assistant_memories.cjs`
+Exports
+- None
+Local functions
+- `createMemories(knex)`
+
 ### `migrations/assistant_transcripts_initial-collation.cjs`
 Exports
 - None
@@ -701,6 +777,10 @@ Exports
 - None
 
 ### `migrations/assistant_turn_requests.cjs`
+Exports
+- None
+
+### `migrations/constraints/assistant_memories_foreign_keys.cjs`
 Exports
 - None
 

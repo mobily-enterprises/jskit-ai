@@ -3,6 +3,11 @@
   "version": "0.2.153",
   "type": "module",
   "description": "Duplex voice conversations with application-owned targets and authorization, and the speech service engine with its client.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/assistant-voice"
+  },
   "scripts": {
     "test": "jskit test"
   },

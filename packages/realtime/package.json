@@ -34,6 +34,11 @@
     }
   },
   "description": "Thin, generic realtime runtime wrappers for socket.io server and client.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/realtime"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

@@ -97,16 +97,20 @@ Local functions
 - `prepareRelease({ cwd: repoRoot, dryRun, registry, report = false, carry = false, apply = true })`
 - `createNpmUserConfig(registry, directory, records = [])`
 - `githubRepository(url)`
+- `assertTrustedPublishingEnvironment(repoRoot, env = process.env)`
+- `manifestRepository(packageJson)`
+- `assertTrustedRepository(records, repoRoot, env = process.env)`
 - `assertCiGreen(repoRoot, { override = "" } = {})`
 - `git(repoRoot, args)`
 - `commitAll(repoRoot, message)`
 - `releaseCommitMessage(entries, repoRoot)`
 - `catalogPins(record, entry)`
-- `waitUntilServedAsLatest(pins, inspection, catalog, { attempts = Number(process.env.JSKIT_RELEASE_SERVE_ATTEMPTS || 120), delayMs = Number(process.env.JSKIT_RELEASE_RETRY_DELAY_MS || 5_000) } = {})`
+- `waitUntilServedAsLatest(pins, inspection, catalog, { attempts = Number(process.env.JSKIT_RELEASE_SERVE_ATTEMPTS || 120), delayMs = Number(process.env.JSKIT_RELEASE_RETRY_DELAY_MS || 5_000), trusted = false } = {})`
 - `moveLatestToCatalog(entry, record, inspection, npmArgs)`
+- `uploadCatalogAsLatest(entry, record, inspection, upload)`
 - `committedTarballs(repoRoot, records, { entries, staged })`
 - `uploadInDependencyOrder(entries, recordsByName, upload)`
-- `publishRelease(records, { cwd: repoRoot, registry }, carried = null)`
+- `publishRelease(records, { cwd: repoRoot, registry, trustedPublishing = false }, carried = null)`
 - `branchName(branch)`
 - `publishCommand(options)`
 - `forgetPinnedLockEntries(repoRoot, names)`

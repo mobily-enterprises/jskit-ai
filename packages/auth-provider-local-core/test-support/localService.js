@@ -1,6 +1,7 @@
 import os from "node:os";
 import { invitationAsGiven } from "@jskit-ai/auth-core/server/authExtensions";
 import { noAppProfiles } from "@jskit-ai/auth-core/server/noAppProfiles";
+import { createProcessRateLimits } from "@jskit-ai/kernel/server/http";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { resolveLocalAuthConfig } from "../src/server/lib/config.js";
 import { createLoggedEmailChangeSender } from "../src/server/lib/emailChange.js";
@@ -12,7 +13,9 @@ import { createLoggedSignInEvents } from "../src/server/lib/sessions.js";
 
 /**
  * What a test passes to createLocalAuthService besides its backend: a complete
- * configuration resolved from a test environment, and each collaborator's default.
+ * configuration resolved from a test environment, and each collaborator's default,
+ * with rate-limit counts of its own in this process, as a server without a shared
+ * store keeps them.
  * Registration signs in at once, as with AUTH_LOCAL_EMAIL_CONFIRMATION=false,
  * so tests of other flows can register their accounts; the email confirmation
  * tests pass AUTH_LOCAL_EMAIL_CONFIRMATION: "" for the default.
@@ -43,6 +46,7 @@ function localServiceOptions({ env = {}, emailRecovery = false, emailConfirmatio
     logger: silentLogger,
     passwordStrategy: scryptPasswordStrategy,
     profileProjector: noAppProfiles,
+    rateLimits: createProcessRateLimits(),
     recoverySender: createLoggedRecoverySender(silentLogger),
     confirmationSender: createLoggedConfirmationSender(silentLogger),
     emailChangeSender: createLoggedEmailChangeSender(silentLogger),

@@ -30,6 +30,11 @@
     "json-rest-schema": "^1.0.20"
   },
   "description": "Workspace tenancy runtime plus HTTP routes, role catalog, and workspace config scaffolding.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/workspaces-core"
+  },
   "jskit": {
     "kind": "runtime",
     "capabilities": {

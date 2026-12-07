@@ -95,13 +95,14 @@ import { failure, stateErrorFields } from "./conversationRefusals.js";
  * @param {import("../types.js").ConversationStreams} dependencies.streams
  * @param {import("./provider.js").ConversationProviderFactory} dependencies.providers
  * @param {import("./conversationEvents.js").ConversationEvents} dependencies.events
+ * @param {import("./conversationTurnLeases.js").ConversationTurnLeases} dependencies.turnLeases
  * @param {import("../types.js").ServiceToolCatalog | null} dependencies.catalog
  * @param {string} dependencies.defaultEngine
  * @param {string | undefined} dependencies.defaultIntegrationId
  * @param {boolean} dependencies.persistCommentary
  * @param {boolean} dependencies.completedEnvelope
  */
-function createConversationEntries({ storage, transcript, streams, providers, events, catalog, defaultEngine, defaultIntegrationId,
+function createConversationEntries({ storage, transcript, streams, providers, events, turnLeases, catalog, defaultEngine, defaultIntegrationId,
   persistCommentary, completedEnvelope }) {
   /** @type {Map<string, ConversationEntry>} */
   const entries = new Map();
@@ -157,6 +158,8 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
     return providers.open(driver, {
       binding,
       conversation,
+      // A stored conversation's native execution belongs to the server whose turn holds its lease.
+      reconnect: Boolean(entry.conversation) || !await turnLeases.runningElsewhere(entry.id),
       async onFailure(error, { recovered = false } = {}) {
         if (!isCurrent()) return;
         if (recovered && entry.executionFailure !== error) return;
@@ -232,19 +235,12 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
         if (configuration && !isDeepStrictEqual(configuration, metadata.runtime.configuration)) {
           throw failure("Use configure() to change a saved conversation's settings.", "conversation_configuration_mismatch");
         }
-        // Stored work is never permission to replay it after application restart.
-        if (metadata.runtime.request && driver.admissionBeforeDispatch) {
-          // API requests are dispatched only after the accepted user message and
-          // receipt are committed together. A remaining reservation was not sent.
-          delete metadata.runtime.request;
-        } else if (metadata.runtime.request) {
-          metadata.runtime.request.error = "The previous submission was interrupted. Check delivery before submitting it again.";
-        }
-        for await (const turn of turnsSinceLastOpen(transaction, metadata.runtime)) {
-          if (turn.metadata?.runtime?.status === "running") {
-            await transaction.updateTurnMetadata(turn.turnId, { runtime: { ...turn.metadata.runtime,
-              status: "interrupted", error: "The application restarted before this answer completed. The request was not replayed." } });
-          }
+        // Stored work is never permission to replay it after application restart. A turn another server runs, which
+        // holds the conversation's lease, is that server's: it is read inside this write, which the turn's own writes
+        // follow or precede, so a turn that holds it now saved its work after taking it.
+        if (!await turnLeases.runningElsewhere(entry.id)) {
+          await interruptStoredWork(transaction, metadata.runtime, driver, turnsSinceLastOpen(transaction, metadata.runtime),
+            "The application restarted before this answer completed. The request was not replayed.");
         }
         if (keepsConversationRevisions(transaction)) metadata.runtime.openedThrough = await transaction.readRevision();
       } else {
@@ -268,6 +264,52 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
       return metadata.runtime.binding;
     });
     entry.provider = await openProvider(entry, entry.driver, binding, entry.segmentId);
+  }
+
+  /**
+   * Ends the saved work no server runs any more: an unsent request is dropped (API requests are dispatched only after
+   * the accepted user message and receipt are committed together, so a remaining reservation was not sent), an
+   * unconfirmed one is marked interrupted, and each running turn of `turns` is interrupted with `error`, never replayed.
+   * @param {object} transaction
+   * @param {object} runtime The saved runtime state, which the caller writes back.
+   * @param {ConversationDriver} driver
+   * @param {AsyncIterable<object>} turns The turns the work can be in.
+   * @param {string} error
+   */
+  async function interruptStoredWork(transaction, runtime, driver, turns, error) {
+    if (runtime.request && driver.admissionBeforeDispatch) delete runtime.request;
+    else if (runtime.request) runtime.request.error = "The previous submission was interrupted. Check delivery before submitting it again.";
+    for await (const turn of turns) {
+      if (turn.metadata?.runtime?.status === "running") {
+        await transaction.updateTurnMetadata(turn.turnId, { runtime: { ...turn.metadata.runtime, status: "interrupted", error } });
+      }
+    }
+  }
+
+  /**
+   * Fails the turn of a server that stopped renewing its conversation's lease, once this server took the lease over.
+   * @param {ConversationEntry} entry
+   */
+  function interruptAbandoned(entry) {
+    return storage.write(entry.id, async transaction => {
+      const metadata = await transaction.readMetadata();
+      await interruptStoredWork(transaction, metadata.runtime, entry.driver, trailingTurns(transaction),
+        "The server running this answer stopped before it completed. The request was not replayed.");
+      await transaction.writeMetadata(metadata);
+    });
+  }
+
+  /**
+   * The newest turns, from the last back, down to the first one no longer running: one turn runs at a time in a
+   * conversation, so a stopped server's work is in the turns its running turn and its steers wrote last.
+   * @param {object} transaction
+   */
+  async function* trailingTurns(transaction) {
+    for (const id of (await transaction.listTurnIds()).toReversed()) {
+      const turn = await transaction.readTurn(id);
+      yield turn;
+      if (turn?.metadata?.runtime?.status !== "running") return;
+    }
   }
 
   /**
@@ -384,6 +426,7 @@ function createConversationEntries({ storage, transcript, streams, providers, ev
     followEngine,
     rebindHostConversation,
     adoptBinding,
+    interruptAbandoned,
     retire
   });
 }

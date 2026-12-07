@@ -2,6 +2,11 @@
   "name": "@jskit-ai/connectors-web",
   "version": "0.2.86",
   "description": "Shared Vue fields for portable application integration configuration.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
+    "directory": "packages/connectors-web"
+  },
   "type": "module",
   "scripts": {
     "test": "jskit test test/*.test.js"

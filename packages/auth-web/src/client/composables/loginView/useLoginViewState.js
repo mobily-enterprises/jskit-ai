@@ -154,9 +154,15 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
         : "";
     }
     if (!isEmailConfirmationPending.value || confirmationUrl.value || confirmationLinkToken.value) return "";
-    if (emailDelivery.value === "log") return t("jskit.auth.login.emailDelivery.confirmationLogged");
-    return emailDelivery.value === "staging-redirect" ? t("jskit.auth.login.emailDelivery.stagingInbox") : "";
+    const email = maskEmail(pendingEmailConfirmationAddress.value);
+    if (emailDelivery.value === "log") return t("jskit.auth.login.emailDelivery.confirmationLogged", { email });
+    return emailDelivery.value === "staging-redirect" ? t("jskit.auth.login.emailDelivery.confirmationStaging", { email }) : "";
   });
+  // The confirmation email does not reach the address registered: staging sends it only to its test inbox, and a
+  // server that logs its emails sends none. The confirm email screen then promises no email.
+  const confirmationEmailWithheld = computed(
+    () => emailDelivery.value === "log" || emailDelivery.value === "staging-redirect"
+  );
   const showRememberedAccount = computed(
     () => (isLogin.value || isOtp.value) && useRememberedAccount.value && Boolean(rememberedAccount.value)
   );
@@ -178,6 +184,9 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
       }
       if (emailDelivery.value === "log") {
         return t("jskit.auth.login.subtitle.confirmEmailLogged");
+      }
+      if (emailDelivery.value === "staging-redirect") {
+        return t("jskit.auth.login.subtitle.confirmEmailStaging");
       }
       const maskedEmail = maskEmail(pendingEmailConfirmationAddress.value);
       if (maskedEmail) {
@@ -210,11 +219,13 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
       allowedOrigins: allowedReturnToOrigins.value
     });
   });
-  const emailConfirmationMessage = computed(
-    () =>
-      String(pendingEmailConfirmationMessage.value || "").trim() ||
-      t("jskit.auth.login.confirmEmail.message")
-  );
+  // The register and sign-in answers say to check your email, which a page opened from the link has no need of and
+  // a person whose confirmation email does not reach them would wait on in vain.
+  const emailConfirmationMessage = computed(() => {
+    const message = String(pendingEmailConfirmationMessage.value || "").trim();
+    if (message && (confirmationLinkToken.value || !confirmationEmailWithheld.value)) return message;
+    return t("jskit.auth.login.confirmEmail.message");
+  });
 
   function clearTransientMessages() {
     errorMessage.value = "";
