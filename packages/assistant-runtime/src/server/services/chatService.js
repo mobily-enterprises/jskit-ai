@@ -194,7 +194,9 @@ function buildAssistantActionContext(context = {}, assistantSurface = {}) {
  * @param {TranscriptService} dependencies.transcriptService
  * @param {SurfaceAwareToolCatalog} dependencies.serviceToolCatalog
  * @param {AssistantConfigService} dependencies.assistantConfigService
- * @param {PersonContextPrompt} dependencies.personContextPrompt
+ * @param {PersonContextPrompt} dependencies.personContextPrompt The prompt composer: the person-context prompt, or, on a
+ *   surface that keeps the workspace assistant memory, that prompt with the memory after it (createAssistantMemoryPrompt),
+ *   which has the same compose(systemPrompt, request, options).
  * @param {TurnAdmission} dependencies.turnAdmission
  * @param {Record<string, any>} dependencies.appConfig
  * @param {WorkspaceScopeSupport | null} [dependencies.workspaceScopeSupport]
