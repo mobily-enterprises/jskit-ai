@@ -318,8 +318,6 @@ Local functions
 ### `plugin/rules/noModuleState.js`
 Exports
 - `noModuleState`
-Local functions
-- `moduleDeclarations(program)`
 
 ### `plugin/rules/noNativePluginImport.js`
 Exports
@@ -338,6 +336,15 @@ Exports
 Local functions
 - `calleeName(node)`
 - `isConstructedError(node)`
+
+### `plugin/rules/noProcessState.js`
+Exports
+- `noProcessState`
+Local functions
+- `collectionKind(init)`
+- `mutates(identifier)`
+- `inFunction(node)`
+- `changedLater(context, declarator)`
 
 ### `plugin/rules/noRawNetwork.js`
 Exports
@@ -509,6 +516,7 @@ Exports
 - `isInAction(context, node)`
 - `isWrittenActionDefinition(object)`
 - `keyName(property)`
+- `moduleDeclarations(program)`
 - `receivingFunction(context, node, name)`
 - `ruleMeta(description, messages, section, guide = GUIDE_URL)`
 - `unwrapAwait(node)`

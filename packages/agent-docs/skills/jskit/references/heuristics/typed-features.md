@@ -33,6 +33,8 @@ ends with the same link.
   - [Late requirements](../typed-features.md#late-requirements)
 - a module-level `register<Name>()`, `let x` or a `WeakMap` filled in `boot()` (`jskit/no-module-registry`)
   - [Owned state](../typed-features.md#owned-state)
+- a module-level `new Map()`, `new Set()`, `[]` or `{}` that a function fills, `let x = []`, a ticket, session or pause kept in memory, "multi-instance", "sticky routing" (`jskit/no-process-state`)
+  - [Multi-instance state](../typed-features.md#multi-instance-state)
 - `shutdown()` with `?.()` or `?? []`
   - [Shutdown mirrors setup](../typed-features.md#shutdown-mirrors-setup)
 - `logger = null`, `if (!logger) return`, `logger = console`, `logger?.warn`, a log line built from `error.message`

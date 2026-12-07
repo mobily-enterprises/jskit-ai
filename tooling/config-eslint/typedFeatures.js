@@ -24,7 +24,8 @@ function sizeLimitRules(severity) {
 
 // The typed-features rules at one severity: collaborators arrive through
 // declared capabilities, typed where they are received and required, never
-// probed; slots are optional capabilities; actions are one line, written in a
+// probed; slots are optional capabilities; no module-level collection that one
+// process fills while it serves requests; actions are one line, written in a
 // create<Name>Actions creator, with no idempotency field; refusals are AppErrors
 // with their own code, built in one construction; the environment comes from
 // the caller; no test-only exports; one copy of each helper per package; one
@@ -36,6 +37,7 @@ function typedFeaturesRules(severity) {
     "jskit/required-collaborators": severity,
     "jskit/no-slot-setter": severity,
     "jskit/no-module-registry": severity,
+    "jskit/no-process-state": severity,
     "jskit/one-line-action": severity,
     "jskit/no-duplicate-helper": severity,
     "jskit/allow-comment-form": severity,

@@ -13,6 +13,7 @@ import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 // grouped by owner without duplicating it.
 export const codexAppServerProviders = new Map();
 export const codexAppServerOwnedRuntimes = new Map();
+// readable-check: allow no-process-state - per-process: the lifecycle queue of each native runtime this process owns
 const codexAppServerRuntimeLifecycles = new Map();
 // Runtimes an account change left running a turn, by native runtime identity.
 export const codexAppServerStaleRuntimes = new Map();

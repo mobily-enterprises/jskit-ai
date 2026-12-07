@@ -9,8 +9,10 @@
 // "deferred until boot: <reason>",
 // "filled by <repository>; convert with its supplier",
 // "cross-repository slot <token>", "shared resource:" (client state every
-// instance on the page shares on purpose) or "every row:" (code that needs
-// every row a read answers, and says why).
+// instance on the page shares on purpose), "every row:" (code that needs
+// every row a read answers, and says why), "per-process:" (server data that is
+// truly the process's own) or "multi-instance gap:" (server state a later
+// request must find that one process still keeps, a known gap).
 
 const FACTORY_NAME = /^(create|build)[A-Z]/u;
 // In client code a composable (use<Name>) receives its collaborators the way a factory does.
@@ -346,6 +348,13 @@ function ruleMeta(description, messages, section, guide = GUIDE_URL) {
   };
 }
 
+// The module's own top-level variable declarations, exported ones included.
+function moduleDeclarations(program) {
+  return program.body
+    .map((statement) => statement.type === "ExportNamedDeclaration" ? statement.declaration : statement)
+    .filter((declaration) => declaration?.type === "VariableDeclaration");
+}
+
 // The function that receives a name as a parameter (destructured or not), where a node stands, or null when the name
 // is not a parameter there.
 function receivingFunction(context, node, name) {
@@ -386,6 +395,7 @@ export {
   isInAction,
   isWrittenActionDefinition,
   keyName,
+  moduleDeclarations,
   receivingFunction,
   ruleMeta,
   unwrapAwait,

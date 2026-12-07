@@ -9,6 +9,7 @@ import { createLocalConversationExecution } from "./localExecution.js";
 import { CLAUDE_APPLICATION_TOOL_SERVER, claudeToolResultAllowance } from "./claudeTools.js";
 import { nativeCommandHook, validateCommandWrapper } from "./commandWrapper.js";
 
+// readable-check: allow no-process-state - per-process: one Claude account status read per account home on this machine, shared by the reads in flight
 const statusReads = new Map();
 const STATUS_RETRY_MS = 30_000;
 const CLAUDE_EXIT_WAIT_MS = 5_000;
@@ -289,10 +290,12 @@ const PLAN_USAGE_CURRENT_MS = 420_000;
 // times and the read in flight. Every account-query owner, page and session asking
 // for the account shares it, so however many ask, the account's one-shot Claude
 // starts at most once per idle interval.
+// readable-check: allow no-process-state - per-process: one plan-usage reading per Claude account home this process starts Claude for
 const planUsageReads = new Map();
 // One model list per Claude account in this server process, with the credentials
 // and Claude Code revision it answered for. An owner the host creates again (a
 // restarted service, a reopened project) reads it without starting a Claude.
+// readable-check: allow no-process-state - per-process: one model list per Claude account home and Claude Code revision on this machine
 const catalogueReads = new Map();
 
 /**

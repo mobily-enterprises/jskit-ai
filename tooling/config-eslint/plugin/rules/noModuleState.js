@@ -1,13 +1,6 @@
 import { isVueStateCall } from "../factoryResults.js";
-import { CLIENT_GUIDE_URL, createReporter, ruleMeta } from "../support.js";
+import { CLIENT_GUIDE_URL, createReporter, moduleDeclarations, ruleMeta } from "../support.js";
 import { scriptSetupRanges } from "../vueSources.js";
-
-// The module's own top-level variable declarations, exported ones included.
-function moduleDeclarations(program) {
-  return program.body
-    .map((statement) => statement.type === "ExportNamedDeclaration" ? statement.declaration : statement)
-    .filter((declaration) => declaration?.type === "VariableDeclaration");
-}
 
 // Client state lives in the composable or factory that owns it. Module scope is
 // shared by every component instance and every application on the page, and

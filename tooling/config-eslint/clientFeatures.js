@@ -19,8 +19,8 @@ const TEST_FILES = Object.freeze([
 // when it asks for it; the server is reached through http-web (no browser network globals, no server path handed to
 // the browser or bound in a template outside serverUrl, signedUrl or frameUrl), no service worker but push-web's, and
 // no device plugin imported outside JSKIT's packages; one copy of each helper per package; files under 1,200
-// lines and functions under 600. The server's action and error rules have no client counterpart, and a composable's
-// result is never held to Object.freeze.
+// lines and functions under 600. The server's action and error rules have no client counterpart, no-process-state's
+// is no-module-state, and a composable's result is never held to Object.freeze.
 function clientFeaturesRules(severity) {
   return Object.freeze({
     "jskit/typed-dependencies": severity,

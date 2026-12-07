@@ -14,6 +14,7 @@ import path from "node:path";
 
 // One runtime per scope directory: the native server it owns is shared by the
 // whole process.
+// readable-check: allow no-process-state - per-process: the native OpenCode server this process owns per scope directory
 const sharedRuntimes = new Map();
 
 /** A stop of the shared server that no one observes. */

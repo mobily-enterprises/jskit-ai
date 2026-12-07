@@ -121,6 +121,7 @@ function claudeMessageBlocks(frame, { includeNested = false, commentary = false 
 const HISTORY_CACHE_LIMIT = 8;
 const OWNED_HISTORY_IDLE_MS = 10 * 60_000;
 const HISTORY_CHECK_BYTES = 256;
+// readable-check: allow no-process-state - per-process: a small cache of Claude history files parsed from this machine's disk
 const historyCache = new Map();
 
 /** An empty history state for one conversation's reader to own (readClaudeHistory's `history`). */

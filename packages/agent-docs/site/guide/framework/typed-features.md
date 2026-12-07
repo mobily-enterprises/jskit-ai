@@ -376,6 +376,60 @@ export function registerHandler(name, handler) {
 }
 ```
 
+### Multi-instance state
+
+**State a later request must find (a single-use ticket, a challenge, a
+session, a user's or a token's state, a pause) lives in the database or
+another store every copy shares, never in a module-level collection. Only
+data that is truly the process's own stays in its memory.**
+
+- Every JSKIT app is multi-instance by default: several copies behind a load
+  balancer, with no sticky routing
+  ([more than one server](/guide/app-setup/more-than-one-server)).
+- `jskit/no-process-state` reports a module-level `new Map()`, `new Set()`,
+  array literal or object literal declared with `let` or `var`, or declared
+  with `const` and changed by a function in the module: a mutating method
+  (`set`, `add`, `delete`, `clear`, `push`, `splice` and the like), a written,
+  incremented or deleted member, or `Object.assign` onto it.
+- Not reported: a frozen value, a lookup table nothing changes, a table the
+  module's own top-level statements fill while it loads, and a `WeakMap` or
+  `WeakSet`, which is keyed by objects that die with their request.
+- Truly per-process data (a cache built from code, a registry filled at
+  boot, a per-process connection pool, a process's own child processes) says
+  so: `// readable-check: allow no-process-state - per-process: <what it is>`.
+  A known gap, state a later request must find that one process still keeps,
+  says `multi-instance gap: <what>, tracked` instead, and is listed in
+  [more than one server](/guide/app-setup/more-than-one-server).
+- The rule reads module scope only. A `create*` factory's own `Map` or `Set`
+  is not reported: most belong to one call, one child process or a registry
+  filled at boot, and the code alone cannot tell them from a factory built
+  once per process that keeps request state. Review a factory's collections
+  by reading them, against the same rule.
+
+Why: what one copy keeps in its memory, the other copies never see, so a
+ticket asked for on one copy is refused on another, and a stop sent to
+another copy stops nothing.
+
+```js
+// good: the ticket is in a store every copy shares
+function createConnectionTickets({ store }) {
+  return Object.freeze({
+    put: (ticket, entry) => store.put(ticket, entry),
+    take: (ticket) => store.take(ticket)
+  });
+}
+
+// good: per-process data that says so
+// readable-check: allow no-process-state - per-process: one compiled schema per distinct JSON schema, built from code
+const validationSchemas = new Map();
+
+// bad: a ticket put on one copy is missing on the others
+const tickets = new Map();
+export function putTicket(ticket, entry) {
+  tickets.set(ticket, entry);
+}
+```
+
 ### Shutdown mirrors setup
 
 **`shutdown()` takes the same early returns as `setup()` and releases exactly
@@ -1579,6 +1633,7 @@ read the artifacts, or when GitHub refuses, the run verifies.
 | `jskit/no-env-default` | `env = process.env`, `env \|\| process.env`, `env ?? process.env` | [Environment from the caller](#environment-from-the-caller) |
 | `jskit/no-slot-setter` | a `set<Name>()` that fills a slot after construction | [Optional tokens](#optional-tokens) |
 | `jskit/no-module-registry` | a module-level `register<Name>()` that writes module state | [Owned state](#owned-state) |
+| `jskit/no-process-state` | a module-level `Map`, `Set`, array or object literal declared with `let` or `var`, or changed by a function in the module | [Multi-instance state](#multi-instance-state) |
 | `jskit/named-repeated-type` | a `ReturnType<…>` or `X["y"]` JSDoc type written in two or more files of a package | [Capability types](#capability-types) |
 | `jskit/action-creator` | an action definition outside a `create<Name>Actions` creator, or a creator that takes its capabilities positionally | [Action creators](#action-creators) |
 | `jskit/action-execute-shape` | an `execute` that is not one arrow making one call: a body, `execute: helper(…)`, a built result | [One-line execute](#one-line-execute) |
@@ -1743,6 +1798,8 @@ if (typeof buildSerializer !== "function") {
 | `shared resource:` | keeps client module state that every instance on the page shares on purpose ([client features](/guide/framework/client-features#module-state)) |
 | `every row: <why>` | code needs every row a read answers and narrows them for its own use, such as a read the data itself keeps small (a conversation's few summaries) whose oldest ones it deletes (`jskit/narrow-in-query`) |
 | `action scope: <where>` | a route whose action finds its scope in the query or body, not the path, names no `actionId` (`jskit/route-action-id`) |
+| `per-process: <what it is>` | keeps server data that is truly the process's own in module scope: a cache built from code, a registry filled at boot, a per-process connection pool (`jskit/no-process-state`) |
+| `multi-instance gap: <what>, tracked` | keeps server state a later request must find in one process's memory, a known gap listed in [more than one server](/guide/app-setup/more-than-one-server) (`jskit/no-process-state`) |
 | `infrastructure: <what the module is>` | excuses a whole file whose job is data access itself from `jskit/no-direct-knex` or `jskit/no-transaction-reader`, one line per rule before its first line of code ([data access](/guide/framework/data-access#exceptions)) |
 
 One kind of probe gets one prefix and one wording everywhere, and a bare

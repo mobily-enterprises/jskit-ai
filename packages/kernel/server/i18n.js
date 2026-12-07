@@ -11,6 +11,7 @@ import { catalogMessage, formatMessage, mergeCatalogs } from "../shared/i18n/ind
 
 const ENGLISH = "en";
 const APP_TRANSLATIONS_FILE = "jskit.json";
+// readable-check: allow no-process-state - per-process: the app's translation catalogs, read once from its source tree
 const appTranslationsByRoot = new Map();
 
 /** Locale folders match case-insensitively: settings may store "it-it" for "it-IT". */

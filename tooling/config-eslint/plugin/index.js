@@ -23,6 +23,7 @@ import { noModuleRegistry } from "./rules/noModuleRegistry.js";
 import { noModuleState } from "./rules/noModuleState.js";
 import { noNativePluginImport } from "./rules/noNativePluginImport.js";
 import { noPatchedError } from "./rules/noPatchedError.js";
+import { noProcessState } from "./rules/noProcessState.js";
 import { noRawNetwork } from "./rules/noRawNetwork.js";
 import { noServerPathString } from "./rules/noServerPathString.js";
 import { noServiceWorker } from "./rules/noServiceWorker.js";
@@ -54,6 +55,7 @@ const jskitPlugin = Object.freeze({
     "required-collaborators": requiredCollaborators,
     "no-slot-setter": noSlotSetter,
     "no-module-registry": noModuleRegistry,
+    "no-process-state": noProcessState,
     "one-line-action": oneLineAction,
     "no-duplicate-helper": noDuplicateHelper,
     "allow-comment-form": allowCommentForm,

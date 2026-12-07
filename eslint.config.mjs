@@ -3,6 +3,7 @@ import {
   baseConfig,
   clientFeaturesConfig,
   dataAccessConfig,
+  jskitPlugin,
   nodeConfig,
   sizeLimitsConfig,
   typedFeaturesConfig,
@@ -84,6 +85,19 @@ export default [
     "packages/assistant-runtime/src/shared/**",
     "packages/assistant-voice/src/shared/**"
   ]),
+  // Every JSKIT app is multi-instance, so server state kept in one process's memory is an error in every package's server
+  // and shared code, the packages the list above does not name included.
+  {
+    files: [
+      "packages/*/src/server/**/*.{js,mjs}",
+      "packages/*/src/shared/**/*.{js,mjs}",
+      "packages/kernel/server/**/*.{js,mjs}",
+      "packages/kernel/shared/**/*.{js,mjs}"
+    ],
+    ignores: ["**/{test,tests,client,components,pages}/**", "**/*.test.*"],
+    plugins: { jskit: jskitPlugin },
+    rules: { "jskit/no-process-state": "error" }
+  },
   // The data-access rules: baseConfig makes them errors in every src/server and src/shared tree, and the kernel's
   // server and shared code is listed here.
   ...dataAccessConfig(["packages/kernel/server/**", "packages/kernel/shared/**"]),

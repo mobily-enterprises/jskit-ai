@@ -6,7 +6,9 @@ import { createRecognitionSession, warmRecognizer } from "./recognitionSession.j
 // a time and the engine runs several processes side by side.
 const require = createRequire(import.meta.url);
 let recognizer = null;
+// readable-check: allow no-process-state - per-process: the recognizer options this worker process loads once
 let sessionOptions = {};
+// readable-check: allow no-process-state - per-process: the native recognizer streams of this worker process, each fed by one WebSocket
 const sessions = new Map();
 
 function runtimeValue(runtime, key) {

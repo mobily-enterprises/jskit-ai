@@ -22,6 +22,7 @@ const VALIDATION_SCHEMA_PARTS = Object.freeze(["body", "querystring", "params", 
 // Fastify's Ajv compiles each schema object it has not seen before, and every route's schema is a fresh copy, so
 // routes sharing a schema (a record id, a list query) compiled it once each. One object per distinct JSON schema in
 // the process makes it once per server instead.
+// readable-check: allow no-process-state - per-process: one shared object per distinct route JSON schema, built from code
 const validationSchemas = new Map();
 
 function sharedValidationSchema(schema) {

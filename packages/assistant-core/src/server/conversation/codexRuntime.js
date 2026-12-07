@@ -55,6 +55,7 @@ import { createConversationProcessIdentity } from "./processIdentity.js";
 
 // One preparation at a time per runtime directory, across every runtime in this
 // process: a second start would race the first for the same socket and lock.
+// readable-check: allow no-process-state - per-process: one preparation at a time per runtime directory's socket and lock on this machine
 const codexAppServerRuntimePreparations = new Map();
 
 // The process identity a runtime caller's own liveness check reports for the process group.
