@@ -7,8 +7,8 @@ const DELIVERIES_TABLE = "realtime_deliveries";
 // schema's hash after WAKE_CHANNEL), and servers of another application, or another test, in another schema of the same
 // database never wake this one. Servers before @jskit-ai/realtime 0.2.93 (JSKIT 0.2.184) notify and listen on
 // WAKE_CHANNEL alone, with no payload; while they may still run beside newer ones in a rolling deploy, a server also
-// notifies WAKE_CHANNEL, with its schema's hash as the payload, and listens on it, woken by an empty payload (an older
-// server's) or its own schema's hash. Drop WAKE_CHANNEL in a later release, once no older server can be running.
+// notifies WAKE_CHANNEL, with its schema's hash as the payload, and listens on it, woken there only by an empty payload
+// (an older server's), since a newer server of its schema also notifies its own channel. Drop WAKE_CHANNEL in a later release, once no older server can be running.
 const WAKE_CHANNEL = "jskit_realtime_deliveries";
 
 /**
@@ -192,8 +192,9 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
     try {
       connection.on("notification", (message) => {
         lastHeardAt = now();
-        // On the shared channel, another schema's newer server names its schema; an older server names none.
-        if (message?.channel === WAKE_CHANNEL && channel !== WAKE_CHANNEL && message.payload && message.payload !== key) return;
+        // On the shared channel only an older server's NOTIFY (no payload) wakes it: a newer server names its schema
+        // there, and one of this schema has also notified this schema's own channel.
+        if (message?.channel === WAKE_CHANNEL && channel !== WAKE_CHANNEL && message.payload) return;
         wake();
       });
       connection.on("error", (error) => {

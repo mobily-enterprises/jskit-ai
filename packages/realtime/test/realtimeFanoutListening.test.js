@@ -240,8 +240,10 @@ test("beside older servers: their empty NOTIFY on the shared channel wakes a new
 
     await insertEvent(database.sqlite, clock);
     listener.emit("notification", { channel: "jskit_realtime_deliveries", payload: "0123456789abcdef" });
+    listener.emit("notification", { channel: "jskit_realtime_deliveries", payload: key });
     await database.statements.settled();
-    assert.equal(database.statements.reads(), 0, "another schema's newer server is ignored");
+    assert.equal(database.statements.reads(), 0,
+      "a newer server's mark on the shared channel is ignored, another schema's or its own (which also notified its own channel)");
 
     listener.emit("notification", { channel: "jskit_realtime_deliveries", payload: "" });
     await database.statements.settled();
