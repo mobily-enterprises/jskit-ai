@@ -77,7 +77,7 @@ function firstAccountRaceCases(open, { database = false, skip = false, oneWriter
    * a start of each server, as its provider starts it, answering its logged setup code and its service. With
    * `issuers`, each server signs in with its own Google stand-in, so each server's sign-up is another person's.
    */
-  async function twoServers(context, suffix, env, calls, { issuers = [] } = {}) {
+  async function twoServers(context, suffix, env, calls, { issuers = [], invitationContextResolver = null } = {}) {
     if (database) requireTestDatabase(process.env);
     const { knex, backend: first } = await open(context, suffix);
     const { backend: second } = await startLocalAuthRecords(knex);
@@ -101,6 +101,7 @@ function firstAccountRaceCases(open, { database = false, skip = false, oneWriter
           ...(issuers[index] && {
             config: { ...options.config, oauthProviders: [oidcProviderEntry(issuers[index])], oauthEnabled: true }
           }),
+          ...(invitationContextResolver && { invitationContextResolver }),
           backend: meetingBefore(backend, calls, wait, made),
           logger,
           firstAccountSetup,
@@ -193,6 +194,45 @@ function firstAccountRaceCases(open, { database = false, skip = false, oneWriter
       // Both read no account before either wrote, so both tried to be the first; one transaction, run again, was not.
       if (!oneWriter) assert.equal(made.filter((call) => call === "users.createFirst").length, 2, label);
     }
+  });
+
+  // With self-registration off, accounts are by invitation only for every way in: a provider sign-up of someone new is
+  // refused on any server, as a registration is, while an account that exists signs in with its provider, and an
+  // invitation still admits someone new.
+  test("with self-registration off, a new provider sign-up is refused on either server, an existing account signs in with its provider, and an invitation admits", { skip }, async (context) => {
+    const accounts = [{}, {}];
+    const issuers = await Promise.all(accounts.map((account) => startOidcProvider({ account })));
+    context.after(() => Promise.all(issuers.map((issuer) => issuer.close())));
+    const invitationContextResolver = {
+      async resolveInvitationContext({ token, email }) {
+        return token === "invite-1" && email === "invited@example.com" ? { token, email, source: "workspace-invite" } : null;
+      }
+    };
+    const { knex, startRound } = await twoServers(context, "da_local_provider_closed", { AUTH_LOCAL_SELF_REGISTRATION: "false" }, [],
+      { issuers, invitationContextResolver });
+    const servers = await startRound();
+    const signIn = async (index, account, options = {}) => {
+      Object.assign(accounts[index], account);
+      const approved = await approveAtProvider(servers[index].service, options);
+      return servers[index].service.oauthComplete({ ...approved.input, attempt: approved.started.attempt }, { authCredentials: "app" });
+    };
+    // The app's owner, the first account, by the setup code on the first server.
+    await servers[0].service.register({ email: "owner@example.com", password: PASSWORD, setupCode: servers[0].setupCode });
+
+    for (const index of [0, 1]) {
+      await assert.rejects(signIn(index, { sub: `stranger-${index}`, email: `stranger-${index}@example.com`, name: "Stranger" }),
+        closed, `a new person is refused on server ${index}`);
+    }
+    assert.deepEqual((await rows(knex, "auth_local_users")).map((user) => user.email), ["owner@example.com"], "no account made");
+    assert.equal((await knex("auth_local_identities").select()).length, 0, "no identity linked");
+
+    const owner = await signIn(1, { sub: "owner-google", email: "owner@example.com", name: "Owner" });
+    assert.equal(owner.registered, false, "the existing account signs in with its provider, on the other server");
+    assert.ok(owner.session.access_token);
+
+    const invited = await signIn(0, { sub: "invited-google", email: "invited@example.com", name: "Invited" }, { invitationToken: "invite-1" });
+    assert.equal(invited.registered, true, "an invitation still admits someone new");
+    assert.deepEqual((await rows(knex, "auth_local_users")).map((user) => user.email).sort(), ["invited@example.com", "owner@example.com"]);
   });
 
   test("of two confirmations of one link at once, on two servers, exactly one creates the account and the other is told the link is used", { skip }, async (context) => {

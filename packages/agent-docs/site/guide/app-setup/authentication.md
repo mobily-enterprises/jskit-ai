@@ -564,7 +564,7 @@ For direct library composition, pass it as `confirmationMode` to
 | Env | Default | Meaning |
 | --- | --- | --- |
 | `AUTH_LOCAL_EMAIL_CONFIRMATION` | on | `false` registers and signs in at once, without confirming the email. |
-| `AUTH_LOCAL_SELF_REGISTRATION` | on | `false`: only invited accounts and the first account register; anyone else is refused with 403 `auth.local.register.closed`. |
+| `AUTH_LOCAL_SELF_REGISTRATION` | on | `false`: only invited accounts and the first account register, by password or by a provider (Google, Microsoft, GitHub, Apple); anyone else new is refused with 403 `auth.local.register.closed`. An existing account still signs in with its provider. |
 
 Confirmation guards self-registration. An app whose accounts are only invited,
 or created through the first account, sets `AUTH_LOCAL_SELF_REGISTRATION=false`

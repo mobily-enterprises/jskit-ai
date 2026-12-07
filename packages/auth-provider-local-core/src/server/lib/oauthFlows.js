@@ -1,7 +1,8 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { invitationAsGiven } from "@jskit-ai/auth-core/server/authExtensions";
 import { hostOnlyCookieName, normalizeReturnToPath } from "@jskit-ai/auth-core/server/utils";
 import { AUTH_TEXTS, createAuthError } from "@jskit-ai/auth-core/server/authTexts";
-import { NO_PASSWORD, accountDisabledError, hasPassword, normalizeDisplayName } from "./accounts.js";
+import { NO_PASSWORD, accountDisabledError, hasPassword, normalizeDisplayName, registrationClosedError } from "./accounts.js";
 import { buildAuthPayload } from "./authPayloads.js";
 import { appleKeySet, readAppleNotification } from "./appleSignIn.js";
 import { PUBLISHED_IDENTITY_KEYS, createNativeIdentityVerifier } from "./nativeSignIn.js";
@@ -155,6 +156,10 @@ function createLocalOAuthFlows({
    */
   async function signInWithOAuthIdentity(identity, request, invitationToken = "", setupCodeHash = "") {
     await firstAccountSetup.start();
+    // With self-registration off, someone new joins only by an invitation a feature resolved for their address, as a
+    // registration does, or as the app's first account.
+    const invited = !config.selfRegistration && invitationContextResolver !== invitationAsGiven &&
+      Boolean(await signInInvitation(invitationToken, identity.email));
     const result = await backend.withTransaction(async (tx) => {
       const linked = await tx.identities.findByProviderSubject(identity.provider, identity.providerSubject);
       let user = linked ? await tx.users.findById(linked.userId) : await tx.users.findByEmail(identity.email);
@@ -172,7 +177,11 @@ function createLocalOAuthFlows({
         // two at once, on one server or several, exactly one is; createFirst answers null for the other, which is not
         // the first after all and signs up as any other provider sign-up.
         const first = await firstAccountSetup.admitOAuthAccount(tx, setupCodeHash);
-        user = (first && (await tx.users.createFirst(input))) || (await tx.users.create(input));
+        user = first ? await tx.users.createFirst(input) : null;
+        if (!user && !config.selfRegistration && !invited && (await tx.users.hasAny())) {
+          throw registrationClosedError();
+        }
+        user ||= await tx.users.create(input);
       }
       if (!user) {
         throw new AppError(401, "This account can't sign in.", { code: "auth.local.oauth.accountUnavailable" });
