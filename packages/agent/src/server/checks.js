@@ -20,10 +20,10 @@ const REPORTS_RESULT = /\b(?:done|here(?:'s| is| are)|saved|I've|I have|made|rea
 /** A plan of a paragraph or two counts too ("…then verify it before switching it in."). */
 export const stoppedShort = (text) => text.length < 600 && ANNOUNCES_NEXT.test(text) && !REPORTS_RESULT.test(text);
 
-/** A reply's steps without its closing words, to carry on from. */
+/** A reply's steps without its closing words (and the reasoning before them), to carry on from. */
 export function withoutClosingWords(transcript) {
   const last = transcript.at(-1);
-  const saidOnly = last?.role === "assistant" && (typeof last.content === "string" || last.content.every((part) => part.type === "text"));
+  const saidOnly = last?.role === "assistant" && (typeof last.content === "string" || last.content.every((part) => part.type === "text" || part.type === "reasoning"));
   return saidOnly ? transcript.slice(0, -1) : transcript;
 }
 

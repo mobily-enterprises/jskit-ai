@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MockLanguageModelV4 } from "ai/test";
-import { LEAKED_MARKUP, stoppedShort, toolRecord, unsupportedClaims, withoutMarkup } from "../src/server/index.js";
+import { LEAKED_MARKUP, stoppedShort, toolRecord, unsupportedClaims, withoutClosingWords, withoutMarkup } from "../src/server/index.js";
 
 // Raw model markup that leaked into replies in evaluations: it's spotted, and people only ever see
 // the reply without it.
@@ -174,4 +174,18 @@ test("when the second call can't run, the flagged claims stand", async () => {
     assert.deepEqual(await unsupportedClaims({ model, reply: "(the reply)", record: toolRecord(transcript), transcript }), ["we forwarded this to Ocean Emerald"]);
     assert.equal(calls.length, 2);
   }
+});
+
+// A reply sent back for a second pass carries on from its steps, never from its closing words; the
+// reasoning that led to those words goes with them.
+test("a reply's closing words, with the reasoning before them, are dropped; its steps stay", () => {
+  const steps = [
+    { role: "user", content: "Current state, from the system:\n- The time: 10:00 UTC." },
+    { role: "assistant", content: [{ type: "reasoning", text: "Look it up." }, { type: "tool-call", toolCallId: "c1", toolName: "look", input: {} }] },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: "c1", toolName: "look", output: { type: "json", value: {} } }] }
+  ];
+  const closing = { role: "assistant", content: [{ type: "reasoning", text: "Say what I found." }, { type: "text", text: "I forwarded it." }] };
+  assert.deepEqual(withoutClosingWords([...steps, closing]), steps);
+  assert.deepEqual(withoutClosingWords([...steps, { role: "assistant", content: "I forwarded it." }]), steps);
+  assert.deepEqual(withoutClosingWords(steps), steps, "a reply ending on a step keeps it");
 });
