@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A watch is rewarded once, however many grants of it arrive at the same moment, on one server or several: `grantReward` locks the watch session's row (`lock`) in its transaction, so a second grant waits for the first and answers with its receipt, as a repeated grant does. Two grants at once could each read the session before either rewarded it and write two receipts for one watch. `grantOnce.integration.test.js`, with its PostgreSQL twin `grantOnce.postgres.test.js`, grants one watch from two services on one database at once.
 - The Rewarded gate routes name the action they run (`actionId`), so the action's checks come before the route validates its query, path or body (#497).
 - A companion migration that Knex runs just before each table migration (`rewarded_*_initial-collation`; run `npm run db:migrate`): on MySQL and MariaDB it creates the table, where it does not exist yet, in the collation of the existing tables (`rewarded_provider_configs`, then `users`, then `auth_local_users`) rather than the database's default, and converts one recorded in another collation when no character can be lost. They change nothing where the tables match.
 - A gate check reads the one receipt that still unlocks the gate (a new server-only `unlockedAfter` receipt filter, `unlockedUntil > now`), and the latest receipt only when the rule has a cooldown, instead of the gate's 25 newest receipts. A gate unlocked before 25 newer receipts that have since expired stayed locked; it now unlocks.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Two servers of an app that meet an address's first sign-in at once may each register a client at the issuer; the client stored first is the one both use, and the other server now deletes its own registration at the issuer (RFC 7592, `DELETE` on its `registration_client_uri` with its registration access token) instead of leaving it there unused, such as a second app waiting for the hub owner's approval. A failed delete is logged as a warning; sign-in goes on with the stored client.
 - Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - An address the issuer signs in is recorded as confirmed (`emailVerified: true`), as the provider already refuses one the issuer says is unconfirmed.
 - `accountStateOf` answers `AUTH_OPERATION_UNSUPPORTED`, as the other second-factor operations do.

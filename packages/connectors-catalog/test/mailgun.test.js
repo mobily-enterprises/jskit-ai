@@ -24,7 +24,7 @@ async function fixture(t, region = "us") {
     } } }, providers: [mailgunProvider],
     authorize: async owner => { if (state.deny) throw new Error("permission denied"); return owner; },
     resolveReference: async () => "fixture-private-key",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({
       keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current"
     }) }),
     fetchImpl: async (url, init) => {

@@ -32,7 +32,7 @@ async function fixture(t) {
       assert.equal(ref, "env:ALGOLIA_BACKEND_KEY");
       return state.key;
     },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
       if (state.networkFailure) throw new Error("connection lost after write");
@@ -55,7 +55,7 @@ test("Algolia persists a file connection, uses application headers and rotates o
   for (const name of await readdir(directory)) {
     assert.equal((await readFile(path.join(directory, name), "utf8")).includes(state.key), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connected);
   state.key = "rotated-fixture-secret";
   assert.equal((await restarted.status(input)).status, "reconnect-required");

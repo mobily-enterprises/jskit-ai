@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The examples and guides pass `env` to `createFileConnectionStore`, which connectors-core now requires (it refuses staging and production without an acknowledgement).
 - An AI integration's `settings.effort` may be `provider-default`, the AI SDK's level that sends no reasoning setting, for a model that cannot reason; the assistant's API engine names it when a provider refuses to reason.
 - An AI integration may declare `settings.effort`, the reasoning effort its calls ask for: `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, validated with the integration; `createAiConnectionResolver` returns it as the connection's `effort`. It has no editor field and is kept when the model changes. Some OpenAI-compatible hosts reason only when asked.
 - The Wave, Mapbox, Logo.dev and Inngest instructions, the Firebase and GA4 field hints and the event delivery pattern name the staging or production server, or the application's pages, where they said the deployed application.

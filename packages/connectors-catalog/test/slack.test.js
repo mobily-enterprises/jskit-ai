@@ -29,7 +29,7 @@ async function fixture(t, actor = "user", granted = scopes) {
       slack: { source: "own", clientId: "111.222", clientSecretRef: "env:SLACK_SECRET", callbackUrlRef: "env:SLACK_CALLBACK" }
     } }, providers: [slackProvider], authorize: async (owner) => owner, now: () => state.time,
     resolveReference: async (ref) => ref === "env:SLACK_CALLBACK" ? callback : "secret-client",
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address));
       requests.push({ url, init });
@@ -91,7 +91,7 @@ for (const actor of ["user", "bot"]) {
     assert(body.get("code_verifier"));
     assert.equal(requests[1].url.searchParams.get("types"), "public_channel");
     for (const filename of await readdir(directory)) assert(!(await readFile(path.join(directory, filename), "utf8")).includes("secret-"));
-    const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.status(input), { ...connected, callbackUrl: callback });
     for (const [operation, type] of [["channels.list", "public_channel"], ["groups.list", "private_channel"], ["directMessages.list", "im"], ["groupMessages.list", "mpim"]]) {
       assert.deepEqual(await restarted.invoke({ ...input, operation, input: { limit: 5, cursor: "next +&/=", exclude_archived: true } }), page);

@@ -53,6 +53,7 @@
           "failed": "Assistant request failed.",
           "cancelled": "Assistant request was cancelled.",
           "timeLimit": "The assistant's turn reached its time limit, so it was stopped.",
+          "serverStopped": "The server writing this answer stopped before it finished. Send your message again.",
           "stopFailed": "The assistant could not be stopped on the server, so it stops at its time limit.",
           "noOutput": "Assistant returned no output.",
           "notConfirmed": "Assistant did not confirm this message.",

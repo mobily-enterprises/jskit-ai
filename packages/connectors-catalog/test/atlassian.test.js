@@ -30,7 +30,7 @@ async function fixture(t) {
       work: { provider: "atlassian", accountMode: "assistant", scopes,
         authentication: { method: "oauth2", registrationRef: "atlassian" } }
     } },
-    providers: [atlassianProvider], store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+    providers: [atlassianProvider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     authorize: async (owner, request) => request.operation === "tools.call" &&
       (!["getJiraIssue", "getConfluencePage"].includes(request.input.name) || request.input.arguments.cloudId !== "allowed-site") ? null : owner,
     resolveReference: async (reference) => reference === "env:ATLASSIAN_CLIENT_SECRET" ? "fixture-client-secret" : callback,
@@ -92,7 +92,7 @@ test("Atlassian v2 binds PKCE and resource grants to its authorization server, t
     assert.equal(request.init.redirect, "error");
     assert.equal(request.init.credentials, "omit");
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   state.time += 61_000;
   assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list", input: { cursor: "next-page" } }), discovery);
   assert.deepEqual(requests.findLast(({ message }) => message?.method === "tools/list").message.params, { cursor: "next-page" });

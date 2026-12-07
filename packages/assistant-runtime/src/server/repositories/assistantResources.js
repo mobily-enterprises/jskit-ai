@@ -1,6 +1,6 @@
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
 
-// The assistant's four tables. The repositories normalize every value before
+// The assistant's five tables. The repositories normalize every value before
 // they write it, so text is stored exactly as given (noTrim), and dates are
 // written as UTC database date-times. Each declares the foreign keys its
 // migrations always create; the workspace_id keys exist only where the
@@ -113,8 +113,32 @@ const assistantTurnRequestsResource = defineTableResource({
   }
 });
 
+// The lease of the turn running a conversation, one row per conversation, keyed by its id. Every server reaches it
+// by the conversation's id once the caller checked the conversation, so only this feature's system context does
+// (ownership "system"). Times are milliseconds since the epoch, by each server's clock.
+const assistantTurnLeasesResource = defineTableResource({
+  name: "assistantTurnLeases",
+  tableName: "assistant_turn_leases",
+  ownership: "system",
+  idProperty: "conversation_id",
+  foreignKeys: [{ columns: ["id"], referencedTableName: "assistant_conversations" }],
+  schema: {
+    id: { type: "id", primary: true, required: true, storage: { column: "conversation_id" } },
+    holderToken: textField({ nullable: true }),
+    messageSid: textField({ nullable: true }),
+    turnRequestId: { type: "id", nullable: true },
+    expiresAt: { type: "integer" },
+    beat: { type: "integer" },
+    stopSeq: { type: "integer" },
+    stopJson: textField({ nullable: true }),
+    interruptToken: textField({ nullable: true }),
+    interruptJson: textField({ nullable: true })
+  }
+});
+
 export {
   assistantConfigResource,
+  assistantTurnLeasesResource,
   assistantConversationsResource,
   assistantMessagesResource,
   assistantTurnRequestsResource

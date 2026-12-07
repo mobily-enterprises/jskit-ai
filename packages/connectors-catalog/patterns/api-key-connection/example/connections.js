@@ -17,7 +17,7 @@ export async function applicationConnections({ authorize, env = process.env, con
   const protection = createCredentialProtection({
     keys: { current: Buffer.from(env.CONNECTOR_STORAGE_KEY, "base64") }, activeKeyId: "current"
   });
-  const store = createFileConnectionStore({ directory: env.CONNECTOR_STATE_DIRECTORY, protection });
+  const store = createFileConnectionStore({ env, directory: env.CONNECTOR_STATE_DIRECTORY, protection });
   // Sending email is a side effect: only production (APP_ENV) sends it; elsewhere it is logged and answers { simulated: true }.
   return createConnectionService({ configuration, providers, store, authorize, resolveReference: createEnvironmentReferenceResolver(env),
     appEnv: appEnvironment(env) });

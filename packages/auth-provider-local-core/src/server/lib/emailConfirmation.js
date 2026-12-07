@@ -1,5 +1,5 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
-import { resolveRegistrationProfileOptions, validateEmailInput } from "./accounts.js";
+import { admittedByInvitation, registrationClosedError, resolveRegistrationProfileOptions, validateEmailInput } from "./accounts.js";
 import { buildAuthPayload } from "./authPayloads.js";
 import { createId, isExpiredIso, isoFromNow, randomToken, sha256Base64url } from "./tokens.js";
 
@@ -153,7 +153,10 @@ function createLocalEmailConfirmation({
   /**
    * Creates the account a registration was waiting to create, from its link's
    * code and the password it registered with, and signs the person in. A wrong
-   * password creates nothing and keeps the registration and its link.
+   * password creates nothing and keeps the registration and its link. The link works once: of two confirmations of
+   * it at once, on one server or two, the one whose delete removed the registration creates the account, and the
+   * other is told the link is invalid, as a link used before is. With self-registration off, a registration no
+   * invitation admitted creates the app's first account or nothing, decided as it is created.
    * @param {{ token: string, password: string }} input
    * @param {object | null} [request] The request that confirms it, where the new session is first seen from.
    */
@@ -171,24 +174,33 @@ function createLocalEmailConfirmation({
       waiting.invitation,
       waiting.email
     );
+    const first = !config.selfRegistration && !admittedByInvitation(invitationContextResolver, profileOptions);
     const outcome = await backend.withTransaction(async (tx) => {
       // Every save gives a registration a new link code, so the one this code still finds has the password just checked.
       const registration = await tx.registrations.findByTokenHash(tokenHash);
       if (!registration || isExpiredIso(registration.expiresAt)) {
         return { invalid: true };
       }
-      await tx.registrations.delete(registration.email);
+      // Only the delete that removed it uses the link: a confirmation that read it before another's delete removed
+      // it finds nothing to delete.
+      if ((await tx.registrations.delete(registration.email)) < 1) {
+        return { invalid: true };
+      }
       if (await tx.users.findByEmail(registration.email)) {
         return { taken: true };
       }
       // The link was sent to the email, so using it confirms the email.
-      const user = await tx.users.create({
+      const input = {
         id: createId("usr"),
         email: registration.email,
         displayName: registration.displayName,
         password: registration.password,
         emailVerifiedAt: new Date().toISOString()
-      });
+      };
+      const user = first ? await tx.users.createFirst(input) : await tx.users.create(input);
+      if (!user) {
+        return { closed: true };
+      }
       return { user, session: await sessions.createSessionForUser(tx, user, { request }) };
     });
     // Refused after the transaction, so a used-up registration stays deleted.
@@ -197,6 +209,9 @@ function createLocalEmailConfirmation({
     }
     if (outcome.taken) {
       throw emailTakenError();
+    }
+    if (outcome.closed) {
+      throw registrationClosedError();
     }
     firstAccountSetup.accountCreated();
     sessions.recordSignInEvent("signedIn", { method: "confirmation", userId: outcome.user.id, email: outcome.user.email }, request);

@@ -30,7 +30,7 @@ async function fixture(t) {
       authentication: { method: "api-key", secretRef: "env:SEMRUSH_V4_KEY" }, extensions: { fromCli: true }
     } }, extensions: { preserved: true } },
     providers: [semrushProvider], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (ref) => { state.resolutions++; assert.equal(ref, "env:SEMRUSH_V4_KEY"); return state.key; },
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
@@ -60,7 +60,7 @@ test("Semrush V4 verifies Projects access, stores no raw key and preserves owner
     const stored = await readFile(path.join(directory, name), "utf8");
     assert.doesNotThrow(() => JSON.parse(stored)); assert.equal(stored.includes(state.key), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connected);
   state.key = "rotated-v4-key";
   assert.deepEqual(await restarted.invoke({ ...input, operation: "projects.list" }), page);

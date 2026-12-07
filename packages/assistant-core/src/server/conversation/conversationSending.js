@@ -42,6 +42,10 @@ import { conversationMessageAuthor } from "../../shared/conversation/patches.js"
  * @property {object} [recovered] The saved state of a turn a duplicate delivery recovered.
  */
 
+/** The refusal of a message its person cancelled, which was never sent. */
+const cancelledMessage = () => Object.assign(failure("This message was cancelled. Send it again as a new message.", "conversation_message_cancelled", 409,
+  { messageCode: "assistant.conversation.messageCancelled" }), { delivery: "not-sent" });
+
 /** Whether a saved request and a new message carry the same content. */
 const sameRequest = (left, right) => left.text === right.text && (left.origin || "user") === right.origin &&
   isDeepStrictEqual(left.author, right.author) &&
@@ -127,10 +131,7 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
     deliveryTiming("preparation-started");
     const operation = goal ? "goal" : input?.steer === true ? "steer" : origin === "application" ? "wake" : "send";
     await events.access(context, entry.id, operation, entry, grant);
-    if (entry.cancelledMessages.has(input?.messageId)) {
-      throw Object.assign(failure("This message was cancelled. Send it again as a new message.", "conversation_message_cancelled", 409,
-        { messageCode: "assistant.conversation.messageCancelled" }), { delivery: "not-sent" });
-    }
+    if (entry.cancelledMessages.has(input?.messageId)) throw cancelledMessage();
     await entry.conversation?.admission(context, operation);
     deliveryTiming("authorized");
     if (goal) context?.signal?.throwIfAborted();
@@ -245,6 +246,8 @@ function createConversationSending({ storage, events, entries, reads, turns, onD
     // The bound state was read above unless this is an API conversation.
     try { configuration = entry.conversation ? (nativeState || await entries.readState(entry)).configuration : await storage.write(entry.id, async transaction => {
       const metadata = await transaction.readMetadata();
+      // Cancelled through any server that shares the conversation's storage (conversationStopping's cancelDelivery).
+      if (metadata.runtime.cancelledMessageIds?.includes(message.messageId)) throw cancelledMessage();
       if (metadata.runtime.replacement) throw failure("Finish the pending native replacement before sending another message.", "conversation_replacement_pending_before_send", 409, { messageCode: "assistant.conversation.replacementPendingBeforeSend" });
       if (retainedSegments(metadata.runtime).some(segment => segment.segmentId !== entry.segmentId && segment.request?.messageId === message.messageId)) {
         throw failure("This message has uncertain delivery in a retained conversation. Select that engine and check its receipt before submitting it again.", "conversation_delivery_uncertain", 409, { messageCode: "assistant.conversation.retainedDeliveryUncertain" });

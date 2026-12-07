@@ -216,10 +216,13 @@ function authPolicyPlugin(deps = {}, options = {}) {
       if (!links) {
         throw createError(503, "Signed links need AUTH_LINK_SECRET.", { code: "auth.link.unconfigured" });
       }
-      if (!this.authSessionId || !this.user?.id) {
+      // The session's own user is the provider's (`providerUserId`), which the provider checks the link against: an
+      // application profile (users-core's) gives the actor an id of its own.
+      const userId = String(this.user?.providerUserId || "");
+      if (!this.authSessionId || !userId) {
         throw createError(401, "Sign in to make a signed link.", { code: "auth.link.signedOut" });
       }
-      return links.sign({ path, sessionId: this.authSessionId, userId: String(this.user?.id || ""), ttlSeconds });
+      return links.sign({ path, sessionId: this.authSessionId, userId, ttlSeconds });
     });
 
     fastify.addHook("onRequest", async (request, reply) => {

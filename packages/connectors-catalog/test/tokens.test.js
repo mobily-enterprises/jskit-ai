@@ -118,7 +118,7 @@ async function fixture(t, entry) {
     } },
     providers: [entry.provider], authorize: async (context) => context,
     resolveReference: async () => state.key,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (url, init) => {
       requests.push({ url: new URL(String(url)), init, headers: new Headers(init.headers) });
       return Response.json(state.response, { status: state.status });
@@ -145,7 +145,7 @@ for (const entry of cases) {
     assert.equal(first.init.redirect, "error");
     for (const [header, value] of Object.entries(entry.extraHeaders || {})) assert.equal(first.headers.get(header), value);
     for (const name of await readdir(directory)) assert.equal((await readFile(path.join(directory, name), "utf8")).includes(state.key), false);
-    const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.equal((await restarted.status(input)).status, "connected");
     state.response = entry.operationResponse || entry.response;
     state.key = entry.rotatedKey || "rotated-fixture-key";

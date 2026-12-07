@@ -277,7 +277,22 @@ function oauthAttemptRecord(input = {}) {
  * @param {object} options
  */
 function userRecords(users, options) {
+  async function hasAny() {
+    return (await users.query({ page: { size: 1 } }, options)).records.length > 0;
+  }
+
   return Object.freeze({
+    // The app's first account, created only while there is no account; null, creating nothing, when there is one. The
+    // unique first_account admits one: of two at once, on one server or two, the later insert fails with a duplicate
+    // entry (left as the database's, so withTransaction runs the transaction again), and the run again finds the first.
+    async createFirst(input) {
+      if (await hasAny()) {
+        return null;
+      }
+      const record = userRecord(input);
+      await users.create({ ...record, firstAccount: true }, { ...options, returning: "none" });
+      return mapUser(record);
+    },
     async create(input) {
       const record = userRecord(input);
       try {
@@ -301,9 +316,7 @@ function userRecords(users, options) {
       const user = mapUser(await findOne(users, "email", email, options));
       return user ? [user] : [];
     },
-    async hasAny() {
-      return (await users.query({ page: { size: 1 } }, options)).records.length > 0;
-    },
+    hasAny,
     // A reset and a change alike: the password changed now.
     async updatePassword(userId, passwordRecord) {
       const now = requiredDateTime();
@@ -698,7 +711,8 @@ function createLocalDbBackend({ resources, identities, context }) {
 
   // Two first failed sign-ins of one email at once both find no failure record and both create it, and the loser
   // fails with a duplicate entry. Its transaction rolled back whole, so the sign-in runs once more and then counts
-  // its failure on the winner's row.
+  // its failure on the winner's row. Two first accounts at once (users.createFirst) end the same way: the run again
+  // finds the winner's account.
   async function withTransaction(callback) {
     try {
       return await run(callback);

@@ -38,7 +38,7 @@ async function fixture(t, entry) {
   };
   const options = {
     configuration: config, providers: [entry.provider], authorize: async (context) => context,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" }) }),
     resolveReference: async (ref) => ref === "env:CALLBACK" ? callback : "test-client-secret",
     fetchImpl: async (url, init) => {
       requests.push({ url: new URL(String(url)), init });

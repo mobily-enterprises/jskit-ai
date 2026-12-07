@@ -27,7 +27,7 @@ async function fixture(t) {
     } } },
     providers: [resendProvider], authorize: async (owner, request) => state.denied === request.operation ? null : owner,
     resolveReference: async () => "private-fixture-key",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({
       keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current"
     }) }),
     fetchImpl: async (url, init) => {

@@ -14,7 +14,7 @@ test("Brevo explicitly sends messages and campaigns, manages contacts and retain
     messaging: { provider: "brevo", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:BREVO_API_KEY" } }
   } }, providers: [brevoProvider], authorize: async context => { if (state.deny) throw new Error("denied"); return context; },
     resolveReference: async () => "brevo-fixture-key",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, init) => { requests.push({ url: new URL(url), init }); if (state.fail) throw new Error("uncertain send");
       return state.response === null ? new Response(null, { status: 204 }) : Response.json(state.response, { status: state.status }); }
   });

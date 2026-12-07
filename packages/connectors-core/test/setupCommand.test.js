@@ -47,7 +47,7 @@ async function fixture(t) {
     now: () => time,
     store: createFileConnectionStore({ directory: runtimeDirectory, protection: createCredentialProtection({
       activeKeyId: "test", keys: { test: new Uint8Array(32).fill(7) }
-    }) }),
+    }), env: { APP_ENV: "test" } }),
     authorize: async (identity) => identity,
     resolveReference: createEnvironmentReferenceResolver(env),
     fetchImpl: async (url, init) => {
@@ -114,7 +114,7 @@ try {
     resolveReference: createEnvironmentReferenceResolver(process.env),
     store: createFileConnectionStore({ directory: path.resolve("state"), protection: createCredentialProtection({
       activeKeyId: "fixture", keys: { fixture: Buffer.from(process.env.STORE_KEY, "hex") }
-    }) }),
+    }), env: process.env }),
     authorize: async (identity) => {
       if (identity.applicationId !== context.applicationId || identity.subjectId !== context.subjectId) throw new Error("Wrong operator");
       return identity;
@@ -144,7 +144,7 @@ try {
   ]) {
     const { stdout, stderr } = await new Promise((resolve, reject) => {
       const child = execFile(process.execPath, [command], { cwd: directory, timeout: 5000, maxBuffer: 32768,
-        env: { APP_ID: applicationId, RESEND_KEY: key, STORE_KEY: "07".repeat(32),
+        env: { APP_ENV: "test", APP_ID: applicationId, RESEND_KEY: key, STORE_KEY: "07".repeat(32),
           ALLOW_PROVIDER_CHECK: allowCheck ? "1" : "0" }
       }, (error, stdout, stderr) => error ? reject(error) : resolve({ stdout, stderr }));
       child.stdin.end(JSON.stringify({ ...request, operation }) + "\n");

@@ -15,6 +15,7 @@ import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_w
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import toolArgumentsMigration from "../migrations/assistant_transcripts_tool_arguments.cjs";
 import claimsMigration from "../migrations/assistant_turn_requests.cjs";
+import leasesMigration from "../migrations/assistant_turn_leases.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
 import { createTranscriptService } from "../src/server/services/transcriptService.js";
@@ -45,7 +46,7 @@ async function fixture(t) {
     const store = await createTestAssistantStore(db);
     stores.push(store);
     const repositories = { conversationsRepository: store.conversations, messagesRepository: store.messages };
-    return { db, turnRequests: store.turnRequests, ...repositories, storage: createSqlConversationStorage(repositories) };
+    return { db, turnRequests: store.turnRequests, turnLeases: store.turnLeases, ...repositories, storage: createSqlConversationStorage(repositories) };
   }
   t.after(async () => {
     for (const store of stores) await store.close();
@@ -61,6 +62,7 @@ async function fixture(t) {
   // MySQL only: SQLite's text holds a tool call's arguments as they are.
   await toolArgumentsMigration.up(first.db);
   await claimsMigration.up(first.db);
+  await leasesMigration.up(first.db);
   await first.db.raw("PRAGMA journal_mode = WAL");
   const conversation = actor => first.conversationsRepository.create({ createdByUserId: actor || "1", surfaceId: "assistant", metadata: {} });
   return { ...first, connect, conversation, directory };
@@ -201,7 +203,7 @@ test("the SQL facade uses common inference and durable tool rows, and the model'
   t.after(() => runtime.close());
   const dependencies = { conversationRuntime: runtime, aiClientFactory, serviceToolCatalog: catalog,
     conversationStorage: f.storage, turnAdmission: ADMIT_EVERY_TURN,
-    transcriptService: createTranscriptService(f), turnRequests: f.turnRequests,
+    transcriptService: createTranscriptService(f), turnRequests: f.turnRequests, turnLeases: f.turnLeases,
     assistantConfigService: { resolveSystemPrompt: async () => "Retained SQL instructions" },
     personContextPrompt: NO_FACTS,
     appConfig: { surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
@@ -259,7 +261,7 @@ test("the SQL facade replays historical inspection failures with their exact pub
   const turnRequests = f.turnRequests;
   const dependencies = { conversationRuntime: runtime, aiClientFactory, serviceToolCatalog: catalog,
     conversationStorage: f.storage, turnAdmission: ADMIT_EVERY_TURN,
-    transcriptService: createTranscriptService(f), turnRequests,
+    transcriptService: createTranscriptService(f), turnRequests, turnLeases: f.turnLeases,
     assistantConfigService: { resolveSystemPrompt: async () => "Read the supplied context" },
     personContextPrompt: NO_FACTS,
     appConfig: { surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
@@ -371,7 +373,7 @@ for (const shape of ["orphan-output", "orphan-tool-result", "unconfirmed-tool"])
     const turnRequests = f.turnRequests;
     const dependencies = { conversationRuntime: runtime, aiClientFactory, serviceToolCatalog: catalog,
       conversationStorage: f.storage, turnAdmission: ADMIT_EVERY_TURN,
-      transcriptService: createTranscriptService(f), turnRequests,
+      transcriptService: createTranscriptService(f), turnRequests, turnLeases: f.turnLeases,
       assistantConfigService: { resolveSystemPrompt: async () => "Read only the admitted request" },
       personContextPrompt: NO_FACTS,
       workspaceScopeSupport: { resolveWorkspace: context => context.requestMeta.resolvedWorkspaceContext.workspace },
@@ -651,7 +653,7 @@ test("a reply a check sends back streams, saves and reloads as its redo's withdr
   t.after(() => runtime.close());
   const service = createChatService({ conversationRuntime: runtime, aiClientFactory, serviceToolCatalog: catalog,
     conversationStorage: f.storage, turnAdmission: ADMIT_EVERY_TURN,
-    transcriptService: createTranscriptService(f), turnRequests: f.turnRequests,
+    transcriptService: createTranscriptService(f), turnRequests: f.turnRequests, turnLeases: f.turnLeases,
     assistantConfigService: { resolveSystemPrompt: async () => "" }, personContextPrompt: NO_FACTS,
     appConfig: { surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
       assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "global" } } } });
@@ -716,7 +718,7 @@ test("the SQL facade stores, streams, exports and logs no unsaved call or result
   t.after(() => runtime.close());
   const service = createChatService({ conversationRuntime: runtime, aiClientFactory, serviceToolCatalog: catalog,
     conversationStorage: f.storage, turnAdmission: ADMIT_EVERY_TURN,
-    transcriptService: createTranscriptService(f), turnRequests: f.turnRequests,
+    transcriptService: createTranscriptService(f), turnRequests: f.turnRequests, turnLeases: f.turnLeases,
     assistantConfigService: { resolveSystemPrompt: async () => "" }, personContextPrompt: NO_FACTS,
     appConfig: { surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
       assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "global" } } } });

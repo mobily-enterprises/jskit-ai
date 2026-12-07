@@ -129,7 +129,7 @@ test("n8n saved discovery drives project-owned consent, encrypted grants and ref
       automation: { provider: "n8n", accountMode: "assistant", scopes: ["workflow:read"],
         settings: { serverUrl: discovery.resource, oauthDiscovery: discovery },
         authentication: { method: "oauth2", registrationRef: "client" } }
-    } }, providers: [n8nProvider], store: createFileConnectionStore({ directory, protection }), now: () => now,
+    } }, providers: [n8nProvider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => now,
     authorize: async (owner) => owner,
     resolveReference: async (ref) => ref === "env:N8N_CLIENT_SECRET" ? "fixture-secret" : callback,
     fetchImpl: async (address, init) => {
@@ -168,7 +168,7 @@ test("n8n saved discovery drives project-owned consent, encrypted grants and ref
   assert.equal((await service.completeAuthorization({ ...input,
     callbackUrl: `${callback}?code=fixture&state=${authorization.searchParams.get("state")}&iss=${encodeURIComponent(discovery.oauth.issuer)}` })).status, "connected");
   now += 61_000;
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list", input: {} }), { tools: [] });
   assert.equal(requests.filter((request) => request.address === discovery.oauth.token_endpoint).length, 2);
   const changed = structuredClone(options.configuration);

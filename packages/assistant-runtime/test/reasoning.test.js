@@ -8,6 +8,7 @@ import { NO_PERSON_CONTEXT, createPersonContextPrompt } from "../src/server/supp
 import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGuard.js";
 import { createMemoryAssistantRows } from "./support/memoryAssistantRows.js";
 import { createMemoryTurnRequests } from "./support/memoryTurnRequests.js";
+import { createMemoryTurnLeases } from "./support/memoryTurnLeases.js";
 
 const SURFACES = Object.freeze({
   surfaceDefinitions: { assistant: { id: "assistant", enabled: true, requiresWorkspace: false, accessPolicyId: "public" } },
@@ -61,6 +62,7 @@ async function chatTurn(t, { assistantServer, env = {}, settings, checked = true
   t.after(() => conversationRuntime.close());
   const chatService = createChatService({ conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,
     turnRequests: createMemoryTurnRequests(),
+    turnLeases: createMemoryTurnLeases(),
     transcriptService: { createConversationForTurn: async () => ({ conversation: { id: "conversation_1" } }), completeConversation: async () => {} },
     assistantConfigService: { resolveSystemPrompt: async () => "Coach the person." },
     personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger }),

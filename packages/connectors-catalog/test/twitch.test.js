@@ -29,7 +29,7 @@ async function fixture(t, granted = scopes) {
     }, registrations: { twitch: { source: "own", clientId: "fixture-client", clientSecretRef: "env:TWITCH_SECRET", callbackUrlRef: "env:TWITCH_CALLBACK" } } },
     providers: [twitchProvider], authorize: async (owner) => owner, now: () => state.time,
     resolveReference: async (ref) => ref === "env:TWITCH_CALLBACK" ? callback : "fixture-client-secret",
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address));
       const headers = new Headers(init.headers);
@@ -101,7 +101,7 @@ test("Twitch exchanges code consent, validates client ownership, and persists en
     const text = await readFile(path.join(directory, name), "utf8");
     for (const secret of ["fixture-client-secret", "fixture-access-1", "fixture-refresh-1"]) assert.equal(text.includes(secret), false);
   }
-  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), { ...connected, callbackUrl: callback });
   assert.deepEqual(await restarted.invoke({ ...input, operation: "profile.read" }), state.profile);
   assert.deepEqual(requests.slice(-2).map(({ url }) => url.pathname), ["/oauth2/validate", "/helix/users"]);

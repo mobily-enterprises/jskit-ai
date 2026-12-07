@@ -171,7 +171,7 @@ const protection = createCredentialProtection({
   keys: { current: Buffer.from(process.env.CONNECTOR_STORAGE_KEY, "base64") },
   activeKeyId: "current"
 });
-const store = createFileConnectionStore({ directory: process.env.CONNECTOR_STATE_DIRECTORY, protection });
+const store = createFileConnectionStore({ env: process.env, directory: process.env.CONNECTOR_STATE_DIRECTORY, protection });
 const connections = createConnectionService({
   configuration, providers, store,
   resolveReference: createEnvironmentReferenceResolver(process.env),
@@ -379,6 +379,6 @@ account credential; that credential cannot access unrelated customer accounts.
 
 ## Packaged source
 
-- Owner: `@jskit-ai/connectors-catalog@0.2.90`
+- Owner: `@jskit-ai/connectors-catalog@0.2.91`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/connectors-catalog/patterns/api-key-connection/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/connectors-catalog/patterns/api-key-connection/example)

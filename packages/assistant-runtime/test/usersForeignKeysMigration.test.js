@@ -4,6 +4,7 @@ import knex from "knex";
 import configMigration from "../migrations/assistant_config_initial.cjs";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
 import turnRequestsMigration from "../migrations/assistant_turn_requests.cjs";
+import turnLeasesMigration from "../migrations/assistant_turn_leases.cjs";
 import usersForeignKeysMigration from "../migrations/constraints/assistant_users_foreign_keys.cjs";
 import workspacesForeignKeysMigration from "../migrations/constraints/assistant_workspaces_foreign_keys.cjs";
 import { checkForeignKeys } from "@jskit-ai/resource-runtime/server";
@@ -53,7 +54,7 @@ test("the assistant table resources declare the foreign keys their migrations al
   t.after(() => db.destroy());
   const resources = Object.values(assistantResources);
   const tables = resources.map((resource) => resource.tableName);
-  for (const migration of [configMigration, transcriptsMigration, turnRequestsMigration]) await migration.up(db);
+  for (const migration of [configMigration, transcriptsMigration, turnRequestsMigration, turnLeasesMigration]) await migration.up(db);
   await db.schema.createTable("users", (table) => table.bigInteger("id").primary());
   await usersForeignKeysMigration.up(db);
   assert.deepEqual(await checkForeignKeys({ knex: db, resources, tables }), { missing: [], undeclared: [] });

@@ -28,7 +28,7 @@ async function fixture(t, spec) {
     configuration: { schemaVersion: 1, registrations: { confidence: { source: "own", clientId: "client", clientSecretRef: "env:CONFIDENCE_SECRET", callbackUrlRef: "env:CONFIDENCE_CALLBACK" } },
       integrations: { research: { provider: spec.provider.id, accountMode: "assistant", scopes, authentication: { method: "oauth2", registrationRef: "confidence" } } } },
     providers: specs.map((item) => item.provider), now: () => state.time,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
     authorize: async (owner, request) => request.operation === "tools.call" && (request.input.name !== spec.name || request.input.arguments.name !== spec.arguments.name) ? null : owner,
     resolveReference: async (reference) => reference === "env:CONFIDENCE_SECRET" ? "private-client-secret" : callback,
     fetchImpl: async (address, init) => {

@@ -4,6 +4,6 @@
   "dependencies": {
     "@jskit-ai/database-runtime": "0.1.312",
     "@jskit-ai/database-runtime-mysql": "0.1.310",
-    "@jskit-ai/oidc-issuer-core": "0.1.88"
+    "@jskit-ai/oidc-issuer-core": "0.1.89"
   }
 }

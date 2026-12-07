@@ -20,7 +20,7 @@ for (const perUser of [false, true]) test(`HubSpot OAuth ${perUser ? "per-user" 
       hubspot: { provider: "hubspot", accountMode: perUser ? "per-user" : "shared", scopes: ["oauth", "crm.objects.contacts.read"], authentication: { method: "oauth2", registrationRef: "hubspot" } },
       personal: { provider: "hubspot", accountMode: "shared", scopes: ["oauth", "crm.objects.contacts.read"], authentication: { method: "api-key", secretRef: "env:TOKEN" } }
     } }, providers: [hubspotProvider], authorize: async owner => owner,
-    store: createFileConnectionStore({ directory, protection }), now: () => time,
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => time,
     resolveReference: async ref => ref === "env:CALLBACK" ? callback : ref === "env:TOKEN" ? "personal" : "secret",
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)), headers = new Headers(init.headers);
@@ -73,7 +73,7 @@ for (const perUser of [false, true]) test(`HubSpot OAuth ${perUser ? "per-user" 
   time += 40_000;
   await Promise.all([service.invoke({ ...input, operation: "contacts.list" }), service.invoke({ ...input, operation: "contacts.list" })]);
   assert.equal(exchanges, 2);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   time += 40_000;
   await restarted.invoke({ ...input, operation: "contacts.list" });
   assert.equal(exchanges, 3);

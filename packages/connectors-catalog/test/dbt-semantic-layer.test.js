@@ -25,7 +25,7 @@ async function fixture(t, host = "semantic-layer.cloud.getdbt.com") {
     } }, extensions: { retained: true } },
     providers: [{ ...dbtSemanticLayerProvider, requestTimeoutMs: 50 }],
     authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(9) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(9) }, activeKeyId: "current" }) }),
     resolveReference: async (reference) => { state.resolutions++; assert.equal(reference, "env:DBT_SERVICE_TOKEN"); return state.key; },
     fetchImpl: async (address, init) => {
       init.signal.throwIfAborted();

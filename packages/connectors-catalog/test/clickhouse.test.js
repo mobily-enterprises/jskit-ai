@@ -26,7 +26,7 @@ async function fixture(t, authentication = { method: "api-key", secretRef: "env:
     } }, extensions: { fromCli: true } },
     providers: [clickhouseProvider], authorize: async (owner) => owner,
     resolveReference: async (reference) => { resolutions.push(reference); return state.secret; },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
       return state.text === undefined ? Response.json(state.response, { status: state.status }) : new Response(state.text, { status: state.status });
@@ -57,7 +57,7 @@ test("ClickHouse verifies Basic credentials without putting them in URLs or file
   }
   assert.equal(JSON.stringify(connected).includes(state.secret), false);
   assert.deepEqual(resolutions, ["env:CLICKHOUSE_PASSWORD"]);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connected);
   assert.equal(requests.length, 1, "status validates the local credential binding without querying the database");
   assert.deepEqual(resolutions, ["env:CLICKHOUSE_PASSWORD", "env:CLICKHOUSE_PASSWORD"]);

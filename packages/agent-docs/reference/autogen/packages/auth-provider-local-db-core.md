@@ -191,6 +191,10 @@ Exports
 Exports
 - None
 
+### `migrations/auth_local_db_users_first_account.cjs`
+Exports
+- None
+
 ### `migrations/auth_local_db_users_pending_email.cjs`
 Exports
 - None

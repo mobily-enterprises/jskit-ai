@@ -357,6 +357,7 @@ Local functions
 ### `src/server/repositories/assistantResources.js`
 Exports
 - `assistantConfigResource`
+- `assistantTurnLeasesResource`
 - `assistantConversationsResource`
 - `assistantMessagesResource`
 - `assistantTurnRequestsResource`
@@ -392,6 +393,12 @@ Exports
 - `toIso(value)`
 - `toWrittenDateTime(value = null)`
 
+### `src/server/repositories/turnLeasesRepository.js`
+Exports
+- `createRepository({ turnLeases, systemContext })`
+Local functions
+- `mapLeaseRecord(record)`
+
 ### `src/server/repositories/turnRequestsRepository.js`
 Exports
 - `createRepository({ turnRequests, systemContext })`
@@ -407,7 +414,7 @@ Exports
 
 ### `src/server/services/chatService.js`
 Exports
-- `createChatService({ conversationRuntime, conversationStorage, aiClientFactory, turnRequests, attachments, transcriptService, serviceToolCatalog, assistantConfigService, personContextPrompt, turnAdmission, appConfig, workspaceScopeSupport, events, logger = silentLogger })`
+- `createChatService({ conversationRuntime, conversationStorage, aiClientFactory, turnRequests, turnLeases, attachments, transcriptService, serviceToolCatalog, assistantConfigService, personContextPrompt, turnAdmission, appConfig, workspaceScopeSupport, events, logger = silentLogger, now = () => Date.now(), turnLease })`
 - `type AssistantAiClientFactory`
 - `type AssistantAttachments`
 - `type AssistantConfigService`
@@ -418,6 +425,7 @@ Exports
 - `type TranscriptService`
 - `type TurnAdmission`
 - `type TurnRequestsRepository`
+- `type TurnLeasesRepository`
 - `type WorkspaceScopeSupport`
 Local functions
 - `normalizeStreamInput(payload = {})`
@@ -531,6 +539,11 @@ Exports
 Local functions
 - `describeDecision(value)`
 
+### `src/server/support/turnLeases.js`
+Exports
+- `TURN_LEASE_TIMING`
+- `createTurnLeases({ repository, now = () => Date.now(), timing = {}, logger = silentLogger })`
+
 ### `src/server/types.js`
 Exports
 - `type HostedAssistant`
@@ -549,6 +562,7 @@ Exports
 - `type ConversationsRepository`
 - `type MessagesRepository`
 - `type TurnRequestsRepository`
+- `type TurnLeasesRepository`
 - `type AssistantRepositories`
 - `type WorkspaceScopeSupport`
 - `type ConversationAccess`
@@ -675,6 +689,12 @@ Exports
 ### `migrations/assistant_transcripts_workspace_surface_index.cjs`
 Exports
 - None
+
+### `migrations/assistant_turn_leases.cjs`
+Exports
+- None
+Local functions
+- `createLeases(knex)`
 
 ### `migrations/assistant_turn_requests-collation.cjs`
 Exports

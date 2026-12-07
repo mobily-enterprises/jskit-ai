@@ -404,9 +404,36 @@ the core and provider contracts are verified with controlled service-account fix
 
 Import `createFileConnectionStore` and `createCredentialProtection` from
 `@jskit-ai/connectors-core/server/file-storage`. Use `createFileConnectionStore({ directory,
-protection })` with an absolute private directory outside application source.
+protection, env })` with an absolute private directory outside application source;
+`env` is required: the application's environment (`runtime.env` in a JSKIT
+server, or `process.env` passed from the application's entry point), from which
+the store reads `APP_ENV` and `JSKIT_CONNECTORS_FILE_STORE_STAGING_OR_PRODUCTION_ACK`.
 Each connection uses an encrypted JSON record containing its grant and pending
 authorization attempts. The same protection contract is described below.
+
+The file store keeps tokens and OAuth connect attempts in a folder on one
+machine. Every JSKIT application can run as several servers with no sticky
+routing, and the file store cannot serve that unless the folder is shared: an
+OAuth callback that reaches another server cannot find its attempt, and a token
+one server refreshes (a rotated refresh token included) is missing on the
+others, which then use a token the provider has already replaced. Several
+servers use the Knex store (below), which locks each connection's row in the
+shared database.
+
+So with `APP_ENV` `staging` or `production`, `createFileConnectionStore` throws
+at startup unless `JSKIT_CONNECTORS_FILE_STORE_STAGING_OR_PRODUCTION_ACK=true`
+(only `true` gives it), and the error names `createKnexConnectionStore` as the
+fix. Set it only when one of these is true:
+
+- the app runs as one server only; or
+- `directory` is a folder every server shares, on a file system where `mkdir`
+  and `rename` are atomic for every server (NFS gives both; object-storage
+  mounts such as s3fs or gcsfuse do not), and the servers' clocks are kept in
+  step (NTP). See what the lock guarantees below. JSKIT does not test the file
+  store across machines; prefer the Knex store.
+
+`development` and `test` need no acknowledgement. A missing or unknown
+`APP_ENV` throws, as everywhere in JSKIT.
 
 The store locks each identity across processes, commits by replacing the whole
 file, and preserves the previous record when a callback or write fails. It
@@ -421,6 +448,21 @@ Locks use `proper-lockfile` with a consistent 60-second stale interval and
 heartbeat. All writers must use this store and must not manually remove live
 locks. A process killed during a provider exchange can still need reconnection;
 local file replacement cannot make a remote token rotation transactional.
+
+What this guarantees: on one machine, one piece of work at a time per
+connection across processes, and a record that is either the old one or the new
+one, never a mix. Across machines sharing a folder, the lock is a directory
+created with `mkdir`, which is atomic on NFS and other POSIX network file
+systems, and a lock is treated as abandoned when its time stamp is more than 60
+seconds older than the clock of the server checking it. So a server whose clock
+runs about 50 seconds or more ahead of the lock holder's can take a live lock,
+and two servers can then refresh the same token at once (the holder notices at
+its next heartbeat and refuses to write, but the provider may already have
+rotated the token). Two servers that both find a truly abandoned lock (its
+holder was killed) at the same moment can also both take it. The new file is
+synced before the rename, but the directory is not, so a machine that loses
+power just after a write can come back with the previous record. On a file
+system without atomic `mkdir` and `rename`, none of this holds.
 
 ## Storage and migrations
 

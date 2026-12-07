@@ -28,7 +28,7 @@ async function fixture(t, endpoint = "standard") {
       analysis: { provider: "hex", accountMode: "assistant", scopes, settings: { endpoint },
         authentication: { method: "oauth2", registrationRef: "hex" } }
     } },
-    providers: [hexProvider], store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+    providers: [hexProvider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     authorize: async (owner, request) => request.operation === "tools.call" &&
       (request.input.name !== "search_projects" || request.input.arguments.query !== "sales question") ? null : owner,
     resolveReference: async (reference) => reference === "env:HEX_CLIENT_SECRET" ? "fixture-client-secret" : callback,
@@ -89,7 +89,7 @@ for (const endpoint of ["standard", "eu", "hipaa"]) {
       assert.equal(request.init.redirect, "error");
       assert.equal(request.init.credentials, "omit");
     }
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     state.time += 61_000;
     assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list" }), discovery);
     const refresh = new URLSearchParams(requests.findLast(({ url }) => url.endsWith("/token")).init.body);

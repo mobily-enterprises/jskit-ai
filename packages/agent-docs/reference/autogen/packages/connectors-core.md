@@ -71,10 +71,14 @@ Exports
 
 ### `src/server/fileConnectionStore.js`
 Exports
-- `createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = () => Date.now() })`
+- `FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY`
+- `createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = () => Date.now(), env })`
+Local functions
+- `assertFileStoreAcknowledged(env)`
 
 ### `src/server/fileStorage.js`
 Exports
+- `FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY`
 - `createFileConnectionStore`
 - `createCredentialProtection`
 

@@ -377,7 +377,9 @@ function createService({
     }
 
     return rewardedWatchSessionsRepository.withTransaction({ context }, async (txOptions) => {
-      const sessionRecord = await rewardedWatchSessionsRepository.get(sessionId, {}, { ...txOptions, missing: "skip" });
+      // The session's row lock makes a second grant of the watch, from this server or another, wait for this one
+      // and then answer with its receipt, so a watch is rewarded once.
+      const sessionRecord = await rewardedWatchSessionsRepository.lock(sessionId, { ...txOptions, missing: "skip" });
       if (!sessionRecord) {
         throw new AppError(404, "Watch session not found.", { code: "rewarded.session.notFound" });
       }

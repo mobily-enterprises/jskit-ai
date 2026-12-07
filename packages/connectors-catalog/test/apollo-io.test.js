@@ -18,7 +18,7 @@ test("Apollo prospects, explicit enrichment and CRM changes run through the appl
       provider: "apollo-io", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:APOLLO_API_KEY" }
     } } }, providers: [apolloIoProvider], authorize: async owner => { if (state.deny) throw new Error("forbidden"); return owner; },
     resolveReference: async () => state.key,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({
       keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current"
     }) }), fetchImpl: async (url, init) => {
       requests.push({ url: new URL(url), init });

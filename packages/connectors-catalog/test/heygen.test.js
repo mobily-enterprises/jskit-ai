@@ -18,7 +18,7 @@ async function fixture(t) {
     } } },
     providers: [heygenProvider], authorize: async (owner) => owner,
     resolveReference: async () => "fixture-api-key",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, init) => {
       requests.push(String(url));
       assert.equal(String(url), "https://api.heygen.com/v3/users/me");

@@ -28,7 +28,7 @@ async function fixture(t, { method = "oauth2", scopes = ["read_products", "write
   const options = { configuration, providers: [{ ...shopifyProvider, requestTimeoutMs: 70 }], now: () => state.time,
     authorize: async (owner, request) => { decisions.push(request); return state.denied ? null : { ...owner, approved: state.approved }; },
     resolveReference: async (ref) => { assert.ok(["env:SHOPIFY_SECRET", "env:SHOPIFY_TOKEN"].includes(ref)); return ref === "env:SHOPIFY_SECRET" ? "private-client-secret" : state.token; },
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(11) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(11) }, activeKeyId: "current" }) }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)); const headers = new Headers(init.headers); requests.push({ url, init });
       assert.equal(url.origin, "https://fixture-store.myshopify.com");

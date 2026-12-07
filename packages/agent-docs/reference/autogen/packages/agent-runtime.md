@@ -135,11 +135,12 @@ Exports
 
 ### `src/server/tools/commands.js`
 Exports
-- `createCommands({ resources, systemContext, executor, outputDir = path.join(os.tmpdir(), "agent-runs"), onEnd = ignoreEnd, limits = COMMAND_LIMITS, server = `${os.hostname()}:${process.pid}`, ...removed })`
+- `createCommands({ resources, systemContext, executor, storage, outputDir = path.join(os.tmpdir(), "agent-runs"), onEnd = ignoreEnd, limits: given = COMMAND_LIMITS, server = `${os.hostname()}:${process.pid}`, ...removed })`
 - `commandTools({ commands, conversationId, root })`
 - `COMMAND_LIMITS`
 Local functions
 - `ignoreEnd()`
+- `toBytes(stored)`
 
 ### `src/server/tools/defaults.js`
 Exports

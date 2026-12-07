@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-runtime",
-  "version": "0.2.152",
+  "version": "0.2.153",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -15,7 +15,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/assistant-core": "0.2.138",
+    "@jskit-ai/assistant-core": "0.2.139",
     "@jskit-ai/resource-core": "0.1.244",
     "json-rest-schema": "^1.0.20"
   },
@@ -89,6 +89,9 @@
             },
             {
               "tableName": "assistant_turn_requests"
+            },
+            {
+              "tableName": "assistant_turn_leases"
             }
           ]
         }

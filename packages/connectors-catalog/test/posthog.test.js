@@ -28,7 +28,7 @@ async function fixture(t, region = "eu") {
       settings: { region, projectId: "12345" }, extensions: { fromCli: true }
     } } },
     providers: [posthogProvider], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (reference) => { assert.equal(reference, "env:POSTHOG_PROJECT_TOKEN"); return state.token; },
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers), body: JSON.parse(init.body) });
@@ -58,7 +58,7 @@ for (const region of ["eu", "us"]) {
       assert.equal(stored.includes(state.token), false);
       assert.equal(stored.includes(verificationInput.distinct_id), false);
     }
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.status(input), connected);
     state.token = "phc_rotated_public_token";
     assert.deepEqual(await restarted.invoke({ ...input, operation: "flags.evaluate", input: verificationInput }), flags);

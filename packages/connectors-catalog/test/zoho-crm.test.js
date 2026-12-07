@@ -31,7 +31,7 @@ async function fixture(t, settings = { region: "us", environment: "production" }
   const options = {
     configuration, providers: [{ ...zohoCrmProvider, requestTimeoutMs: 50 }], authorize: async (owner) => owner,
     now: () => state.time, resolveReference: async (ref) => ({ "env:ZOHO_SECRET": "fixture-client-secret", "env:ZOHO_CALLBACK": callback })[ref],
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }) }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address));
       requests.push({ url, init });

@@ -63,11 +63,17 @@ function createDeviceRegistry({ pushDevices }) {
     return ids.length ? pushDevices.patchWhere({ ids }, { failures: 0 }, options) : Promise.resolve(0);
   }
 
-  /** Sets each group's failure count: one statement per distinct count, a few at most. */
-  async function setFailures(idsByCount, options) {
-    for (const [failures, ids] of idsByCount) {
-      await pushDevices.patchWhere({ ids }, { failures }, options);
-    }
+  /**
+   * Adds one failure to each device in the database itself (`failures = failures + 1`), so failures that two sends,
+   * on one server or two, record at once all count, then forgets those that reached `limit`. Two statements however
+   * many devices; answers how many it forgot.
+   * @param {unknown[]} ids
+   * @param {number} limit
+   */
+  async function countFailures(ids, limit, options) {
+    if (!ids.length) return 0;
+    await pushDevices.patchWhere({ ids }, { failures: pushDevices.raw("?? + 1", [pushDevices.column("failures")]) }, options);
+    return pushDevices.deleteWhere({ ids, failuresAtLeast: limit }, { ...options, returning: "count" });
   }
 
   return Object.freeze({
@@ -82,7 +88,7 @@ function createDeviceRegistry({ pushDevices }) {
     removeIds,
     removeForUser,
     clearFailures,
-    setFailures
+    countFailures
   });
 }
 

@@ -28,7 +28,7 @@ async function fixture(t) {
     } }, extensions: { fromCli: true } },
     providers: [prestashopProvider], authorize: async (owner) => owner,
     resolveReference: async (reference) => { assert.equal(reference, "env:PRESTASHOP_WEBSERVICE_KEY"); return state.secret; },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
       if (state.fail) throw new Error(state.secret);
@@ -58,7 +58,7 @@ test("PrestaShop verifies product reads with header-only Basic authentication, t
     assert.equal(text.includes(state.secret), false);
     assert.equal(text.includes(requests[0].headers.get("authorization")), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connected);
   state.secret = "rotated-prestashop-webservice-key";
   assert.deepEqual(await restarted.invoke({ ...input, operation: "products.list" }), products);

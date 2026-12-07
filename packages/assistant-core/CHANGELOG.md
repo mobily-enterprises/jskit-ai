@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A message cancelled with `cancelDelivery` in a conversation the runtime stores is saved as cancelled with the conversation's runtime state (`cancelledMessageIds`, its newest 100), so a send of it through another server sharing that storage is refused with `conversation_message_cancelled`, as one through the same server was. Only the open conversation's memory held it, so another server sent the cancelled message to the model.
+
 - Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - The API provider replays an earlier turn's recorded application action results, and a check's carry-on its own steps, as the model read them, no longer cut past 6,000 characters (`clipOldResult`, removed from `@jskit-ai/agent`), so the prompt cache matches them.
 - `createServiceToolCatalog(actions, { logger })` logs each tool call's server fault (a 5xx) at error level as "Assistant tool call failed", with its tool, action id, code, status and the error itself; the model is still told only "Tool call failed.", and a refusal (4xx) is not logged. Without a logger nothing changes. Before, such a failure left no server log line at all.

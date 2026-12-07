@@ -446,12 +446,13 @@ test("a ticket signs one stream in with its issuer's cookies, and a signed link 
     async resolveActor(request) {
       if (request.authCredentials === "link") {
         const { sessionId, userId } = request.linkedSession;
-        return sessionId === "s1"
-          ? { authenticated: true, actor: { id: userId }, credentials: "link", sessionId }
+        // The session's user is the provider's ("p1"); the actor's id is the app profile's ("u1"), as with users-core.
+        return sessionId === "s1" && userId === "p1"
+          ? { authenticated: true, actor: { id: "u1", providerUserId: userId }, credentials: "link", sessionId }
           : { authenticated: false, actor: null };
       }
       return request.cookies.sid === "s1"
-        ? { authenticated: true, actor: { id: "u1" }, credentials: "cookies", sessionId: "s1" }
+        ? { authenticated: true, actor: { id: "u1", providerUserId: "p1" }, credentials: "cookies", sessionId: "s1" }
         : { authenticated: false, actor: null };
     },
     hasPermission() {

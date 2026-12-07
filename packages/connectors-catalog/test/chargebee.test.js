@@ -25,7 +25,7 @@ async function fixture(t) {
       settings: { siteName: "acme-test" }, extensions: { fromCli: true }
     } } },
     providers: [chargebeeProvider], authorize: async (owner) => state.deny ? null : owner,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (ref) => { assert.equal(ref, "env:CHARGEBEE_API_KEY"); return state.key; },
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
@@ -52,7 +52,7 @@ test("Chargebee verifies a site with Basic API-key authentication and retains fi
     assert.equal(stored.includes(state.key), false);
     assert.equal(stored.includes(first.headers.get("authorization")), false);
   }
-  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connected);
   state.key = "test_rotated_key";
   assert.deepEqual(await restarted.invoke({ ...input, operation: "customers.list" }), customers);

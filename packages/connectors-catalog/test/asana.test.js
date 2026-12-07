@@ -16,7 +16,7 @@ test("Asana creates a private project, explicitly shares it, tracks tasks and pr
     work: { provider: "asana", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:ASANA_API_KEY" } }
   } }, providers: [asanaProvider], authorize: async context => { if (state.deny) throw new Error("forbidden"); return context; },
   resolveReference: async () => state.key,
-  store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(4) }, activeKeyId: "current" }) }),
+  store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(4) }, activeKeyId: "current" }) }),
   fetchImpl: async (url, init) => { requests.push({ url: new URL(url), init });
     if (state.fail) throw new Error("uncertain provider result");
     return Response.json(state.response, { status: state.status }); }

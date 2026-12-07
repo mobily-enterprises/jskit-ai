@@ -16,6 +16,7 @@ const KIND = new RegExp(PUSH_KIND_PATTERN, "u");
  * @param {object} dependencies
  * @param {ReturnType<typeof import("./deviceRegistry.js").createDeviceRegistry>} dependencies.devices
  * @param {ReturnType<typeof import("./pushSettings.js").createPushSettings>} dependencies.settings
+ * @param {ReturnType<typeof import("./pushPauses.js").createPushPauses>} dependencies.pauses
  * @param {import("./types.js").PushSenders} dependencies.senders Each kind's sender, null when not configured.
  * @param {string} dependencies.vapidPublicKey The key a browser subscribes with; "" without web push.
  * @param {"development" | "test" | "staging" | "production"} dependencies.environment
@@ -24,8 +25,7 @@ const KIND = new RegExp(PUSH_KIND_PATTERN, "u");
  * @param {() => number} dependencies.now
  * @param {() => void} dependencies.close Closes the senders' connections.
  */
-function createPush({ devices, settings, senders, vapidPublicKey, environment, logger, systemOptions, now, close }) {
-  const pausedUntil = new Map();
+function createPush({ devices, settings, pauses, senders, vapidPublicKey, environment, logger, systemOptions, now, close }) {
 
   /** What the account settings show: the public key, the kinds the server sends to, the devices and the settings. */
   async function readOverview(options) {
@@ -179,29 +179,38 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
       });
       return Object.freeze({ devices: reached, sent: 0, gone: 0, failed: 0, skipped, logged: deliveries.length });
     }
-    const outcomes = await sendAll(deliveries);
+    const outcomes = deliveries.length ? await sendAll(deliveries) : [];
     return recordOutcomes(deliveries, outcomes, reached, skipped);
   }
 
+  // Sends every delivery, except of a kind whose service asked any server of the app to slow down and whose wait has
+  // not ended (push_pauses); a wait heard here is written there for every server.
   async function sendAll(deliveries) {
+    const pausedUntil = await pauses.read(systemOptions);
+    const heard = new Map();
     const outcomes = new Array(deliveries.length);
     for (let start = 0; start < deliveries.length; start += SEND_CONCURRENCY) {
       const batch = deliveries.slice(start, start + SEND_CONCURRENCY);
-      const answered = await Promise.all(batch.map(({ device, message }) => sendOne(device, message)));
+      const answered = await Promise.all(batch.map(({ device, message }) => sendOne(device, message, pausedUntil, heard)));
       answered.forEach((outcome, index) => {
         outcomes[start + index] = outcome;
       });
     }
+    await pauses.pause(heard, systemOptions);
     return outcomes;
   }
 
-  async function sendOne(device, message) {
+  async function sendOne(device, message, pausedUntil, heard) {
     const sender = senders[device.kind];
     if (!sender) return { status: "unconfigured" };
     if ((pausedUntil.get(device.kind) || 0) > now()) return { status: "throttled" };
     try {
       const outcome = await sender.send(device, message);
-      if (outcome.status === "throttled") pausedUntil.set(device.kind, now() + outcome.retryAfterMs);
+      if (outcome.status === "throttled") {
+        const until = now() + outcome.retryAfterMs;
+        pausedUntil.set(device.kind, until);
+        heard.set(device.kind, Math.max(heard.get(device.kind) || 0, until));
+      }
       return outcome;
     } catch (error) {
       logger.warn({ error: String(error?.message || error), kind: device.kind }, "A push notification could not be sent.");
@@ -227,21 +236,16 @@ function createPush({ devices, settings, senders, vapidPublicKey, environment, l
     });
     const recovered = [];
     const gone = [];
-    const failuresByCount = new Map();
+    const failing = [];
     for (const { device, status } of stateOf.values()) {
       if (status === "sent" && Number(device.failures || 0) > 0) recovered.push(device.id);
       if (status === "gone") gone.push(device.id);
-      if (status === "failed") {
-        const failures = Number(device.failures || 0) + 1;
-        if (failures >= MAX_FAILURES) gone.push(device.id);
-        else failuresByCount.set(failures, [...(failuresByCount.get(failures) || []), device.id]);
-      }
+      if (status === "failed") failing.push(device.id);
     }
     await devices.clearFailures(recovered, systemOptions);
     await devices.removeIds(gone, systemOptions);
-    await devices.setFailures(failuresByCount, systemOptions);
-    const failed = [...failuresByCount.values()].reduce((count, idsFailing) => count + idsFailing.length, 0);
-    return Object.freeze({ devices: total, sent, gone: gone.length, failed, skipped, logged: 0 });
+    const forgotten = await devices.countFailures(failing, MAX_FAILURES, systemOptions);
+    return Object.freeze({ devices: total, sent, gone: gone.length + forgotten, failed: failing.length - forgotten, skipped, logged: 0 });
   }
 
   /**

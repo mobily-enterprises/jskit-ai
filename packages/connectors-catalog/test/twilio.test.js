@@ -98,7 +98,7 @@ async function fixture(t, region = "us1") {
   } } };
   const options = {
     configuration, providers: [twilioProvider], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (ref) => { assert.equal(ref, "env:TWILIO_API_SECRET"); return state.secret; },
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
@@ -125,7 +125,7 @@ for (const [region, host] of [["us1", "api.twilio.com"], ["ie1", "api.dublin.ie1
       assert.equal(stored.includes(state.secret), false);
       assert.equal(stored.includes(authorization), false);
     }
-    const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.status(input), connected);
     state.secret = "rotated-fixture-secret";
     assert.deepEqual(await restarted.invoke({ ...input, operation: "calls.list" }), calls);

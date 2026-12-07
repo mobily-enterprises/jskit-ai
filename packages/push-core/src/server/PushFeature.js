@@ -1,8 +1,9 @@
 import { defineFeature } from "@jskit-ai/kernel/server/features";
 import { appEnvironment } from "@jskit-ai/kernel/shared/support/appEnvironment";
-import { pushDeviceResource, pushSettingsResource } from "../shared/pushResources.js";
+import { pushDeviceResource, pushPauseResource, pushSettingsResource } from "../shared/pushResources.js";
 import { createDeviceRegistry } from "./deviceRegistry.js";
 import { createPushActions } from "./pushActions.js";
+import { createPushPauses } from "./pushPauses.js";
 import { registerPushRoutes } from "./pushRoutes.js";
 import { createPushSenders } from "./pushSenders.js";
 import { createPush } from "./pushService.js";
@@ -11,7 +12,7 @@ import { createPushSettings } from "./pushSettings.js";
 const PushFeature = defineFeature({
   id: "push.core",
   domain: "push",
-  owns: [pushDeviceResource, pushSettingsResource],
+  owns: [pushDeviceResource, pushSettingsResource, pushPauseResource],
   systemScope: "send each notification to every device of the people it is for, and move a device to the person signed in on it",
   requires: {
     env: "runtime.env",
@@ -28,7 +29,7 @@ const PushFeature = defineFeature({
    * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} capabilities.events
    * @param {import("@jskit-ai/kernel/server/types").RuntimeHttp} capabilities.http
    * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} capabilities.logger
-   * @param {{ pushDevices: import("@jskit-ai/resource-runtime/server/types").ResourceHandle, pushSettings: import("@jskit-ai/resource-runtime/server/types").ResourceHandle }} capabilities.resources
+   * @param {{ pushDevices: import("@jskit-ai/resource-runtime/server/types").ResourceHandle, pushSettings: import("@jskit-ai/resource-runtime/server/types").ResourceHandle, pushPauses: import("@jskit-ai/resource-runtime/server/types").ResourceHandle }} capabilities.resources
    * @param {(reason: string) => object} capabilities.systemContext
    */
   setup({ env, events, http, logger, resources, systemContext }) {
@@ -36,6 +37,7 @@ const PushFeature = defineFeature({
     const push = createPush({
       devices: createDeviceRegistry({ pushDevices: resources.pushDevices }),
       settings: createPushSettings({ pushSettings: resources.pushSettings }),
+      pauses: createPushPauses({ pushPauses: resources.pushPauses }),
       senders,
       vapidPublicKey,
       environment: appEnvironment(env),

@@ -12,6 +12,7 @@ import transcriptsMigration from "../migrations/assistant_transcripts_initial.cj
 import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import claimsMigration from "../migrations/assistant_turn_requests.cjs";
+import leasesMigration from "../migrations/assistant_turn_leases.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
 import { createTranscriptService } from "../src/server/services/transcriptService.js";
@@ -63,6 +64,7 @@ async function fixture(t, { shared = true, publish, whileAnswering } = {}) {
   await withdrawnDraftColumnMigration.up(db);
   await summaryMigration.up(db);
   await claimsMigration.up(db);
+  await leasesMigration.up(db);
   const appConfig = {
     surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: true } },
     assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "workspace" } },
@@ -105,7 +107,7 @@ async function fixture(t, { shared = true, publish, whileAnswering } = {}) {
     conversationsRepository: store.conversations, aiClientFactory, toolCatalog, config: appConfig });
   const chat = createChatService({
     conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,
-    transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests,
+    transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests, turnLeases: store.turnLeases,
     assistantConfigService: { resolveSystemPrompt: async () => "" },
     personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger: silentLogger }),
     turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger: silentLogger }),

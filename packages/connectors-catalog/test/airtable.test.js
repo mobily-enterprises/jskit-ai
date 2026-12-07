@@ -28,7 +28,7 @@ test("Airtable discovers schema, changes tables/fields and completes a paged rec
     } } }, providers: [airtableProvider], authorize: async owner => {
       if (deny) throw new Error("forbidden"); return owner;
     }, resolveReference: async () => token,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({
       keys: { current: new Uint8Array(32).fill(9) }, activeKeyId: "current"
     }) }), fetchImpl: async (url, init) => {
       requests.push({ url: String(url), init });

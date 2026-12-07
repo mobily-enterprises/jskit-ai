@@ -9,6 +9,7 @@ import { ASSISTANT_STREAM_EVENT_TYPES, MAX_INPUT_CHARS } from "@jskit-ai/assista
 import { errorMessageFields, exposedAppErrorDetails, errorStatus } from "../support/assistantErrors.js";
 import { requireAssistantSurface } from "../support/assistantSurface.js";
 import { pageContextNote } from "../support/pageContext.js";
+import { createTurnLeases } from "../support/turnLeases.js";
 import { resolveTurnTimeoutMs } from "../../shared/assistantRuntimeConfig.js";
 import { ASSISTANT_CONVERSATION_CHANGED } from "../../shared/conversationRealtime.js";
 
@@ -63,6 +64,11 @@ function stoppedTurn(reason) {
   return reason?.stop ? { ...STOPPED_TURN, message: reason.stop.message, messageCode: reason.stop.messageCode,
     messageParams: reason.stop.messageParams, stopped: reason.stop.stopped } : STOPPED_TURN;
 }
+// The saved end of a turn whose server stopped before it ended, set by the server that took over its conversation's
+// lease once it ran out.
+const SERVER_STOPPED_TURN = Object.freeze({ code: "assistant_turn_server_stopped",
+  message: "The server writing this answer stopped before it finished. Send your message again.",
+  params: {}, messageCode: "assistant.runtime.request.serverStopped", messageParams: {}, status: 503 });
 const TIMED_OUT_TURN = Object.freeze({ code: "assistant_turn_time_limit",
   message: "The assistant's turn reached its time limit, so it was stopped.",
   params: {}, messageCode: "assistant.runtime.request.timeLimit", messageParams: {}, status: 504 });
@@ -172,6 +178,7 @@ function buildAssistantActionContext(context = {}, assistantSurface = {}) {
 /** @typedef {import("../types.js").TranscriptService} TranscriptService */
 /** @typedef {import("../types.js").TurnAdmission} TurnAdmission */
 /** @typedef {import("../types.js").TurnRequestsRepository} TurnRequestsRepository */
+/** @typedef {import("../types.js").TurnLeasesRepository} TurnLeasesRepository */
 /** @typedef {import("../types.js").WorkspaceScopeSupport} WorkspaceScopeSupport */
 
 /**
@@ -182,6 +189,7 @@ function buildAssistantActionContext(context = {}, assistantSurface = {}) {
  * @param {SqlConversationStorage} dependencies.conversationStorage The storage under the conversation runtime.
  * @param {AssistantAiClientFactory} dependencies.aiClientFactory
  * @param {TurnRequestsRepository} dependencies.turnRequests
+ * @param {TurnLeasesRepository} dependencies.turnLeases Each conversation's turn lease, which every server shares.
  * @param {AssistantAttachments | null} [dependencies.attachments]
  * @param {TranscriptService} dependencies.transcriptService
  * @param {SurfaceAwareToolCatalog} dependencies.serviceToolCatalog
@@ -193,12 +201,16 @@ function buildAssistantActionContext(context = {}, assistantSurface = {}) {
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} dependencies.events Tells a shared conversation's
  *   readers when it changed; a surface that shares no conversations never uses it.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} [dependencies.logger]
+ * @param {() => number} [dependencies.now] The time in milliseconds since the epoch, which the turn leases use.
+ * @param {{ heartbeatMs?: number, leaseMs?: number, pollMs?: number }} [dependencies.turnLease] The turn leases' timing
+ *   (turnLeases.js' TURN_LEASE_TIMING when left out).
  */
 function createChatService({
   conversationRuntime,
   conversationStorage,
   aiClientFactory,
   turnRequests,
+  turnLeases,
   attachments,
   transcriptService,
   serviceToolCatalog,
@@ -208,9 +220,18 @@ function createChatService({
   appConfig,
   workspaceScopeSupport,
   events,
-  logger = silentLogger
+  logger = silentLogger,
+  now = () => Date.now(),
+  turnLease
 }) {
   const turnTimeoutMs = resolveTurnTimeoutMs(appConfig);
+  const leases = createTurnLeases({ repository: turnLeases, now, timing: turnLease, logger });
+
+  /** Fails the receipt of a turn whose server stopped before it ended (see SERVER_STOPPED_TURN). */
+  async function abandonTurn(turnRequestId) {
+    if (!turnRequestId) return;
+    await turnRequests.abandon(turnRequestId, SERVER_STOPPED_TURN);
+  }
 
   /**
    * Tells everyone in a shared conversation's workspace that it changed (a person's message was saved, or an answer
@@ -310,7 +331,8 @@ function createChatService({
   // for the one before it to end instead of being refused: a message sent while a turn runs (from another tab, or
   // after a Stop the server has not finished) is answered next. Each entry's `turns` are its waiting and running
   // turns, each with its person's scope and its stop; `tail` settles when the last of them has ended. `waits` says
-  // whether an earlier turn has yet to end.
+  // whether an earlier turn has yet to end. This queue only orders this process's own turns and stops them at once;
+  // the conversation's turn lease (turnLeases.js), in the database, is what keeps one turn at a time across servers.
   const conversationQueues = new Map();
   // Ends a queued turn's work with `stop` (conversationStop's) as its reason, which its saved turn records.
   function stopTurn(turn, stop) {
@@ -356,16 +378,19 @@ function createChatService({
   }
 
   /**
-   * Stops the person's turns of a conversation in this process (their Stop), the one running and any waiting for
-   * it, whether or not their streams are still open: a stream that closes never stops its turn. On a surface whose
-   * workspace shares its conversations, any member's Stop stops every turn of the conversation, whoever sent it, and
-   * the stop names who pressed it. Answers once they have ended, so the next message never meets them; `cancelled`
-   * says whether there was one.
+   * Stops the person's turns of a conversation (their Stop), the one running and any waiting for it, on whichever
+   * server runs them, whether or not their streams are still open: a stream that closes never stops its turn. The
+   * Stop is marked on the conversation's turn lease, which the running turn reads at its next beat and the waiting
+   * ones before they run; this process's own turns stop at once. On a surface whose workspace shares its
+   * conversations, any member's Stop stops every turn of the conversation, whoever sent it, and the stop names who
+   * pressed it; on any other, only the conversation's own person may stop it. Answers once the running turn has
+   * ended, so the next message never meets it, or once its lease ran out, its server having stopped, which fails
+   * that turn; `cancelled` says whether there was one.
    * @param {{ targetSurfaceId: string, conversationId: string }} payload
    * @param {{ context: object }} options
    */
   async function cancelTurn(payload, options) {
-    const { assistantSurface, scope } = turnScope(payload, options);
+    const { assistantSurface, workspace, actor, scope } = turnScope(payload, options);
     const conversationId = normalizeRecordId(payload.conversationId, { fallback: "" });
     const scopeKey = JSON.stringify(scope);
     // A conversation belongs to one workspace and surface, which the caller's workspace context proved them a member of.
@@ -375,9 +400,15 @@ function createChatService({
     const stopping = [...(conversationQueues.get(conversationId)?.turns || [])].filter(stops);
     // The Stop request's own signed-in person, from its context.
     const stop = conversationStop(options.context);
+    // Only a conversation the person may read is marked, as only their own turns are stopped here.
+    const conversation = conversationId
+      ? await transcriptService.findConversationForUser(assistantSurface, workspace, actor, conversationId) : null;
+    const holder = conversation ? await leases.requestStop(conversationId, stop) : null;
     for (const turn of stopping) stopTurn(turn, stop);
-    await Promise.all(stopping.map(turn => turn.ended));
-    return { conversationId: payload.conversationId, cancelled: stopping.length > 0 };
+    const [abandoned] = await Promise.all([holder ? leases.awaitRelease(conversationId, holder) : null,
+      ...stopping.map(turn => turn.ended)]);
+    await abandonTurn(abandoned);
+    return { conversationId: payload.conversationId, cancelled: stopping.length > 0 || Boolean(holder) };
   }
 
   /**
@@ -534,26 +565,54 @@ function createChatService({
       const meta = { type: ASSISTANT_STREAM_EVENT_TYPES.META, messageId: source.messageId, conversationId,
         provider: aiClient.provider, model: aiClient.defaultModel };
       queued = enterConversationQueue(normalizeRecordId(conversationId, { fallback: "" }), scope, stop);
+      const entered = await leases.enter(conversationId);
       // On a surface that interrupts (whileAnswering, "interrupt" unless the surface says "wait"), this message stops
-      // the answer being written, naming its sender, and is answered after it with the whole conversation in view.
-      // Messages already waiting behind that answer are answered in turn, never dropped: their words are not saved
-      // until their turn runs.
+      // the answer being written, naming its sender, on whichever server writes it, and is answered after it with the
+      // whole conversation in view. Messages already waiting behind that answer are answered in turn, never dropped:
+      // their words are not saved until their turn runs.
       if (assistantSurface.whileAnswering === "interrupt") {
         const interruption = conversationStop(options.context, { byMessage: true });
         for (const turn of queued.earlier.filter(earlier => earlier.running)) stopTurn(turn, interruption);
+        await leases.interrupt(conversationId, interruption);
       }
       // A message that waits for its conversation's running turn starts its stream now: its browser holds the turn
       // at once, and the stream's heartbeat keeps a proxy from closing it during the wait.
       if (queued.waits) await startStream(meta);
+      let held;
       try {
         await waitUnlessAborted(queued.previous, signal);
+        // Then the conversation's lease, which a turn on another server may hold.
+        const acquired = await leases.acquire(conversationId, { token: claim.token, messageSid: source.messageId,
+          turnRequestId: claim.id, entered, signal,
+          onWait: () => (response.meta ? undefined : startStream(meta)),
+          onStop: marked => stopTurn(queued.turn, marked),
+          // Another server took the lease over, this server's beats having stopped long enough for it to run out,
+          // and failed this turn: it stops.
+          onLost: () => stopTurn(queued.turn, conversationStop({})) });
+        if (acquired.stop) stopTurn(queued.turn, acquired.stop);
+        signal.throwIfAborted();
+        held = acquired.held;
+        await abandonTurn(acquired.abandoned);
         queued.turn.running = true;
       } catch (error) {
+        await held?.release();
+        if (!signal.aborted) {
+          // The lease could not be read or taken: a stream already started ends as failed, a database error only as its
+          // stand-in, with its detail in the log.
+          if (!response.meta) throw error;
+          const shown = hideDatabaseError(error);
+          if (shown !== error) logger.error({ err: error }, "Assistant turn failed on a database error.");
+          return endStream(conversationId, shown, "failed");
+        }
         // Stopped before it ran: it ends as stopped, and leaves its conversation to the turn before it.
         if (!response.meta) await startStream(meta);
         return endStream(conversationId, error, "aborted");
       }
-      return runTurn(conversation, meta);
+      try {
+        return await runTurn(conversation, meta);
+      } finally {
+        await held.release();
+      }
     }
 
     async function runTurn(conversation, meta) {

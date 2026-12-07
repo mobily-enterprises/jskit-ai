@@ -57,4 +57,20 @@ const pushSettingsResource = defineTableResource({
   }
 });
 
-export { pushDeviceResource, pushSettingsResource };
+/**
+ * When each kind's sender may send again after its service answered "slow down": one row per kind (webpush, apns or
+ * fcm), shared by every server of the app. Only this package's system context reaches it.
+ */
+const pushPauseResource = defineTableResource({
+  name: "pushPauses",
+  tableName: "push_pauses",
+  ownership: "system",
+  schema: {
+    kind: { type: "string", required: true, maxLength: 16, search: true },
+    pausedUntil: { ...dateTime, required: true },
+    createdAt: dateTime,
+    updatedAt: dateTime
+  }
+});
+
+export { pushDeviceResource, pushPauseResource, pushSettingsResource };

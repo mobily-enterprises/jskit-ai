@@ -19,7 +19,7 @@ test("Notion exchanges JSON with Basic auth and persists rotated refresh tokens 
       tokenEndpointAuthMethod: "client_secret_basic", clientSecretRef: "env:SECRET", callbackUrlRef: "env:CALLBACK" } },
     integrations: { notes: { provider: "notion", accountMode: "per-user", scopes: [],
       authentication: { method: "oauth2", registrationRef: "notion" } } } },
-    providers: [notionProvider], store: createFileConnectionStore({ directory, protection }), now: () => now,
+    providers: [notionProvider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => now,
     authorize: async (owner) => owner,
     resolveReference: async (ref) => ref === "env:SECRET" ? "private-secret" : callback,
     fetchImpl: async (address, init) => {
@@ -56,7 +56,7 @@ test("Notion exchanges JSON with Basic auth and persists rotated refresh tokens 
   assert.equal(tokenRequests, 1);
   for (let i = 0; i < 2; i++) {
     now += 61_000;
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.invoke({ ...input, operation: "content.search", input: {} }), { object: "list", results: [], has_more: false });
   }
   assert.equal(tokenRequests, 3);
@@ -81,7 +81,7 @@ test("Notion rejects failed or malformed token exchanges without replay or secre
   ]) {
     let requests = 0;
     const service = createConnectionService({ appEnv: "test", configuration, providers: [notionProvider],
-      store: createFileConnectionStore({ directory, protection }), authorize: async (owner) => owner,
+      store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), authorize: async (owner) => owner,
       resolveReference: async (ref) => ref === "env:SECRET" ? "private-fixture-secret" : callback,
       fetchImpl: async () => { requests++; return response(); }
     });
@@ -114,7 +114,7 @@ test("Notion hosted MCP uses separate PKCE/form credentials and tool discovery",
   let exchanges = 0;
   let now = Date.now();
   const options = { now: () => now, configuration, providers: [notionProvider], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (ref) => ref === "env:SECRET" ? "mcp-secret" : callback,
     fetchImpl: async (address, init) => {
       if (String(address) === "https://mcp.notion.com/token") {
@@ -148,7 +148,7 @@ test("Notion hosted MCP uses separate PKCE/form credentials and tool discovery",
   await service.completeAuthorization({ ...input, callbackUrl: `${callback}?code=fixture&state=${url.searchParams.get("state")}` });
   assert.equal(exchanges, 1);
   now += 3_601_000;
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list", input: {} }), { tools: [] });
   assert.equal(exchanges, 2);
   await assert.rejects(service.invoke({ ...input, operation: "content.search", input: {} }));

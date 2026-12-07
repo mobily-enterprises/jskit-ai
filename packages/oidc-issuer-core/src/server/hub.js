@@ -60,25 +60,59 @@ async function createHub({ knex, config, devAuth, logger, mailer, now, googleEnd
   }
 
   let current = await buildProvider();
+  let rebuilding = null;
+
+  /**
+   * The provider over the signing keys in the database now. Another server's rotation changes them, so every
+   * protocol request reads their fingerprint, one small query, and the first request after a change rebuilds the
+   * provider: the JWKS this server answers has a key the moment any server can sign with it.
+   */
+  async function freshProvider() {
+    const fingerprint = await keys.fingerprint();
+    // A rebuild already under way may have read the keys before this change: one more then reads them after it.
+    for (let attempt = 0; attempt < 2 && current.keyFingerprint !== fingerprint; attempt += 1) await rebuild();
+    return current;
+  }
+
+  function rebuild() {
+    rebuilding ||= buildProvider()
+      .then((built) => {
+        current = built;
+      })
+      .finally(() => {
+        rebuilding = null;
+      });
+    return rebuilding;
+  }
 
   /** The OpenID Connect provider over the current signing keys. */
   function oidcProvider() {
     return current.provider;
   }
 
-  /** Answers an OpenID Connect protocol request with the current provider. */
-  function handleProtocolRequest(rawRequest, rawReply) {
-    current.callback(rawRequest, rawReply);
+  /** Answers an OpenID Connect protocol request with the provider over the signing keys in the database now. */
+  async function handleProtocolRequest(rawRequest, rawReply) {
+    let built;
+    try {
+      built = await freshProvider();
+    } catch (error) {
+      logger.error({ err: error }, "The accounts hub could not read its signing keys.");
+      rawReply.statusCode = 503;
+      rawReply.setHeader("content-type", "application/json");
+      rawReply.end(JSON.stringify({ error: "temporarily_unavailable", error_description: "The accounts hub cannot sign right now." }));
+      return;
+    }
+    built.callback(rawRequest, rawReply);
   }
 
   async function refreshKeysIfChanged() {
     await keys.retireExpired();
-    if ((await keys.fingerprint()) !== current.keyFingerprint) current = await buildProvider();
+    await freshProvider();
   }
 
   async function rotateSigningKey() {
     const kid = await keys.rotate();
-    current = await buildProvider();
+    await freshProvider();
     return kid;
   }
 

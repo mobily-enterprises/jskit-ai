@@ -3,8 +3,21 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { commandTools, createCommands, gvisorExecutor, localExecutor } from "../src/server/index.js";
+import { COMMAND_LIMITS, commandTools, createCommands, gvisorExecutor, localExecutor } from "../src/server/index.js";
 import { DATABASE, agentOwner, testDatabase } from "./support/database.js";
+
+// The app's runtime.storage as every server shares it (S3, or a folder every server mounts): the
+// raw reads and writes unstorage gives, on one map.
+function sharedStorage() {
+  const files = new Map();
+  return {
+    files,
+    getItemRaw: async (key) => files.get(key) ?? null,
+    setItemRaw: async (key, value) => {
+      files.set(key, value);
+    }
+  };
+}
 
 const gvisor = gvisorExecutor();
 const executors = [["local", localExecutor(), false], ["gVisor", gvisor, gvisor.available() ? false : "gVisor's runsc isn't installed (AGENT_RUNSC)"]];
@@ -17,7 +30,7 @@ for (const [name, executor, unavailable] of executors) {
     const outputDir = await mkdtemp(path.join(os.tmpdir(), "agent-outputs-"));
     context.after(() => Promise.all([root, outputDir].map((dir) => rm(dir, { recursive: true, force: true }))));
     const ended = [];
-    const commands = createCommands({ ...agent, executor, outputDir, onEnd: (row) => ended.push(row.id), limits: { ...createCommands({ ...agent, executor }).limits, foregroundSeconds: 3, outputHead: 100, outputTail: 100 } });
+    const commands = createCommands({ ...agent, executor, storage: sharedStorage(), outputDir, onEnd: (row) => ended.push(row.id), limits: { ...COMMAND_LIMITS, foregroundSeconds: 3, outputHead: 100, outputTail: 100 } });
     const tools = commandTools({ commands, conversationId: 1, root });
 
     process.env.AGENT_TEST_SECRET = "hidden";
@@ -61,9 +74,42 @@ for (const [name, executor, unavailable] of executors) {
 
 test("a running command whose server stopped is reported stopped", { skip: DATABASE }, async (context) => {
   const knex = await testDatabase(context);
-  const commands = createCommands({ ...(await agentOwner(knex)), executor: localExecutor() });
+  const commands = createCommands({ ...(await agentOwner(knex)), executor: localExecutor(), storage: sharedStorage() });
   const [row] = await knex("agent_commands").insert({ conversation_id: 1, script: "sleep 100", status: "running", server: "gone:1", heartbeat_at: knex.raw("now() - interval '5 minutes'") }).returning("id");
   const checked = await commands.check(1, String(row.id));
   assert.equal(checked.status, "stopped");
   assert.match(checked.output, /server running it stopped/u);
+});
+
+test("a command run through one server is followed, and its whole output read, through another", { skip: DATABASE }, async (context) => {
+  const knex = await testDatabase(context);
+  const agent = await agentOwner(knex);
+  const storage = sharedStorage();
+  const root = await mkdtemp(path.join(os.tmpdir(), "agent-commands-"));
+  // Both servers are set up alike (the same outputDir), but each has its own disk: what A wrote to
+  // its copy is gone before B is asked.
+  const outputDir = path.join(await mkdtemp(path.join(os.tmpdir(), "agent-outputs-")), "agent-runs");
+  context.after(() => Promise.all([root, path.dirname(outputDir)].map((dir) => rm(dir, { recursive: true, force: true }))));
+  const limits = { ...COMMAND_LIMITS, outputHead: 100, outputTail: 100 };
+  const serverA = commandTools({ commands: createCommands({ ...agent, executor: localExecutor(), storage, outputDir, limits, server: "a:1" }), conversationId: 1, root });
+  const serverB = commandTools({ commands: createCommands({ ...agent, executor: localExecutor(), storage, outputDir, limits, server: "b:1" }), conversationId: 1, root });
+
+  const long = await serverA.runCommand.execute({ why: "Counting", script: "seq 1 2000; exit 4" });
+  assert.equal(long.truncated, true);
+  const logPath = path.join(outputDir, "1", `${long.run}.log`);
+  assert.ok(long.wholeOutput.includes(logPath), "the model is told where the whole output is");
+  await rm(outputDir, { recursive: true, force: true });
+
+  const checked = await serverB.checkCommand.execute({ run: long.run });
+  assert.deepEqual([checked.status, checked.exitCode, checked.truncated], ["failed", 4, true], "B sees its status and exit code");
+  const whole = await serverB.readCommandOutput.execute({ run: long.run });
+  assert.equal(whole.error, undefined, `B reads the whole output: ${whole.error}`);
+  assert.equal(whole.lines, 2001);
+  assert.match(whole.output, /^1\n2\n/u);
+  assert.match(whole.output, /\n2000(\n|$)/u);
+
+  await rm(outputDir, { recursive: true, force: true });
+  const fromFile = await serverB.runCommand.execute({ why: "Reading the log", script: `tail -1 ${logPath}` });
+  assert.equal(fromFile.status, "done", `a later command on B reads the path the model was given: ${fromFile.output}`);
+  assert.match(fromFile.output, /^2000/u);
 });

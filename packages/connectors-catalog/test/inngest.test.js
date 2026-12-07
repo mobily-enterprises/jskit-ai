@@ -26,7 +26,7 @@ async function fixture(t) {
       provider: "inngest", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:INNGEST_SIGNING_KEY" },
       settings: { eventKeyRef: "env:INNGEST_EVENT_KEY", branchEnvironment: "feature/my-branch" }
     } }, extensions: { preserve: true } },
-    providers: [inngestProvider], store: createFileConnectionStore({ directory, protection }),
+    providers: [inngestProvider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     authorize: async (owner, request) => {
       if (request.operation === "events.send" && request.input.name !== event.name) return null;
       return owner;
@@ -67,7 +67,7 @@ test("Inngest verifies only signing-key metadata and keeps both credential value
     assert.equal(text.includes(state.eventKey), false);
     assert.equal(text.includes(state.signing), false);
   }
-  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connection);
   for (const owner of [{ ...context, applicationId: "different-app" }, { ...context, subjectId: "different-owner" }]) {
     await assert.rejects(restarted.invoke({ ...input, context: owner, operation: "events.send", input: event }), { code: "connector_reconnect_required" });

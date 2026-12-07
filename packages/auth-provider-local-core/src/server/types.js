@@ -10,6 +10,7 @@
  * @typedef {object} AuthLocalBackendTransaction
  * @property {{
  *   create(input: object): Promise<object>,
+ *   createFirst(input: object): Promise<object | null>,
  *   findById(userId: string): Promise<object | null>,
  *   findByEmail(email: string): Promise<object | null>,
  *   findAllByEmail(email: string): Promise<object[]>,
@@ -21,7 +22,11 @@
  *   markEmailVerified(userId: string): Promise<object | null>
  * }} users `findAllByEmail` answers every account with the email, enabled or not, which a store whose emails are
  *   unique answers as one or none: a service key acts as a user by email only when exactly one enabled account has it.
- *   `hasAny` answers whether any account exists. A user whose `disabled` is true has every sign-in and session
+ *   `hasAny` answers whether any account exists. `createFirst` creates the app's first account as `create` does, only
+ *   while no account exists, and answers null, creating nothing, when one does: of two calls at once, on one server or
+ *   several sharing the store, exactly one creates it, so the check and the insert are one decision (the database
+ *   backend keeps one first account under a unique column and runs a transaction that lost again, the file backend
+ *   holds its store lock). A user whose `disabled` is true has every sign-in and session
  *   refused, and a sign-in that proves who it is (the right password, a provider or a pass) is told its
  *   `disabledMessage`, or that the account is disabled when it has none; the file backend keeps no message. A user's
  *   `pendingEmail` is the address its email change waits to confirm ("" when none): `updatePendingEmail` sets it, and

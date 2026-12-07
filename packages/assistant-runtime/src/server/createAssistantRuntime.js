@@ -121,7 +121,8 @@ function createAssistantRuntime({
     config: assistantConfigRepository,
     conversations: conversationsRepository,
     messages: messagesRepository,
-    turnRequests
+    turnRequests,
+    turnLeases
   } = repositories;
   const workspaceScopeSupport = workspaces?.scope || null;
   const aiClientFactory = createAssistantAiClientFactory({ appConfig: config, env, aiConnections });
@@ -142,6 +143,7 @@ function createAssistantRuntime({
     conversationRuntime,
     conversationStorage,
     turnRequests,
+    turnLeases,
     attachments,
     aiClientFactory,
     transcriptService,
@@ -160,7 +162,8 @@ function createAssistantRuntime({
       config: assistantConfigRepository,
       conversations: conversationsRepository,
       messages: messagesRepository,
-      turnRequests
+      turnRequests,
+      turnLeases
     }),
     services: Object.freeze({ chat: chatService, config: configService, transcript: transcriptService }),
     aiClientFactory,

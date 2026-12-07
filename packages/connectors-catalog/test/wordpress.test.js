@@ -38,7 +38,7 @@ async function fixture(t, spec) {
     } }, extensions: { fromCli: true } },
     providers: [spec.provider], authorize: async (owner) => owner,
     resolveReference: async (reference) => { assert.equal(reference, spec.reference); return state.secret; },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
       return Response.json(state.response, { status: state.status, headers: { Link: '<https://other-site.example/next>; rel="next"' } });
@@ -66,7 +66,7 @@ for (const spec of cases) {
       assert.equal(text.includes(state.secret), false);
       assert.equal(text.includes(authorization), false);
     }
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.status(input), connected);
     state.secret = "rotated-secret";
     assert.deepEqual(await restarted.invoke({ ...input, operation: spec.provider.checkOperation }), spec.response);

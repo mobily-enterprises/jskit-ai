@@ -12,6 +12,7 @@ import transcriptsMigration from "../../migrations/assistant_transcripts_initial
 import withdrawnDraftColumnMigration from "../../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../../migrations/assistant_transcripts_summary.cjs";
 import claimsMigration from "../../migrations/assistant_turn_requests.cjs";
+import leasesMigration from "../../migrations/assistant_turn_leases.cjs";
 import { createAssistantActions } from "../../src/server/actions.js";
 import { registerRoutes } from "../../src/server/registerRoutes.js";
 import { createAssistantConversationRuntime } from "../../src/server/createAssistantRuntime.js";
@@ -78,20 +79,49 @@ async function eventually(check, message, timeoutMs = 3000) {
 }
 
 /**
+ * The assistant's tables on a SQLite database of the test's own, with the signed-in user "1". Two servers given the
+ * same database (assistantServer's `database`) are two copies of the application on it; the test destroys it after
+ * them (register its t.after once the servers are made, as t.after hooks run in the order they were added).
+ */
+async function assistantDatabase() {
+  const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
+  await db.schema.createTable("users", table => table.bigInteger("id").primary());
+  await db("users").insert([{ id: 1 }]);
+  return migrateAssistantDatabase(db);
+}
+
+/**
+ * Runs the migrations of the assistant's tables the chat stream uses on `db`, such as a MySQL or PostgreSQL test
+ * database (createPackageTestKnex's), and answers it.
+ * @param {import("knex").Knex} db
+ */
+async function migrateAssistantDatabase(db) {
+  await transcriptsMigration.up(db);
+  await withdrawnDraftColumnMigration.up(db);
+  await summaryMigration.up(db);
+  await claimsMigration.up(db);
+  await leasesMigration.up(db);
+  return db;
+}
+
+/**
  * The database-backed assistant as an application serves it: its SQL rows on SQLite, the conversation runtime over
  * them with a scripted model, and its routes on a listening Fastify server with the signed-in user "1", reached over
  * real HTTP, so a browser that aborts its request closes a real connection. Each model step answers from `steps`
  * (a function of the request's body, its abort signal and the server's `model`). `actions` are application actions
  * the assistant offers as tools on its surface, `assistant`. `turnTimeoutMs` is the app's `assistant.timeoutMs`;
- * `whileAnswering` its surface's `assistantServer.assistant.whileAnswering` ("interrupt" when absent).
+ * `whileAnswering` its surface's `assistantServer.assistant.whileAnswering` ("interrupt" when absent). `database`
+ * (assistantDatabase's) is shared with another server, as two copies of the application share theirs; without it the
+ * server has a database of its own. `now` is its clock and `turnLease` its turn leases' timing (createChatService's).
  * @param {import("node:test").TestContext} t
  * @param {Array<(body: any, signal: AbortSignal, model: any) => AsyncIterable<any>>} steps
- * @param {{ actions?: object[], turnTimeoutMs?: number }} [options]
+ * @param {{ actions?: object[], turnTimeoutMs?: number, whileAnswering?: string, database?: import("knex").Knex,
+ *   now?: () => number, turnLease?: { heartbeatMs?: number, leaseMs?: number, pollMs?: number } }} [options]
  */
-async function assistantServer(t, steps, { actions: applicationActions = [], turnTimeoutMs, whileAnswering } = {}) {
+async function assistantServer(t, steps, { actions: applicationActions = [], turnTimeoutMs, whileAnswering, database, now, turnLease } = {}) {
   const appConfig = { ...config, ...(turnTimeoutMs ? { assistant: { timeoutMs: turnTimeoutMs } } : {}),
     ...(whileAnswering ? { assistantServer: { assistant: { whileAnswering } } } : {}) };
-  const db = knex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true, pool: { min: 1, max: 1 } });
+  const db = database || await assistantDatabase();
   const store = await createTestAssistantStore(db);
   const app = Fastify();
   const logger = { debug() {}, info() {}, warn() {}, error() {} };
@@ -117,21 +147,16 @@ async function assistantServer(t, steps, { actions: applicationActions = [], tur
     await conversationRuntime.close();
     await app.close();
     await store.close();
-    await db.destroy();
+    if (!database) await db.destroy();
   });
-  await db.schema.createTable("users", table => table.bigInteger("id").primary());
-  await db("users").insert([{ id: 1 }]);
-  await transcriptsMigration.up(db);
-  await withdrawnDraftColumnMigration.up(db);
-  await summaryMigration.up(db);
-  await claimsMigration.up(db);
 
   const chatService = createChatService({
     conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,
     transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests,
     assistantConfigService: { resolveSystemPrompt: async () => "Plan the person's training." },
     personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger }),
-    turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig, logger
+    turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger }), appConfig, logger,
+    turnLeases: store.turnLeases, ...(now ? { now } : {}), ...(turnLease ? { turnLease } : {})
   });
   actions.register({ contributorId: "test.assistant", domain: "assistant", actions: createAssistantActions({ config, chatService, assistantConfigService: {} }) });
   actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "1", displayName: "Ava Moretti" } }) });
@@ -194,4 +219,4 @@ async function assistantServer(t, steps, { actions: applicationActions = [], tur
       .map(row => JSON.parse(row.metadata_json || "{}").conversationRuntime?.turnMetadata?.runtime?.error) };
 }
 
-export { answer, assistantServer, callsTool, eventually, slowDraftTool };
+export { answer, assistantDatabase, assistantServer, callsTool, eventually, migrateAssistantDatabase, slowDraftTool };

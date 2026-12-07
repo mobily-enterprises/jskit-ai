@@ -29,6 +29,7 @@ test("assistant-runtime registers providers without install-time authoring machi
     "assistant_transcripts_tool_arguments.cjs",
     "assistant_transcripts_withdrawn_draft_column.cjs",
     "assistant_transcripts_workspace_surface_index.cjs",
+    "assistant_turn_leases.cjs",
     "assistant_turn_requests-collation.cjs",
     "assistant_turn_requests.cjs",
     "constraints"

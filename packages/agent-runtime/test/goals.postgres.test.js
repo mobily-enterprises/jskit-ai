@@ -357,3 +357,95 @@ test("goal work a test leaves running in the background ends before that test's 
   assert.equal(closedWhileRunning, false, "the test's database closed while the round its turn queued was still running");
   assert.equal(looks, 2, "the round ran, and the loop looked once more and found nothing due");
 });
+
+// Two servers on one database, as every JSKIT app runs: server A starts a goal's round and dies before its reply saves a
+// step (nothing it does reaches the database any more: no lease renewal, no heartbeat, no finished round). Server B
+// never takes a round whose lease is live; once A's lease has run out, B carries the goal on, once.
+async function twoServers(context, { maxRounds = GOAL_LIMITS.maxRounds } = {}) {
+  const knex = await testDatabase(context);
+  const agent = await agentOwner(knex);
+  let dead = false;
+  // What server A writes or reads once it is dead fails, as the statements of a server that stopped never arrive.
+  const STATEMENTS = ["aggregate", "claim", "create", "delete", "get", "patch", "patchWhere", "query", "queryAll", "scopedQuery", "withTransaction"];
+  const mortal = (handle) => ({
+    ...handle,
+    ...Object.fromEntries(STATEMENTS.map((name) => [name, (...input) => (dead ? Promise.reject(new Error("server A is gone")) : handle[name](...input))]))
+  });
+  const resourcesOfA = { ...agent.resources, agentGoals: mortal(agent.resources.agentGoals), agentRuns: mortal(agent.resources.agentRuns) };
+  let started = null;
+  const roundStarted = new Promise((resolve) => (started = resolve));
+  let die = null;
+  const died = new Promise((resolve) => (die = resolve));
+  const responded = { A: [], B: [] };
+  const server = (name, resources, respond) => {
+    const runs = createRuns({ ...agent, resources });
+    let goals = null;
+    goals = createGoals({
+      ...agent,
+      resources,
+      runs,
+      limits: { ...GOAL_LIMITS, retryMs: 200, maxRounds },
+      find: async (goal) => ({ conversation_id: goal.conversation_id }),
+      respond: (row, options) => {
+        responded[name].push(options.prompt.match(/Round: \d+\/\d+/u)[0]);
+        return respond(goalTools(goals.operationsFor(row, { human: !options.goalTurn, ...options })));
+      },
+      claim: (row) => runs.claim(row.conversation_id),
+      record: async () => {},
+      notify: async () => {}
+    });
+    return goals;
+  };
+  // A's reply runs until A dies, and its server's end leaves nothing behind.
+  const serverA = server("A", resourcesOfA, async () => {
+    started();
+    await died;
+  });
+  const serverB = server("B", agent.resources, (tools) => tools.updateGoal.execute({ action: "complete" }));
+  const goalOf = () => knex("agent_goals").where({ conversation_id: 1 }).first();
+  /** Server A dies, and the time its lease and its run's heartbeat had left passes. */
+  const killA = async () => {
+    dead = true;
+    die();
+    await knex("agent_goals").where({ conversation_id: 1 }).update({ lease_until: knex.raw("now() - interval '1 second'") });
+    await knex("agent_runs").where({ conversation_id: 1 }).update({ heartbeat_at: knex.raw("now() - interval '10 minutes'") });
+  };
+  return { knex, serverA, serverB, roundStarted, killA, goalOf, responded };
+}
+
+test("a goal whose round's server died before a step was saved is carried on by another server, once, and never while the round is live", { skip: DATABASE }, async (context) => {
+  const { knex, serverA, serverB, roundStarted, killA, goalOf, responded } = await twoServers(context);
+  await serverA.operationsFor({ conversation_id: 1 }, { human: true }).create("Survive a server's death.");
+  await serverA.afterTurn(1);
+  await roundStarted;
+  assert.deepEqual(responded.A, ["Round: 1/24"], "server A claimed the goal and started its round");
+  const running = await goalOf();
+  assert.equal(running.rounds, 1);
+  assert.ok(running.lease_until > new Date(), "under A's live lease");
+  assert.equal((await knex("agent_runs").where({ conversation_id: 1 }).first()).steps, null, "no step saved");
+
+  await serverB.runDue();
+  assert.deepEqual(responded.B, [], "a live round is never claimed by another server");
+
+  await killA();
+  await serverB.runDue();
+  await serverB.runDue();
+  assert.deepEqual(responded.B, ["Round: 2/24"], "once A's lease ran out, B ran the goal's next round, once");
+  assert.deepEqual(responded.A, ["Round: 1/24"]);
+  const goal = await goalOf();
+  assert.deepEqual([goal.status, goal.rounds, goal.round_at, goal.lease_until], ["complete", 2, null, null]);
+  assert.equal(await knex("agent_runs").where({ conversation_id: 1 }).first(), undefined, "and freed the conversation");
+});
+
+test("a goal whose server died in its last round stops at the round limit instead of running one more", { skip: DATABASE }, async (context) => {
+  const { serverA, serverB, roundStarted, killA, goalOf, responded } = await twoServers(context, { maxRounds: 1 });
+  await serverA.operationsFor({ conversation_id: 1 }, { human: true }).create("Survive a server's death.");
+  await serverA.afterTurn(1);
+  await roundStarted;
+  await killA();
+  await serverB.runDue();
+  assert.deepEqual(responded.B, [], "no round past the limit");
+  const goal = await goalOf();
+  assert.deepEqual([goal.status, goal.rounds, goal.round_at], ["blocked", 1, null]);
+  assert.match(goal.reason, /limit of 1 rounds/u);
+});

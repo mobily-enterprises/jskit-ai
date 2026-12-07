@@ -26,7 +26,7 @@ async function fixture(t) {
       authentication: { method: "api-key", secretRef: "env:X_APP_BEARER_TOKEN" }, extensions: { fromCli: true }
     } }, extensions: { preserved: true } },
     providers: [xTwitterProvider], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (ref) => { state.resolutions++; assert.equal(ref, "env:X_APP_BEARER_TOKEN"); return state.key; },
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
@@ -55,7 +55,7 @@ test("X verifies public lookup using an app token and preserves file ownership, 
     const stored = await readFile(path.join(directory, name), "utf8");
     assert.doesNotThrow(() => JSON.parse(stored)); assert.equal(stored.includes(state.key), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connected);
   state.key = "rotated-app-token";
   assert.deepEqual(await restarted.invoke({ ...input, operation: "users.lookup", input: { username: "example" } }), profile);

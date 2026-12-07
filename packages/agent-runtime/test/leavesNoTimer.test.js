@@ -23,7 +23,8 @@ const handle = {
   claim: async () => [],
   raw: () => new Date().toISOString(),
   create: async (attributes) => ({ id: 1, ...attributes }),
-  patch: async (id, changes) => ({ id, ...changes })
+  patch: async (id, changes) => ({ id, ...changes }),
+  query: async () => ({ records: [] })
 };
 const resources = { agentGoals: handle, agentSummaries: handle, agentSummaryQueue: handle, agentCommands: handle };
 const systemContext = () => ({});
@@ -90,7 +91,8 @@ test("a command that ends within its foreground wait leaves no timer to keep a c
   const outputDir = await mkdtemp(path.join(os.tmpdir(), "agent-runtime-no-timer-"));
   context.after(() => rm(outputDir, { recursive: true, force: true }));
   const outcome = await runChild(`
-const commands = createCommands({ resources, systemContext, executor: localExecutor(), outputDir: ${JSON.stringify(outputDir)} });
+const storage = { getItemRaw: async () => null, setItemRaw: async () => {} };
+const commands = createCommands({ resources, systemContext, executor: localExecutor(), storage, outputDir: ${JSON.stringify(outputDir)} });
 const result = await commands.run({ conversationId: 1, cwd: ${JSON.stringify(outputDir)}, script: "echo done" });
 await closeServer();
 report({ status: result.status, output: result.output });

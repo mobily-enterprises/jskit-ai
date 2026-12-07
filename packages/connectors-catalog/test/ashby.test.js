@@ -18,7 +18,7 @@ test("Ashby syncs candidates/applications, updates a profile and explicitly adva
     hiring: { provider: "ashby", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:ASHBY_API_KEY" } }
   } }, providers: [ashbyProvider], authorize: async context => { if (state.deny) throw new Error("forbidden"); return context; },
   resolveReference: async () => "ashby-fixture-key",
-  store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" }) }),
+  store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(3) }, activeKeyId: "current" }) }),
   fetchImpl: async (url, init) => { requests.push({ url: new URL(url), init });
     if (state.fail) throw new Error("uncertain result");
     return Response.json(state.response, { status: state.status }); }

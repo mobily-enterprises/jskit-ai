@@ -29,7 +29,7 @@ async function fixture(t) {
       authentication: { method: "service-account", secretRef: "env:FIREBASE_SERVICE_ACCOUNT" }, extensions: { cli: true }
     } }, extensions: { retained: true } },
     now: () => state.now, providers: [{ ...provider, requestTimeoutMs: 100 }], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
     resolveReference: async () => state.credential,
     fetchImpl: async (address, init) => {
       init.signal.throwIfAborted(); const url = String(address);

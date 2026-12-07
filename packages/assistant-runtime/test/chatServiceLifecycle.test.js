@@ -1,4 +1,5 @@
 import { createMemoryTurnRequests } from "./support/memoryTurnRequests.js";
+import { createMemoryTurnLeases } from "./support/memoryTurnLeases.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
@@ -120,6 +121,7 @@ function createHarness(completions, { executeToolCall = null, tools: configuredT
 
   const dependencies = {
     turnRequests: createMemoryTurnRequests(),
+    turnLeases: createMemoryTurnLeases(),
     attachments,
     aiClientFactory: {
       resolveClient() {

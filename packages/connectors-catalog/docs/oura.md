@@ -81,7 +81,7 @@ const protection = createCredentialProtection({
 });
 const connections = createConnectionService({
   configuration, providers,
-  store: createFileConnectionStore({ directory: process.env.CONNECTOR_STATE_DIRECTORY, protection }),
+  store: createFileConnectionStore({ env: process.env, directory: process.env.CONNECTOR_STATE_DIRECTORY, protection }),
   resolveReference: createEnvironmentReferenceResolver(process.env),
   authorize: applicationConnectionPolicy,
   // Only production (APP_ENV) sends side-effect operations, such as an email; elsewhere they are logged.

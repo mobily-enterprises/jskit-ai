@@ -12,6 +12,7 @@ import { createAssistantConversationRuntime } from "../src/server/createAssistan
 import { NO_TURN_GUARD, createTurnAdmission } from "../src/server/support/turnGuard.js";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createMemoryAssistantRows } from "./support/memoryAssistantRows.js";
+import { createMemoryTurnLeases } from "./support/memoryTurnLeases.js";
 import { createScriptedModel } from "./support/scriptedModel.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
 
@@ -74,9 +75,12 @@ test("migration preserves existing claims and database uniqueness arbitrates ind
   assert.equal((await db("users")).length, 2);
 });
 
-function service(repository, { provider, transcript = [] } = {}) {
+// Its conversation's rows are in memory, so are its turn leases: `turnLeases` is the one services share, as servers
+// share their database.
+function service(repository, { provider, transcript = [], turnLeases = createMemoryTurnLeases() } = {}) {
   const dependencies = {
     turnRequests: repository,
+    turnLeases,
     aiClientFactory: { resolveClient: () => ({ enabled: true, provider: "test", defaultModel: "test",
       model: provider && createScriptedModel(body => provider({ messages: body.messages }), { model: "test" }) }) },
     transcriptService: {
@@ -124,11 +128,12 @@ test("concurrent submissions, lost completion responses and a fresh service repl
     yield { choices: [{ delta: { content: "Completed once." } }] };
     yield { choices: [{ delta: {}, finish_reason: "stop" }] };
   };
-  const first = service(await createRepository(db), { provider, transcript });
+  const turnLeases = createMemoryTurnLeases();
+  const first = service(await createRepository(db), { provider, transcript, turnLeases });
   const pending = run(first, request, { disconnectAfterCompletion: true });
   const failedResponse = assert.rejects(pending, /Response lost/);
   await started.promise;
-  const second = service(await createRepository(connect()), { provider, transcript });
+  const second = service(await createRepository(connect()), { provider, transcript, turnLeases });
   const inFlight = [];
   assert.equal((await run(second, request, { events: inFlight })).status, "unconfirmed");
   assert.equal(inFlight.find(item => item.method === "sendMeta").event.conversationId, "100");
@@ -136,7 +141,8 @@ test("concurrent submissions, lost completion responses and a fresh service repl
   waiting.resolve();
   await failedResponse;
   const replay = [];
-  const restarted = service(await createRepository(connect()), { provider: () => { throw new Error("Replay must not invoke the provider."); } });
+  const restarted = service(await createRepository(connect()), { provider: () => { throw new Error("Replay must not invoke the provider."); },
+    turnLeases });
   assert.equal((await run(restarted, request, { events: replay })).status, "completed");
   assert.equal(replay.find(item => item.method === "sendAssistantMessage").event.text, "Completed once.");
   assert.equal(calls, 1);

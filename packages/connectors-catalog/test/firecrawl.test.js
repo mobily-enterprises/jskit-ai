@@ -15,7 +15,7 @@ test("Firecrawl searches and imports bounded crawl pages without leaking the key
     configuration: { schemaVersion: 1, registrations: {}, integrations: { firecrawl: { provider: "firecrawl", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:FIRECRAWL_API_KEY" } } } },
     providers: [firecrawlProvider], authorize: async owner => { if (deny) throw new Error("denied"); return owner; },
     resolveReference: async () => key,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, init) => {
       const parsed = new URL(url); requests.push({ url: parsed, init });
       assert.equal(parsed.origin, "https://api.firecrawl.dev");

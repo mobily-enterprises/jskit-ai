@@ -18,7 +18,7 @@ test("Tally submission retrieval preserves answers and explicit paging with acco
       authentication: { method: "api-key", secretRef: "env:TALLY_API_KEY" }
     } } }, providers: [tallyProvider], authorize: async (owner) => owner,
     resolveReference: async () => "fixture-tally-key",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, options) => { requests.push({ url: new URL(url), options }); return Response.json(response, { status }); }
   });
   const identity = { context: { applicationId: "app", subjectId: "owner" }, integrationId: "forms" };

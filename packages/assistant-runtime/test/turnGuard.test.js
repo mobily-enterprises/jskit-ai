@@ -11,6 +11,7 @@ import transcriptsMigration from "../migrations/assistant_transcripts_initial.cj
 import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import claimsMigration from "../migrations/assistant_turn_requests.cjs";
+import leasesMigration from "../migrations/assistant_turn_leases.cjs";
 import { createAssistantActions } from "../src/server/actions.js";
 import { registerRoutes } from "../src/server/registerRoutes.js";
 import { createAssistantConversationRuntime } from "../src/server/createAssistantRuntime.js";
@@ -66,10 +67,11 @@ async function guardedApp(t, turnGuard) {
   await withdrawnDraftColumnMigration.up(db);
   await summaryMigration.up(db);
   await claimsMigration.up(db);
+  await leasesMigration.up(db);
 
   const chatService = createChatService({
     conversationRuntime, conversationStorage, aiClientFactory, serviceToolCatalog: toolCatalog,
-    transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests,
+    transcriptService: createTranscriptService(repositories), turnRequests: store.turnRequests, turnLeases: store.turnLeases,
     assistantConfigService: { resolveSystemPrompt: async () => "Answer questions about orders." },
     personContextPrompt: createPersonContextPrompt({ personContext: NO_PERSON_CONTEXT, logger }),
     turnAdmission: createTurnAdmission({ turnGuard, logger }), appConfig: config, logger

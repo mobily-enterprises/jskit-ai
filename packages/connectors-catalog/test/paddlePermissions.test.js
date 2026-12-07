@@ -50,7 +50,7 @@ test("Paddle product and recurring-price writes validate inputs and do not retry
       provider: "paddle", accountMode: "shared", scopes: [], settings: { environment: "sandbox" },
       authentication: { method: "api-key", secretRef: "env:PADDLE_API_KEY" }
     } } }, providers: [paddleProvider], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }) }),
     resolveReference: async () => "private-key",
     fetchImpl: async (address, init) => {
       const url = new URL(address);

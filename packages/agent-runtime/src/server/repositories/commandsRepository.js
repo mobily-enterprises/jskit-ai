@@ -24,6 +24,15 @@ export function createCommandsRepository({ commands, options }) {
     return firstRow(AGENT_ROWS.commands, await commands.query({ filters: { id: number, conversation_id: conversationKey(conversationId) }, page: { size: 1 } }, options));
   }
 
+  /**
+   * The conversation's newest `size` commands, newest first, each with only its id, whether its
+   * output was cut and its status.
+   */
+  async function recent(conversationId, size) {
+    const page = await commands.query({ filters: { conversation_id: conversationKey(conversationId) }, sort: ["-id"], fields: ["truncated", "status"], page: { size } }, options);
+    return page.records.map((record) => rowOf(AGENT_ROWS.commands, record));
+  }
+
   /** A running command's new row; its heartbeat and start are the database's now, its `why` "" when left out. */
   async function start({ conversationId, why, script, server }) {
     const attributes = { conversation_id: conversationKey(conversationId), ...(why === undefined ? {} : { why }), script, status: "running", server };
@@ -49,6 +58,7 @@ export function createCommandsRepository({ commands, options }) {
     beat,
     end,
     find,
+    recent,
     markStopped
   });
 }

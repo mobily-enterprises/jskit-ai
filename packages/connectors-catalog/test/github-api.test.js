@@ -20,7 +20,7 @@ for (const perUser of [false, true]) test(`GitHub OAuth ${perUser ? "per-user no
       github: { provider: "github-api", accountMode: perUser ? "per-user" : "shared", scopes: ["read:user", "repo"], authentication: { method: "oauth2", registrationRef: "github" } },
       personal: { provider: "github-api", accountMode: "shared", scopes: ["read:user", "repo"], authentication: { method: "api-key", secretRef: "env:TOKEN" } }
     } }, providers: [githubApiProvider], authorize: async owner => owner,
-    store: createFileConnectionStore({ directory, protection }), now: () => time,
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => time,
     resolveReference: async ref => ref === "env:CALLBACK" ? callback : ref === "env:TOKEN" ? "personal" : "secret",
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)), headers = new Headers(init.headers);
@@ -71,7 +71,7 @@ for (const perUser of [false, true]) test(`GitHub OAuth ${perUser ? "per-user no
   time += 40_000;
   await Promise.all([service.invoke({ ...input, operation: "account.read" }), service.invoke({ ...input, operation: "account.read" })]);
   assert.equal(exchanges, perUser ? 1 : 2);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   time += 40_000;
   await restarted.invoke({ ...input, operation: "account.read" });
   assert.equal(exchanges, perUser ? 1 : 3);
@@ -110,7 +110,7 @@ test("GitHub repository reads and issue/PR writes preserve paths, pagination and
     appEnv: "test",
     configuration: { schemaVersion: 1, registrations: {}, integrations: { github: { provider: "github-api", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:GITHUB_TOKEN" } } } },
     providers: [githubApiProvider], authorize: async owner => owner, resolveReference: async () => "private-token",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, init) => {
       const parsed = new URL(url); requests.push({ url: parsed, init });
       assert.equal(parsed.origin, "https://api.github.com");

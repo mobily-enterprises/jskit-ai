@@ -52,7 +52,10 @@ const localAuthUserResource = defineTableResource({
     // When the password was last reset or changed, and the email last changed to a confirmed address: null when
     // unknown.
     passwordChangedAt: optionalDateTime,
-    emailChangedAt: optionalDateTime
+    emailChangedAt: optionalDateTime,
+    // True on the account created as the app's first (users.createFirst), null on every other: a unique column, so
+    // only one account is ever the first.
+    firstAccount: { type: "boolean", nullable: true }
   }
 });
 

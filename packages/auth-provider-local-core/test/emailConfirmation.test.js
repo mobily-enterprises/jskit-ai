@@ -165,3 +165,25 @@ test("a registration made while confirmation was on is refused as unconfirmed af
   assert.equal((await service.register({ email: "ada@example.com", password: PASSWORD })).requiresEmailConfirmation, false);
   assert.equal((await service.login({ email: "ada@example.com", password: PASSWORD })).actor.email, "ada@example.com");
 });
+
+test("with self-registration off, of two first registrations waiting for their links, only the first confirmed gets in", async (t) => {
+  // Development asks for no setup code, so each registration waits for its link while the app has no account.
+  const { service } = await startService(t, { env: { AUTH_LOCAL_SELF_REGISTRATION: "false" } });
+  const tokens = [];
+  for (const email of ["ada@example.com", "bob@example.com"]) {
+    const waiting = await service.register({ email, password: PASSWORD });
+    assert.equal(waiting.requiresEmailConfirmation, true);
+    tokens.push(new URL(waiting.confirmationUrl).searchParams.get("confirmation_token"));
+  }
+
+  assert.equal((await service.confirmRegistration({ token: tokens[0], password: PASSWORD })).actor.email, "ada@example.com");
+  await assert.rejects(service.confirmRegistration({ token: tokens[1], password: PASSWORD }), {
+    status: 403,
+    code: "auth.local.register.closed"
+  });
+  // The refused confirmation used its link up, and made no account.
+  await assert.rejects(service.confirmRegistration({ token: tokens[1], password: PASSWORD }), {
+    code: "auth.local.register.confirmationInvalid"
+  });
+  await assert.rejects(service.login({ email: "bob@example.com", password: PASSWORD }), invalidCredentials);
+});

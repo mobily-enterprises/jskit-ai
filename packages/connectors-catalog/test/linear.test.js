@@ -24,7 +24,7 @@ for (const perUser of [false, true]) test(`Linear OAuth ${perUser ? "per-user" :
       linear: { provider: "linear", accountMode: perUser ? "per-user" : "shared", scopes: ["read", "write"], authentication: { method: "oauth2", registrationRef: "linear" } },
       personal: { provider: "linear", accountMode: "shared", scopes: ["read", "write"], authentication: { method: "api-key", secretRef: "env:TOKEN" } }
     } }, providers: [linearProvider], authorize: async owner => owner,
-    store: createFileConnectionStore({ directory, protection }), now: () => time,
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => time,
     resolveReference: async ref => ref === "env:CALLBACK" ? callback : ref === "env:TOKEN" ? "personal" : "secret",
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)), headers = new Headers(init.headers);
@@ -93,7 +93,7 @@ for (const perUser of [false, true]) test(`Linear OAuth ${perUser ? "per-user" :
   time += 40_000;
   await Promise.all([service.invoke({ ...input, operation: "profile.read" }), service.invoke({ ...input, operation: "profile.read" })]);
   assert.equal(exchanges, 2);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   time += 40_000;
   await restarted.invoke({ ...input, operation: "profile.read" });
   assert.equal(exchanges, 3);

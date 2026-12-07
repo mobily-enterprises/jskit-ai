@@ -1365,6 +1365,7 @@ Exports
 - `type ConversationRequest`
 - `type ConversationSending`
 Local functions
+- `cancelledMessage()`
 - `sameRequest(left, right)`
 
 ### `src/server/conversation/conversationStopping.js`

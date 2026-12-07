@@ -26,7 +26,7 @@ async function fixture(t, apiBaseUrl = "https://api.gong.io") {
   } } };
   const options = {
     configuration, providers: [gongProvider], authorize: async (owner) => owner,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (reference) => { assert.equal(reference, "env:GONG_ACCESS_SECRET"); return state.secret; },
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
@@ -52,7 +52,7 @@ for (const apiBaseUrl of ["https://api.gong.io", "https://company-17.api.gong.io
       assert.equal(stored.includes(state.secret), false);
       assert.equal(stored.includes(header), false);
     }
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.status(input), connected);
     state.secret = "rotated-fixture-secret";
     assert.deepEqual(await restarted.invoke({ ...input, operation: "users.list" }), users);

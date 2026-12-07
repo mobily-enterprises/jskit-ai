@@ -130,12 +130,28 @@ async function resolveRegistrationProfileOptions(invitationContextResolver, invi
 }
 
 /**
+ * True when an invitation a feature resolved admits the registration while self-registration is off; one passed
+ * through as given proves nothing.
+ * @param {import("@jskit-ai/auth-core/server/types").AuthInvitationContextResolver} invitationContextResolver
+ * @param {{ invitation?: object }} profileOptions resolveRegistrationProfileOptions' answer.
+ */
+function admittedByInvitation(invitationContextResolver, profileOptions) {
+  return invitationContextResolver !== invitationAsGiven && Boolean(profileOptions.invitation);
+}
+
+function registrationClosedError() {
+  return new AppError(403, "This app's accounts are by invitation only.", { code: "auth.local.register.closed" });
+}
+
+/**
  * The accounts of local auth: registering one (which waits for its email to
  * be confirmed while config.emailConfirmation is on, unless an invitation sent
  * to that email or the first account's setup code admits it, or the
  * application's confirmation mode confirms it without a link), signing in with its
  * password (failures slow the account down, as config.signInThrottle says) or
- * as a dev user, and renaming it.
+ * as a dev user, and renaming it. Whether a registration is the app's first
+ * account is decided in the transaction that creates it (the backend's
+ * users.createFirst), so of two at once, on one server or several, exactly one is.
  * @param {object} dependencies
  * @param {boolean} dependencies.appProfileProjection True when the application keeps profiles.
  * @param {import("../types.js").AuthLocalBackend} dependencies.backend
@@ -160,14 +176,6 @@ function createLocalAccounts({
 }) {
   const { devAuth } = config;
 
-  // With self-registration off, an account registers only by an invitation a feature resolved (one passed through as
-  // given proves nothing), or as the app's first account.
-  async function admitClosedRegistration(profileOptions) {
-    if (invitationContextResolver !== invitationAsGiven && profileOptions.invitation) return;
-    if (!(await backend.withTransaction((tx) => tx.users.hasAny()))) return;
-    throw new AppError(403, "This app's accounts are by invitation only.", { code: "auth.local.register.closed" });
-  }
-
   // A feature's resolver gives an invitation only while it can be used, so one it resolved that was sent to this
   // email and has not expired proves the email: its link reached that address. One passed through as given, or one
   // whose resolver does not say whom it was sent to, proves nothing.
@@ -177,41 +185,28 @@ function createLocalAccounts({
     return invitation.expiresAt == null || new Date(invitation.expiresAt).getTime() > Date.now();
   }
 
-  async function register(input, request = null) {
-    const email = validateEmailInput(input.email);
-    validatePasswordInput(input.password, config.passwordMinLength);
-    const displayName = normalizeDisplayName(input.displayName, email);
-    const firstAccount = await firstAccountSetup.admitRegistration(input.setupCode);
-    // Checked now, so a registration with an invitation it cannot use is refused at once.
-    const profileOptions = await resolveRegistrationProfileOptions(invitationContextResolver, input.invitation, email);
-    if (!config.selfRegistration) await admitClosedRegistration(profileOptions);
-    const password = await passwords.hashPassword(input.password);
-    // The first account, admitted by the setup code only the operator can read, and an invited person need no link,
-    // nor does a registration the application's confirmation mode chose to confirm without one.
-    // Each of these is an address proven at creation, so the account is created confirmed (emailVerifiedAt). With
-    // confirmation off, any other registration is created unconfirmed.
-    const emailProven = firstAccount || invitationProvesEmail(profileOptions.invitation, email) ||
-      (config.emailConfirmation && (await emailConfirmation.confirmsWithoutLink(email)));
-    if (config.emailConfirmation && !emailProven) {
-      return emailConfirmation.begin({ email, displayName, password, invitation: normalizeInvitationInput(input.invitation) });
-    }
-    const result = await backend.withTransaction(async (tx) => {
-      const existing = await tx.users.findByEmail(email);
-      if (existing) {
+  /**
+   * Creates the account and its session in one transaction: as the app's first (`first`) only while it has no
+   * account, answering null, with nothing created, once it has one; its address confirmed now when `emailProven`.
+   */
+  function createAccount({ email, displayName, password }, { first, emailProven }, request) {
+    const input = {
+      id: createId("usr"),
+      email,
+      displayName,
+      password,
+      ...(emailProven && { emailVerifiedAt: new Date().toISOString() })
+    };
+    return backend.withTransaction(async (tx) => {
+      if (await tx.users.findByEmail(email)) {
         throw new AppError(409, "An account already exists for this email.", { code: "auth.local.register.emailTaken" });
       }
-      const user = await tx.users.create({
-        id: createId("usr"),
-        email,
-        displayName,
-        password,
-        ...(emailProven && { emailVerifiedAt: new Date().toISOString() })
-      });
-      return {
-        user,
-        session: await sessions.createSessionForUser(tx, user, { request })
-      };
+      const user = first ? await tx.users.createFirst(input) : await tx.users.create(input);
+      return user && { user, session: await sessions.createSessionForUser(tx, user, { request }) };
     });
+  }
+
+  async function signedInAsRegistered(result, profileOptions, request) {
     firstAccountSetup.accountCreated();
     sessions.recordSignInEvent("signedIn", { method: "registration", userId: result.user.id, email: result.user.email }, request);
     return {
@@ -223,6 +218,45 @@ function createLocalAccounts({
       })),
       requiresEmailConfirmation: false
     };
+  }
+
+  /**
+   * With self-registration off, an account registers only by an invitation a feature resolved, or as the app's first
+   * account: the transaction that creates it decides that (createAccount's `first`), and a registration that waits
+   * for its link is decided by its confirmation. An app that has an account already refuses it at once.
+   */
+  async function register(input, request = null) {
+    const email = validateEmailInput(input.email);
+    validatePasswordInput(input.password, config.passwordMinLength);
+    const displayName = normalizeDisplayName(input.displayName, email);
+    const setupAdmitted = await firstAccountSetup.admitRegistration(input.setupCode);
+    // Checked now, so a registration with an invitation it cannot use is refused at once.
+    const profileOptions = await resolveRegistrationProfileOptions(invitationContextResolver, input.invitation, email);
+    const closed = !config.selfRegistration && !admittedByInvitation(invitationContextResolver, profileOptions);
+    if (closed && !setupAdmitted && (await backend.withTransaction((tx) => tx.users.hasAny()))) {
+      throw registrationClosedError();
+    }
+    const account = { email, displayName, password: await passwords.hashPassword(input.password) };
+    if (setupAdmitted) {
+      // The first account, admitted by the setup code only the operator can read, needs no link: its address is
+      // proven at creation, so it is created confirmed (emailVerifiedAt).
+      const first = await createAccount(account, { first: true, emailProven: true }, request);
+      if (first) return signedInAsRegistered(first, profileOptions, request);
+      // Another registration, on this server or another, became the first account since the setup code was checked:
+      // this one registers as any other.
+      if (closed) throw registrationClosedError();
+    }
+    // An invited person needs no link, nor does a registration the application's confirmation mode chose to confirm
+    // without one: each is an address proven at creation. With confirmation off, any other registration is created
+    // unconfirmed.
+    const emailProven = invitationProvesEmail(profileOptions.invitation, email) ||
+      (config.emailConfirmation && (await emailConfirmation.confirmsWithoutLink(email)));
+    if (config.emailConfirmation && !emailProven) {
+      return emailConfirmation.begin({ ...account, invitation: normalizeInvitationInput(input.invitation) });
+    }
+    const created = await createAccount(account, { first: closed, emailProven }, request);
+    if (!created) throw registrationClosedError();
+    return signedInAsRegistered(created, profileOptions, request);
   }
 
   // The record a sign-in checks its password against when its email has no password to check, made once from a
@@ -378,9 +412,11 @@ function createLocalAccounts({
 export {
   NO_PASSWORD,
   accountDisabledError,
+  admittedByInvitation,
   createLocalAccounts,
   hasPassword,
   normalizeDisplayName,
+  registrationClosedError,
   resolveRegistrationProfileOptions,
   validateEmailInput,
   validatePasswordInput

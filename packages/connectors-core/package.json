@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/connectors-core",
-  "version": "0.2.85",
+  "version": "0.2.86",
   "description": "Portable integration configuration and server-side account connection runtime.",
   "type": "module",
   "scripts": {

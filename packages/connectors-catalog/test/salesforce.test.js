@@ -26,7 +26,7 @@ async function fixture(t, settings = { environment: "production", accountUrl }) 
   const configuration = { schemaVersion: 1, integrations: { crm: { provider: "salesforce", accountMode: "per-user", settings,
     scopes: ["api", "refresh_token"], authentication: { method: "oauth2", registrationRef: "sf" } } },
   registrations: { sf: { source: "own", clientId: "fixture-client", clientSecretRef: "env:SF_SECRET", callbackUrlRef: "env:SF_CALLBACK" } } };
-  const options = { configuration, providers: [provider], store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+  const options = { configuration, providers: [provider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     authorize: async (owner) => { if (state.deny) throw new Error("Host denied"); return owner; },
     resolveReference: async (ref) => { if (ref === "env:SF_CALLBACK") return callback; if (ref === "env:SF_SECRET") return state.secret; throw new Error("Unknown reference"); },
     fetchImpl: async (address, init) => {
@@ -145,7 +145,7 @@ test("Salesforce encrypted file restart preserves ownership and renews an undate
     const value = await readFile(path.join(f.directory, name), "utf8");
     for (const secret of ["fixture-secret", "access-1", "refresh-1"]) assert.equal(value.includes(secret), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...f.options, store: createFileConnectionStore({ directory: f.directory, protection: f.protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...f.options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory: f.directory, protection: f.protection }) });
   await restarted.invoke({ ...input, operation: "limits.read" }); assert.equal(f.state.grants, 1);
   for (const owner of [{ ...context, subjectId: "user-two" }, { ...context, applicationId: "other-app" }]) {
     await assert.rejects(restarted.invoke({ ...input, context: owner, operation: "limits.read" }), { code: "connector_reconnect_required" });

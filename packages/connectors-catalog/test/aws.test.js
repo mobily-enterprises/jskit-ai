@@ -35,7 +35,7 @@ async function fixture(t, provider = awsS3Provider) {
       resolutions.push(ref);
       return { "env:AWS_ACCESS_KEY_ID": state.key, "env:AWS_SECRET_ACCESS_KEY": state.secret, "env:AWS_SESSION_TOKEN": state.session }[ref];
     },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       const headers = new Headers(init.headers);
       const target = headers.get("x-amz-target")?.split(".").at(-1);
@@ -66,7 +66,7 @@ for (const provider of [awsS3Provider, awsAthenaProvider]) {
       assert.equal(file.includes(state.secret), false);
       assert.equal(file.includes(state.key), false);
     }
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.status(input), connected);
     state.key = "AKIAROTATEDKEY1234567";
     state.secret = "rotated-secret";

@@ -51,6 +51,10 @@ function createWatchSessionRepository({
     async get() {
       return session ? { ...session } : null;
     },
+    async lock(recordId, options) {
+      assert.ok(options.trx, "grantReward locks the session inside its transaction");
+      return session ? { ...session } : null;
+    },
     async patch(recordId, attributes) {
       calls.patches.push({
         recordId,

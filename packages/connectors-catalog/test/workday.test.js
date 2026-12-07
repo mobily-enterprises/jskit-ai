@@ -31,7 +31,7 @@ async function fixture(t, { prefix = "/ccx", version = "v1", method = "client_se
       if (ref === "env:WORKDAY_SECRET") return "private-client-secret";
       assert.equal(ref, "env:WORKDAY_CALLBACK"); return callback;
     },
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(9) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(9) }, activeKeyId: "current" }) }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)); requests.push({ url, init }); const headers = new Headers(init.headers);
       if (url.href === configuration.integrations.workday.settings.tokenEndpoint) {

@@ -34,7 +34,7 @@ async function fixture(t, requestedScopes = scopes) {
       clientSecretRef: "env:WAVE_SECRET", callbackUrlRef: "env:WAVE_CALLBACK", tokenEndpointAuthMethod: "client_secret_post" } } },
     providers: [{ ...waveProvider, requestTimeoutMs: 50 }], authorize: async (owner) => owner,
     resolveReference: async (ref) => bindings[ref], now: () => state.time,
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address));
       requests.push({ url, init, headers: new Headers(init.headers) });

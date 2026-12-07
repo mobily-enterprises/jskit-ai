@@ -12,7 +12,9 @@ import { startWakeLoop } from "./wakeLoop.js";
 // carry on, until it marks the goal complete with evidence, or blocked (not before round 3), or a
 // limit is reached: rounds, or what the job may spend (AGENT_JOB_COST_USD, 5 dollars by default, 0
 // for none). The person's own message always comes first. Rounds are claimed through the database
-// with a lease, so any server carries them on.
+// with a lease, so any server carries them on: a round stays due under its server's lease until it
+// ends, so one whose server dies, even before its reply saves a step, is claimed by another server once
+// that lease runs out, as the goal's next round.
 //
 // The table (agentGoals, resources.js) has: id, conversation_id, objective, status (active, paused,
 // complete, blocked), rounds, max_rounds, reason, time_zone, language, round_at, lease_until,
@@ -189,14 +191,18 @@ export function createGoals({
     }
   }
 
+  /** A goal that has used all its rounds stops, and says so; answers whether it did. */
+  async function stoppedAtRoundLimit(goal) {
+    if (goal.rounds < goal.max_rounds) return false;
+    await stopAt(goal, `Goal reached its limit of ${goal.max_rounds} rounds.`, `Stopped after ${goal.max_rounds} rounds without finishing`);
+    return true;
+  }
+
   /** After any turn in a conversation: an active goal gets its next round, unless a limit is reached. */
   async function afterTurn(conversationId) {
     const goal = await goals.active(conversationId);
     if (!goal) return;
-    if (goal.rounds >= goal.max_rounds) {
-      await stopAt(goal, `Goal reached its limit of ${goal.max_rounds} rounds.`, `Stopped after ${goal.max_rounds} rounds without finishing`);
-      return;
-    }
+    if (await stoppedAtRoundLimit(goal)) return;
     if (limits.costUsd > 0 && await spent(goal) >= limits.costUsd) {
       await stopAt(goal, `Goal reached its cost limit of $${limits.costUsd}.`, `Stopped at the job's cost limit ($${limits.costUsd}) without finishing`);
       return;
@@ -223,6 +229,8 @@ export function createGoals({
   let handed = 0;
 
   async function round(goal) {
+    // A round whose server died counted as one: the round that carries the goal on after it is the next, within the limit.
+    if (await stoppedAtRoundLimit(goal)) return;
     const row = await find(goal);
     if (!row) {
       await goals.stopRounds(goal.id);

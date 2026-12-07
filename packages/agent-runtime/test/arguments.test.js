@@ -37,6 +37,16 @@ test("each store asserts its handles and system context before it builds anythin
   assert.throws(() => createSummaries({ resources: { agentSummaries: handle }, systemContext }), /requires resources\.agentSummaryQueue,/u);
 });
 
+test("createCommands requires the storage every server shares, for the commands' whole output", () => {
+  const resources = { agentCommands: handle };
+  for (const storage of [undefined, {}, { getItemRaw: async () => null }]) {
+    assert.throws(() => createCommands({ resources, systemContext, storage }), {
+      name: "TypeError",
+      message: /^createCommands requires storage, the app's runtime\.storage \(getItemRaw and setItemRaw\)/u
+    });
+  }
+});
+
 test("the planning tools refuse a Knex and table names, and assert the app's planning store", async () => {
   const planning = {
     currentTodos: async () => undefined,

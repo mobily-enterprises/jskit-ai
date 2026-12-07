@@ -1,5 +1,7 @@
 // readable-check: allow no-direct-knex - infrastructure: node-oidc-provider's storage adapter, which keeps the provider's protocol models (interactions, sessions, grants, codes and tokens) in oidc_issuer_models through the library's adapter interface
 
+import { errors } from "oidc-provider";
+
 const MODELS_TABLE = "oidc_issuer_models";
 
 function toDate(value) {
@@ -22,6 +24,11 @@ function isExpired(row, now) {
  * @param {import("./types.js").HubClock} dependencies.now
  */
 function createKnexAdapterClass({ knex, now }) {
+  /** Deletes the grant and every record issued under it, as oidc-provider revokes a replayed code's grant. */
+  async function revokeGrant(grantId) {
+    await knex(MODELS_TABLE).where({ grant_id: grantId }).orWhere({ kind: "Grant", id: grantId }).delete();
+  }
+
   return class KnexAdapter {
     constructor(kind) {
       this.kind = kind;
@@ -62,8 +69,17 @@ function createKnexAdapterClass({ knex, now }) {
       return this.#findWhere({ uid });
     }
 
+    /**
+     * Marks a code or token used, once: the server whose update finds it unconsumed wins. Another server that found
+     * it unconsumed at the same moment updates no row, and is refused as a later replay is: oidc-provider answers
+     * invalid_grant, and the grant is revoked with every token issued from it.
+     */
     async consume(id) {
-      await knex(MODELS_TABLE).where({ kind: this.kind, id }).update({ consumed_at: now() });
+      const consumed = await knex(MODELS_TABLE).where({ kind: this.kind, id }).whereNull("consumed_at").update({ consumed_at: now() });
+      if (consumed) return;
+      const row = await knex(MODELS_TABLE).where({ kind: this.kind, id }).first("grant_id");
+      if (row?.grant_id) await revokeGrant(row.grant_id);
+      throw new errors.InvalidGrant(`${this.kind} already consumed`);
     }
 
     async destroy(id) {

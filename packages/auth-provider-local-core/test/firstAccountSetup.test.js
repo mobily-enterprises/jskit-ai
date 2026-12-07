@@ -151,6 +151,32 @@ test("with email confirmation, the first account the setup code admits signs in 
   assert.equal(confirmed.actor.email, "later@example.com");
 });
 
+test("of two first registrations at once, on two servers sharing the store, one is the first account and the other waits for its link", async (t) => {
+  const storeDir = await temporaryStoreDir(t);
+  const server = () => startServer(storeDir, { env: { AUTH_LOCAL_EMAIL_CONFIRMATION: "" }, confirmationSender: async () => {} });
+  const servers = [await server(), await server()];
+  const answers = await Promise.all(servers.map(({ service, setupCode }, index) =>
+    service.register({ email: `owner${index}@example.com`, password: PASSWORD, setupCode })));
+
+  assert.deepEqual(answers.map((answer) => answer.requiresEmailConfirmation).sort(), [false, true]);
+  const owner = answers.find((answer) => !answer.requiresEmailConfirmation);
+  const other = answers.find((answer) => answer.requiresEmailConfirmation);
+  assert.ok(owner.session.access_token);
+  assert.equal(other.session, null);
+});
+
+test("of two first registrations at once with self-registration off, on two servers sharing the store, one gets in and the other is refused", async (t) => {
+  const storeDir = await temporaryStoreDir(t);
+  const server = () => startServer(storeDir, { env: { AUTH_LOCAL_SELF_REGISTRATION: "false" } });
+  const servers = [await server(), await server()];
+  const answers = await Promise.allSettled(servers.map(({ service, setupCode }, index) =>
+    service.register({ email: `owner${index}@example.com`, password: PASSWORD, setupCode })));
+
+  assert.deepEqual(answers.map((answer) => answer.status).sort(), ["fulfilled", "rejected"]);
+  const refused = answers.find((answer) => answer.status === "rejected").reason;
+  assert.deepEqual([refused.status, refused.code], [403, "auth.local.register.closed"]);
+});
+
 test("development's first account, which needs no setup code, still confirms its email", async (t) => {
   const storeDir = await temporaryStoreDir(t);
   const { service } = await startServer(storeDir, { env: { APP_ENV: "development", AUTH_LOCAL_EMAIL_CONFIRMATION: "" } });

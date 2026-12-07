@@ -22,9 +22,11 @@ Exports
 Exports
 - `NO_PASSWORD`
 - `accountDisabledError(user)`
+- `admittedByInvitation(invitationContextResolver, profileOptions)`
 - `createLocalAccounts({ appProfileProjection, backend, config, emailConfirmation, firstAccountSetup, invitationContextResolver, passwords, profileProjector, sessions })`
 - `hasPassword(user)`
 - `normalizeDisplayName(value, email)`
+- `registrationClosedError()`
 - `resolveRegistrationProfileOptions(invitationContextResolver, invitationInput, email)`
 - `validateEmailInput(email)`
 - `validatePasswordInput(password, minLength)`

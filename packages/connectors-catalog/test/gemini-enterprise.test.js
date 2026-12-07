@@ -30,7 +30,7 @@ async function fixture(t, { location = "global", accountMode = "shared" } = {}) 
       if (ref === "env:GEMINI_SECRET") return "private-client-secret";
       assert.equal(ref, "env:GEMINI_CALLBACK"); return callback;
     },
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)); requests.push({ url, init });
       const headers = new Headers(init.headers);

@@ -33,7 +33,7 @@ async function fixture(t, deploymentType = "serverless", databaseUser) {
     } }, extensions: { fromCli: true } },
     providers: [provider], authorize: async (owner) => owner,
     resolveReference: async (ref) => { resolutions.push(ref); return { "env:AWS_ACCESS_KEY_ID": state.key, "env:AWS_SECRET_ACCESS_KEY": state.secret, "env:AWS_SESSION_TOKEN": state.session }[ref]; },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       const headers = new Headers(init.headers), action = headers.get("x-amz-target").split(".").at(-1);
       requests.push({ url: new URL(address), init, headers, action, body: JSON.parse(init.body) });
@@ -60,7 +60,7 @@ for (const [type, user] of [["serverless"], ["provisioned"], ["provisioned", "re
       const file = await readFile(path.join(directory, name), "utf8");
       assert.equal(file.includes(state.secret), false); assert.equal(file.includes(state.key), false);
     }
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     assert.deepEqual(await restarted.status(input), connected);
     state.key = "AKIAROTATEDKEY1234567";
     await restarted.invoke({ ...input, operation: "tables.list" });

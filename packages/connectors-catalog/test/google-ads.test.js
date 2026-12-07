@@ -30,7 +30,7 @@ async function fixture(t, settings = { loginCustomerId: "9876543210" }) {
   const state = { time: Date.now(), calls: [], resolved: [], secret: "secret-fixture", grants: 0,
     response: report, accounts: { resourceNames: ["customers/1234567890", "customers/9876543210"] }, scope, status: 200, tokenStatus: 200,
     refresh: true, deny: false, stall: false };
-  const options = { configuration, providers: [provider], store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+  const options = { configuration, providers: [provider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     authorize: async (owner) => { if (state.deny) throw new Error("Host denied"); return owner; },
     resolveReference: async (ref) => {
       state.resolved.push(ref);
@@ -146,7 +146,7 @@ test("Google Ads rejects malformed IDs, unbounded queries and caller transport f
 
 test("Google Ads encrypted file grants survive restart, isolate owners, renew once and retain refresh tokens", async (t) => {
   const f = await fixture(t); await f.connect();
-  const restarted = createConnectionService({ appEnv: "production", ...f.options, store: createFileConnectionStore({ directory: f.directory, protection: f.protection }) });
+  const restarted = createConnectionService({ appEnv: "production", ...f.options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory: f.directory, protection: f.protection }) });
   assert.equal((await restarted.status(input)).status, "connected");
   await assert.rejects(restarted.invoke({ ...input, context: { ...context, subjectId: "user-two" }, operation: "customers.listAccessible" }), { code: "connector_reconnect_required" });
   await assert.rejects(restarted.invoke({ ...input, context: { ...context, applicationId: "other-app" }, operation: "customers.listAccessible" }), { code: "connector_reconnect_required" });

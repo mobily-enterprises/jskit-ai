@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-core",
-  "version": "0.1.24",
+  "version": "0.1.25",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -51,6 +51,11 @@
               "tableName": "push_settings",
               "providerEntrypoint": "src/server/PushFeature.js",
               "ownershipFilter": "user"
+            },
+            {
+              "tableName": "push_pauses",
+              "providerEntrypoint": "src/server/PushFeature.js",
+              "ownershipFilter": "system"
             }
           ]
         }
@@ -63,7 +68,7 @@
           },
           {
             "subpath": "./shared/pushResources",
-            "summary": "Exports the push_devices and push_settings table resources."
+            "summary": "Exports the push_devices, push_settings and push_pauses table resources."
           },
           {
             "subpath": "./server/pushActions",
@@ -98,6 +103,6 @@
     "@jskit-ai/http-runtime": "0.2.56",
     "@jskit-ai/kernel": "0.2.53",
     "@jskit-ai/resource-runtime": "0.2.80",
-    "@jskit-ai/users-core": "0.2.106"
+    "@jskit-ai/users-core": "0.2.107"
   }
 }

@@ -24,7 +24,7 @@ async function fixture(t) {
     }, registrations: { oura: { source: "own", clientId: "fixture-client", clientSecretRef: "env:OURA_SECRET", callbackUrlRef: "env:OURA_CALLBACK" } } },
     providers: [ouraProvider], authorize: async (owner) => owner, now: () => state.time,
     resolveReference: async (ref) => ref === "env:OURA_CALLBACK" ? callback : "fixture-client-secret",
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address));
       requests.push({ url, init, headers: new Headers(init.headers) });
@@ -77,7 +77,7 @@ test("Oura uses code consent, records reduced callback scopes and persists a pri
     const text = await readFile(path.join(directory, name), "utf8");
     for (const secret of ["fixture-client-secret", "fixture-access-1", "fixture-refresh-1"]) assert.equal(text.includes(secret), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), { ...connected, callbackUrl: callback });
   const operation = { ...input, operation: "dailySleep.list", input: { start_date: "2026-09-01", end_date: "2026-09-08", next_token: "next +&2" } };
   assert.deepEqual(await restarted.invoke(operation), daily);

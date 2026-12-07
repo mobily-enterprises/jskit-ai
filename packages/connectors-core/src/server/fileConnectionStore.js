@@ -3,7 +3,42 @@ import { constants } from "node:fs";
 import { lstat, mkdir, open, realpath, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import lockfile from "proper-lockfile";
+import { APP_ENV_KEY, appEnvironment, isStagingOrProduction } from "@jskit-ai/kernel/shared/support/appEnvironment";
 import { ConnectorError } from "./errors.js";
+
+// The operator's word that a staging or production file store's directory is one every server shares, or that the
+// app runs as one server only. Only `true` gives it.
+const FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY = "JSKIT_CONNECTORS_FILE_STORE_STAGING_OR_PRODUCTION_ACK";
+
+/**
+ * Stops a staging or production startup that would keep connector tokens and OAuth connect attempts in a folder on
+ * each machine without saying so: there, the file store must be acknowledged with
+ * JSKIT_CONNECTORS_FILE_STORE_STAGING_OR_PRODUCTION_ACK=true, as a folder every server shares or a single-server
+ * deployment. Development and test are unchanged. The refusal names the Knex store as the fix.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} env
+ */
+function assertFileStoreAcknowledged(env) {
+  if (!env || typeof env !== "object") {
+    throw new TypeError(
+      "createFileConnectionStore needs env, the application's environment (runtime.env in a JSKIT server, or " +
+        `process.env passed from the application's entry point): it reads ${APP_ENV_KEY} and ` +
+        `${FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY}.`
+    );
+  }
+  if (!isStagingOrProduction(env)) return;
+  const ack = String(env[FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY] || "").trim();
+  if (ack === "true") return;
+  throw new Error(
+    `${FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY} is ${ack ? `"${ack}", not true` : "not set"}. ` +
+      `With ${APP_ENV_KEY}=${appEnvironment(env)}, createFileConnectionStore keeps connector tokens and OAuth connect ` +
+      "attempts in a folder on this machine, so with more than one server an OAuth callback that reaches another " +
+      "server cannot find its attempt and a token one server refreshes is missing on the others. Use " +
+      "createKnexConnectionStore from @jskit-ai/connectors-core/server/storage (in a JSKIT app, " +
+      "createConnectionStoreFeature), or, when the directory is a folder every server shares on a file system with " +
+      "atomic mkdir and rename and server clocks kept in step, or the app runs as one server only, set " +
+      `${FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY}=true.`
+  );
+}
 
 /**
  * Connections kept as encrypted JSON files in a private directory, one locked file per connection.
@@ -13,11 +48,14 @@ import { ConnectorError } from "./errors.js";
  * @param {number} [options.directoryMode]
  * @param {number} [options.fileMode]
  * @param {() => number} [options.now]
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} options.env The application's environment, read for
+ *   APP_ENV and JSKIT_CONNECTORS_FILE_STORE_STAGING_OR_PRODUCTION_ACK.
  */
-function createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = () => Date.now() }) {
+function createFileConnectionStore({ directory, protection, directoryMode = 0o700, fileMode = 0o600, now = () => Date.now(), env }) {
   if (typeof directory !== "string" || !path.isAbsolute(directory)) throw new TypeError("Use an absolute private runtime directory.");
   // readable-check: allow method-probe - input validation: the application passes its credential protection
   if (typeof protection?.seal !== "function" || typeof protection?.open !== "function") throw new TypeError("Credential protection is required.");
+  assertFileStoreAcknowledged(env);
   const root = path.resolve(directory);
   const storageError = () => new ConnectorError("connector_storage_invalid", "Connection state could not be read safely.", { statusCode: 500 });
 
@@ -93,4 +131,4 @@ function createFileConnectionStore({ directory, protection, directoryMode = 0o70
   return Object.freeze({ withConnection });
 }
 
-export { createFileConnectionStore };
+export { FILE_STORE_STAGING_OR_PRODUCTION_ACK_ENV_KEY, createFileConnectionStore };

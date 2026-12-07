@@ -40,6 +40,10 @@ Exports
 Exports
 - `PushFeature`
 
+### `src/server/pushPauses.js`
+Exports
+- `createPushPauses({ pushPauses })`
+
 ### `src/server/pushRoutes.js`
 Exports
 - `PUSH_PATHS`
@@ -53,7 +57,7 @@ Local functions
 
 ### `src/server/pushService.js`
 Exports
-- `createPush({ devices, settings, senders, vapidPublicKey, environment, logger, systemOptions, now, close })`
+- `createPush({ devices, settings, pauses, senders, vapidPublicKey, environment, logger, systemOptions, now, close })`
 Local functions
 - `deviceOf(device)`
 - `messageFor({ kind, title, body, hiddenBody, url, data, actions, badge, group, category, channel }, own)`
@@ -117,6 +121,7 @@ Exports
 ### `src/shared/pushResources.js`
 Exports
 - `pushDeviceResource`
+- `pushPauseResource`
 - `pushSettingsResource`
 
 ### migrations
@@ -128,6 +133,12 @@ Exports
 ### `migrations/push_devices_initial.cjs`
 Exports
 - None
+
+### `migrations/push_pauses.cjs`
+Exports
+- None
+Local functions
+- `createPauses(knex)`
 
 ### `migrations/push_settings_initial-collation.cjs`
 Exports

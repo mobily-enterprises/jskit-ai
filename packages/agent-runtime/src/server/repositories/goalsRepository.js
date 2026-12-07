@@ -89,14 +89,19 @@ export function createGoalsRepository({ goals, options }) {
     return change(id, { lease_until: null, round_at: now(), rounds, updated_at: now() });
   }
 
-  /** The goal's row once its round has started (one more round, none queued), or undefined when it is gone. */
+  /**
+   * The goal's row once its round has started (one more round), or undefined when it is gone. The round stays due under
+   * its lease until it ends (finishRound, handOver, retryLater, stopRounds): a round whose server dies is due again once
+   * that lease runs out, for any server, even when the server died before its reply saved a step.
+   */
   async function startRound(id, rounds) {
-    const current = await goals.patch(id, { rounds, round_at: null, updated_at: now() }, { ...options, missing: "skip" });
+    const current = await goals.patch(id, { rounds, updated_at: now() }, { ...options, missing: "skip" });
     return rowOf(AGENT_ROWS.goals, current ?? undefined);
   }
 
+  /** The round ended: its lease let go, and no round queued until the next is (queueRound). */
   function finishRound(id) {
-    return change(id, { lease_until: null, attempts: 0 });
+    return change(id, { lease_until: null, round_at: null, attempts: 0 });
   }
 
   /**

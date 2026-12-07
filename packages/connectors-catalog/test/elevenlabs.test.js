@@ -15,7 +15,7 @@ test("ElevenLabs returns playable audio and creates a consented voice clone with
     configuration: { schemaVersion: 1, registrations: {}, integrations: { voice: { provider: "elevenlabs", accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:ELEVENLABS_API_KEY" } } } },
     providers: [elevenlabsProvider], authorize: async owner => { if (deny) throw new Error("denied"); return owner; },
     resolveReference: async () => "fixture-voice-key",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, init) => {
       requests.push({ url: new URL(url), init }); assert.equal(new Headers(init.headers).get("xi-api-key"), "fixture-voice-key");
       if (fail) throw new Error("unknown provider outcome");

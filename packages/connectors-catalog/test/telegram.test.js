@@ -17,7 +17,7 @@ test("Telegram sends plain messages and polls without hidden acknowledgement or 
       authentication: { method: "api-key", secretRef: "env:TELEGRAM_BOT_TOKEN" }
     } } }, providers: [telegramProvider], authorize: async (owner) => owner,
     resolveReference: async () => "123456:fixture_token",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(7) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, options) => { requests.push({ url: new URL(url), options }); return Response.json(response, { status }); }
   });
   const identity = { context: { applicationId: "app", subjectId: "owner" }, integrationId: "forms" };

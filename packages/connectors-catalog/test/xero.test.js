@@ -31,7 +31,7 @@ async function fixture(t) {
       clientSecretRef: "env:XERO_SECRET", callbackUrlRef: "env:XERO_CALLBACK" } } },
     providers: [xeroProvider], authorize: async (owner) => { if (state.deny) throw new Error("Denied by host"); return owner; }, now: () => state.time,
     resolveReference: async (ref) => { if (ref === "env:XERO_CALLBACK") return callback; if (ref === "env:XERO_SECRET") return "fixture-client-secret"; throw new Error("Missing reference"); },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address));
       const headers = new Headers(init.headers);
@@ -89,7 +89,7 @@ test("Xero exchanges code with Basic authentication, discovers tenants and persi
     const value = await readFile(path.join(f.directory, file), "utf8");
     for (const secret of ["fixture-client-secret", "fixture-access-1", "fixture-refresh-1"]) assert.equal(value.includes(secret), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...f.options, store: createFileConnectionStore({ directory: f.directory, protection: f.protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...f.options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory: f.directory, protection: f.protection }) });
   assert.deepEqual(await restarted.status(input), { ...connected, callbackUrl: callback });
   assert.deepEqual(await restarted.invoke({ ...input, operation: "connections.list" }), [connection]);
   for (const owner of [{ ...context, applicationId: "other-app" }, { ...context, subjectId: "other-user" }]) {

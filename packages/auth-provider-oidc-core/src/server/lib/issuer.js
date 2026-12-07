@@ -98,19 +98,42 @@ function createIssuerClient({ config, store, logger, fetchImpl = globalThis.fetc
       throw unreachable(error, logger);
     }
     const metadata = registered.clientMetadata();
-    return store.insertClient({
+    const ours = {
       issuer: config.issuer,
       origin,
       clientId: metadata.client_id,
       clientSecret: metadata.client_secret || "",
       registrationAccessToken: metadata.registration_access_token || "",
       registrationClientUri: metadata.registration_client_uri || ""
-    });
+    };
+    const stored = await store.insertClient(ours);
+    if (stored.clientId !== ours.clientId) await deleteRegistration(ours);
+    return stored;
+  }
+
+  /**
+   * Deletes a client this server registered after another server of the app stored its own for the same address
+   * (RFC 7592), so the issuer is not left with a client nobody uses. A failure is logged: the stored client still
+   * signs in.
+   */
+  async function deleteRegistration(clientRecord) {
+    if (!clientRecord.registrationClientUri || !clientRecord.registrationAccessToken) return;
+    try {
+      const response = await fetchImpl(clientRecord.registrationClientUri, {
+        method: "DELETE",
+        headers: { authorization: `Bearer ${clientRecord.registrationAccessToken}` }
+      });
+      if (!response.ok) throw new Error(`The issuer answered ${response.status}.`);
+    } catch (error) {
+      logger.warn({ err: error, clientId: clientRecord.clientId }, "OIDC issuer did not delete a client registered twice.");
+    }
   }
 
   /**
    * The client this app uses at `origin`, registered on first use. An address
-   * still waiting for approval signs in to the hub's own waiting page.
+   * still waiting for approval signs in to the hub's own waiting page. Two
+   * servers meeting an address's first sign-in at once may each register; the
+   * client stored first is the one both use, and the other is deleted.
    */
   async function clientFor(origin, { appName = "App" } = {}) {
     if (config.setupProblem) throw new AppError(503, config.setupProblem, { code: config.setupProblemCode });

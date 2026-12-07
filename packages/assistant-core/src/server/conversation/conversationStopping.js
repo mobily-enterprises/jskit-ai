@@ -3,7 +3,7 @@ import { conversationStop, stopReason } from "./conversationRefusals.js";
 
 /** @typedef {import("./conversationEntries.js").ConversationEntry} ConversationEntry */
 
-// The newest messages cancelled in one open conversation, refused if sent again.
+// The newest messages cancelled in one conversation, refused if sent again.
 const MAX_CANCELLED_MESSAGES = 100;
 
 /**
@@ -61,9 +61,11 @@ function createConversationStopping({ storage, entries, events, delivery }) {
   /**
    * Cancel of one message in a runtime-owned conversation never waits for the conversation queue.
    * The message is recorded as cancelled at once, so a send of it still queued, or arriving later,
-   * is refused as not sent; its own submission stops, ending any turn it started. Its unconfirmed
-   * request or pending native attempt is discarded afterwards, in queue order. A message already
-   * accepted stays history.
+   * is refused as not sent; its own submission stops, ending any turn it started. A conversation the
+   * runtime stores also saves it with its runtime state (cancelledMessageIds, the newest
+   * MAX_CANCELLED_MESSAGES), so a send through another server sharing that storage is refused too.
+   * Its unconfirmed request or pending native attempt is discarded afterwards, in queue order. A
+   * message already accepted stays history.
    * @param {ConversationEntry} entry
    * @param {object} context
    * @param {string} messageId
@@ -73,6 +75,12 @@ function createConversationStopping({ storage, entries, events, delivery }) {
     entry.cancelledMessages.delete(messageId);
     entry.cancelledMessages.add(messageId);
     if (entry.cancelledMessages.size > MAX_CANCELLED_MESSAGES) entry.cancelledMessages.delete(entry.cancelledMessages.values().next().value);
+    if (!entry.conversation) await storage.write(entry.id, async transaction => {
+      const metadata = await transaction.readMetadata();
+      const earlier = (metadata.runtime.cancelledMessageIds || []).filter(id => id !== messageId);
+      metadata.runtime.cancelledMessageIds = [...earlier, messageId].slice(-MAX_CANCELLED_MESSAGES);
+      await transaction.writeMetadata(metadata);
+    });
     const interrupted = Boolean(entry.active?.requests.has(messageId));
     if (interrupted) await stop(entry, context, undefined, representation);
     void serial(entry, async () => {

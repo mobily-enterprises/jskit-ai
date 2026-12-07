@@ -13,7 +13,7 @@ itself, and why it works as it does, is in `@jskit-ai/agent`'s README.
 | Goals: a long job carries on by itself in rounds until it's complete, blocked or at a limit | `createGoals`, `goalTools`, `roundPrompt` | `agent_goals` |
 | Summaries between turns, in the background, claimed by one server | `createSummaries` | `agent_summaries`, `agent_summary_queue` |
 | A to-do card in the chat and private job notes, both in the state note at every turn | `planningTools`, `planningNotes` | the app's messages and conversations, through its `planning` store |
-| Commands in the workspace; one still running carries on in the background, its whole output a file | `createCommands`, `commandTools` | `agent_commands` |
+| Commands in the workspace; one still running carries on in the background, its whole output kept in the app's storage | `createCommands`, `commandTools` | `agent_commands` |
 | Where commands run: gVisor (`runsc`), or a local process for development | `gvisorExecutor`, `localExecutor` | — |
 | Files: list, find, search, read in parts, write and edit, never outside the workspace | `fileTools`, `inWorkspace` | — |
 | Asking the person: a card with answers to pick from, or in the reply where the chat shows no cards | `askTools`, `askInReplyTools` | — |
@@ -44,7 +44,8 @@ const agent = { resources, systemContext }; // the owning feature's handles and 
 const runs = createRuns(agent);
 const goals = createGoals({ ...agent, runs, notices, find, respond, claim: (row) => runs.claim(row.id), record });
 const summaries = createSummaries({ ...agent, model, app: "the app", history, notices });
-const commands = createCommands({ ...agent, executor: gvisorExecutor() });
+// storage: the app's runtime.storage, where a command's full output is kept for every server.
+const commands = createCommands({ ...agent, executor: gvisorExecutor(), storage });
 ```
 
 Each factory checks what it is given before it builds anything: one called the earlier way, with a

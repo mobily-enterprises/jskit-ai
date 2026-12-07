@@ -23,7 +23,7 @@ async function fixture(t) {
     clientSecretRef: "env:TIKTOK_SECRET", callbackUrlRef: "env:TIKTOK_CALLBACK" } } };
   const state = { time: Date.now(), calls: [], grants: 0, response: profile, scope: scopes.join(","),
     status: 200, tokenStatus: 200, tokenOverrides: {}, deny: false, stall: false };
-  const options = { configuration, providers: [provider], store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+  const options = { configuration, providers: [provider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     authorize: async (owner) => { if (state.deny) throw new Error("Host denied"); return owner; },
     resolveReference: async (ref) => ref === "env:TIKTOK_CALLBACK" ? callback : "fixture-client-secret",
     fetchImpl: async (address, init) => {
@@ -98,7 +98,7 @@ test("TikTok sends client_key and comma scopes, verifies the account and persist
     const text = await readFile(path.join(directory, name), "utf8");
     for (const secret of ["fixture-client-secret", "fixture-access-1", "fixture-refresh-1"]) assert.equal(text.includes(secret), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.invoke({ ...input, operation: "profile.read" }), profile);
   for (const owner of [{ ...context, applicationId: "another-app" }, { ...context, subjectId: "another-user" }]) {
     await assert.rejects(restarted.invoke({ ...input, context: owner, operation: "profile.read" }), { code: "connector_reconnect_required" });

@@ -188,6 +188,20 @@ function createTranscriptService({ conversationsRepository, messagesRepository }
     });
   }
 
+  /**
+   * The conversation as its actor sees it on the surface and workspace (their own, or any of a shared workspace's),
+   * or null for any other.
+   */
+  async function findConversationForUser(assistantSurface, workspace, user, conversationId) {
+    const resolvedAssistantSurface = requireAssistantSurface(assistantSurface);
+    return conversationsRepository.findByIdForActorScope(conversationId, {
+      workspaceId: resolveExpectedWorkspaceId(resolvedAssistantSurface, workspace),
+      actorUserId: resolveActorUserId(user, { required: true }),
+      surfaceId: resolvedAssistantSurface.targetSurfaceId,
+      shared: resolvedAssistantSurface.sharedConversations
+    });
+  }
+
   async function listConversationsForUser(assistantSurface, workspace, user, query = {}) {
     const resolvedAssistantSurface = requireAssistantSurface(assistantSurface);
     const workspaceId = resolveExpectedWorkspaceId(resolvedAssistantSurface, workspace);
@@ -281,6 +295,7 @@ function createTranscriptService({ conversationsRepository, messagesRepository }
   return Object.freeze({
     createConversationForTurn,
     completeConversation,
+    findConversationForUser,
     listConversationsForUser,
     getConversationMessagesForUser
   });

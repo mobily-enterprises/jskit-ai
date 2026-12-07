@@ -20,7 +20,7 @@ test("Calendly web OAuth uses Basic and PKCE, persists rotating refresh tokens a
       calendar: { provider: "calendly", accountMode: "shared", scopes: ["users:read", "event_types:read"], authentication: { method: "oauth2", registrationRef: "calendar" } },
       personal: { provider: "calendly", accountMode: "shared", scopes: ["users:read", "event_types:read"], authentication: { method: "api-key", secretRef: "env:TOKEN" } }
     } }, providers: [calendlyProvider], authorize: async owner => owner,
-    store: createFileConnectionStore({ directory, protection }), now: () => time,
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => time,
     resolveReference: async ref => ref === "env:CALLBACK" ? callback : ref === "env:TOKEN" ? "personal" : "secret",
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)), headers = new Headers(init.headers);
@@ -68,7 +68,7 @@ test("Calendly web OAuth uses Basic and PKCE, persists rotating refresh tokens a
   time += 40_000;
   await Promise.all([service.invoke({ ...input, operation: "profile.read" }), service.invoke({ ...input, operation: "profile.read" })]);
   assert.equal(exchanges, 2);
-  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   time += 40_000;
   await restarted.invoke({ ...input, operation: "profile.read" });
   assert.equal(exchanges, 3);
@@ -93,7 +93,7 @@ test("Calendly scheduling retains booking details, scopes, pagination and explic
   const service = createConnectionService({ appEnv: "production", configuration: { schemaVersion: 1, registrations: {}, integrations: {
     calendar: { provider: "calendly", accountMode: "shared", scopes: ["users:read", "event_types:read", "availability:read", "scheduled_events:read", "scheduled_events:write", "scheduling_links:write"], authentication: { method: "api-key", secretRef: "env:CALENDLY_API_KEY" } }
   } }, providers: [calendlyProvider], authorize: async context => { if (state.deny) throw new Error("denied"); return context; }, resolveReference: async () => "fixture-token",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(6) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(6) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, init) => { requests.push({ url: new URL(url), init }); if (state.fail) throw new Error("uncertain booking");
       return state.response === null ? new Response(null, { status: 204 }) : Response.json(state.response, { status: state.status }); }
   });

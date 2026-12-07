@@ -26,7 +26,7 @@ async function fixture(t, scopes = profile.token_scope) {
     } },
     providers: [wordpressComProvider], authorize: async (owner) => owner,
     resolveReference: async (ref) => ref === "env:WP_CALLBACK" ? callback : "fixture-client-secret",
-    store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     async fetchImpl(address, init) {
       const url = new URL(String(address));
       requests.push({ url, init, headers: new Headers(init.headers) });
@@ -79,7 +79,7 @@ test("WordPress.com verifies the issued client and scope grant, persists private
     const file = await readFile(path.join(directory, name), "utf8");
     for (const secret of ["fixture-client-secret", "fixture-access-token", "fixture-code"]) assert.equal(file.includes(secret), false);
   }
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), { ...connected, callbackUrl: callback });
   // No expiry or refresh token is documented in this code-exchange response.
   state.time += 1000 * 60 * 60 * 24 * 90;

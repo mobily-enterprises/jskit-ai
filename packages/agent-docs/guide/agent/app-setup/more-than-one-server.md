@@ -81,9 +81,13 @@ long-polling; see [WebSocket only](/guide/app-extras/realtime#websocket-only)),
 so the load balancer needs no sticky sessions for it, only to pass WebSocket
 upgrades on `/socket.io`.
 
-An assistant conversation's live progress reaches only the browsers connected
-to the copy running its turn, with or without Redis; a browser on another copy
-sees the saved conversation when it opens it again.
+With the database-backed assistant, the person who sent a message reads its
+answer live on their own request, and the other members of a shared
+conversation are told through realtime, on every copy, when it changes, and
+read it again. A conversation an application supplies through
+`assistant.conversations` streams its live progress only to the browsers
+subscribed through the copy running its turn; a browser on another copy sees
+the saved conversation when it opens it again.
 
 ## Sign-in sessions
 
@@ -92,6 +96,19 @@ sees the saved conversation when it opens it again.
   revocation holds on all of them. Without that package, they are files in
   `AUTH_LOCAL_STORE_DIR` (`.jskit/auth`) on each machine, which several copies
   cannot share, not even on a shared folder: its lock assumes one machine.
+- The accounts hub (`@jskit-ai/oidc-issuer-core`) runs on any number of
+  copies sharing its database: an authorization code or refresh token is
+  redeemed once across them (a second redemption answers `invalid_grant` and
+  revokes its grant), every copy publishes a signing key from the first
+  request after another copy rotates it, the database keeps one active signing
+  key, and its limits count every copy's hits. Apps signing in with
+  `@jskit-ai/auth-provider-oidc-core` keep one client per issuer and address:
+  of two copies registering at once, the later deletes its registration.
+- Local sign-in creates the first account in the transaction that decides it
+  is the first (`users.createFirst`, guarded by the unique
+  `auth_local_users.first_account`), so of two copies registering the first
+  account at once exactly one becomes the owner. A one-time link is used only by
+  the delete that removed its row; the other answers as a used link.
 - OIDC sign-in keeps sessions in the database, and Supabase sign-in in the
   browser's cookies; both work on any copy.
 - Every copy needs the same `AUTH_LOCAL_SESSION_SECRET`,
@@ -134,13 +151,41 @@ sees the saved conversation when it opens it again.
   synchronised. An application without a database counts in each copy's
   memory, so N copies allow up to N times each limit. Local sign-in's wait for
   an account after repeated failures is kept in the database too.
-- An assistant conversation's one-turn-at-a-time check, steer and stop act on
-  the copy running the turn. Sent to another copy, a second message is not
-  refused and a stop does not stop the turn. This is a gap JSKIT has yet to
-  close.
-- `@jskit-ai/agent-runtime` writes command output under the system's temporary
-  folder, so another copy cannot read a command's full output; point
-  `createCommands`' `outputDir` at a folder every copy shares.
+- With the database-backed assistant (`AssistantStoreFeature`), a conversation
+  runs one turn at a time across every copy: a turn holds its conversation's
+  lease in the `assistant_turn_leases` table, which its migration creates, and
+  its copy renews it every second. A message that reaches another copy while a
+  turn runs waits for it, or stops it and is answered after it on a surface
+  that interrupts; a Stop on any copy stops the running turn within a second,
+  and the messages waiting behind it. A turn whose copy stopped is failed 15
+  seconds after its last renewal, when the next message or Stop takes its
+  lease over. An application that supplies its own `assistant.conversations`
+  keeps the running turn, steer and stop in the memory of the copy running the
+  turn: a gap JSKIT has yet to close. Local engines (Claude, Codex, OpenCode)
+  run a process on one machine, so their conversations are bound to the host
+  running that process.
+- `@jskit-ai/agent-runtime` saves a command's cut output in `runtime.storage`
+  (pass it as `createCommands`' `storage`), so `read_command_output` and later
+  commands read it on any copy. `check_command` shows a command's status and
+  exit code from any copy. The command itself, its timeout and stopping it stay
+  on the copy that started it, since a running process cannot move; when that
+  copy stops, its commands stop, and `check_command` on any copy reports them
+  stopped.
+- `@jskit-ai/push-core` keeps what Apple, Google and browsers' push services
+  say about the app's sends in the database. A copy told to slow down (429 or
+  503 with its wait) writes the wait to `push_pauses`, one row per kind, and
+  every copy holds that kind's sends until it ends, because the service counts
+  the app's key or project whichever copy sends. A device's failure count is
+  added in the database (`failures = failures + 1`), so failures on two copies
+  at once both count.
+- Connector tokens and OAuth connect attempts: `createFileConnectionStore`
+  (`@jskit-ai/connectors-core/server/file-storage`) keeps them in a folder on
+  one machine, so with `APP_ENV` staging or production it refuses to start
+  unless `JSKIT_CONNECTORS_FILE_STORE_STAGING_OR_PRODUCTION_ACK=true`, which
+  says the app runs as one server, or the folder is shared on a file system
+  with atomic `mkdir` and `rename` and synchronised clocks. Several copies use
+  `createConnectionStoreFeature({ protection })` (the Knex store), which locks
+  each connection's row in the shared database.
 
 ## Scheduled work
 
@@ -148,7 +193,11 @@ Work the app runs on a timer inside its own process, with `setInterval` or a
 cron library, runs once in every copy. Make each run take a lock before it
 works, as `@jskit-ai/agent-runtime`'s goal, run and summary loops do: one copy
 claims a lease row with a conditional update, and the others find it taken
-and skip. Work that only deletes expired rows can run in every copy, as the
+and skip. Keep the work marked due while a lease holds it, and clear that mark
+only once the work has ended: if the copy holding the lease dies, the lease
+runs out and another copy claims the work, as `@jskit-ai/agent-runtime`'s goal
+rounds are. Work that clears its due mark as it starts is left with nothing to
+pick it up when its copy dies. Work that only deletes expired rows can run in every copy, as the
 OIDC hub's upkeep does.
 
 ## Migrations

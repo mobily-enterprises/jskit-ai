@@ -161,6 +161,7 @@ test("a database the released migrations left half-migrated recovers on the next
     "auth_local_db_used_passes.cjs",
     "auth_local_db_users_disabled_message.cjs",
     "auth_local_db_users_email_verified.cjs",
+    "auth_local_db_users_first_account.cjs",
     "auth_local_db_users_pending_email.cjs"
   ].sort());
   assert.equal((await collations(knex)).auth_local_used_passes, OTHER_DEFAULT);

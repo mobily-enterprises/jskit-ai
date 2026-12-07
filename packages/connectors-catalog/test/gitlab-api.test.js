@@ -20,7 +20,7 @@ for (const perUser of [false, true]) test(`GitLab OAuth ${perUser ? "per-user no
       gitlab: { provider: "gitlab-api", settings: { instanceUrl: "https://gitlab.example.test" }, accountMode: perUser ? "per-user" : "shared", scopes: ["read_user", "read_api"], authentication: { method: "oauth2", registrationRef: "gitlab" } },
       personal: { provider: "gitlab-api", settings: { instanceUrl: "https://gitlab.example.test" }, accountMode: "shared", scopes: ["read_user", "read_api"], authentication: { method: "api-key", secretRef: "env:TOKEN" } }
     } }, providers: [gitlabApiProvider], authorize: async owner => owner,
-    store: createFileConnectionStore({ directory, protection }), now: () => time,
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => time,
     resolveReference: async ref => ref === "env:CALLBACK" ? callback : ref === "env:TOKEN" ? "personal" : "secret",
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)), headers = new Headers(init.headers);
@@ -73,7 +73,7 @@ for (const perUser of [false, true]) test(`GitLab OAuth ${perUser ? "per-user no
   time += 40_000;
   await Promise.all([service.invoke({ ...input, operation: "profile.read" }), service.invoke({ ...input, operation: "profile.read" })]);
   assert.equal(exchanges, perUser ? 1 : 2);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   time += 40_000;
   await restarted.invoke({ ...input, operation: "profile.read" });
   assert.equal(exchanges, perUser ? 1 : 3);
@@ -108,7 +108,7 @@ test("GitLab project paths, content and issue/MR writes use the selected host wi
     appEnv: "test",
     configuration: { schemaVersion: 1, registrations: {}, integrations: { gitlab: { provider: "gitlab-api", settings: { instanceUrl: "https://code.example.test" }, accountMode: "shared", scopes: [], authentication: { method: "api-key", secretRef: "env:GITLAB_TOKEN" } } } },
     providers: [gitlabApiProvider], authorize: async owner => owner, resolveReference: async () => "private-token",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(8) }, activeKeyId: "current" }) }),
     fetchImpl: async (url, init) => {
       const parsed = new URL(url); requests.push({ url: parsed, init });
       assert.equal(parsed.origin, "https://code.example.test");

@@ -29,7 +29,7 @@ async function fixture(t, spec) {
     configuration: { schemaVersion: 1, registrations: {}, integrations: { assistant: {
       provider: spec.provider.id, accountMode: "assistant", scopes: [],
       authentication: { method: "api-key", secretRef: "env:MCP_TOKEN" }, ...(spec.settings ? { settings: spec.settings } : {})
-    } } }, providers: [spec.provider], store: createFileConnectionStore({ directory, protection }),
+    } } }, providers: [spec.provider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     resolveReference: async (reference) => { assert.equal(reference, "env:MCP_TOKEN"); return state.token; },
     authorize: async (owner, request) => {
       policy.push(structuredClone(request));
@@ -78,7 +78,7 @@ for (const spec of cases) {
       if (request.message?.method !== "initialize") assert.equal(request.headers.get("mcp-session-id"), "fixture-session");
     }
     assert.deepEqual(requests[0].message.params.capabilities, {}, "No sampling, elicitation or local resources are granted.");
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     state.token = "rotated-fixture-token";
     assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list", input: { cursor: "opaque+/=cursor" } }), state.list);
     assert.equal(requests.findLast(({ message }) => message?.method === "tools/list").message.params.cursor, "opaque+/=cursor");

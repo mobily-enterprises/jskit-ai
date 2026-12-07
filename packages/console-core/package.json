@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/console-core",
-  "version": "0.2.106",
+  "version": "0.2.107",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@jskit-ai/resource-core": "0.1.244",
-    "@jskit-ai/users-core": "0.2.106",
+    "@jskit-ai/users-core": "0.2.107",
     "json-rest-schema": "^1.0.20"
   },
   "description": "Console runtime: console settings schema, bootstrap flags, actions, and HTTP routes.",
@@ -98,7 +98,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.63",
+    "@jskit-ai/auth-core": "0.2.64",
     "@jskit-ai/database-runtime": "0.1.312",
     "@jskit-ai/http-runtime": "0.2.56",
     "@jskit-ai/kernel": "0.2.53",

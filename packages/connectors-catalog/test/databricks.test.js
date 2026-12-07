@@ -33,7 +33,7 @@ async function fixture(t, grantType = "authorization_code", workspaceUrl = "http
       assert.equal(reference, "env:DATABRICKS_CALLBACK");
       return callback;
     },
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(6) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(6) }, activeKeyId: "current" }) }),
     fetchImpl: async (address, init) => {
       const url = new URL(String(address)); requests.push({ url, init });
       assert.equal(url.origin, new URL(workspaceUrl).origin);

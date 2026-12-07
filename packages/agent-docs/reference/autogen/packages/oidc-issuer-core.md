@@ -249,6 +249,12 @@ Exports
 Exports
 - None
 
+### `migrations/oidc_issuer_one_active_key.cjs`
+Exports
+- None
+Local functions
+- `RETIRE_GRACE_MS(3600 + 3600) * 1000; exports.up = async function up(knex) { if (!(await knex.schema.hasColumn(SIGNING_KEYS, "active_slot"))) { await knex.schema.alterTable(SIGNING_KEYS, (table)`
+
 ### patterns
 
 ### `patterns/accounts-hub/example/server/hubPaths.js`

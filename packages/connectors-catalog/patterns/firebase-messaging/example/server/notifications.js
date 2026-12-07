@@ -24,7 +24,7 @@ export async function openNotificationConnections({
   const protection = createCredentialProtection({
     keys: { current: credentialKey }, activeKeyId: "current"
   });
-  const store = createFileConnectionStore({ directory: runtimeDirectory, protection });
+  const store = createFileConnectionStore({ env: environment, directory: runtimeDirectory, protection });
   return createConnectionService({ configuration, providers, store,
     resolveReference: createEnvironmentReferenceResolver(environment),
     authorize: authorizeConnectionOperation,

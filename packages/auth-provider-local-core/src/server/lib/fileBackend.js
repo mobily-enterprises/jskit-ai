@@ -214,122 +214,129 @@ function createTx(state, touched) {
     touched.add(name);
   }
 
-  return Object.freeze({
-    users: Object.freeze({
-      async create(input) {
-        if (state.users.some((user) => user.id === input.id || user.email === input.email)) {
-          throw new ConflictError("An account with this id or email already exists.", { code: "auth.local.accounts.exists" });
-        }
-        const user = {
-          ...clone(input),
-          createdAt: input.createdAt || nowIso(),
-          updatedAt: input.updatedAt || nowIso(),
-          disabled: input.disabled === true,
-          pendingEmail: input.pendingEmail || "",
-          passwordChangedAt: input.passwordChangedAt || "",
-          emailChangedAt: input.emailChangedAt || "",
-          emailVerifiedAt: input.emailVerifiedAt || ""
-        };
-        state.users.push(user);
-        mark("users");
-        return clone(user);
-      },
-      async findById(userId) {
-        return clone(state.users.find((user) => user.id === userId) || null);
-      },
-      // Deletes the account and everything that belongs to it: sessions and app tokens, recovery links, linked
-      // identities, its second factor, and the sign-in failures and pending registrations of its email.
-      async delete(userId) {
-        const user = state.users.find((entry) => entry.id === userId);
-        if (!user) {
-          return false;
-        }
-        state.users = state.users.filter((entry) => entry.id !== userId);
-        state.sessions = state.sessions.filter((entry) => entry.userId !== userId);
-        state.recovery = state.recovery.filter((entry) => entry.userId !== userId);
-        state.identities = state.identities.filter((entry) => entry.userId !== userId);
-        state.secondFactors = state.secondFactors.filter((entry) => entry.userId !== userId);
-        state.signInFailures = state.signInFailures.filter((entry) => entry.email !== user.email);
-        state.registrations = state.registrations.filter((entry) => entry.email !== user.email);
-        for (const name of ["users", "sessions", "recovery", "identities", "secondFactors", "signInFailures", "registrations"]) {
-          mark(name);
-        }
-        return true;
-      },
-      async findByEmail(email) {
-        return clone(state.users.find((user) => user.email === email) || null);
-      },
-      async findAllByEmail(email) {
-        return state.users.filter((user) => user.email === email).map(clone);
-      },
-      async hasAny() {
-        return state.users.length > 0;
-      },
-      async updatePassword(userId, passwordRecord) {
-        const user = state.users.find((entry) => entry.id === userId);
-        if (!user) {
-          return null;
-        }
-        user.password = clone(passwordRecord);
-        // A reset and a change alike: the password changed now.
-        user.passwordChangedAt = nowIso();
-        user.updatedAt = user.passwordChangedAt;
-        mark("users");
-        return clone(user);
-      },
-      async updateProfile(userId, updates = {}) {
-        const user = state.users.find((entry) => entry.id === userId);
-        if (!user) {
-          return null;
-        }
-        if (typeof updates.displayName === "string") {
-          user.displayName = updates.displayName;
-        }
-        user.updatedAt = nowIso();
-        mark("users");
-        return clone(user);
-      },
-      // Using an emailed link proves the account owns its email address; the first proof is kept.
-      async markEmailVerified(userId) {
-        const user = state.users.find((entry) => entry.id === userId);
-        if (!user) {
-          return null;
-        }
-        if (!user.emailVerifiedAt) {
-          user.emailVerifiedAt = nowIso();
-          user.updatedAt = user.emailVerifiedAt;
-          mark("users");
-        }
-        return clone(user);
-      },
-      async updatePendingEmail(userId, pendingEmail) {
-        const user = state.users.find((entry) => entry.id === userId);
-        if (!user) {
-          return null;
-        }
-        user.pendingEmail = String(pendingEmail || "");
-        user.updatedAt = nowIso();
-        mark("users");
-        return clone(user);
-      },
-      async updateEmail(userId, email) {
-        const user = state.users.find((entry) => entry.id === userId);
-        if (!user) {
-          return null;
-        }
-        if (state.users.some((entry) => entry.id !== userId && entry.email === email)) {
-          throw new ConflictError("An account with this id or email already exists.", { code: "auth.local.accounts.exists" });
-        }
-        user.email = email;
-        user.pendingEmail = "";
-        user.emailChangedAt = nowIso();
-        // The change is confirmed by its emailed link, which proves the new address.
-        user.emailVerifiedAt = user.emailChangedAt;
-        user.updatedAt = user.emailChangedAt;
-        mark("users");
-        return clone(user);
+  const users = Object.freeze({
+    // The store's lock holds every record until the transaction ends, so of two first accounts at once only one finds
+    // no account.
+    async createFirst(input) {
+      return state.users.length > 0 ? null : users.create(input);
+    },
+    async create(input) {
+      if (state.users.some((user) => user.id === input.id || user.email === input.email)) {
+        throw new ConflictError("An account with this id or email already exists.", { code: "auth.local.accounts.exists" });
       }
-    }),
+      const user = {
+        ...clone(input),
+        createdAt: input.createdAt || nowIso(),
+        updatedAt: input.updatedAt || nowIso(),
+        disabled: input.disabled === true,
+        pendingEmail: input.pendingEmail || "",
+        passwordChangedAt: input.passwordChangedAt || "",
+        emailChangedAt: input.emailChangedAt || "",
+        emailVerifiedAt: input.emailVerifiedAt || ""
+      };
+      state.users.push(user);
+      mark("users");
+      return clone(user);
+    },
+    async findById(userId) {
+      return clone(state.users.find((user) => user.id === userId) || null);
+    },
+    // Deletes the account and everything that belongs to it: sessions and app tokens, recovery links, linked
+    // identities, its second factor, and the sign-in failures and pending registrations of its email.
+    async delete(userId) {
+      const user = state.users.find((entry) => entry.id === userId);
+      if (!user) {
+        return false;
+      }
+      state.users = state.users.filter((entry) => entry.id !== userId);
+      state.sessions = state.sessions.filter((entry) => entry.userId !== userId);
+      state.recovery = state.recovery.filter((entry) => entry.userId !== userId);
+      state.identities = state.identities.filter((entry) => entry.userId !== userId);
+      state.secondFactors = state.secondFactors.filter((entry) => entry.userId !== userId);
+      state.signInFailures = state.signInFailures.filter((entry) => entry.email !== user.email);
+      state.registrations = state.registrations.filter((entry) => entry.email !== user.email);
+      for (const name of ["users", "sessions", "recovery", "identities", "secondFactors", "signInFailures", "registrations"]) {
+        mark(name);
+      }
+      return true;
+    },
+    async findByEmail(email) {
+      return clone(state.users.find((user) => user.email === email) || null);
+    },
+    async findAllByEmail(email) {
+      return state.users.filter((user) => user.email === email).map(clone);
+    },
+    async hasAny() {
+      return state.users.length > 0;
+    },
+    async updatePassword(userId, passwordRecord) {
+      const user = state.users.find((entry) => entry.id === userId);
+      if (!user) {
+        return null;
+      }
+      user.password = clone(passwordRecord);
+      // A reset and a change alike: the password changed now.
+      user.passwordChangedAt = nowIso();
+      user.updatedAt = user.passwordChangedAt;
+      mark("users");
+      return clone(user);
+    },
+    async updateProfile(userId, updates = {}) {
+      const user = state.users.find((entry) => entry.id === userId);
+      if (!user) {
+        return null;
+      }
+      if (typeof updates.displayName === "string") {
+        user.displayName = updates.displayName;
+      }
+      user.updatedAt = nowIso();
+      mark("users");
+      return clone(user);
+    },
+    // Using an emailed link proves the account owns its email address; the first proof is kept.
+    async markEmailVerified(userId) {
+      const user = state.users.find((entry) => entry.id === userId);
+      if (!user) {
+        return null;
+      }
+      if (!user.emailVerifiedAt) {
+        user.emailVerifiedAt = nowIso();
+        user.updatedAt = user.emailVerifiedAt;
+        mark("users");
+      }
+      return clone(user);
+    },
+    async updatePendingEmail(userId, pendingEmail) {
+      const user = state.users.find((entry) => entry.id === userId);
+      if (!user) {
+        return null;
+      }
+      user.pendingEmail = String(pendingEmail || "");
+      user.updatedAt = nowIso();
+      mark("users");
+      return clone(user);
+    },
+    async updateEmail(userId, email) {
+      const user = state.users.find((entry) => entry.id === userId);
+      if (!user) {
+        return null;
+      }
+      if (state.users.some((entry) => entry.id !== userId && entry.email === email)) {
+        throw new ConflictError("An account with this id or email already exists.", { code: "auth.local.accounts.exists" });
+      }
+      user.email = email;
+      user.pendingEmail = "";
+      user.emailChangedAt = nowIso();
+      // The change is confirmed by its emailed link, which proves the new address.
+      user.emailVerifiedAt = user.emailChangedAt;
+      user.updatedAt = user.emailChangedAt;
+      mark("users");
+      return clone(user);
+    }
+  });
+
+  return Object.freeze({
+    users,
     sessions: Object.freeze({
       async create(input) {
         const session = {

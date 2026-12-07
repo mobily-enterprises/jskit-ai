@@ -15,6 +15,7 @@ import signInTicketsMigration from "../../migrations/auth_local_db_sign_in_ticke
 import usedPassesMigration from "../../migrations/auth_local_db_used_passes.cjs";
 import disabledMessageMigration from "../../migrations/auth_local_db_users_disabled_message.cjs";
 import emailVerifiedMigration from "../../migrations/auth_local_db_users_email_verified.cjs";
+import firstAccountMigration from "../../migrations/auth_local_db_users_first_account.cjs";
 import pendingEmailMigration from "../../migrations/auth_local_db_users_pending_email.cjs";
 import secondFactorsMigration from "../../migrations/auth_local_db_users_second_factors.cjs";
 import { AuthLocalDatabaseBackendProvider } from "../../src/server/providers/AuthLocalDatabaseBackendProvider.js";
@@ -33,6 +34,7 @@ const LOCAL_AUTH_MIGRATIONS = Object.freeze([
   usedPassesMigration,
   disabledMessageMigration,
   emailVerifiedMigration,
+  firstAccountMigration,
   pendingEmailMigration,
   secondFactorsMigration
 ]);

@@ -1,13 +1,22 @@
+import { readdir } from "node:fs/promises";
+import { createRequire } from "node:module";
 import Fastify from "fastify";
 import createKnex from "knex";
 import { freePort } from "../../../../tooling/testUtils/ports.mjs";
 import { createOidcIssuer } from "../../src/server/issuer.js";
 
-const migration = (await import("../../migrations/oidc_issuer_initial.cjs")).default;
+const MIGRATIONS_DIRECTORY = new URL("../../migrations/", import.meta.url);
+const require = createRequire(import.meta.url);
 
 const REGISTRATION_TOKEN = "test-registration-token-0123456789abcdef";
 const OWNER_EMAIL = "owner@example.test";
 const silentLogger = { info() {}, warn(...args) { if (process.env.HUB_TEST_DEBUG) console.warn(...args); }, error(...args) { if (process.env.HUB_TEST_DEBUG) console.error(...args); }, debug() {} };
+
+/** Runs every migration of the package in the order Knex runs them, as `npm run db:migrate` does. */
+async function migrateHub(knex) {
+  const names = (await readdir(MIGRATIONS_DIRECTORY)).filter((name) => name.endsWith(".cjs")).sort();
+  for (const name of names) await require(new URL(name, MIGRATIONS_DIRECTORY).pathname).up(knex);
+}
 
 async function createDatabase() {
   const knex = createKnex({
@@ -16,7 +25,7 @@ async function createDatabase() {
     useNullAsDefault: true,
     pool: { min: 1, max: 1 }
   });
-  await migration.up(knex);
+  await migrateHub(knex);
   return knex;
 }
 
@@ -95,4 +104,4 @@ async function startHub({ env = {}, knex = null, port = null, now, googleEndpoin
   };
 }
 
-export { OWNER_EMAIL, REGISTRATION_TOKEN, createDatabase, freePort, silentLogger, startHub };
+export { OWNER_EMAIL, REGISTRATION_TOKEN, createDatabase, freePort, migrateHub, silentLogger, startHub };

@@ -172,7 +172,7 @@ const protection = createCredentialProtection({
   keys: { current: Buffer.from(process.env.CONNECTOR_STORAGE_KEY, "base64") },
   activeKeyId: "current"
 });
-const store = createFileConnectionStore({ directory: process.env.CONNECTOR_STATE_DIRECTORY, protection });
+const store = createFileConnectionStore({ env: process.env, directory: process.env.CONNECTOR_STATE_DIRECTORY, protection });
 const connections = createConnectionService({
   configuration, providers, store,
   resolveReference: createEnvironmentReferenceResolver(process.env),

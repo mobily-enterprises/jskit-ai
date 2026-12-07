@@ -50,7 +50,7 @@ async function fixture(t, spec) {
       design: { provider: spec.provider.id, accountMode: "assistant", scopes: spec.scopes,
         authentication: { method: "oauth2", registrationRef: "client" }, ...(spec.settings ? { settings: spec.settings } : {}) }
     } },
-    providers: [spec.provider], store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+    providers: [spec.provider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     authorize: async (owner, request) => request.operation === "tools.call" &&
       (request.input.name !== spec.tool.name || JSON.stringify(request.input.arguments) !== JSON.stringify(spec.tool.arguments)) ? null : owner,
     resolveReference: async (ref) => ref === "env:DESIGN_SECRET" ? "fixture-client-secret" : callback,
@@ -105,7 +105,7 @@ for (const spec of cases) {
     assert.equal(grant.get("redirect_uri"), callback);
     assert(grant.get("code_verifier"));
     assert(!requests.some(({ message }) => message?.method === "tools/call"));
-    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+    const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
     state.time += 61_000;
     assert.deepEqual(await restarted.invoke({ ...input, operation: "tools.list", input: { cursor: "next-page" } }), state.list);
     const refresh = new URLSearchParams(requests.findLast(({ url }) => url === spec.tokenUrl).init.body);

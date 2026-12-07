@@ -25,7 +25,7 @@ async function fixture(t) {
       provider: "service-fixture", accountMode: "shared", scopes: ["send"],
       authentication: { method: "service-account", secretRef: "env:SERVICE_ACCOUNT" }, settings: { projectId: "project-1" }
     } } },
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }) }),
+    store: createFileConnectionStore({ directory, protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }), env: { APP_ENV: "test" } }),
     now: () => state.now, authorize: async (owner) => owner,
     resolveReference: async () => { state.resolutions++; return state.credential; },
     fetchImpl: async (url, init) => {
@@ -100,7 +100,7 @@ test("expiry renews once under the file lock across independent service instance
   const f = await fixture(t); await f.service.connectServiceAccount(input);
   f.state.now += 3_571_000;
   const second = createConnectionService({ appEnv: "test", ...f.options, store: createFileConnectionStore({ directory: f.directory,
-    protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }) }) });
+    protection: createCredentialProtection({ keys: { current: new Uint8Array(32).fill(5) }, activeKeyId: "current" }), env: { APP_ENV: "test" } }) });
   await Promise.all([f.service, second, f.service].map((service) => service.invoke({ ...input, operation: "check" })));
   assert.equal(f.state.grants.length, 2);
   for (const request of f.state.requests.slice(1)) assert.equal(new Headers(request.init.headers).get("authorization"), "Bearer fixture-token-2");

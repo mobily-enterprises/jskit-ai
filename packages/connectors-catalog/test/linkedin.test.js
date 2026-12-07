@@ -21,7 +21,7 @@ async function fixture(t) {
   registrations: { linkedin: { source: "own", clientId: "fixture-client", clientSecretRef: "env:LINKEDIN_SECRET", callbackUrlRef: "env:LINKEDIN_CALLBACK" } } };
   const state = { time: Date.now(), calls: [], grants: 0, response: { sub: "member-1", name: "Fixture Member" },
     scope: "openid profile email", status: 200, tokenStatus: 200, refresh: false, tokenOverrides: {}, deny: false, stall: false };
-  const options = { configuration, providers: [provider], store: createFileConnectionStore({ directory, protection }), now: () => state.time,
+  const options = { configuration, providers: [provider], store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }), now: () => state.time,
     authorize: async (owner) => { if (state.deny) throw new Error("Host denied"); return owner; },
     resolveReference: async (ref) => ref === "env:LINKEDIN_CALLBACK" ? callback : "fixture-client-secret",
     fetchImpl: async (address, init) => {
@@ -100,7 +100,7 @@ test("LinkedIn uses confidential Web OAuth, validates userinfo and persists only
     const text = await readFile(path.join(directory, name), "utf8");
     for (const secret of ["fixture-client-secret", "fixture-access-1", "unused-identity-token"]) assert.equal(text.includes(secret), false);
   }
-  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.invoke({ ...input, operation: "profile.read" }), state.response);
   state.response = { sub: "member-1", email: "member@example.test", email_verified: false };
   assert.deepEqual(await restarted.invoke({ ...input, operation: "profile.read" }), state.response);

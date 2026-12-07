@@ -55,7 +55,7 @@ async function fixture(t, settings = {}) {
   }, registrations: {}, extensions: { fromCli: true } };
   const options = { configuration, providers: [provider], authorize: async (owner) => { if (state.deny) throw new Error("Host denied"); return owner; },
     resolveReference: async (ref) => { assert.equal(ref, "env:WIX_KEY"); return state.key; },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
       if (state.stall) return new Promise((resolve, reject) => {
@@ -97,7 +97,7 @@ test("Wix verifies with account headers, encrypts its file grant and resolves ro
   assert.deepEqual(JSON.parse(first.init.body), { query: { cursorPaging: { limit: 20 } } });
   for (const name of await readdir(directory)) assert.equal((await readFile(path.join(directory, name), "utf8")).includes(state.key), false);
   state.key = "rotated-wix-key";
-  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "production", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.equal((await restarted.status(input)).status, "reconnect-required");
   assert.deepEqual(await restarted.invoke({ ...input, operation: "sites.list" }), sites);
   assert.equal(requests.at(-1).headers.get("authorization"), state.key);

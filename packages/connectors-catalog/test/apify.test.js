@@ -22,7 +22,7 @@ test("Apify submits a bounded run, observes terminal states, aborts and retrieve
       authentication: { method: "api-key", secretRef: "env:APIFY_TOKEN" }
     } } }, providers: [apifyProvider], authorize: async owner => { if (deny) throw new Error("forbidden"); return owner; },
     resolveReference: async () => "fixture-token",
-    store: createFileConnectionStore({ directory, protection: createCredentialProtection({
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection: createCredentialProtection({
       keys: { current: new Uint8Array(32).fill(6) }, activeKeyId: "current"
     }) }), fetchImpl: async (url, init) => {
       requests.push({ url: new URL(url), init });

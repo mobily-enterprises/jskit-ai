@@ -64,10 +64,35 @@ function createRepository({ turnRequests, systemContext }) {
     if (changed === null) throw new Error("Assistant request ownership was lost.");
   }
 
+  /**
+   * Fails the receipt of a turn whose server stopped before it ended, found by another server that took over its
+   * conversation's lease: its saved response gains `failure`, so a replay shows what it streamed, then why it ended.
+   * A receipt that already ended is left as it is.
+   * @param {string} id
+   * @param {object} failure
+   */
+  async function abandon(id, failure) {
+    const record = await turnRequests.get(id, {}, { context: receiptContext, missing: "skip" });
+    if (!record || record.status !== "running") return false;
+    const response = record.responseJson ? JSON.parse(record.responseJson) : {};
+    const changed = await turnRequests.patch(id, {
+      responseJson: JSON.stringify({ ...response, failure }),
+      status: "failed",
+      updatedAt: toWrittenDateTime()
+    }, {
+      context: receiptContext,
+      onlyIf: { claimToken: record.claimToken, status: "running" },
+      missing: "skip",
+      returning: "id"
+    });
+    return changed !== null;
+  }
+
   return Object.freeze({
     find,
     claim,
-    update
+    update,
+    abandon
   });
 }
 

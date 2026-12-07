@@ -31,7 +31,7 @@ async function fixture(t) {
       assert.equal(ref, "env:GOOGLE_MAPS_SERVER_KEY", "The optional browser key must never be resolved by backend operations.");
       return state.key;
     },
-    store: createFileConnectionStore({ directory, protection }),
+    store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }),
     fetchImpl: async (address, init) => {
       requests.push({ url: new URL(String(address)), init, headers: new Headers(init.headers) });
       return Response.json(state.response, { status: state.status });
@@ -55,7 +55,7 @@ test("Google Maps verification requires an explicit address and saves only refer
   assert.equal(requests[0].init.redirect, "error");
   assert.equal(JSON.stringify(connected).includes(state.key), false);
   for (const name of await readdir(directory)) assert.equal((await readFile(path.join(directory, name), "utf8")).includes(state.key), false);
-  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ directory, protection }) });
+  const restarted = createConnectionService({ appEnv: "test", ...options, store: createFileConnectionStore({ env: { APP_ENV: "test" }, directory, protection }) });
   assert.deepEqual(await restarted.status(input), connected);
   state.key = "replacement-server-key";
   assert.deepEqual(await restarted.invoke({ ...input, operation: "geocoding.forward", input: verificationInput }), places);

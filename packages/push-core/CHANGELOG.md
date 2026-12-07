@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A "slow down" answer (429 or 503 with its wait) from Apple, Google or a browser's push service now holds back every server of the app, not only the one that heard it: the wait is kept in the new `push_pauses` table (one row per kind), which each server reads once per send. Run `npm run db:migrate` for it. A device's failure count is now added in the database (`failures = failures + 1`), so failures that two sends record at once, on one server or two, all count, and the fifth in a row forgets the device on whichever server sends it.
 - Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - `web-push` is loaded at the first web push send, not as the server starts, where it added about 110–130 ms to every start of an app, sent or not.
 - `push.sendEach(notifications)` sends several notifications, each to its own people with its own fields, in the same statements as one `push.send`, and answers their outcomes summed. A notification's `hiddenBody` is shown in place of `body` to a person who hides text (it was empty). `GET /api/push`'s devices carry their `tokenHash`, so a client can tell which is this one.

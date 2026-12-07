@@ -68,7 +68,7 @@ const protection = createCredentialProtection({
 });
 const connections = createConnectionService({
   configuration, providers,
-  store: createFileConnectionStore({ directory: process.env.CONNECTOR_STATE_DIRECTORY, protection }),
+  store: createFileConnectionStore({ env: process.env, directory: process.env.CONNECTOR_STATE_DIRECTORY, protection }),
   resolveReference: createEnvironmentReferenceResolver(process.env), authorize: applicationConnectionPolicy,
   appEnv: appEnvironment(process.env)
 });
@@ -168,6 +168,6 @@ for connector configuration or runtime state.
 
 ## Packaged source
 
-- Owner: `@jskit-ai/connectors-catalog@0.2.90`
+- Owner: `@jskit-ai/connectors-catalog@0.2.91`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/connectors-catalog/patterns/oauth-connection/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/connectors-catalog/patterns/oauth-connection/example)
