@@ -22,19 +22,31 @@ Exports
 Exports
 - `StorageProvider`
 
+### `src/server/s3KeyPrefix.js`
+Exports
+- `STORAGE_S3_PREFIX_ENV_KEY`
+- `normalizeS3Prefix(value)`
+- `prefixS3Driver(driver, { prefix, endpoint, bucket, region, accessKeyId, secretAccessKey })`
+Local functions
+- `hasDotSegment(value)`
+- `unescapeXml(value)`
+
 ### `src/server/storageBinding.js`
 Exports
 - `STORAGE_DRIVER_ENV_KEY`
 - `STORAGE_FS_BASE_PATH_ENV_KEY`
+- `STORAGE_FS_STAGING_OR_PRODUCTION_ACK_ENV_KEY`
 - `STORAGE_S3_ACCESS_KEY_ID_ENV_KEY`
 - `STORAGE_S3_BUCKET_ENV_KEY`
 - `STORAGE_S3_ENDPOINT_ENV_KEY`
+- `STORAGE_S3_PREFIX_ENV_KEY`
 - `STORAGE_S3_REGION_ENV_KEY`
 - `STORAGE_S3_SECRET_ACCESS_KEY_ENV_KEY`
 - `DEFAULT_STORAGE_DRIVER`
 - `normalizeStorageDriver(value)`
 - `createStorageBinding({ env, appRoot })`
 Local functions
+- `assertFsDriverAcknowledged(env)`
 - `resolveFsBasePath(fsBasePath, appRoot)`
 - `createS3Driver(env)`
 

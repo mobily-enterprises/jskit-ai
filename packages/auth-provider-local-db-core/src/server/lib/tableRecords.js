@@ -54,15 +54,17 @@ async function findById(handle, id, options) {
 }
 
 /**
- * Deletes the record with this id and answers 1, or 0 when it is missing: one DELETE, so of two concurrent deletes
- * only one answers 1.
+ * Deletes the record with this id and answers 1, or 0 when it is missing. Of two concurrent deletes of one record, on
+ * one server or two, only one answers 1: the answer counts the rows the DELETE itself removed (PostgreSQL's and
+ * SQLite's RETURNING, MySQL's lock of the rows still there), never a row an earlier read of the transaction saw.
+ * delete() with missing: "skip" answers that read's row on MySQL, so two deletes would both answer 1.
  * @param {import("@jskit-ai/resource-runtime/server/types").ResourceHandle} handle
  * @param {unknown} id
  * @param {object} options
  */
 async function deleteById(handle, id, options) {
   const wanted = text(id);
-  return wanted && (await handle.delete(wanted, { ...options, missing: "skip" })) !== null ? 1 : 0;
+  return wanted ? handle.deleteWhere({ id: wanted }, { ...options, returning: "count" }) : 0;
 }
 
 /**

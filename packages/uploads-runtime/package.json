@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/uploads-runtime",
-  "version": "0.2.51",
+  "version": "0.2.52",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -88,7 +88,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.51",
+    "@jskit-ai/kernel": "0.2.52",
     "@capacitor/camera": "^9.0.0",
     "@capgo/capacitor-document-scanner": "^9.0.0",
     "@capgo/capacitor-file-picker": "^9.0.0"

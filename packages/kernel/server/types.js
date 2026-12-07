@@ -9,6 +9,22 @@
 /** @typedef {ReturnType<typeof import("./runtime/healthRuntime.js").createHealthRuntime>} RuntimeHealth The health checks providers register and the application's health route runs. */
 /** @typedef {ReturnType<typeof import("./http/lib/router.js").createRouter>} RuntimeRouter The router of `runtime.http`, on which features register their routes. */
 
+/**
+ * One counted hit: the hits its bucket's window holds, this one included, and the milliseconds until the window ends.
+ * @typedef {object} RateLimitHit
+ * @property {number} hits
+ * @property {number} ttlMs
+ */
+
+/**
+ * The `runtime.http.rate-limits` capability: where routes' `rateLimit` counts each client address's hits, in fixed
+ * windows. `runtime.http` takes it as optional; without it, each server counts alone (createProcessRateLimits).
+ * `@jskit-ai/database-runtime` provides one that every server of an application shares, in its database.
+ * @typedef {object} RuntimeHttpRateLimits
+ * @property {(bucket: string, windowMs: number) => Promise<RateLimitHit>} hit Counts one hit on `bucket`, starting a
+ *   window of `windowMs` when it has none or its last one ended. Two hits at once, on any server, both count.
+ */
+
 /** @typedef {string} RuntimeAppRoot The application's root directory. */
 /** @typedef {Readonly<Record<string, any>>} RuntimeConfig The application's configuration. */
 /** @typedef {Readonly<Record<string, string | undefined>>} RuntimeEnv The process environment the application started with. */

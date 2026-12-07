@@ -159,7 +159,7 @@ Exports
 - `createFirstAccountSetup({ backend, config, logger })`
 - `normalizedSetupCode(code)`
 Local functions
-- `newSetupCode()`
+- `derivedSetupCode(sessionSecret)`
 - `setupCodeHash(code)`
 - `setupCodeRequired()`
 - `setupCodeInvalid()`

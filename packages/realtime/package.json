@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/realtime",
-  "version": "0.2.90",
+  "version": "0.2.91",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -24,8 +24,14 @@
     "socket.io-client": "^4.8.3"
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.51",
+    "@jskit-ai/database-runtime": "0.1.311",
+    "@jskit-ai/kernel": "0.2.52",
     "vue": "^3.5.13"
+  },
+  "peerDependenciesMeta": {
+    "@jskit-ai/database-runtime": {
+      "optional": true
+    }
   },
   "description": "Thin, generic realtime runtime wrappers for socket.io server and client.",
   "jskit": {
@@ -69,6 +75,15 @@
           ]
         },
         "singleton": true
+      },
+      "jskit": {
+        "tableOwnership": {
+          "tables": [
+            {
+              "tableName": "realtime_deliveries"
+            }
+          ]
+        }
       },
       "apiSummary": {
         "surfaces": [
@@ -148,6 +163,11 @@
           "ws": true
         }
       }
+    },
+    "migrations": {
+      "directories": [
+        "migrations"
+      ]
     }
   }
 }

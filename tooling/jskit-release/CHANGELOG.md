@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `publish` refuses a HEAD whose GitHub Actions runs on push are running or not green (0.2.179 and 0.2.180 were published while main's PostgreSQL job was red). `--ci-override "<reason>"` publishes anyway and records the reason as a Git note on HEAD, `refs/notes/release-overrides`, pushed to origin. A repository with no workflows, or not on GitHub, has no CI to wait for.
 - A release packs every file with the mode Git records, 644, or 755 for an executable, whatever the checkout's umask. From a checkout made under umask 0007 (a Vibe64 session: files 640), `prepare` found every package changed and would have published files nobody else can read. The staged copy's files take their Git modes before each pack (`createPublicationInspection({ gitModes: true })`), snapshots compare Git modes (`fileState`), `publish` refuses a tarball holding any other mode (`assertGitModes`), and a prepared file keeps the checkout's own mode, with the staged file's executable bits.
 
 - `prepare`, `publish` and `pin` refuse a root `jskitRelease.manifests` entry that names the repository's root (`.`), as `@jskit-ai/jskit-catalog` does ("package.json jskitRelease.manifests names ., which is the repository's root, not a module: the root is always read as the root. Remove the entry.").

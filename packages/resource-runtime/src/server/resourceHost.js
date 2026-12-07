@@ -27,6 +27,7 @@ import { ROUTE_VISIBILITY_WORKSPACE, ROUTE_VISIBILITY_WORKSPACE_USER } from "@js
 import { createJsonRestContext } from "./contexts.js";
 import { blobFields } from "./handleBlobs.js";
 import { isPlainJsonRestObject, resolveJsonRestCollectionRelationships } from "./jsonRestValues.js";
+import { caseInsensitiveLikeFilters } from "./likeSearch.js";
 import { valueOnlyRaw } from "./rawExpression.js";
 
 const JSON_REST_AUTOFILTER_PRESETS = Object.freeze({
@@ -674,7 +675,8 @@ function jsonRestApiLogger(logger) {
 /**
  * The json-rest-api instance behind the resource runtime: its REST, query
  * projection, Knex, row policy and autofilter plugins, with JSKIT's ownership
- * presets and the resolvers that read a context's workspace and user.
+ * presets and the resolvers that read a context's workspace and user, and its
+ * `like` search filters matching whatever the case on every database.
  * @param {object} dependencies
  * @param {import("@jskit-ai/database-runtime/server/types").RuntimeKnex} dependencies.knex
  * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger Receives json-rest-api's log
@@ -717,6 +719,10 @@ async function createResourceHost({ knex, logger }) {
       workspaceOrShared: ({ context }) => resolveWorkspaceScopeValue(context)
     },
     presets: JSON_REST_AUTOFILTER_PRESETS
+  });
+  // A like search finds its rows whatever their case on every database (likeSearch.js).
+  await api.customize({
+    hooks: { "searchSchema:enrich": { functionName: "jskitCaseInsensitiveLike", handler: caseInsensitiveLikeFilters } }
   });
 
   return api;

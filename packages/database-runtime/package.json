@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/database-runtime",
-  "version": "0.1.310",
+  "version": "0.1.311",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -28,11 +28,13 @@
     "kind": "runtime",
     "capabilities": {
       "provides": [
-        "runtime.database"
+        "runtime.database",
+        "runtime.http.rate-limits"
       ],
       "requires": [
         "runtime.database.driver",
-        "runtime.env"
+        "runtime.env",
+        "runtime.logger"
       ]
     },
     "runtime": {
@@ -41,6 +43,10 @@
           {
             "entrypoint": "src/server/providers/DatabaseProvider.js",
             "export": "DatabaseProvider"
+          },
+          {
+            "entrypoint": "src/server/providers/RateLimitsProvider.js",
+            "export": "RateLimitsProvider"
           }
         ]
       },
@@ -49,6 +55,15 @@
       }
     },
     "metadata": {
+      "jskit": {
+        "tableOwnership": {
+          "tables": [
+            {
+              "tableName": "http_rate_limits"
+            }
+          ]
+        }
+      },
       "apiSummary": {
         "surfaces": [
           {
@@ -89,9 +104,14 @@
           }
         ]
       }
+    },
+    "migrations": {
+      "directories": [
+        "migrations"
+      ]
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.51"
+    "@jskit-ai/kernel": "0.2.52"
   }
 }

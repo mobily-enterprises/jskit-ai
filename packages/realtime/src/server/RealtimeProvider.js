@@ -35,7 +35,8 @@ const RealtimeProvider = defineProvider({
     actions: "runtime.actions",
     appRoot: "runtime.app-root",
     audienceScope: "realtime.audience-scope",
-    authService: "auth.service"
+    authService: "auth.service",
+    database: "runtime.database"
   },
   provides: {
     realtime: "runtime.realtime"
@@ -47,12 +48,14 @@ const RealtimeProvider = defineProvider({
    *   audiences read in, from RealtimeAudienceScopeFeature when the application registers it.
    * @param {import("@jskit-ai/auth-core/server/types").AuthService | null} dependencies.authService
    * @param {import("@jskit-ai/kernel/server/types").RuntimeConfig} dependencies.config
+   * @param {import("@jskit-ai/database-runtime/server/types").RuntimeDatabase | null} dependencies.database The
+   *   application's database: without Redis, it carries events to the other servers sharing it.
    * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} dependencies.env
    * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} dependencies.events
    * @param {import("@jskit-ai/kernel/server/types").RuntimeFastify} dependencies.fastify
    * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger
    */
-  setup({ appRoot, audienceScope, authService, config, env, events, fastify, logger }) {
+  setup({ appRoot, audienceScope, authService, config, database, env, events, fastify, logger }) {
     const realtime = createRealtimeCapability({
       io: createSocketIoServer({ fastify }),
       logger: createProviderLogger(logger, { debugEnabled: debugEnabled(config, env) }),
@@ -61,6 +64,7 @@ const RealtimeProvider = defineProvider({
       appRoot,
       audienceScope,
       redis: { redisUrl: resolveRealtimeRedisUrl(env), redisNamespace: resolveRealtimeRedisNamespace(env) },
+      database,
       // auth-core's auth policy issues the tickets (POST /api/session/ticket); without it no ticket is valid.
       takeTicket: (ticket, purpose) =>
         (fastify.hasDecorator("takeConnectionTicket") ? fastify.takeConnectionTicket(ticket, purpose) : null)

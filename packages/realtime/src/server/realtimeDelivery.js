@@ -107,6 +107,8 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
     throw new TypeError("Realtime authorizeEvent must be a function.");
   }
   let redisEnabled = false;
+  /** @type {import("./types.js").DatabaseFanout | null} */
+  let fanout = null;
   let revalidationTimer = null;
   let stopped = false;
 
@@ -194,11 +196,37 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
     }));
   }
 
+  /** Delivers to this server's sockets: each checked, when an auth service guards them, or straight to the rooms. */
+  async function deliverHere(envelope) {
+    const { eventName, payload, targets } = envelope;
+    if (guarded) {
+      await deliverLocal(envelope);
+    } else if (targets.broadcastAllClients) {
+      io.emit(eventName, payload);
+    } else if (targets.rooms.length) {
+      io.to(targets.rooms).emit(eventName, payload);
+    }
+  }
+
+  /**
+   * An event another server published, delivered to this server's sockets.
+   * @param {import("./types.js").DeliveryEnvelope} envelope
+   */
   async function receive(envelope) {
     try {
-      await deliverLocal(envelope);
+      await deliverHere(envelope);
     } catch (error) {
       logger.warn({ error: String(error?.message || error) }, "Realtime peer delivery failed.");
+    }
+  }
+
+  /** Hands the event to the other servers: through Redis, or through the shared database. */
+  async function publishToPeers(envelope) {
+    try {
+      if (guarded && redisEnabled) io.serverSideEmit(DELIVERY_EVENT, envelope);
+      if (fanout) await fanout.publish(envelope);
+    } catch (error) {
+      logger.warn({ socketEvent: envelope.eventName, error: String(error?.message || error) }, "Realtime peer publication failed.");
     }
   }
 
@@ -214,8 +242,15 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
     revalidationTimer.unref();
   }
 
-  function start({ redisConfigured = false } = {}) {
+  /**
+   * @param {object} [peers] How events reach the other servers, when any do.
+   * @param {boolean} [peers.redisConfigured] Socket.IO's Redis adapter carries them.
+   * @param {import("./types.js").DatabaseFanout | null} [peers.databaseFanout] The
+   *   shared database carries them, for a deployment without Redis.
+   */
+  function start({ redisConfigured = false, databaseFanout = null } = {}) {
     redisEnabled = redisConfigured;
+    fanout = databaseFanout;
     if (guarded) {
       io.on(DELIVERY_EVENT, receive);
       scheduleRevalidation();
@@ -234,21 +269,8 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
       const eventName = normalizeText(event.realtime.event);
       const targets = await resolveAudienceTargets(event.realtime.audience, event, { logger, audienceScope });
       const payload = publicRealtimePayload(event);
-      if (guarded) {
-        const envelope = { eventName, payload, targets };
-        if (redisEnabled) {
-          try {
-            io.serverSideEmit(DELIVERY_EVENT, envelope);
-          } catch (error) {
-            logger.warn({ socketEvent: eventName, error: String(error?.message || error) }, "Realtime peer publication failed.");
-          }
-        }
-        await deliverLocal(envelope);
-      } else if (targets.broadcastAllClients) {
-        io.emit(eventName, payload);
-      } else if (targets.rooms.length) {
-        io.to(targets.rooms).emit(eventName, payload);
-      }
+      const envelope = { eventName, payload, targets };
+      await Promise.all([publishToPeers(envelope), deliverHere(envelope)]);
       logger.debug({
         socketEvent: eventName,
         rooms: targets.rooms,
@@ -263,7 +285,8 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
   return Object.freeze({
     start,
     stop,
-    handle
+    handle,
+    receive
   });
 }
 

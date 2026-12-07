@@ -10,7 +10,7 @@ test("database-runtime exposes migration configuration without authoring mutatio
   assert.equal(Object.hasOwn(packageJson.jskit, "options"), false);
   assert.equal(Object.hasOwn(packageJson.jskit.metadata.apiSummary, "containerTokens"), false);
   assert.deepEqual(packageJson.jskit.capabilities, {
-    provides: ["runtime.database"],
-    requires: ["runtime.database.driver", "runtime.env"]
+    provides: ["runtime.database", "runtime.http.rate-limits"],
+    requires: ["runtime.database.driver", "runtime.env", "runtime.logger"]
   });
 });

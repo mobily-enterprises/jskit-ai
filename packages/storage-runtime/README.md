@@ -11,7 +11,7 @@ through `setItemRaw`, `getItemRaw` and `removeItem`.
 
 | Driver | Files live | Settings |
 | --- | --- | --- |
-| `fs` (default) | in a folder on this machine | `JSKIT_STORAGE_FS_BASE_PATH`, `data/storage` under the app by default |
+| `fs` (default in development and test) | in a folder on this machine | `JSKIT_STORAGE_FS_BASE_PATH`, `data/storage` under the app by default; in staging and production also `JSKIT_STORAGE_FS_STAGING_OR_PRODUCTION_ACK=true` (below) |
 | `memory` | in the process, gone when it stops | none; for tests |
 | `s3` | in an S3 bucket or an S3-compatible store (R2, MinIO) | below |
 
@@ -24,6 +24,7 @@ through `setItemRaw`, `getItemRaw` and `removeItem`.
 | `JSKIT_STORAGE_S3_ENDPOINT` | no | the store's address, for R2, MinIO or another S3-compatible store; AWS's `https://s3.<region>.amazonaws.com` when empty |
 | `JSKIT_STORAGE_S3_ACCESS_KEY_ID` | yes | the access key's id |
 | `JSKIT_STORAGE_S3_SECRET_ACCESS_KEY` | yes | the access key's secret |
+| `JSKIT_STORAGE_S3_PREFIX` | no | a folder in the bucket that every key goes under, such as `jskit`, for a bucket shared with another application; the bucket's root when empty |
 
 A required setting that is missing refuses at startup with
 `JSKIT_STORAGE_DRIVER=s3 needs <settings>, which are not set.`, naming each
@@ -37,11 +38,31 @@ with AWS Signature Version 4 through `aws4fetch`, which this package installs
 for it. The access key needs `s3:GetObject`, `s3:PutObject`,
 `s3:DeleteObject` and `s3:ListBucket` on the bucket.
 
+### A bucket shared with another application
+
+Set `JSKIT_STORAGE_S3_PREFIX`, and every key goes under that folder: with
+`jskit`, `users/avatars/7/avatar` is the object `jskit/users/avatars/7/avatar`.
+The value is normalised: no leading slash and exactly one `/` before the key,
+so `jskit`, `/jskit` and `jskit/` are the same, and a value of only slashes
+means no prefix. A value with a `.` or `..` part refuses at startup.
+
+With a prefix, reads, writes and deletes reach only objects under it, and a
+key with a `.` or `..` part (plain or as `%2e`) refuses before any request,
+because the URL would resolve it outside the prefix. `getKeys` and `clear`
+list with S3's `prefix` parameter, so they never see or remove another
+application's objects, and return keys without the prefix. Each listing
+still reads at most 1,000 objects, now counted under the prefix only. The
+access key can then be limited to `<prefix>/*` for objects, and to that
+prefix for `s3:ListBucket`.
+
+Without `JSKIT_STORAGE_S3_PREFIX`, keys start at the bucket's root, as before.
+
 ### What `s3` does not do
 
-Give the storage a bucket of its own: its keys start at the bucket's root.
-unstorage 1.17.5's `s3` driver reads only the first page of a listing, the
-bucket's first 1,000 objects, whatever prefix is asked for:
+Without a prefix, give the storage a bucket of its own: its keys start at the
+bucket's root. unstorage 1.17.5's `s3` driver reads only the first page of a
+listing, the bucket's first 1,000 objects, whatever prefix is asked for (with
+`JSKIT_STORAGE_S3_PREFIX`, the first 1,000 under it):
 
 - `getKeys(base)` is right while the bucket holds at most 1,000 objects, and
   silently short after that.
@@ -55,5 +76,19 @@ remove files by key, which `s3` does in full.
 ## More than one server
 
 Copies of an app on several servers share their files only through `s3`: with
-`fs`, a file one server saved is missing on the others. See
+`fs`, a file one server saved is missing on the others, unless
+`JSKIT_STORAGE_FS_BASE_PATH` is a folder every server mounts.
+
+So in staging and production (`APP_ENV=staging` or `APP_ENV=production`)
+nothing picks `fs` for you. The app starts only with one of:
+
+- `JSKIT_STORAGE_DRIVER=s3` and its settings, or
+- `JSKIT_STORAGE_DRIVER=fs` and `JSKIT_STORAGE_FS_STAGING_OR_PRODUCTION_ACK=true`,
+  your word that `JSKIT_STORAGE_FS_BASE_PATH` is a folder every instance
+  shares, or that the app runs as one instance only. Only `true` gives it.
+
+Without either, startup refuses with an error that says which setting is
+missing and names both fixes. `JSKIT_STORAGE_DRIVER=memory` is not checked.
+Development and test keep `fs` as the default and ignore the
+acknowledgement. See
 [Run on more than one server](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/more-than-one-server).

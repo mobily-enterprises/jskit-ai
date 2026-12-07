@@ -16,17 +16,21 @@ listeners and desired shell contribution.
 ## Do not use when
 
 Do not add realtime merely to poll less often, or before event ownership and
-delivery semantics are clear. A single-process application does not need Redis.
+delivery semantics are clear. A single-process application does not need Redis,
+nor do several server processes that share the application's database.
 
 ## Product decisions
 
 Decide which events are public contracts, their scopes and payloads, reconnect
 behavior, whether a connection indicator belongs in the UI, and whether
-staging or production needs a Redis backplane.
+staging or production needs a Redis backplane rather than the shared database.
 
 ## Invariants
 
-- Empty `REALTIME_REDIS_URL` means the in-process adapter.
+- Empty `REALTIME_REDIS_URL` means the in-process adapter. With
+  `runtime.database` installed, each event then also reaches the servers that
+  share the database, through realtime's `realtime_deliveries` table (its
+  migration ships with `@jskit-ai/realtime`).
 - Redis credentials stay outside Git.
 - Listeners are registered through the public provider seams.
 - The status indicator is an explicit app placement, not a source mutation.
@@ -80,8 +84,8 @@ delivery and every 30 seconds while idle. A service that can tell when a login
 ends offers `realtime.holdSocket(request, close)`: realtime holds each signed-in
 socket with it, the service calls `close` the moment that login ends, and the
 socket is then authenticated at its handshake and every 30 seconds instead of
-before every delivery (`authorizeEvent` still answers each one). Redis peers perform the same checks
-locally. Realtime failures are logged without failing an already-successful
+before every delivery (`authorizeEvent` still answers each one). The other servers, reached through Redis
+or the shared database, perform the same checks locally. Realtime failures are logged without failing an already-successful
 mutation; one mutation owner publishes each completion, while progress events
 describe distinct lifecycle states.
 
@@ -90,7 +94,8 @@ describe distinct lifecycle states.
 - Test in-process delivery without Redis.
 - When authenticated-client mode is selected, reject an anonymous handshake
   and reconnect after login, logout, and identity changes.
-- When Redis is selected, test delivery across two server processes.
+- With several server processes, test delivery across two of them, through
+  Redis or the shared database.
 - Disconnect and reconnect a browser and verify recovery behavior.
 - Confirm the status contribution renders in compact and expanded shells.
 
@@ -104,6 +109,6 @@ describe distinct lifecycle states.
 
 ## Packaged source
 
-- Owner: `@jskit-ai/realtime@0.2.90`
+- Owner: `@jskit-ai/realtime@0.2.91`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/realtime/patterns/realtime-application/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/realtime/patterns/realtime-application/example)

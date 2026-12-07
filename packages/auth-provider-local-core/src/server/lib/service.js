@@ -235,7 +235,10 @@ function createLocalAuthService({
     ? createLocalPassSignIn({ backend, config, passIdentity, profileProjector, sessions })
     : NO_PASS_SIGN_IN;
 
+  // Answers what this server knows now: while it knows of no account, it checks again for the next answer, as
+  // another server sharing the backend may have created the first one.
   function getCapabilities() {
+    firstAccountSetup.checkForAccount();
     if (firstAccountSetup.isWaiting()) {
       return capabilitiesWaitingForFirstAccount;
     }

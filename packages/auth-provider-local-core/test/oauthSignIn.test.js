@@ -155,7 +155,7 @@ test("while a production server waits for its first account, a Google sign-in ca
   const codes = [];
   const firstAccountSetup = createFirstAccountSetup({
     backend,
-    config: { isStagingOrProduction: true, storeDir: backend.storeDir },
+    config: { isStagingOrProduction: true, sessionSecret: "test-session-secret", storeDir: backend.storeDir },
     logger: { warn: (fields) => codes.push(fields.firstAccountSetupCode) }
   });
   await firstAccountSetup.start();
@@ -184,7 +184,7 @@ test("the first account can be made by a Google sign-in started with the setup c
   const codes = [];
   const firstAccountSetup = createFirstAccountSetup({
     backend,
-    config: { isStagingOrProduction: true, storeDir: backend.storeDir },
+    config: { isStagingOrProduction: true, sessionSecret: "test-session-secret", storeDir: backend.storeDir },
     logger: { warn: (fields) => codes.push(fields.firstAccountSetupCode) }
   });
   await firstAccountSetup.start();

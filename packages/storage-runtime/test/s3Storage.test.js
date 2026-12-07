@@ -139,3 +139,108 @@ test("without JSKIT_STORAGE_S3_ENDPOINT the bucket is AWS's own in the region, a
   assert.equal(driver.options.secretAccessKey, "[redacted]");
   assert.equal(JSON.stringify(storage.getMounts()).includes(BUCKET.secretAccessKey), false);
 });
+
+// Objects another application keeps in the same bucket, beside and around JSKIT's prefix.
+const NEIGHBOURS = Object.freeze(["mercbot/invoices/1.pdf", "jskit-archive/old", "jskitx", "jskit", "top-level"]);
+
+function seedNeighbours(bucket) {
+  for (const key of NEIGHBOURS) {
+    bucket.objects.set(key, Buffer.from(`theirs: ${key}`));
+  }
+}
+
+function assertNeighboursUntouched(bucket) {
+  for (const key of NEIGHBOURS) {
+    assert.deepEqual(bucket.objects.get(key), Buffer.from(`theirs: ${key}`), key);
+  }
+}
+
+test("JSKIT_STORAGE_S3_PREFIX puts every object under the prefix on write, read and delete", async (t) => {
+  const bucket = await startBucket(t);
+  seedNeighbours(bucket);
+  // Normalised: no leading slash, exactly one "/" between the prefix and the key.
+  const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: " //jskit// " }));
+
+  await storage.setItemRaw("users/avatars/7/avatar", PNG_BYTES);
+  await storage.setItem("notes/today", "ships at noon");
+
+  assert.deepEqual(bucket.objects.get("jskit/users/avatars/7/avatar"), PNG_BYTES);
+  assert.equal(bucket.objects.get("jskit/notes/today").toString(), "ships at noon");
+  assert.equal(bucket.objects.has("users/avatars/7/avatar"), false);
+  assert.deepEqual(Buffer.from(await storage.getItemRaw("users/avatars/7/avatar")), PNG_BYTES);
+  assert.equal(await storage.getItem("notes/today"), "ships at noon");
+  assert.equal(await storage.hasItem("notes/today"), true);
+  assert.equal(await storage.getItem("top-level"), null, "an object outside the prefix is not read");
+  assert.equal(await storage.hasItem("top-level"), false);
+
+  await storage.removeItem("notes/today");
+  assert.equal(bucket.objects.has("jskit/notes/today"), false);
+  assertNeighboursUntouched(bucket);
+  assert.deepEqual(bucket.requests.filter((request) => !request.path.startsWith(`/${BUCKET.bucket}/jskit/`)), []);
+  assert.equal(storage.getMount("").driver.options.prefix, "jskit/");
+});
+
+test("with JSKIT_STORAGE_S3_PREFIX a listing asks only for the prefix and never returns or clears another object", async (t) => {
+  const bucket = await startBucket(t);
+  seedNeighbours(bucket);
+  const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit" }));
+
+  await storage.setItemRaw("users/avatars/7/avatar", PNG_BYTES);
+  await storage.setItem("notes/today", "ships at noon");
+  await storage.setItem("notes/a&b", "escaped in the listing");
+
+  assert.deepEqual((await storage.getKeys()).sort(), ["notes:a&b", "notes:today", "users:avatars:7:avatar"]);
+  assert.deepEqual((await storage.getKeys("notes")).sort(), ["notes:a&b", "notes:today"]);
+  const listings = bucket.requests.filter((request) => request.method === "GET" && request.path.includes("?"));
+  assert.ok(listings.length >= 2);
+  for (const listing of listings) {
+    const prefix = new URL(listing.path, "http://bucket").searchParams.get("prefix");
+    assert.ok(prefix.startsWith("jskit/"), listing.path);
+  }
+
+  await storage.clear();
+  assert.deepEqual([...bucket.objects.keys()].filter((key) => key.startsWith("jskit/")), []);
+  assertNeighboursUntouched(bucket);
+});
+
+test("with JSKIT_STORAGE_S3_PREFIX a key with a . or .. segment refuses before any request", async (t) => {
+  const bucket = await startBucket(t);
+  seedNeighbours(bucket);
+  const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit" }));
+
+  for (const key of ["../mercbot/invoices/1.pdf", "notes/../../top-level", "./x", "%2e%2e/top-level", "a/%2E/b"]) {
+    await assert.rejects(storage.getItemRaw(key), /JSKIT_STORAGE_S3_PREFIX/u, key);
+    await assert.rejects(storage.setItemRaw(key, PNG_BYTES), /JSKIT_STORAGE_S3_PREFIX/u, key);
+    await assert.rejects(storage.removeItem(key), /JSKIT_STORAGE_S3_PREFIX/u, key);
+  }
+  assert.deepEqual(bucket.requests, []);
+  assertNeighboursUntouched(bucket);
+});
+
+test("a JSKIT_STORAGE_S3_PREFIX with a . or .. segment refuses at startup", async (t) => {
+  const bucket = await startBucket(t);
+  const { runtime } = storageRuntime(s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: "jskit/../mercbot" }));
+
+  await assert.rejects(runtime.start(), {
+    message: 'JSKIT_STORAGE_S3_PREFIX is "jskit/../mercbot": its parts cannot be "." or "..". Set it to a folder ' +
+      "name such as jskit."
+  });
+});
+
+test("with no JSKIT_STORAGE_S3_PREFIX, or one of only slashes, keys sit at the bucket's root as before", async (t) => {
+  for (const prefix of [undefined, "", " / "]) {
+    const bucket = await startBucket(t);
+    seedNeighbours(bucket);
+    const storage = await startStorage(t, s3Env(bucket.endpoint, { JSKIT_STORAGE_S3_PREFIX: prefix }));
+
+    await storage.setItemRaw("users/avatars/7/avatar", PNG_BYTES);
+    assert.deepEqual(bucket.objects.get("users/avatars/7/avatar"), PNG_BYTES, String(prefix));
+    assert.equal((await storage.getItem("top-level")).toString(), "theirs: top-level", String(prefix));
+    assert.deepEqual(
+      (await storage.getKeys()).sort(),
+      [...NEIGHBOURS.map((key) => key.replaceAll("/", ":")), "users:avatars:7:avatar"].sort(),
+      String(prefix)
+    );
+    assert.equal(storage.getMount("").driver.options.prefix, undefined, String(prefix));
+  }
+});

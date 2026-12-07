@@ -7,6 +7,7 @@ import {
   revalidateSocket
 } from "./realtimeAudience.js";
 import { createRealtimeDelivery, matchesRealtimeEvent } from "./realtimeDelivery.js";
+import { createDatabaseFanout } from "./realtimeFanout.js";
 import { announceServedClientBuild } from "./servedClientBuild.js";
 import {
   closeSocketIoRedisConnections,
@@ -33,10 +34,13 @@ import {
  * @param {import("./types.js").RealtimeAudienceScope | null} dependencies.audienceScope The contexts an
  *   audience's audienceUsers reads in; absent when no feature provides `realtime.audience-scope`.
  * @param {{ redisUrl: string, redisNamespace: string }} dependencies.redis
+ * @param {import("@jskit-ai/database-runtime/server/types").RuntimeDatabase | null} dependencies.database The
+ *   application's database, which carries events to the other servers sharing it when Redis is not configured; absent
+ *   for a server without one.
  * @param {(ticket: string, purpose: "socket") => object | null} dependencies.takeTicket A handshake ticket's
  *   credentials, once; null for every ticket when nothing issues them.
  */
-function createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis, takeTicket }) {
+function createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis, database, takeTicket }) {
   const audiences = createAudienceContributors();
   const connectionListeners = new Set();
   let authenticationRequired = false;
@@ -44,6 +48,8 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
   let delivery = null;
   /** @type {Awaited<ReturnType<typeof configureSocketIoRedisAdapter>> | null} */
   let redisConnection = null;
+  /** @type {import("./types.js").DatabaseFanout | null} */
+  let databaseFanout = null;
 
   function onConnection(listener) {
     // readable-check: allow method-probe - input validation: an application hands over its connection listener
@@ -116,13 +122,15 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
     return Object.freeze({
       authenticationRequired,
       connectedClients: countConnectedClients(io),
-      redisConfigured: redisConnection?.enabled === true
+      redisConfigured: redisConnection?.enabled === true,
+      databaseFanout: databaseFanout !== null
     });
   }
 
   /**
    * Authenticates each socket and delivers every event that names a socket
-   * event, to the other servers too when Redis is configured.
+   * event, to the other servers too: through Redis when it is configured, or
+   * else through the application's database when it has one.
    */
   async function start() {
     delivery = createRealtimeDelivery({ io, logger, authService, audiences, audienceScope });
@@ -130,7 +138,20 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
     registerSocketAudienceBootstrap({ io, logger, authService, audiences, takeTicket });
     announceServedClientBuild({ io, appRoot, logger });
     redisConnection = await configureSocketIoRedisAdapter(io, { logger, ...redis });
-    delivery.start({ redisConfigured: redisConnection.enabled });
+    if (!redisConnection.enabled && database) {
+      databaseFanout = createDatabaseFanout({ database, logger });
+      try {
+        await databaseFanout.start(delivery.receive);
+      } catch (error) {
+        databaseFanout = null;
+        throw new Error(
+          "Realtime delivers events to the other servers through the realtime_deliveries table, which it could not " +
+            "read: run the application's migrations (npm run db:migrate).",
+          { cause: error }
+        );
+      }
+    }
+    delivery.start({ redisConfigured: redisConnection.enabled, databaseFanout });
     events.register({
       id: "runtime.realtime.delivery",
       matches: matchesRealtimeEvent,
@@ -144,6 +165,8 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
   async function stop() {
     for (const release of [...connectionListeners]) release();
     if (delivery) delivery.stop();
+    if (databaseFanout) await databaseFanout.stop();
+    databaseFanout = null;
     await closeSocketIoServer(io);
     if (redisConnection) await closeSocketIoRedisConnections(redisConnection);
     authenticationRequired = false;

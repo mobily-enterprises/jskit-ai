@@ -677,8 +677,9 @@ staging or production server (`APP_ENV`) whose local auth has no account yet,
 registering needs a one-time setup code that only the server's operator can
 read. Development and test need no code.
 
-Each start of such a server makes a new code, such as
-`7KQ2M-X9D4F-0RWHN-3TBZC`, and keeps only its hash. It writes the code:
+Such a server derives its code, such as `7KQ2M-X9D4F-0RWHN-3TBZC`, from
+`AUTH_LOCAL_SESSION_SECRET`, so every server sharing that secret and every
+restart has the same code, and keeps only its hash. It writes the code:
 
 - in the log, as one warning: `Local auth has no account yet: register the
   first account with this setup code.`, with the fields
@@ -701,10 +702,10 @@ registers first. The registration then follows the ordinary rules, except that i
 needs no email confirmation: only the operator can read the code, so it signs
 the owner in at once. The code admits registrations
 until an account exists; then it stops working and its file is deleted, and
-registration needs no code again. Restarting before then makes a new code and
-the old one stops working: the latest log line and the file always agree, and
-nothing but a hash is kept for checking it. Run one server while the first
-account is set up, since each server makes its own code.
+registration needs no code again. A restart keeps the code. To replace a code
+that leaked, replace `AUTH_LOCAL_SESSION_SECRET`, which signs no session while
+there is no account: the next start logs a new code and the old one stops
+working. Nothing but a hash is kept for checking it.
 
 A hosting tool that shows the code to the operator itself supplies it in
 `AUTH_LOCAL_SETUP_CODE`, at least 20 letters and digits, for example a

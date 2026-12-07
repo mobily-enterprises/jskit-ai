@@ -44,7 +44,7 @@ import { assertGitModes, createPublicationInspection, fileState, inParallel, npm
 // and per package in its own `jskitRelease` field:
 //   pack             command printing a custom tarball path (see npm-publication.mjs)
 //   versionFiles     JSON files whose `version` must equal the package version
-const USAGE = "Usage: jskit-release <prepare|publish|pin> [--cwd <dir>] [--dry-run] [--registry <url>] [--from <repoDir>...] [--branch <name>] [--no-commit|--no-push]";
+const USAGE = "Usage: jskit-release <prepare|publish|pin> [--cwd <dir>] [--dry-run] [--registry <url>] [--from <repoDir>...] [--branch <name>] [--no-commit|--no-push] [--ci-override <reason>]";
 const DEFAULT_REGISTRY = "https://registry.npmjs.org";
 
 function parseArgs(argv = []) {
@@ -62,7 +62,8 @@ function parseArgs(argv = []) {
     noPush: false,
     branch: "main",
     registry: DEFAULT_REGISTRY,
-    from: []
+    from: [],
+    ciOverride: ""
   };
 
   while (args.length > 0) {
@@ -96,6 +97,12 @@ function parseArgs(argv = []) {
     }
     if (name === "--registry") {
       options.registry = normalizeRegistryUrl(inline ?? args.shift() ?? "");
+      continue;
+    }
+    if (name === "--ci-override" && intent === "publish") {
+      const value = String(inline ?? args.shift() ?? "").trim();
+      if (value.length < 10) throw new Error("--ci-override requires the reason, in words, for publishing while CI is not green.");
+      options.ciOverride = value;
       continue;
     }
     throw new Error(`Unknown argument: ${argument}`);
@@ -371,6 +378,50 @@ async function createNpmUserConfig(registry, directory, records = []) {
   return configPath;
 }
 
+// The GitHub repository ("owner/name") origin names, or "" when origin is not on GitHub.
+function githubRepository(url) {
+  const match = /github\.com[:/]([^/]+\/[^/]+?)(?:\.git)?\/?$/u.exec(String(url || "").trim());
+  return match ? match[1] : "";
+}
+
+/**
+ * What a commit's CI says, from its GitHub Actions runs on push: "green" when there is at least one and every one
+ * completed as success, skipped or neutral; otherwise the reason it is not.
+ * @param {{ name?: string, event?: string, status?: string, conclusion?: string | null }[]} runs
+ */
+function ciVerdict(runs) {
+  const pushed = runs.filter((run) => run.event === "push");
+  if (!pushed.length) return "no CI run on push has started for this commit yet";
+  const running = pushed.filter((run) => run.status !== "completed");
+  if (running.length) return `CI is still running (${running.map((run) => run.name).join(", ")})`;
+  const red = pushed.filter((run) => !["success", "skipped", "neutral"].includes(run.conclusion));
+  if (red.length) return `CI is ${red.map((run) => `${run.conclusion} in ${run.name}`).join(", ")}`;
+  return "green";
+}
+
+/**
+ * Publication refuses a commit whose CI is not green: main's GitHub Actions runs for HEAD must all have passed. A
+ * repository with no workflows, or not on GitHub, has no CI to wait for. `override`, a reason in words, publishes
+ * anyway and is recorded first as a Git note on HEAD (refs/notes/release-overrides), pushed to origin.
+ */
+function assertCiGreen(repoRoot, { override = "" } = {}) {
+  const repository = githubRepository(git(repoRoot, ["remote", "get-url", "origin"]));
+  if (!repository) return;
+  const gh = (route) => JSON.parse(execFileSync("gh", ["api", route], { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 }));
+  if (!gh(`repos/${repository}/actions/workflows`).total_count) return;
+  const head = git(repoRoot, ["rev-parse", "HEAD"]);
+  const verdict = ciVerdict(gh(`repos/${repository}/actions/runs?head_sha=${head}&per_page=100`).workflow_runs || []);
+  if (verdict === "green") return;
+  if (!override) {
+    throw new Error(`Publish refuses ${head.slice(0, 9)}: ${verdict}. Wait for CI to pass, or publish anyway with ` +
+      "--ci-override \"<reason>\", which records the reason on the commit.");
+  }
+  git(repoRoot, ["notes", "--ref=release-overrides", "append", "-m",
+    `Published while ${verdict}, at ${new Date().toISOString()}: ${override}`, head]);
+  git(repoRoot, ["push", "origin", "refs/notes/release-overrides"]);
+  process.stdout.write(`Publishing ${head.slice(0, 9)} while ${verdict}; the override is recorded in refs/notes/release-overrides.\n`);
+}
+
 function git(repoRoot, args) {
   return execFileSync("git", args, {
     cwd: repoRoot,
@@ -608,6 +659,7 @@ async function publishCommand(options) {
     return;
   }
   const branch = assertReleaseCheckout(options.cwd, { anyBranch: true });
+  assertCiGreen(options.cwd, { override: options.ciOverride });
   const prepared = await prepareRelease({ ...options, carry: true, apply: branch === "main" });
   try {
     if (branch !== "main") {
@@ -834,6 +886,7 @@ async function main(argv = process.argv.slice(2)) {
 
 export {
   assertNoOutsidePathDependencies,
+  ciVerdict,
   assertReleaseCheckout,
   bumpPatch,
   collectPublishDependencies,

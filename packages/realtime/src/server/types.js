@@ -11,6 +11,14 @@
  * @typedef {(actorIds: string[], question?: { rooms?: readonly string[] }) => Promise<Map<string, Set<string>>>} ActorsRoomsResolver
  */
 /** @typedef {ReturnType<typeof import("./realtimeAudience.js").createAudienceContributors>} AudienceContributors */
+/** @typedef {ReturnType<typeof import("./realtimeFanout.js").createDatabaseFanout>} DatabaseFanout */
+/**
+ * An event on its way to the sockets of a server: its socket event, its public payload and the rooms it targets.
+ * @typedef {object} DeliveryEnvelope
+ * @property {string} eventName
+ * @property {Record<string, unknown>} payload
+ * @property {{ broadcastAllClients: boolean, rooms: readonly string[] }} targets
+ */
 /**
  * The `realtime.audience-scope` capability: the contexts an audience's
  * audienceUsers reads in, one per kind of event scope, derived from

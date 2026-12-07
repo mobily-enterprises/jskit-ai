@@ -95,10 +95,14 @@ test("a production server without accounts asks its first registration for the s
   assert.ok(second.session.access_token);
 });
 
-test("restarting while there is no account makes a new code, and the old one stops working", async (t) => {
+test("every start while there is no account logs the same code; a new AUTH_LOCAL_SESSION_SECRET makes a new one", async (t) => {
   const storeDir = await temporaryStoreDir(t);
   const first = await startServer(storeDir);
-  const restarted = await startServer(storeDir);
+  // A restart, or a second server with the same AUTH_LOCAL_SESSION_SECRET, has the same code.
+  const second = await startServer(storeDir);
+  assert.equal(second.setupCode, first.setupCode);
+  // The operator replaces a code that leaked by replacing the secret, which signs no session yet.
+  const restarted = await startServer(storeDir, { env: { AUTH_LOCAL_SESSION_SECRET: "another-session-secret" } });
   assert.match(restarted.setupCode, SETUP_CODE_PATTERN);
   assert.notEqual(restarted.setupCode, first.setupCode);
   assert.equal((await codeFile(storeDir)).text, `${restarted.setupCode}\n`);

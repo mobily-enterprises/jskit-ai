@@ -10,6 +10,7 @@ import { silentLogger } from "../runtime/logger.js";
 import { createCapabilityRuntime } from "../../shared/capabilities/runtime.js";
 import { defineFeature } from "../features/defineFeature.js";
 import { HttpProvider } from "./HttpProvider.js";
+import { createProcessRateLimits } from "./processRateLimits.js";
 import { createRouter } from "./lib/router.js";
 import { resolveTrustedProxies } from "./trustedProxies.js";
 import { resolveClientIpAddress } from "../runtime/requestUrl.js";
@@ -73,6 +74,27 @@ test("each client address has its own count", async (t) => {
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.1" })).statusCode, 200);
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.1" })).statusCode, 429);
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.2" })).statusCode, 200);
+});
+
+// The limiter's own in-memory store answered every concurrent hit with one shared record, which the last hit had
+// already counted, so hits sent at once were all refused.
+test("hits sent at once to one server all count, and exactly the limit is let through", async (t) => {
+  const app = await startRoutes(t, (router) => {
+    router.post("/api/limited", { rateLimit: { max: 3, timeWindow: 60_000 } }, async () => ({ ok: true }));
+  });
+  const statuses = await Promise.all(Array.from({ length: 6 }, () =>
+    app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.3" }).then((response) => response.statusCode)));
+  assert.deepEqual(statuses.toSorted(), [200, 200, 200, 429, 429, 429]);
+});
+
+test("a window that ended starts again at the next hit", async () => {
+  let current = 1_000;
+  const rateLimits = createProcessRateLimits({ now: () => current });
+  assert.deepEqual(await rateLimits.hit("POST /api/limited 10.0.0.4", 60_000), { hits: 1, ttlMs: 60_000 });
+  current += 59_999;
+  assert.deepEqual(await rateLimits.hit("POST /api/limited 10.0.0.4", 60_000), { hits: 2, ttlMs: 1 });
+  current += 1;
+  assert.deepEqual(await rateLimits.hit("POST /api/limited 10.0.0.4", 60_000), { hits: 1, ttlMs: 60_000 });
 });
 
 // Every test of one Playwright worker reaches its browser test server from the same address, 127.0.0.1, as a different

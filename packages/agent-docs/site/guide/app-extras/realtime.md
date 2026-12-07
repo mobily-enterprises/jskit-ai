@@ -257,11 +257,16 @@ client takes `ws` 8.23 by itself.
 
 ## Single process and Redis
 
-The in-process adapter is correct for one server process: an event reaches
-only the browsers connected to the process that published it. Set
-`REALTIME_REDIS_URL` only when multiple processes need a shared backplane, to
-the same Redis on every one; each then delivers every event to its own
-browsers. Each browser's connection is one WebSocket, so the load balancer
+Every server that shares the application's database delivers every server's
+events to its own browsers, with no extra setting: realtime writes each event
+to its `realtime_deliveries` table (its migration ships with
+`@jskit-ai/realtime`) and the other servers read it, on PostgreSQL woken by
+`NOTIFY`, elsewhere every 500 ms. Each receiving server checks its own sockets
+before delivering, as it does for its own events. Set `REALTIME_REDIS_URL` to
+the same Redis on every server to carry events through Redis instead, for
+example when the servers share no database or need lower latency on MySQL.
+`diagnostics()` reports `redisConfigured` and `databaseFanout`. A server with
+neither a database nor Redis delivers only to its own browsers. Each browser's connection is one WebSocket, so the load balancer
 needs no sticky sessions for it. Credentials stay outside Git and never enter
 public client config. [Run on more than one server](/guide/app-setup/more-than-one-server)
 covers the rest of what several copies need.

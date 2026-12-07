@@ -72,6 +72,17 @@ Local functions
 Exports
 - `DatabaseProvider`
 
+### `src/server/providers/RateLimitsProvider.js`
+Exports
+- `RateLimitsProvider`
+
+### `src/server/rateLimits.js`
+Exports
+- `RATE_LIMITS_TABLE`
+- `createDatabaseRateLimits({ knex, logger, now = Date.now })`
+Local functions
+- `toBucketKey(bucket)`
+
 ### `src/server/tableCollationMigrations.js`
 Exports
 - `migrateInExistingCollation(knex, { migration, up, tables, referenceTables, foreignKeys = [] })`
@@ -174,6 +185,7 @@ Local functions
 ### `src/server/types.js`
 Exports
 - `type RuntimeDatabase`
+- `type DatabaseRateLimits`
 - `type RuntimeKnex`
 - `type RuntimeKnexTransaction`
 - `type RuntimeKnexQueryBuilder`
@@ -270,3 +282,11 @@ Exports
 - `isDeadlockError(error)`
 - `retryDeadlocks(run, { retries = 3 } = {})`
 - `retryLostInsertRace(options, run, ...rest)`
+
+### migrations
+
+### `migrations/database_runtime_http_rate_limits.cjs`
+Exports
+- None
+Local functions
+- `createRateLimits(knex)`

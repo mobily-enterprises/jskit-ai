@@ -39,10 +39,11 @@ function normalizeResolver({ id, resolve } = {}) {
  * @param {object} dependencies
  * @param {RuntimeFastify} dependencies.fastify
  * @param {ActionCatalogue} dependencies.actions
+ * @param {import("../types.js").RuntimeHttpRateLimits} dependencies.rateLimits Where routes' `rateLimit` counts.
  * @param {import("../types.js").RuntimeEnv} [dependencies.env] On a browser test server (`browserTestServer`), every
  *   client shares one address, so routes' `rateLimit` counts none.
  */
-function createCapabilityHttpRuntime({ fastify, actions, env = {} }) {
+function createCapabilityHttpRuntime({ fastify, actions, rateLimits, env = {} }) {
   const router = createRouter();
   const visibilityResolvers = [];
   const visibilityResolverIds = new Set();
@@ -108,7 +109,7 @@ function createCapabilityHttpRuntime({ fastify, actions, env = {} }) {
     registerBodylessContentTypeNormalizer(fastify);
     registerApiErrorHandler(fastify);
     const routes = router.list().filter((route) => route.internal !== true);
-    await registerRouteRateLimiter(fastify, routes, { sharedAddress: browserTestServer(env) });
+    await registerRouteRateLimiter(fastify, routes, { rateLimits, sharedAddress: browserTestServer(env) });
     registration = Object.freeze(registerRoutes(fastify, {
       actions,
       routes

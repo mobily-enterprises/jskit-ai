@@ -70,6 +70,7 @@ Local functions
 ### `src/release.mjs`
 Exports
 - `assertNoOutsidePathDependencies`
+- `ciVerdict(runs)`
 - `assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main" } = {})`
 - `bumpPatch`
 - `collectPublishDependencies`
@@ -95,6 +96,8 @@ Local functions
 - `withoutIgnored(repoRoot, files)`
 - `prepareRelease({ cwd: repoRoot, dryRun, registry, report = false, carry = false, apply = true })`
 - `createNpmUserConfig(registry, directory, records = [])`
+- `githubRepository(url)`
+- `assertCiGreen(repoRoot, { override = "" } = {})`
 - `git(repoRoot, args)`
 - `commitAll(repoRoot, message)`
 - `releaseCommitMessage(entries, repoRoot)`

@@ -9,6 +9,7 @@ import {
   assertNoOutsidePathDependencies,
   assertReleaseCheckout,
   bumpPatch,
+  ciVerdict,
   collectPublishDependencies,
   collectPatternPackageJsonPaths,
   discoverReleasePackages,
@@ -30,7 +31,8 @@ test("release commands have one explicit intent", () => {
     noPush: false,
     branch: "main",
     registry: "https://registry.npmjs.org",
-    from: []
+    from: [],
+    ciOverride: ""
   });
   assert.deepEqual(parseArgs(["publish", "--dry-run", "--registry", "registry.example.test/", "--cwd", "/tmp/target"]), {
     intent: "publish",
@@ -40,7 +42,8 @@ test("release commands have one explicit intent", () => {
     noPush: false,
     branch: "main",
     registry: "https://registry.example.test",
-    from: []
+    from: [],
+    ciOverride: ""
   });
   assert.deepEqual(parseArgs(["pin", "--from", "/tmp/a", "--from=/tmp/b", "--cwd=/tmp/target"]).from, ["/tmp/a", "/tmp/b"]);
   assert.equal(parseArgs(["pin", "--from", "/tmp/a", "--no-commit"]).noCommit, true);
@@ -282,4 +285,18 @@ test("publication requires clean main matching the remote main commit", async (t
   assert.throws(() => assertReleaseCheckout(checkout, { branch: "public" }),
     /pin --branch public requires HEAD to match origin's public branch; reconcile and push public first/u);
   assert.doesNotThrow(() => assertReleaseCheckout(checkout, { branch: "public", allowAhead: true }));
+});
+
+// 0.2.179 and 0.2.180 were published while main's PostgreSQL job was red: publication now waits for green CI.
+test("publication takes a commit whose CI on push all passed, and names what is not green otherwise", () => {
+  const run = (name, status, conclusion, event = "push") => ({ name, status, conclusion, event });
+  assert.equal(ciVerdict([run("Verify", "completed", "success"), run("Docs", "completed", "skipped")]), "green");
+  assert.equal(ciVerdict([]), "no CI run on push has started for this commit yet");
+  assert.equal(ciVerdict([run("Verify", "completed", "success", "pull_request")]), "no CI run on push has started for this commit yet");
+  assert.equal(ciVerdict([run("Verify", "in_progress", null)]), "CI is still running (Verify)");
+  assert.equal(ciVerdict([run("Verify", "completed", "failure"), run("Docs", "completed", "success")]), "CI is failure in Verify");
+  assert.equal(parseArgs(["publish", "--ci-override", "Production is down; the red job is the unrelated list search"]).ciOverride,
+    "Production is down; the red job is the unrelated list search");
+  assert.throws(() => parseArgs(["publish", "--ci-override", "ok"]), /requires the reason/u);
+  assert.throws(() => parseArgs(["prepare", "--ci-override", "a reason in words"]), /Unknown argument/u);
 });

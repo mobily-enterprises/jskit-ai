@@ -194,6 +194,15 @@ Exports
 - `isPlainJsonRestObject(value)`
 - `resolveJsonRestCollectionRelationships(resource)`
 
+### `src/server/likeSearch.js`
+Exports
+- `caseInsensitiveLikeFilters({ context, scopes })`
+Local functions
+- `escapeLikeText(text)`
+- `referenceFields(schema, relationships)`
+- `whereLike(builder, { column, text, postgres, or })`
+- `likeFilter(fields, { split, splitBy, matchAll })`
+
 ### `src/server/lockOrCreate.js`
 Exports
 - `findOrCreateRecord({ get, create }, attributes, options)`

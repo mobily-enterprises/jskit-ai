@@ -808,7 +808,7 @@ Exports
 
 ### `server/http/capabilityHttpRuntime.js`
 Exports
-- `createCapabilityHttpRuntime({ fastify, actions, env = {} })`
+- `createCapabilityHttpRuntime({ fastify, actions, rateLimits, env = {} })`
 - `type ActionCatalogue`
 - `type RuntimeFastify`
 Local functions
@@ -900,11 +900,12 @@ Local functions
 Exports
 - `normalizeRouteRateLimit(value, routeLabel)`
 - `rateLimitRouteConfig(rateLimit)`
-- `registerRouteRateLimiter(fastify, routes, { sharedAddress = false } = {})`
+- `registerRouteRateLimiter(fastify, routes, { rateLimits, sharedAddress })`
 Local functions
 - `toTimeWindowMs(timeWindow)`
 - `buildRateLimitedError(_request, { ttl })`
 - `countsNone()`
+- `buildRateLimitStore(rateLimits)`
 
 ### `server/http/lib/routeRegistration.js`
 Exports
@@ -953,6 +954,10 @@ Local functions
 - `normalizeRouteValidatorMeta(value, { context = "route validator" } = {})`
 - `normalizeRouteValidatorDefinition(sourceDefinition, { context = "route validator" } = {})`
 - `createRequestBodyInputTransform(validateBody)`
+
+### `server/http/processRateLimits.js`
+Exports
+- `createProcessRateLimits({ now = Date.now } = {})`
 
 ### `server/http/redirectHosts.js`
 Exports
@@ -1256,6 +1261,8 @@ Exports
 - `type RuntimeHttp`
 - `type RuntimeHealth`
 - `type RuntimeRouter`
+- `type RateLimitHit`
+- `type RuntimeHttpRateLimits`
 - `type RuntimeAppRoot`
 - `type RuntimeConfig`
 - `type RuntimeEnv`

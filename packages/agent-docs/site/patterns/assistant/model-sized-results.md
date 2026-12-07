@@ -147,6 +147,6 @@ and one whose items hold long text does both.
 
 ## Packaged source
 
-- Owner: `@jskit-ai/assistant-core@0.2.136`
+- Owner: `@jskit-ai/assistant-core@0.2.137`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/assistant-core/patterns/model-sized-results/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/assistant-core/patterns/model-sized-results/example)

@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
@@ -13,9 +13,13 @@ const SETUP_CODE_MIN_CHARACTERS = 20;
 // Crockford's base32: no I, L, O or U, so a code read aloud or retyped stays exact.
 const SETUP_CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const SETUP_CODE_LENGTH = 20;
+// What the code is derived for, so it is no other value made with the session secret.
+const SETUP_CODE_PURPOSE = "jskit:auth.local:first-account-setup-code";
 
-function newSetupCode() {
-  const characters = Array.from(randomBytes(SETUP_CODE_LENGTH), (byte) => SETUP_CODE_ALPHABET[byte % 32]);
+// The same code on every server that shares AUTH_LOCAL_SESSION_SECRET, which no one can work out without it.
+function derivedSetupCode(sessionSecret) {
+  const bytes = createHmac("sha256", sessionSecret).update(SETUP_CODE_PURPOSE).digest().subarray(0, SETUP_CODE_LENGTH);
+  const characters = Array.from(bytes, (byte) => SETUP_CODE_ALPHABET[byte % 32]);
   return characters.join("").match(/.{5}/gu).join("-");
 }
 
@@ -43,15 +47,16 @@ function setupCodeInvalid() {
 /**
  * The first account of a staging or production server. While local auth has no account,
  * creating one needs a one-time setup code that only the server's operator can
- * read: each start of an ownerless staging or production server makes a new code, writes
- * it in the log and in `first-account-setup-code` in AUTH_LOCAL_STORE_DIR, and
- * keeps only its hash. A hosting tool that supplies the code in
+ * read: each start of an ownerless staging or production server derives the code from
+ * AUTH_LOCAL_SESSION_SECRET, so every server sharing that secret (and its database) has the same one, writes it in
+ * the log and in `first-account-setup-code` in AUTH_LOCAL_STORE_DIR, and keeps only its hash; a new secret makes a
+ * new code. A hosting tool that supplies the code in
  * AUTH_LOCAL_SETUP_CODE shows it to the operator itself: the server then uses
  * that code at every start, and neither logs nor writes it. The code admits
  * registrations until an account exists, then stops working and its file is
  * deleted. Development needs no code. In every mode it knows whether the app
  * still has no account, so an invitation-only app can let its first account
- * register.
+ * register; while it knows of none, it checks again when asked, as another server may have created it.
  * @param {object} dependencies
  * @param {import("../types.js").AuthLocalBackend} dependencies.backend
  * @param {import("../types.js").AuthLocalConfig} dependencies.config
@@ -62,6 +67,8 @@ function createFirstAccountSetup({ backend, config, logger }) {
   let codeHash = null;
   let ownerless = false;
   let started = null;
+  // The check for an account another server created, one at a time: a private guard, not shared state.
+  let checking = null;
 
   // The file only hands the code to the operator, and the log has it too, so
   // a store directory that cannot be written does not stop the server.
@@ -110,7 +117,7 @@ function createFirstAccountSetup({ backend, config, logger }) {
       );
       return;
     }
-    const code = newSetupCode();
+    const code = derivedSetupCode(config.sessionSecret);
     codeHash = setupCodeHash(code);
     logger.warn(
       { firstAccountSetupCode: code, firstAccountSetupCodeFile: writeCodeFile(code) },
@@ -190,6 +197,25 @@ function createFirstAccountSetup({ backend, config, logger }) {
     ownerless = false;
   }
 
+  /**
+   * While this server knows of no account, checks the backend, which every server shares, for one another server
+   * created, without waiting: once there is one, the setup ends here too. Answers nothing; isOwnerless() and
+   * isWaiting() answer from the latest check.
+   */
+  function checkForAccount() {
+    if (!ownerless || checking) return;
+    checking = backend.withRecords((records) => records.users.hasAny())
+      .then((hasAny) => {
+        if (hasAny) finish();
+      })
+      .catch((error) => {
+        logger.warn({ error: error.message }, "Local auth could not check whether another server created the first account.");
+      })
+      .finally(() => {
+        checking = null;
+      });
+  }
+
   /** True while the app has no account, as far as this server knows. */
   function isOwnerless() {
     return ownerless;
@@ -206,6 +232,7 @@ function createFirstAccountSetup({ backend, config, logger }) {
     admitOAuthAccount,
     hashOf,
     accountCreated,
+    checkForAccount,
     isOwnerless,
     isWaiting
   });

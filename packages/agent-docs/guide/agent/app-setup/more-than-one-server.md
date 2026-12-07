@@ -19,9 +19,13 @@ a browser to one copy.
 
 ## Files
 
-`runtime.storage`, where uploads and profile pictures go, keeps its files in a
-folder on the machine by default, so a picture saved through one copy is
-missing on the others. Point every copy at the same bucket:
+`runtime.storage`, where uploads, profile pictures and mobile live-update
+bundles go, keeps its files in a folder on the machine in development and
+test, so a file saved through one copy would be missing on the others. In
+staging and production it picks nothing for you: the app starts only with
+`JSKIT_STORAGE_DRIVER=s3` and its settings, or with `JSKIT_STORAGE_DRIVER=fs`
+and `JSKIT_STORAGE_FS_STAGING_OR_PRODUCTION_ACK=true`. Point every copy at the
+same bucket:
 
 ```bash
 JSKIT_STORAGE_DRIVER=s3
@@ -33,15 +37,35 @@ JSKIT_STORAGE_S3_ACCESS_KEY_ID=
 JSKIT_STORAGE_S3_SECRET_ACCESS_KEY=
 ```
 
-A missing required setting stops the app at startup, naming it. Give the
-storage a bucket of its own. The `@jskit-ai/storage-runtime` README lists what
-the `s3` driver does not do, such as listing past 1,000 objects; JSKIT's own
-packages need none of it.
+A missing required setting stops the app at startup, naming it. A bucket
+shared with another application takes `JSKIT_STORAGE_S3_PREFIX=jskit`: every
+key goes under `jskit/`, and listing and clearing see only that folder. The
+`@jskit-ai/storage-runtime` README lists what the `s3` driver does not do, such
+as listing past 1,000 objects; JSKIT's own packages need none of it.
+
+Keep `fs` only when `JSKIT_STORAGE_FS_BASE_PATH` is a folder every copy
+mounts, such as a network share, or when the app runs as one copy only, and
+say so with `JSKIT_STORAGE_FS_STAGING_OR_PRODUCTION_ACK=true` next to
+`JSKIT_STORAGE_DRIVER=fs`. Without either choice, a staging or production
+server refuses to start and names both fixes.
 
 ## Live updates
 
-With `@jskit-ai/realtime`, each copy delivers an event only to the browsers
-connected to it, unless every copy names the same Redis:
+With `@jskit-ai/realtime`, an event published on one copy reaches the
+browsers connected to every copy. Without `REALTIME_REDIS_URL`, and with the
+application's database installed (`runtime.database`), it goes through the
+database every copy shares: each copy writes the events it publishes to its
+`realtime_deliveries` table, and every other copy reads the events after the
+last one it read and delivers each to its own sockets once, after the copy a
+browser is connected to authenticates and authorizes that socket
+(`authorizeEvent`) as it does for its own events. On PostgreSQL, `NOTIFY`
+wakes the copies at once, and each copy keeps one connection from its pool
+listening; on MySQL, MariaDB and SQLite each copy reads every 500 ms. Events
+are kept for two minutes. Run `npm run db:migrate` before starting the new
+version: a copy with a database refuses to start without the table. A copy
+without a database delivers only to its own browsers. Alternatively, every
+copy names the same Redis, which then carries the events and the table is
+not used:
 
 ```bash
 REALTIME_REDIS_URL=redis://redis.internal:6379
@@ -81,18 +105,32 @@ sees the saved conversation when it opens it again.
   through the `auth.connection-tickets` capability (`put(ticket, entry)` and
   `take(ticket)`, which answers an entry once); without one, each copy keeps
   its own tickets and refuses the others' (401, `auth.ticket.invalid`).
-- On an empty staging or production database each copy makes its own
-  first-account setup code, and a code from one copy is refused by the others.
-  Set `AUTH_LOCAL_SETUP_CODE` on every copy, or run one copy until the first
-  account exists.
+- On an empty staging or production database every copy logs the same
+  first-account setup code, derived from `AUTH_LOCAL_SESSION_SECRET`, which
+  every copy already shares, and accepts it; a code given in
+  `AUTH_LOCAL_SETUP_CODE` must be the same on every copy. Once one copy creates
+  the first account, another copy stops offering first-account sign-up
+  (`features.firstAccountSetupCode`) from the answer after its next check of
+  the database; its first answer after the account appeared can still offer
+  it, and a registration it receives then is refused or treated as an ordinary
+  one.
 
 ## What each copy keeps to itself
 
-- Request limits, a route's `rateLimit` and auth's limits on sign-in,
-  registration, recovery and codes, count in each copy's memory: with three
-  copies a client gets up to three times the limit. Local sign-in's wait for
-  an account after repeated failures is kept in the database and holds across
-  copies.
+- Request limits, a route's `rateLimit` (auth-web's sign-in, one-time code,
+  password reset and second-factor limits, users-core's password change, and
+  the limits of push-core, mobile-live-updates-core and store-purchases-core),
+  count each client address's requests in `runtime.http.rate-limits`. An
+  application with `@jskit-ai/database-runtime` counts them in its database,
+  in the `http_rate_limits` table its migrations create, so every copy shares
+  one count. Each request is one atomic write, and each copy deletes the
+  windows that ended every 5 minutes. Run the migrations before a copy serves
+  traffic: a limited route answers 500 until the table exists, and while the
+  database cannot be reached, since the limiter never lets a request through
+  uncounted. Windows are measured by each copy's clock, so keep the clocks
+  synchronised. An application without a database counts in each copy's
+  memory, so N copies allow up to N times each limit. Local sign-in's wait for
+  an account after repeated failures is kept in the database too.
 - An assistant conversation's one-turn-at-a-time check, steer and stop act on
   the copy running the turn. Sent to another copy, a second message is not
   refused and a stop does not stop the turn. This is a gap JSKIT has yet to

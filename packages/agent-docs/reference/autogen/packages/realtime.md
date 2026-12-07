@@ -113,7 +113,7 @@ Local functions
 
 ### `src/server/realtimeCapability.js`
 Exports
-- `createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis, takeTicket })`
+- `createRealtimeCapability({ io, logger, authService, events, appRoot, audienceScope, redis, database, takeTicket })`
 - `type AuthService`
 - `type RuntimeAppRoot`
 - `type RuntimeEvents`
@@ -132,6 +132,11 @@ Local functions
 - `sharedWithinPass(load, keyOf)`
 - `createPassChecks(authService, resolveActorsRooms)`
 - `rememberedActorId(socket)`
+
+### `src/server/realtimeFanout.js`
+Exports
+- `createDatabaseFanout({ database, logger, now = Date.now })`
+- `type DeliveryEnvelope`
 
 ### `src/server/RealtimeProvider.js`
 Exports
@@ -173,12 +178,22 @@ Exports
 - `type ActorRoomsResolver`
 - `type ActorsRoomsResolver`
 - `type AudienceContributors`
+- `type DatabaseFanout`
+- `type DeliveryEnvelope`
 - `type RealtimeAudienceScope`
 - `type RealtimeAudienceContributor`
 
 ### `src/shared/servedClientBuild.js`
 Exports
 - `SERVED_CLIENT_BUILD_EVENT`
+
+### migrations
+
+### `migrations/realtime_deliveries.cjs`
+Exports
+- None
+Local functions
+- `createDeliveries(knex)`
 
 ### patterns
 

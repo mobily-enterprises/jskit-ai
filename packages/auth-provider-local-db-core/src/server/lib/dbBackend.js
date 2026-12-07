@@ -638,7 +638,8 @@ function registrationRecords(registrations, options) {
 /**
  * Deletes an account and everything that belongs to it, in the call's transaction: its sessions and app tokens,
  * recovery links, linked identities and second factor, the sign-in failures and pending registration of its email,
- * then the account. Answers whether there was one. The foreign keys cascade too; deleting each explicitly keeps a
+ * then the account. Answers whether this call deleted it: of two deletes at once, on one server or two, only one
+ * answers true. The foreign keys cascade too; deleting each explicitly keeps a
  * database that does not enforce them (SQLite by default) as clean.
  * @param {LocalAuthHandles} resources
  * @param {import("./identityStore.js").IdentityStore} identities
@@ -656,8 +657,7 @@ async function deleteAccount(resources, identities, userId, options) {
   await deleteById(resources.localAuthSecondFactors, user.id, options);
   await deleteById(resources.localAuthSignInFailures, user.email, options);
   await deleteById(resources.localAuthRegistrations, user.email, options);
-  await deleteById(resources.localAuthUsers, user.id, options);
-  return true;
+  return (await deleteById(resources.localAuthUsers, user.id, options)) > 0;
 }
 
 function createRecords(resources, identities, options) {

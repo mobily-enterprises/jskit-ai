@@ -74,7 +74,10 @@ npm run npm-publish           # on main: prepare, commit, push and publish
 ```
 
 `npm run npm-publish` (`jskit-release publish`) requires a clean checkout whose
-HEAD matches the actual `main` commit on `origin`. On the `main` branch it then
+HEAD matches the actual `main` commit on `origin`, and whose GitHub Actions
+runs on push all passed: it refuses while one is running or red. To publish
+anyway, `jskit-release publish --ci-override "<reason>"` records the reason as
+a Git note on HEAD (`refs/notes/release-overrides`, pushed to `origin`) first. On the `main` branch it then
 prepares the release, commits the prepared files as the release commit, pushes
 them to `origin/main` (when `main` moved meanwhile, it rebases that commit and
 retries the push, up to three attempts), and publishes the tarballs preparation

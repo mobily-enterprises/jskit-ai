@@ -123,6 +123,17 @@ const bookCrud = defineCrudContract(bookResource, {
 });
 ```
 
+A `filterOperator: "like"` search filter finds the rows that contain its value
+whatever their case, on MySQL, MariaDB, SQLite and PostgreSQL alike: the
+resource runtime runs it as PostgreSQL's `ILIKE` and elsewhere as `LIKE`
+between `lower()` of both sides. `%`, `_` and `\` in the value match only
+themselves. This holds for a filter on the table's own stored fields
+(`oneOf`, `actualField` or a field's `search` record); a `like` filter on
+another table's field (`"authors.name"`), a belongsTo or polymorphic reference
+field, or a query field keeps json-rest-api's plain `LIKE`, which is
+case-sensitive on PostgreSQL. Accent folding still follows each database's
+collation, so it can differ between them.
+
 Import `defineTableResource` from `@jskit-ai/resource-core/shared/tableResource`
 and `defineCrudContract` from `@jskit-ai/resource-crud-core/shared/crudContract`.
 Its migration creates `books` with an integer `id` and non-null `title`; omit
