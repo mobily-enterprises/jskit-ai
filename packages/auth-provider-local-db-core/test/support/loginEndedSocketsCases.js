@@ -15,6 +15,9 @@ import realtimeDeliveries from "../../../realtime/migrations/realtime_deliveries
 import { AuthLocalDatabaseBackendProvider } from "../../src/server/providers/AuthLocalDatabaseBackendProvider.js";
 import { localAuthRuntimeInputs } from "./localAuthRuntime.js";
 
+// A test that hangs fails naming itself, well before the CI job's own limit cuts the whole run off.
+const TEST_TIMEOUT_MS = 30_000;
+
 // Two servers of one application, each its own runtime with local sign-in on the shared database and realtime over it
 // (no Redis), as copies behind a router without sticky routing run. A login that ends on one server ends its sockets
 // on the other within a moment, not at realtime's next 30-second pass.
@@ -143,17 +146,21 @@ function loginEndedSocketsCases(openDatabase, { skip = false } = {}) {
     }
     const first = await startServer(knex);
     const second = await startServer(knex);
-    t.after(() => Promise.all([first.stop(), second.stop()]));
+    // Each test stops its servers itself, in a finally, before the database's own teardown: t.after hooks run in the
+    // order they were added, and openDatabase added the database's first. On PostgreSQL each server's realtime holds a
+    // pool connection for LISTEN until it stops, so closing the pool first would wait for it for ever.
+    const stop = () => Promise.all([first.stop(), second.stop()]);
     for (const id of ["usr_ada", "usr_bea"]) {
       await first.accounts.create({ id, email: `${id}@example.com`, displayName: id, password: await hashPassword(`${id} password value`) });
     }
     const signIn = async (userId) =>
       (await first.authService.login({ email: `${userId}@example.com`, password: `${userId} password value` })).session;
-    return { first, second, signIn };
+    return { first, second, signIn, stop };
   }
 
-  test("an account closed in the application's transaction on one server ends its sockets on both servers within two seconds", { skip }, async (t) => {
-    const { first, second, signIn } = await openServers(t);
+  test("an account closed in the application's transaction on one server ends its sockets on both servers within two seconds", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
+    const { first, second, signIn, stop } = await openServers(t);
+    try {
     const [adaPhone, adaLaptop, bea] = [await signIn("usr_ada"), await signIn("usr_ada"), await signIn("usr_bea")];
     const adaOnSecond = await second.connect(adaPhone);
     const adaAlsoOnSecond = await second.connect(adaLaptop);
@@ -181,10 +188,14 @@ function loginEndedSocketsCases(openDatabase, { skip = false } = {}) {
 
     await second.marked(beaOnSecond);
     assert.equal(beaOnSecond.connected, true, "Bea, still signed in, stays connected");
+    } finally {
+      await stop();
+    }
   });
 
-  test("signing out everywhere else on one server ends the other sessions' sockets on both servers, and keeps this one's", { skip }, async (t) => {
-    const { first, second, signIn } = await openServers(t);
+  test("signing out everywhere else on one server ends the other sessions' sockets on both servers, and keeps this one's", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
+    const { first, second, signIn, stop } = await openServers(t);
+    try {
     const [phone, laptop] = [await signIn("usr_ada"), await signIn("usr_ada")];
     const phoneOnSecond = await second.connect(phone);
     const laptopOnSecond = await second.connect(laptop);
@@ -197,6 +208,9 @@ function loginEndedSocketsCases(openDatabase, { skip = false } = {}) {
 
     await second.marked(phoneOnSecond);
     assert.equal(phoneOnSecond.connected, true, "the session that signed the others out stays connected");
+    } finally {
+      await stop();
+    }
   });
 }
 

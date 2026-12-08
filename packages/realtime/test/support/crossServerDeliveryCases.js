@@ -10,6 +10,9 @@ import { createDatabaseFanout } from "../../src/server/realtimeFanout.js";
 import realtimeDeliveries from "../../migrations/realtime_deliveries.cjs";
 import { countStatements, elapse } from "./fanoutStatements.js";
 
+// A test that hangs fails naming itself, well before the CI job's own limit cuts the whole run off.
+const TEST_TIMEOUT_MS = 30_000;
+
 // Two servers of one application, each its own runtime and HTTP server, sharing one database and no Redis, as several
 // copies behind a router without sticky routing run. A browser's socket reaches one of them only.
 
@@ -115,7 +118,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
     return { knex, sessions, servers };
   }
 
-  test("an event published on one server reaches the entitled sockets of another sharing the database, once each", { skip }, async (t) => {
+  test("an event published on one server reaches the entitled sockets of another sharing the database, once each", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
     const { servers: [first, second] } = await openServers(t, 2);
     const startedAt = Date.now();
     try {
@@ -148,7 +151,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
   // An account closed, or its sessions revoked, on one server: the auth provider announces it once committed, and its
   // sockets on every server end at once instead of at the next 30-second pass. The 30-second pass still catches a
   // login whose end nobody announced (authorization.test.js).
-  test("a login that ends on one server ends its sockets on every server within a moment, and no other socket", { skip }, async (t) => {
+  test("a login that ends on one server ends its sockets on every server within a moment, and no other socket", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
     const { sessions, servers: [first, second] } = await openServers(t, 2);
     sessions.set("carol", "3");
     try {
@@ -179,7 +182,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
     }
   });
 
-  test("a server that starts later delivers only the events published after it started", { skip }, async (t) => {
+  test("a server that starts later delivers only the events published after it started", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
     const knex = await openDatabase(t);
     await realtimeDeliveries.up(knex);
     const sessions = new Map([["alice", "1"]]);
@@ -198,7 +201,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
   });
 
   test("an event whose id commits after a later event's still reaches the other server, once",
-    { skip: skip || (!laterCommits && "SQLite has one writer, so its ids commit in order") }, async (t) => {
+    { skip: skip || (!laterCommits && "SQLite has one writer, so its ids commit in order"), timeout: TEST_TIMEOUT_MS }, async (t) => {
       const { knex, servers: [first, second] } = await openServers(t, 2);
       const transaction = await knex.transaction();
       try {
@@ -223,7 +226,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
       }
     });
 
-  test("a publish deletes the events older than two minutes, at most once every 30 seconds", { skip }, async (t) => {
+  test("a publish deletes the events older than two minutes, at most once every 30 seconds", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
     const knex = await openDatabase(t);
     await realtimeDeliveries.up(knex);
     const clock = { at: 1_000_000 };
@@ -258,7 +261,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
 
   // A NOTIFY channel is the whole database's: the servers of another application, or another test file, in another
   // schema of the same database publish without waking this one.
-  test("a server is woken only by its own schema's events, never by another schema's in the same database", { skip: skip || (notifies ? false : "NOTIFY is PostgreSQL's") }, async (t) => {
+  test("a server is woken only by its own schema's events, never by another schema's in the same database", { skip: skip || (notifies ? false : "NOTIFY is PostgreSQL's"), timeout: TEST_TIMEOUT_MS }, async (t) => {
     const [ours, theirs] = [await openDatabase(t), await openDatabase(t)];
     await realtimeDeliveries.up(ours);
     await realtimeDeliveries.up(theirs);
@@ -295,7 +298,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
 
   // During a rolling deploy, servers before @jskit-ai/realtime 0.2.93 notify and listen on jskit_realtime_deliveries
   // alone, with no payload.
-  test("an older server's NOTIFY wakes a newer one, and a newer one's publish wakes an older one", { skip: skip || (notifies ? false : "NOTIFY is PostgreSQL's") }, async (t) => {
+  test("an older server's NOTIFY wakes a newer one, and a newer one's publish wakes an older one", { skip: skip || (notifies ? false : "NOTIFY is PostgreSQL's"), timeout: TEST_TIMEOUT_MS }, async (t) => {
     const knex = await openDatabase(t);
     await realtimeDeliveries.up(knex);
     const received = [];
@@ -327,7 +330,7 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
     }
   });
 
-  test("an idle server deletes nothing over a minute, and reads the table only where nothing wakes it", { skip }, async (t) => {
+  test("an idle server deletes nothing over a minute, and reads the table only where nothing wakes it", { skip, timeout: TEST_TIMEOUT_MS }, async (t) => {
     const knex = await openDatabase(t);
     await realtimeDeliveries.up(knex);
     const clock = { at: 1_000_000 };
