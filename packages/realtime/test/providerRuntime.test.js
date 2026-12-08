@@ -250,7 +250,7 @@ test("RealtimeProvider assembles an event-driven runtime capability", async () =
   });
 
   await runtime.start();
-  assert.deepEqual(events.diagnostics().listenerIds, ["runtime.realtime.delivery"]);
+  assert.deepEqual(events.diagnostics().listenerIds, ["runtime.realtime.delivery", "runtime.realtime.logins-ended"]);
   assert.equal(typeof realtime.diagnostics, "function");
   assert.equal(realtime.diagnostics().redisConfigured, false);
   await runtime.shutdown();

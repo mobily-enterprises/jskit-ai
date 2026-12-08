@@ -18,6 +18,8 @@
  * @property {string} eventName
  * @property {Record<string, unknown>} payload
  * @property {{ broadcastAllClients: boolean, rooms: readonly string[] }} targets
+ * @property {readonly string[]} [loginsEnded] Instead of an event, the provider identities whose logins ended: the
+ *   server checks their sockets again now (eventName is "" and targets name no room).
  */
 /**
  * The `realtime.audience-scope` capability: the contexts an audience's

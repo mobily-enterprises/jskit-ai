@@ -62,7 +62,9 @@ listening: an idle copy reads nothing, and asks that connection once a minute
 for an event newer than the last it read, which also finds an event whose
 `NOTIFY` never went out. On MySQL, MariaDB and SQLite each copy reads every
 500 ms. Events older than two minutes are deleted when a copy publishes, at
-most once every 30 seconds. Run `npm run db:migrate` before starting the new
+most once every 30 seconds. A login that ends on one copy (an account closed,
+a session revoked) reaches every copy the same way, and each ends that
+login's sockets at once ([Realtime](../app-extras/realtime.md)). Run `npm run db:migrate` before starting the new
 version: a copy with a database refuses to start without the table. A copy
 without a database delivers only to its own browsers. Alternatively, every
 copy names the same Redis, which then carries the events and the table is

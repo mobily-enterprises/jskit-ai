@@ -27,7 +27,8 @@ providers for the same `auth.service` capability.
 
 With local auth, another application's server can also call the app's bearer
 routes as one of its users at a time, with a service key an administrator
-makes: see [Service keys](/guide/app-setup/service-keys).
+makes, or as one person, with that person's own user key: see
+[Service keys](/guide/app-setup/service-keys).
 
 ## Provider ownership
 

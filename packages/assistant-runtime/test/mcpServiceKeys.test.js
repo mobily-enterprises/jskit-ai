@@ -15,7 +15,8 @@ import { createAuthActionContextContributor } from "../../auth-core/src/server/l
 import {
   createLocalAuthService,
   createLocalFileBackend,
-  createServiceKeyRecord
+  createServiceKeyRecord,
+  createUserKeyRecord
 } from "../../auth-provider-local-core/src/server/lib/index.js";
 import { localServiceOptions } from "../../auth-provider-local-core/test-support/localService.js";
 import { sessionCookies } from "../../auth-provider-local-core/test-support/oauthHarness.js";
@@ -24,7 +25,7 @@ import { createAssistantMcp, createAssistantMcpActions, registerAssistantMcpRout
 // The MCP endpoint as another application's server reaches it: auth-core's policy plugin, local auth with a service
 // key, the endpoint and two application actions on one Fastify app. Each call acts as the user it names with exactly
 // that user's rights, which the application gives by who the actor is; the key's own service user may do more, and
-// none of it reaches a call.
+// none of it reaches a call. A person's own user key acts as them alone.
 
 const schema = (fields = {}) => ({ schema: createSchema(fields), mode: "patch" });
 
@@ -62,7 +63,8 @@ async function mcpServer(t) {
     output: schema({ ok: { type: "boolean", required: true } }),
     extensions,
     execute: async (_input, context) => {
-      calls.push({ id, actor: String(context.actor.id), via: context.actingVia?.name || "" });
+      calls.push({ id, actor: String(context.actor.id), via: context.actingVia?.name || "", key: context.actingVia?.keyId || "",
+        kind: context.actingVia?.kind || "" });
       return { ok: true };
     }
   });
@@ -97,6 +99,9 @@ async function mcpServer(t) {
   const router = createRouter();
   registerAssistantMcpRoutes(router, { mcp });
   registerFastifyRoutes(app, { routes: router.list(), actions });
+  // An application's own bearer route beside the endpoint.
+  app.post("/api/books/export", { config: { authPolicy: "required", credentials: "bearer" } },
+    (request) => ({ user: request.user.providerUserId, via: request.actingVia }));
 
   const rpc = (id, method, params, headers = {}, extra = {}) => app.inject({
     method: "POST",
@@ -106,13 +111,19 @@ async function mcpServer(t) {
     ...extra
   });
   const as = (who) => ({ authorization: `Bearer ${key}`, "act-as-user": who });
-  return { auth, backend, robot, anna, bob, key, record, calls, rpc, as };
+  async function userKey(user) {
+    const made = createUserKeyRecord({ userId: user.providerUserId });
+    await backend.withTransaction((tx) => tx.sessions.create(made.record));
+    return made;
+  }
+  const exportBooks = (headers) => app.inject({ method: "POST", url: "/api/books/export", headers });
+  return { auth, backend, robot, anna, bob, key, record, calls, rpc, as, userKey, exportBooks };
 }
 
 const toolNames = (response) => response.json().result.tools.map((tool) => tool.name).sort();
 
 test("a service key's call acts as the user it names with that user's rights, never the key's", async (t) => {
-  const { anna, bob, robot, calls, rpc, as } = await mcpServer(t);
+  const { anna, bob, robot, record, calls, rpc, as } = await mcpServer(t);
 
   const initialized = await rpc(1, "initialize", { protocolVersion: "2025-11-25" }, as("Anna@Example.com"));
   assert.equal(initialized.statusCode, 200, initialized.body);
@@ -127,7 +138,7 @@ test("a service key's call acts as the user it names with that user's rights, ne
 
   const listed = await rpc(4, "tools/call", { name: "demo_books_list", arguments: {} }, as(anna.providerUserId));
   assert.equal(listed.json().result.isError, false, listed.body);
-  assert.deepEqual(calls.at(-1), { id: "demo.books.list", actor: String(anna.id), via: robot.displayName });
+  assert.deepEqual(calls.at(-1), { id: "demo.books.list", actor: String(anna.id), via: robot.displayName, key: record.id, kind: "service-key" });
 
   const bobsTools = await rpc(5, "tools/list", null, as("bob@example.com"));
   assert.deepEqual(toolNames(bobsTools), ["assistant_result_read", "demo_books_delete", "demo_books_list"]);
@@ -136,7 +147,7 @@ test("a service key's call acts as the user it names with that user's rights, ne
   assert.equal(annotations.demo_books_list.readOnlyHint, true);
   const deleted = await rpc(6, "tools/call", { name: "demo_books_delete", arguments: {} }, as(bob.providerUserId));
   assert.equal(deleted.json().result.isError, false, deleted.body);
-  assert.deepEqual(calls.at(-1), { id: "demo.books.delete", actor: String(bob.id), via: robot.displayName },
+  assert.deepEqual(calls.at(-1), { id: "demo.books.delete", actor: String(bob.id), via: robot.displayName, key: record.id, kind: "service-key" },
     "it ran as Bob, recorded as through the key");
 });
 
@@ -181,4 +192,47 @@ test("a revoked key stops at its next call", async (t) => {
   assert.equal(revoked.json().code, "auth.serviceKey.invalid");
   assert.equal(revoked.headers["www-authenticate"], 'Bearer error="invalid_token"');
   assert.equal(calls.length, 1, "nothing ran after the revoke");
+});
+
+test("a person's user key acts as them alone, over MCP and on the app's own bearer routes, recorded as through that key", async (t) => {
+  const { anna, calls, rpc, userKey, exportBooks } = await mcpServer(t);
+  const { key, record } = await userKey(anna);
+  const own = { authorization: `Bearer ${key}` };
+
+  const initialized = await rpc(1, "initialize", { protocolVersion: "2025-11-25" }, own);
+  assert.equal(initialized.statusCode, 200, initialized.body);
+  assert.equal(initialized.headers["acting-as-user"], anna.providerUserId, "a user key acts as its own user, named nowhere");
+  assert.deepEqual(toolNames(await rpc(2, "tools/list", null, own)), ["assistant_result_read", "demo_books_list"], "with Anna's rights");
+  const listed = await rpc(3, "tools/call", { name: "demo_books_list", arguments: {} }, { ...own, "act-as-user": "anna@example.com" });
+  assert.equal(listed.json().result.isError, false, listed.body);
+  assert.deepEqual(calls.at(-1), { id: "demo.books.list", actor: String(anna.id), via: anna.displayName, key: record.id, kind: "user-key" },
+    "it ran as Anna, recorded as through her own key");
+
+  const exported = await exportBooks(own);
+  assert.equal(exported.statusCode, 200, exported.body);
+  assert.deepEqual(exported.json(), {
+    user: anna.providerUserId,
+    via: { userId: anna.providerUserId, name: anna.displayName, keyId: record.id, kind: "user-key" }
+  });
+});
+
+test("a user key that names anyone else, or has been revoked, runs nothing", async (t) => {
+  const { anna, bob, robot, backend, calls, rpc, userKey, exportBooks } = await mcpServer(t);
+  const { key, record } = await userKey(anna);
+  const deleteCall = { name: "demo_books_delete", arguments: {} };
+  for (const [id, who] of [[1, bob.providerUserId], [2, "bob@example.com"], [3, robot.providerUserId], [4, "nobody@example.com"]]) {
+    const other = await rpc(id, "tools/call", deleteCall, { authorization: `Bearer ${key}`, "act-as-user": who });
+    assert.equal(other.statusCode, 403, `${who}: ${other.body}`);
+    assert.equal(other.json().code, "auth.userKey.actAsOther");
+  }
+  const asBob = await exportBooks({ authorization: `Bearer ${key}`, "act-as-user": bob.providerUserId });
+  assert.equal(asBob.statusCode, 403);
+  assert.equal(asBob.json().code, "auth.userKey.actAsOther");
+
+  await backend.withTransaction((tx) => tx.sessions.revoke(record.id));
+  const revoked = await rpc(5, "tools/call", { name: "demo_books_list", arguments: {} }, { authorization: `Bearer ${key}` });
+  assert.equal(revoked.statusCode, 401);
+  assert.equal(revoked.json().code, "auth.serviceKey.invalid");
+  assert.equal(revoked.headers["www-authenticate"], 'Bearer error="invalid_token"');
+  assert.deepEqual(calls, [], "no refused call ran anything");
 });

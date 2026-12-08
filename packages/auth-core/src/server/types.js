@@ -30,8 +30,10 @@
  *   does not match the request's credentials as signed out.
  * @property {string} [sessionId] The signed-in session's id, which the auth policy sets as `request.authSessionId` and
  *   binds signed links to. A provider that names none leaves it out, and signs no links.
- * @property {{ userId: string, name: string }} [via] The service key a bearer request acts through (its service user),
- *   while `actor` is the user it acts as.
+ * @property {{ userId: string, name: string, keyId?: string, kind?: "service-key" | "user-key" }} [via] The key a bearer
+ *   request acts through: its user's id and display name, the key's own id ("" when the provider names none) and its
+ *   kind ("service-key" unless the provider says otherwise), while `actor` is the user it acts as. A user key's `actor`
+ *   is its own user.
  * @property {{ status: 400 | 401 | 403, code: string, message: string }} [refusal] Why a bearer request is refused, in
  *   words its caller is answered with.
  */

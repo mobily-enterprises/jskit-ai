@@ -71,6 +71,7 @@ Exports
 - `createAudienceContributors()`
 - `createSocketRequest(socket)`
 - `realtimeAuthenticationRequired(authService)`
+- `rememberedAuthIdentityId(socket)`
 - `revalidateSocket({ socket, authService, audiences, request, authenticateRequest, reuseHeld = false })`
 - `registerSocketAudienceBootstrap({ io, logger, authService, audiences, takeTicket })`
 - `resolveAudienceTargets(audience, event, { logger, audienceScope })`
@@ -99,7 +100,7 @@ Local functions
 - `ticketInvalidError()`
 - `takeHandshakeTicket(socket, takeTicket)`
 - `sessionRefreshRequiredError()`
-- `rememberSocketActorId(socket, actorId)`
+- `rememberSocketActor(socket, actor)`
 - `holdUntilLoginEnds(socket, actor, holdSocket, logger)`
 - `registerSocketAuthentication({ io, logger, authService, takeTicket })`
 - `joinContributedRooms(socket, actorId, audiences)`
@@ -121,7 +122,9 @@ Exports
 
 ### `src/server/realtimeDelivery.js`
 Exports
+- `LOGINS_ENDED_EVENT`
 - `createRealtimeDelivery({ io, logger, authService, audiences: { mayContribute, resolveActorsRooms }, audienceScope })`
+- `matchesLoginsEnded(event)`
 - `matchesRealtimeEvent(event)`
 - `type AuthService`
 - `type ActorRoomsResolver`

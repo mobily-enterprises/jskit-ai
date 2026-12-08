@@ -1,5 +1,5 @@
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
-import { resolveAudienceTargets, revalidateSocket } from "./realtimeAudience.js";
+import { rememberedAuthIdentityId, resolveAudienceTargets, revalidateSocket } from "./realtimeAudience.js";
 import { countConnectedClients } from "./runtime.js";
 
 /** @typedef {import("@jskit-ai/auth-core/server/types").AuthService} AuthService */
@@ -8,6 +8,13 @@ import { countConnectedClients } from "./runtime.js";
 /** @typedef {import("./types.js").AudienceContributors} AudienceContributors */
 
 const DELIVERY_EVENT = "jskit:realtime:delivery";
+// The runtime event an auth provider publishes once logins have ended (signed out, revoked, or the account disabled or
+// deleted) and committed: `authIdentityIds` names the provider identities (an actor's authIdentityId) whose sockets are
+// checked again at once, on every server, instead of at the next 30-second pass.
+const LOGINS_ENDED_EVENT = "auth.logins-ended";
+// The rooms of the envelope that carries ended logins to the other servers: none, so a server from before
+// @jskit-ai/realtime 0.2.95, which reads it as an event, delivers it to no socket.
+const NO_TARGETS = Object.freeze({ broadcastAllClients: false, rooms: Object.freeze([]) });
 
 function publicRealtimePayload(event) {
   const { realtime } = event;
@@ -196,8 +203,26 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
     }));
   }
 
+  /**
+   * Checks again, now, this server's sockets that last authenticated as one of the identities: a login that ended is
+   * disconnected, and any other socket of the identity (a session that is still signed in) stays.
+   * @param {readonly string[]} authIdentityIds
+   */
+  async function revalidateLogins(authIdentityIds) {
+    const ended = new Set(authIdentityIds);
+    const sockets = [...io.sockets.sockets.values()].filter((socket) => ended.has(rememberedAuthIdentityId(socket)));
+    if (sockets.length === 0) return;
+    const checks = createPassChecks(authService, resolveActorsRooms);
+    checks.lookUpActorsRooms(sockets.map(rememberedActorId).filter(Boolean));
+    await Promise.all(sockets.map((socket) => revalidate(socket, checks)));
+  }
+
   /** Delivers to this server's sockets: each checked, when an auth service guards them, or straight to the rooms. */
   async function deliverHere(envelope) {
+    if (envelope.loginsEnded) {
+      if (guarded) await revalidateLogins(envelope.loginsEnded);
+      return;
+    }
     const { eventName, payload, targets } = envelope;
     if (guarded) {
       await deliverLocal(envelope);
@@ -263,6 +288,24 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
     if (guarded) io.off(DELIVERY_EVENT, receive);
   }
 
+  /**
+   * Logins an auth provider announced ended (see matchesLoginsEnded): their sockets on this server and every other
+   * are checked again now. The 30-second pass still catches a login whose end nobody announced.
+   * @param {{ authIdentityIds?: unknown }} event
+   */
+  async function endLogins(event) {
+    if (!guarded) return;
+    try {
+      const listed = Array.isArray(event.authIdentityIds) ? event.authIdentityIds : [];
+      const loginsEnded = [...new Set(listed.map((value) => normalizeText(value)).filter(Boolean))];
+      if (loginsEnded.length === 0) return;
+      const envelope = { eventName: "", payload: {}, targets: NO_TARGETS, loginsEnded };
+      await Promise.all([publishToPeers(envelope), deliverHere(envelope)]);
+    } catch (error) {
+      logger.warn({ error: String(error?.message || error) }, "Realtime could not end the sockets of ended logins; the 30-second pass does.");
+    }
+  }
+
   /** @param {object} event A published runtime event whose realtime part names a socket event (see matchesRealtimeEvent). */
   async function handle(event) {
     try {
@@ -286,6 +329,7 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
     start,
     stop,
     handle,
+    endLogins,
     receive
   });
 }
@@ -298,4 +342,12 @@ function matchesRealtimeEvent(event) {
   return Boolean(normalizeText(event.realtime?.event));
 }
 
-export { createRealtimeDelivery, matchesRealtimeEvent };
+/**
+ * Whether a published runtime event announces ended logins for realtime to end their sockets.
+ * @param {object} event
+ */
+function matchesLoginsEnded(event) {
+  return event.type === LOGINS_ENDED_EVENT;
+}
+
+export { LOGINS_ENDED_EVENT, createRealtimeDelivery, matchesLoginsEnded, matchesRealtimeEvent };

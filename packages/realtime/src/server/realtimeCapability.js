@@ -6,7 +6,7 @@ import {
   registerSocketAudienceBootstrap,
   revalidateSocket
 } from "./realtimeAudience.js";
-import { createRealtimeDelivery, matchesRealtimeEvent } from "./realtimeDelivery.js";
+import { createRealtimeDelivery, matchesLoginsEnded, matchesRealtimeEvent } from "./realtimeDelivery.js";
 import { createDatabaseFanout } from "./realtimeFanout.js";
 import { announceServedClientBuild } from "./servedClientBuild.js";
 import {
@@ -130,7 +130,9 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
   /**
    * Authenticates each socket and delivers every event that names a socket
    * event, to the other servers too: through Redis when it is configured, or
-   * else through the application's database when it has one.
+   * else through the application's database when it has one. Logins an auth
+   * provider announces ended (`auth.logins-ended`) end their sockets on every
+   * server the same way.
    */
   async function start() {
     delivery = createRealtimeDelivery({ io, logger, authService, audiences, audienceScope });
@@ -156,6 +158,11 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
       id: "runtime.realtime.delivery",
       matches: matchesRealtimeEvent,
       handle: delivery.handle
+    });
+    events.register({
+      id: "runtime.realtime.logins-ended",
+      matches: matchesLoginsEnded,
+      handle: delivery.endLogins
     });
   }
 

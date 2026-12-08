@@ -116,6 +116,23 @@ expired, or changed actors are disconnected by the first publish that could
 reach them or the next 30-second check. Authentication lookup errors fail
 closed.
 
+A login that ends is not left to the 30-second check when its auth provider
+announces it. Each socket remembers the provider identity it last
+authenticated as (the actor's `authIdentityId`, such as `local:usr_1`). Once
+a provider publishes the runtime event
+`{ type: "auth.logins-ended", authIdentityIds: [...] }`, the server checks
+those identities' sockets again at once and hands the announcement to the
+other servers the way it hands them events (Redis or the
+`realtime_deliveries` table), which do the same: a session that ended is
+disconnected on every server within a moment, and a session of the same
+person that is still signed in stays. Local sign-in on the database backend
+(`@jskit-ai/auth-provider-local-db-core`) announces every write that ends a
+login once its transaction ends: a session revoked (signing out, signing out
+everywhere else, a password change or reset, `auth.local.sessions.revoke()`
+and `revokeForUser()`), and an account disabled (`auth.local.accounts.disable()`)
+or deleted. The 30-second check still reaches a login whose end nobody
+announced, such as an expired session or one ended by another provider.
+
 Revalidation calls
 `authenticateRequest(request, { syncProfile: false, refreshSession: false })`:
 it asks only who is signed in, so the local, OIDC and Supabase providers read

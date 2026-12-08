@@ -27,8 +27,8 @@ Exports
 Exports
 - `LOCAL_AUTH_DB_TABLES`
 - `LOCAL_AUTH_INFRASTRUCTURE_TABLES`
-- `createLocalDbBackend({ resources, identities, context })`
-- `createLocalDbOwners({ resources, identities, context })`
+- `createLocalDbBackend({ resources, identities, context, endings = NO_LOGIN_ENDINGS })`
+- `createLocalDbOwners({ resources, identities, context, endings = NO_LOGIN_ENDINGS })`
 - `type LocalAuthHandles`
 Local functions
 - `requireSessionConditions(onlyIf)`
@@ -48,14 +48,14 @@ Local functions
 - `sessionRecord(input = {})`
 - `recoveryRecord(input = {})`
 - `oauthAttemptRecord(input = {})`
-- `userRecords(users, options)`
-- `sessionRecords(sessions, options)`
+- `userRecords(users, options, endings)`
+- `sessionRecords(sessions, options, endings)`
 - `recoveryRecords(recovery, options)`
 - `oauthAttemptRecords(attempts, options)`
 - `signInFailureRecords(failures, options)`
 - `registrationRecords(registrations, options)`
-- `deleteAccount(resources, identities, userId, options)`
-- `createRecords(resources, identities, options)`
+- `deleteAccount(resources, identities, userId, options, endings)`
+- `createRecords(resources, identities, options, endings)`
 
 ### `src/server/lib/identityStore.js`
 Exports
@@ -87,6 +87,13 @@ Local functions
 - `idStartsWith(query, prefix, { column })`
 - `hasSecondFactorAt(query, _proved, { column })`
 - `hasNoRevokedAt(query, _notRevoked, { column })`
+
+### `src/server/lib/loginEndings.js`
+Exports
+- `LOGINS_ENDED_EVENT`
+- `NO_LOGIN_ENDINGS`
+- `createLoginEndings(events)`
+- `type LoginEndings`
 
 ### `src/server/lib/secondFactorRecords.js`
 Exports

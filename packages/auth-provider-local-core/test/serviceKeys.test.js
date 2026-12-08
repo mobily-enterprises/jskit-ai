@@ -3,14 +3,21 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { SERVICE_KEY_PURPOSE, createLocalAuthService, createLocalFileBackend, createServiceKeyRecord } from "../src/server/lib/index.js";
+import {
+  SERVICE_KEY_PURPOSE,
+  USER_KEY_PURPOSE,
+  createLocalAuthService,
+  createLocalFileBackend,
+  createServiceKeyRecord,
+  createUserKeyRecord
+} from "../src/server/lib/index.js";
 import { NO_PASSWORD } from "../src/server/lib/accounts.js";
 import { localServiceOptions } from "../test-support/localService.js";
 import { sessionCookies } from "../test-support/oauthHarness.js";
 
 // A service key lets another application's server call this app's bearer routes as the users it names, one per call
-// (Act-As-User), with exactly that user's rights. Every way a call can go wrong is refused in words, and none falls back
-// to the key's own service user.
+// (Act-As-User), with exactly that user's rights. A user key is a person's own key, which acts only as that person.
+// Every way a call can go wrong is refused in words, and none falls back to the key's own user.
 
 async function startService(t) {
   const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-local-service-keys-"));
@@ -23,12 +30,13 @@ async function startService(t) {
   await backend.withTransaction((tx) => tx.users.create({
     id: "usr_gone", email: "gone@example.com", displayName: "Gone", password: NO_PASSWORD, disabled: true
   }));
-  async function issue(userId, options = {}) {
-    const { key, record } = createServiceKeyRecord({ userId, ...options });
+  async function issue(userId, options = {}, create = createServiceKeyRecord) {
+    const { key, record } = create({ userId, ...options });
     await backend.withTransaction((tx) => tx.sessions.create(record));
     return { key, record };
   }
-  return { backend, service, robot, anna, issue };
+  const issueUserKey = (userId, options = {}) => issue(userId, options, createUserKeyRecord);
+  return { backend, service, robot, anna, issue, issueUserKey };
 }
 
 // What a bearer route (credentials: "bearer") hands the auth service: auth-core sets authCredentials.
@@ -62,7 +70,8 @@ test("a service key acts as the user it names, by id or by email, with that user
   assert.equal(byId.credentials, "bearer");
   assert.equal(byId.actor.providerUserId, anna.providerUserId);
   assert.equal(byId.actor.email, "anna@example.com");
-  assert.deepEqual(byId.via, { userId: robot.providerUserId, name: robot.displayName });
+  assert.deepEqual(byId.via, { userId: robot.providerUserId, name: robot.displayName, keyId: record.id, kind: "service-key" },
+    "the call says which key acted, and that it is a service key");
   assert.equal(byId.session, null, "it writes no cookie");
   assert.equal(byId.secondFactorAt, "", "a route that asks for a second factor refuses it");
 
@@ -117,6 +126,69 @@ test("a call that names nobody, an unknown user, a disabled user or the key's ow
   assertRefused(await service.authenticateRequest(call(key, robot.providerUserId)), 403, "auth.serviceKey.actAsSelf", /its own service user/u);
 });
 
+test("a user key acts as its own user, named or not, and the call says which key acted", async (t) => {
+  const { service, anna, issueUserKey } = await startService(t);
+  const { key, record } = await issueUserKey(anna.providerUserId);
+  assert.equal(record.purpose, USER_KEY_PURPOSE);
+  assert.equal(record.userId, anna.providerUserId);
+  assert.notEqual(record.tokenHash, key, "the store keeps only the key's hash");
+
+  for (const actAs of ["", anna.providerUserId, "Anna@Example.com"]) {
+    const result = await service.authenticateRequest(call(key, actAs));
+    assert.equal(result.authenticated, true, `${JSON.stringify(actAs)}: ${JSON.stringify(result.refusal)}`);
+    assert.equal(result.credentials, "bearer");
+    assert.equal(result.actor.providerUserId, anna.providerUserId);
+    assert.deepEqual(result.via, { userId: anna.providerUserId, name: anna.displayName, keyId: record.id, kind: "user-key" },
+      "the call says which key acted, and that it is the person's own key");
+    assert.equal(result.sessionPurpose, USER_KEY_PURPOSE);
+    assert.equal(result.session, null, "it writes no cookie");
+    assert.equal(result.secondFactorAt, "", "a route that asks for a second factor refuses it");
+  }
+});
+
+test("a user key never acts as anyone else, and a service key still never acts as its own user", async (t) => {
+  const { service, robot, anna, issue, issueUserKey } = await startService(t);
+  const { key } = await issueUserKey(anna.providerUserId);
+  for (const actAs of [robot.providerUserId, "mercbot@example.com", "usr_nobody", "nobody@example.com", "usr_gone"]) {
+    assertRefused(await service.authenticateRequest(call(key, actAs)), 403, "auth.userKey.actAsOther",
+      /A user key acts only as the person who made it/u);
+  }
+  const serviceKey = await issue(robot.providerUserId);
+  assertRefused(await service.authenticateRequest(call(serviceKey.key, robot.providerUserId)), 403, "auth.serviceKey.actAsSelf",
+    /its own service user/u);
+  assertRefused(await service.authenticateRequest(call(serviceKey.key, "")), 400, "auth.serviceKey.actAsRequired", /Act-As-User/u);
+});
+
+test("a revoked or expired user key, or one whose user is disabled, is refused; a password change ends it", async (t) => {
+  const { backend, service, anna, issueUserKey } = await startService(t);
+  const revoked = await issueUserKey(anna.providerUserId);
+  await backend.withTransaction((tx) => tx.sessions.revoke(revoked.record.id));
+  assertRefused(await service.authenticateRequest(call(revoked.key)), 401, "auth.serviceKey.invalid", /revoked/u);
+
+  const expired = await issueUserKey(anna.providerUserId, { now: Date.now() - 3 * 86_400_000, days: 1 });
+  assertRefused(await service.authenticateRequest(call(expired.key)), 401, "auth.serviceKey.invalid", /expired/u);
+
+  const ofGone = await issueUserKey("usr_gone");
+  assertRefused(await service.authenticateRequest(call(ofGone.key)), 401, "auth.serviceKey.invalid", /disabled/u);
+  assertRefused(await service.authenticateRequest(call(ofGone.key, "usr_gone")), 401, "auth.serviceKey.invalid", /disabled/u);
+
+  const live = await issueUserKey(anna.providerUserId);
+  assert.equal((await service.authenticateRequest(call(live.key))).authenticated, true);
+  const signedIn = (await service.login({ email: "anna@example.com", password: "correct horse" })).session;
+  await service.changePassword({ cookies: sessionCookies(signedIn), headers: {} },
+    { currentPassword: "correct horse", newPassword: "battery staple" });
+  assertRefused(await service.authenticateRequest(call(live.key)), 401, "auth.serviceKey.invalid", /revoked/u);
+});
+
+test("a user key never signs in a browser, and a route that takes cookies ignores it", async (t) => {
+  const { service, anna, issueUserKey } = await startService(t);
+  const { key } = await issueUserKey(anna.providerUserId);
+  const asCookie = await service.authenticateRequest({ cookies: sessionCookies({ access_token: "", refresh_token: key }), headers: {} });
+  assert.equal(asCookie.authenticated, false, "a user key never signs in a browser");
+  const onCookieRoute = await service.authenticateRequest({ cookies: {}, headers: { authorization: `Bearer ${key}` } });
+  assert.equal(onCookieRoute.authenticated, false, "a route that takes cookies ignores the Authorization header");
+});
+
 // A store whose accounts may share an email, as an app whose accounts are its contacts: it answers every match.
 function withSharedEmails(backend, accounts) {
   return {
@@ -161,6 +233,14 @@ test("an email names a user only when exactly one enabled account has it; two en
   assert.equal(one.actor.providerUserId, anna.providerUserId, "a disabled account with the same email does not count");
   assertRefused(await service.authenticateRequest(call(key, "gone@example.com")), 403, "auth.serviceKey.actAsInactive", /disabled/u);
 
+  const twinsKey = createUserKeyRecord({ userId: "usr_twin_1" });
+  await fileBackend.withTransaction((tx) => tx.sessions.create(twinsKey.record));
+  assertRefused(await service.authenticateRequest(call(twinsKey.key, "twin@example.com")), 403, "auth.serviceKey.actAsAmbiguous",
+    /names no one/u);
+  assert.equal((await service.authenticateRequest(call(twinsKey.key, "usr_twin_1"))).actor?.providerUserId, "usr_twin_1",
+    "a user key whose email is shared names its user by id");
+  assert.equal((await service.authenticateRequest(call(twinsKey.key))).actor?.providerUserId, "usr_twin_1");
+
   const before = createLocalAuthService({ ...localServiceOptions(), backend: { ...fileBackend,
     withTransaction: (work) => fileBackend.withTransaction((tx) => work({ ...tx, users: { ...tx.users, findAllByEmail: undefined } })) } });
   await assert.rejects(before.authenticateRequest(call(key, "anna@example.com")), /users\.findAllByEmail\(email\).*add it to the local auth backend/u,
@@ -177,7 +257,12 @@ test("the file backend answers every account with an email, and none for an emai
 test("a key's lifetime is whole days, at most ten years, and it names its user", () => {
   for (const options of [{ userId: "" }, { userId: "usr_a", days: 0 }, { userId: "usr_a", days: 3651 }, { userId: "usr_a", days: 1.5 }]) {
     assert.throws(() => createServiceKeyRecord(options), /createServiceKeyRecord/u, JSON.stringify(options));
+    assert.throws(() => createUserKeyRecord(options), /createUserKeyRecord/u, JSON.stringify(options));
   }
+  const userKey = createUserKeyRecord({ userId: "usr_a", now: Date.UTC(2026, 10, 24), days: 30 });
+  assert.match(userKey.key, /^usk_[A-Za-z0-9_-]{43}$/u);
+  assert.equal(userKey.record.expiresAt, new Date(Date.UTC(2026, 10, 24) + 30 * 86_400_000).toISOString());
+  assert.equal(userKey.record.id.length <= 64 && userKey.record.tokenHash.length <= 64, true);
   const now = Date.UTC(2026, 10, 24);
   const { key, record } = createServiceKeyRecord({ userId: "usr_a", now });
   assert.match(key, /^svk_[A-Za-z0-9_-]{43}$/u);

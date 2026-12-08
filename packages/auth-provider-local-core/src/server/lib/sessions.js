@@ -3,7 +3,7 @@ import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { hostOnlyCookieName } from "@jskit-ai/auth-core/server/utils";
 import { FRAME_SESSION_PURPOSE, buildSessionAuthPayload, isAuthenticatingSession } from "./authPayloads.js";
 import { createId, isExpiredIso, isoFromNow, randomToken, sha256Base64url, signToken, verifySignedToken } from "./tokens.js";
-import { SERVICE_KEY_PURPOSE, resolveServiceKeyCall, serviceKeyRefusal } from "./serviceKeys.js";
+import { resolveServiceKeyCall, serviceKeyRefusal } from "./serviceKeys.js";
 
 const ACCESS_TOKEN_COOKIE_NAME = "jskit_local_access_token";
 const REFRESH_TOKEN_COOKIE_NAME = "jskit_local_refresh_token";
@@ -412,9 +412,10 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
   }
 
   /**
-   * A service key's call (serviceKeys.js): signed in as the active user its Act-As-User names, never as the key's own
-   * service user, which it carries as `via`. It refreshes nothing and writes no cookie; its sign-in has no address and
-   * no second factor, so a route that asks for either refuses it.
+   * A key's call (serviceKeys.js): a service key's signed in as the active user its Act-As-User names, never as the
+   * key's own service user; a user key's as its own user alone. It carries the key as `via` (its user, their name, the
+   * key's id and kind), so a record says which key acted. It refreshes nothing and writes no cookie; its sign-in has no
+   * address and no second factor, so a route that asks for either refuses it.
    */
   async function authenticateFromServiceKey(request, { syncProfile }) {
     const resolved = await resolveServiceKeyCall({ backend, sessionSecret: config.sessionSecret }, request);
@@ -434,11 +435,16 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
       authenticated: true,
       ...authPayload,
       credentials: "bearer",
-      via: Object.freeze({ userId: String(resolved.keyUser.id), name: resolved.keyUser.displayName }),
+      via: Object.freeze({
+        userId: String(resolved.keyUser.id),
+        name: resolved.keyUser.displayName,
+        keyId: String(resolved.key.id),
+        kind: resolved.key.purpose
+      }),
       session: null,
       sessionId: resolved.key.id,
       secondFactorAt: "",
-      sessionPurpose: SERVICE_KEY_PURPOSE,
+      sessionPurpose: resolved.key.purpose,
       signIn: sessionSignIn(resolved.key),
       credentialsChangedAt: credentialsChangedAt(resolved.user),
       clearSession: false,

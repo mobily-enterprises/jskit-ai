@@ -19,7 +19,8 @@ function createAuthActionContextContributor() {
       contribution.membership = request.membership;
     }
 
-    // A service key's call acts as `actor`; `actingVia` names the key, for the records that say who did what.
+    // A key's call acts as `actor`; `actingVia` names the key (a user key's too, whose actor is its own user), for the
+    // records that say who did what.
     if (request?.actingVia) {
       contribution.actingVia = request.actingVia;
     }

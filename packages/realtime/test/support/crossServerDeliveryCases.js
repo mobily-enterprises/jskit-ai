@@ -45,7 +45,7 @@ async function startServer(knex, sessions) {
     },
     async authenticateRequest(request) {
       const id = sessions.get(request.cookies.session);
-      return { authenticated: Boolean(id), actor: id ? { id } : null };
+      return { authenticated: Boolean(id), actor: id ? { id, authIdentityId: `test:${id}` } : null };
     }
   };
   const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider, probe], inputs: {
@@ -60,6 +60,8 @@ async function startServer(knex, sessions) {
   return {
     realtime,
     publish: (audience, name) => events.publish({ type: "entity.changed", realtime: { audience, event: name, payload: { name } } }),
+    /** What an auth provider publishes once the logins of these provider identities ended and committed. */
+    endLogins: (...authIdentityIds) => events.publish({ type: "auth.logins-ended", authIdentityIds }),
     /** A signed-in browser's socket on this server, and every event it receives, by name, in order. */
     async connect(session) {
       const client = connect(url, { transports: ["websocket"], extraHeaders: { Cookie: `session=${session}` }, reconnection: false });
@@ -138,6 +140,40 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
       assert.deepEqual(sockets.map(({ received }) => named(received, "item.changed")), [2, 0, 2],
         "an event published on the second server reaches the first server's sockets too");
       assert.equal(second.realtime.diagnostics().databaseFanout, true);
+    } finally {
+      await Promise.all([first.stop(), second.stop()]);
+    }
+  });
+
+  // An account closed, or its sessions revoked, on one server: the auth provider announces it once committed, and its
+  // sockets on every server end at once instead of at the next 30-second pass. The 30-second pass still catches a
+  // login whose end nobody announced (authorization.test.js).
+  test("a login that ends on one server ends its sockets on every server within a moment, and no other socket", { skip }, async (t) => {
+    const { sessions, servers: [first, second] } = await openServers(t, 2);
+    sessions.set("carol", "3");
+    try {
+      const aliceOnSecond = await second.connect("alice");
+      const aliceOnFirst = await first.connect("alice");
+      const bobOnSecond = await second.connect("bob");
+      const carolOnSecond = await second.connect("carol");
+      // Alice's and Carol's sessions are revoked; only Alice's end is announced.
+      sessions.delete("alice");
+      sessions.delete("carol");
+      const ended = [aliceOnSecond, aliceOnFirst].map(({ client }) =>
+        once(client, "disconnect", { signal: AbortSignal.timeout(2_000) }));
+      const startedAt = Date.now();
+      await first.endLogins("test:1");
+      const reasons = await Promise.all(ended);
+      assert.ok(Date.now() - startedAt < 2_000, "Alice's sockets ended within two seconds, not at the 30-second pass");
+      assert.deepEqual(reasons.map(([reason]) => reason), ["io server disconnect", "io server disconnect"],
+        "the server that announced it and the other both disconnected Alice");
+      // A marker to Bob alone, which checks no other socket: Carol's socket is checked again only by an event to her
+      // or by the 30-second pass.
+      const marker = arrival(bobOnSecond.client, "marker");
+      await second.publish({ userId: 2 }, "marker");
+      await marker;
+      assert.equal(bobOnSecond.client.connected, true, "Bob, still signed in, stays connected");
+      assert.equal(carolOnSecond.client.connected, true, "a revocation nobody announced waits for the next check of Carol");
     } finally {
       await Promise.all([first.stop(), second.stop()]);
     }

@@ -1548,8 +1548,10 @@ config.assistantMcp = { surfaceId: "admin" };
 
 Its callers are other applications' servers. Each POST signs in by a
 [service key](/guide/app-setup/service-keys) and names the user it acts as
-(`Authorization: Bearer <key>` and `Act-As-User: <user id or email>`), never by
-a browser's cookies, and the answer names that user's id in `Acting-As-User`.
+(`Authorization: Bearer <key>` and `Act-As-User: <user id or email>`), or by a
+person's own [user key](/guide/app-setup/service-keys#a-person-s-own-key), which
+acts as that person alone and names no one; never by a browser's cookies. The
+answer names the id of the user it acted as in `Acting-As-User`.
 `assistantMcp.rateLimit` (`{ max, timeWindow }`, as a route's) limits the calls
 from one address, from which a key's server calls for all its users.
 

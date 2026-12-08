@@ -5,10 +5,13 @@ import { createId, isExpiredIso, randomToken, sha256Base64url, verifySignedToken
 // exactly one enabled account has) and runs with that user's own rights, never with the key's. A key is one row of the
 // sessions store, purpose "service-key", of a dedicated service user whose display name names it; an administrator
 // makes it (createServiceKeyRecord, written with the backend's sessions.create) and ends it by revoking that row or
-// disabling the service user. It never signs in a browser: cookie authentication takes only normal and development
-// sessions.
+// disabling the service user. A user key (purpose "user-key", createUserKeyRecord) is a person's own key: it acts only
+// as that person, with or without Act-As-User, and ends as a service key does, and with every other way in when their
+// sessions are all revoked (a password change or reset). Neither ever signs in a browser: cookie authentication takes
+// only normal, development and frame sessions.
 
 const SERVICE_KEY_PURPOSE = "service-key";
+const USER_KEY_PURPOSE = "user-key";
 const ACT_AS_USER_HEADER = "act-as-user";
 const DEFAULT_LIFETIME_DAYS = 365;
 const MAX_LIFETIME_DAYS = 3650;
@@ -19,9 +22,9 @@ const ECHO_MAX_LENGTH = 320;
 
 const REFUSALS = Object.freeze({
   required: [401, "auth.serviceKey.required",
-    () => "This route takes a service key: send Authorization: Bearer <key> and Act-As-User: <user id or email>."],
+    () => "This route takes a service key or a user key: send Authorization: Bearer <key>, and with a service key Act-As-User: <user id or email>."],
   invalid: [401, "auth.serviceKey.invalid",
-    () => "The service key is unknown, revoked or expired, or its service user is disabled."],
+    () => "The key is unknown, revoked or expired, or its user is disabled."],
   notServiceKey: [403, "auth.serviceKey.notServiceKey",
     () => "Only a service key may act as other users; a person's own sign-in may not."],
   actAsRequired: [400, "auth.serviceKey.actAsRequired",
@@ -30,31 +33,53 @@ const REFUSALS = Object.freeze({
   actAsInactive: [403, "auth.serviceKey.actAsInactive", (who) => `User ${who} is disabled, so nothing may act as them.`],
   actAsAmbiguous: [403, "auth.serviceKey.actAsAmbiguous",
     (who) => `More than one user has the email ${who}, so it names no one: pick yours and act as it by its id.`],
-  actAsSelf: [403, "auth.serviceKey.actAsSelf", () => "A service key acts as other users, never as its own service user."]
+  actAsSelf: [403, "auth.serviceKey.actAsSelf", () => "A service key acts as other users, never as its own service user."],
+  actAsOther: [403, "auth.userKey.actAsOther",
+    (who) => `A user key acts only as the person who made it, never as ${who}: leave Act-As-User out.`]
 });
+
+// A key's kind: its row's purpose, the prefix of the key and its row id, and the function that makes it.
+const KEY_KINDS = Object.freeze({
+  [SERVICE_KEY_PURPOSE]: Object.freeze({ prefix: "svk", maker: "createServiceKeyRecord", owner: "the key's service user" }),
+  [USER_KEY_PURPOSE]: Object.freeze({ prefix: "usk", maker: "createUserKeyRecord", owner: "the person whose key it is" })
+});
+
+function createKeyRecord(purpose, { userId, now = Date.now(), days = DEFAULT_LIFETIME_DAYS } = /** @type {any} */ ({})) {
+  const { prefix, maker, owner } = KEY_KINDS[purpose];
+  if (!String(userId ?? "").trim()) throw new TypeError(`${maker} needs the userId of ${owner}.`);
+  if (!Number.isInteger(days) || days < 1 || days > MAX_LIFETIME_DAYS) {
+    throw new TypeError(`${maker} days is a key's lifetime in whole days, 1 to ${MAX_LIFETIME_DAYS}.`);
+  }
+  const key = `${prefix}_${randomToken(32)}`;
+  return Object.freeze({
+    key,
+    record: Object.freeze({
+      id: createId(prefix),
+      userId: String(userId).trim(),
+      tokenHash: sha256Base64url(key),
+      purpose,
+      createdAt: new Date(now).toISOString(),
+      expiresAt: new Date(now + days * DAY_MS).toISOString()
+    })
+  });
+}
 
 /**
  * A new service key for a service user, and the sessions-store row that holds its hash: the caller writes the row in
  * its backend's transaction (`tx.sessions.create(record)`) and shows the key once; it cannot be read back.
  * @param {{ userId: string, now?: number, days?: number }} options `days` is the key's lifetime, 1 to 3650 (365).
  */
-function createServiceKeyRecord({ userId, now = Date.now(), days = DEFAULT_LIFETIME_DAYS } = /** @type {any} */ ({})) {
-  if (!String(userId ?? "").trim()) throw new TypeError("createServiceKeyRecord needs the userId of the key's service user.");
-  if (!Number.isInteger(days) || days < 1 || days > MAX_LIFETIME_DAYS) {
-    throw new TypeError(`createServiceKeyRecord days is a key's lifetime in whole days, 1 to ${MAX_LIFETIME_DAYS}.`);
-  }
-  const key = `svk_${randomToken(32)}`;
-  return Object.freeze({
-    key,
-    record: Object.freeze({
-      id: createId("svk"),
-      userId: String(userId).trim(),
-      tokenHash: sha256Base64url(key),
-      purpose: SERVICE_KEY_PURPOSE,
-      createdAt: new Date(now).toISOString(),
-      expiresAt: new Date(now + days * DAY_MS).toISOString()
-    })
-  });
+function createServiceKeyRecord(options) {
+  return createKeyRecord(SERVICE_KEY_PURPOSE, options);
+}
+
+/**
+ * A new user key, a person's own key that acts only as them, and the sessions-store row that holds its hash: written
+ * and shown once as a service key is.
+ * @param {{ userId: string, now?: number, days?: number }} options `days` is the key's lifetime, 1 to 3650 (365).
+ */
+function createUserKeyRecord(options) {
+  return createKeyRecord(USER_KEY_PURPOSE, options);
 }
 
 /** A bearer route's refusal in words, which auth-core answers with its status and code. */
@@ -87,8 +112,17 @@ async function userByEmail(users, email) {
 }
 
 /**
- * Who a bearer request acts as: its service key, checked, and the active user its Act-As-User names; or the reason it
- * is refused. One read of the key and two of users, in one transaction.
+ * The user an Act-As-User value names, by id or by email.
+ * @param {import("../types.js").AuthLocalBackendTransaction["users"]} users
+ * @param {string} actAs
+ */
+async function userNamed(users, actAs) {
+  return actAs.includes("@") ? userByEmail(users, actAs.toLowerCase()) : { ambiguous: false, user: await users.findById(actAs) };
+}
+
+/**
+ * Who a bearer request acts as: its key, checked, and for a service key the active user its Act-As-User names, for a
+ * user key the key's own user; or the reason it is refused. One read of the key and two of users, in one transaction.
  * @param {object} dependencies
  * @param {import("../types.js").AuthLocalBackend} dependencies.backend
  * @param {string} dependencies.sessionSecret What a person's own access tokens are signed with.
@@ -106,11 +140,18 @@ async function resolveServiceKeyCall({ backend, sessionSecret }, request) {
   return backend.withTransaction(async (tx) => {
     const key = await tx.sessions.findByTokenHash(sha256Base64url(token));
     if (!key || key.revokedAt || isExpiredIso(key.expiresAt)) return { refusal: "invalid" };
-    if (key.purpose !== SERVICE_KEY_PURPOSE) return { refusal: "notServiceKey" };
+    if (key.purpose !== SERVICE_KEY_PURPOSE && key.purpose !== USER_KEY_PURPOSE) return { refusal: "notServiceKey" };
     const keyUser = await tx.users.findById(String(key.userId));
     if (!keyUser || keyUser.disabled) return { refusal: "invalid" };
+    if (key.purpose === USER_KEY_PURPOSE) {
+      if (!actAs) return { key, keyUser, user: keyUser };
+      const named = await userNamed(tx.users, actAs);
+      if (named.ambiguous) return { refusal: "actAsAmbiguous", actAs };
+      if (String(named.user?.id ?? "") !== String(keyUser.id)) return { refusal: "actAsOther", actAs };
+      return { key, keyUser, user: keyUser };
+    }
     if (!actAs) return { refusal: "actAsRequired" };
-    const found = actAs.includes("@") ? await userByEmail(tx.users, actAs.toLowerCase()) : { user: await tx.users.findById(actAs) };
+    const found = await userNamed(tx.users, actAs);
     if (found.ambiguous) return { refusal: "actAsAmbiguous", actAs };
     const { user } = found;
     if (!user) return { refusal: "actAsUnknown", actAs };
@@ -120,4 +161,12 @@ async function resolveServiceKeyCall({ backend, sessionSecret }, request) {
   });
 }
 
-export { ACT_AS_USER_HEADER, SERVICE_KEY_PURPOSE, createServiceKeyRecord, resolveServiceKeyCall, serviceKeyRefusal };
+export {
+  ACT_AS_USER_HEADER,
+  SERVICE_KEY_PURPOSE,
+  USER_KEY_PURPOSE,
+  createServiceKeyRecord,
+  createUserKeyRecord,
+  resolveServiceKeyCall,
+  serviceKeyRefusal
+};

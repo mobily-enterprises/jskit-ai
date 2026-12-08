@@ -3,6 +3,7 @@ import { isDuplicateEntryError } from "@jskit-ai/database-runtime/shared/duplica
 import { ConflictError } from "@jskit-ai/kernel/server/runtime/errors";
 import { passedOn } from "@jskit-ai/resource-runtime/server";
 import { IDENTITIES_TABLE } from "./identityStore.js";
+import { NO_LOGIN_ENDINGS } from "./loginEndings.js";
 import { secondFactorRecords } from "./secondFactorRecords.js";
 import { usedPassRecords } from "./usedPassRecords.js";
 import {
@@ -275,8 +276,9 @@ function oauthAttemptRecord(input = {}) {
  * Local auth's accounts.
  * @param {import("@jskit-ai/resource-runtime/server/types").ResourceHandle} users
  * @param {object} options
+ * @param {import("./loginEndings.js").LoginEndings} endings
  */
-function userRecords(users, options) {
+function userRecords(users, options, endings) {
   async function hasAny() {
     return (await users.query({ page: { size: 1 } }, options)).records.length > 0;
   }
@@ -343,7 +345,9 @@ function userRecords(users, options) {
     async disable(userId, { message } = {}) {
       requireUserId(userId, "disable");
       const changes = { disabled: true, disabledMessage: storedDisabledMessage(message), updatedAt: requiredDateTime() };
-      return mapUser(await patchExisting(users, userId, changes, options));
+      const disabled = mapUser(await patchExisting(users, userId, changes, options));
+      if (disabled) endings.ended(disabled.id, options);
+      return disabled;
     },
     async enable(userId) {
       requireUserId(userId, "enable");
@@ -373,11 +377,12 @@ function userRecords(users, options) {
 }
 
 /**
- * Local auth's sessions.
+ * Local auth's sessions. A revoke announces the account's ended login (loginEndings.js).
  * @param {import("@jskit-ai/resource-runtime/server/types").ResourceHandle} sessions
  * @param {object} options
+ * @param {import("./loginEndings.js").LoginEndings} endings
  */
-function sessionRecords(sessions, options) {
+function sessionRecords(sessions, options, endings) {
   return Object.freeze({
     async create(input) {
       const record = sessionRecord(input);
@@ -427,7 +432,9 @@ function sessionRecords(sessions, options) {
         return mapSession(existing);
       }
       const revokedAt = requiredDateTime();
-      return mapSession(await sessions.patch(existing.id, { revokedAt, updatedAt: revokedAt }, { ...options, missing: "skip" }));
+      const revoked = mapSession(await sessions.patch(existing.id, { revokedAt, updatedAt: revokedAt }, { ...options, missing: "skip" }));
+      if (revoked) endings.ended(revoked.userId, options);
+      return revoked;
     },
     // revokeOptions.exceptSessionId keeps that session.
     async revokeForUser(userId, revokeOptions = {}) {
@@ -437,11 +444,13 @@ function sessionRecords(sessions, options) {
       }
       const exceptSessionId = text(revokeOptions.exceptSessionId);
       const revokedAt = requiredDateTime();
-      return sessions.patchWhere(
+      const count = await sessions.patchWhere(
         exceptSessionId ? { userId: owner, exceptId: exceptSessionId } : { userId: owner },
         { revokedAt, updatedAt: revokedAt },
         { ...options, onlyIf: { revokedAt: null }, returning: "count" }
       );
+      if (count > 0) endings.ended(owner, options);
+      return count;
     },
     async deleteExpired(now) {
       return sessions.deleteWhere({ expiresAtOrBefore: requiredDateTime(now) }, { ...options, returning: "count" });
@@ -658,8 +667,9 @@ function registrationRecords(registrations, options) {
  * @param {import("./identityStore.js").IdentityStore} identities
  * @param {string} userId
  * @param {object} options
+ * @param {import("./loginEndings.js").LoginEndings} endings
  */
-async function deleteAccount(resources, identities, userId, options) {
+async function deleteAccount(resources, identities, userId, options, endings) {
   const user = await findById(resources.localAuthUsers, userId, options);
   if (!user) {
     return false;
@@ -670,16 +680,18 @@ async function deleteAccount(resources, identities, userId, options) {
   await deleteById(resources.localAuthSecondFactors, user.id, options);
   await deleteById(resources.localAuthSignInFailures, user.email, options);
   await deleteById(resources.localAuthRegistrations, user.email, options);
-  return (await deleteById(resources.localAuthUsers, user.id, options)) > 0;
+  const deleted = (await deleteById(resources.localAuthUsers, user.id, options)) > 0;
+  if (deleted) endings.ended(user.id, options);
+  return deleted;
 }
 
-function createRecords(resources, identities, options) {
+function createRecords(resources, identities, options, endings) {
   return Object.freeze({
     users: Object.freeze({
-      ...userRecords(resources.localAuthUsers, options),
-      delete: (userId) => deleteAccount(resources, identities, String(userId || ""), options)
+      ...userRecords(resources.localAuthUsers, options, endings),
+      delete: (userId) => deleteAccount(resources, identities, String(userId || ""), options, endings)
     }),
-    sessions: sessionRecords(resources.localAuthSessions, options),
+    sessions: sessionRecords(resources.localAuthSessions, options, endings),
     recovery: recoveryRecords(resources.localAuthRecovery, options),
     identities: Object.freeze({
       create: (input) => identities.create(input, options),
@@ -705,9 +717,11 @@ function createRecords(resources, identities, options) {
  * @param {LocalAuthHandles} dependencies.resources
  * @param {import("./identityStore.js").IdentityStore} dependencies.identities
  * @param {object} dependencies.context The feature's system context.
+ * @param {import("./loginEndings.js").LoginEndings} [dependencies.endings] Announces the logins a write ended.
  */
-function createLocalDbBackend({ resources, identities, context }) {
-  const run = (callback) => resources.localAuthUsers.withTransaction({ context }, (txOptions) => callback(createRecords(resources, identities, txOptions)));
+function createLocalDbBackend({ resources, identities, context, endings = NO_LOGIN_ENDINGS }) {
+  const run = (callback) => resources.localAuthUsers.withTransaction({ context },
+    (txOptions) => callback(createRecords(resources, identities, txOptions, endings)));
 
   // Two first failed sign-ins of one email at once both find no failure record and both create it, and the loser
   // fails with a duplicate entry. Its transaction rolled back whole, so the sign-in runs once more and then counts
@@ -726,7 +740,7 @@ function createLocalDbBackend({ resources, identities, context }) {
 
   // A request's reads, each on its own with no transaction around them.
   function withRecords(callback) {
-    return callback(createRecords(resources, identities, { context }));
+    return callback(createRecords(resources, identities, { context }, endings));
   }
 
   return Object.freeze({
@@ -747,9 +761,11 @@ function createLocalDbBackend({ resources, identities, context }) {
  * @param {LocalAuthHandles} dependencies.resources
  * @param {import("./identityStore.js").IdentityStore} dependencies.identities
  * @param {object} dependencies.context The feature's system context.
+ * @param {import("./loginEndings.js").LoginEndings} [dependencies.endings] Announces the logins a write ended, once
+ *   the caller's transaction commits.
  */
-function createLocalDbOwners({ resources, identities, context }) {
-  const records = (options) => createRecords(resources, identities, { ...passedOn(options), context });
+function createLocalDbOwners({ resources, identities, context, endings = NO_LOGIN_ENDINGS }) {
+  const records = (options) => createRecords(resources, identities, { ...passedOn(options), context }, endings);
 
   // An email is kept and found as local sign-in keeps it: trimmed and in lower case.
   const accounts = Object.freeze({

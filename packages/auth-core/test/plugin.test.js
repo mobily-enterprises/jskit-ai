@@ -373,7 +373,14 @@ test("a bearer route signs in by the Authorization header alone, takes no CSRF t
       credentialsSeen.push(request.authCredentials);
       const header = String(request.headers.authorization || "");
       if (request.authCredentials === "bearer" && header === "Bearer good") {
-        return { authenticated: true, actor: { id: "7" }, credentials: "bearer", via: { userId: "1", name: "Mercbot" } };
+        return { authenticated: true, actor: { id: "7" }, credentials: "bearer", via: { userId: "1", name: "Mercbot", keyId: "svk_1", kind: "service-key" } };
+      }
+      // A person's own user key, acting as them: the key's user is the actor.
+      if (request.authCredentials === "bearer" && header === "Bearer own") {
+        return { authenticated: true, actor: { id: "7" }, credentials: "bearer", via: { userId: "7", name: "Anna", keyId: "usk_1", kind: "user-key" } };
+      }
+      if (request.authCredentials === "bearer" && header === "Bearer odd-kind") {
+        return { authenticated: true, actor: { id: "7" }, credentials: "bearer", via: { userId: "1", name: "Mercbot", kind: "admin" } };
       }
       if (header === "Bearer inactive") return { authenticated: false, refusal: REFUSED };
       if (header === "Bearer odd") return { authenticated: false, refusal: { status: 500, code: "x", message: "Odd." } };
@@ -392,8 +399,15 @@ test("a bearer route signs in by the Authorization header alone, takes no CSRF t
 
   const signedIn = await post("/api/mcp", "Bearer good");
   assert.equal(signedIn.statusCode, 200, signedIn.body);
-  assert.deepEqual(signedIn.json(), { user: "7", via: { userId: "1", name: "Mercbot" } });
+  assert.deepEqual(signedIn.json(), { user: "7", via: { userId: "1", name: "Mercbot", keyId: "svk_1", kind: "service-key" } });
   assert.deepEqual(credentialsSeen, ["bearer"]);
+  const ownKey = await post("/api/mcp", "Bearer own");
+  assert.equal(ownKey.statusCode, 200, ownKey.body);
+  assert.deepEqual(ownKey.json(), { user: "7", via: { userId: "7", name: "Anna", keyId: "usk_1", kind: "user-key" } },
+    "a user key acting as its own user still says which key acted");
+  assert.deepEqual((await post("/api/mcp", "Bearer odd-kind")).json().via, { userId: "1", name: "Mercbot", keyId: "", kind: "service-key" },
+    "a key of no known kind is read as a service key");
+  credentialsSeen.length = 1;
 
   const anonymous = await post("/api/mcp");
   assert.equal(anonymous.statusCode, 401);

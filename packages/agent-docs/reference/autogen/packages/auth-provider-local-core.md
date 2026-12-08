@@ -179,7 +179,9 @@ Exports
 - `createLoggedSignInEvents`
 - `ACT_AS_USER_HEADER`
 - `SERVICE_KEY_PURPOSE`
+- `USER_KEY_PURPOSE`
 - `createServiceKeyRecord`
+- `createUserKeyRecord`
 - `SETUP_CODE_ENV`
 - `SETUP_CODE_FILE`
 - `createFirstAccountSetup`
@@ -289,11 +291,15 @@ Local functions
 Exports
 - `ACT_AS_USER_HEADER`
 - `SERVICE_KEY_PURPOSE`
-- `createServiceKeyRecord({ userId, now = Date.now(), days = DEFAULT_LIFETIME_DAYS } = /** @type {any} */ ({}))`
+- `USER_KEY_PURPOSE`
+- `createServiceKeyRecord(options)`
+- `createUserKeyRecord(options)`
 - `resolveServiceKeyCall({ backend, sessionSecret }, request)`
 - `serviceKeyRefusal(reason, actAs = "")`
 Local functions
+- `createKeyRecord(purpose, { userId, now = Date.now(), days = DEFAULT_LIFETIME_DAYS } = /** @type {any} */ ({}))`
 - `userByEmail(users, email)`
+- `userNamed(users, actAs)`
 
 ### `src/server/lib/sessions.js`
 Exports

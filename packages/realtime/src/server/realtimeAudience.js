@@ -473,8 +473,22 @@ function sessionRefreshRequiredError() {
   return new RealtimeAuthenticationError("Session refresh required.", { code: "SESSION_REFRESH_REQUIRED" });
 }
 
-function rememberSocketActorId(socket, actorId) {
-  socket.data.actorId = actorId;
+// The provider identity (the actor's authIdentityId, such as "local:usr_1") a socket last authenticated as: an
+// announced end of that identity's logins revalidates its sockets at once (see createRealtimeDelivery's endLogins).
+const AUTH_IDENTITY = Symbol("jskit.realtime.authIdentity");
+
+/** @param {import("socket.io").Socket} socket @param {{ id: string, authIdentityId?: string }} actor */
+function rememberSocketActor(socket, actor) {
+  socket.data.actorId = actor.id;
+  socket[AUTH_IDENTITY] = actor.authIdentityId || null;
+}
+
+/**
+ * The provider identity the socket last authenticated as, or null.
+ * @param {import("socket.io").Socket} socket
+ */
+function rememberedAuthIdentityId(socket) {
+  return socket[AUTH_IDENTITY] || null;
 }
 
 // The socket's own keys, never sent with socket.data: the actor its handshake resolved, for its connection to hold,
@@ -537,7 +551,7 @@ function registerSocketAuthentication({ io, logger, authService, takeTicket }) {
         return;
       }
       if (actor) {
-        rememberSocketActorId(socket, actor.id);
+        rememberSocketActor(socket, actor);
         socket[HANDSHAKE_ACTOR] = actor;
       }
       next();
@@ -618,7 +632,7 @@ async function revalidateSocket({ socket, authService, audiences, request, authe
   }
   if (!actor) return null;
 
-  rememberSocketActorId(socket, actor.id);
+  rememberSocketActor(socket, actor);
   if (socket[HELD_ACTOR]) socket[HELD_ACTOR] = actor;
   await joinContributedRooms(socket, actor.id, audiences);
   return actor;
@@ -630,6 +644,7 @@ export {
   createAudienceContributors,
   createSocketRequest,
   realtimeAuthenticationRequired,
+  rememberedAuthIdentityId,
   revalidateSocket,
   registerSocketAudienceBootstrap,
   resolveAudienceTargets

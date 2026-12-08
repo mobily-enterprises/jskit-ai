@@ -58,9 +58,12 @@ async function localAuthRuntimeInputs(knex) {
  * Local auth's database backend started on the test's migrated Knex, as an application starts it. The test reaches
  * its records through what the backend provides: `auth.local.backend` and the owner APIs.
  * @param {import("knex").Knex} knex
+ * @param {{ events?: { publish(event: object): unknown } }} [options] The runtime events the backend announces ended
+ *   logins on; none by default.
  */
-async function startLocalAuthRecords(knex) {
+async function startLocalAuthRecords(knex, { events } = {}) {
   const { inputs } = await localAuthRuntimeInputs(knex);
+  if (events) inputs["runtime.events"] = events;
   // An application table of the test's own, whose handle opens the caller's transactions.
   // A second start on the same database (a second server) finds it made.
   if (!(await knex.schema.hasTable("test_app_records"))) {
@@ -135,11 +138,11 @@ async function openMigratedSqlite(context, { acquireConnectionTimeout = 60_000, 
 /**
  * Local auth's records in a migrated in-memory SQLite database of the test's own.
  * @param {import("node:test").TestContext} context
- * @param {Parameters<typeof openMigratedSqlite>[1]} [options]
+ * @param {Parameters<typeof openMigratedSqlite>[1] & Parameters<typeof startLocalAuthRecords>[1]} [options]
  */
-async function openSqliteLocalAuth(context, options) {
+async function openSqliteLocalAuth(context, { events, ...options } = {}) {
   const knex = await openMigratedSqlite(context, options);
-  return Object.freeze({ knex, ...(await startLocalAuthRecords(knex)) });
+  return Object.freeze({ knex, ...(await startLocalAuthRecords(knex, { events })) });
 }
 
 export { LOCAL_AUTH_MIGRATIONS, localAuthRuntimeInputs, openMigratedSqlite, openSqliteLocalAuth, startLocalAuthRecords };

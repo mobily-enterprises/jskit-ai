@@ -84,7 +84,7 @@ function normalizeActorResolution(result) {
     credentials: ["bearer", "app", "link"].includes(source.credentials) ? source.credentials : "cookies",
     // The signed-in session's id, which signed links are bound to; "" when the provider names none.
     sessionId: textOr(source.sessionId),
-    // The service key a bearer request acts through, `{ userId, name }`, while `actor` is the user it acts as.
+    // The key a bearer request acts through, `{ userId, name, keyId, kind }`, while `actor` is the user it acts as.
     via: normalizeVia(source.via),
     // Why a bearer request is refused, in words: `{ status, code, message }`.
     refusal: normalizeRefusal(source.refusal)
@@ -93,10 +93,20 @@ function normalizeActorResolution(result) {
 
 const REFUSAL_STATUSES = Object.freeze([400, 401, 403]);
 
+// The kinds of key a bearer request acts through: a service key acts as the users it names, a user key as its own user.
+// A provider that names no kind gives a service key's, the only kind there was before user keys.
+const KEY_KINDS = Object.freeze(["service-key", "user-key"]);
+
 function normalizeVia(value) {
   const source = asObject(value);
   const userId = textOr(source.userId);
-  return userId ? Object.freeze({ userId, name: textOr(source.name) }) : null;
+  if (!userId) return null;
+  return Object.freeze({
+    userId,
+    name: textOr(source.name),
+    keyId: textOr(source.keyId),
+    kind: KEY_KINDS.includes(source.kind) ? source.kind : KEY_KINDS[0]
+  });
 }
 
 function normalizeRefusal(value) {
