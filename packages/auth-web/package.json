@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-web",
-  "version": "0.2.102",
+  "version": "0.2.103",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -44,7 +44,7 @@
   "peerDependencies": {
     "@capgo/capacitor-native-biometric": "^9.0.0",
     "@capgo/capacitor-social-login": "^9.0.0",
-    "@jskit-ai/auth-core": "0.2.65",
+    "@jskit-ai/auth-core": "0.2.66",
     "@jskit-ai/http-runtime": "0.2.57",
     "@jskit-ai/kernel": "0.2.54",
     "@jskit-ai/shell-web": "0.2.88",

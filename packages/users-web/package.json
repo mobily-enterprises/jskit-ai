@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/users-web",
-  "version": "0.2.140",
+  "version": "0.2.141",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -14,12 +14,12 @@
   },
   "dependencies": {
     "@jskit-ai/uploads-image-web": "0.2.56",
-    "@jskit-ai/users-core": "0.2.108"
+    "@jskit-ai/users-core": "0.2.109"
   },
   "peerDependencies": {
-    "@jskit-ai/auth-web": "0.2.102",
+    "@jskit-ai/auth-web": "0.2.103",
     "@jskit-ai/http-runtime": "0.2.57",
-    "@jskit-ai/http-web": "0.2.102",
+    "@jskit-ai/http-web": "0.2.103",
     "@jskit-ai/kernel": "0.2.54",
     "@jskit-ai/shell-web": "0.2.88",
     "@tanstack/vue-query": "^5.90.5",
