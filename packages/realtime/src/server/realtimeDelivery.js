@@ -290,11 +290,12 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
 
   /**
    * Logins an auth provider announced ended (see matchesLoginsEnded): their sockets on this server and every other
-   * are checked again now. The 30-second pass still catches a login whose end nobody announced.
+   * are checked again now; once stopped, nothing is. The 30-second pass still catches a login whose end nobody
+   * announced.
    * @param {{ authIdentityIds?: unknown }} event
    */
   async function endLogins(event) {
-    if (!guarded) return;
+    if (!guarded || stopped) return;
     try {
       const listed = Array.isArray(event.authIdentityIds) ? event.authIdentityIds : [];
       const loginsEnded = [...new Set(listed.map((value) => normalizeText(value)).filter(Boolean))];
@@ -308,6 +309,8 @@ function createRealtimeDelivery({ io, logger, authService, audiences: { mayContr
 
   /** @param {object} event A published runtime event whose realtime part names a socket event (see matchesRealtimeEvent). */
   async function handle(event) {
+    // A stopped server's sockets are closing, and its database may be.
+    if (stopped) return;
     try {
       const eventName = normalizeText(event.realtime.event);
       const targets = await resolveAudienceTargets(event.realtime.audience, event, { logger, audienceScope });

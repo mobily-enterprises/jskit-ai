@@ -91,6 +91,7 @@ Local functions
 ### `src/server/lib/loginEndings.js`
 Exports
 - `LOGINS_ENDED_EVENT`
+- `LOGIN_ENDINGS_SHUTDOWN_WAIT_MS`
 - `NO_LOGIN_ENDINGS`
 - `createLoginEndings(events)`
 - `type LoginEndings`

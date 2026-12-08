@@ -3,6 +3,7 @@ import test from "node:test";
 import { createLocalAuthService, hashPassword } from "@jskit-ai/auth-provider-local-core/server/lib/index";
 import { localServiceOptions } from "../../auth-provider-local-core/test-support/localService.js";
 import { sessionCookies } from "../../auth-provider-local-core/test-support/passSignInScenario.js";
+import { createLoginEndings } from "../src/server/lib/loginEndings.js";
 import { openSqliteLocalAuth } from "./support/localAuthRuntime.js";
 
 // Each write that ends a login (a session revoked, the account disabled or deleted) is announced on the runtime events
@@ -85,4 +86,74 @@ test("local auth's sign-out, sign-out elsewhere and account deletion announce th
   await service.deleteAccount(phone, { password: "usr_ada password value" });
   await settled();
   assert.deepEqual(published, [ended("usr_ada")], "deleting the account");
+});
+
+// A promise the test settles itself: a publish that takes as long as the test says.
+function gate() {
+  let open = null;
+  const opened = new Promise((resolve) => { open = resolve; });
+  return { opened, open };
+}
+
+// Whether `promise` has settled after the work waiting on it has run.
+async function isSettled(promise) {
+  let done = false;
+  promise.then(() => { done = true; }, () => { done = true; });
+  for (let turn = 0; turn < 5; turn += 1) await settled();
+  return done;
+}
+
+test("settled waits for the announcements started, a transaction's included, and for no longer than its time limit", async () => {
+  const slow = gate();
+  const published = [];
+  const endings = createLoginEndings({
+    async publish(event) {
+      await slow.opened;
+      published.push(event);
+    }
+  });
+  assert.equal(await endings.settled({ timeoutMs: 1_000 }), true, "nothing announced, nothing to wait for");
+
+  const transaction = gate();
+  endings.ended("usr_ada");
+  endings.ended("usr_bea", { trx: { executionPromise: transaction.opened } });
+  const waited = endings.settled({ timeoutMs: 60_000 });
+  assert.equal(await isSettled(waited), false, "Ada's announcement is still being published");
+  slow.open();
+  assert.equal(await isSettled(waited), false, "Bea's transaction has not ended, so hers has not even started");
+  transaction.open();
+  assert.equal(await waited, true);
+  assert.deepEqual(published, [ended("usr_ada"), ended("usr_bea")]);
+
+  const stuck = createLoginEndings({ publish: () => new Promise(() => {}) });
+  stuck.ended("usr_ada");
+  assert.equal(await stuck.settled({ timeoutMs: 20 }), false, "a publish that never ends is given up after the limit");
+});
+
+test("a stopping server waits for an announcement still being published before the database closes", async (t) => {
+  const slow = gate();
+  let records = null;
+  let publishing = 0;
+  const events = {
+    async publish() {
+      publishing += 1;
+      await slow.opened;
+      // Realtime's database fan-out writes the announcement for the other servers.
+      await records.knex.raw("select 1");
+      publishing -= 1;
+    }
+  };
+  records = await openSqliteLocalAuth(t, { events });
+  const { backend, knex, shutdown } = records;
+  await records.accounts.create({ id: "usr_ada", email: "ada@example.com", displayName: "Ada", password: await hashPassword("ada password value") });
+
+  await backend.withTransaction((tx) => tx.users.delete("usr_ada"));
+  const stopping = shutdown();
+  assert.equal(await isSettled(stopping), false, "the deletion's announcement is still being published");
+  assert.equal(publishing, 1);
+  slow.open();
+  await stopping;
+  assert.equal(publishing, 0, "the announcement finished before the runtime stopped");
+  const pool = knex.client.pool;
+  assert.equal(pool.numPendingAcquires() + pool.numUsed(), 0, "the database closes with nothing waiting on it");
 });

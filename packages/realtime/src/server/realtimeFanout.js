@@ -85,6 +85,10 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
   let checking = null;
   /** @type {Promise<void> | null} */
   let pruning = null;
+  /** Set once stop() is called: a publish after it writes nothing, since the database closes after realtime stops. */
+  let closed = false;
+  /** @type {Set<Promise<void>>} The publishes in flight, which stop() waits for. */
+  const publishing = new Set();
 
   async function prune(at) {
     try {
@@ -94,8 +98,24 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
     }
   }
 
-  /** @param {DeliveryEnvelope} envelope */
+  /**
+   * Writes the event for the other servers; once the server is stopping, does nothing: its database is about to
+   * close, and a statement asking the closing pool for a connection would hold the process for the pool's timeout.
+   * @param {DeliveryEnvelope} envelope
+   */
   async function publish(envelope) {
+    if (closed) return;
+    const writing = write(envelope);
+    publishing.add(writing);
+    try {
+      await writing;
+    } finally {
+      publishing.delete(writing);
+    }
+  }
+
+  /** @param {DeliveryEnvelope} envelope */
+  async function write(envelope) {
     const at = now();
     await knex(DELIVERIES_TABLE).insert({ origin, envelope: JSON.stringify(envelope), created_at: at });
     // Its schema's channel, and the shared one older servers listen on, marked with its schema.
@@ -281,6 +301,7 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
     lastId = Number(latest?.id) || 0;
     receive = receiveEnvelope;
     stopped = false;
+    closed = false;
     if (postgres) {
       // The schema the table's statements resolve to, as every server sharing it sees it.
       const resolved = await knex.raw("select current_schema() as schema");
@@ -296,7 +317,10 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
 
   async function stop() {
     stopped = true;
+    closed = true;
     clearInterval(timer);
+    // A failed publish has already failed its caller.
+    await Promise.allSettled(publishing);
     await ticking;
     // A check in flight ends within its timeout, and a connection that failed it is not sent UNLISTEN.
     await checking;
