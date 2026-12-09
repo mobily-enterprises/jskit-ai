@@ -117,6 +117,10 @@ test("a withdrawn draft's line opens, is readable in light and dark at phone and
           return box.left >= bubble.left && box.right <= bubble.right + 0.5 && body.scrollWidth <= body.clientWidth;
         });
         assert.equal(fits, true, `${theme} ${width}px: the open draft stays inside its message, with no sideways scrolling`);
+        // An earlier action can leave the line at the transcript's edge: a click Playwright retries scrolls the line into
+        // view at the end of its scroller (its first retry's block: "end"), and a line partly out of view is scrolled only
+        // until it shows. The transcript clips the line's touch target at that edge. The test leaves it there itself.
+        await toggle.evaluate((element) => element.scrollIntoView({ block: "end" }));
         // Hit-testing reads the page as drawn: the line is first brought fully into view and every motion (the draft
         // opening, the transcript's scroll) has ended, so a point that is off screen or mid-animation is never tested.
         await toggle.scrollIntoViewIfNeeded();
