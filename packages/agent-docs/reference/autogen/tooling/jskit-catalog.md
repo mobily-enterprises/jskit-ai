@@ -27,17 +27,28 @@ Local functions
 
 ### `scripts/browser-test-build.mjs`
 Exports
-- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion } = {})`
+- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot() } = {})`
 Local functions
 - `seconds(since)`
-- `digest(file)`
-- `buildFingerprint(appRoot, build, read = null, env = process.env)`
+- `sha256(content)`
+- `twoDigits(value)`
+- `localTime(time)`
+- `defaultCacheRoot(env = process.env)`
+- `recordPaths(appRoot, cacheRoot)`
+- `outputDigest(appRoot)`
+- `configVariables(appRoot, configFiles)`
+- `sourceRootOf(relative)`
+- `linkedManifests(appRoot, realRoot)`
+- `buildFingerprint(appRoot, build, read = null, env = { ...process.env, NODE_ENV: "production" })`
+- `inputName(key)`
+- `changedInputs(recorded = {}, current = {})`
 - `readModules(appRoot, modulesFile)`
 - `runToCompletion(command, appRoot, environment = {})`
-- `lastBuild(appRoot)`
+- `lastBuild(record)`
+- `writeRecord({ folder, record }, contents)`
 - `isRunning(pid)`
-- `lockBuild(appRoot)`
-- `isCurrent(appRoot, build)`
+- `lockBuild(lock)`
+- `currentBuild(appRoot, build, record)`
 
 ### `scripts/browser-test-server.mjs`
 Exports
@@ -49,6 +60,7 @@ Exports
 Local functions
 - `seconds(since)`
 - `words(command)`
+- `timed(timeline, name, work)`
 - `prepareWorkers(appRoot, prepare, workers, baseUrls)`
 - `signInWorkers(appRoot, signIn, baseUrls, environments, signedInStates)`
 - `answers(host, port)`

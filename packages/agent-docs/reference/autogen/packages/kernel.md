@@ -651,6 +651,7 @@ Local functions
 - `normalizeBootProviders(bootImports)`
 - `clientBootSpecifiers(entry)`
 - `resolveClientRuntimeDedupeSpecifiers(userResolveConfig = {})`
+- `buildModulesFile()`
 
 ### `client/vite/index.js`
 Exports

@@ -477,7 +477,7 @@ test("the browser verification guide shows a host's declared test target: the pr
     // Every worker's server is the production build on its own copy of BROWSER_TEST_DB_NAME, with APP_ENV=test.
     assert.match(section.replace(/\s+/gu, " "), /the production build, the database its `prepare` module gives that worker and `APP_ENV=test`/u, relativePath);
     // A change to the browser-test setup is proved by a repeated start that reuses the build and the snapshot.
-    assert.match(section.replace(/\s+/gu, " "), /run the suite twice: the second run says `Frontend build unchanged, reused`/u, relativePath);
+    assert.match(section.replace(/\s+/gu, " "), /run the suite twice: the second run says `Frontend unchanged since its last build: reused \(built <time>\)`/u, relativePath);
   }
 });
 

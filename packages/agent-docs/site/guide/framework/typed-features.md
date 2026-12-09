@@ -1214,7 +1214,8 @@ the last run's largest app server reached.**
   `defineConfig(browserTestConfig({ testDir: "./tests/e2e" }))` from
   `@jskit-ai/jskit-catalog/browser-tests`. It builds the production frontend
   once (reused while the files it read are unchanged, so an edit to server
-  code alone does not rebuild it) and gives each worker its own server, port
+  code alone, or a reinstall of the same packages, does not rebuild it) and
+  gives each worker its own server, port
   and, through its `prepare` module, its own seeded database; a
   spec file's tests run in order in one worker. With `PLAYWRIGHT_BASE_URL`, the
   tests use that managed target as its host serves it. A local run takes free

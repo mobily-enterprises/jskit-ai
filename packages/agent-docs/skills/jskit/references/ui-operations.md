@@ -152,9 +152,27 @@ JSKIT's `genesis/stack.md` declares it as its `test-app` target, with `jskit
 browser-test-server`, as an app does.
 
 The build and the snapshot are reused while their sources are unchanged, so a
-focused check never rebuilds them. After a change to the browser-test setup,
-run the suite twice: the second run says `Frontend build unchanged, reused` and
-passes the same tests.
+focused check never rebuilds them, not even after `npm ci`: the record of the
+last build lives in the user's cache folder (`$XDG_CACHE_HOME`, else
+`~/.cache`, under `jskit/browser-test-builds/`), not in `node_modules`. The
+build's inputs are what it read: its modules, the files its Vite config
+imports, the source files of the assets it emits, every style sheet and asset
+file in the folders those came from, everything under `src/` and `public/`, the
+manifest of each package linked into `node_modules`, the app's root files, the
+installed packages, the build command, and every `VITE_` variable and variable
+its Vite config names. Every file it left in `dist/` must still be the one it
+made. An edit to server code or to a test reuses it. A run that builds says
+why, such as `Frontend built in 15.4s, as src/pages/home.vue changed since its
+last build.` After a change to the browser-test setup, run the suite twice:
+the second run says `Frontend unchanged since its last build: reused (built
+<time>)` and passes the same tests.
+
+The servers' ready line says where the start's time went:
+`jskit browser tests: 2 server(s) ready in 31.4s (frontend 15.4s beside
+preparation 11.6s, servers 15.3s, served build check 0.4s)`. The frontend
+build and the `prepare` module run side by side, then the servers start, each
+one's own line giving when it first answered and the CPU its start used, and
+each one's log is in `test-results/browser-test-servers/`.
 
 For explicitly enabled direct-local auth, use
 `loginAsExistingUser()` from `@jskit-ai/auth-web/test/playwright`; never expose
