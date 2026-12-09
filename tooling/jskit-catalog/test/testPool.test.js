@@ -181,6 +181,8 @@ test("runTestPool stops from outside a file whose process never yields past its 
     const stopped = /^ {2}b: test\/spins\.test\.js was stopped after ([\d.]+) s, past twice its 1\.0 s bound, not yielding to its event loop: it did not finish\.$/mu
       .exec(stderr);
     assert.ok(stopped && Number(stopped[1]) >= 2 && Number(stopped[1]) < 6, said);
+    // Said as it is stopped, named as the pool names it.
+    assert.match(stderr, /^jskit test: stopped b: test\/spins\.test\.js after [\d.]+ s, past twice its 1\.0 s bound, not yielding to its event loop\.$/mu, said);
     assert.match(stdout, /^✔ real \(/mu, said);
   });
 });
