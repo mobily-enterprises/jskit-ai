@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- `createJskitClientBootstrapPlugin()`, given `JSKIT_BUILD_MODULES_FILE`, also appends the source file of every asset the build emits (an image or font a style sheet names in `url()`, which is no module), every file the app's Vite config imported (`config:`, its `configFileDependencies`), every file the build wrote (`wrote:`), and Vite's resolved `outDir:`, `publicDir:`, `envDir:` and `envPrefix:`, so a browser run (`@jskit-ai/jskit-catalog`) rebuilds its frontend when one of them changes, and knows when another step of the build command wrote files it did not record.
+- `createJskitClientBootstrapPlugin()`, given `JSKIT_BUILD_MODULES_FILE`, also appends the source file of every asset the build emits; every file the app's Vite config imported (`config:`, its `configFileDependencies`); every file the build wrote (`wrote:`); and Vite's resolved `outDir:`, `publicDir:`, `envDir:` and `envPrefix:`, so a browser run (`@jskit-ai/jskit-catalog`) rebuilds its frontend when one of them changes, and knows when another step of the build command wrote files it did not record.
 
 - `createProcessRateLimits()` is exported from `@jskit-ai/kernel/server/http`, so a caller other than a route, such as local auth's per-address sign-in attempts, counts in the process when no `runtime.http.rate-limits` is installed, as `runtime.http` does.
 - `createProcessRateLimits()`, the per-process rate-limit counter, reads `Date.now()` at each hit by default, so an app test's mock timers move its windows even for a limiter made before the mock.

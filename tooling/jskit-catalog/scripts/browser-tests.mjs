@@ -359,8 +359,7 @@ function browserTestConfig({
   }
   const storageState = workerTarget ? workerTarget.storageState : String(environment.PLAYWRIGHT_STORAGE_STATE || "").trim();
   const settings = {
-    // The specs' folder, whose files are no inputs of the frontend build.
-    workers, host: HOST, basePort, server, build, prepare, env, health, workerEnvironments, testDir,
+    workers, host: HOST, basePort, server, build, prepare, env, health, workerEnvironments,
     ...(signedInStates ? { signIn, signedInStates } : {}),
     ...(memory ? { memory } : {})
   };

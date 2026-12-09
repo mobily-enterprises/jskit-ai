@@ -27,7 +27,7 @@ import net from "node:net";
 import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { buildFrontend } from "./browser-test-build.mjs";
+import { buildFrontend, stopFrontendBuild } from "./browser-test-build.mjs";
 import { useTestAppEnvironment } from "./testing/environment.mjs";
 import { networkGuardEnvironment } from "./testing/network-guard.mjs";
 import { checkWebBuildServing, formatWebBuildServingReport } from "./web-build-serving.mjs";
@@ -218,7 +218,9 @@ function stopServers() {
 async function stopAndExit(code) {
   if (stopping) return;
   stopServers();
-  const stopped = Promise.all(servers.filter(running).map((server) => once(server, "exit")));
+  // A frontend build still running ends before the exit gives its lock back, so it never writes dist/ under the next
+  // run's build.
+  const stopped = Promise.all([...servers.filter(running).map((server) => once(server, "exit")), stopFrontendBuild()]);
   await Promise.race([stopped, delay(STOP_WAIT_MS)]);
   for (const server of servers.filter(running)) server.kill("SIGKILL");
   for (const file of runFiles) rmSync(file, { force: true });
@@ -244,7 +246,7 @@ const started = performance.now();
 const appRoot = process.cwd();
 const {
   workers, host, basePort, server, build, prepare, env, health, workerEnvironments: workerEnvironmentsFile, signIn,
-  signedInStates, terminal, memory, testDir
+  signedInStates, terminal, memory
 } = JSON.parse(process.env[SETTINGS_VARIABLE] || "{}");
 serverMemoryFile = workerEnvironmentsFile ? path.join(path.dirname(workerEnvironmentsFile), SERVER_MEMORY) : "";
 // Fewer workers than the test budget allows, for the memory available: said before anything starts.
@@ -262,7 +264,7 @@ try {
   // A server that builds what it serves (no build command) is started without one.
   const [frontendTime, preparationTime] = [[], []];
   const [built, prepared] = await Promise.allSettled([
-    build ? timed(frontendTime, "frontend", () => buildFrontend({ appRoot, build, testDir })) : null,
+    build ? timed(frontendTime, "frontend", () => buildFrontend({ appRoot, build })) : null,
     prepare ? timed(preparationTime, "preparation", () => prepareWorkers(appRoot, prepare, workers, baseUrls))
       : prepareWorkers(appRoot, prepare, workers, baseUrls)
   ]);
