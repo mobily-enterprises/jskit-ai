@@ -44,6 +44,10 @@ Local functions
 - `git(folder, args)`
 - `workTree(folder)`
 - `buildFingerprint(appRoot, build, { salt, modules = [], testDirs = [], outputDirs = ["test-results"], cacheRoot = "", env = process.env })`
+- `environmentRead(realRoot)`
+- `topLevelArguments(text)`
+- `importedFile(specifier, folder)`
+- `entryOf(manifest)`
 - `workspaceRoot(folder)`
 - `linkedPackages(installed)`
 - `changedWhileBuilding(before, after)`

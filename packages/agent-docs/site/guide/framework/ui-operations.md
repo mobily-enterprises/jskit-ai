@@ -164,7 +164,17 @@ and `__tests__/` file the build does not bundle; the folder Playwright writes
 its results to (`test-results/`) and `dist/` are never inputs either. In a Git
 checkout, a file Git ignores counts only when it is a `.env*` file or one the
 build bundled, so uploads the app's servers store while tests run reuse the
-build. The record of the last build lives in the user's cache folder
+build. The environment variables that count are those Vite gives the app
+(`VITE_*`, or the config's `envPrefix`), `NODE_ENV`, `APP_ENV`, `BABEL_ENV` and
+`BROWSERSLIST*`, and each variable the Vite config and the files it imports
+name (`process.env.API_URL`, `"API_URL"`, or a prefix such as
+`loadEnv(mode, root, "APP_")`); a variable read only inside an installed
+package, not one linked into `node_modules`, is not seen unless it is one of
+those. When one of those files reads the environment by a computed name
+(`process.env[name]`, `{ ...process.env }`, `loadEnv(mode, root, "")`), every
+variable counts but the few a shell, a terminal, npm, Playwright or the run
+itself sets anew each time, and the build line names that file. The record of
+the last build lives in the user's cache folder
 (`$XDG_CACHE_HOME` when it is absolute, else `~/.cache`, under
 `jskit/browser-test-builds/`), not in `node_modules`, so a rerun after
 `npm ci` reuses it too. Every file it left in `dist/` must still be the one it
