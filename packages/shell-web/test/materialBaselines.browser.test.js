@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
+import { expect, expectMenuClosed, test } from "../../../tooling/testUtils/browserTest.mjs";
 import { expectMaterialBaseline } from "../../../tooling/testUtils/visualBaseline.mjs";
 import { DEFAULT_VIEWPORTS } from "../src/test/adaptiveShellSmoke.js";
 
@@ -167,14 +167,17 @@ test("buttons and chips keep every state layer inside their shape, in light and 
           if (state === "pressed") {
             await page.mouse.up();
           }
-          // Releasing a menu's trigger opens its menu; neither stays open for the next state. Escape closes the top
-          // overlay, which can be the trigger's tooltip, so it is pressed until the menu has closed too.
+          // Releasing a menu's trigger opens its menu; neither stays open for the next state. Escape closes only the
+          // overlay Vuetify has marked as on top, which it marks on a timer after the menu opens, so an Escape pressed at
+          // once can go unheard: it is pressed until the menu has closed. The next state (open) clicks the trigger, so
+          // the closed menu has to leave the page first (expectMenuClosed says why).
           if (await control.getAttribute("aria-expanded") === "true") {
             await page.mouse.move(1, 300);
             await expect(async () => {
               await page.keyboard.press("Escape");
               await expect(control).toHaveAttribute("aria-expanded", "false", { timeout: 1000 });
             }).toPass({ timeout: 10_000 });
+            await expectMenuClosed(control);
           }
           await control.blur();
           await page.mouse.move(1, 300);

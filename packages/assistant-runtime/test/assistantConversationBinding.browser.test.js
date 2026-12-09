@@ -1725,7 +1725,9 @@ test("canonical model controls use the supplied reactive owner and disappear wit
   await expect(f.page.getByText("Reconnect the application catalogue.", { exact: true })).toBeVisible();
   await f.page.getByRole("button", { name: "Try again", exact: true }).click();
   await expect(f.page.getByText("Reconnect the application catalogue.", { exact: true })).toHaveCount(0);
+  // Escape closes the menu, which is opened again below once it has left the page (expectMenuClosed says why).
   await f.page.keyboard.press("Escape");
+  await expectMenuClosed(choose);
   await f.input.press("Enter");
   await expect(f.primary.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
   await choose.click();
