@@ -15,6 +15,9 @@ npx jskit add @jskit-ai/push-core @jskit-ai/push-web
 npm run db:migrate
 ```
 
+`jskit add` puts the JSKIT packages in `package.json` at the application's catalog version and installs them
+([Add a JSKIT package](/guide/app-setup/upgrading-jskit#add-a-jskit-package)).
+
 The migrations create two `user`-owned tables: `push_devices` (each device's kind, `webpush`, `apns` or `fcm`, and its
 token, unique per kind; at most 20 a person, the oldest going) and `push_settings` (the kinds a person turned off,
 whether text shows, quiet hours and their time zone).

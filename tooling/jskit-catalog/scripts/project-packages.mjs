@@ -593,17 +593,40 @@ function approveInstallScripts(manifest, declared) {
  * The one writer of an app's JSKIT versions, which `jskit update` and `jskit-release pin` both run: it sets the root's
  * @jskit-ai/jskit-catalog to the catalog's exact version and every other @jskit-ai/* entry, in the root and in each
  * of its modules (appManifests: its workspaces, its jskitRelease.manifests folders, its file: dependencies' folders and
- * each additional manifest), to that catalog's version of the package. It changes no file: it refuses what it cannot write (an unknown or private JSKIT package, an import of
- * a retired one, a jskitRelease.manifests folder without a package.json) and returns each manifest's new contents.
+ * each additional manifest), to that catalog's version of the package. `addPackageIds` (jskit add) are JSKIT packages to
+ * put in the root's dependencies at the catalog's version when the root declares them in no dependency field. It changes
+ * no file: it refuses what it cannot write (an unknown or private JSKIT package, an import of a retired one, a
+ * jskitRelease.manifests folder without a package.json, a package to add that is outside JSKIT, retired or missing from
+ * the catalog) and returns each manifest's new contents.
  * @param {object} options
  * @returns {Promise<object>} `updates` ({ manifest, contents, changes }, each change `field.name old -> new`),
- *   `catalogVersion`, `retiredPackageIds`, `additionalManifests` (the given ones, the composed modules and the file:
+ *   `catalogVersion`, `addedPackages` ({ packageId, version } of each package added), `retiredPackageIds`, `additionalManifests` (the given ones, the composed modules and the file:
  *   ones), `manifests` (every module's package.json path, appManifests' set) and `redundantReleaseManifests` (the
  *   jskitRelease.manifests entries the workspaces cover)
  */
-async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [] } = {}) {
+async function planProjectUpdate({
+  projectRoot = process.cwd(),
+  catalog,
+  additionalManifests: givenManifests = [],
+  addPackageIds = []
+} = {}) {
   const root = path.resolve(projectRoot);
   const normalizedCatalog = normalizeCatalog(catalog);
+  const toAdd = [...new Set(addPackageIds)];
+  const outsideJskit = toAdd.filter((packageId) => !packageId.startsWith(JSKIT_SCOPE_PREFIX));
+  if (outsideJskit.length > 0) {
+    throw new Error(`jskit add adds JSKIT packages only (${JSKIT_SCOPE_PREFIX}...): ${outsideJskit.join(", ")}; ` +
+      "install others with npm install.");
+  }
+  const retiredToAdd = toAdd.filter((packageId) => Object.hasOwn(RETIRED_PACKAGES, packageId));
+  if (retiredToAdd.length > 0) {
+    throw new Error(retiredToAdd.map((packageId) =>
+      `${packageId} was retired: ${RETIRED_PACKAGES[packageId].packageId} replaced it.`).join("\n"));
+  }
+  const unknownToAdd = toAdd.filter((packageId) => !normalizedCatalog.versions.has(packageId));
+  if (unknownToAdd.length > 0) {
+    throw new Error(`Cannot add JSKIT packages missing from the coordinated catalog: ${unknownToAdd.join(", ")}.`);
+  }
   const { releaseManifests, additionalManifests } = await composedManifests(root, givenManifests);
   const manifests = await discoverProjectManifests(root, additionalManifests);
   const localPackageNames = collectLocalPackageNames(manifests);
@@ -643,6 +666,11 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
   const declaredPackageIds = new Set(
     declarations.map((entry) => entry.packageId).filter((packageId) => !retiredPackageIds.includes(packageId))
   );
+  // jskit add: a package the root declares in no dependency field goes in its dependencies at the catalog's version.
+  const rootDeclares = (packageId) => DEPENDENCY_FIELDS.some((field) => Object.hasOwn(manifests[0]?.value?.[field] || {}, packageId));
+  const addedPackages = toAdd.filter((packageId) => !rootDeclares(packageId))
+    .map((packageId) => Object.freeze({ packageId, version: normalizedCatalog.versions.get(packageId) }));
+  for (const { packageId } of addedPackages) declaredPackageIds.add(packageId);
   // An app on another Capacitor major than its JSKIT packages need moves with Capacitor's own migration first: its native
   // projects are its own source, which no package install changes. The update waits only for what that major's upgrade
   // guide requires; the rest, such as a second @capacitor/core inside a JSKIT package this update replaces, jskit check
@@ -699,6 +727,10 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
     }
 
     if (index === 0) {
+      if (addedPackages.length > 0) {
+        next.dependencies = next.dependencies && typeof next.dependencies === "object" ? next.dependencies : {};
+        for (const { packageId, version } of addedPackages) set("dependencies", packageId, version);
+      }
       // The app's one JSKIT version: kept in whichever ordinary field the root declares it, else a development one.
       const catalogField = CATALOG_FIELDS.find((field) => Object.hasOwn(next[field] || {}, CATALOG_PACKAGE_ID)) || "devDependencies";
       next[catalogField] = next[catalogField] && typeof next[catalogField] === "object" ? next[catalogField] : {};
@@ -735,6 +767,7 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
     root,
     updates: Object.freeze(updates),
     catalogVersion,
+    addedPackages: Object.freeze(addedPackages),
     retiredPackageIds: Object.freeze(retiredPackageIds),
     additionalManifests: Object.freeze(additionalManifests),
     manifests: Object.freeze(manifests.map(({ absolutePath }) => absolutePath)),
@@ -743,8 +776,8 @@ async function planProjectUpdate({ projectRoot = process.cwd(), catalog, additio
 }
 
 /**
- * Pins a project's JSKIT dependencies to the catalog (planProjectUpdate) and installs them; a
- * failed install or check restores the manifests, lockfile and node_modules.
+ * Pins a project's JSKIT dependencies to the catalog (planProjectUpdate), with `addPackageIds` added first (jskit add),
+ * and installs them; a failed install or check restores the manifests, lockfile and node_modules.
  * @param {object} options
  * @param {typeof runNpmInstall} [options.installProject] installs the project and returns the transaction that commits or rolls back its node_modules
  */
@@ -753,10 +786,14 @@ async function updateProject({
   catalog,
   install = true,
   installProject = runNpmInstall,
-  additionalManifests: givenManifests = []
+  additionalManifests: givenManifests = [],
+  addPackageIds = []
 } = {}) {
-  const plan = await planProjectUpdate({ projectRoot, catalog, additionalManifests: givenManifests });
-  const { root, updates, catalogVersion, retiredPackageIds, additionalManifests, redundantReleaseManifests: releaseManifests } = plan;
+  const plan = await planProjectUpdate({ projectRoot, catalog, additionalManifests: givenManifests, addPackageIds });
+  const {
+    root, updates, catalogVersion, addedPackages, retiredPackageIds, additionalManifests,
+    redundantReleaseManifests: releaseManifests
+  } = plan;
   const packageLockPath = path.join(root, "package-lock.json");
   const packageLockSnapshot = install ? await readOptionalFile(packageLockPath) : null;
   // npm install replaces node_modules, so the migrations the packages shipped are read before it.
@@ -810,6 +847,7 @@ async function updateProject({
       updates.map((update) => toPosixPath(path.relative(root, update.manifest.absolutePath)))
     ),
     catalogVersion,
+    addedPackages,
     redundantReleaseManifests: releaseManifests,
     addedMigrations: Object.freeze(migrationChanges.addedMigrations),
     uncomparedPackages: Object.freeze(migrationChanges.uncomparedPackages),

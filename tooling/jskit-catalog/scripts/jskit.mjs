@@ -32,6 +32,7 @@ function usage() {
   return [
     "Usage:",
     "  jskit update [--root <path>] [--no-install] [--manifest <path> ...]",
+    "  jskit add <package> ... [--root <path>] [--no-install]",
     "  jskit check [--root <path>] [--manifest <path> ...]",
     "  jskit check m3 [<path> ...] [--root <path>]",
     "  jskit agents [--root <path>]",
@@ -54,6 +55,9 @@ function usage() {
     "               @jskit-ai/* entry, in the root and in each module its npm workspaces or its jskitRelease.manifests",
     "               name, to this catalog's version of the package, run npm install, and write this catalog's JSKIT",
     "               block in AGENTS.md (jskit agents).",
+    "  add          Put each named JSKIT package the root's package.json declares in no dependency field in its",
+    "               dependencies at this catalog's exact version, then align, install and check as update does. Run",
+    "               the app's own jskit (npx jskit add) so that the versions are its installed catalog's.",
     "  check        Fail when manifests or package-lock.json contain stale, mixed, or private singleton JSKIT stacks",
     "               (a root without @jskit-ai/jskit-catalog, or a root or module @jskit-ai/* entry that is not this",
     "               catalog's exact version of the package, or a package it does not list, each naming its file and",
@@ -206,7 +210,8 @@ function parseArgs(argv = []) {
       options.help = true;
       continue;
     }
-    if ((command === "i18n" || command === "check" || command === "package") && argument && !argument.startsWith("-")) {
+    if ((command === "i18n" || command === "check" || command === "package" || command === "add") && argument &&
+      !argument.startsWith("-")) {
       positionals.push(argument);
       continue;
     }
@@ -247,12 +252,21 @@ function parseArgs(argv = []) {
   if (command === "check" && positionals.length > 0) {
     return parseMaterial3Args(options, positionals);
   }
+  if (command === "add") {
+    if (options.additionalManifests) {
+      throw new Error("--manifest is only valid with jskit update and jskit check.");
+    }
+    if (positionals.length < 1) {
+      throw new Error("jskit add needs one or more JSKIT packages, such as @jskit-ai/push-core.");
+    }
+    return { command, packageIds: positionals, projectRoot: options.projectRoot, install: options.install };
+  }
   if (command === "agents") {
     if (options.additionalManifests) {
       throw new Error("--manifest is only valid with jskit update and jskit check.");
     }
     if (!options.install) {
-      throw new Error("--no-install is only valid with jskit update.");
+      throw new Error("--no-install is only valid with jskit update and jskit add.");
     }
     return { command, projectRoot: options.projectRoot };
   }
@@ -260,7 +274,7 @@ function parseArgs(argv = []) {
     throw new Error(usage());
   }
   if (command === "check" && options.install === false) {
-    throw new Error("--no-install is only valid with jskit update.");
+    throw new Error("--no-install is only valid with jskit update and jskit add.");
   }
   return options;
 }
@@ -275,7 +289,7 @@ function parseI18nArgs(options, positionals) {
     throw new Error(`Unknown argument: ${unexpected}`);
   }
   if (!options.install) {
-    throw new Error("--no-install is only valid with jskit update.");
+    throw new Error("--no-install is only valid with jskit update and jskit add.");
   }
   if (options.additionalManifests) {
     throw new Error("--manifest is only valid with jskit update and jskit check.");
@@ -300,7 +314,7 @@ function parseMaterial3Args(options, positionals) {
     throw new Error("--manifest is only valid with jskit update and jskit check.");
   }
   if (!options.install) {
-    throw new Error("--no-install is only valid with jskit update.");
+    throw new Error("--no-install is only valid with jskit update and jskit add.");
   }
   return {
     command: "check-m3",
@@ -324,7 +338,7 @@ function parsePackageArgs(options, positionals) {
     throw new Error("--manifest is only valid with jskit update and jskit check.");
   }
   if (!options.install) {
-    throw new Error("--no-install is only valid with jskit update.");
+    throw new Error("--no-install is only valid with jskit update and jskit add.");
   }
   return { command: "package-nix", projectRoot: options.projectRoot };
 }
@@ -426,13 +440,24 @@ async function main(argv = process.argv.slice(2)) {
   }
 
   const catalog = await readCatalog();
-  if (options.command === "update") {
+  if (options.command === "update" || options.command === "add") {
     const result = await updateProject({
       projectRoot: options.projectRoot,
       catalog,
       additionalManifests: options.additionalManifests,
-      install: options.install
+      install: options.install,
+      addPackageIds: options.packageIds
     });
+    if (options.command === "add") {
+      for (const { packageId, version } of result.addedPackages) {
+        process.stdout.write(`Added ${packageId} ${version} to package.json.\n`);
+      }
+      const declared = options.packageIds.filter((packageId) =>
+        !result.addedPackages.some((added) => added.packageId === packageId));
+      if (declared.length > 0) {
+        process.stdout.write(`package.json declares ${declared.join(", ")} already; jskit add left ${declared.length > 1 ? "them" : "it"}.\n`);
+      }
+    }
     if (result.redundantReleaseManifests.length > 0) {
       process.stdout.write(`${formatRedundantReleaseManifests(result.redundantReleaseManifests)}\n`);
     }

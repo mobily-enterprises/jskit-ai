@@ -63,7 +63,8 @@ Told to update, upgrade or bump JSKIT, or anything like it, run
 `npm run jskit:update` and move no JSKIT version by hand: never edit an
 `@jskit-ai/*` version in a `package.json` or run
 `npm install @jskit-ai/<package>@<version>`. A version moved by hand leaves the
-graph off its catalog, which `jskit check` refuses. Where this project's own
+graph off its catalog, which `jskit check` refuses. A new JSKIT package goes in
+with `npx jskit add` ([Add a JSKIT package](#add-a-jskit-package)). Where this project's own
 rules say who moves its JSKIT versions, such as a repository whose maintainers
 move it to a release with `jskit-release pin`, follow them instead, still
 editing no version or pin by hand. The app's `AGENTS.md` block says the same
@@ -159,6 +160,30 @@ instead: a package at the same version adds none, and a package the lock lacked
 adds all of its own. A package whose version moved has no earlier files there
 to compare, so the updater names it (`<package> <previous> -> <new>`) rather
 than counting its migrations as new, and says to run `npm run db:migrate`.
+
+## Add a JSKIT package
+
+Add a JSKIT package to an application with `jskit add`, never by writing its
+version yourself:
+
+```bash
+npx jskit add @jskit-ai/push-core @jskit-ai/push-web
+```
+
+It puts each named package that the root `package.json` declares in no
+dependency field in its `dependencies`, at the version the application's
+installed catalog lists, then installs and checks exactly as `jskit update`
+does: one install from the root, the same check of the new `package-lock.json`,
+everything put back if the install or the check fails, and the package
+migrations it installed named, to run with `npm run db:migrate`. A package the
+root already declares is left as it is. A package the catalog does not list, a
+package a release retired (it names what replaced it) and a package outside
+`@jskit-ai` are refused before any manifest changes; install a package outside
+JSKIT with `npm install` as usual. Run the application's own `jskit`
+(`npx jskit add`), so that the versions are its installed catalog's.
+
+An application on a JSKIT release from before `jskit add` answers
+`npx jskit add` with jskit's usage: run `npm run jskit:update` first.
 
 ## Separately composed packages
 
