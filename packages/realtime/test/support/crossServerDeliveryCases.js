@@ -286,6 +286,11 @@ function crossServerDeliveryCases(openDatabase, { skip = false, laterCommits = t
         assert.ok(Date.now() - started < 4_000, "the server's own schema's NOTIFY woke it");
         await new Promise((resolve) => setImmediate(resolve));
       }
+      // The neighbour hears its own NOTIFY on its own connection, which may come a moment after this server's read.
+      for (const started = Date.now(); statements.reads() < 2;) {
+        assert.ok(Date.now() - started < 4_000, "the neighbour read once for its own schema's event");
+        await new Promise((resolve) => setImmediate(resolve));
+      }
       await statements.settled();
       assert.deepEqual(received.map((envelope) => envelope.eventName), ["ours.changed"]);
       // Both servers on this schema read once, for its own event; the other schema's woke neither.
