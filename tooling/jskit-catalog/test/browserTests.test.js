@@ -377,14 +377,32 @@ test("the frontend build is keyed on what it read: a server-only edit reuses it;
       assert.equal(await rebuilds(root, run), true, "a build an edit landed in is not reused");
       assert.match(await builtFiles(root, ".js"), /refunded/u);
       assert.equal(await rebuilds(root, run), false);
-      assert.equal(builds, 7);
+
+      // The same edit made by a copy that keeps the file's old modification time (rsync -a, cp -p): its change time
+      // still falls in the build.
+      const longAgo = new Date(Date.now() - 86_400_000);
+      await writeFile(badge, 'export const badge = "waived";\n');
+      duringBuild = async () => {
+        await writeFile(badge, 'export const badge = "voided";\n');
+        await utimes(badge, longAgo, longAgo);
+      };
+      assert.equal(await rebuilds(root, run), true);
+      assert.match(await builtFiles(root, ".js"), /waived/u);
+      assert.equal(await rebuilds(root, run), true, "a build a time-keeping copy landed in is not reused");
+      assert.match(await builtFiles(root, ".js"), /voided/u);
+      assert.equal(await rebuilds(root, run), false);
+      assert.equal(builds, 9);
     });
   });
 
-test("a style partial a stylesheet pulls in is a build input, though no module of the build is in its folder", async () => {
+test("a style partial a stylesheet pulls in and an image the page names are build inputs, though no module of the build " +
+  "is in their folders", async () => {
   await withProject({
     "package.json": { name: "app", private: true, type: "module" },
-    "index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
+    // Over Vite's 4 KiB inline limit, so the build emits it as a file of its own.
+    "index.html": '<!doctype html><html><body><img src="/src/assets/hero.png">' +
+      '<script type="module" src="/src/main.js"></script></body></html>',
+    "src/assets/hero.png": "a".repeat(5000),
     "src/main.js": 'import "./styles/main.css";\n',
     // As Sass's @use or @import pulls in styles/_tokens.scss: Vite's CSS plugin reads each file a stylesheet pulls in, a
     // preprocessor's or a plain @import's alike, inside that stylesheet's compile, so none of them is a module.
@@ -398,6 +416,7 @@ test("a style partial a stylesheet pulls in is a build input, though no module o
       ["unchanged", null, false],
       ["a server-only edit", ["src/server/charge.js", "export const charge = () => 2;\n"], false],
       ["an edit to the partial alone", ["src/styles/partials/_tokens.css", ":root { --gutter: 23px; }\n"], true],
+      ["an edit to the image alone", ["src/assets/hero.png", "b".repeat(5000)], true],
       ["unchanged", null, false]
     ];
     const decisions = [];
@@ -466,6 +485,69 @@ test("a bundled package's real path and manifest are build inputs: linking it to
     });
   });
 
+test("each link in the node_modules folders Node searches is a build input, whatever its name and wherever it leads, " +
+  "as is a link in a folder the build read from and a workspace's installed packages",
+  async () => {
+    const packageFiles = (name, value) => ({
+      "package.json": { name, private: true, type: "module", exports: "./index.js" },
+      "index.js": `export default "${value}";\n`
+    });
+    const files = {
+      // The app is a workspace's, whose packages npm installs at the workspace's root.
+      "workspace/package.json": { name: "workspace", private: true, workspaces: ["app"] },
+      "workspace/node_modules/.package-lock.json": { lockfileVersion: 3, packages: {} },
+      "workspace/app/package.json": { name: "app", private: true, type: "module" },
+      "workspace/app/index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
+      "workspace/app/src/main.js": 'import widget from "widget-dev";\nimport ui from "@acme/ui";\n' +
+        'import label from "./shared/label.js";\ndocument.body.textContent = [widget, ui, label].join(" ");\n',
+      "shared-a/label.js": 'export default "label-a";\n',
+      "shared-b/label.js": 'export default "label-b";\n'
+    };
+    for (const [folder, name, value] of [
+      ["workspace/app/packages/ui", "@acme/ui", "ui-local"],
+      ["checkout-ui", "@acme/ui", "ui-checkout"],
+      ["checkout-a/widget", "@acme/widget", "widget-a"],
+      ["checkout-b/widget", "@acme/widget", "widget-b"]
+    ]) {
+      for (const [file, content] of Object.entries(packageFiles(name, value))) files[`${folder}/${file}`] = content;
+    }
+    await withProject(files, async (projects) => {
+      const root = path.join(projects, "workspace", "app");
+      const links = path.join(root, "node_modules");
+      const relink = async (link, target) => {
+        await unlink(link).catch(() => {});
+        await symlink(target, link, "dir");
+      };
+      await mkdir(path.join(links, "@acme"), { recursive: true });
+      // A link under another name than its package's (npm's alias, a file: dependency's key), one to a package inside
+      // the app (a workspace's), and a folder under src linked to one outside the app.
+      await relink(path.join(links, "widget-dev"), path.join(projects, "checkout-a", "widget"));
+      await relink(path.join(links, "@acme", "ui"), path.join("..", "..", "packages", "ui"));
+      await relink(path.join(root, "src", "shared"), path.join(projects, "shared-a"));
+      const run = (command, appRoot, environment) => viteBuildHere(appRoot, environment);
+      const bundled = async () => (await builtFiles(root, ".js")).match(/(?:widget|ui|label)-[a-z]+/gu)?.sort().join(" ");
+      assert.equal(await rebuilds(root, run), true);
+      assert.equal(await rebuilds(root, run), false);
+      const steps = [
+        ["the alias linked to another copy", true, "label-a ui-local widget-b",
+          () => relink(path.join(links, "widget-dev"), path.join(projects, "checkout-b", "widget"))],
+        ["the link into the app pointed outside it", true, "label-a ui-checkout widget-b",
+          () => relink(path.join(links, "@acme", "ui"), path.join(projects, "checkout-ui"))],
+        ["the folder under src linked to another", true, "label-b ui-checkout widget-b",
+          () => relink(path.join(root, "src", "shared"), path.join(projects, "shared-b"))],
+        ["the workspace's installed packages changed", true, "label-b ui-checkout widget-b",
+          () => writeFiles(projects, { "workspace/node_modules/.package-lock.json": { lockfileVersion: 3, packages: { "node_modules/vite": {} } } })],
+        ["unchanged", false, "label-b ui-checkout widget-b", null]
+      ];
+      const decisions = [];
+      for (const [step, , , edit] of steps) {
+        await edit?.();
+        decisions.push([step, await rebuilds(root, run), await bundled()]);
+      }
+      assert.deepEqual(decisions, steps.map(([step, rebuilt, values]) => [step, rebuilt, values]));
+    });
+  });
+
 test("every file at the app's root is a build input except other dotfiles and notes, and runs in one tree build once", async () => {
   await withProject({ "package.json": { name: "app" }, "index.html": "<link rel=icon href=/favicon.svg>", "favicon.svg": "<svg/>" }, async (root) => {
     let builds = 0;
@@ -485,13 +567,15 @@ test("every file at the app's root is a build input except other dotfiles and no
       ["favicon.svg", "<svg viewBox='0 0 1 1'/>", true],
       [".env", "VITE_TITLE=changed\n", true],
       [".env.production.local", "VITE_TITLE=local\n", true],
+      [".postcssrc.json", '{ "plugins": {} }\n', true],
+      [".browserslistrc", "defaults\n", true],
       [".eslintcache", "[]", false],
       ["NOTES.md", "# notes\n", false]
     ]) {
       await writeFile(path.join(root, file), content);
       assert.equal((await buildFrontend({ appRoot: root, run })).built, rebuilt, file);
     }
-    assert.equal(builds, 4);
+    assert.equal(builds, 6);
   });
 });
 

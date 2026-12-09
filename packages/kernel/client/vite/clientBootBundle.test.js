@@ -81,9 +81,11 @@ test("the built bootstrap loads a package's provider without the screens its ./c
 });
 
 // A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) reuses its build while what the build read is
-// unchanged. The bootstrap is made from the installed JSKIT packages' manifests, so a package whose manifest names a
-// client provider for the first time changes it though no file of that package was bundled.
-test("a recording build records the manifest of every installed JSKIT package, bundled or not", async (t) => {
+// unchanged. The bootstrap is made from the installed JSKIT packages' manifests and the text of their ./client barrels,
+// so a package whose manifest names a client provider for the first time, or whose barrel starts exporting routes,
+// changes it though no file of that package was bundled.
+test("a recording build records the manifest of every installed JSKIT package, bundled or not, and each ./client barrel " +
+  "the bootstrap read", async (t) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "jskit-client-boot-manifests-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFixture(root, {
@@ -132,7 +134,12 @@ test("a recording build records the manifest of every installed JSKIT package, b
     delete process.env.JSKIT_BUILD_MODULES_FILE;
   }
   const recorded = (await readFile(modulesFile, "utf8")).split("\n");
-  for (const packageId of ["@example/screens", "@example/billing"]) {
-    assert.ok(recorded.includes(path.join(root, "node_modules", packageId, "package.json")), packageId);
+  // The bootstrap imports @example/screens' provider by its own subpath, so the barrel it read is no module of the build.
+  for (const file of [
+    "node_modules/@example/screens/package.json",
+    "node_modules/@example/screens/src/client/index.js",
+    "node_modules/@example/billing/package.json"
+  ]) {
+    assert.ok(recorded.includes(path.join(root, file)), file);
   }
 });
