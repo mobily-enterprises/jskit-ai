@@ -2,7 +2,8 @@
 // Vibe64 Outputs target with `Data: test`. It is the servers of a local run's workers (browser-tests.mjs,
 // browser-test-servers.mjs), read from the app's own playwright.config.mjs: the production build, built once, and for
 // each worker i on port+i the database the app's `prepare` module gives it (its own copy of BROWSER_TEST_DB_NAME in the
-// database patterns, prepared once for every worker), the test-only `env` and APP_ENV=test, on the host's address in
+// database patterns, prepared once for every worker), a folder of its own for its uploads and sign-in's files, outside
+// the app (testing/app-files.mjs), the test-only `env` and APP_ENV=test, on the host's address in
 // place of the run's own ports. The host's suite then runs against them as a managed target (PLAYWRIGHT_BASE_URL, and
 // PLAYWRIGHT_WORKER_TARGETS for several), signed in with the login state its host supplies, so these servers sign
 // nothing in; with the port in PLAYWRIGHT_PORT, each of its workers takes its own server's prepared environment, its

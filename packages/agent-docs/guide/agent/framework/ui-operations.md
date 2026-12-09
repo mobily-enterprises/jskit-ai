@@ -115,7 +115,10 @@ a login.
 
 A test target runs `jskit browser-test-server` on the host's ports: `{workers}`
 servers of the app's own `browserTestConfig()`, each with the production build,
-the database its `prepare` module gives that worker and `APP_ENV=test`. Keep
+the database its `prepare` module gives that worker and `APP_ENV=test`. Each
+keeps its uploads and sign-in's files in a folder of its own outside the app,
+which the run removes when it stops
+([test files run in parallel](/guide/framework/typed-features#test-files-run-in-parallel)). Keep
 `BROWSER_TEST_DB_NAME` distinct from `TEST_DB_NAME`, which the Node tests'
 copies come from. A Vibe64 project declares it in `genesis/stack.md`'s
 `## Outputs` (Genesis's `jskit` Stack piece writes it into a new project); one

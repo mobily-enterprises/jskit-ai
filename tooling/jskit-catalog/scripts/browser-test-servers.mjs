@@ -14,7 +14,10 @@
 // for one server a host starts, with `terminal`: that server's output also reaches the launcher's own. A run takes free
 // ports of its own, so its worker environments and signed-in states have names of their own; the launcher removes them
 // when it stops, so they never pile up in the cache, nor outlive the sessions they hold. Each app server, and what it
-// starts, reaches only this machine and the test database (testing/network-guard.mjs).
+// starts, reaches only this machine and the test database (testing/network-guard.mjs). Each keeps its uploads and
+// sign-in's files in a folder of its own, worker-<n> in the run's folder under the system's temporary folder, never in
+// the app's (testing/app-files.mjs); its worker's process gets the same folders with its environment, and the launcher
+// removes the run's folder when it stops.
 // Once the servers answer, a run that built the frontend asks the first how it sends that build (web-build-serving.mjs),
 // and stops, naming the fix, when browsers would fetch its content-hashed files again on every load, get them
 // uncompressed, or keep its page.
@@ -27,6 +30,7 @@ import path from "node:path";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import { buildFrontend } from "./browser-test-build.mjs";
+import { appFileFolders, makeBrowserRunFolder } from "./testing/app-files.mjs";
 import { useTestAppEnvironment } from "./testing/environment.mjs";
 import { networkGuardEnvironment } from "./testing/network-guard.mjs";
 import { checkWebBuildServing, formatWebBuildServingReport } from "./web-build-serving.mjs";
@@ -129,7 +133,7 @@ async function checkServedBuild(baseUrl) {
 
 const servers = [];
 let stopping = false;
-// The files this run leaves for its workers, which it removes when it stops.
+// The files this run leaves for its workers, and its folder for their app files, which it removes when it stops.
 let runFiles = [];
 // Where this run records its servers' peak memory as they stop.
 let serverMemoryFile = "";
@@ -208,7 +212,7 @@ async function stopAndExit(code) {
   const stopped = Promise.all(servers.filter(running).map((server) => once(server, "exit")));
   await Promise.race([stopped, delay(STOP_WAIT_MS)]);
   for (const server of servers.filter(running)) server.kill("SIGKILL");
-  for (const file of runFiles) rmSync(file, { force: true });
+  for (const file of runFiles) rmSync(file, { recursive: true, force: true });
   process.exit(code);
 }
 // Kept for every signal, not once: a host's stop signals more than once (Vibe64's wrapper SIGTERM, its terminal's
@@ -252,12 +256,17 @@ try {
   for (const result of [built, prepared]) if (result.status === "rejected") throw result.reason;
   // A stop during the start ends it; no server starts.
   if (stopping) throw new Error("The run was stopped while it started.");
-  const workerEnvironments = prepared.value;
+  // Each worker's uploads and sign-in's files go to a folder of its own in the run's, whatever its prepare module or the
+  // environment named.
+  const appFiles = makeBrowserRunFolder();
+  runFiles.push(appFiles);
+  const workerEnvironments = prepared.value.slice(0, workers).map((workerEnvironment, index) =>
+    ({ ...workerEnvironment, ...appFileFolders(path.join(appFiles, `worker-${index}`)) }));
   mkdirSync(path.join(appRoot, LOG_DIRECTORY), { recursive: true });
   mkdirSync(path.dirname(workerEnvironmentsFile), { recursive: true });
-  writeFileSync(workerEnvironmentsFile, JSON.stringify(workerEnvironments.slice(0, workers)), { mode: 0o600 });
+  writeFileSync(workerEnvironmentsFile, JSON.stringify(workerEnvironments), { mode: 0o600 });
   const [program, ...args] = words(server);
-  const serverEnvironments = workerEnvironments.slice(0, workers).map((workerEnvironment, index) => {
+  const serverEnvironments = workerEnvironments.map((workerEnvironment, index) => {
     const serverEnvironment = {
       ...baseEnvironment,
       ...env,

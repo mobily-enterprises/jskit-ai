@@ -1207,6 +1207,17 @@ the last run's largest app server reached.**
   `createPackageTestKnex()`; a run whose databases let fewer files run at
   once than the budget says why and fails
   ([integration test databases](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/database-layer#integration-test-databases)).
+- A test run never writes the files an app keeps in its own folder by default,
+  its uploads (`JSKIT_STORAGE_FS_BASE_PATH`, `data/storage`) and sign-in's
+  files (`AUTH_LOCAL_STORE_DIR` and `AUTH_OIDC_STORE_DIR`, `.jskit/auth`),
+  into that folder. `jskit test` gives each test file's process, and the
+  browser test servers each worker's server, a folder of its own for them in
+  the run's folder under the system's temporary folder, whatever the
+  environment named: a process started with that environment shares it, and
+  a Playwright worker gets its own server's. The run removes its folder however
+  it ends; a run that was killed leaves its own, which a later run removes once
+  nothing has touched it for a day. Development, staging and production keep
+  their configured folders.
 - An application's `playwright.config.mjs` is
   `defineConfig(browserTestConfig({ testDir: "./tests/e2e" }))` from
   `@jskit-ai/jskit-catalog/browser-tests`. It builds the production frontend

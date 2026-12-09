@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The typed features guide's Test files run in parallel says a test run never writes an app's uploads (`JSKIT_STORAGE_FS_BASE_PATH`) or sign-in's files (`AUTH_LOCAL_STORE_DIR`, `AUTH_OIDC_STORE_DIR`) into the app's folder: `jskit test` gives each test file's process, and the browser test servers each worker's server, a folder of its own in the run's folder under the system's temporary folder, which the run removes however it ends, and a later run removes a killed run's once it is a day old; the browser verification guide's test target says each worker's server keeps them in a folder of its own outside the app.
+
 - The typed features guide's Test files run in parallel documents each browser test's time budget (`browser.testMs`, 30 s, or its measured exception in `browser.tests`), held by the run's reporter after each test ends, on the time Playwright's test timeout covers and its last attempt, under a run timeout of the largest budget that also bounds beforeAll and afterAll hooks and worker fixtures, the `--reporter=list,@jskit-ai/jskit-catalog/browser-test-times` a command line keeps it with, `jskit test-bounds record --browser` (after a `--timeout=0` run, through the managed browser runner where the host provides one; it removes no entry, naming those the last run did not see), keeping the harness's `reporter` and `globalTeardown` beside a config's own, `jskit test`'s `testMs` (every hook too) with an upgrade path for slow node tests, the growth warning, and `jskit check`'s `test/time-bound-reason` and `test/time-bound-stale`; the test pass guide's bounds and UI operations' Browser verification point to it.
 
 - The conversation guide says a query action's own failure is a known outcome that the model is told of (#507).
