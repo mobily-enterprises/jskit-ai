@@ -65,14 +65,33 @@ Local functions
 - `stopServers()`
 - `stopAndExit(code)`
 
+### `scripts/browser-test-teardown.mjs`
+Exports
+- `checkTimeReporter()`
+
 ### `scripts/browser-test-times.mjs`
 Exports
-- None
+- `ACTIVE`
+- `REPORTER`
+- `TIMES_FILE`
+- `recordBrowserBounds({ cwd = process.cwd(), reason = "", timesFile = path.join(cwd, TIMES_FILE) })`
+- `runTestBounds(args)`
+Local functions
+- `seconds(ms)`
+- `titleOf(test)`
+- `projectOf(test)`
+- `afterAllHook(step, sources)`
+- `coveredMs(result, sources)`
+- `keyOf({ project, file, title })`
+- `readBrowserTestTimes(file)`
+- `passedTimes(tests)`
+- `lastRunFileOf(config)`
+- `overrunMessage({ file, line, title, ms, budget, own })`
 
 ### `scripts/browser-tests.mjs`
 Exports
 - `SETTINGS_VARIABLE`
-- `browserTestConfig({ testDir = "./tests/e2e", port = 0, server = "node ./bin/server.js", build = "npm run build", prepare = "", signIn = "", env = {}, health = "/api/health", globalTimeout, actionTimeout = ACTION_TIMEOUT_MS, navigationTimeout = NAVIGATION_TIMEOUT_MS, environment = process.env, cwd = process.cwd(), availableMemory = systemAvailableMemory } = {})`
+- `browserTestConfig({ testDir = "./tests/e2e", port = 0, server = "node ./bin/server.js", build = "npm run build", prepare = "", signIn = "", env = {}, health = "/api/health", globalTimeout, actionTimeout = ACTION_TIMEOUT_MS, navigationTimeout = NAVIGATION_TIMEOUT_MS, environment = process.env, cwd: ownCwd, availableMemory = systemAvailableMemory } = {})`
 - `browserTestServerPeakBytes({ cwd = process.cwd() } = {})`
 - `browserTestWorkers({ env = process.env, argv = process.argv, cwd = process.cwd(), availableMemory = systemAvailableMemory } = {})`
 Local functions
@@ -88,6 +107,7 @@ Local functions
 - `freeConsecutivePorts(host, count)`
 - `preparedWorkerEnvironment(file, index)`
 - `workerEnvironment({ managed, servedPort, workerEnvironments, workerIndex })`
+- `callerDirectory()`
 
 ### `scripts/build-catalog.mjs`
 Exports
@@ -652,9 +672,16 @@ Local functions
 - `findConfig(directory, explicit, names)`
 - `usesBrowserHarness(source)`
 - `developmentServerCommand(source)`
+- `codeOf(source)`
+- `expressionAt(code, start)`
+- `casesOf(expression)`
+- `inPattern(code, at)`
+- `checkTimeReporterKept({ file, source, report })`
 - `checkPlaywrightIsolation({ file, source, report })`
 - `checkLoggerLevel({ root, report })`
 - `checkRunnerConfig({ root, configPath, directory, runner, report })`
+- `baseBounds(root)`
+- `checkTimeBounds({ root, report })`
 
 ### `scripts/testing/sources-scan.mjs`
 Exports
@@ -702,17 +729,28 @@ Local functions
 ### `scripts/testing/time-report.mjs`
 Exports
 - `BOUNDS_FILE`
+- `BROWSER_TEST_MS`
 - `FILE_TIMES`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [] })`
+- `boundEntries(own)`
+- `boundOf(entry)`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [], previous = {}, finished = {} })`
 - `fileStop({ bound, recorded })`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`
+- `resolveTestTimeBounds(own)`
+- `timeGrowth({ previous, current, what, prefix, indent = " " })`
+- `unexplainedBounds(previous, current, { exists = () => false } = {})`
 - `recordTestTimes({ cwd, collected, directory, filtered = false })`
 - `reportTestTimes({ cwd, collected, directory, wallMs, filtered = false })`
 - `testTimesOf`
 - `writeFileStops({ cwd, files, directory })`
 Local functions
 - `seconds(ms)`
+
+### `scripts/time-bounds.mjs`
+Exports
+- `boundOf`
+- `readTestTimeBounds`
 
 ### `scripts/ui-components.mjs`
 Exports

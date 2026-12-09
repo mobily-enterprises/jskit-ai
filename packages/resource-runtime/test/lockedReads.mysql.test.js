@@ -156,7 +156,8 @@ test("a lock's include reads the records committed after the transaction's snaps
   assert.deepEqual(read.after, []);
 });
 
-test("lock, lockMany and lockWhere with lockMode share let another transaction share-lock the row, and hold its writes and exclusive locks", async (t) => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.1 s in three green Verify runs (9 Dec 2026).
+test("lock, lockMany and lockWhere with lockMode share let another transaction share-lock the row, and hold its writes and exclusive locks", { timeout: 15_000 }, async (t) => {
   const { seats, bookings } = await database(t, "da_lr_share");
   const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
   const bookingId = await bookings.create({ seatId, guest: "first" }, { ...WORKSPACE, returning: "id" });
@@ -192,7 +193,8 @@ test("lock, lockMany and lockWhere with lockMode share let another transaction s
   assert.deepEqual((await bookings.queryAll({}, WORKSPACE)).map(({ guest }) => guest), ["first"]);
 });
 
-test("aggregate with lockMode share holds what its totals read until commit: a delete and an insert the totals would count wait, and so does a write or exclusive lock of a column they read", async (t) => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.1 s in three green Verify runs (9 Dec 2026).
+test("aggregate with lockMode share holds what its totals read until commit: a delete and an insert the totals would count wait, and so does a write or exclusive lock of a column they read", { timeout: 15_000 }, async (t) => {
   const { seats, bookings } = await database(t, "da_lr_aggregate");
   const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
   const [first] = await bookings.createMany([{ seatId, guest: "first" }, { seatId, guest: "second" }], { ...WORKSPACE, returning: "ids" });

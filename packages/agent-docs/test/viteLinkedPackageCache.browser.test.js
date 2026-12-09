@@ -103,6 +103,8 @@ async function createLinkedPackageFixture() {
 // (`apps.serve("linked")`, again for a restart, which reuses the first server's dependency cache, as an application's
 // restarted dev server does). It is written before the file's first test and removed when the worker ends.
 const test = base.extend({
+  // Its own timeout, where a worker fixture gets the run's (the largest browser budget): it writes six files and a link,
+  // 3 ms in a desktop test host run (10 Dec 2026), and removes them.
   // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from its parameter list: none.
   linkedFixture: [async ({}, use) => {
     const fixture = await createLinkedPackageFixture();
@@ -111,7 +113,7 @@ const test = base.extend({
     } finally {
       await rm(fixture.fixtureRoot, { recursive: true, force: true });
     }
-  }, { scope: "worker" }],
+  }, { scope: "worker", timeout: 10_000 }],
   fixtureApps: [async ({ linkedFixture }, use) => {
     await use({ linked: { fixtureRoot: linkedFixture.fixtureRoot, devServer: true } });
   }, { scope: "worker" }]

@@ -183,22 +183,27 @@ test("a snackbar leaves every text beside it judged: only its message lies over 
 // button's on-colour over its colour, a tonal button's on-container colour over its container. An active button shows one
 // layer at a time over it too, as Material 3 does: Vuetify added its activated layer to the others, 18% or 20% of a
 // text button's colour under its label, which took a primary label to 4.13:1.
-async function expectEveryStateReadable({ browser, vite }, prefix) {
+// Each theme's buttons are judged on PAGES_PER_THEME pages at once, each taking every PAGES_PER_THEME-th button, so the
+// pages wait side by side: every state's check waits for the round trips to the page, axe's run and the last press's
+// ripple to fade (one page per theme, every button after the other, took 72 to 78 s on CI, 9 Dec 2026).
+const PAGES_PER_THEME = 4;
+
+async function judgeButtons({ browser, vite }, prefix, theme, part) {
   const failures = [];
   let judged = 0;
-  for (const theme of ["light", "dark"]) {
-    const page = await browser.newPage({
-      baseURL: vite.baseURL,
-      colorScheme: theme,
-      viewport: { width: 390, height: 844 },
-      reducedMotion: "reduce"
-    });
+  const page = await browser.newPage({
+    baseURL: vite.baseURL,
+    colorScheme: theme,
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce"
+  });
+  try {
     await page.goto(`/home/button-contrast?theme=${theme}`);
     await expect(page.getByTestId("jskit-shell-page-title")).toHaveText("Button contrast");
     await page.addScriptTag({ path: AXE_PATH });
     const buttons = await page.locator(`[data-testid^=${prefix}-]`).all();
     assert.equal(buttons.length, 35, "seven colours in five variants");
-    for (const button of buttons) {
+    for (const button of buttons.filter((_, index) => index % PAGES_PER_THEME === part)) {
       const name = await button.getAttribute("data-testid");
       for (const state of ["rest", "hover", "focus", "pressed"]) {
         if (state === "hover") {
@@ -233,17 +238,23 @@ async function expectEveryStateReadable({ browser, vite }, prefix) {
         await expect(page.locator(".v-ripple__container")).toHaveCount(0);
       }
     }
+  } finally {
+    await page.close();
   }
-  assert.equal(judged, 280, "every button judged in four states and two themes");
-  assert.deepEqual(failures, [], "every label at 4.5:1 or more in every state");
+  return { failures, judged };
+}
+
+async function expectEveryStateReadable(fixtures, prefix) {
+  const parts = await Promise.all(["light", "dark"].flatMap((theme) =>
+    Array.from({ length: PAGES_PER_THEME }, (_, part) => judgeButtons(fixtures, prefix, theme, part))));
+  assert.equal(parts.reduce((sum, { judged }) => sum + judged, 0), 280, "every button judged in four states and two themes");
+  assert.deepEqual(parts.flatMap(({ failures }) => failures), [], "every label at 4.5:1 or more in every state");
 }
 
 test("every button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme", options, async ({ browser, vite }) => {
-  test.setTimeout(180_000);
   await expectEveryStateReadable({ browser, vite }, "contrast");
 });
 
 test("an active button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme", options, async ({ browser, vite }) => {
-  test.setTimeout(180_000);
   await expectEveryStateReadable({ browser, vite }, "active");
 });

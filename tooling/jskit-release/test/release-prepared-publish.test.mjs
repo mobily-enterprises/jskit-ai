@@ -132,7 +132,8 @@ for (const branch of ["work", "main"]) {
   });
 }
 
-test("the release commit's title names every package it releases, and its body them and the commits since the last release", async t => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.3 s in three green Verify runs (9 Dec 2026).
+test("the release commit's title names every package it releases, and its body them and the commits since the last release", { timeout: 15_000 }, async t => {
   const f = await publicationFixture(t, "jskit");
   for (const name of ["c", "d", "e"]) await f.addPackage(`@jskit-ai/${name}`);
   await publishFixtureBaseline(f);

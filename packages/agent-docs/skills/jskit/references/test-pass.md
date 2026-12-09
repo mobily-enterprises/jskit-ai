@@ -202,9 +202,15 @@ The rules it applies are in [Typed features](typed-features.md),
   hooks, and its `after` hooks after its last test (the linger bound, which
   names what a test left open, or says the file was busy), and
   `browserTestConfig()`'s `actionTimeout`, `navigationTimeout` and
-  `globalTimeout`. A bound in
+  `globalTimeout`, each test's timeout (`testMs`), and each browser test's
+  budget (`browser.testMs`, 30 s). A bound in
   `test-time-bounds.json` rises only with a measurement of the work's real
-  need; a file stopped at the linger bound closes what its tests leave open.
+  need and its `reason`, which `jskit check` requires of a bound added or
+  raised; a file stopped at the linger bound closes what its tests leave open.
+  A browser test past its budget is made faster, or, when its work truly
+  needs it, gets its measured exception from
+  `npx jskit test-bounds record --browser --reason "<why>"`
+  ([test files run in parallel](typed-features.md#test-files-run-in-parallel)).
 - A passing run prints what a person reads: test servers log at
   `LOG_LEVEL=warn` unless the shell asks for more.
 

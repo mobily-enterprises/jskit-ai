@@ -280,7 +280,8 @@ test("${name} takes ${ms} ms", async () => {
 });
 `;
 
-test("jskit test starts the files whose last run took longest first, a file with no time before them, so its run ends near the ideal", async () => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.3 s in three green Verify runs (9 Dec 2026).
+test("jskit test starts the files whose last run took longest first, a file with no time before them, so its run ends near the ideal", { timeout: 15_000 }, async () => {
   // Their times in the last run; new.test.js has none yet. In name order, z.test.js would start last and run on alone.
   // The short files leave the slot they share time for the 0.4 to 0.7 s a file's process takes to end and the next to
   // start on a loaded test host (office, 30 Nov 2026).
@@ -680,7 +681,8 @@ test("jskit test stops a file that never finishes, fails it by name and still ru
 // A test file whose one test passes but leaves an interval running, so its process never ends by itself.
 const LINGERING = "import test from \"node:test\";\ntest(\"passes, leaving an interval\", () => { setInterval(() => {}, 60_000); });\n";
 
-test("jskit test stops a file still running past the linger bound after its last test, naming it and what holds it open", async () => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.0 s in three green Verify runs (9 Dec 2026).
+test("jskit test stops a file still running past the linger bound after its last test, naming it and what holds it open", { timeout: 15_000 }, async () => {
   const lingering = ["test/linger.test.js", "test/linger-alone.test.js", "test/linger-network.test.js"];
   await withProject({
     "test/linger.test.js": LINGERING,

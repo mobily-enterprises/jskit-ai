@@ -36,6 +36,7 @@ import {
 // src/test/ and the browser test files (`<name>.browser.test.js`, Playwright specs), names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
 // node's default misses, or when it finds no test file at all, before preparing any test database; the run's report
 // fails a file it takes that declares no tests.
+// Each test gets the command's --test-timeout, else test-time-bounds.json's testMs (time-report.mjs's default: 10 s).
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
 // after its last test and after hooks, naming what its process still has open; this process stops from outside, by
@@ -476,6 +477,8 @@ async function runTests(args) {
   const timesDirectory = mkdtempSync(path.join(os.tmpdir(), "jskit-test-times-"));
   const stops = writeFileStops({ cwd: process.cwd(), files: plan.paths, directory: timesDirectory });
   const collected = plan.runs.map((_run, index) => path.join(timesDirectory, `run-${index}.json`));
+  // Each test's timeout: the command's --test-timeout, else test-time-bounds.json's testMs.
+  const { testMs } = readTestTimeBounds(process.cwd());
   const started = performance.now();
   let exitCode = 0;
   let interrupted = false;
@@ -496,7 +499,7 @@ async function runTests(args) {
       const timed = withTimeReporter(run, collected[index]);
       const { nodeOptions, settings } = runnerInvocation(timed.slice(0, timed.length - files.length));
       const settingsFile = path.join(timesDirectory, `run-${index}.settings.json`);
-      writeFileSync(settingsFile, JSON.stringify({ ...settings, files }));
+      writeFileSync(settingsFile, JSON.stringify({ timeout: testMs, ...settings, files }));
       const { code, signal } = await runNode([...preload, ...nodeOptions, RUN_FILES, settingsFile], env);
       if (exitCode === 0) exitCode = code;
       // An interrupted run ends the whole command.
@@ -562,6 +565,8 @@ function planTestPool(groups, { concurrency = testConcurrency() } = {}) {
 function reportPoolTimes(groups, wallMs) {
   const files = {};
   const fileBounds = {};
+  const previous = {};
+  const finished = {};
   const tests = [];
   const stopped = [];
   const lingered = [];
@@ -578,6 +583,8 @@ function reportPoolTimes(groups, wallMs) {
       files[name(file)] = ms;
       fileBounds[name(file)] = bounds.files[file] ?? bounds.fileMs;
     }
+    for (const [file, ms] of Object.entries(times.finished)) finished[name(file)] = ms;
+    for (const [file, ms] of Object.entries(times.previous)) previous[name(file)] = ms;
     tests.push(...times.tests.map(named));
     stopped.push(...times.stopped.map(named));
     lingered.push(...times.lingered.map(named));
@@ -587,7 +594,7 @@ function reportPoolTimes(groups, wallMs) {
   }
   if (Object.keys(files).length === 0 && stopped.length === 0 && lingered.length === 0) return null;
   return checkTestTimes({ bounds: { ...readTestTimeBounds(process.cwd()), files: fileBounds }, files, tests, wallMs, stopped,
-    lingered, exited, exitTook, empty });
+    lingered, exited, exitTook, empty, previous, finished });
 }
 
 /** All a stream's chunks as one string. */
@@ -643,7 +650,7 @@ async function runTestPool(groups) {
     const directory = path.join(timesDirectory, String(index));
     mkdirSync(directory);
     const stops = writeFileStops({ cwd: group.cwd, files: files.filter((entry) => entry.group === group).map(({ file }) => file), directory });
-    return [group, { group, directory, stops, collected: [] }];
+    return [group, { group, directory, stops, testMs: readTestTimeBounds(group.cwd).testMs, collected: [] }];
   }));
   // Its stops name each file by its group, as the pool names it.
   const stopWatching = watchFileStops([...runs.values()].map((run) => ({ directory: run.directory, label: run.group.name })));
@@ -676,6 +683,8 @@ async function runTestPool(groups) {
       cwd: group.cwd,
       env,
       concurrency: 1,
+      // Each test's timeout, its group's test-time-bounds.json testMs, as `jskit test` there gives it.
+      timeout: run.testMs,
       execArgv: ["--import", FILE_STOP],
       signal: abort.signal
     }));

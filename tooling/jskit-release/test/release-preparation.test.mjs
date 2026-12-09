@@ -21,7 +21,8 @@ test("selective preparation is a no-op for matching packages and excluded develo
   assert.equal((await f.calls()).some(call => ["install", "publish"].includes(call.args[0])), false);
 });
 
-test("a publishable source change propagates through all exact dependency fields and packaged examples", async t => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 5.6 s in three green Verify runs (9 Dec 2026).
+test("a publishable source change propagates through all exact dependency fields and packaged examples", { timeout: 15_000 }, async t => {
   const f = await publicationFixture(t, "jskit");
   const c = await f.addPackage("@jskit-ai/c", { dependencies: { "@jskit-ai/b": "1.0.0" } });
   const independent = await f.addPackage("@jskit-ai/independent");
@@ -72,7 +73,8 @@ test("included README and ignored built output count as changes; a sibling remai
   assert.equal(versions[f.packages[independent].name], "1.0.0");
 });
 
-test("catalog self-version and generated docs converge with the final mixed graph", async t => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 7.7 s in three green Verify runs (9 Dec 2026).
+test("catalog self-version and generated docs converge with the final mixed graph", { timeout: 20_000 }, async t => {
   const f = await publicationFixture(t, "jskit");
   const docs = await f.addPackage("@jskit-ai/agent-docs", { files: ["reference", "guide", "skills", "templates", "patterns"] });
   const catalog = await f.addPackage("@jskit-ai/jskit-catalog", { files: ["catalog", "scripts"] });

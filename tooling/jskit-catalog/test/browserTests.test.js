@@ -42,8 +42,11 @@ test("each local worker reaches its own server's port, and the run is bounded an
   assert.equal(config.testDir, "./tests/e2e");
   // 80 worker-minutes on 2 workers.
   assert.equal(config.globalTimeout, 40 * 60_000);
-  assert.equal(config.timeout, 60_000);
+  assert.equal(config.timeout, 30_000);
   assert.deepEqual(config.reporter, [["list"], [TIMES_REPORTER]]);
+  // Its global teardown says when a --reporter on the command line left that reporter out.
+  assert.equal(config.globalTeardown.length, 1);
+  assert.match(config.globalTeardown[0], /browser-test-teardown\.mjs$/u);
   assert.match(config.webServer.command, /browser-test-servers\.mjs"$/u);
   assert.equal(config.webServer.timeout, 180_000);
   assert.match("jskit browser tests: 4 server(s) ready in 3.1s; logs in test-results/browser-test-servers.", config.webServer.wait.stdout);
@@ -130,7 +133,7 @@ test("with build: null the servers build what they serve: the run starts them wi
   // Everything else is an app's: a server per worker on the run's own ports, bounded and reported as an app's run is.
   assert.equal(config.workers, 2);
   assert.equal(config.use.baseURL, `http://127.0.0.1:${environment.PLAYWRIGHT_PORT}`);
-  assert.deepEqual([config.timeout, config.use.actionTimeout, config.use.navigationTimeout], [60_000, 15_000, 30_000]);
+  assert.deepEqual([config.timeout, config.use.actionTimeout, config.use.navigationTimeout], [30_000, 15_000, 30_000]);
 });
 
 // What a local run's largest app server peaked at, which the launcher records as its servers stop (Linux).
@@ -962,7 +965,7 @@ import { browserTestConfig } from "@jskit-ai/jskit-catalog/browser-tests";
 export default defineConfig(browserTestConfig({ testDir: "./tests/e2e" }));
 `;
 
-test("jskit check passes a Playwright config built by browserTestConfig() and fails one that drops its isolation", async () => {
+test("jskit check passes a Playwright config built by browserTestConfig() and fails one that drops its isolation or its time reporter", async () => {
   const app = (config, scripts = {}) => ({
     "package.json": { name: "browser-app", scripts: { "test:e2e": "playwright test tests/e2e", ...scripts } },
     "playwright.config.mjs": config
@@ -976,6 +979,45 @@ test("jskit check passes a Playwright config built by browserTestConfig() and fa
       "playwright.config.mjs:4 test/playwright-workers",
       "playwright.config.mjs:4 test/playwright-global-timeout"
     ]));
+  // A config's own reporters replace the harness's, and with them the one that holds each test to its time budget.
+  const ownReporter = (reporter) => HARNESS_CONFIG.replace("(browserTestConfig({ testDir: \"./tests/e2e\" }))",
+    `({ ...browserTestConfig({ testDir: "./tests/e2e" }), reporter: ${reporter} })`);
+  await withProject(app(ownReporter("[[\"html\"]]")),
+    async (root) => assert.deepEqual(await findings(root), ["playwright.config.mjs:4 test/playwright-time-reporter"]));
+  await withProject(app(ownReporter("[[\"html\"], [\"@jskit-ai/jskit-catalog/browser-test-times\"]]")),
+    async (root) => assert.deepEqual(await findings(root), []));
+  // Spreading the harness's reporters keeps it too.
+  await withProject(app(ownReporter("[...browserTestConfig({ testDir: \"./tests/e2e\" }).reporter, [\"./tests/e2e/own-reporter.mjs\"]]")),
+    async (root) => assert.deepEqual(await findings(root), []));
+  // Every case the config chooses between keeps it, a shorthand property's variable too, and a comment or an import
+  // naming it keeps nothing; the finding names the code's line. The harness's globalTeardown is kept the same way.
+  const harnessed = (lines) => "import { defineConfig } from \"@playwright/test\";\n" +
+    "import { browserTestConfig } from \"@jskit-ai/jskit-catalog/browser-tests\";\n" +
+    "import \"@jskit-ai/jskit-catalog/browser-test-times\";\n" +
+    `const harness = browserTestConfig({ testDir: "./tests/e2e" });\n${lines}\n`;
+  const ownConfigs = {
+    "chooses.config.mjs": harnessed("export default defineConfig({\n  ...harness,\n  reporter: process.env.CI ? [[\"github\"]] : [...harness.reporter]\n});"),
+    "shorthand.config.mjs": harnessed("const reporter = [[\"html\"]];\nexport default defineConfig({ ...harness, reporter });"),
+    "commented.config.mjs": harnessed("export default defineConfig({\n  ...harness,\n  // [\"list\"], [\"@jskit-ai/jskit-catalog/browser-test-times\"]\n  reporter: [[\"html\"]]\n});"),
+    "teardown.config.mjs": harnessed("export default defineConfig({ ...harness, globalTeardown: \"./tests/e2e/teardown.mjs\" });"),
+    "kept.config.mjs": harnessed("const reporter = process.env.CI\n  ? [[\"github\"], ...harness.reporter]\n  : harness.reporter.concat([[\"html\"]]);\n" +
+      "export default defineConfig({\n  ...harness,\n  reporter,\n  globalTeardown: [...harness.globalTeardown, \"./tests/e2e/teardown.mjs\"]\n});"),
+    "full-path.config.mjs": harnessed("export default defineConfig({ ...harness, reporter: [[\"list\"], [\"/srv/app/node_modules/@jskit-ai/jskit-catalog/scripts/browser-test-times.mjs\"]] });"),
+    // A binding the check cannot read, destructured or imported, is left alone; a nested teardown array is not kept.
+    "destructured.config.mjs": harnessed("const { reporter, ...rest } = harness;\nexport default defineConfig({ ...rest, reporter });"),
+    "imported.config.mjs": harnessed("import { reporter } from \"./tests/e2e/reporters.mjs\";\nexport default defineConfig({ ...harness, reporter });"),
+    "nested.config.mjs": harnessed("export default defineConfig({ ...harness, globalTeardown: [harness.globalTeardown, \"./tests/e2e/teardown.mjs\"] });")
+  };
+  await withProject({
+    "package.json": { name: "browser-app", scripts: Object.fromEntries(Object.keys(ownConfigs).map((name) => [`test:${name.split(".")[0]}`, `playwright test -c ${name}`])) },
+    ...ownConfigs
+  }, async (root) => assert.deepEqual(await findings(root), [
+    "chooses.config.mjs:7 test/playwright-time-reporter",
+    "commented.config.mjs:8 test/playwright-time-reporter",
+    "nested.config.mjs:5 test/playwright-time-reporter",
+    "shorthand.config.mjs:6 test/playwright-time-reporter",
+    "teardown.config.mjs:5 test/playwright-time-reporter"
+  ]));
   await withProject(app(HARNESS_CONFIG, { "test:e2e": "PLAYWRIGHT_WORKERS=1 playwright test", "test:all": "V64_TEST_CONCURRENCY=8 jskit test" }),
     async (root) => assert.deepEqual(await findings(root), [
       "package.json:4 test/fixed-concurrency",

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The typed features guide's Test files run in parallel documents each browser test's time budget (`browser.testMs`, 30 s, or its measured exception in `browser.tests`), held by the run's reporter after each test ends, on the time Playwright's test timeout covers and its last attempt, under a run timeout of the largest budget that also bounds beforeAll and afterAll hooks and worker fixtures, the `--reporter=list,@jskit-ai/jskit-catalog/browser-test-times` a command line keeps it with, `jskit test-bounds record --browser` (after a `--timeout=0` run, through the managed browser runner where the host provides one; it removes no entry, naming those the last run did not see), keeping the harness's `reporter` and `globalTeardown` beside a config's own, `jskit test`'s `testMs` (every hook too) with an upgrade path for slow node tests, the growth warning, and `jskit check`'s `test/time-bound-reason` and `test/time-bound-stale`; the test pass guide's bounds and UI operations' Browser verification point to it.
+
 - The conversation guide says a query action's own failure is a known outcome that the model is told of (#507).
 
 - The assistant guide says discovery runs an action without a contract read first, that search matches carry their input in one line and that refused input comes back with the contract, and documents `assistantServer.<surface>.maxAlwaysAvailableTools`, the `priority` mark, and how actions beyond the slots stay reachable through discovery (#509).

@@ -316,12 +316,14 @@ test("the shared smoke case passes a phone shell whose destinations are all in t
 // shortLabel is its label in the bar; a longer label ends in an ellipsis inside its slot; and the shared smoke case,
 // which apps' own checks run, refuses a bar label that is cut or ends in an ellipsis, naming it and the fix.
 test("a navigation bar destination shows its shortLabel, a longer label ends in an ellipsis inside its slot, and the shared smoke case refuses a cut or shortened one", options, async ({ browser, vite }) => {
-  test.setTimeout(120_000);
   const compact = DEFAULT_VIEWPORTS.find(({ name }) => name === "compact");
   const expanded = DEFAULT_VIEWPORTS.find(({ name }) => name === "expanded");
   const page = await browser.newPage({ baseURL: vite.baseURL });
   const bar = page.getByTestId("jskit-shell-bottom-nav");
   const fixWords = /give its destination a shortLabel/u;
+  // A label the bar cuts stays cut, and the smoke case's label check waits out its expect's timeout before naming it:
+  // the cases that must fail get 3 s, where the 10 s default made each wait 10 s (22.2 to 22.7 s on CI, 9 Dec 2026).
+  const failingExpect = expect.configure({ timeout: 3_000 });
 
   // The short label is the bar's; the shared smoke case passes; the drawer of a wider window shows the whole label.
   await runAdaptiveShellSmokeCase({ page, expect, smokePath: "/home?barLabel=short", viewport: compact });
@@ -344,7 +346,7 @@ test("a navigation bar destination shows its shortLabel, a longer label ends in 
     };
   }), { insideItsSlot: true, endsInEllipsis: true });
   await assert.rejects(
-    runAdaptiveShellSmokeCase({ page, expect, smokePath: "/home?barLabel=long", viewport: compact }),
+    runAdaptiveShellSmokeCase({ page, expect: failingExpect, smokePath: "/home?barLabel=long", viewport: compact }),
     (error) => /"Supplier directory" ends in an ellipsis in the navigation bar/u.test(error.message) && fixWords.test(error.message)
   );
   await page.close();
@@ -359,7 +361,7 @@ test("a navigation bar destination shows its shortLabel, a longer label ends in 
     });
   });
   await assert.rejects(
-    runAdaptiveShellSmokeCase({ page: cutPage, expect, smokePath: "/home?barLabel=long", viewport: compact }),
+    runAdaptiveShellSmokeCase({ page: cutPage, expect: failingExpect, smokePath: "/home?barLabel=long", viewport: compact }),
     (error) => /"Supplier directory" is cut in the navigation bar/u.test(error.message) && fixWords.test(error.message)
   );
   await cutPage.close();
@@ -772,9 +774,10 @@ test("a snackbar over a phone's dialog sits clear of its actions, and Escape and
 // snackbar instead, and with the pointer over it Vuetify held its timeout, so the press waited for nothing. Close is
 // pressed in every round, at a short timeout, so the drawer closing every time is what passes.
 test("a snackbar over an open side drawer covers neither its header's actions nor its composer, so Close closes it every time", options, async ({ browser, vite }) => {
-  test.setTimeout(240_000);
   const ROUNDS = 10;
-  for (const viewport of [{ width: 390, height: 844 }, { width: 768, height: 1024 }]) {
+  // The two windows' rounds run side by side, each on its own page: every round waits for the drawer's and the
+  // snackbar's transitions (one window after the other took 18.0 to 19.0 s on CI, 9 Dec 2026).
+  await Promise.all([{ width: 390, height: 844 }, { width: 768, height: 1024 }].map(async (viewport) => {
     // Closed with the browser, which the fixture's after hook closes however the test ends.
     const page = await browser.newPage({ baseURL: vite.baseURL, viewport });
     const box = (locator) => locator.evaluate((element) => {
@@ -812,7 +815,7 @@ test("a snackbar over an open side drawer covers neither its header's actions no
       await snackbar.getByRole("button", { name: "Dismiss", exact: true }).click();
       await expect(snackbar).toBeHidden();
     }
-  }
+  }));
 });
 
 // The drawer fits a long name in its identity (a workspace switcher, say) as well as its labels.
