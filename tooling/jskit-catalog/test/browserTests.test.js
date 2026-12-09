@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { chmod, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { chmod, copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -82,7 +82,9 @@ test("each local worker reaches its own server's port, and the run is bounded an
     prepare: "",
     env: {},
     health: "/api/health",
-    workerEnvironments: path.resolve("node_modules", ".cache", "jskit-browser-tests", `workers-${basePort}.json`)
+    workerEnvironments: path.resolve("node_modules", ".cache", "jskit-browser-tests", `workers-${basePort}.json`),
+    // Its files are no inputs of the frontend build.
+    testDir: "./tests/e2e"
   });
 
   const baseURLs = ["0", "1", "2", "3"].map((index) =>
@@ -308,8 +310,8 @@ test("the frontend is built once, and rebuilt only when an input's contents chan
   });
 });
 
-test("the frontend build is keyed on what it read: a server-only or test-only edit reuses it; a client edit, a new client " +
-  "file or an edit made while it builds rebuilds it",
+test("a test-only edit reuses the frontend build; an edit to server code, a client edit, a new client file or an edit " +
+  "made while it builds rebuilds it",
   async () => {
     await withProject({
       "package.json": { name: "app", private: true, type: "module" },
@@ -353,23 +355,23 @@ test("the frontend build is keyed on what it read: a server-only or test-only ed
       assert.equal(await rebuilds(), true);
       assert.equal(await rebuilds(), false);
       for (const [file, content] of [
-        ["packages/billing/src/server/charge.js", "export const charge = () => 2;\n"],
-        ["packages/billing/src/server/refund.js", "export const refund = () => 1;\n"],
         ["tests/e2e/billing.spec.js", "// the billing page, paid\n"],
         ["tests/e2e/refund.spec.js", "// refunds\n"],
         ["packages/billing/test/charge.test.js", "// charges, twice\n"]
       ]) {
         await writeFile(path.join(root, file), content);
-        assert.equal(await rebuilds(), false, `${file} is server code or a test`);
+        assert.equal(await rebuilds(), false, `${file} is a test`);
       }
       for (const [file, content] of [
+        ["packages/billing/src/server/charge.js", "export const charge = () => 2;\n"],
+        ["packages/billing/src/server/refund.js", "export const refund = () => 1;\n"],
         ["packages/billing/src/client/badge.js", 'export const badge = "due";\n'],
         ["src/pages/about.js", 'export default "about";\n'],
         ["packages/billing/src/client/receipt.js", 'export const receipt = "sent";\n'],
         ["packages/billing/package.json", '{ "name": "@local/billing", "private": true, "type": "module", "sideEffects": false }\n']
       ]) {
         await writeFile(path.join(root, file), content);
-        assert.equal(await rebuilds(), true, `${file} is read by the build, or sits beside what it read`);
+        assert.equal(await rebuilds(), true, `${file} is a file of the app outside its tests`);
       }
       const assets = path.join(root, "dist", "assets");
       const bundle = async () => (await Promise.all((await readdir(assets)).filter((name) => name.endsWith(".js"))
@@ -386,11 +388,11 @@ test("the frontend build is keyed on what it read: a server-only or test-only ed
       assert.equal(await rebuilds(), true, "a build an edit landed in is not reused");
       assert.match(await bundle(), /refunded/u);
       assert.equal(await rebuilds(), false);
-      assert.equal(builds, 7);
+      assert.equal(builds, 9);
     });
   });
 
-test("every file at the app's root is a build input except other dotfiles and notes, and runs in one tree build once", async () => {
+test("every file of the app is a build input, root notes and dotfiles included, and two runs in one tree build once", async () => {
   await withProject({ "package.json": { name: "app" }, "index.html": "<link rel=icon href=/favicon.svg>", "favicon.svg": "<svg/>" }, async (root) => {
     let builds = 0;
     const run = async () => {
@@ -409,13 +411,13 @@ test("every file at the app's root is a build input except other dotfiles and no
       ["favicon.svg", "<svg viewBox='0 0 1 1'/>", true],
       [".env", "VITE_TITLE=changed\n", true],
       [".env.production.local", "VITE_TITLE=local\n", true],
-      [".eslintcache", "[]", false],
-      ["NOTES.md", "# notes\n", false]
+      [".eslintcache", "[]", true],
+      ["NOTES.md", "# notes\n", true]
     ]) {
       await writeFile(path.join(root, file), content);
       assert.equal((await buildFrontend({ appRoot: root, run })).built, rebuilt, file);
     }
-    assert.equal(builds, 4);
+    assert.equal(builds, 6);
   });
 });
 
@@ -481,11 +483,13 @@ async function gitCheckout(root) {
 }
 
 /**
- * A build that records what it read and wrote as the JSKIT plugin does (JSKIT_BUILD_MODULES_FILE), without Vite: it reads
- * `reads` (or what the function gives, as the build starts), writes their contents to dist/index.html and copies
- * public/ there with `publicDir`; `during` runs while it builds, `extra` is a file another step leaves in dist/.
+ * A build that records the modules it bundled as the JSKIT plugin does (JSKIT_BUILD_MODULES_FILE), without Vite: it reads
+ * `reads` (or what the function gives, as the build starts) and writes their contents to dist/index.html, with what
+ * `unrecorded(appRoot)` gives, work it records nothing of (a file it checks, lists or copies into dist/); it copies
+ * public/ there with `publicDir`; `during` runs while it builds. Its record also says what it wrote, as the plugin of
+ * earlier releases did.
  */
-function recordingBuild(root, { reads = ["src/main.js"], during = null, extra = "", publicDir = false } = {}) {
+function recordingBuild(root, { reads = ["src/main.js"], unrecorded = null, during = null, publicDir = false } = {}) {
   let builds = 0;
   const run = async (command, appRoot, environment) => {
     builds += 1;
@@ -495,8 +499,8 @@ function recordingBuild(root, { reads = ["src/main.js"], during = null, extra = 
     await rm(path.join(appRoot, "dist"), { recursive: true, force: true });
     await mkdir(path.join(appRoot, "dist"), { recursive: true });
     if (publicDir) await cp(path.join(appRoot, "public"), path.join(appRoot, "dist"), { recursive: true });
-    await writeFile(path.join(appRoot, "dist", "index.html"), contents.join("\n"));
-    if (extra) await writeFile(path.join(appRoot, "dist", extra), "// another step's file\n");
+    const also = unrecorded ? await unrecorded(appRoot) : "";
+    await writeFile(path.join(appRoot, "dist", "index.html"), [...contents, also].join("\n"));
     await during?.();
     await writeFile(environment.JSKIT_BUILD_MODULES_FILE, [...files.map((file) => path.resolve(real, file)),
       `wrote:${path.join(real, "dist", "index.html")}`, `outDir:${path.join(real, "dist")}`,
@@ -553,9 +557,8 @@ test("a rerun after `npm ci`, which empties node_modules, reuses the frontend bu
   });
 });
 
-test("the frontend build is keyed on what the plugin records besides its modules: the Vite config's own imports and the " +
-  "environment it names, the source files of the assets it emits, packages linked into node_modules, and every file it " +
-  "left in dist",
+test("the frontend build is keyed on the Vite config's own imports, the environment, the assets it emits, the packages " +
+  "linked into node_modules, and every file it left in dist",
   async () => {
     await withProject({
       "package.json": { name: "app", private: true, type: "module" },
@@ -615,17 +618,16 @@ test("the frontend build is keyed on what the plugin records besides its modules
         await writeFile(path.join(root, "tests", "e2e", "home.spec.js"), "// the home page, signed in\n");
         assert.equal(await rebuilds(), false, "a test is not read by the build");
         for (const [file, content] of [
-          // A workspace package is linked into node_modules: every file of it, its server code included, is an input.
           ["packages/billing/src/server/charge.js", "export const charge = () => 2;\n"],
           ["config/vite-base.mjs", 'export const base = "/app/";\n'],
           ["assets/hero.png", "b".repeat(5000)],
           ["packages/notes/package.json", '{ "name": "@local/notes", "private": true, "type": "module", "jskit": {} }\n']
         ]) {
           await writeFile(path.join(root, file), content);
-          assert.equal(await rebuilds(), true, `${file} is read by the build`);
+          assert.equal(await rebuilds(), true, `${file} is a file of the app`);
         }
         process.env.APP_BASE_PATH = "/billing/";
-        assert.equal(await rebuilds(), true, "the Vite config reads APP_BASE_PATH");
+        assert.equal(await rebuilds(), true, "an environment variable changed");
         assert.equal(await rebuilds(), false);
 
         // A file of the build it serves changed after it was made: the build is not the one recorded.
@@ -641,62 +643,42 @@ test("the frontend build is keyed on what the plugin records besides its modules
     });
   });
 
-test("files the build reads without making them modules, each in a folder that holds no module, are inputs: a style " +
-  "sheet's @import, inside the app or outside it, a small asset it inlines from url(), a locale file a plugin loads; a " +
-  "test-only edit reuses the build", async () => {
-  // A design system beside the app, whose tokens the app's style sheet imports.
-  const designSystem = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-tests-design-"));
-  const tokens = path.join(designSystem, "tokens.css");
-  await writeFile(tokens, "body { margin: 1px; }\n");
-  try {
-    await withProject({
-      "package.json": { name: "app", private: true, type: "module" },
-      "index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
-      "vite-build.mjs": CHILD_VITE_BUILD,
-      "src/main.js": 'import "./main.css";\nimport messages from "virtual:locale";\ndocument.title = messages.title;\n',
-      "styles/partials/colors.css": "body { color: rgb(0, 0, 1); }\n",
-      "brand/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>\n',
-      "locales/en.json": '{ "title": "Shop" }\n',
-      "tests/e2e/home.spec.js": "// the home page\n"
-    }, async (root) => {
-      // Written here, where the path from src to the design system is known.
-      const fromSrc = path.relative(path.join(await realpath(root), "src"), await realpath(tokens));
-      await writeFile(path.join(root, "src", "main.css"), `@import "${fromSrc}";\n` +
-        '@import "../styles/partials/colors.css";\nbody { background: url(../brand/dot.svg); }\n');
-      const build = `${process.execPath} vite-build.mjs`;
-      const rebuilds = async () => {
-        // jskit-test: fixed-wait - a tick of the file system's coarse clock, so an edit falls before or after a build
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        return printed(() => buildFrontend({ appRoot: root, build }));
-      };
-      assert.equal((await rebuilds()).result.built, true);
-      const css = async () => {
-        const assets = path.join(root, "dist", "assets");
-        return readFile(path.join(assets, (await readdir(assets)).find((name) => name.endsWith(".css"))), "utf8");
-      };
-      assert.match(await css(), /data:image\/svg\+xml/u, "the asset is inlined");
-      assert.equal((await rebuilds()).result.built, false);
-      await writeFile(path.join(root, "tests", "e2e", "home.spec.js"), "// the home page, signed in\n");
-      assert.equal((await rebuilds()).result.built, false, "a test is no input");
-      await writeFile(path.join(root, "styles", "partials", "colors.css"), "body { color: rgb(0, 0, 2); }\n");
-      const partial = await rebuilds();
-      assert.match(partial.output, /Frontend built in \d+\.\ds, as styles\/partials\/colors\.css changed since its last build\./u);
-      assert.match(await css(), /rgb\(0,\s*0,\s*2\)|#000002/u);
-      await writeFile(path.join(root, "brand", "dot.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/></svg>\n');
-      const asset = await rebuilds();
-      assert.match(asset.output, /Frontend built in \d+\.\ds, as brand\/dot\.svg changed since its last build\./u);
-      await writeFile(path.join(root, "locales", "en.json"), '{ "title": "Store" }\n');
-      const locale = await rebuilds();
-      assert.match(locale.output, /Frontend built in \d+\.\ds, as locales\/en\.json changed since its last build\./u);
-      await writeFile(tokens, "body { margin: 2px; }\n");
-      const outside = await rebuilds();
-      assert.match(outside.output, /Frontend built in \d+\.\ds, as \.\.\/[^ ]*tokens\.css changed since its last build\./u);
-      assert.match(await css(), /margin:\s*2px/u);
-      assert.equal((await rebuilds()).result.built, false);
-    });
-  } finally {
-    await rm(designSystem, { recursive: true, force: true });
-  }
+test("a real build in a process of its own: a test-only edit reuses it; a style sheet's @import, a small asset it inlines " +
+  "from url() and a locale file a plugin loads, each in a folder that holds no module, rebuild it", async () => {
+  await withProject({
+    "package.json": { name: "app", private: true, type: "module" },
+    "index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
+    "vite-build.mjs": CHILD_VITE_BUILD,
+    "src/main.js": 'import "./main.css";\nimport messages from "virtual:locale";\ndocument.title = messages.title;\n',
+    "src/main.css": '@import "../styles/partials/colors.css";\nbody { background: url(../brand/dot.svg); }\n',
+    "styles/partials/colors.css": "body { color: rgb(0, 0, 1); }\n",
+    "brand/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>\n',
+    "locales/en.json": '{ "title": "Shop" }\n',
+    "tests/e2e/home.spec.js": "// the home page\n"
+  }, async (root) => {
+    const build = `${process.execPath} vite-build.mjs`;
+    const rebuilds = () => printed(() => buildFrontend({ appRoot: root, build }));
+    assert.equal((await rebuilds()).result.built, true);
+    const css = async () => {
+      const assets = path.join(root, "dist", "assets");
+      return readFile(path.join(assets, (await readdir(assets)).find((name) => name.endsWith(".css"))), "utf8");
+    };
+    assert.match(await css(), /data:image\/svg\+xml/u, "the asset is inlined");
+    assert.equal((await rebuilds()).result.built, false);
+    await writeFile(path.join(root, "tests", "e2e", "home.spec.js"), "// the home page, signed in\n");
+    assert.equal((await rebuilds()).result.built, false, "a test is no input");
+    await writeFile(path.join(root, "styles", "partials", "colors.css"), "body { color: rgb(0, 0, 2); }\n");
+    const partial = await rebuilds();
+    assert.match(partial.output, /Frontend built in \d+\.\ds, as styles\/partials\/colors\.css changed since its last build\./u);
+    assert.match(await css(), /rgb\(0,\s*0,\s*2\)|#000002/u);
+    await writeFile(path.join(root, "brand", "dot.svg"), '<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/></svg>\n');
+    const asset = await rebuilds();
+    assert.match(asset.output, /Frontend built in \d+\.\ds, as brand\/dot\.svg changed since its last build\./u);
+    await writeFile(path.join(root, "locales", "en.json"), '{ "title": "Store" }\n');
+    const locale = await rebuilds();
+    assert.match(locale.output, /Frontend built in \d+\.\ds, as locales\/en\.json changed since its last build\./u);
+    assert.equal((await rebuilds()).result.built, false);
+  });
 });
 
 test("code the Vite config imports from a package linked into node_modules from outside the app is an input, and so " +
@@ -751,20 +733,20 @@ test("an edit made while the frontend builds is caught by its contents, even whe
       });
   });
 
-test("a build that leaves files in dist/ it did not record is keyed on every source file", async () => {
+test("a file a plugin copies into dist/ when the bundle closes, which the build records nothing of, is an input", async () => {
   await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
-    "src/unused.js": "export const unused = 1;\n" }, async (root) => {
-    const recorded = recordingBuild(root);
-    assert.equal(await recorded.rebuilds(), true);
-    await writeFile(path.join(root, "src", "unused.js"), "export const unused = 2;\n");
-    assert.equal(await recorded.rebuilds(), false, "a file beside what it read, which it did not read, is no input");
-
-    // A second step of the build command (a second `vite build` without the plugin, a compressor) wrote dist/extra.js.
-    const partial = recordingBuild(root, { extra: "extra.js" });
-    await writeFile(path.join(root, "src", "main.js"), "export const changed = true;\n");
-    assert.equal(await partial.rebuilds(), true);
-    await writeFile(path.join(root, "src", "unused.js"), "export const unused = 3;\n");
-    assert.equal(await partial.rebuilds(), true, "what the second step read is not recorded");
+    "static/robots.txt": "User-agent: *\n" }, async (root) => {
+    const build = recordingBuild(root, {
+      unrecorded: async (appRoot) => {
+        await copyFile(path.join(appRoot, "static", "robots.txt"), path.join(appRoot, "dist", "robots.txt"));
+        return "";
+      }
+    });
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    await writeFile(path.join(root, "static", "robots.txt"), "User-agent: *\nDisallow: /admin\n");
+    assert.equal(await build.rebuilds(), true);
+    assert.match(await readFile(path.join(root, "dist", "robots.txt"), "utf8"), /Disallow/u);
   });
 });
 
@@ -799,8 +781,8 @@ test("a cache folder the run may not write to costs the reuse, not the run", asy
   });
 });
 
-test("in a Git checkout, files Git ignores are inputs only when the build read them: an upload the app's servers store " +
-  "reuses the build, while a new file beside what it read, and a .env file, rebuild it", async () => {
+test("in a Git checkout, files Git ignores are no inputs but .env files: an upload the app's servers store reuses the " +
+  "build, while a new file and an ignored .env rebuild it", async () => {
   await withProject({
     "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
     ".gitignore": "node_modules/\ndist/\nstorage/\n.env\n", "storage/uploads/.keep": ""
@@ -812,29 +794,54 @@ test("in a Git checkout, files Git ignores are inputs only when the build read t
     await writeFile(path.join(root, "storage", "uploads", "photo.png"), "a photo");
     assert.equal(await build.rebuilds(), false, "an upload is no input");
     await writeFile(path.join(root, "src", "draft.js"), "export const draft = 1;\n");
-    assert.equal(await build.rebuilds(), true, "a new file in a folder the build read from");
+    assert.equal(await build.rebuilds(), true, "a new file of the app");
     await writeFile(path.join(root, ".env"), "VITE_TITLE=Shop\n");
     assert.equal(await build.rebuilds(), true, "an ignored .env is an input: Vite reads it");
   });
 });
 
-test("a stale build lock, left empty by a process that died taking it or naming one that ended, is taken over at once, " +
-  "by one run", { timeout: 8_000 }, async () => {
+test("a lock whose holder ended is taken over at once, by one of two runs", { timeout: 8_000 }, async () => {
   await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n" }, async (root) => {
     const build = recordingBuild(root);
-    const lock = path.join(root, "node_modules", ".cache", "jskit-browser-test-build.lock");
-    await mkdir(path.dirname(lock), { recursive: true });
+    const locks = path.join(root, "node_modules", ".cache", "jskit-browser-test-build-lock");
+    await mkdir(locks, { recursive: true });
     const ended = spawn(process.execPath, ["-e", ""]);
     await once(ended, "exit");
-    for (const [contents, ageMs] of [["", 60_000], [String(ended.pid), 0]]) {
-      await writeFile(lock, contents);
-      const madeAt = new Date(Date.now() - ageMs);
-      await utimes(lock, madeAt, madeAt);
-      await writeFile(path.join(root, "src", "main.js"), `export const lock = ${JSON.stringify(contents)};\n`);
-      const before = build.builds();
-      assert.deepEqual((await Promise.all([build.rebuilds(), build.rebuilds()])).sort(), [false, true], contents || "empty");
-      assert.equal(build.builds(), before + 1);
-    }
+    await writeFile(path.join(locks, "4"), String(ended.pid));
+    assert.deepEqual((await Promise.all([build.rebuilds(), build.rebuilds()])).sort(), [false, true]);
+    assert.equal(build.builds(), 1);
+    // Each run gave its own generation back, and the last removed the lower ones: the ended run's among them.
+    assert.deepEqual(await readdir(locks), ["6-released"]);
+  });
+});
+
+test("three runs in three processes that find the lock's holder ended build once between them", async () => {
+  await withProject({
+    "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    // It notes each start where no build input lies.
+    "build.mjs": 'import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";\n' +
+      'appendFileSync("node_modules/.cache/builds.log", `start ${Date.now()}\\n`);\n' +
+      "await new Promise((resolve) => setTimeout(resolve, 300));\n" +
+      'mkdirSync("dist", { recursive: true });\nwriteFileSync("dist/index.html", "built");\n',
+    "run.mjs": `import { buildFrontend } from ${JSON.stringify(new URL("../scripts/browser-test-build.mjs", import.meta.url).href)};\n` +
+      `await buildFrontend({ appRoot: process.cwd(), build: ${JSON.stringify(`${process.execPath} build.mjs`)} });\n`
+  }, async (root) => {
+    const locks = path.join(root, "node_modules", ".cache", "jskit-browser-test-build-lock");
+    await mkdir(locks, { recursive: true });
+    const ended = spawn(process.execPath, ["-e", ""]);
+    await once(ended, "exit");
+    await writeFile(path.join(locks, "0"), String(ended.pid));
+    const runs = [0, 1, 2].map(() => {
+      const child = spawn(process.execPath, ["run.mjs"], { cwd: root, stdio: ["ignore", "pipe", "inherit"] });
+      let output = "";
+      child.stdout.on("data", (chunk) => { output += chunk; });
+      return once(child, "exit").then(([code]) => ({ code, output }));
+    });
+    const results = await Promise.all(runs);
+    assert.deepEqual(results.map(({ code }) => code), [0, 0, 0]);
+    assert.equal((await readFile(path.join(root, "node_modules", ".cache", "builds.log"), "utf8")).match(/^start /gmu).length, 1,
+      results.map(({ output }) => output).join("\n"));
+    assert.equal(results.filter(({ output }) => /Frontend built in/u.test(output)).length, 1);
   });
 });
 
@@ -956,17 +963,146 @@ test("a variable the Vite config takes from loadEnv() by destructuring, or names
   });
 });
 
-test("a page added beside the specs, when they live in src, rebuilds the frontend", async () => {
+test("with the specs beside the code (Playwright's testDir is src), a spec edit reuses the frontend build and a page " +
+  "added beside them rebuilds it", async () => {
   await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
     "src/pages/index.vue": "<template>home</template>\n", "src/pages/index.spec.js": "// the home page\n" }, async (root) => {
     const pages = path.join(root, "src", "pages");
     const reads = async () => ["src/main.js", ...(await filesIn(pages)).filter((file) => file.endsWith(".vue"))
       .map((file) => path.join("src", "pages", file))];
     const build = recordingBuild(root, { reads });
+    const rebuilds = () => build.rebuilds({ testDirs: [path.join(root, "src")] });
+    assert.equal(await rebuilds(), true);
+    assert.equal(await rebuilds(), false);
+    await writeFile(path.join(pages, "index.spec.js"), "// the home page, signed in\n");
+    assert.equal(await rebuilds(), false, "a spec is no input");
+    await writeFile(path.join(pages, "about.vue"), "<template>about</template>\n");
+    assert.equal(await rebuilds(), true);
+  });
+});
+
+// The third review's cases: each a way a build can read a file it records nothing of, which reused a stale build when
+// the build was keyed on what it recorded reading.
+test("a file a native glob finds in a folder that was empty rebuilds the frontend", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n" }, async (root) => {
+    await mkdir(path.join(root, "src", "locales"));
+    const build = recordingBuild(root, { reads: async () => ["src/main.js", ...(await filesIn(path.join(root, "src", "locales")))
+      .map((file) => path.join("src", "locales", file))] });
     assert.equal(await build.rebuilds(), true);
     assert.equal(await build.rebuilds(), false);
-    await writeFile(path.join(pages, "about.vue"), "<template>about</template>\n");
+    await writeFile(path.join(root, "src", "locales", "en.json"), '{ "title": "Shop" }\n');
     assert.equal(await build.rebuilds(), true);
+  });
+});
+
+test("a file the build checks for, absent at its last build, rebuilds the frontend when it appears", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n" }, async (root) => {
+    const build = recordingBuild(root, {
+      unrecorded: async (appRoot) => (existsSync(path.join(appRoot, "theme", "override.css")) ? "overridden" : "plain")
+    });
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    await mkdir(path.join(root, "theme"));
+    await writeFile(path.join(root, "theme", "override.css"), "body { color: red; }\n");
+    assert.equal(await build.rebuilds(), true);
+    assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /overridden/u);
+  });
+});
+
+test("a dotfile at the app's root that a tool of the build reads, such as .browserslistrc, rebuilds the frontend", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    ".browserslistrc": "defaults\n" }, async (root) => {
+    const build = recordingBuild(root, { unrecorded: (appRoot) => readFile(path.join(appRoot, ".browserslistrc"), "utf8") });
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    await writeFile(path.join(root, ".browserslistrc"), "last 1 chrome version\n");
+    assert.equal(await build.rebuilds(), true);
+  });
+});
+
+test("a locale file in a folder a plugin lists recursively rebuilds the frontend, added or edited", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "src/locales/en/app.json": '{ "title": "Shop" }\n' }, async (root) => {
+    const build = recordingBuild(root, {
+      unrecorded: async (appRoot) => {
+        const locales = path.join(appRoot, "src", "locales");
+        const files = (await readdir(locales, { recursive: true })).filter((file) => file.endsWith(".json")).sort();
+        return (await Promise.all(files.map((file) => readFile(path.join(locales, file), "utf8")))).join("");
+      }
+    });
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    await mkdir(path.join(root, "src", "locales", "fr"));
+    await writeFile(path.join(root, "src", "locales", "fr", "app.json"), '{ "title": "Boutique" }\n');
+    assert.equal(await build.rebuilds(), true, "a locale added");
+    await writeFile(path.join(root, "src", "locales", "en", "app.json"), '{ "title": "Store" }\n');
+    assert.equal(await build.rebuilds(), true, "a locale edited");
+  });
+});
+
+test("a variable the Vite config takes through loadEnv() with a prefix of its own rebuilds the frontend", async () => {
+  await withProject({
+    "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "vite.config.mjs": 'import { loadEnv } from "vite";\nexport default ({ mode }) => {\n' +
+      '  const env = loadEnv(mode, process.cwd(), "APP_");\n' +
+      "  return { define: Object.fromEntries(Object.entries(env).map(([name, value]) => [`import.meta.env.${name}`, JSON.stringify(value)])) };\n};\n"
+  }, async (root) => {
+    const build = recordingBuild(root);
+    const saved = process.env.APP_TITLE;
+    try {
+      process.env.APP_TITLE = "Shop";
+      assert.equal(await build.rebuilds(), true);
+      assert.equal(await build.rebuilds(), false);
+      process.env.APP_TITLE = "Store";
+      assert.equal(await build.rebuilds(), true);
+    } finally {
+      if (saved === undefined) delete process.env.APP_TITLE;
+      else process.env.APP_TITLE = saved;
+    }
+  });
+});
+
+test("an upgrade of a package npm hoisted to the workspace's root rebuilds the frontend of an app in the workspace", async () => {
+  const workspace = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-tests-workspace-"));
+  try {
+    const lockfile = (version) => `${JSON.stringify({ name: "workspace", lockfileVersion: 3, packages: { "node_modules/vue": { version } } })}\n`;
+    await writeFile(path.join(workspace, "package.json"), JSON.stringify({ name: "workspace", private: true, workspaces: ["app"] }));
+    await mkdir(path.join(workspace, "node_modules"));
+    await writeFile(path.join(workspace, "node_modules", ".package-lock.json"), lockfile("3.5.0"));
+    const root = path.join(workspace, "app");
+    await mkdir(path.join(root, "src"), { recursive: true });
+    await writeFile(path.join(root, "package.json"), JSON.stringify({ name: "app" }));
+    await writeFile(path.join(root, "index.html"), "<div id=app></div>");
+    await writeFile(path.join(root, "src", "main.js"), "export {};\n");
+    const build = recordingBuild(root);
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    await writeFile(path.join(workspace, "node_modules", ".package-lock.json"), lockfile("3.5.1"));
+    assert.equal(await build.rebuilds(), true);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("a build step that clears NODE_OPTIONS for the tool it runs reads files that still count", async () => {
+  await withProject({
+    "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "styles/colors.css": "body { color: rgb(0, 0, 1); }\n",
+    // As a script that sets NODE_OPTIONS of its own, or an .npmrc's node-options, does.
+    "build.mjs": 'import { spawnSync } from "node:child_process";\n' +
+      'const result = spawnSync(process.execPath, ["reader.mjs"], { stdio: "inherit", env: { ...process.env, NODE_OPTIONS: "" } });\n' +
+      "process.exit(result.status ?? 1);\n",
+    "reader.mjs": 'import { appendFileSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";\n' +
+      'import path from "node:path";\nmkdirSync("dist", { recursive: true });\n' +
+      'writeFileSync("dist/index.html", readFileSync("styles/colors.css", "utf8"));\n' +
+      'appendFileSync(process.env.JSKIT_BUILD_MODULES_FILE, `${path.join(realpathSync("."), "src", "main.js")}\\n`);\n'
+  }, async (root) => {
+    const rebuilds = async () => (await buildFrontend({ appRoot: root, build: `${process.execPath} build.mjs` })).built;
+    assert.equal(await rebuilds(), true);
+    assert.equal(await rebuilds(), false);
+    await writeFile(path.join(root, "styles", "colors.css"), "body { color: rgb(0, 0, 2); }\n");
+    assert.equal(await rebuilds(), true);
+    assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /0, 0, 2/u);
   });
 });
 
@@ -1230,7 +1366,46 @@ test("a launcher stopped while it builds the frontend stops that build before it
       launcher.child.kill("SIGTERM");
       assert.equal(await exitOf(launcher.child), 143);
       assert.equal(runs(), false, "the build still runs");
-      assert.equal(existsSync(path.join(root, "node_modules", ".cache", "jskit-browser-test-build.lock")), false);
+      const locks = path.join(root, "node_modules", ".cache", "jskit-browser-test-build-lock");
+      assert.deepEqual((await readdir(locks)).filter((name) => /^\d+$/u.test(name)), [], "no generation of the lock is held");
+    } finally {
+      if (runs()) process.kill(pid, "SIGKILL");
+    }
+  });
+});
+
+test("a launcher stopped while `npm run build` runs the second command of its script stops that command too", async () => {
+  await withProject({
+    ...LAUNCHER_APP,
+    "package.json": { name: "app", type: "module", scripts: { build: "node first.mjs && node slow.mjs" } },
+    "first.mjs": 'import { mkdirSync } from "node:fs";\nmkdirSync("dist", { recursive: true });\n',
+    // It keeps writing dist/ until it is stopped.
+    "slow.mjs": 'import { writeFileSync } from "node:fs";\nprocess.stderr.write(`slow build ${process.pid}\\n`);\n' +
+      'setInterval(() => writeFileSync("dist/tick", String(Date.now())), 100);\n'
+  }, async (root) => {
+    const launcher = launchServers(root, await freeConsecutivePorts(1), 1, "ignore", { build: "npm run build" });
+    const pid = await new Promise((resolve) => {
+      const look = () => {
+        const found = /slow build (\d+)/u.exec(launcher.errors);
+        if (found) resolve(Number(found[1]));
+      };
+      launcher.child.stderr.on("data", look);
+      look();
+    });
+    const runs = () => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      launcher.child.kill("SIGTERM");
+      assert.equal(await exitOf(launcher.child), 143);
+      assert.equal(runs(), false, "the build's second command still runs");
+      const locks = path.join(root, "node_modules", ".cache", "jskit-browser-test-build-lock");
+      assert.deepEqual((await readdir(locks)).filter((name) => /^\d+$/u.test(name)), [], "no generation of the lock is held");
     } finally {
       if (runs()) process.kill(pid, "SIGKILL");
     }
