@@ -163,3 +163,24 @@ test("runTestPool fails a file that declares no tests, and one still running pas
     assert.match(stderr, /^ {2}b: test\/lingers\.test\.js outlived its last test and after hooks by [\d.]+ s and was stopped, held open by: .*Timeout/mu);
   });
 });
+
+test("runTestPool stops from outside a file whose process never yields past its stop time, named by its group", async () => {
+  await withProject({
+    "a/test/real.test.js": "import test from \"node:test\";\ntest(\"real\", () => {});\n",
+    // Its test keeps its process busy for 30 s without a turn of its event loop, past its stop at twice its 1 s bound.
+    "b/test/spins.test.js": "import test from \"node:test\";\n" +
+      "test(\"spins\", () => {\n  const until = Date.now() + 30_000;\n  while (Date.now() < until);\n});\n",
+    "b/test-time-bounds.json": { files: { "test/spins.test.js": 1000 } }
+  }, async (root) => {
+    const groups = ["a", "b"].map((name) => ({ name, cwd: path.join(root, name), args: [] }));
+    const started = performance.now();
+    const { code, stdout, stderr } = await runPool(root, groups, 3);
+    const said = `after ${Math.round(performance.now() - started)} ms\n${stdout}\n${stderr}`;
+    assert.equal(code, 1, said);
+    assert.ok(performance.now() - started < 20_000, said);
+    const stopped = /^ {2}b: test\/spins\.test\.js was stopped after ([\d.]+) s, past twice its 1\.0 s bound, not yielding to its event loop: it did not finish\.$/mu
+      .exec(stderr);
+    assert.ok(stopped && Number(stopped[1]) >= 2 && Number(stopped[1]) < 6, said);
+    assert.match(stdout, /^✔ real \(/mu, said);
+  });
+});
