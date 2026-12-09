@@ -360,7 +360,8 @@ function browserTestConfig({
     // Every run ends with its 10 slowest tests, their times and budgets, and fails a test that went past its budget; a run
     // whose command line or config replaced that reporter says so as it ends.
     reporter: [["list"], [SLOWEST_TESTS]],
-    globalTeardown: TIME_REPORTER_CHECK,
+    // An array, so a config adds its own beside it: globalTeardown: [...harness.globalTeardown, "./mine.mjs"].
+    globalTeardown: [TIME_REPORTER_CHECK],
     use: {
       baseURL: workerTarget?.baseURL || managed || `http://${HOST}:${basePort + workerIndex}`,
       headless: true,

@@ -24,7 +24,7 @@
     "./test-budget": "./scripts/testing/budget.mjs",
     "./browser-tests": "./scripts/browser-tests.mjs",
     "./browser-test-times": "./scripts/browser-test-times.mjs",
-    "./test-time-bounds": "./scripts/testing/time-report.mjs",
+    "./test-time-bounds": "./scripts/time-bounds.mjs",
     "./package.json": "./package.json"
   },
   "scripts": {

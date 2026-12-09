@@ -80,7 +80,6 @@ Local functions
 - `seconds(ms)`
 - `titleOf(test)`
 - `projectOf(test)`
-- `wholeSuite(config, suite)`
 - `afterAllHook(step, sources)`
 - `coveredMs(result, sources)`
 - `keyOf({ project, file, title })`
@@ -671,6 +670,10 @@ Local functions
 - `findConfig(directory, explicit, names)`
 - `usesBrowserHarness(source)`
 - `developmentServerCommand(source)`
+- `codeOf(source)`
+- `expressionAt(code, start)`
+- `casesOf(expression)`
+- `checkTimeReporterKept({ file, source, report })`
 - `checkPlaywrightIsolation({ file, source, report })`
 - `checkLoggerLevel({ root, report })`
 - `checkRunnerConfig({ root, configPath, directory, runner, report })`
@@ -727,7 +730,7 @@ Exports
 - `FILE_TIMES`
 - `boundEntries(own)`
 - `boundOf(entry)`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], empty = [], previous = {}, finished = {} })`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [], previous = {}, finished = {} })`
 - `fileStop({ bound, recorded })`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`
@@ -740,6 +743,11 @@ Exports
 - `writeFileStops({ cwd, files, directory })`
 Local functions
 - `seconds(ms)`
+
+### `scripts/time-bounds.mjs`
+Exports
+- `boundOf`
+- `readTestTimeBounds`
 
 ### `scripts/ui-components.mjs`
 Exports

@@ -94,7 +94,9 @@ work truly needs longer gets an exception: run it with `--timeout=0` (through
 the managed runner below where the host provides one), then
 `npx jskit test-bounds record --browser --reason "<why its work needs it>"`.
 A `--reporter` on the command line replaces JSKIT's time reporter: keep it
-with `--reporter=list,@jskit-ai/jskit-catalog/browser-test-times`
+with `--reporter=list,@jskit-ai/jskit-catalog/browser-test-times`. `record`
+never removes an entry; it names those the last run did not see, for you to
+remove when the test was renamed or deleted
 ([test files run in parallel](/guide/framework/typed-features#test-files-run-in-parallel)).
 
 Where the host provides a managed browser runner, such as Vibe64's, every

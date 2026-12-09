@@ -113,6 +113,118 @@ function developmentServerCommand(source) {
 }
 
 // A Playwright config tests the production build, gives each worker its own server and data, and bounds the whole run.
+// What browserTestConfig() gives a config that keeps JSKIT's time reporter: its reporters, which hold each test to its
+// budget, and its global teardowns, which say when a command line's --reporter left that reporter out.
+const TIME_REPORTER_PARTS = [
+  { key: "reporter", kept: /(?:\.reporter\b|@jskit-ai\/jskit-catalog\/browser-test-times|browser-test-times\.mjs)/u,
+    message: "the config's own reporter replaces browserTestConfig()'s, so no browser test is held to its time budget: keep " +
+      `JSKIT's beside yours, reporter: [...harness.reporter, ["./yours.mjs"]] or [["list"], ["${BROWSER_TEST_TIMES_REPORTER}"]], ` +
+      "in every case the config chooses between." },
+  { key: "globalTeardown", kept: /(?:\.globalTeardown\b|browser-test-teardown(?:\.mjs)?)/u,
+    message: "the config's own globalTeardown replaces browserTestConfig()'s, which says when a run's --reporter left JSKIT's " +
+      "time reporter out: keep it beside yours, globalTeardown: [...harness.globalTeardown, \"./yours.mjs\"]." }
+];
+
+/** `source` with its comments and import statements blanked, each line where it was, its strings left as they are. */
+function codeOf(source) {
+  let code = "";
+  for (let index = 0; index < source.length;) {
+    const [char, next] = [source[index], source[index + 1]];
+    let end = index + 1;
+    if (char === "/" && (next === "/" || next === "*")) {
+      const close = next === "/" ? source.indexOf("\n", index) : source.indexOf("*/", index + 2) + 2;
+      end = close < (next === "/" ? 0 : 2) ? source.length : close;
+      code += source.slice(index, end).replace(/[^\n]/gu, " ");
+    } else {
+      if (char === "\"" || char === "'" || char === "`") {
+        while (end < source.length && source[end] !== char) end += source[end] === "\\" ? 2 : 1;
+        end += 1;
+      }
+      code += source.slice(index, end);
+    }
+    index = end;
+  }
+  return code.replace(/^\s*import\b[^;]*?(?:from\s*)?(["'])[^"'\n]*\1\s*;?/gmsu, (statement) => statement.replace(/[^\n]/gu, " "));
+}
+
+/** The expression that starts at `start` in `code`: up to a comma, closing bracket or semicolon outside brackets. */
+function expressionAt(code, start) {
+  let depth = 0;
+  for (let index = start; index < code.length; index += 1) {
+    const char = code[index];
+    if (char === "\"" || char === "'" || char === "`") {
+      for (index += 1; index < code.length && code[index] !== char; index += code[index] === "\\" ? 2 : 1);
+    } else if ("([{".includes(char)) {
+      depth += 1;
+    } else if (")]}".includes(char)) {
+      if (depth === 0) return code.slice(start, index);
+      depth -= 1;
+    } else if (depth === 0 && (char === "," || char === ";")) {
+      return code.slice(start, index);
+    }
+  }
+  return code.slice(start);
+}
+
+/**
+ * The cases an expression chooses between: each branch of a conditional and each side of `||` or `??`, outside brackets
+ * and strings, recursively; the expression itself when it chooses none.
+ */
+function casesOf(expression) {
+  let depth = 0;
+  let question = -1;
+  let nested = 0;
+  let sideStart = 0;
+  const sides = [];
+  for (let index = 0; index < expression.length; index += 1) {
+    const [char, next] = [expression[index], expression[index + 1]];
+    if (char === "\"" || char === "'" || char === "`") {
+      for (index += 1; index < expression.length && expression[index] !== char; index += expression[index] === "\\" ? 2 : 1);
+    } else if ("([{".includes(char)) {
+      depth += 1;
+    } else if (")]}".includes(char)) {
+      depth -= 1;
+    } else if (depth === 0 && ((char === "|" && next === "|") || (char === "?" && next === "?"))) {
+      if (question < 0) {
+        sides.push(expression.slice(sideStart, index));
+        sideStart = index + 2;
+      }
+      index += 1;
+    } else if (depth === 0 && char === "?" && next !== ".") {
+      if (question < 0) question = index;
+      else nested += 1;
+    } else if (depth === 0 && char === ":" && question >= 0) {
+      if (nested > 0) nested -= 1;
+      else return [...casesOf(expression.slice(question + 1, index)), ...casesOf(expression.slice(index + 1))];
+    }
+  }
+  return sides.length > 0 ? [...sides, expression.slice(sideStart)].flatMap(casesOf) : [expression];
+}
+
+/**
+ * A config built by browserTestConfig() that sets its own reporter or globalTeardown keeps the harness's in every case
+ * it chooses between (`[...harness.reporter, …]`, `harness.reporter.concat(…)`, the reporter's package or file path),
+ * also as a shorthand property whose value a variable of that name holds; comments and imports do not count.
+ */
+function checkTimeReporterKept({ file, source, report }) {
+  const code = codeOf(source);
+  const lineAt = (offset) => code.slice(0, offset).split("\n").length;
+  for (const { key, kept, message } of TIME_REPORTER_PARTS) {
+    for (const match of code.matchAll(new RegExp(`[{,]\\s*(${key})\\s*([:,}])`, "gu"))) {
+      const at = match.index + match[0].indexOf(key);
+      let value = "";
+      if (match[2] === ":") {
+        value = expressionAt(code, match.index + match[0].length);
+      } else {
+        const declaration = new RegExp(`\\b(?:const|let|var)\\s+${key}\\s*=`, "u").exec(code);
+        value = declaration ? expressionAt(code, declaration.index + declaration[0].length) : "";
+      }
+      if (casesOf(value).every((option) => kept.test(option))) continue;
+      report({ file, line: lineAt(at), rule: "test/playwright-time-reporter", message });
+    }
+  }
+}
+
 function checkPlaywrightIsolation({ file, source, report }) {
   const harness = `use browserTestConfig() from ${BROWSER_TESTS_MODULE}`;
   const command = developmentServerCommand(source);
@@ -125,14 +237,7 @@ function checkPlaywrightIsolation({ file, source, report }) {
       report({ file, line: lineOf(source, "globalTimeout"), rule: "test/playwright-global-timeout",
         message: "globalTimeout: 0 lets a run go on for hours; keep the harness's bound." });
     }
-    // A config's own reporters replace browserTestConfig()'s, and with them the one that holds each test to its budget,
-    // unless they name it or spread the harness's (`[...harness.reporter, [own]]`).
-    const keepsTimeReporter = source.includes(BROWSER_TEST_TIMES_REPORTER) || /\.\.\.[\w$.()"'{}:\s/-]*\.reporter\b/u.test(source);
-    if (/\breporter\s*:/u.test(source) && !keepsTimeReporter) {
-      report({ file, line: lineOf(source, "reporter"), rule: "test/playwright-time-reporter",
-        message: "the config's own reporter replaces browserTestConfig()'s, so no browser test is held to its time budget: " +
-          `drop it, or keep JSKIT's beside yours: reporter: [["list"], ["${BROWSER_TEST_TIMES_REPORTER}"]].` });
-    }
+    checkTimeReporterKept({ file, source, report });
     return;
   }
   if (/\bwebServer\b/u.test(source) && !/\bworkers\s*:\s*1\b/u.test(source)) {

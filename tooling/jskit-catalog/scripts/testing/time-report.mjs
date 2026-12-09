@@ -174,15 +174,16 @@ function resolveTestTimeBounds(own) {
   }
   const browser = own.browser ?? {};
   const resolved = (entries) => Object.fromEntries(Object.entries(entries ?? {}).map(([name, entry]) => [name, boundOf(entry)]));
-  return {
+  // Frozen through, as JSKIT's defaults are, whichever a caller gets.
+  return Object.freeze({
     ...DEFAULT_BOUNDS,
     ...Object.fromEntries(SUITE_BOUNDS.filter((name) => own[name] !== undefined).map((name) => [name, boundOf(own[name])])),
-    files: resolved(own.files),
-    browser: {
+    files: Object.freeze(resolved(own.files)),
+    browser: Object.freeze({
       testMs: browser.testMs === undefined ? BROWSER_TEST_MS : boundOf(browser.testMs),
-      tests: Object.fromEntries(Object.entries(browser.tests ?? {}).map(([file, tests]) => [file, resolved(tests)]))
-    }
-  };
+      tests: Object.freeze(Object.fromEntries(Object.entries(browser.tests ?? {}).map(([file, tests]) => [file, Object.freeze(resolved(tests))])))
+    })
+  });
 }
 
 /** The application's bounds in `cwd` over JSKIT's defaults (resolveTestTimeBounds). */

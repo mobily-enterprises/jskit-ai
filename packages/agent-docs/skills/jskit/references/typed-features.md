@@ -1242,8 +1242,10 @@ the last run's largest app server reached.**
   hangs runs until its Playwright timeout: the largest budget, or the longer
   one it set itself. A test is judged by the time Playwright's test timeout
   covers (its beforeEach hooks, its test fixtures' setup and its body; not
-  beforeAll or afterAll hooks or worker fixtures, nor afterEach hooks and
-  fixture teardown, each timed on its own) on its last attempt; an earlier
+  beforeAll or afterAll hooks, worker fixtures or a test fixture with a
+  timeout of its own, nor afterEach hooks and fixture teardown, each timed on
+  its own) on its last attempt, its spec named by its path from the config's
+  directory; an earlier
   attempt that failed is Playwright's to report, as flaky. The run's timeout
   is also each beforeAll and afterAll hook's and each worker fixture's: a
   slower one sets its own (`test.setTimeout(ms)` inside the hook,
@@ -1254,8 +1256,12 @@ the last run's largest app server reached.**
   A `--reporter` on the command line replaces the config's reporters, and
   with them the budgets: keep JSKIT's with
   `--reporter=list,@jskit-ai/jskit-catalog/browser-test-times`; a run without
-  it says so as it ends, and `jskit check` fails a config whose own `reporter`
-  leaves it out (`test/playwright-time-reporter`). A test whose work truly
+  it says so, before its count of passed tests, and `jskit check` fails a
+  config whose own `reporter` leaves it out in any case it chooses between, or
+  whose own `globalTeardown` leaves out the harness's
+  (`test/playwright-time-reporter`): keep both,
+  `reporter: [...harness.reporter, ["./mine.mjs"]]` and
+  `globalTeardown: [...harness.globalTeardown, "./mine.mjs"]`. A test whose work truly
   needs longer gets its measured exception from a run that lets it finish,
   with Playwright's `--timeout=0` (through the host's managed browser runner
   where it provides one, as
@@ -1268,8 +1274,12 @@ the last run's largest app server reached.**
   twice its longest time rounded up to the next 5 s, that time and the
   reason, raising an exception its test outgrew:
   `"browser": { "tests": { "tests/e2e/x.spec.ts": { "opens › signs in": { "ms": 50000, "measuredMs": 22800, "reason": "…" } } } }`.
-  After a run of the whole suite it also drops the entries of tests that run
-  did not have. A test that got slow is fixed instead.
+  It records only the last run's tests, and refuses after a run that had no
+  time reporter. It never removes an entry: it names, for each spec the last
+  run ran, the entries whose test that run did not report, for a person to
+  remove when the test was renamed or deleted (a test declared only under a
+  condition, or left out by a filter, keeps its entry). A test that got slow
+  is fixed instead.
 - A file that truly cannot run beside others, because it holds a resource of
   the whole machine, says why on its first line,
   `// jskit-test: alone - <reason>`. `jskit test` runs it after the others,
@@ -1324,7 +1334,7 @@ the last run's largest app server reached.**
   and the check says so. It also fails an entry for a file that does not
   exist (`test/time-bound-stale`): a renamed or removed file's bound bounds
   nothing (a browser test's title only a run knows, so `jskit test-bounds
-  record` drops those). A tool that reads the file itself takes each bound
+  record` names those it did not see). A tool that reads the file itself takes each bound
   through `boundOf()` from `@jskit-ai/jskit-catalog/test-time-bounds`. JSKIT
   before this release refuses a file entry, `runMs`, `fileMs` or `lingerMs`
   written as an object: write one only after the app moves to it; the new
