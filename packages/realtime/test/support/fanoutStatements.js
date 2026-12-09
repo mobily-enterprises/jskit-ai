@@ -1,6 +1,7 @@
 /**
  * The statements a Knex runs on realtime_deliveries, read from Knex's `query` events, and a wait until none is
- * running, so a test that moves mocked timers on counts each timer's statements after they ran.
+ * running or waiting for its connection, so a test that moves mocked timers on counts each timer's statements after
+ * they ran.
  * @param {import("knex").Knex} knex
  */
 function countStatements(knex) {
@@ -12,6 +13,13 @@ function countStatements(knex) {
   });
   knex.on("query-response", () => { running -= 1; });
   knex.on("query-error", () => { running -= 1; });
+  // Knex emits `query` only once a statement has its connection, so one still waiting for it shows only in the pool:
+  // queued for a connection, or having the one it was given validated. On PostgreSQL a server's first read waits so
+  // while the pool opens a connection beside the one its LISTEN holds, and would otherwise run after settled().
+  const waiting = () => {
+    const { pool } = knex.client;
+    return pool ? pool.numPendingAcquires() + pool.numPendingValidations() : 0;
+  };
   const onTable = (kind) => statements.filter((sql) => sql.trim().toLowerCase().startsWith(kind) && sql.includes("realtime_deliveries")).length;
   return {
     reads: () => onTable("select"),
@@ -19,11 +27,11 @@ function countStatements(knex) {
     reset() {
       statements.length = 0;
     },
-    /** Resolves once no statement has run for several turns of the event loop. */
+    /** Resolves once no statement has run, or waited for its connection, for several turns of the event loop. */
     async settled() {
       for (let quiet = 0; quiet < 5;) {
         await new Promise((resolve) => setImmediate(resolve));
-        quiet = running === 0 ? quiet + 1 : 0;
+        quiet = running === 0 && waiting() === 0 ? quiet + 1 : 0;
       }
     }
   };
