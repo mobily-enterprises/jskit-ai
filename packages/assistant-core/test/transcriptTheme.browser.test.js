@@ -117,7 +117,12 @@ test("a withdrawn draft's line opens, is readable in light and dark at phone and
           return box.left >= bubble.left && box.right <= bubble.right + 0.5 && body.scrollWidth <= body.clientWidth;
         });
         assert.equal(fits, true, `${theme} ${width}px: the open draft stays inside its message, with no sideways scrolling`);
-        const target = await toggle.evaluate((element) => {
+        // Hit-testing reads the page as drawn: the line is first brought fully into view and every motion (the draft
+        // opening, the transcript's scroll) has ended, so a point that is off screen or mid-animation is never tested.
+        await toggle.scrollIntoViewIfNeeded();
+        const target = await toggle.evaluate(async (element) => {
+          await Promise.all(document.getAnimations().map((motion) => motion.finished.catch(() => null)));
+          await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const box = element.getBoundingClientRect();
           const middle = box.top + box.height / 2;
           return [middle - 23, middle + 23].every((y) => document.elementFromPoint(box.left + box.width / 2, y)?.closest(".v-btn") === element);
