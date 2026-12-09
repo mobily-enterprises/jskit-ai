@@ -11,13 +11,15 @@
 // and the processes a test starts do nothing.
 // Those stops are timers in the file's process, which run only when its event loop takes a turn: a process that never
 // yields (a synchronous loop, a microtask loop, a blocking call) never runs them. So the file's process also writes,
-// at its start and whenever its tests end or start again, its id and start time and when its last test and after
-// hooks ended (`running-<pid>-<start>.json`), and `jskit test` reads it and stops that process from outside a second
-// (`graceMs`) past the same times (watchFileStops), by its process id, once it has checked that the process is still
-// the file's (its id, start time and parent), and the processes it started with it. Its own stop, its exit and the
-// stop from outside each claim the file's one stop record, so it is stopped and recorded once. On Windows, where
-// processes are not read, a file has its own stop only.
+// at its start, whenever its tests end or start again, and as it begins to exit, its id and start time, when its last
+// test and after hooks ended and when it began to exit (`running-<pid>-<start>.json`), and `jskit test` reads it and
+// stops that process from outside a second (`graceMs`) past the same times, or its linger bound after it began to exit
+// (watchFileStops), by its process id, once it has checked that the process is still the file's. Either stop first
+// ends the processes the file started. Its own stop, its exit and the stop from outside each claim the file's one
+// stop record, so it is recorded once. This works on Linux, and on macOS by ps, not yet verified on a Mac; on Windows,
+// where processes are not read, a file has its own stop only.
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, fstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -37,6 +39,8 @@ const CLAIMED_PREFIX = "claimed-";
 // own stop within moments.
 const GRACE_MS = 1000;
 const WATCH_INTERVAL_MS = 250;
+// The least grace: two of the watch's looks, so a file's own stop always gets one.
+const GRACE_MIN_MS = 2 * WATCH_INTERVAL_MS;
 const NOT_YIELDING = "not yielding to its event loop";
 // The outside stop reads processes from /proc (Linux) or ps (macOS and the BSDs); on Windows a file has its own stop
 // only.
@@ -86,13 +90,18 @@ function describeHold(resources) {
 
 /** What a stop says as it is made, from the file's process or from outside it. */
 const stoppedLine = (stopped) => `\njskit test: stopped ${stopped.file} after ${(stopped.ms / 1000).toFixed(1)} s, ${stopped.reason}.\n`;
-const lingeredLine = (lingered) => `\njskit test: stopped ${lingered.file} ${(lingered.ms / 1000).toFixed(1)} s after its last test` +
-  `${lingered.afterHooks ? ", its after hooks still running" : " and after hooks"}, ${describeHold(lingered.resources)}.\n`;
+const lingeredLine = (lingered) => (lingered.exiting
+  ? `\njskit test: stopped ${lingered.file} ${(lingered.ms / 1000).toFixed(1)} s after its process began to exit, ` +
+    `${describeHold(lingered.resources)}.\n`
+  : `\njskit test: stopped ${lingered.file} ${(lingered.ms / 1000).toFixed(1)} s after its last test` +
+    `${lingered.afterHooks ? ", its after hooks still running" : " and after hooks"}, ${describeHold(lingered.resources)}.\n`);
+/** What a stop says of the processes the file had started, which it stopped too. */
+const startedLine = (file, stopped) => (stopped.length === 0 ? "" : `jskit test: also stopped the ` +
+  `${stopped.length === 1 ? "process" : `${stopped.length} processes`} ${file} started (${stopped.join(", ")}).\n`);
 
 /**
- * Claims the stop of the process `key` names (its id and start time): only one of the file's own stop, its exit and the
- * stop from outside makes it. False only when another already claimed it; a claim that cannot be written does not hold
- * a stop back.
+ * Claims the stop record of the process `key` names: only one of the file's own stop, its exit and the stop from outside
+ * writes it. False only when another already claimed it; a claim that cannot be written does not hold a stop back.
  */
 function claimStop(directory, key, warn = warnOnce) {
   try {
@@ -105,12 +114,28 @@ function claimStop(directory, key, warn = warnOnce) {
   }
 }
 
+/** Whether the stop record of the process `key` names is claimed. */
+const claimed = (directory, key) => existsSync(path.join(directory, `${CLAIMED_PREFIX}${key}`));
+
+/**
+ * What names a file process's records and claims: its id and start time, or, with no start time, its id and a part no
+ * other process has, so a later process given the same id never finds its claims taken. Only a key with a start time
+ * names a record for the stop from outside.
+ * @param {number} pid
+ * @param {number | null} start
+ */
+const stopKey = (pid, start) => (start === null ? `${pid}-${randomUUID()}` : `${pid}-${start}`);
+
 const warned = new Set();
-/** Writes `text` to stderr once in this process. */
+/** Writes `text` to stderr once in this process, if it can. */
 function warnOnce(text) {
   if (warned.has(text)) return;
   warned.add(text);
-  writeFileSync(2, text);
+  try {
+    writeFileSync(2, text);
+  } catch {
+    // A stderr that takes no more now (EAGAIN) loses the warning, never the run.
+  }
 }
 
 let procfs;
@@ -147,7 +172,15 @@ function parsePs(text) {
 
 /** ps in the C locale and UTC, so a start time reads the same from every process. */
 const ps = (args) => execFileSync("ps", [...PS_COLUMNS, ...args],
-  { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, stdio: ["ignore", "pipe", "ignore"] });
+  { encoding: "utf8", env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, stdio: ["ignore", "pipe", "pipe"] });
+
+/** What a failed ps says of a process: no such process (exit 1, saying nothing), or that it cannot be read. */
+function psFailure(error) {
+  if (error.status === 1 && !error.stdout && !error.stderr) return { state: "gone" };
+  const final = error.code === "ENOENT";
+  const said = String(error.stderr ?? "").trim().split("\n")[0];
+  return { state: "unknown", why: final ? "ps is not installed" : (said || error.code || error.message), final };
+}
 
 /**
  * Process `pid`: `{ state: "found", ppid, start, tgid }`; `{ state: "gone" }` when no process has that id, or the one
@@ -155,10 +188,11 @@ const ps = (args) => execFileSync("ps", [...PS_COLUMNS, ...args],
  * read, `final` when it never can be here. From /proc where the system has it (Linux; `tgid` tells a process from a
  * thread, whose id /proc also answers), otherwise from ps (macOS and the BSDs), `start` in clock ticks after boot from
  * /proc and in seconds since 1970 from ps: one process's start time read the same way twice is the same number.
+ * `processes`, a reading of every process (readProcesses), answers in place of ps.
  * @param {number} pid
- * @param {{ procfs?: boolean }} [how]
+ * @param {{ procfs?: boolean, processes?: () => Map<number, { ppid: number, state: string, start: number }> }} [how]
  */
-function processOf(pid, { procfs: fromProc = hasProcfs() } = {}) {
+function processOf(pid, { procfs: fromProc = hasProcfs(), processes } = {}) {
   if (!OUTSIDE_STOP) return { state: "unknown", why: "processes are not read on Windows", final: true };
   try {
     if (fromProc) {
@@ -166,21 +200,18 @@ function processOf(pid, { procfs: fromProc = hasProcfs() } = {}) {
       const tgid = Number(/^Tgid:\s*(\d+)$/mu.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1]);
       return state === "Z" || state === "X" ? { state: "gone" } : { state: "found", ppid, start, tgid };
     }
-    const [found] = parsePs(ps(["-p", String(pid)])).filter((entry) => entry.pid === pid);
-    if (!found) return { state: "unknown", why: "ps printed nothing it could read", final: false };
+    const found = processes ? processes().get(pid) : parsePs(ps(["-p", String(pid)])).find((entry) => entry.pid === pid);
+    if (!found) return processes ? { state: "gone" } : { state: "unknown", why: "ps printed nothing it could read", final: false };
     return found.state.startsWith("Z") ? { state: "gone" } : { state: "found", ppid: found.ppid, start: found.start, tgid: pid };
   } catch (error) {
-    if (fromProc && error.code === "ENOENT") return { state: "gone" };
-    // ps exits 1, printing nothing, for a process id no process has.
-    if (!fromProc && error.status === 1 && !error.stdout) return { state: "gone" };
-    const final = !fromProc && error.code === "ENOENT";
-    return { state: "unknown", why: final ? "ps is not installed" : (error.code ?? error.message), final };
+    if (fromProc) return error.code === "ENOENT" ? { state: "gone" } : { state: "unknown", why: error.code ?? error.message, final: false };
+    return psFailure(error);
   }
 }
 
-/** Every process descended from process `pid`, each `{ pid, start }`, from one reading of the system's processes. */
-function descendantsOf(pid) {
-  const all = hasProcfs()
+/** Every process on the system by its id, each `{ ppid, state, start }`: one reading of /proc, or one ps. */
+function readProcesses() {
+  const entries = hasProcfs()
     ? readdirSync("/proc").filter((name) => /^\d+$/u.test(name)).flatMap((name) => {
       try {
         return [{ pid: Number(name), ...procStat(readFileSync(`/proc/${name}/stat`, "utf8")) }];
@@ -190,49 +221,93 @@ function descendantsOf(pid) {
       }
     })
     : parsePs(ps(["-A"]));
+  return new Map(entries.map((entry) => [entry.pid, entry]));
+}
+
+/** The processes descended from process `pid` in `processes` (readProcesses), each `{ pid, start }`. */
+function descendantsIn(processes, pid) {
   const children = new Map();
-  for (const entry of all) {
+  for (const entry of processes.values()) {
     if (!children.has(entry.ppid)) children.set(entry.ppid, []);
     children.get(entry.ppid).push(entry);
   }
   const found = [];
+  const seen = new Set([pid]);
   for (let at = [pid]; at.length > 0;) {
-    const next = at.flatMap((parent) => children.get(parent) ?? []);
-    found.push(...next.map(({ pid: id, start }) => ({ pid: id, start })));
+    const next = at.flatMap((parent) => children.get(parent) ?? []).filter((entry) => !seen.has(entry.pid));
+    for (const entry of next) seen.add(entry.pid);
+    found.push(...next.map((entry) => ({ pid: entry.pid, start: entry.start })));
     at = next.map((entry) => entry.pid);
   }
   return found;
 }
 
 /**
- * Stops the file process `running` records from outside, by its process id, when that process is still the file's:
- * the same id, start time and parent (on Linux, a process, not a thread); then the processes it started, each by its
- * id once its start time shows it is the same process, so a blocked command does not run on and a pipe they share
- * with the runner does not hold it up. Says why when it does not stop it. Resolves to "done", or "retry" when the
- * process cannot be read yet.
+ * Kills each of `started` (each `{ pid, start }`) that a fresh reading shows is still the same process, by its id: one
+ * reading of each from /proc, or one ps for them all. Returns the ids it killed.
  */
-function stopFromOutside({ directory, label }, running, now, write) {
+function killSame(started) {
+  if (started.length === 0) return [];
+  const now = hasProcfs() ? null : readProcesses();
+  return started.filter(({ pid, start }) => {
+    const current = processOf(pid, now ? { processes: () => now } : {});
+    if (current.state !== "found" || current.start !== start) return false;
+    try {
+      process.kill(pid, "SIGKILL");
+      return true;
+    } catch {
+      return false;
+    }
+  }).map(({ pid }) => pid);
+}
+
+/**
+ * Stops the processes that process `pid` started, and theirs, read from `processes` (readProcesses) before, each by
+ * its id once its start time shows it is the same process: so a command a test waits on does not run on, and a pipe
+ * they share with the runner does not hold the run. That includes a daemon a test started detached on purpose. Returns
+ * the ids it stopped.
+ */
+function stopStarted(pid, processes) {
+  return killSame(descendantsIn(processes, pid));
+}
+
+/**
+ * Stops the file process `running` records from outside, by its process id, when that process is still the file's:
+ * the same id and start time, and on Linux a process, not a thread; elsewhere, where a start time is read to the
+ * second, the same parent too. Then the processes it started (stopStarted). Says why when it does not stop it.
+ * Returns "done"; "retry" when the process cannot be read yet; "claimed" when its own stop or its exit claimed its stop
+ * record first, so it is ending by itself, and is watched from then on as exiting.
+ */
+function stopFromOutside({ directory, label }, running, now, write, processes) {
   const { pid, file, key } = running;
   const name = label ? `${label}: ${file}` : file;
-  const found = processOf(pid);
+  const exiting = running.exitingMs !== null;
+  // A process id no process has needs nothing more read: most files are long gone when their exit's time is up.
+  const found = alive(pid) ? processOf(pid, hasProcfs() ? {} : { processes }) : { state: "gone" };
   if (found.state === "unknown" && !found.final) {
     write(`\njskit test: cannot read process ${pid} yet to stop ${name} (${found.why}); trying again.\n`, `retry ${key}`);
     return "retry";
   }
+  if (found.state === "gone") {
+    // Ended as it should: in its exit, or just now, its exit having claimed its record or marked it exiting.
+    if (exiting || claimed(directory, key) || readRunning(path.join(directory, `${RUNNING_PREFIX}${key}.json`))?.exitingMs != null) return "done";
+    write(`\njskit test: did not stop ${name}: its process ${pid} has already ended, without the record its exit writes (a signal or a crash ended it).\n`);
+    return "done";
+  }
   const declined = found.state === "unknown" ? `its process cannot be read here (${found.why})`
-    : found.state === "gone" ? `its process ${pid} has already ended, without the record its exit writes (a signal or a crash ended it)`
-      : found.tgid !== pid ? `process id ${pid} is now a thread of another process, so its own process has ended`
-        : found.start !== running.start || found.ppid !== running.ppid
-          ? `process id ${pid} now belongs to another process, so its own process has ended` : null;
+    : found.tgid !== pid ? `process id ${pid} is now a thread of another process, so its own process has ended`
+      : found.start !== running.start || (!hasProcfs() && found.ppid !== running.ppid)
+        ? `process id ${pid} now belongs to another process, so its own process has ended` : null;
   if (declined) {
     write(`\njskit test: did not stop ${name}: ${declined}.\n`);
     return "done";
   }
-  // Claimed already: its own stop is making it, or its process is exiting by itself.
-  if (!claimStop(directory, key, write)) return "done";
-  let started = [];
+  // The claim decides who writes its stop record, not whether it is stopped: a process whose own stop or exit claimed
+  // it is ending, and is stopped all the same once it has been exiting longer than its linger bound.
+  if (!exiting && !claimStop(directory, key, write)) return "claimed";
+  let all;
   try {
-    started = descendantsOf(pid);
+    all = processes();
   } catch (error) {
     write(`\njskit test: could not list the processes ${name} started (${error.code ?? error.message}).\n`);
   }
@@ -241,40 +316,55 @@ function stopFromOutside({ directory, label }, running, now, write) {
   } catch {
     // It ended as it was stopped: it was still past its stop.
   }
-  const stopped = started.filter((child) => {
-    const current = processOf(child.pid);
-    if (current.state !== "found" || current.start !== child.start) return false;
-    try {
-      process.kill(child.pid, "SIGKILL");
-      return true;
-    } catch {
-      return false;
-    }
-  });
-  const lingering = running.endedMs !== null;
-  const value = lingering
-    ? { file, ms: Math.round(now - running.endedMs), resources: null, afterHooks: !running.hooksEnded }
-    : { file, reason: `${running.reason}, ${NOT_YIELDING}`, ms: Math.round(now - running.startedMs), outside: true };
+  let started = [];
   try {
+    started = all ? stopStarted(pid, all) : [];
+  } catch (error) {
+    write(`\njskit test: could not stop the processes ${name} started (${error.code ?? error.message}).\n`);
+  }
+  const lingering = running.endedMs !== null;
+  const value = exiting ? { file, ms: Math.round(now - running.exitingMs), resources: null, exiting: true }
+    : lingering ? { file, ms: Math.round(now - running.endedMs), resources: null, afterHooks: !running.hooksEnded }
+      : { file, reason: `${running.reason}, ${NOT_YIELDING}`, ms: Math.round(now - running.startedMs), outside: true };
+  // An exit stopped from outside has a record of its own, beside the one its exit or its own stop wrote.
+  const recorded = exiting ? `${LINGERED_PREFIX}${key}-exit` : `${lingering ? LINGERED_PREFIX : STOPPED_PREFIX}${key}`;
+  try {
+    writeFileSync(path.join(directory, `${recorded}.json`), JSON.stringify(value));
     rmSync(path.join(directory, `${RUNNING_PREFIX}${key}.json`), { force: true });
-    writeFileSync(path.join(directory, `${lingering ? LINGERED_PREFIX : STOPPED_PREFIX}${key}.json`), JSON.stringify(value));
   } catch (error) {
     write(`\njskit test: could not record the stop of ${name} (${error.code ?? error.message}).\n`);
   }
-  write((lingering ? lingeredLine : stoppedLine)({ ...value, file: name }));
-  if (stopped.length > 0) {
-    write(`jskit test: also stopped the ${stopped.length === 1 ? "process" : `${stopped.length} processes`} ${name} started ` +
-      `(${stopped.map((child) => child.pid).join(", ")}).\n`);
-  }
+  write((exiting || lingering ? lingeredLine : stoppedLine)({ ...value, file: name }));
+  write(startedLine(name, started));
   return "done";
+}
+
+/** Whether some process has id `pid` (one this process may not signal too). */
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+}
+
+/** A file process's record for its stop from outside, or null when there is none or it is half written. */
+function readRunning(where) {
+  try {
+    return JSON.parse(readFileSync(where, "utf8"));
+  } catch {
+    return null;
+  }
 }
 
 /**
  * Watches the file processes of `jskit test`'s runs, from the records they write in each watched directory (that of a
  * run's writeFileStops file; `label`, a pool's group, prefixes its files' names), and stops from outside each one still
  * running its grace (`graceMs`, a second) past its stop time, or past its linger bound after its last test and after
- * hooks, which its own stop would have made had its event loop taken a turn. Run it in the process that starts the
- * runs, which a busy test file never holds up. Does nothing on Windows.
+ * hooks, which its own stop would have made had its event loop taken a turn, or still exiting its linger bound after it
+ * began to exit, its exit listeners never ending. Run it in the process that starts the runs, which a busy test file
+ * never holds up. Does nothing on Windows.
  * @param {Array<string | { directory: string, label?: string }>} directories each a directory, or one with its label
  * @param {{ write?: (text: string) => void }} [options] where it says what it does: stderr
  * @returns {() => void} ends the watch
@@ -282,7 +372,10 @@ function stopFromOutside({ directory, label }, running, now, write) {
 function watchFileStops(directories, { write = (text) => process.stderr.write(text) } = {}) {
   if (!OUTSIDE_STOP) return () => {};
   const watched = directories.map((entry) => (typeof entry === "string" ? { directory: entry } : entry));
+  // The records it has decided, which it also removes.
   const decided = new Set();
+  // When this watch found a file's stop record claimed by its own stop or its exit: it has been exiting since.
+  const claimedAt = new Map();
   const said = new Set();
   // Says `text`, once for `once` when it is given.
   const say = (text, once) => {
@@ -292,6 +385,9 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
   };
   const look = () => {
     const now = clock();
+    // Every process, read at most once a look, and only when a file is due.
+    let all;
+    const processes = () => (all ??= readProcesses());
     for (const entry of watched) {
       let names = [];
       try {
@@ -300,20 +396,27 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
         continue;
       }
       for (const name of names) {
-        if (!RUNNING_RECORD.test(name)) continue;
+        const where = path.join(entry.directory, name);
+        if (!RUNNING_RECORD.test(name) || decided.has(where)) continue;
         let text;
         try {
-          text = readFileSync(path.join(entry.directory, name), "utf8");
+          text = readFileSync(where, "utf8");
         } catch {
-          // Its process ended and removed it.
+          // Its process removed it.
           continue;
         }
         try {
           const running = JSON.parse(text);
-          if (decided.has(running.key)) continue;
-          const lingerAt = running.endedMs === null ? Infinity : running.endedMs + running.lingerMs;
-          if (now < Math.min(running.startedMs + running.ms, lingerAt) + (running.graceMs ?? GRACE_MS)) continue;
-          if (stopFromOutside(entry, running, now, say) === "done") decided.add(running.key);
+          const exitingMs = running.exitingMs ?? claimedAt.get(running.key) ?? null;
+          const due = exitingMs !== null ? exitingMs + running.lingerMs
+            : Math.min(running.startedMs + running.ms, running.endedMs === null ? Infinity : running.endedMs + running.lingerMs);
+          if (now < due + (running.graceMs ?? GRACE_MS)) continue;
+          const outcome = stopFromOutside(entry, { ...running, exitingMs }, now, say, processes);
+          if (outcome === "claimed") claimedAt.set(running.key, now);
+          else if (outcome === "done") {
+            decided.add(where);
+            rmSync(where, { force: true });
+          }
         } catch (error) {
           say(`\njskit test: could not read a test file's stop record ${name} (${error.message}).\n`, `record ${name} ${error.message}`);
         }
@@ -354,13 +457,15 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
     // where processes cannot be read), the file has its own stop only.
     const own = processOf(process.pid);
     const start = own.state === "found" ? own.start : null;
-    // What names its records and claims: its id and start time.
-    const key = start === null ? String(process.pid) : `${process.pid}-${start}`;
+    if (start === null && OUTSIDE_STOP) {
+      warnOnce(`\njskit test: could not read ${file}'s process start time (${own.why ?? own.state}); only its own stop can stop it.\n`);
+    }
+    const key = stopKey(process.pid, start);
     const record = (prefix, value) => {
       try {
         writeFileSync(path.join(directory, `${prefix}${key}.json`), JSON.stringify(value));
       } catch (error) {
-        warnOnce(`\njskit test: could not record ${hang.file}'s stop (${error.code ?? error.message}).\n`);
+        warnOnce(`\njskit test: could not record ${file}'s stop (${error.code ?? error.message}).\n`);
       }
     };
     const started = clock();
@@ -376,30 +481,44 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
     let ended = null;
     let lingering;
     let stopping = false;
-    // What `jskit test` reads to stop this process from outside (watchFileStops): its stop, its id and start time, and
-    // when its linger bound started, or null while it has none; written whole, so it is never read half written. One
-    // that cannot be written leaves the file its own stop, and never fails a node:test hook.
+    // What `jskit test` reads to stop this process from outside (watchFileStops): its stop, its id and start time,
+    // when its linger bound started, or null while it has none, and when it began to exit; written whole, so it is
+    // never read half written. One that cannot be written leaves the file its own stop, and never fails a node:test
+    // hook or its exit.
     const running = path.join(directory, `${RUNNING_PREFIX}${key}.json`);
-    const report = () => {
+    const report = (exitingMs = null) => {
       if (start === null) return;
       try {
         writeFileSync(`${running}.tmp`, JSON.stringify({
-          ...stop, key, pid: process.pid, ppid: process.ppid, start, startedMs: started, endedMs: late > 0 ? null : ended, hooksEnded
+          ...stop, key, pid: process.pid, ppid: process.ppid, start, startedMs: started, endedMs: late > 0 ? null : ended, hooksEnded,
+          exitingMs
         }));
         renameSync(`${running}.tmp`, running);
       } catch (error) {
-        warnOnce(`\njskit test: could not write ${hang.file}'s record for its stop from outside (${error.code ?? error.message}); ` +
+        warnOnce(`\njskit test: could not write ${file}'s record for its stop from outside (${error.code ?? error.message}); ` +
           "only its own stop can stop it.\n");
       }
     };
     report();
+    // Before its own stop ends this process, it stops the processes it started, as the stop from outside does, so a
+    // pipe they share with the runner does not hold the run whichever stop comes first.
+    const exitStopped = () => {
+      if (OUTSIDE_STOP) {
+        try {
+          writeFileSync(2, startedLine(file, stopStarted(process.pid, readProcesses())));
+        } catch (error) {
+          warnOnce(`\njskit test: could not stop the processes ${file} started (${error.code ?? error.message}).\n`);
+        }
+      }
+      exit.call(process, 1);
+    };
     const lingered = () => {
       if (!claimStop(directory, key)) return;
       stopping = true;
-      const value = { file: hang.file, ms: Math.round(clock() - ended), resources: heldOpen(), afterHooks: !hooksEnded };
+      const value = { file, ms: Math.round(clock() - ended), resources: heldOpen(), afterHooks: !hooksEnded };
       record(LINGERED_PREFIX, value);
-      writeFileSync(2, lingeredLine(value));
-      exit.call(process, 1);
+      warnOnce(lingeredLine(value));
+      exitStopped();
     };
     const settle = () => {
       if (!loaded || late > 0) return;
@@ -418,8 +537,8 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
       stopping = true;
       const stopped = { ...hang, ms: Math.round(clock() - started) };
       record(STOPPED_PREFIX, stopped);
-      writeFileSync(2, stoppedLine(stopped));
-      exit.call(process, 1);
+      warnOnce(stoppedLine(stopped));
+      exitStopped();
     }, hang.ms).unref();
     const nodeTest = await import("node:test");
     // node:test runs the root's after() hooks, this one first, as soon as the file's last test so far has ended. A
@@ -452,17 +571,19 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
       late = Math.max(0, late - 1);
       settle();
     });
-    // How long after its last test and after hooks the file's process ended, for the run's report, unless a stop from
-    // outside claimed it first.
+    // As it begins to exit, this listener first, it marks its record exiting, so the stop from outside still ends it
+    // if its exit listeners never end, its linger bound later; then, unless a stop claimed it first, it records how
+    // long after its last test and after hooks its process ended, for the run's report.
     process.once("exit", () => {
-      rmSync(running, { force: true });
-      if (ended !== null && !stopping && claimStop(directory, key)) record(EXITED_PREFIX, { file: hang.file, ms: Math.round(clock() - ended) });
+      report(clock());
+      if (ended !== null && !stopping && claimStop(directory, key)) record(EXITED_PREFIX, { file, ms: Math.round(clock() - ended) });
     });
   }
 }
 
 export {
   EXITED_PREFIX,
+  GRACE_MIN_MS,
   GRACE_MS,
   LINGERED_PREFIX,
   STOPPED_PREFIX,
@@ -471,5 +592,6 @@ export {
   describeHold,
   parsePs,
   processOf,
+  stopKey,
   watchFileStops
 };

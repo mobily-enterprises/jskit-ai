@@ -1259,10 +1259,14 @@ the last run's largest app server reached.**
   bound is stopped at twice that bound. A file whose process never yields to
   its event loop (a synchronous loop, a microtask loop, a blocking call such
   as `execSync`), which then runs neither node's `--test-timeout` nor any
-  timer of its own, is stopped from outside it a second later (`graceMs`), by
-  its process id, with the processes it started, and the run says it was
-  `not yielding to its event loop`. That stop works on Linux and macOS; on
-  Windows a file has its own stop only.
+  timer of its own, is stopped from outside it a second later (`graceMs`, at
+  least 500 ms), by its process id, and the run says it was `not yielding to
+  its event loop`; so is one still exiting its linger bound after it began
+  to, an `exit` listener never ending. Either stop, from outside or the
+  file's own, also ends the processes the file started, a daemon it started
+  detached on purpose included. The stop from outside works on Linux, and on
+  macOS by `ps`, not yet verified on a Mac; on Windows a file has its own stop
+  only.
 - A file whose tests and top-level `after` hooks have all ended but whose
   process is still running 10 seconds later (the linger bound, `lingerMs`)
   is stopped too, and so is one whose `after` hooks still run 10 seconds
@@ -1281,7 +1285,10 @@ the last run's largest app server reached.**
   stopped while its `after` hooks still ran waits on something that never
   ends, such as a server's open connections: end it; one whose `after` hooks
   were busy, not yielding, blocks in them: make that work end, or run it
-  asynchronously and await it. A file's process
+  asynchronously and await it. With asynchronous loader hooks (such as tsx's),
+  a file's module import may settle only after its `after` hooks start, and
+  an `after` hook that blocks at once is then stopped only at the file's hang
+  stop. A file's process
   normally ends within moments of its `after` hooks, and the report says the
   longest any took against the bound. Files marked `alone` or `network` get
   the same bound. A suite whose measured cleanup needs longer sets `lingerMs` in

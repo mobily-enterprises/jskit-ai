@@ -64,7 +64,7 @@ async function withDirectory(run) {
   }
 }
 
-test("the outside stop leaves alone a process that is no longer the file's, ended, started later, under another parent or a thread, and says why", { skip: !PROC && "reads processes from /proc" }, async () => {
+test("the outside stop leaves alone a process that is no longer the file's, ended, started later or a thread, says why, and stops one only re-parented", { skip: !PROC && "reads processes from /proc" }, async () => {
   await withDirectory(async (directory) => {
     const dead = await startProcess("test/dead.test.js");
     const deadStart = startOf(dead.child.pid);
@@ -74,7 +74,7 @@ test("the outside stop leaves alone a process that is no longer the file's, ende
     const parent = await startProcess("test/parent.test.js");
     const threaded = await startProcess("test/thread.test.js");
     const own = await startProcess("test/own.test.js");
-    const others = [later, parent, threaded];
+    const others = [later, threaded];
     try {
       // A thread of a running process, once node has started its threads: /proc answers its id as it answers a process's.
       let thread;
@@ -84,23 +84,24 @@ test("the outside stop leaves alone a process that is no longer the file's, ende
       assert.ok(thread, "the process has a thread besides its own");
       writeRunning(directory, { file: "test/dead.test.js", pid: dead.child.pid, start: deadStart });
       writeRunning(directory, { file: "test/later.test.js", pid: later.child.pid, start: startOf(later.child.pid) - 1 });
+      // Its id and start time, under another parent: on Linux, where a start time is read to the tick, the file's own
+      // process, orphaned when the runner that started it ended.
       writeRunning(directory, { file: "test/parent.test.js", pid: parent.child.pid, start: startOf(parent.child.pid), ppid: 1 });
       writeRunning(directory, { file: "test/thread.test.js", pid: thread, start: startOf(thread) });
       const ownRecord = writeRunning(directory, { file: "test/own.test.js", pid: own.child.pid, start: startOf(own.child.pid) });
       const said = await watchFor(directory);
       assert.equal(await own.ended, "SIGKILL", said);
+      assert.equal(await parent.ended, "SIGKILL", said);
       for (const other of others) assert.ok(other.running(), said);
       assert.match(said, new RegExp(`^jskit test: did not stop test/dead\\.test\\.js: its process ${dead.child.pid} has already ended, without the ` +
         "record its exit writes \\(a signal or a crash ended it\\)\\.$", "mu"), said);
-      for (const [file, pid] of [["later", later.child.pid], ["parent", parent.child.pid]]) {
-        assert.match(said, new RegExp(`^jskit test: did not stop test/${file}\\.test\\.js: process id ${pid} now belongs to another process, so ` +
-          "its own process has ended\\.$", "mu"), said);
-      }
+      assert.match(said, new RegExp(`^jskit test: did not stop test/later\\.test\\.js: process id ${later.child.pid} now belongs to another process, so ` +
+        "its own process has ended\\.$", "mu"), said);
       assert.match(said, new RegExp(`^jskit test: did not stop test/thread\\.test\\.js: process id ${thread} is now a thread of another process`, "mu"), said);
       assert.match(said, /^jskit test: stopped test\/own\.test\.js after [\d.]+ s, past twice its 0\.0 s bound, not yielding to its event loop\.$/mu, said);
       assert.ok(existsSync(path.join(directory, `stopped-${ownRecord.key}.json`)), said);
     } finally {
-      for (const { child } of [...others, own]) child.kill("SIGKILL");
+      for (const { child } of [...others, parent, own]) child.kill("SIGKILL");
     }
   });
 });
