@@ -520,18 +520,9 @@ function resolveClientRuntimeDedupeSpecifiers(userResolveConfig = {}) {
   return sortStrings([...userDedupe, ...CLIENT_RUNTIME_DEDUPE_SPECIFIERS]);
 }
 
-// A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) names a file here and reuses its build while what it
-// read is unchanged: a build appends to that file, one per line, the id of every module it read and the source file of
-// every asset it emitted, each alone on its line; after `config:`, every file its Vite config imported; after `wrote:`,
-// every file it wrote; and Vite's resolved output, public and env folders (`outDir:`, `publicDir:`, `envDir:`, empty
-// when there is none) and env prefixes (`envPrefix:`, as JSON). The files plugins read without making them modules (a
-// style sheet's @import, a small asset Vite inlines from url()) the run notes itself, as the build's processes read them.
+// A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) names a file here and reuses its build while the files
+// the build read are unchanged: a build appends the id of every module it read to that file, one per line.
 const BUILD_MODULES_VARIABLE = "JSKIT_BUILD_MODULES_FILE";
-const BUILD_CONFIG_LINE = "config:";
-
-function buildModulesFile() {
-  return String(process.env[BUILD_MODULES_VARIABLE] || "").trim();
-}
 
 function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   let appRoot = process.cwd();
@@ -539,9 +530,6 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   let localPackages = Object.freeze([]);
   let resolvePackageSpecifier = null;
   let clientScanSpecifiers = [];
-  let buildRoot = appRoot;
-  let configFiles = [];
-  let buildFacts = [];
 
   async function config(userConfig = {}) {
     appRoot = process.cwd();
@@ -616,15 +604,6 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   }
 
   async function configResolved(resolvedConfig) {
-    buildRoot = resolvedConfig.root || appRoot;
-    configFiles = [...(resolvedConfig.configFileDependencies || [])];
-    const folder = (value) => (typeof value === "string" && value ? path.resolve(buildRoot, value) : "");
-    buildFacts = [
-      `outDir:${folder(resolvedConfig.build?.outDir)}`,
-      `publicDir:${folder(resolvedConfig.publicDir)}`,
-      `envDir:${folder(resolvedConfig.envDir === undefined ? buildRoot : resolvedConfig.envDir)}`,
-      `envPrefix:${JSON.stringify(resolvedConfig.envPrefix ?? "VITE_")}`
-    ];
     if (hasMutableLocalPackages && resolvedConfig.resolve?.preserveSymlinks === true) {
       throw new Error(
         "JSKIT mutable local packages require Vite real-path resolution. Remove resolve.preserveSymlinks: true."
@@ -660,18 +639,9 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   }
 
   function buildEnd(error) {
-    const modulesFile = buildModulesFile();
+    const modulesFile = String(process.env[BUILD_MODULES_VARIABLE] || "").trim();
     if (modulesFile && !error) {
-      appendFileSync(modulesFile, [...this.getModuleIds(), ...configFiles.map((file) => `${BUILD_CONFIG_LINE}${file}`),
-        ...buildFacts].map((line) => `${line}\n`).join(""));
-    }
-  }
-
-  function writeBundle(outputOptions, bundle) {
-    const modulesFile = buildModulesFile();
-    if (modulesFile) {
-      const outputRoot = path.resolve(buildRoot, outputOptions.dir || path.dirname(outputOptions.file || "dist/index.html"));
-      appendFileSync(modulesFile, Object.keys(bundle).map((fileName) => `wrote:${path.join(outputRoot, fileName)}\n`).join(""));
+      appendFileSync(modulesFile, [...this.getModuleIds()].map((id) => `${id}\n`).join(""));
     }
   }
 
@@ -719,7 +689,6 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
     resolveId,
     load,
     buildEnd,
-    writeBundle,
     generateBundle: {
       // After Vite emits the pages. A build whose pages would put Vuetify's layers out of order fails here, instead
       // of shipping buttons and fields that lost their type.
@@ -730,13 +699,6 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
           if (problem) {
             this.error(`${page}: ${problem}`);
           }
-        }
-        const modulesFile = buildModulesFile();
-        if (modulesFile) {
-          const sources = Object.values(bundle).filter((output) => output.type === "asset")
-            .flatMap((asset) => asset.originalFileNames || [])
-            .map((name) => path.resolve(buildRoot, name));
-          if (sources.length > 0) appendFileSync(modulesFile, sources.map((file) => `${file}\n`).join(""));
         }
       }
     },

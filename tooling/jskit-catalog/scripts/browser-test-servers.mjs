@@ -21,7 +21,9 @@
 // preparation, which run side by side, then the servers' start, the served build's check and the sign-ins.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { createWriteStream, fstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  createWriteStream, existsSync, fstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync
+} from "node:fs";
 import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
@@ -34,6 +36,8 @@ import { checkWebBuildServing, formatWebBuildServingReport } from "./web-build-s
 
 const SETTINGS_VARIABLE = "JSKIT_BROWSER_TESTS";
 const LOG_DIRECTORY = path.join("test-results", "browser-test-servers");
+// The app's Playwright config, as browser-test-server.mjs reads it.
+const CONFIG_FILES = Object.freeze(["playwright.config.mjs", "playwright.config.js"]);
 const READY_TIMEOUT_MS = 60_000;
 // Within the 10 s gracefulShutdown browser-tests.mjs gives Playwright's webServer: the servers stop, and one still
 // running then is killed.
@@ -45,6 +49,29 @@ const SERVER_MEMORY = "server-memory.json";
 
 const seconds = (since) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
 const words = (command) => String(command).trim().split(/\s+/u).filter(Boolean);
+
+/**
+ * The folders of the app's Playwright config whose files are no inputs of the frontend build: each project's testDir
+ * and the folder it writes its results to (Playwright's defaults: the config's folder, which holds the app and so is no
+ * test folder, and test-results/), and this launcher's logs. Without a config it can load, browserTestConfig()'s testDir.
+ */
+async function playwrightFolders(appRoot, testDir) {
+  const folders = { testDirs: testDir ? [path.resolve(appRoot, testDir)] : [], outputDirs: [path.resolve(appRoot, "test-results")] };
+  const config = CONFIG_FILES.map((name) => path.join(appRoot, name)).find((file) => existsSync(file));
+  if (config) {
+    try {
+      const loaded = (await import(pathToFileURL(config).href)).default || {};
+      const base = path.dirname(config);
+      const projects = Array.isArray(loaded.projects) && loaded.projects.length > 0 ? loaded.projects : [{}];
+      folders.testDirs = projects.map((project) => path.resolve(base, project.testDir ?? loaded.testDir ?? "."));
+      folders.outputDirs = projects.map((project) => path.resolve(base, project.outputDir ?? loaded.outputDir ?? "test-results"));
+    } catch {
+      // Its testDir from the settings: a config this process cannot load keys the build on more, never on less.
+    }
+  }
+  folders.outputDirs.push(path.resolve(appRoot, LOG_DIRECTORY));
+  return folders;
+}
 
 /** Runs `work` and keeps how long it took under `name` in `timeline`. */
 async function timed(timeline, name, work) {
@@ -246,7 +273,7 @@ const started = performance.now();
 const appRoot = process.cwd();
 const {
   workers, host, basePort, server, build, prepare, env, health, workerEnvironments: workerEnvironmentsFile, signIn,
-  signedInStates, terminal, memory
+  signedInStates, terminal, memory, testDir
 } = JSON.parse(process.env[SETTINGS_VARIABLE] || "{}");
 serverMemoryFile = workerEnvironmentsFile ? path.join(path.dirname(workerEnvironmentsFile), SERVER_MEMORY) : "";
 // Fewer workers than the test budget allows, for the memory available: said before anything starts.
@@ -264,7 +291,8 @@ try {
   // A server that builds what it serves (no build command) is started without one.
   const [frontendTime, preparationTime] = [[], []];
   const [built, prepared] = await Promise.allSettled([
-    build ? timed(frontendTime, "frontend", () => buildFrontend({ appRoot, build })) : null,
+    build ? timed(frontendTime, "frontend", async () => buildFrontend({ appRoot, build, ...await playwrightFolders(appRoot, testDir) }))
+      : null,
     prepare ? timed(preparationTime, "preparation", () => prepareWorkers(appRoot, prepare, workers, baseUrls))
       : prepareWorkers(appRoot, prepare, workers, baseUrls)
   ]);
