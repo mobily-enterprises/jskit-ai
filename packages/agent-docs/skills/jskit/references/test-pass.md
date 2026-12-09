@@ -156,10 +156,11 @@ The rules it applies are in [Typed features](typed-features.md),
   of `BROWSER_TEST_DB_NAME`; with a `signIn` module each worker signs in once.
   An edit to a test, a note at the app's root or a log reuses the build; an
   edit to any other file of the app, server code included, rebuilds it, and a
-  build during which an input changed is not kept for reuse. A build that
-  writes into its own inputs is never reused (`not kept for reuse, as src
-  changed while it ran`): vue-router's generated types go to
-  `types/typed-router.d.ts`, outside `src`.
+  build during which an input changed is not kept for reuse. Vue-router's
+  generated types go to `types/typed-router.d.ts`, outside `src`: kept outside
+  the source folders, a generated file is never mistaken for source, edited by
+  hand or reviewed as a source change, and `src` stays exactly what people
+  write.
 - Screen sizes are covered once each, not by repeating journeys. The full
   journey runs once at desktop. At phone, it runs only the steps that differ
   there: the drawer, the bottom navigation, a dialog that goes full screen. The

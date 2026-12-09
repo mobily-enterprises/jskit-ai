@@ -1829,7 +1829,7 @@ JavaScript, is read.
 | `test/fixed-sleep` | in a test file, `page.waitForTimeout(…)`, a `new Promise` that resolves on `setTimeout(…, <ms>)`, or an awaited `setTimeout`, `sleep`, `delay`, `pause` (its own or an object's, such as `timers.setTimeout(…)`) or `wait` (its own or node's `scheduler.wait(…)`) whose delay is a number of milliseconds or computed: arithmetic (`5 * 1000`), the file's constants (`SETTLE_MS`), a variable, a call or an object's value (`timings.settle`) | wait for the condition: a web-first assertion (`await expect(locator).toBeVisible()`), `expect.poll()`, the event itself, or a fake clock (`mock.timers`, `vi.useFakeTimers()`, `page.clock`) |
 | `test/fixed-database-name` | a test script that sets `TEST_DB_NAME`, `BROWSER_TEST_DB_NAME` or `DB_NAME`; a test file or runner config that falls back to or assigns a name for one (`process.env.TEST_DB_NAME \|\| "shop_test"`), outside a thrown error's message; a runner config that names one (`DB_NAME: "shop_e2e"`) | drop the name: the run's test-only env file or the host names the database, `jskit test --databases` gives each test file its own copy of `TEST_DB_NAME`, and `browserTestConfig()`'s `prepare` module derives each worker's from `BROWSER_TEST_DB_NAME` |
 | `test/test-database-is-app-database` | a CI workflow whose `TEST_DB_NAME` or `BROWSER_TEST_DB_NAME` is its `DB_NAME`, by value or as an `env.DB_NAME` expression | give it a name of its own, such as `<DB_NAME>_test`: a test run replaces its test databases from the snapshot, and JSKIT refuses to run one on `DB_NAME` |
-| `test/generated-into-src` | a `dts` path under `src/` in the root `vite.config.*`, such as vue-router's `src/typed-router.d.ts` or a components declaration file | write it outside `src`, such as `dts: "types/typed-router.d.ts"`, and move the file and its `.gitignore` line: a file written into `src` while the frontend builds keeps the browser tests from reusing that build (`not kept for reuse, as src changed while it ran`) |
+| `test/generated-into-src` | a `dts` path under `src/` in the root `vite.config.*`, such as vue-router's `src/typed-router.d.ts` or a components declaration file | write it outside `src`, such as `dts: "types/typed-router.d.ts"`, and move the file and its `.gitignore` line: kept outside the source folders, a generated file is never mistaken for source, edited by hand or reviewed as a source change, and `src` stays exactly what people write |
 
 `test/fixed-sleep` reports a wait that stands in for a condition, not every
 timer. It does not report:
@@ -1878,8 +1878,8 @@ await sleep(200);
 Why: a fixed sleep makes every run as slow as its longest guess and fails on
 a loaded machine; a test database name in the project makes two runs wipe
 each other's rows; a test database that is the application's own is replaced
-from the snapshot; and a build that writes into its own sources is never
-reused.
+from the snapshot; and a file generated into `src` passes for source that
+people write.
 
 ### Agent instructions
 

@@ -35,8 +35,8 @@ export default defineConfig({
     }),
     VueRouter({
       routesFolder: "src/pages",
-      // Generated on the first Vite dev/build scan and intentionally gitignored. It stays outside src, which the
-      // browser tests' frontend build reads: a file written there while it builds keeps that build from being reused.
+      // Generated on the first Vite dev/build scan and intentionally gitignored. It stays outside src, so it is never
+      // mistaken for source, edited by hand or reviewed as a source change, and src stays exactly what people write.
       dts: "types/typed-router.d.ts",
       nestedChildren: false
     }),

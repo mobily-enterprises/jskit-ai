@@ -453,9 +453,9 @@ test("test/generated-into-src names a Vite config that writes a generated file i
     assert.deepEqual(await findings(root), ["vite.config.mjs:3 test/generated-into-src", "vite.config.mjs:4 test/generated-into-src"]);
     const result = await checkTestSources({ projectRoot: root });
     assert.equal(result.findings[0].message,
-      "writes src/typed-router.d.ts into src, which the browser tests' frontend build reads, so that build is never kept " +
-      "for reuse (\"not kept for reuse, as src changed while it ran\"): set dts: \"types/typed-router.d.ts\", move the " +
-      "file there and its .gitignore line with it.");
+      "writes src/typed-router.d.ts into src, where a generated file can be mistaken for source, edited by hand or " +
+      "reviewed as a source change: set dts: \"types/typed-router.d.ts\", move the file there and its .gitignore line " +
+      "with it, so src stays exactly what people write.");
   });
   await withProject({
     "package.json": { name: "shop", private: true },

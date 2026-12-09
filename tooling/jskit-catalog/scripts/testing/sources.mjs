@@ -27,8 +27,9 @@ import { excusedWait, parameterAt, scanSource } from "./sources-scan.mjs";
 //   named as a test is one the pattern leaves out (x.integration.js), which jskit test given no files refuses, the
 //   finding names it to rename first. A script that runs some of them, or files the pattern leaves out (x.bench.js),
 //   names them for a reason.
-// - test/generated-into-src: the app's Vite config writes a generated file (`dts`) into src, which the browser tests'
-//   frontend build reads, so a build is never kept for reuse.
+// - test/generated-into-src: the app's Vite config writes a generated file (`dts`) into src, where it passes for source:
+//   kept outside the source folders, a generated file is never mistaken for source, edited by hand or reviewed as a
+//   source change, and src stays exactly what people write.
 // No other comment excuses them. Like the data part, it reads none of what the app's ESLint config ignores outside server
 // source (lint-ignores.mjs), such as a vendored copy of old code kept beside the app, and lists what it skipped.
 
@@ -391,9 +392,9 @@ function checkViteConfig(file, contents, report) {
     const generated = match[2].replace(/^\.\//u, "");
     const outside = generated.replace(/^src\//u, "types/");
     report({ file, line: String(contents).slice(0, match.index).split("\n").length, rule: "test/generated-into-src",
-      message: `writes ${generated} into src, which the browser tests' frontend build reads, so that build is never kept ` +
-        `for reuse ("not kept for reuse, as src changed while it ran"): set dts: "${outside}", move the file there and ` +
-        "its .gitignore line with it." });
+      message: `writes ${generated} into src, where a generated file can be mistaken for source, edited by hand or ` +
+        `reviewed as a source change: set dts: "${outside}", move the file there and its .gitignore line with it, so src ` +
+        "stays exactly what people write." });
   }
 }
 
