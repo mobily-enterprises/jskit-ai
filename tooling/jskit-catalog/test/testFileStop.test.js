@@ -33,14 +33,14 @@ async function startProcess(file) {
   return { child, ended, running: () => child.exitCode === null && child.signalCode === null };
 }
 
-/** Writes the record a test file's process writes for its stop from outside, already past that stop. */
-function writeRunning(directory, fields) {
+/** Writes the record a test file's process writes for its stop from outside, already past that stop, as `name`. */
+function writeRunning(directory, fields, name = `running-${fields.pid}.json`) {
   const running = {
     file: "test/x.test.js", ms: 1, reason: "past twice its 0.0 s bound", lingerMs: 1, graceMs: 1, ppid: process.pid,
     startedMs: clock() - 60_000, endedMs: null, hooksEnded: false, ...fields
   };
   running.key ??= `${running.pid}-${running.start}`;
-  writeFileSync(path.join(directory, `running-${running.pid}.json`), JSON.stringify(running));
+  writeFileSync(path.join(directory, name), JSON.stringify(running));
   return running;
 }
 
@@ -128,6 +128,35 @@ test("the file's own stop, its exit and the stop from outside claim one stop: wh
     } finally {
       claimedInside.child.kill("SIGKILL");
       stoppedOutside.child.kill("SIGKILL");
+    }
+  });
+});
+
+test("an exiting file whose process has ended, or whose id another process now has, goes without a word, its exit timed", { skip: !PROC && "reads processes from /proc" }, async () => {
+  await withDirectory(async (directory) => {
+    const dead = await startProcess("test/ended.test.js");
+    const deadStart = startOf(dead.child.pid);
+    dead.child.kill("SIGKILL");
+    await dead.ended;
+    const reused = await startProcess("test/reused.test.js");
+    try {
+      // Its exit began moments ago and its bound is far off; or its bound passed long ago.
+      const recent = writeRunning(directory, { file: "test/ended.test.js", pid: dead.child.pid, start: deadStart, lingerMs: 60_000,
+        exitingMs: clock() - 300 }, `running-${dead.child.pid}-1.json`);
+      const past = writeRunning(directory, { file: "test/past.test.js", pid: dead.child.pid, start: deadStart, key: `${dead.child.pid}-2`,
+        exitingMs: clock() - 120_000 }, `running-${dead.child.pid}-2.json`);
+      // Past its bound, under an id a later process now has.
+      writeRunning(directory, { file: "test/reused.test.js", pid: reused.child.pid, start: startOf(reused.child.pid) - 1, exitingMs: clock() - 120_000 });
+      const said = await watchFor(directory);
+      assert.equal(said, "");
+      assert.ok(reused.running());
+      assert.deepEqual(readdirSync(directory).filter((name) => name.startsWith("running-")), []);
+      const took = (key) => JSON.parse(readFileSync(path.join(directory, `exit-took-${key}.json`), "utf8"));
+      assert.equal(took(recent.key).file, "test/ended.test.js");
+      assert.ok(took(recent.key).ms >= 300, JSON.stringify(took(recent.key)));
+      assert.ok(took(past.key).ms >= 120_000, JSON.stringify(took(past.key)));
+    } finally {
+      reused.child.kill("SIGKILL");
     }
   });
 });

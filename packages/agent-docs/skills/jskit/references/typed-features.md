@@ -1262,11 +1262,15 @@ the last run's largest app server reached.**
   timer of its own, is stopped from outside it a second later (`graceMs`, at
   least 500 ms), by its process id, and the run says it was `not yielding to
   its event loop`; so is one still exiting its linger bound after it began
-  to, an `exit` listener never ending. Either stop, from outside or the
-  file's own, also ends the processes the file started, a daemon it started
-  detached on purpose included. The stop from outside works on Linux, and on
-  macOS by `ps`, not yet verified on a Mac; on Windows a file has its own stop
-  only.
+  to, an `exit` listener never ending. That exit window covers Node's own exit
+  work too, but a file writing coverage (`NODE_V8_COVERAGE`) or a profile
+  (`--cpu-prof`, `--heap-prof`, `--prof`) is left to finish, with a line saying
+  how long it has been exiting, and the report says the longest any file's
+  exit took. Either stop, from outside or the file's own, also ends the
+  processes the file started, one started with `spawn(…, { detached: true })`
+  included; a daemon that forked again and was handed to init is left
+  running. The stop from outside works on Linux, and on macOS by `ps`, not yet
+  verified on a Mac; on Windows a file has its own stop only.
 - A file whose tests and top-level `after` hooks have all ended but whose
   process is still running 10 seconds later (the linger bound, `lingerMs`)
   is stopped too, and so is one whose `after` hooks still run 10 seconds

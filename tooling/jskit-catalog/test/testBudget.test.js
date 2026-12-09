@@ -862,6 +862,8 @@ test("jskit test stops from outside a file whose exit listener never ends, its l
   }, async (root) => {
     const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
     delete env.NODE_TEST_CONTEXT;
+    // Coverage an outer run asks for would leave its exit to finish.
+    delete env.NODE_V8_COVERAGE;
     const started = performance.now();
     const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
       .then((result) => ({ ...result, code: 0 }), (error) => error);
@@ -874,6 +876,51 @@ test("jskit test stops from outside a file whose exit listener never ends, its l
       "such as execFileSync or spawnSync\\) and end it, or do that work in an after hook\\.$", "mu").exec(outcome.stderr);
     assert.ok(stopped && Number(stopped[1]) >= 1 && Number(stopped[1]) < 5, said);
     assert.match(outcome.stderr, /^jskit test: stopped test\/exit-blocks\.test\.js [\d.]+ s after its process began to exit, busy, not yielding to its event loop\.$/mu, said);
+  });
+});
+
+test("jskit test leaves a file writing coverage to finish its exit past the linger bound, says so, and reports how long its exit took", async () => {
+  await withProject({
+    // Its exit listener takes 4 s, past the 1 s linger bound, as a large coverage write might.
+    "test/exit-covered.test.js": `import test from "node:test";\ntest("passes", () => {});\n` +
+      "process.on(\"exit\", () => {\n  const until = Date.now() + 4000;\n  while (Date.now() < until);\n});\n",
+    "test-time-bounds.json": { lingerMs: 1000 }
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2", NODE_V8_COVERAGE: path.join(root, "coverage") };
+    delete env.NODE_TEST_CONTEXT;
+    const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    const said = `stdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+    assert.equal(outcome.code, 0, said);
+    assert.match(outcome.stderr, /^jskit test: test\/exit-covered\.test\.js has been exiting [\d.]+ s, past its 1\.0 s linger bound, and is not stopped from outside: Node writes its coverage \(NODE_V8_COVERAGE\) as it exits\.$/mu, said);
+    const took = /^jskit test: the longest a file's process took to exit \(its exit listeners and Node's own exit work, to a quarter second\), time \/ bound: ([\d.]+) s \/ 1\.0 s {2}test\/exit-covered\.test\.js$/mu.exec(outcome.stderr);
+    assert.ok(took && Number(took[1]) >= 3.9, said);
+  });
+});
+
+test("a file's own hang stop ends the processes it started too, so one that shares its stdout does not hold the run", async () => {
+  await withProject({
+    // Its test starts a process sharing its stdout, then never ends, past its stop at twice its 1 s bound.
+    "test/hangs-serving.test.js": "import { spawn } from \"node:child_process\";\nimport test from \"node:test\";\n" +
+      "test(\"starts a server, then waits for ever\", () => {\n" +
+      "  spawn(\"sh\", [\"-c\", \"echo $$ > server.pid; exec sleep 30\"], { stdio: [\"ignore\", \"inherit\", \"inherit\"] });\n" +
+      "  return new Promise(() => setInterval(() => {}, 60_000));\n});\n",
+    // Its own stop comes first: the stop from outside would come only 10 s past it.
+    "test-time-bounds.json": { graceMs: 10_000, files: { "test/hangs-serving.test.js": 1000 } }
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const started = performance.now();
+    const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    const elapsed = performance.now() - started;
+    const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+    assert.equal(outcome.code, 1, said);
+    assert.ok(elapsed < 9000, said);
+    const server = Number(await readFile(path.join(root, "server.pid"), "utf8"));
+    assert.match(outcome.stdout, /^jskit test: stopped test\/hangs-serving\.test\.js after [\d.]+ s, past twice its 1\.0 s bound\.$/mu, said);
+    assert.match(outcome.stdout, new RegExp(`^jskit test: also stopped the process test/hangs-serving\\.test\\.js started \\(${server}\\)\\.$`, "mu"), said);
+    assert.throws(() => process.kill(server, 0), { code: "ESRCH" }, said);
   });
 });
 

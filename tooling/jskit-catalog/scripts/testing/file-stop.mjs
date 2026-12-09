@@ -14,12 +14,14 @@
 // at its start, whenever its tests end or start again, and as it begins to exit, its id and start time, when its last
 // test and after hooks ended and when it began to exit (`running-<pid>-<start>.json`), and `jskit test` reads it and
 // stops that process from outside a second (`graceMs`) past the same times, or its linger bound after it began to exit
-// (watchFileStops), by its process id, once it has checked that the process is still the file's. Either stop first
-// ends the processes the file started. Its own stop, its exit and the stop from outside each claim the file's one
-// stop record, so it is recorded once. This works on Linux, and on macOS by ps, not yet verified on a Mac; on Windows,
-// where processes are not read, a file has its own stop only.
+// (watchFileStops), by its process id, once it has checked that the process is still the file's; that reads every
+// process, kills the file's, then the processes it had started. A file's own stop ends the processes it started, then
+// itself. Its own stop, its exit and the stop from outside each claim the file's one stop record, so a stop is recorded
+// once; an exit then stopped from outside adds a record of its own (`lingered-<key>-exit.json`), and a second line in
+// the report. The exit window covers Node's own work as the process exits, which is never cut short when it writes
+// coverage or a profile. This works on Linux, and on macOS by ps, not yet verified on a Mac; on Windows, where
+// processes are not read, a file has its own stop only.
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync, fstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -34,6 +36,11 @@ const EXITED_PREFIX = "exited-";
 const RUNNING_PREFIX = "running-";
 const RUNNING_RECORD = /^running-[\d-]+\.json$/u;
 const CLAIMED_PREFIX = "claimed-";
+// How long a file's process took to exit, from its exit listeners to its end, as the stop from outside saw it.
+const EXIT_TOOK_PREFIX = "exit-took-";
+// Node's own work as a process exits, after its exit listeners, which can take long: a profile it writes. Only these
+// flags turn one on; `--cpu-prof-interval`, `--heap-prof-dir` and the like only shape one already on.
+const PROFILING = /^--(?:cpu-prof|heap-prof|prof)$/u;
 // How long past a file's stop time `jskit test` leaves its own stop, which names what holds it open, before it stops
 // the file from outside, unless test-time-bounds.json sets `graceMs`: a process whose event loop takes turns runs its
 // own stop within moments.
@@ -100,12 +107,13 @@ const startedLine = (file, stopped) => (stopped.length === 0 ? "" : `jskit test:
   `${stopped.length === 1 ? "process" : `${stopped.length} processes`} ${file} started (${stopped.join(", ")}).\n`);
 
 /**
- * Claims the stop record of the process `key` names: only one of the file's own stop, its exit and the stop from outside
- * writes it. False only when another already claimed it; a claim that cannot be written does not hold a stop back.
+ * Claims the stop record of the process `key` names, writing when (the machine's monotonic clock): only one of the
+ * file's own stop, its exit and the stop from outside writes it. False only when another already claimed it; a claim
+ * that cannot be written does not hold a stop back.
  */
 function claimStop(directory, key, warn = warnOnce) {
   try {
-    writeFileSync(path.join(directory, `${CLAIMED_PREFIX}${key}`), "", { flag: "wx" });
+    writeFileSync(path.join(directory, `${CLAIMED_PREFIX}${key}`), String(clock()), { flag: "wx" });
     return true;
   } catch (error) {
     if (error.code === "EEXIST") return false;
@@ -117,6 +125,16 @@ function claimStop(directory, key, warn = warnOnce) {
 /** Whether the stop record of the process `key` names is claimed. */
 const claimed = (directory, key) => existsSync(path.join(directory, `${CLAIMED_PREFIX}${key}`));
 
+/** When the stop record of the process `key` names was claimed, or null when that cannot be read. */
+function claimedWhen(directory, key) {
+  try {
+    const ms = Number(readFileSync(path.join(directory, `${CLAIMED_PREFIX}${key}`), "utf8"));
+    return ms > 0 ? ms : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * What names a file process's records and claims: its id and start time, or, with no start time, its id and a part no
  * other process has, so a later process given the same id never finds its claims taken. Only a key with a start time
@@ -124,7 +142,7 @@ const claimed = (directory, key) => existsSync(path.join(directory, `${CLAIMED_P
  * @param {number} pid
  * @param {number | null} start
  */
-const stopKey = (pid, start) => (start === null ? `${pid}-${randomUUID()}` : `${pid}-${start}`);
+const stopKey = (pid, start) => (start === null ? `${pid}-${globalThis.crypto.randomUUID()}` : `${pid}-${start}`);
 
 const warned = new Set();
 /** Writes `text` to stderr once in this process, if it can. */
@@ -264,8 +282,9 @@ function killSame(started) {
 /**
  * Stops the processes that process `pid` started, and theirs, read from `processes` (readProcesses) before, each by
  * its id once its start time shows it is the same process: so a command a test waits on does not run on, and a pipe
- * they share with the runner does not hold the run. That includes a daemon a test started detached on purpose. Returns
- * the ids it stopped.
+ * they share with the runner does not hold the run. That includes one a test started detached on purpose
+ * (`spawn(…, { detached: true })`), which is still its child; a daemon that forked again and was handed to init is no
+ * longer a descendant, and is left running. Returns the ids it stopped.
  */
 function stopStarted(pid, processes) {
   return killSame(descendantsIn(processes, pid));
@@ -274,9 +293,11 @@ function stopStarted(pid, processes) {
 /**
  * Stops the file process `running` records from outside, by its process id, when that process is still the file's:
  * the same id and start time, and on Linux a process, not a thread; elsewhere, where a start time is read to the
- * second, the same parent too. Then the processes it started (stopStarted). Says why when it does not stop it.
- * Returns "done"; "retry" when the process cannot be read yet; "claimed" when its own stop or its exit claimed its stop
- * record first, so it is ending by itself, and is watched from then on as exiting.
+ * second, the same parent too. It reads every process, kills the file's, then the processes it had started
+ * (stopStarted). Says why when it does not stop it, except one already exiting, whose end is expected. Returns
+ * "done"; "retry" when the process cannot be read yet; "claimed" when its own stop or its exit claimed its stop record
+ * first, so it is ending by itself, and is watched from then on as exiting; "wait" when it is exiting while Node writes
+ * its coverage or a profile, which is never cut short.
  */
 function stopFromOutside({ directory, label }, running, now, write, processes) {
   const { pid, file, key } = running;
@@ -299,8 +320,14 @@ function stopFromOutside({ directory, label }, running, now, write, processes) {
       : found.start !== running.start || (!hasProcfs() && found.ppid !== running.ppid)
         ? `process id ${pid} now belongs to another process, so its own process has ended` : null;
   if (declined) {
-    write(`\njskit test: did not stop ${name}: ${declined}.\n`);
+    if (!exiting) write(`\njskit test: did not stop ${name}: ${declined}.\n`);
     return "done";
+  }
+  const exitingFor = () => `${running.exitingAtLeast ? "at least " : ""}${(Math.round(now - running.exitingMs) / 1000).toFixed(1)} s`;
+  if (exiting && running.exitWork) {
+    write(`\njskit test: ${name} has been exiting ${exitingFor()}, past its ${(running.lingerMs / 1000).toFixed(1)} s linger bound, ` +
+      `and is not stopped from outside: Node writes ${running.exitWork === "NODE_V8_COVERAGE" ? "its coverage (NODE_V8_COVERAGE)" : `a profile (${running.exitWork})`} as it exits.\n`, `exit work ${key}`);
+    return "wait";
   }
   // The claim decides who writes its stop record, not whether it is stopped: a process whose own stop or exit claimed
   // it is ending, and is stopped all the same once it has been exiting longer than its linger bound.
@@ -323,7 +350,7 @@ function stopFromOutside({ directory, label }, running, now, write, processes) {
     write(`\njskit test: could not stop the processes ${name} started (${error.code ?? error.message}).\n`);
   }
   const lingering = running.endedMs !== null;
-  const value = exiting ? { file, ms: Math.round(now - running.exitingMs), resources: null, exiting: true }
+  const value = exiting ? { file, ms: Math.round(now - running.exitingMs), resources: null, exiting: true, ...(running.exitingAtLeast ? { atLeast: true } : {}) }
     : lingering ? { file, ms: Math.round(now - running.endedMs), resources: null, afterHooks: !running.hooksEnded }
       : { file, reason: `${running.reason}, ${NOT_YIELDING}`, ms: Math.round(now - running.startedMs), outside: true };
   // An exit stopped from outside has a record of its own, beside the one its exit or its own stop wrote.
@@ -374,7 +401,8 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
   const watched = directories.map((entry) => (typeof entry === "string" ? { directory: entry } : entry));
   // The records it has decided, which it also removes.
   const decided = new Set();
-  // When this watch found a file's stop record claimed by its own stop or its exit: it has been exiting since.
+  // A file whose stop record its own stop or its exit claimed has been exiting since that claim (`atLeast` since this
+  // watch found it, when the claim's time cannot be read).
   const claimedAt = new Map();
   const said = new Set();
   // Says `text`, once for `once` when it is given.
@@ -407,12 +435,30 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
         }
         try {
           const running = JSON.parse(text);
-          const exitingMs = running.exitingMs ?? claimedAt.get(running.key) ?? null;
+          const claim = claimedAt.get(running.key);
+          const exitingMs = running.exitingMs ?? claim?.ms ?? null;
+          // An exiting process that has ended: its record goes, with how long its exit took.
+          if (exitingMs !== null && !alive(running.pid)) {
+            if (running.exitingMs !== null) {
+              try {
+                writeFileSync(path.join(entry.directory, `${EXIT_TOOK_PREFIX}${running.key}.json`),
+                  JSON.stringify({ file: running.file, ms: Math.round(now - running.exitingMs) }));
+              } catch {
+                // Its exit goes untimed; nothing else depends on it.
+              }
+            }
+            decided.add(where);
+            rmSync(where, { force: true });
+            continue;
+          }
           const due = exitingMs !== null ? exitingMs + running.lingerMs
             : Math.min(running.startedMs + running.ms, running.endedMs === null ? Infinity : running.endedMs + running.lingerMs);
           if (now < due + (running.graceMs ?? GRACE_MS)) continue;
-          const outcome = stopFromOutside(entry, { ...running, exitingMs }, now, say, processes);
-          if (outcome === "claimed") claimedAt.set(running.key, now);
+          const outcome = stopFromOutside(entry, { ...running, exitingMs, exitingAtLeast: running.exitingMs === null && claim?.atLeast }, now, say, processes);
+          if (outcome === "claimed") {
+            const ms = claimedWhen(entry.directory, running.key);
+            claimedAt.set(running.key, ms === null ? { ms: now, atLeast: true } : { ms, atLeast: false });
+          }
           else if (outcome === "done") {
             decided.add(where);
             rmSync(where, { force: true });
@@ -423,7 +469,7 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
       }
     }
   };
-  const timer = setInterval(() => {
+  const lookSafely = () => {
     try {
       look();
     } catch (error) {
@@ -434,9 +480,16 @@ function watchFileStops(directories, { write = (text) => process.stderr.write(te
         // Nowhere left to say it.
       }
     }
-  }, WATCH_INTERVAL_MS);
+  };
+  let timer = setInterval(lookSafely, WATCH_INTERVAL_MS);
   timer.unref();
-  return () => clearInterval(timer);
+  // Ending the watch looks once more, so the exits of the last files are timed before the run reports.
+  return () => {
+    if (timer === null) return;
+    clearInterval(timer);
+    timer = null;
+    lookSafely();
+  };
 }
 
 const stopsFile = process.env[STOPS_VARIABLE];
@@ -486,12 +539,16 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
     // never read half written. One that cannot be written leaves the file its own stop, and never fails a node:test
     // hook or its exit.
     const running = path.join(directory, `${RUNNING_PREFIX}${key}.json`);
+    // Node's own work as this process exits, after its exit listeners, which the stop from outside never cuts short:
+    // the coverage NODE_V8_COVERAGE asks for, or a profile a flag here or in NODE_OPTIONS asks for.
+    const exitWork = process.env.NODE_V8_COVERAGE ? "NODE_V8_COVERAGE"
+      : [...process.execArgv, ...(process.env.NODE_OPTIONS ?? "").split(/\s+/u)].find((argument) => PROFILING.test(argument)) ?? null;
     const report = (exitingMs = null) => {
       if (start === null) return;
       try {
         writeFileSync(`${running}.tmp`, JSON.stringify({
           ...stop, key, pid: process.pid, ppid: process.ppid, start, startedMs: started, endedMs: late > 0 ? null : ended, hooksEnded,
-          exitingMs
+          exitingMs, exitWork
         }));
         renameSync(`${running}.tmp`, running);
       } catch (error) {
@@ -500,15 +557,17 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
       }
     };
     report();
-    // Before its own stop ends this process, it stops the processes it started, as the stop from outside does, so a
-    // pipe they share with the runner does not hold the run whichever stop comes first.
+    // Before its own stop ends this process, it stops the processes it started, as the stop from outside does after it
+    // kills a file's process, so a pipe they share with the runner does not hold the run whichever stop comes first.
     const exitStopped = () => {
       if (OUTSIDE_STOP) {
+        let stopped = [];
         try {
-          writeFileSync(2, startedLine(file, stopStarted(process.pid, readProcesses())));
+          stopped = stopStarted(process.pid, readProcesses());
         } catch (error) {
           warnOnce(`\njskit test: could not stop the processes ${file} started (${error.code ?? error.message}).\n`);
         }
+        warnOnce(startedLine(file, stopped));
       }
       exit.call(process, 1);
     };
@@ -571,9 +630,11 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
       late = Math.max(0, late - 1);
       settle();
     });
-    // As it begins to exit, this listener first, it marks its record exiting, so the stop from outside still ends it
-    // if its exit listeners never end, its linger bound later; then, unless a stop claimed it first, it records how
-    // long after its last test and after hooks its process ended, for the run's report.
+    // As it begins to exit, after any exit listeners preloaded before this one (--databases' release of its test
+    // database, a NODE_OPTIONS preload) and before the file's own, it marks its record exiting, so the stop from outside
+    // still ends it if its exit never ends, its linger bound later: the file's exit listeners and Node's own work as it
+    // exits, which that stop never cuts short when it writes coverage or a profile (exitWork). Then, unless a stop claimed
+    // it first, it records how long after its last test and after hooks its process ended, for the run's report.
     process.once("exit", () => {
       report(clock());
       if (ended !== null && !stopping && claimStop(directory, key)) record(EXITED_PREFIX, { file, ms: Math.round(clock() - ended) });
@@ -582,6 +643,7 @@ if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles
 }
 
 export {
+  EXIT_TOOK_PREFIX,
   EXITED_PREFIX,
   GRACE_MIN_MS,
   GRACE_MS,

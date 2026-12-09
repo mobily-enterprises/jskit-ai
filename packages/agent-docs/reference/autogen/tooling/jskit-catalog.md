@@ -575,6 +575,7 @@ Exports
 
 ### `scripts/testing/file-stop.mjs`
 Exports
+- `EXIT_TOOK_PREFIX`
 - `EXITED_PREFIX`
 - `GRACE_MIN_MS`
 - `GRACE_MS`
@@ -595,6 +596,7 @@ Local functions
 - `lingeredLine(lingered)`
 - `startedLine(file, stopped)`
 - `claimed(directory, key)`
+- `claimedWhen(directory, key)`
 - `warnOnce(text)`
 - `hasProcfs()`
 - `procStat(text)`
@@ -701,7 +703,7 @@ Local functions
 Exports
 - `BOUNDS_FILE`
 - `FILE_TIMES`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], empty = [] })`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [] })`
 - `fileStop({ bound, recorded })`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`

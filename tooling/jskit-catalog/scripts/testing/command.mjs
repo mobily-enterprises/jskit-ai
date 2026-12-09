@@ -503,6 +503,8 @@ async function runTests(args) {
       interrupted = Boolean(signal);
       if (interrupted) break;
     }
+    // The watch ends, timing the last files' exits, before the report reads its records.
+    stopWatching();
     const times = interrupted
       ? null
       : reportTestTimes({ cwd: process.cwd(), collected, directory: timesDirectory, wallMs: performance.now() - started,
@@ -564,6 +566,7 @@ function reportPoolTimes(groups, wallMs) {
   const stopped = [];
   const lingered = [];
   const exited = [];
+  const exitTook = [];
   const empty = [];
   for (const { group, directory, collected } of groups) {
     const times = recordTestTimes({ cwd: group.cwd, collected, directory });
@@ -579,11 +582,12 @@ function reportPoolTimes(groups, wallMs) {
     stopped.push(...times.stopped.map(named));
     lingered.push(...times.lingered.map(named));
     exited.push(...times.exited.map(named));
+    exitTook.push(...times.exitTook.map(named));
     empty.push(...times.empty.map(name));
   }
   if (Object.keys(files).length === 0 && stopped.length === 0 && lingered.length === 0) return null;
   return checkTestTimes({ bounds: { ...readTestTimeBounds(process.cwd()), files: fileBounds }, files, tests, wallMs, stopped,
-    lingered, exited, empty });
+    lingered, exited, exitTook, empty });
 }
 
 /** All a stream's chunks as one string. */
@@ -710,6 +714,8 @@ async function runTestPool(groups) {
     }
     // An interrupted pool ends with the signal's code, and records no times: its files did not all run.
     if (interruption) return 128 + (os.constants.signals[interruption] ?? 0);
+    // The watch ends, timing the last files' exits, before the report reads its records.
+    stopWatching();
     const times = reportPoolTimes([...runs.values()], performance.now() - started);
     if (times) process.stderr.write(times.report);
     if (times?.overruns.length > 0 || times?.empty.length > 0) exitCode = 1;
