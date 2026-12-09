@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -78,4 +78,68 @@ test("the built bootstrap loads a package's provider without the screens its ./c
   assert.match(code, /screens\.client\.provider-in-boot/);
   assert.doesNotMatch(code, /image-editor-loaded-at-boot/);
   assert.doesNotMatch(code, /SettingsScreen/);
+});
+
+// A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) reuses its build while what the build read is
+// unchanged. The bootstrap is made from the installed JSKIT packages' manifests and the text of their ./client barrels,
+// so a package whose manifest names a client provider for the first time, or whose barrel starts exporting routes,
+// changes it though no file of that package was bundled.
+test("a recording build records the manifest of every installed JSKIT package, bundled or not, and each ./client barrel " +
+  "the bootstrap read", async (t) => {
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "jskit-client-boot-manifests-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFixture(root, {
+    "package.json": {
+      name: "client-boot-manifests-fixture",
+      private: true,
+      type: "module",
+      dependencies: { "@example/screens": "1.0.0", "@example/billing": "1.0.0" }
+    },
+    "index.html": '<script type="module" src="/src/main.js"></script>',
+    "src/main.js": 'import { bootInstalledClientModules } from "virtual:jskit-client-bootstrap";\nglobalThis.bootJskit = bootInstalledClientModules;\n',
+    "node_modules/@example/screens/package.json": {
+      name: "@example/screens",
+      version: "1.0.0",
+      type: "module",
+      exports: {
+        "./client": "./src/client/index.js",
+        "./client/providers/ScreensClientProvider": "./src/client/providers/ScreensClientProvider.js"
+      },
+      jskit: {
+        kind: "runtime",
+        runtime: { client: { providers: [{ entrypoint: "src/client/providers/ScreensClientProvider.js", export: "ScreensClientProvider" }] } }
+      }
+    },
+    "node_modules/@example/screens/src/client/index.js": 'export { ScreensClientProvider } from "./providers/ScreensClientProvider.js";\n',
+    "node_modules/@example/screens/src/client/providers/ScreensClientProvider.js":
+      'export const ScreensClientProvider = Object.freeze({ id: "screens.client.provider", setup() {} });\n',
+    // Server code only: no file of it is bundled.
+    "node_modules/@example/billing/package.json": {
+      name: "@example/billing",
+      version: "1.0.0",
+      type: "module",
+      exports: { ".": "./src/server/index.js" },
+      jskit: { kind: "runtime" }
+    },
+    "node_modules/@example/billing/src/server/index.js": "export const charge = () => 1;\n"
+  });
+  await mkdir(path.join(root, "node_modules", "@jskit-ai"), { recursive: true });
+  await symlink(KERNEL_ROOT, path.join(root, "node_modules", "@jskit-ai", "kernel"), "dir");
+  const modulesFile = path.join(root, "modules.txt");
+
+  process.env.JSKIT_BUILD_MODULES_FILE = modulesFile;
+  try {
+    await buildChunks(root);
+  } finally {
+    delete process.env.JSKIT_BUILD_MODULES_FILE;
+  }
+  const recorded = (await readFile(modulesFile, "utf8")).split("\n");
+  // The bootstrap imports @example/screens' provider by its own subpath, so the barrel it read is no module of the build.
+  for (const file of [
+    "node_modules/@example/screens/package.json",
+    "node_modules/@example/screens/src/client/index.js",
+    "node_modules/@example/billing/package.json"
+  ]) {
+    assert.ok(recorded.includes(path.join(root, file)), file);
+  }
 });

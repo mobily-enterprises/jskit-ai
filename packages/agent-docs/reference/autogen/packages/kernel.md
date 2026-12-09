@@ -645,12 +645,16 @@ Local functions
 - `isPathInsideRoot(rootPath, candidatePath)`
 - `splitSpecifierSuffix(source)`
 - `exportFile(target)`
+- `clientBarrelFile(installedPackage)`
 - `resolveClientBootImports(installedPackage, { packageMetadataUiRoutes, packageMetadataClientProviders })`
 - `resolveClientModulesFromInstalledPackages(installedPackages = [])`
 - `normalizeClientModulePackageMetadataEntries(value)`
 - `normalizeBootProviders(bootImports)`
 - `clientBootSpecifiers(entry)`
 - `resolveClientRuntimeDedupeSpecifiers(userResolveConfig = {})`
+- `noteWatchFiles(context, watchFiles, root)`
+- `pluginNotingWatchFiles(plugin, watchFiles, root)`
+- `flatPlugins(plugins)`
 
 ### `client/vite/index.js`
 Exports

@@ -242,16 +242,22 @@ function exportFile(target) {
 // package's ui routes, a clientRoutes export, or a provider no subpath exports; and when it cannot tell, for a
 // barrel it cannot read, one with export *, or one whose export conditions choose between files. Returns
 // { barrel: true } or the providers.
+// The file a package's ./client export names, or "" when it names none or chooses between files.
+function clientBarrelFile(installedPackage) {
+  const barrelFile = exportFile(normalizeObject(installedPackage.packageJson?.exports)["./client"]);
+  return barrelFile ? path.resolve(installedPackage.packageRoot, barrelFile) : "";
+}
+
 async function resolveClientBootImports(installedPackage, { packageMetadataUiRoutes, packageMetadataClientProviders }) {
   const barrel = Object.freeze({ barrel: true });
   const exportsMap = normalizeObject(installedPackage.packageJson?.exports);
-  const barrelFile = exportFile(exportsMap["./client"]);
+  const barrelFile = clientBarrelFile(installedPackage);
   if (packageMetadataUiRoutes.length > 0 || !barrelFile) {
     return barrel;
   }
   let barrelSource = "";
   try {
-    barrelSource = await readFile(path.resolve(installedPackage.packageRoot, barrelFile), "utf8");
+    barrelSource = await readFile(barrelFile, "utf8");
   } catch {
     return barrel;
   }
@@ -521,8 +527,84 @@ function resolveClientRuntimeDedupeSpecifiers(userResolveConfig = {}) {
 }
 
 // A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) names a file here and reuses its build while the files
-// the build read are unchanged: a build appends the id of every module it read to that file, one per line.
+// the build read are unchanged: a build appends to that file, one per line, the id of every module it read and every
+// file its plugins watched (this.addWatchFile) or emitted from a file of their own (this.emitFile's originalFileName),
+// which are no modules of the build: a style partial an @import or @use pulled into a stylesheet's compile, an asset a
+// stylesheet or the page names, a worker's modules, a ?raw import, and the manifests and ./client barrels the
+// bootstrap module is made from.
 const BUILD_MODULES_VARIABLE = "JSKIT_BUILD_MODULES_FILE";
+// The hooks in which a plugin may call this.addWatchFile: the bundler refuses it once the build's modules are read.
+const WATCH_FILE_HOOKS = Object.freeze([
+  "buildStart",
+  "resolveId",
+  "resolveDynamicImport",
+  "load",
+  "transform",
+  "moduleParsed",
+  "buildEnd"
+]);
+
+const watchFileNoters = new WeakSet();
+
+// Rolldown, Vite 8's bundler, tells no plugin which files the others watch (Rollup's this.getWatchFiles() has no
+// Rolldown counterpart; Rolldown keeps the list in its native bundler), so a recording build gives each hook call's
+// context an addWatchFile that also notes the file, and an emitFile that notes the file an asset was made from: Vite
+// emits an image the page names without watching it. Rolldown makes a context for each hook call. A relative path is
+// the working folder's, an asset's originalFileName Vite's root's.
+function noteWatchFiles(context, watchFiles, root) {
+  const { addWatchFile, emitFile } = context ?? {};
+  if (typeof addWatchFile === "function" && !watchFileNoters.has(addWatchFile)) {
+    const noting = (file) => {
+      watchFiles.add(path.resolve(String(file)));
+      return addWatchFile.call(context, file);
+    };
+    watchFileNoters.add(noting);
+    context.addWatchFile = noting;
+  }
+  if (typeof emitFile === "function" && !watchFileNoters.has(emitFile)) {
+    const noting = (file) => {
+      if (file?.type === "asset" && file.originalFileName) {
+        watchFiles.add(path.resolve(root, String(file.originalFileName)));
+      }
+      return emitFile.call(context, file);
+    };
+    watchFileNoters.add(noting);
+    context.emitFile = noting;
+  }
+}
+
+// The plugin, or a copy of it whose hooks note the files they watch in watchFiles; one with no such hook (a native
+// Rolldown plugin) is kept as it is.
+function pluginNotingWatchFiles(plugin, watchFiles, root) {
+  if (!isRecord(plugin)) {
+    return plugin;
+  }
+  const hooks = {};
+  for (const name of WATCH_FILE_HOOKS) {
+    const hook = plugin[name];
+    const handler = typeof hook === "function" ? hook : hook?.handler;
+    if (typeof handler !== "function") {
+      continue;
+    }
+    const noting = function noteThenRun(...args) {
+      noteWatchFiles(this, watchFiles, root);
+      return handler.apply(this, args);
+    };
+    hooks[name] = typeof hook === "function" ? noting : { ...hook, handler: noting };
+  }
+  return Object.keys(hooks).length > 0
+    ? Object.assign(Object.create(Object.getPrototypeOf(plugin)), plugin, hooks)
+    : plugin;
+}
+
+// The plugins option flattened as Rolldown flattens it: nested arrays and promises, without empty entries.
+async function flatPlugins(plugins) {
+  const resolved = await plugins;
+  if (!Array.isArray(resolved)) {
+    return resolved ? [resolved] : [];
+  }
+  return (await Promise.all(resolved.map(flatPlugins))).flat();
+}
 
 function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   let appRoot = process.cwd();
@@ -530,6 +612,11 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   let localPackages = Object.freeze([]);
   let resolvePackageSpecifier = null;
   let clientScanSpecifiers = [];
+  let isBuild = false;
+  let viteRoot = process.cwd();
+  // What this plugin's builds' plugins watched, for the file JSKIT_BUILD_MODULES_FILE names. Builds that run at once
+  // share it, so each one records the others' too: more than it read, never less.
+  const watchFiles = new Set();
 
   async function config(userConfig = {}) {
     appRoot = process.cwd();
@@ -604,6 +691,8 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   }
 
   async function configResolved(resolvedConfig) {
+    isBuild = resolvedConfig.command === "build";
+    viteRoot = resolvedConfig.root || process.cwd();
     if (hasMutableLocalPackages && resolvedConfig.resolve?.preserveSymlinks === true) {
       throw new Error(
         "JSKIT mutable local packages require Vite real-path resolution. Remove resolve.preserveSymlinks: true."
@@ -638,10 +727,25 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
     resolvedConfig.optimizeDeps.entries = scanEntries;
   }
 
-  function buildEnd(error) {
+  // Last, after every other plugin's options hook: a build that records what it read has each of its plugins note
+  // the files it watches.
+  const options = {
+    order: "post",
+    async handler(inputOptions) {
+      if (!isBuild || !String(process.env[BUILD_MODULES_VARIABLE] || "").trim()) {
+        return null;
+      }
+      const plugins = await flatPlugins(inputOptions.plugins);
+      return { ...inputOptions, plugins: plugins.map((plugin) => pluginNotingWatchFiles(plugin, watchFiles, viteRoot)) };
+    }
+  };
+
+  // As the build's output starts: every module is read by then, and every file a plugin watches is watched.
+  function renderStart() {
     const modulesFile = String(process.env[BUILD_MODULES_VARIABLE] || "").trim();
-    if (modulesFile && !error) {
-      appendFileSync(modulesFile, [...this.getModuleIds()].map((id) => `${id}\n`).join(""));
+    if (modulesFile) {
+      const read = new Set([...this.getModuleIds(), ...watchFiles]);
+      appendFileSync(modulesFile, [...read].map((id) => `${id}\n`).join(""));
     }
   }
 
@@ -674,6 +778,18 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
     }
 
     const installedPackages = await discoverInstalledPackages({ appRoot });
+    if (isBuild) {
+      // The bootstrap is made from these manifests' jskit metadata and from the text of each ./client barrel, which
+      // decides whether it imports the barrel or only the providers: a package whose manifest names a client provider
+      // for the first time, or whose barrel starts exporting routes, changes it, though no file of it was bundled.
+      for (const installedPackage of installedPackages) {
+        this.addWatchFile(installedPackage.manifestPath);
+        const barrelFile = clientBarrelFile(installedPackage);
+        if (barrelFile) {
+          this.addWatchFile(barrelFile);
+        }
+      }
+    }
     return createVirtualModuleSource(
       await resolveClientModulesFromInstalledPackages(installedPackages),
       resolveLocalePackageIds(installedPackages)
@@ -686,9 +802,10 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
     enforce: "pre",
     config,
     configResolved,
+    options,
     resolveId,
     load,
-    buildEnd,
+    renderStart,
     generateBundle: {
       // After Vite emits the pages. A build whose pages would put Vuetify's layers out of order fails here, instead
       // of shipping buttons and fields that lost their type.
