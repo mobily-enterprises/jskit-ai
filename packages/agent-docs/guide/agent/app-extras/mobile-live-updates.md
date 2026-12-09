@@ -21,6 +21,9 @@ npm run db:migrate
 npx cap sync
 ```
 
+`jskit add` puts the JSKIT packages in `package.json` at the application's catalog version and installs them
+([Add a JSKIT package](/guide/app-setup/upgrading-jskit#add-a-jskit-package)).
+
 The migration creates two `system`-owned tables: `mobile_bundles` (each published bundle, per channel and version,
 with its signed manifest, where its zip is kept, `active` or `withdrawn`, and how many devices reported it applied or
 failed) and `mobile_bundle_channels` (a channel's pinned version and whether it is paused). Zips are kept through

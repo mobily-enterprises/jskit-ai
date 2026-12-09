@@ -479,8 +479,8 @@ Exports
 - `collectLockInstallations(packageLock = {})`
 - `discoverProjectManifests`
 - `normalizeCatalog(catalog = {})`
-- `planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [] } = {})`
-- `updateProject({ projectRoot = process.cwd(), catalog, install = true, installProject = runNpmInstall, additionalManifests: givenManifests = [] } = {})`
+- `planProjectUpdate({ projectRoot = process.cwd(), catalog, additionalManifests: givenManifests = [], addPackageIds = [] } = {})`
+- `updateProject({ projectRoot = process.cwd(), catalog, install = true, installProject = runNpmInstall, additionalManifests: givenManifests = [], addPackageIds = [] } = {})`
 Local functions
 - `singleCopyDependencies(catalogPackages)`
 - `requiredSingleCopies(normalizedCatalog, packageIds)`
