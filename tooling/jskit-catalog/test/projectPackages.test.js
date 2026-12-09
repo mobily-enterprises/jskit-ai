@@ -1357,3 +1357,108 @@ test("CLI forwards repeated explicit manifests and rejects a missing path", () =
     ["private/a/package.json", "private/b/package.json"]);
   assert.throws(() => parseArgs(["update", "--manifest", "--root", "/tmp"]), /requires a package.json path/u);
 });
+
+test("jskit add puts each missing JSKIT package in the root's dependencies at the catalog's version and leaves one declared anywhere", async () => {
+  await withProject(async (projectRoot) => {
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app",
+      private: true,
+      dependencies: { vue: "^3.5.0" },
+      devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9", "@jskit-ai/shell-web": "0.1.4" }
+    });
+
+    const result = await updateProject({
+      projectRoot,
+      catalog: CATALOG,
+      install: false,
+      addPackageIds: ["@jskit-ai/assistant-runtime", "@jskit-ai/shell-web"]
+    });
+
+    const manifest = await readJson(path.join(projectRoot, "package.json"));
+    assert.deepEqual(manifest.dependencies, { vue: "^3.5.0", "@jskit-ai/assistant-runtime": "0.1.7" });
+    assert.deepEqual(manifest.devDependencies, { "@jskit-ai/jskit-catalog": "0.1.9", "@jskit-ai/shell-web": "0.1.4" });
+    assert.deepEqual(result.addedPackages, [{ packageId: "@jskit-ai/assistant-runtime", version: "0.1.7" }]);
+    assert.deepEqual(result.changedFiles, ["package.json"]);
+  });
+});
+
+test("jskit add refuses a package the catalog lacks, a retired one and one outside JSKIT, before changing any manifest", async () => {
+  await withProject(async (projectRoot) => {
+    const manifestPath = path.join(projectRoot, "package.json");
+    await writeJson(manifestPath, { name: "example-app", private: true, dependencies: { "@jskit-ai/shell-web": "0.1.2" } });
+    const before = await readFile(manifestPath, "utf8");
+
+    await assert.rejects(
+      updateProject({ projectRoot, catalog: CATALOG, install: false, addPackageIds: ["@jskit-ai/not-in-catalog"] }),
+      /Cannot add JSKIT packages missing from the coordinated catalog: @jskit-ai\/not-in-catalog\./u
+    );
+    await assert.rejects(
+      updateProject({ projectRoot, catalog: CATALOG, install: false, addPackageIds: ["@jskit-ai/json-rest-api-core"] }),
+      /@jskit-ai\/json-rest-api-core was retired: @jskit-ai\/resource-runtime replaced it\./u
+    );
+    await assert.rejects(
+      updateProject({ projectRoot, catalog: CATALOG, install: false, addPackageIds: ["vue"] }),
+      /jskit add adds JSKIT packages only \(@jskit-ai\/\.\.\.\): vue; install others with npm install\./u
+    );
+    assert.equal(await readFile(manifestPath, "utf8"), before);
+  });
+});
+
+test("a jskit add whose install fails leaves package.json as it was, without the added package", async () => {
+  await withProject(async (projectRoot) => {
+    const manifestPath = path.join(projectRoot, "package.json");
+    await writeJson(manifestPath, {
+      name: "example-app",
+      private: true,
+      devDependencies: { "@jskit-ai/jskit-catalog": "0.1.9" }
+    });
+    const before = await readFile(manifestPath, "utf8");
+
+    await assert.rejects(
+      updateProject({
+        projectRoot,
+        catalog: CATALOG,
+        addPackageIds: ["@jskit-ai/assistant-runtime"],
+        async installProject() {
+          throw new Error("npm install failed");
+        }
+      }),
+      /npm install failed/u
+    );
+    assert.equal(await readFile(manifestPath, "utf8"), before);
+  });
+});
+
+test("jskit CLI parses add with its packages and refuses add without one", () => {
+  assert.deepEqual(parseArgs(["add", "@jskit-ai/push-core", "@jskit-ai/push-web", "--root", "/tmp/example", "--no-install"]), {
+    command: "add",
+    packageIds: ["@jskit-ai/push-core", "@jskit-ai/push-web"],
+    projectRoot: path.resolve("/tmp/example"),
+    install: false
+  });
+  assert.throws(() => parseArgs(["add"]), /jskit add needs one or more JSKIT packages, such as @jskit-ai\/push-core\./u);
+  assert.throws(() => parseArgs(["add", "@jskit-ai/push-core", "--manifest", "a/package.json"]), /only valid with jskit update and jskit check/u);
+});
+
+test("jskit CLI adds a package at the bundled catalog's version through its npm-style executable symlink", async () => {
+  await withProject(async (projectRoot) => {
+    const executablePath = path.join(projectRoot, "jskit");
+    await symlink(new URL("../scripts/jskit.mjs", import.meta.url), executablePath);
+    const catalog = await readJson(new URL("../catalog/packages.json", import.meta.url));
+    const versions = catalog.release.packages;
+    await writeJson(path.join(projectRoot, "package.json"), {
+      name: "example-app",
+      private: true,
+      dependencies: { "@jskit-ai/kernel": versions["@jskit-ai/kernel"] },
+      devDependencies: { "@jskit-ai/jskit-catalog": versions["@jskit-ai/jskit-catalog"] }
+    });
+
+    const { stdout } = await execFileAsync(executablePath, ["add", "@jskit-ai/push-core", "--root", projectRoot, "--no-install"]);
+    const manifest = await readJson(path.join(projectRoot, "package.json"));
+
+    assert.equal(manifest.dependencies["@jskit-ai/push-core"], versions["@jskit-ai/push-core"]);
+    assert.equal(manifest.dependencies["@jskit-ai/kernel"], versions["@jskit-ai/kernel"]);
+    assert.match(stdout, new RegExp(`^Added @jskit-ai/push-core ${versions["@jskit-ai/push-core"].replaceAll(".", "\\.")} to package\\.json\\.$`, "mu"));
+    assert.match(stdout, /Skipped npm install; run it before jskit check\./u);
+  });
+});
