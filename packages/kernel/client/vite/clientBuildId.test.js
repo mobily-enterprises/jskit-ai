@@ -70,14 +70,17 @@ test("every built page names its build, which changes exactly when the built cod
 
 // A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) reuses its build while the files the build read are
 // unchanged, so a server-only edit does not rebuild it.
-test("a build appends every module it read to the file JSKIT_BUILD_MODULES_FILE names, and none it did not import", async (t) => {
+test("a build appends every module it read and every file its plugins watched to the file JSKIT_BUILD_MODULES_FILE names, " +
+  "and none it did not import", async (t) => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "jskit-client-build-modules-")));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFixture(root, {
     "package.json": JSON.stringify({ name: "client-build-modules-fixture", private: true, type: "module" }),
     "index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
     "src/main.js": 'import "./main.css"; document.body.onclick = () => import("./page.js").then((page) => page.show());',
-    "src/main.css": "body { color: black; }",
+    // The partial is read inside main.css's compile, so it is no module of the build: Vite's CSS plugin watches it.
+    "src/main.css": '@import "./partials/_tokens.css"; body { color: black; }',
+    "src/partials/_tokens.css": ":root { --gutter: 17px; }",
     "src/page.js": 'export const show = () => console.log("page");',
     "src/server.js": "export const serverOnly = true;"
   });
@@ -94,7 +97,7 @@ test("a build appends every module it read to the file JSKIT_BUILD_MODULES_FILE 
     delete process.env.JSKIT_BUILD_MODULES_FILE;
   }
   const files = (await readFile(modulesFile, "utf8")).split("\n").filter(Boolean).map((id) => id.split("?")[0]);
-  for (const file of ["src/main.js", "src/main.css", "src/page.js"]) {
+  for (const file of ["src/main.js", "src/main.css", "src/page.js", "src/partials/_tokens.css"]) {
     assert.equal(files.filter((recorded) => recorded === path.join(root, file)).length, 2, file);
   }
   assert.equal(files.includes(path.join(root, "src/server.js")), false);

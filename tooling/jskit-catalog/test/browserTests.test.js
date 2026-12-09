@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, unlink, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { createRequire } from "node:module";
 import net from "node:net";
@@ -21,17 +21,51 @@ const SERVERS = fileURLToPath(new URL("../scripts/browser-test-servers.mjs", imp
 const TIMES_REPORTER = fileURLToPath(new URL("../scripts/browser-test-times.mjs", import.meta.url));
 const JSKIT = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
 
+async function writeFiles(root, files) {
+  for (const [file, content] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(root, file)), { recursive: true });
+    await writeFile(path.join(root, file), typeof content === "string" ? content : `${JSON.stringify(content, null, 2)}\n`);
+  }
+}
+
 async function withProject(files, run) {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-tests-"));
   try {
-    for (const [file, content] of Object.entries(files)) {
-      await mkdir(path.dirname(path.join(root, file)), { recursive: true });
-      await writeFile(path.join(root, file), typeof content === "string" ? content : `${JSON.stringify(content, null, 2)}\n`);
-    }
+    await writeFiles(root, files);
     await run(root);
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+// The app's `vite build`, in this process, with the JSKIT plugin every app's Vite config has.
+async function viteBuildHere(appRoot, environment) {
+  const [previousDirectory, nodeEnv] = [process.cwd(), process.env.NODE_ENV];
+  Object.assign(process.env, environment);
+  process.chdir(appRoot);
+  try {
+    await viteBuild({ root: appRoot, configFile: false, logLevel: "silent", plugins: [createJskitClientBootstrapPlugin()] });
+  } finally {
+    process.chdir(previousDirectory);
+    for (const name of Object.keys(environment)) delete process.env[name];
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+  }
+}
+
+// Whether a browser run builds the frontend again. File times come from a coarse clock, a tick of a few milliseconds:
+// an edit in the tick a build starts in counts as made while it ran.
+async function rebuilds(appRoot, run) {
+  // jskit-test: fixed-wait - a tick of the file system's coarse clock, so an edit falls before or after a build
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  return (await buildFrontend({ appRoot, run })).built;
+}
+
+// The built frontend's files with that extension, as one text.
+async function builtFiles(appRoot, extension) {
+  const assets = path.join(appRoot, "dist", "assets");
+  const names = (await readdir(assets)).filter((name) => name.endsWith(extension));
+  return (await Promise.all(names.map((name) => readFile(path.join(assets, name), "utf8")))).join("\n");
 }
 
 test("each local worker reaches its own server's port, and the run is bounded and reports its slowest tests", () => {
@@ -304,38 +338,23 @@ test("the frontend build is keyed on what it read: a server-only edit reuses it;
     }, async (root) => {
       let builds = 0;
       let duringBuild = null;
-      // The app's `vite build`, in this process, with the JSKIT plugin every app's Vite config has.
       const run = async (command, appRoot, environment) => {
         builds += 1;
-        const [previousDirectory, nodeEnv] = [process.cwd(), process.env.NODE_ENV];
-        Object.assign(process.env, environment);
-        process.chdir(appRoot);
         try {
-          await viteBuild({ root: appRoot, configFile: false, logLevel: "silent", plugins: [createJskitClientBootstrapPlugin()] });
+          await viteBuildHere(appRoot, environment);
           await duringBuild?.();
         } finally {
           duringBuild = null;
-          process.chdir(previousDirectory);
-          for (const name of Object.keys(environment)) delete process.env[name];
-          if (nodeEnv === undefined) delete process.env.NODE_ENV;
-          else process.env.NODE_ENV = nodeEnv;
         }
       };
-      const rebuilds = async () => {
-        // File times come from a coarse clock, a tick of a few milliseconds: an edit in the tick a build starts in counts
-        // as made while it ran.
-        // jskit-test: fixed-wait - a tick of the file system's coarse clock, so an edit falls before or after a build
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        return (await buildFrontend({ appRoot: root, run })).built;
-      };
-      assert.equal(await rebuilds(), true);
-      assert.equal(await rebuilds(), false);
+      assert.equal(await rebuilds(root, run), true);
+      assert.equal(await rebuilds(root, run), false);
       for (const [file, content] of [
         ["packages/billing/src/server/charge.js", "export const charge = () => 2;\n"],
         ["packages/billing/src/server/refund.js", "export const refund = () => 1;\n"]
       ]) {
         await writeFile(path.join(root, file), content);
-        assert.equal(await rebuilds(), false, `${file} is server code`);
+        assert.equal(await rebuilds(root, run), false, `${file} is server code`);
       }
       for (const [file, content] of [
         ["packages/billing/src/client/badge.js", 'export const badge = "due";\n'],
@@ -344,24 +363,106 @@ test("the frontend build is keyed on what it read: a server-only edit reuses it;
         ["packages/billing/package.json", '{ "name": "@local/billing", "private": true, "type": "module", "sideEffects": false }\n']
       ]) {
         await writeFile(path.join(root, file), content);
-        assert.equal(await rebuilds(), true, `${file} is read by the build, or sits beside what it read`);
+        assert.equal(await rebuilds(root, run), true, `${file} is read by the build, or sits beside what it read`);
       }
-      const assets = path.join(root, "dist", "assets");
-      const bundle = async () => (await Promise.all((await readdir(assets)).filter((name) => name.endsWith(".js"))
-        .map((name) => readFile(path.join(assets, name), "utf8")))).join("\n");
-      assert.match(await bundle(), /about/u, "the new page is in the build");
+      assert.match(await builtFiles(root, ".js"), /about/u, "the new page is in the build");
 
       // An edit that lands while the build runs, after it read the file: that build holds the old code, so the next run
       // builds again, with the edit.
       const badge = path.join(root, "packages/billing/src/client/badge.js");
       await writeFile(badge, 'export const badge = "overdue";\n');
       duringBuild = () => writeFile(badge, 'export const badge = "refunded";\n');
-      assert.equal(await rebuilds(), true);
-      assert.match(await bundle(), /overdue/u);
-      assert.equal(await rebuilds(), true, "a build an edit landed in is not reused");
-      assert.match(await bundle(), /refunded/u);
-      assert.equal(await rebuilds(), false);
+      assert.equal(await rebuilds(root, run), true);
+      assert.match(await builtFiles(root, ".js"), /overdue/u);
+      assert.equal(await rebuilds(root, run), true, "a build an edit landed in is not reused");
+      assert.match(await builtFiles(root, ".js"), /refunded/u);
+      assert.equal(await rebuilds(root, run), false);
       assert.equal(builds, 7);
+    });
+  });
+
+test("a style partial a stylesheet pulls in is a build input, though no module of the build is in its folder", async () => {
+  await withProject({
+    "package.json": { name: "app", private: true, type: "module" },
+    "index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
+    "src/main.js": 'import "./styles/main.css";\n',
+    // As Sass's @use or @import pulls in styles/_tokens.scss: Vite's CSS plugin reads each file a stylesheet pulls in, a
+    // preprocessor's or a plain @import's alike, inside that stylesheet's compile, so none of them is a module.
+    "src/styles/main.css": '@import "./partials/_tokens.css";\nbody { margin: var(--gutter); }\n',
+    "src/styles/partials/_tokens.css": ":root { --gutter: 17px; }\n",
+    "src/server/charge.js": "export const charge = () => 1;\n"
+  }, async (root) => {
+    const run = (command, appRoot, environment) => viteBuildHere(appRoot, environment);
+    assert.equal(await rebuilds(root, run), true);
+    const steps = [
+      ["unchanged", null, false],
+      ["a server-only edit", ["src/server/charge.js", "export const charge = () => 2;\n"], false],
+      ["an edit to the partial alone", ["src/styles/partials/_tokens.css", ":root { --gutter: 23px; }\n"], true],
+      ["unchanged", null, false]
+    ];
+    const decisions = [];
+    for (const [step, edit] of steps) {
+      if (edit) await writeFile(path.join(root, edit[0]), edit[1]);
+      decisions.push([step, await rebuilds(root, run)]);
+    }
+    assert.deepEqual(decisions, steps.map(([step, , rebuilt]) => [step, rebuilt]));
+    assert.match(await builtFiles(root, ".css"), /--gutter:\s*23px/u);
+  });
+});
+
+test("a bundled package's real path and manifest are build inputs: linking it to another copy, putting an installed copy " +
+  "back or editing its manifest rebuilds; an edit to its file rebuilds, a server-only package beside it does not",
+  async () => {
+    const widget = (value, entry = "./index.js") => ({
+      "package.json": { name: "@acme/widget", private: true, type: "module", exports: entry },
+      "index.js": `export const widget = "${value}";\n`
+    });
+    const files = {
+      "app/package.json": { name: "app", private: true, type: "module" },
+      "app/index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
+      "app/src/main.js": 'import { widget } from "@acme/widget";\ndocument.body.textContent = widget;\n'
+    };
+    // Two copies of the package beside the app, as a host links a connected checkout of a package into an app's
+    // node_modules, or npm link does.
+    for (const [checkout, value] of [["checkout-a", "widget-a"], ["checkout-b", "widget-b"]]) {
+      for (const [file, content] of Object.entries(widget(value))) files[`${checkout}/widget/${file}`] = content;
+    }
+    await withProject(files, async (projects) => {
+      const root = path.join(projects, "app");
+      const installed = path.join(root, "node_modules", "@acme", "widget");
+      await mkdir(path.dirname(installed), { recursive: true });
+      await symlink(path.join(projects, "checkout-a", "widget"), installed, "dir");
+      const run = (command, appRoot, environment) => viteBuildHere(appRoot, environment);
+      const bundled = async () => (await builtFiles(root, ".js")).match(/widget-[a-z0-9]+/u)?.[0];
+      assert.equal(await rebuilds(root, run), true);
+      assert.equal(await rebuilds(root, run), false);
+      const steps = [
+        ["an edit to the linked package's file", true, "widget-a2",
+          () => writeFile(path.join(projects, "checkout-a", "widget", "index.js"), 'export const widget = "widget-a2";\n')],
+        ["a server-only package beside it in the checkout", false, "widget-a2",
+          () => writeFiles(path.join(projects, "checkout-a", "notify"), {
+            "package.json": { name: "@acme/notify", private: true, type: "module" },
+            "index.js": "export const notify = () => 1;\n"
+          })],
+        ["linked to another copy", true, "widget-b", async () => {
+          await unlink(installed);
+          await symlink(path.join(projects, "checkout-b", "widget"), installed, "dir");
+        }],
+        ["unchanged", false, "widget-b", null],
+        ["an installed copy put back in its place", true, "widget-npm", async () => {
+          await unlink(installed);
+          await writeFiles(installed, { ...widget("widget-npm"), "next.js": 'export const widget = "widget-next";\n' });
+        }],
+        ["the installed copy's manifest names another entry", true, "widget-next",
+          () => writeFiles(installed, { "package.json": widget("", "./next.js")["package.json"] })],
+        ["unchanged", false, "widget-next", null]
+      ];
+      const decisions = [];
+      for (const [step, , , edit] of steps) {
+        await edit?.();
+        decisions.push([step, await rebuilds(root, run), await bundled()]);
+      }
+      assert.deepEqual(decisions, steps.map(([step, rebuilt, widgetValue]) => [step, rebuilt, widgetValue]));
     });
   });
 
