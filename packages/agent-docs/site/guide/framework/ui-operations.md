@@ -155,25 +155,30 @@ JSKIT's `genesis/stack.md` declares it as its `test-app` target, with `jskit
 browser-test-server`, as an app does.
 
 The build and the snapshot are reused while their sources are unchanged, so a
-focused check after an edit to a test never rebuilds them, not even after
-`npm ci`: the record of the last build lives in the user's cache folder
-(`$XDG_CACHE_HOME` when it is absolute, else `~/.cache`, under
-`jskit/browser-test-builds/`), not in `node_modules`. When in doubt, the run
-builds. The build's inputs, each by its contents, are every file of the app,
-server code and root dotfiles such as `.browserslistrc` included, but its
-tests (`tests/`, `test/`, `__tests__/`, `e2e/`, Playwright's `testDir`, and
-`*.test.*`, `*.spec.*` and `*.vitest.*` files), its output folder, generated
-folders and caches, `*.log` and `*.d.ts` files, Git checkouts inside it and
-notes at its root. In a Git checkout, files Git ignores are left out too, such
-as uploads the app's servers store while tests run. Then come every file the
-build recorded reading wherever it is (its modules, the files its Vite config
-imports, the source files of the assets it emits), the `.env` files and the
-public folder Vite reads, the installed packages and every file of a package
-linked into `node_modules` from outside it, the build command, Node's
-version, every variable with Vite's env prefix (`VITE_`) and each variable its
-Vite config names, or every variable when the config reads one by a computed
-name. A build that records nothing, or leaves files in its output folder it
-did not record, is keyed on every file of the app. Every file it left in
+focused check after an edit to a test, or to server code the client never
+imports, never rebuilds them, not even after `npm ci`: the record of the last
+build lives in the user's cache folder (`$XDG_CACHE_HOME` when it is
+absolute, else `~/.cache`, under `jskit/browser-test-builds/`), not in
+`node_modules`. The build's inputs,
+each by its contents, are what it read: its modules, the files its Vite config
+imports and the source files of the assets it emits, which
+`createJskitClientBootstrapPlugin()` in the app's Vite config records, and
+every file its Node processes read through `node:fs`, inside the app or
+outside it, such as a style sheet's `@import` or Sass partial, a small asset
+Vite inlines from `url()` or a locale file a plugin loads (npm's own reads are
+left out); the names in each folder holding one of them
+and in each parent folder up to the app's root, so an added file counts, with
+those folders' `package.json`, `tsconfig.json` and `jsconfig.json`. With them
+come every file at the app's root but other dotfiles and notes (`index.html`,
+`vite.config.*`, `package.json`, `package-lock.json`, the `.env` files), every
+file of Vite's public folder, the installed packages, every file of a package
+linked into `node_modules` from outside it, `patches/`, the build command,
+Node's version, every variable with Vite's env prefix (`VITE_`) and each
+upper-case name in its Vite config, or every variable when the config reads
+one by a computed name. Files Git ignores are inputs only when the build read
+them. A file that only a native tool reads, outside Node, is not seen. A build that records no modules, or leaves files in its output
+folder it did not record, is keyed on every source file (`src/`, `packages/`,
+`shared/`, `config/`, `node_modules/@jskit-ai/`). Every file it left in
 `dist/` must still be the one it made, and a build during which an input
 changed is not kept. A run that builds says why, such as `Frontend built in
 15.4s, as src/pages/home.vue changed since its last build.` After a change to

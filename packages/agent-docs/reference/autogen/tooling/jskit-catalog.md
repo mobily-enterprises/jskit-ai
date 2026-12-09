@@ -25,37 +25,48 @@ Local functions
 - `catalogBlock()`
 - `locateBlock(text)`
 
+### `scripts/browser-test-build-reads.mjs`
+Exports
+- None
+Local functions
+- `noted(absolute)`
+- `isNpm(script)`
+- `pathOf(target)`
+- `reads(flags)`
+
 ### `scripts/browser-test-build.mjs`
 Exports
-- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot(), testDir = "" } = {})`
+- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot() } = {})`
+- `stopFrontendBuild()`
 Local functions
 - `seconds(since)`
 - `sha256(content)`
 - `twoDigits(value)`
 - `localTime(time)`
-- `inside(folder, relative)`
 - `outsideRoot(relative)`
+- `inNodeModules(relative)`
 - `defaultCacheRoot(env = process.env)`
 - `recordFile(appRoot, cacheRoot)`
+- `contentsDigest(absolute, salt)`
 - `filesUnder(folder)`
 - `outputDigest(appRoot, outDir)`
-- `gitFiles(realRoot)`
-- `leftOut(relative, isDirectory, rules)`
-- `walkFiles(realRoot, relative, rules, onFile, { shallow = false, seen = new Set() } = {})`
 - `linkedPackages(realRoot)`
 - `configVariables(realRoot, configFiles)`
-- `buildFingerprint(appRoot, build, { read = null, complete = false, outDir = DEFAULT_OUTPUT, testDirs = [], env = { ...process.env, NODE_ENV: "production" }, during = null } = {})`
-- `changedWhileBuilding(appRoot, before, after)`
+- `listedFolders(realRoot, read)`
+- `buildFingerprint(appRoot, build, { salt, read = null, env = { ...process.env, NODE_ENV: "production" }, during = null })`
+- `changedWhileBuilding(before, after)`
 - `inputName(key)`
 - `changedInputs(recorded = {}, current = {})`
 - `readModules(appRoot, modulesFile)`
 - `outputRecorded(appRoot, read, outDir)`
+- `buildRuns(child)`
 - `runToCompletion(command, appRoot, environment = {})`
 - `lastBuild(record)`
 - `writeRecord(record, contents)`
-- `isRunning(pid)`
+- `processState(pid)`
+- `takeOver(lock, stale)`
 - `lockBuild(lock)`
-- `currentBuild(appRoot, build, record, testDirs)`
+- `currentBuild(appRoot, build, record)`
 
 ### `scripts/browser-test-server.mjs`
 Exports
