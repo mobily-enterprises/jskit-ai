@@ -19,8 +19,15 @@
 //   to the workspace counts; and every file of each package linked into one of those node_modules folders from outside
 //   it and outside the app (npm link, file: dependencies, workspace packages), keyed as the app is, but its own
 //   node_modules and .git;
-// - every environment variable but those a shell, a terminal, npm or this harness sets differently from one run to the
-//   next (VOLATILE_VARIABLE below), with NODE_ENV=production, which the build runs with;
+// - the environment variables the build can be seen to read: those Vite exposes to the app (VITE_, and its envPrefix),
+//   the few that change what tools build (BUILD_VARIABLES below), and each variable, or prefix, the Vite config and the
+//   files it imports name, following
+//   its imports into the packages linked into node_modules (process.env.APP_BASE, an upper-case string such as
+//   "APP_BASE", or, ending in _, "APP_"; loadEnv(mode, root, "APP_") and envPrefix: "APP" give prefixes); when
+//   one of those files reads the environment by a computed name (process.env[name], { ...process.env },
+//   loadEnv(mode, root, "")), every variable but those a shell, a terminal, npm, Playwright or this harness sets anew
+//   each run (VOLATILE_VARIABLE below). A variable read only inside an installed package, not linked, is not seen
+//   unless it is one of BUILD_VARIABLES. The build runs with NODE_ENV=production;
 // - the build command, and the version of the Node the build command runs.
 //
 // So an edit to a test reuses the build; an edit to anything else, server code included, rebuilds it. The key is taken
@@ -37,6 +44,7 @@ import {
   closeSync, existsSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync,
   realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync
 } from "node:fs";
+import { isBuiltin } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
@@ -65,6 +73,24 @@ const SETTINGS_VARIABLE = "JSKIT_BROWSER_TESTS";
 // file): never build inputs.
 const VOLATILE_VARIABLE = new RegExp("^(?:PWD|OLDPWD|SHLVL|_|COLUMNS|LINES|TERM.*|npm_.*|BROWSERSLIST_IGNORE_OLD_DATA|" +
   "JSKIT_BROWSER_TESTS.*|JSKIT_BUILD_MODULES_FILE|PLAYWRIGHT_PORT|PLAYWRIGHT_WORKERS)$", "u");
+// Read by the tools a build runs, and so inputs whatever the app's own files say: NODE_ENV (production, as the build
+// runs), APP_ENV (@jskit-ai/kernel's client build reads it), BABEL_ENV and Browserslist's (which browsers to build for).
+const BUILD_VARIABLES = Object.freeze(["NODE_ENV", "APP_ENV", "BABEL_ENV", "BROWSERSLIST", "BROWSERSLIST_ENV", "BROWSERSLIST_CONFIG"]);
+const VITE_CONFIGS = Object.freeze(["vite.config.js", "vite.config.mjs", "vite.config.cjs", "vite.config.ts", "vite.config.mts",
+  "vite.config.cts"]);
+const SCRIPT_EXTENSIONS = Object.freeze([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts", ".jsx", ".tsx"]);
+// What a file imports: from "x", import "x", import("x"), require("x").
+const SPECIFIER = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["'`]([^"'`\s]+)["'`]/gu;
+// process.env.NAME, process.env["NAME"].
+const ENV_MEMBER = /\bprocess\.env\s*(?:\.\s*([A-Za-z_$][\w$]*)|\[\s*["'`]([^"'`]+)["'`]\s*\])/gu;
+// process.env read whole or by a computed name: process.env[name], { ...process.env }, Object.entries(process.env).
+const ENV_COMPUTED = /\bprocess\.env\b(?!\s*(?:\.\s*[A-Za-z_$]|\[\s*["'`][^"'`]*["'`]\s*\]))/u;
+// An upper-case string: a variable's name, and, ending in _, the prefix of the variables it names ("APP_").
+const UPPER_CASE_STRING = /["'`]([A-Z][A-Z0-9_]*)["'`]/gu;
+// loadEnv(mode, root, prefixes): its arguments, up to the call's closing parenthesis.
+const LOAD_ENV = /\bloadEnv\s*\(((?:[^()]|\([^()]*\))*)\)/gu;
+// Vite's envPrefix setting: a string, or an array of them.
+const ENV_PREFIX = /\benvPrefix\s*:\s*(\[[^\]]*\]|["'`][^"'`]*["'`]|[^,}\n]+)/gu;
 // What each package manager writes into node_modules about what it installed.
 const INSTALLED_RECORDS = Object.freeze([".package-lock.json", ".modules.yaml", ".yarn-state.yml", ".yarn-integrity"]);
 const TEST_FILE = /(?:^|[/\\])__tests__(?:[/\\]|$)|\.(?:test|spec)\.[^/\\]+$/u;
@@ -175,8 +201,9 @@ function workTree(folder) {
  * @param {string} [options.cacheRoot] the user's cache folder, whose record is no input
  * @param {Record<string, string | undefined>} [options.env] the launcher's environment, which the build runs with
  * @returns {{ inputs: string, entries: Record<string, string>, digests: Map<string, string>, bundledOnly: Set<string>,
- *   testFolders: string[] }} bundledOnly: the inputs that are inputs only because the build bundled them; testFolders: the
- *   test folders left out
+ *   testFolders: string[], everyVariable: string }} bundledOnly: the inputs that are inputs only because the build bundled
+ *   them; testFolders: the test folders left out; everyVariable: the file that reads the environment by a computed
+ *   name, which makes every variable an input, or ""
  */
 function buildFingerprint(appRoot, build, {
   salt, modules = [], testDirs = [], outputDirs = ["test-results"], cacheRoot = "", env = process.env
@@ -359,7 +386,11 @@ function buildFingerprint(appRoot, build, {
   }
   const node = spawnSync("node", ["--version"], { cwd: realRoot, env: buildEnv, encoding: "utf8", timeout: 30_000 });
   digests.set(">node", salted(node.status === 0 ? node.stdout.trim() : `(no node: ${node.error?.code || node.status})`));
-  for (const name of Object.keys(buildEnv).sort()) digests.set(`$${name}`, salted(`=${buildEnv[name]}`));
+  const read = environmentRead(realRoot);
+  const counts = (name) => read.everyVariable || read.names.has(name) || [...read.prefixes].some((prefix) => name.startsWith(prefix));
+  for (const name of Object.keys(buildEnv).sort()) {
+    if (counts(name)) digests.set(`$${name}`, salted(`=${buildEnv[name]}`));
+  }
 
   keyTree(realRoot);
   if (workTreeOf(realRoot)) keyEnvFiles();
@@ -389,7 +420,132 @@ function buildFingerprint(appRoot, build, {
     hash.update(`${key}\0${digests.get(key)}\n`);
     entries[key] = digests.get(key).slice(0, 16);
   }
-  return { inputs: hash.digest("hex"), entries, digests, bundledOnly, testFolders };
+  return { inputs: hash.digest("hex"), entries, digests, bundledOnly, testFolders, everyVariable: read.everyVariable };
+}
+
+/**
+ * The environment variables the build can be seen to read (see the top of this file): names and prefixes, or, in
+ * everyVariable, the file that reads the environment by a computed name, relative to the app.
+ */
+function environmentRead(realRoot) {
+  const names = new Set(BUILD_VARIABLES);
+  const prefixes = new Set(["VITE_"]);
+  let everyVariable = "";
+  const seen = new Set();
+  const visit = (file) => {
+    if (!file || seen.has(file)) return;
+    seen.add(file);
+    let text;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      return;
+    }
+    if (!everyVariable && ENV_COMPUTED.test(text)) everyVariable = path.relative(realRoot, file);
+    for (const [, member, quoted] of text.matchAll(ENV_MEMBER)) names.add(member || quoted);
+    for (const [, name] of text.matchAll(UPPER_CASE_STRING)) {
+      names.add(name);
+      if (name.endsWith("_")) prefixes.add(name);
+    }
+    // Prefixes as written: strings only; an empty one, or one computed, reads every variable.
+    const prefixesOf = (written) => {
+      const literals = [...written.matchAll(/["'`]([^"'`]*)["'`]/gu)].map(([, value]) => value);
+      const onlyLiterals = written.replace(/["'`][^"'`]*["'`]/gu, "").replace(/[\s,[\]]/gu, "") === "";
+      if (!onlyLiterals || literals.length === 0 || literals.includes("")) {
+        if (!everyVariable) everyVariable = path.relative(realRoot, file);
+        return;
+      }
+      for (const literal of literals) prefixes.add(literal);
+    };
+    for (const [, args] of text.matchAll(LOAD_ENV)) {
+      const prefix = topLevelArguments(args)[2];
+      if (prefix !== undefined) prefixesOf(prefix);
+    }
+    for (const [, written] of text.matchAll(ENV_PREFIX)) prefixesOf(written);
+    for (const [, specifier] of text.matchAll(SPECIFIER)) visit(importedFile(specifier, path.dirname(file)));
+  };
+  for (const name of VITE_CONFIGS) visit(path.join(realRoot, name));
+  return { names, prefixes, everyVariable };
+}
+
+/** A call's arguments as written, split at its top-level commas. */
+function topLevelArguments(text) {
+  const parts = [];
+  let depth = 0;
+  let quote = "";
+  let current = "";
+  for (const character of text) {
+    if (quote) {
+      if (character === quote) quote = "";
+    } else if ("\"'`".includes(character)) {
+      quote = character;
+    } else if ("([{".includes(character)) {
+      depth += 1;
+    } else if (")]}".includes(character)) {
+      depth -= 1;
+    } else if (character === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+      continue;
+    }
+    current += character;
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
+/** The file a script imports with `specifier`: a relative one, or one of a package linked into node_modules; else "". */
+function importedFile(specifier, folder) {
+  const asFile = (base) => [base, ...SCRIPT_EXTENSIONS.map((extension) => `${base}${extension}`),
+    ...SCRIPT_EXTENSIONS.map((extension) => path.join(base, `index${extension}`))].find((candidate) => {
+    try {
+      return statSync(candidate).isFile();
+    } catch {
+      return false;
+    }
+  }) || "";
+  if (specifier.startsWith(".") || path.isAbsolute(specifier)) return asFile(path.resolve(folder, specifier));
+  if (specifier.startsWith("node:") || isBuiltin(specifier)) return "";
+  const parts = specifier.split("/");
+  const name = specifier.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+  const subpath = parts.slice(specifier.startsWith("@") ? 2 : 1).join("/");
+  for (let current = folder; ; current = path.dirname(current)) {
+    const installed = path.join(current, "node_modules");
+    const candidate = path.join(installed, name);
+    if (existsSync(candidate)) {
+      let packageRoot;
+      try {
+        packageRoot = realpathSync(candidate);
+        // An installed package is not read: only one linked from outside node_modules.
+        if (within(realpathSync(installed), packageRoot)) return "";
+      } catch {
+        return "";
+      }
+      if (subpath) return asFile(path.join(packageRoot, subpath));
+      let manifest = {};
+      try {
+        manifest = JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8"));
+      } catch {
+        // No manifest: its index file.
+      }
+      return asFile(path.join(packageRoot, entryOf(manifest) || "index"));
+    }
+    if (path.dirname(current) === current) return "";
+  }
+}
+
+/** A package manifest's entry: its exports' ".", import or default, else module, else main. */
+function entryOf(manifest) {
+  const pick = (value) => {
+    if (typeof value === "string") return value;
+    if (!value || typeof value !== "object") return "";
+    for (const key of [".", "import", "node", "default", "require"]) {
+      const found = pick(value[key]);
+      if (found) return found;
+    }
+    return "";
+  };
+  return pick(manifest.exports) || manifest.module || manifest.main || "";
 }
 
 /** Whether `folder` is an npm (or Yarn) workspace's root: its package.json names workspaces. */
@@ -742,7 +898,9 @@ async function buildFrontend({
     const changed = changedWhileBuilding(keyBefore, sameFolders ? key : buildFingerprint(appRoot, build, {
       ...options, salt, modules: modulesBefore
     }));
-    const note = changed ? `; not kept for reuse, as ${inputName(changed)} changed while it ran` : "";
+    const every = key.everyVariable
+      ? `; every environment variable is an input, as ${key.everyVariable} reads the environment by a computed name` : "";
+    const note = `${every}${changed ? `; not kept for reuse, as ${inputName(changed)} changed while it ran` : ""}`;
     if (record) {
       try {
         writeRecord(record, {
