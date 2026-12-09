@@ -1062,6 +1062,53 @@ test("a variable the Vite config takes through loadEnv() with a prefix of its ow
   });
 });
 
+/** Sets environment variables for `work`, then puts back what was there. */
+async function withVariables(names, work) {
+  const saved = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+  try {
+    return await work();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
+test("a variable the build is not seen to read, such as a host's id for each run, reuses the frontend build", async () => {
+  await withProject({
+    "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "vite.config.mjs": 'export default { define: { title: JSON.stringify(process.env.APP_TITLE ?? "") } };\n'
+  }, async (root) => withVariables(["SOME_HOST_RUN_ID", "APP_TITLE"], async () => {
+    const build = recordingBuild(root);
+    process.env.SOME_HOST_RUN_ID = "run-1";
+    assert.equal(await build.rebuilds(), true);
+    for (const run of ["run-2", "run-3"]) {
+      process.env.SOME_HOST_RUN_ID = run;
+      assert.equal(await build.rebuilds(), false, run);
+    }
+    process.env.APP_TITLE = "Shop";
+    assert.equal(await build.rebuilds(), true, "the Vite config reads APP_TITLE");
+  }));
+});
+
+test("a Vite config that reads the environment by a computed name makes every variable an input, and the build says " +
+  "which file does", async () => {
+  await withProject({
+    "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "vite.config.mjs": 'const key = "TITLE";\nexport default { define: { title: JSON.stringify(process.env[key] ?? "") } };\n'
+  }, async (root) => withVariables(["SOME_HOST_RUN_ID"], async () => {
+    const build = recordingBuild(root);
+    process.env.SOME_HOST_RUN_ID = "run-1";
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    process.env.SOME_HOST_RUN_ID = "run-2";
+    const rebuilt = await printed(() => build.rebuilds());
+    assert.equal(rebuilt.result, true);
+    assert.match(rebuilt.output, /Frontend built in \d+\.\ds, as the environment variable SOME_HOST_RUN_ID changed since its last build; every environment variable is an input, as vite\.config\.mjs reads the environment by a computed name\./u);
+  }));
+});
+
 test("an upgrade of a package npm hoisted to the workspace's root rebuilds the frontend of an app in the workspace", async () => {
   const workspace = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-tests-workspace-"));
   try {
