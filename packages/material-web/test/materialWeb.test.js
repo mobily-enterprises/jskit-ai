@@ -402,6 +402,20 @@ test("material.css holds the exact-size rules without Sass or !important", async
   assert.match(css, /\.v-btn \+ \.v-btn:not\(\.v-btn--stacked\)::before \{\s*inset-inline-start: 0;\s*\}/u);
   assert.match(css, /\.v-btn--icon:not\(\.v-fab \.v-btn\) \{\s*min-height: 32px;\s*min-width: 32px;\s*\}/u);
   assert.match(css, /\.v-btn:not\(\.v-btn--stacked\) \{[^}]*contain: layout;/u);
+  // Every switch, checkbox and radio gets the touch target too: its own input reaches 48px, centred on its box, and
+  // in a group stops at its own box on the side of the control before it (touchTargets.browser.test.js measures it).
+  assert.match(
+    css,
+    /\.v-selection-control__input > input \{\s*block-size: max\(100%, 48px\);\s*inline-size: max\(100%, 48px\);\s*inset-block-start: min\(0px, calc\(50% - 24px\)\);\s*inset-inline-start: min\(0px, calc\(50% - 24px\)\);\s*\}/u
+  );
+  assert.match(
+    css,
+    /\.v-selection-control-group:not\(\.v-selection-control-group--inline\) > \.v-selection-control \+ \.v-selection-control \.v-selection-control__input > input \{\s*block-size: max\(100%, calc\(50% \+ 24px\)\);\s*inset-block-start: 0;\s*\}/u
+  );
+  assert.match(
+    css,
+    /\.v-selection-control-group--inline > \.v-selection-control \+ \.v-selection-control \.v-selection-control__input > input \{\s*inline-size: max\(100%, calc\(50% \+ 24px\)\);\s*inset-inline-start: 0;\s*\}/u
+  );
   // FABs keep their own sizes: the common and icon button sizes leave them out.
   assert.match(css, /\.v-btn--size-default:not\(\.v-btn--stacked, \.v-btn--icon, \.v-fab \.v-btn\) \{[^}]*--v-btn-height: 40px;/u);
   assert.match(css, /\.v-btn--icon\.v-btn--size-default:not\(\.v-fab \.v-btn\) \{[^}]*--v-btn-height: 28px;/u);
