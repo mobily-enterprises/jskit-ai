@@ -154,14 +154,15 @@ browser-test-server`, as an app does.
 The build and the snapshot are reused while their sources are unchanged, so a
 focused check never rebuilds them. The build's sources are what it read, which
 `createJskitClientBootstrapPlugin` in the app's Vite config records: the
-modules it bundled and the files its plugins watched, such as a style partial
-an `@import` or `@use` pulls in, with each of their folders' listing and
-`package.json`; the real path each bundled package's `node_modules` entry
-leads to, so a package linked to another copy, or an installed copy put back,
-rebuilds it; `public/`, `node_modules/.package-lock.json` and the app's root
-files. An edit to server code alone reuses it. After a change to the
-browser-test setup, run the suite twice: the second run says `Frontend build
-unchanged, reused` and passes the same tests.
+modules it bundled and the files its plugins watched or emitted, such as a
+style partial an `@import` or `@use` pulls in, with each of their folders'
+listing and `package.json`; the links in each `node_modules` folder Node
+searches from the app and that folder's `.package-lock.json`, so a package
+linked to another copy, or an installed copy put back, rebuilds it; `public/`
+and the app's root files. An edit to server code alone reuses it. A plugin
+that reads a file without registering it (`this.addWatchFile`) is not seen.
+After a change to the browser-test setup, run the suite twice: the second run
+says `Frontend build unchanged, reused` and passes the same tests.
 
 For explicitly enabled direct-local auth, use
 `loginAsExistingUser()` from `@jskit-ai/auth-web/test/playwright`; never expose

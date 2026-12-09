@@ -31,7 +31,9 @@ Exports
 Local functions
 - `seconds(since)`
 - `digest(file)`
-- `installedPackage(from, name)`
+- `leadsTo(link)`
+- `searchedNodeModules(from)`
+- `packageLinks(folder)`
 - `buildFingerprint(appRoot, build, read = null, env = process.env)`
 - `namedPackage(directory, found)`
 - `readBuildInputs(appRoot, modulesFile)`

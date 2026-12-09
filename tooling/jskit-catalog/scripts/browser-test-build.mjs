@@ -6,14 +6,15 @@
 // what the build read, which @jskit-ai/kernel's createJskitClientBootstrapPlugin (in every JSKIT app's Vite config)
 // records: the modules it bundled and the files its plugins watched (this.addWatchFile), such as a style partial an
 // @import or @use pulled in, an asset a stylesheet names or a worker's modules, none of which is a module of the build.
-// With them go the listing of every folder they came from, so an added file counts, each such folder's package.json,
-// the real path each bundled package's node_modules entry leads to, so a package linked to another copy or put back
-// in place counts, and the files every build reads; an edit to server code alone reuses the build. Those are read after
-// the build, so a build during which one of them changed is not kept for reuse: it may hold code from before the
-// change. A build that records no modules (a Vite config without that plugin, or a build that is not Vite's) is keyed
-// on every source file instead, taken before it runs, as it rewrites files it generates among them (a declaration file
-// vue-router writes into src). Two runs in one tree build one at a time: the second waits, then reuses the first one's
-// build.
+// With them go the listing of every folder they came from, so an added file counts, with where each link in it leads,
+// each such folder's package.json, the real path of each bundled package's folder, and the files every build reads,
+// among them each link in the node_modules folders Node searches from the app, so a package linked to another copy or
+// put back in place counts; an edit to server code alone reuses the build. Those are read after the build, so a build
+// during which one of them changed (by its modification or change time, which a copy keeping the old time still sets)
+// is not kept for reuse: it may hold code from before the change. A build that records no modules (a Vite config
+// without that plugin, or a build that is not Vite's) is keyed on every source file instead, taken before it runs, as
+// it rewrites files it generates among them (a declaration file vue-router writes into src). Two runs in one tree
+// build one at a time: the second waits, then reuses the first one's build.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -35,35 +36,63 @@ const SERVED_INDEX = path.join("dist", "index.html");
 // this variable names it (createJskitClientBootstrapPlugin in @jskit-ai/kernel/client/vite).
 const BUILD_MODULES_VARIABLE = "JSKIT_BUILD_MODULES_FILE";
 const BUILD_MODULES_FILE = path.join("node_modules", ".cache", "jskit-browser-test-build-modules.txt");
-// Read by every build: Vite copies public/, and the installed packages decide the bundled code. Every file at the app's
-// root is an input too (index.html, vite.config.*, favicon.svg, package.json, the .env files Vite reads), except other
-// dotfiles, such as caches, and notes.
-const INSTALLED_PACKAGES = "node_modules/.package-lock.json";
-const ALWAYS_READ = Object.freeze(["public", INSTALLED_PACKAGES]);
+// Read by every build: Vite copies public/, and the installed packages decide the bundled code: npm's record of them
+// (node_modules/.package-lock.json) and the links in each node_modules folder Node searches from the app, its own and
+// those above it, as in a workspace whose packages are installed at its root. Every file at the app's root is an input
+// too (index.html, vite.config.*, favicon.svg, package.json, the .env files Vite reads, .postcssrc and .browserslistrc),
+// except other dotfiles, such as caches, and notes.
+const ALWAYS_READ = Object.freeze(["public"]);
+const INSTALLED_PACKAGES = ".package-lock.json";
 // Without the modules a build read: the app's folders a frontend build may read, and the installed packages it bundles.
 const SOURCE_DIRECTORIES = Object.freeze(["src", "packages", "shared", "config", "node_modules/@jskit-ai"]);
-const NOT_AN_INPUT = /^\.(?!env(?:\.|$))|\.(?:md|log|txt)$/u;
+const NOT_AN_INPUT = /^\.(?!env(?:\.|$)|postcssrc|browserslistrc)|\.(?:md|log|txt)$/u;
 
 const seconds = (since) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
 const digest = (file) => (existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex") : "");
 
-/** The folder Node reaches for the package `name` from `from`: node_modules/<name> there or in the nearest folder above. */
-function installedPackage(from, name) {
-  for (let directory = from; ; directory = path.dirname(directory)) {
-    const folder = path.join(directory, "node_modules", name);
-    if (existsSync(folder)) return folder;
-    if (path.dirname(directory) === directory) return "";
+/** Where a link leads, or (dangling). */
+function leadsTo(link) {
+  try {
+    return realpathSync(link);
+  } catch {
+    return "(dangling)";
   }
+}
+
+/** The node_modules folders Node searches for a package imported from `from`: its own, then each folder's above it. */
+function searchedNodeModules(from) {
+  const folders = [];
+  for (let directory = from; ; directory = path.dirname(directory)) {
+    const folder = path.join(directory, "node_modules");
+    if (existsSync(folder)) folders.push(folder);
+    if (path.dirname(directory) === directory) return folders;
+  }
+}
+
+/** The links among a node_modules folder's packages: at its top and in its @scope folders. */
+function packageLinks(folder) {
+  const links = [];
+  const entries = (directory) => readdirSync(directory, { withFileTypes: true })
+    .filter(({ name }) => !name.startsWith("."))
+    .sort((left, right) => left.name.localeCompare(right.name));
+  for (const entry of entries(folder)) {
+    const entryPath = path.join(folder, entry.name);
+    if (entry.isSymbolicLink()) links.push(entryPath);
+    else if (entry.isDirectory() && entry.name.startsWith("@")) {
+      for (const scoped of entries(entryPath)) if (scoped.isSymbolicLink()) links.push(path.join(entryPath, scoped.name));
+    }
+  }
+  return links;
 }
 
 /**
  * Every build input's path and contents, the build command and the VITE_ settings, hashed, and the input changed last.
- * The inputs are the files the last build read, with the listing of each folder they came from and the manifest
- * (package.json) of any such folder that has one, and the real path each bundled package's node_modules entry leads
- * to, or, without them, every source file.
+ * The inputs are the files the last build read, with the listing of each folder they came from (where each link in it
+ * leads) and the manifest (package.json) of any such folder that has one, and the real path of each bundled package's
+ * folder, or, without them, every source file; and in either case the installed packages.
  * @param {string} appRoot
  * @param {string} build
- * @param {{ files: string[], directories: string[], packageFolders?: string[], linkedPackages?: string[] } | null} [read]
+ * @param {{ files: string[], directories: string[], packageFolders?: string[] } | null} [read]
  *   what the build read, relative to appRoot's real path
  * @returns {{ inputs: string, newest: { path: string, time: number } }}
  */
@@ -72,8 +101,11 @@ function buildFingerprint(appRoot, build, read = null, env = process.env) {
   const root = realpathSync(appRoot);
   const hash = createHash("sha256").update(`${FINGERPRINT_FORMAT}\n${build}\n`);
   const newest = { path: "", time: 0 };
+  // A copy that keeps a file's old modification time (rsync -a, cp -p, a folder moved into place) still sets its change
+  // time.
   const changed = (relative, stats) => {
-    if (stats.mtimeMs > newest.time) Object.assign(newest, { path: relative, time: stats.mtimeMs });
+    const time = Math.max(stats.mtimeMs, stats.ctimeMs);
+    if (time > newest.time) Object.assign(newest, { path: relative, time });
     return stats;
   };
   const visit = (relative) => {
@@ -88,19 +120,19 @@ function buildFingerprint(appRoot, build, read = null, env = process.env) {
       if (entry !== "node_modules" && !entry.startsWith(".")) visit(path.join(relative, entry));
     }
   };
-  // Where a package's node_modules entry leads: a link made, moved or removed counts, as does one made while it builds.
-  const leadsTo = (label, folder) => {
-    let real = "(missing)";
-    if (folder && existsSync(folder)) {
-      changed(label, lstatSync(folder));
-      real = realpathSync(folder);
-    }
-    hash.update(`${label}\0${folder}\0${real}\0`);
+  // Where a link leads: one made, moved or removed counts, as does one made while the build runs.
+  const link = (relative) => {
+    changed(relative, lstatSync(path.join(root, relative)));
+    hash.update(`${relative}\0->${leadsTo(path.join(root, relative))}\0`);
   };
   for (const entry of readdirSync(root, { withFileTypes: true }).sort((left, right) => left.name.localeCompare(right.name))) {
     if (!entry.isDirectory() && !NOT_AN_INPUT.test(entry.name)) visit(entry.name);
   }
   ALWAYS_READ.forEach(visit);
+  for (const folder of searchedNodeModules(root)) {
+    visit(path.relative(root, path.join(folder, INSTALLED_PACKAGES)));
+    for (const entry of packageLinks(folder)) link(path.relative(root, entry));
+  }
   if (!read) {
     SOURCE_DIRECTORIES.forEach(visit);
   } else {
@@ -110,13 +142,19 @@ function buildFingerprint(appRoot, build, read = null, env = process.env) {
       let listing = "(missing)";
       if (existsSync(absolute)) {
         changed(directory, statSync(absolute));
-        listing = readdirSync(absolute).sort().join("\0");
+        listing = readdirSync(absolute, { withFileTypes: true })
+          .sort((left, right) => left.name.localeCompare(right.name))
+          .map((entry) => (entry.isSymbolicLink() ? `${entry.name}->${leadsTo(path.join(absolute, entry.name))}` : entry.name))
+          .join("\0");
       }
       hash.update(`${directory}/\0${listing}\0`);
       visit(path.join(directory, "package.json"));
     }
-    for (const folder of read.packageFolders ?? []) leadsTo(folder, path.join(root, folder));
-    for (const name of read.linkedPackages ?? []) leadsTo(`node_modules/${name}`, installedPackage(root, name));
+    for (const folder of read.packageFolders ?? []) {
+      const absolute = path.join(root, folder);
+      if (existsSync(absolute)) changed(folder, lstatSync(absolute));
+      hash.update(`${folder}\0=${existsSync(absolute) ? realpathSync(absolute) : "(missing)"}\0`);
+    }
   }
   for (const [name, value] of Object.entries(env).filter(([key]) => key.startsWith("VITE_")).sort()) {
     hash.update(`${name}=${value}\n`);
@@ -124,13 +162,13 @@ function buildFingerprint(appRoot, build, read = null, env = process.env) {
   return { inputs: hash.digest("hex"), newest };
 }
 
-/** The nearest folder at or above `directory` whose package.json has a name, with that name, or null. */
+/** The nearest folder at or above `directory` whose package.json has a name, or null. */
 function namedPackage(directory, found) {
   if (found.has(directory)) return found.get(directory);
   let named = null;
   try {
     const { name } = JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
-    if (typeof name === "string" && name) named = { folder: directory, name };
+    if (typeof name === "string" && name) named = { folder: directory };
   } catch {
     // No package.json here, or none Node could read: the package is further up.
   }
@@ -143,9 +181,9 @@ function namedPackage(directory, found) {
  * What the build recorded reading, relative to appRoot's real path, or null when it recorded no file that exists:
  * - files: the modules it bundled and the files its plugins watched, with a missing one, whose creation then counts;
  * - directories: the folders whose listing counts: each file's own and those above it, up to the app's folder, or, for
- *   a file of a package (in a node_modules folder, or linked from outside the app's folder), up to that package's;
- * - packageFolders: the folders of bundled packages inside node_modules folders, and linkedPackages: the names of
- *   bundled packages outside the app's folder, which Node reaches through a link; where each one's entry leads counts.
+ *   a file of a package (in a node_modules folder, or outside the app's folder, as a linked package is), up to that
+ *   package's folder;
+ * - packageFolders: the folders of bundled packages inside node_modules folders, whose real paths count.
  * Virtual modules and queries (`?vue&type=style`) are not files.
  */
 function readBuildInputs(appRoot, modulesFile) {
@@ -155,7 +193,6 @@ function readBuildInputs(appRoot, modulesFile) {
   const files = new Set();
   const directories = new Set();
   const packageFolders = new Set();
-  const linkedPackages = new Set();
   const packages = new Map();
   let present = 0;
   for (const id of readFileSync(modulesFile, "utf8").split("\n")) {
@@ -175,9 +212,8 @@ function readBuildInputs(appRoot, modulesFile) {
       top = segments.slice(0, end).join(path.sep);
       packageFolders.add(top);
     } else if (segments[0] === ".." || path.isAbsolute(relative)) {
-      const linked = namedPackage(path.dirname(file), packages);
-      top = linked ? path.relative(root, linked.folder) : path.dirname(relative);
-      if (linked) linkedPackages.add(linked.name);
+      const outside = namedPackage(path.dirname(file), packages);
+      top = outside ? path.relative(root, outside.folder) : path.dirname(relative);
     }
     for (let directory = path.dirname(relative); directory !== "."; directory = path.dirname(directory)) {
       directories.add(directory);
@@ -189,8 +225,7 @@ function readBuildInputs(appRoot, modulesFile) {
   return {
     files: sorted(files),
     directories: sorted(directories),
-    packageFolders: sorted(packageFolders),
-    linkedPackages: sorted(linkedPackages)
+    packageFolders: sorted(packageFolders)
   };
 }
 
