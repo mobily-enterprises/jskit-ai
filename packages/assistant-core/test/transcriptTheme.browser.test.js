@@ -121,10 +121,11 @@ test("a withdrawn draft's line opens, is readable in light and dark at phone and
         // view at the end of its scroller (its first retry's block: "end"), and a line partly out of view is scrolled only
         // until it shows. The transcript clips the line's touch target at that edge. The test leaves it there itself.
         await toggle.evaluate((element) => element.scrollIntoView({ block: "end" }));
-        // Hit-testing reads the page as drawn: the line is first brought fully into view and every motion (the draft
-        // opening, the transcript's scroll) has ended, so a point that is off screen or mid-animation is never tested.
-        await toggle.scrollIntoViewIfNeeded();
+        // Hit-testing reads the page as drawn: the line is first centred in the transcript, so its whole touch target is
+        // inside it wherever the line was left, and every motion (the draft opening, the transcript's scroll) has ended,
+        // so a point that is clipped, off screen or mid-animation is never tested.
         const target = await toggle.evaluate(async (element) => {
+          element.scrollIntoView({ block: "center" });
           await Promise.all(document.getAnimations().map((motion) => motion.finished.catch(() => null)));
           await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
           const box = element.getBoundingClientRect();
