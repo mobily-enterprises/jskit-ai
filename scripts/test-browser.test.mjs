@@ -5,7 +5,7 @@ import { OPT_IN_TAGS, browserTestFiles, switchedOtherTestFiles } from "./test-br
 
 test("every browser test file is a Playwright spec, whose tags name its CI group and which has no switch", () => {
   const files = Object.fromEntries(browserTestFiles().map((entry) => [entry.file, entry]));
-  assert.equal(Object.keys(files).length, 57);
+  assert.equal(Object.keys(files).length, 58);
   assert.ok(Object.keys(files).every((file) => /^packages\/[^/]+\/test\/[^/]+\.browser\.test\.js$/u.test(file)));
   assert.deepEqual(Object.values(files).filter(({ runner, switches, tags }) => runner !== "playwright" || switches.length > 0 ||
     tags.length < 1), []);
