@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { toPosixPath } from "../files.mjs";
 import { BUDGET_VARIABLE, testConcurrency } from "./budget.mjs";
 import { DATABASES_OPTION, testDatabaseRunFor } from "./databases.mjs";
+import { TEST_RUN_PREFIX, removeLeftRunFolders } from "./app-files.mjs";
 import { useTestAppEnvironment } from "./environment.mjs";
 import { networkGuardEnvironment, withoutNetworkGuard } from "./network-guard.mjs";
 import { STOPS_VARIABLE, watchFileStops } from "./file-stop.mjs";
@@ -52,6 +53,10 @@ import {
 // its environment, reaches only this machine and the test database (network-guard.mjs); a file that must reach
 // an outside service says why on its first line, `// jskit-test: network - <reason>`, and runs without that guard, in
 // a parallel run of its own after the others.
+// Each test file's process, and every process it starts with its environment, keeps the files a JSKIT app keeps in its
+// own folder by default, its uploads and sign-in's files, in a folder of its own in the run's folder under the system's
+// temporary folder, never in the app's (app-files.mjs, given by file-stop.mjs); the run removes that folder however it
+// ends, and a folder a killed run left goes once nothing has touched it for a day.
 
 // node --test's own default (Node 26) when it is given no files: files named as tests, and every file under a test/
 // folder, of which jskit test leaves out those under a support/ or fixtures/ folder or src/test/ (a package's published
@@ -474,7 +479,9 @@ async function runTests(args) {
   for (const { file, reason } of plan.alone) process.stderr.write(`jskit test: ${file} runs alone: ${reason}\n`);
   for (const { file, reason } of plan.network) process.stderr.write(`jskit test: ${file} reaches the network: ${reason}\n`);
   const preload = [...(databases?.preload ? ["--import", pathToFileURL(databases.preload).href] : []), "--import", FILE_STOP];
-  const timesDirectory = mkdtempSync(path.join(os.tmpdir(), "jskit-test-times-"));
+  // The run's own folder, which it removes however it ends; those killed runs left go first (app-files.mjs).
+  removeLeftRunFolders();
+  const timesDirectory = mkdtempSync(path.join(os.tmpdir(), TEST_RUN_PREFIX));
   const stops = writeFileStops({ cwd: process.cwd(), files: plan.paths, directory: timesDirectory });
   const collected = plan.runs.map((_run, index) => path.join(timesDirectory, `run-${index}.json`));
   // Each test's timeout: the command's --test-timeout, else test-time-bounds.json's testMs.
@@ -645,7 +652,9 @@ async function runTestPool(groups) {
   for (const entry of files.filter(({ network }) => network)) {
     process.stderr.write(`jskit test: ${pooledName(entry)} reaches the network: ${entry.network}\n`);
   }
-  const timesDirectory = mkdtempSync(path.join(os.tmpdir(), "jskit-test-times-"));
+  // The run's own folder, which it removes however it ends; those killed runs left go first (app-files.mjs).
+  removeLeftRunFolders();
+  const timesDirectory = mkdtempSync(path.join(os.tmpdir(), TEST_RUN_PREFIX));
   const runs = new Map(named.map((group, index) => {
     const directory = path.join(timesDirectory, String(index));
     mkdirSync(directory);

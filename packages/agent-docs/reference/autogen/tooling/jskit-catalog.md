@@ -542,6 +542,14 @@ Exports
 Local functions
 - `parseReconcileArgs(args)`
 
+### `scripts/testing/app-files.mjs`
+Exports
+- `TEST_RUN_PREFIX`
+- `appFileFolders(folder)`
+- `makeBrowserRunFolder()`
+- `removeLeftRunFolders()`
+- `useFileAppFolders(runFolder)`
+
 ### `scripts/testing/budget.mjs`
 Exports
 - `BUDGET_VARIABLE`

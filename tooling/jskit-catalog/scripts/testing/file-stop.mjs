@@ -21,6 +21,8 @@
 // the report. The exit window covers Node's own work as the process exits, which is never cut short when it writes
 // coverage or a profile. This works on Linux, and on macOS by ps, not yet verified on a Mac; on Windows, where
 // processes are not read, a file has its own stop only.
+// A test file's own process also gets, before the file loads, a folder of its own in the run's folder for the files a
+// JSKIT app keeps in its own folder by default, its uploads and sign-in's files (app-files.mjs), which the run removes.
 import { execFileSync } from "node:child_process";
 import { existsSync, fstatSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -28,6 +30,7 @@ import process from "node:process";
 import { isatty } from "node:tty";
 import { pathToFileURL } from "node:url";
 import { isMainThread } from "node:worker_threads";
+import { useFileAppFolders } from "./app-files.mjs";
 
 const STOPS_VARIABLE = "JSKIT_TEST_FILE_STOPS";
 const STOPPED_PREFIX = "stopped-";
@@ -497,6 +500,8 @@ const runsTestFiles = process.execArgv.some((argument) => argument === "--test" 
 if (stopsFile && isMainThread && process.env.NODE_TEST_CONTEXT && !runsTestFiles) {
   // A process this file starts is not one of the run's files.
   delete process.env[STOPS_VARIABLE];
+  // Its uploads and sign-in's files, and those of the processes it starts, go to a folder of its own.
+  useFileAppFolders(path.dirname(stopsFile));
   const entry = path.resolve(process.argv[1] || "");
   const stop = JSON.parse(readFileSync(stopsFile, "utf8"))[entry];
   if (stop) {

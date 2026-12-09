@@ -10,7 +10,8 @@ import { readTestTimeBounds } from "./testing/time-report.mjs";
 // An application's Playwright configuration: `defineConfig(browserTestConfig({ ... }))`. A local run builds the
 // production frontend once (cached by its sources) and starts one app server per Playwright worker, each on its own port
 // and, through the app's `prepare` module, its own database, so workers run in parallel without sharing data
-// (browser-test-servers.mjs). With the app's `signIn` module, each worker's server is signed in once and every test of
+// (browser-test-servers.mjs), each server with a folder of its own for its uploads and sign-in's files, outside the app
+// (testing/app-files.mjs). With the app's `signIn` module, each worker's server is signed in once and every test of
 // that worker starts from its signed-in state. With PLAYWRIGHT_BASE_URL set, the tests use that managed target instead,
 // as its host serves it and with the login state its host supplies, one worker at a time unless the runner sets
 // PLAYWRIGHT_WORKERS. A host serving such a target several app servers (Vibe64's targets whose Run step takes
