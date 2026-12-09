@@ -287,9 +287,13 @@ test("the frontend is built once, and rebuilt only when an input's contents chan
       await writeFile(path.join(root, "dist", "index.html"), `<!-- build ${builds} -->`);
     };
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: true });
-    // The first build added typed-router.d.ts, an input the next run sees.
-    assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: true });
+    // The first build added typed-router.d.ts, which holds types alone: no change to what it built.
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: false });
+    assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: false });
+    assert.equal(builds, 1);
+    // Between runs, it counts like any other file.
+    await writeFile(path.join(root, "src", "typed-router.d.ts"), "export type Routes = {};\n");
+    assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: true });
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: false });
     assert.equal(builds, 2);
 
@@ -521,10 +525,12 @@ test("a rerun after `npm ci`, which empties node_modules, reuses the frontend bu
     "node_modules/.package-lock.json": lockfile
   }, async (root) => {
     let builds = 0;
-    const run = async () => {
+    // A build that records the modules it bundled, as the JSKIT plugin of every app's Vite config does.
+    const run = async (command, appRoot, environment) => {
       builds += 1;
       await mkdir(path.join(root, "dist"), { recursive: true });
       await writeFile(path.join(root, "dist", "index.html"), `<!-- build ${builds} -->`);
+      await writeFile(environment.JSKIT_BUILD_MODULES_FILE, `${path.join(await realpath(root), "src", "main.js")}\n`);
     };
     assert.equal((await buildFrontend({ appRoot: root, run })).built, true);
     // A test-only edit, then a reinstall of the same packages: node_modules goes, and comes back as it was.
@@ -781,22 +787,34 @@ test("a cache folder the run may not write to costs the reuse, not the run", asy
   });
 });
 
-test("in a Git checkout, files Git ignores are no inputs but .env files: an upload the app's servers store reuses the " +
-  "build, while a new file and an ignored .env rebuild it", async () => {
+test("in a Git checkout every file counts, Git-ignored ones too: a generated style sheet, a file a glob finds in an " +
+  "ignored folder, an ignored public file and env file, an upload; a test-only edit reuses the build", async () => {
+  const ignored = ["src/styles/generated.css", "src/generated/a.js", "public/config.json", "config/local.env", ".env"];
   await withProject({
     "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
-    ".gitignore": "node_modules/\ndist/\nstorage/\n.env\n", "storage/uploads/.keep": ""
+    ".gitignore": "node_modules/\ndist/\nstorage/\n.env\nsrc/styles/generated.css\nsrc/generated/\npublic/config.json\n" +
+      "config/local.env\n",
+    "src/styles/generated.css": "body { color: red; }\n", "src/generated/a.js": "export const a = 1;\n",
+    "public/config.json": "{}\n", "config/local.env": "APP_TITLE=Shop\n", ".env": "VITE_TITLE=Shop\n",
+    "storage/uploads/.keep": "", "tests/e2e/home.spec.js": "// the home page\n"
   }, async (root) => {
     await gitCheckout(root);
-    const build = recordingBuild(root);
+    // What a plugin, a glob, the public folder's copy and the config read, recording none of it.
+    const build = recordingBuild(root, {
+      unrecorded: async (appRoot) => (await Promise.all([...ignored, ...(await filesIn(path.join(appRoot, "src", "generated")))
+        .map((file) => path.join("src", "generated", file))].map((file) => readFile(path.join(appRoot, file), "utf8")))).join("")
+    });
     assert.equal(await build.rebuilds(), true);
     assert.equal(await build.rebuilds(), false);
+    await writeFile(path.join(root, "tests", "e2e", "home.spec.js"), "// the home page, signed in\n");
+    assert.equal(await build.rebuilds(), false, "a test script is no input");
+    for (const file of [...ignored, "src/generated/b.js", "src/draft.js"]) {
+      await writeFile(path.join(root, file), `// ${file}, changed\n`);
+      assert.equal(await build.rebuilds(), true, file);
+    }
     await writeFile(path.join(root, "storage", "uploads", "photo.png"), "a photo");
-    assert.equal(await build.rebuilds(), false, "an upload is no input");
-    await writeFile(path.join(root, "src", "draft.js"), "export const draft = 1;\n");
-    assert.equal(await build.rebuilds(), true, "a new file of the app");
-    await writeFile(path.join(root, ".env"), "VITE_TITLE=Shop\n");
-    assert.equal(await build.rebuilds(), true, "an ignored .env is an input: Vite reads it");
+    assert.equal(await build.rebuilds(), true, "a file in an ignored folder counts, whatever it holds");
+    assert.equal(await build.rebuilds(), false);
   });
 });
 
@@ -1150,6 +1168,234 @@ test("a build step that clears NODE_OPTIONS for the tool it runs reads files tha
     await writeFile(path.join(root, "styles", "colors.css"), "body { color: rgb(0, 0, 2); }\n");
     assert.equal(await rebuilds(), true);
     assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /0, 0, 2/u);
+  });
+});
+
+// The fourth review's probes: each a build that read what its key left out, which reused a stale build.
+test("a file of the repository outside the app's folder rebuilds the frontend: design tokens two folders up, a shared " +
+  "style sheet, the env file of an envDir above the app", async () => {
+  const outside = ["design-tokens.json", "shared/tokens.css", ".env"];
+  await withProject({
+    "package.json": { name: "monorepo", private: true }, ".gitignore": "node_modules/\ndist/\n.env\n",
+    "design-tokens.json": '{ "brand": "red" }\n', "shared/tokens.css": ":root { --brand: red; }\n", ".env": "VITE_TITLE=Shop\n",
+    "apps/web/package.json": { name: "web" }, "apps/web/index.html": "<div id=app></div>", "apps/web/src/main.js": "export {};\n"
+  }, async (repository) => {
+    await gitCheckout(repository);
+    const root = path.join(repository, "apps", "web");
+    const build = recordingBuild(root, {
+      unrecorded: async (appRoot) => (await Promise.all(outside.map((file) => readFile(path.join(appRoot, "..", "..", file), "utf8")))).join("")
+    });
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    for (const file of outside) {
+      await writeFile(path.join(repository, file), `/* ${file}, changed */\n`);
+      assert.equal(await build.rebuilds(), true, file);
+    }
+    assert.equal(await build.rebuilds(), false);
+  });
+});
+
+test("a build that records no modules has no test scripts: with the specs beside the code, a script or a spec of the " +
+  "test folder rebuilds the frontend", async () => {
+  const pages = ["src/pages/about.js", "src/pages/about.spec.js"];
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "src/pages/about.js": 'export default "about";\n', "src/pages/about.spec.js": "// the about page\n" }, async (root) => {
+    let builds = 0;
+    // A build without the JSKIT plugin, which records nothing of what it bundles.
+    const run = async () => {
+      builds += 1;
+      await mkdir(path.join(root, "dist"), { recursive: true });
+      const contents = await Promise.all(pages.map((file) => readFile(path.join(root, file), "utf8")));
+      await writeFile(path.join(root, "dist", "index.html"), contents.join(""));
+    };
+    const rebuilds = async () => (await buildFrontend({ appRoot: root, run, testDirs: [path.join(root, "src")] })).built;
+    assert.equal(await rebuilds(), true);
+    assert.equal(await rebuilds(), false);
+    for (const file of pages) {
+      await writeFile(path.join(root, file), `// ${file}, changed\n`);
+      assert.equal(await rebuilds(), true, file);
+    }
+    assert.equal(builds, 3);
+  });
+});
+
+test("a config that reads the environment by a name made with ${}, through the env of `const { env } = process`, or " +
+  "through node:process imported makes every variable an input, and one it names, npm's included, still counts", async () => {
+  for (const [config, name] of [
+    ['export default ({ mode }) => ({ define: { url: JSON.stringify(process.env[`APP_${mode.toUpperCase()}_URL`] ?? "") } });\n',
+      "APP_PRODUCTION_URL"],
+    ['const { env } = process;\nexport default { define: { title: JSON.stringify(env.APP_TITLE ?? "") } };\n', "APP_TITLE"],
+    ['import { env } from "node:process";\nexport default { define: { title: JSON.stringify(env.APP_TITLE ?? "") } };\n', "APP_TITLE"],
+    ['import * as node from "node:process";\nexport default { define: { title: JSON.stringify(node.env.APP_TITLE ?? "") } };\n',
+      "APP_TITLE"],
+    ['const key = "TITLE";\nexport default { define: { title: JSON.stringify(process.env[key] ?? ""), ' +
+      "registry: JSON.stringify(process.env.npm_config_registry) } };\n", "npm_config_registry"]
+  ]) {
+    await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+      "vite.config.mjs": config }, async (root) => withVariables([name], async () => {
+      const build = recordingBuild(root);
+      assert.equal(await build.rebuilds(), true);
+      assert.equal(await build.rebuilds(), false);
+      process.env[name] = "changed";
+      const rebuilt = await printed(() => build.rebuilds());
+      assert.equal(rebuilt.result, true, config);
+      assert.match(rebuilt.output, new RegExp(`as the environment variable ${name} changed since its last build; every environment ` +
+        "variable is an input, as vite\\.config\\.mjs reads the environment by a computed name\\.", "u"));
+    }));
+  }
+});
+
+test("a variable read by the config file the build command names with --config, or by postcss.config, rebuilds the " +
+  "frontend", async () => {
+  for (const [files, name] of [
+    [{ "package.json": { name: "app", scripts: { build: "vite build --config vite.production.config.mjs" } },
+      "vite.production.config.mjs": 'export default { define: { title: JSON.stringify(process.env.APP_TITLE ?? "") } };\n' }, "APP_TITLE"],
+    [{ "package.json": { name: "app" }, "postcss.config.cjs": 'module.exports = { plugins: [], map: process.env.APP_CSS_MAPS === "1" };\n' },
+      "APP_CSS_MAPS"]
+  ]) {
+    await withProject({ "index.html": "<div id=app></div>", "src/main.js": "export {};\n", ...files }, async (root) => withVariables([name], async () => {
+      const build = recordingBuild(root);
+      assert.equal(await build.rebuilds(), true);
+      assert.equal(await build.rebuilds(), false);
+      process.env[name] = "1";
+      assert.equal(await build.rebuilds(), true, name);
+      assert.equal(await build.rebuilds(), false);
+    }));
+  }
+});
+
+test("an edit while the first build runs, to a file of the test folder that build bundles, keeps that build from reuse", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "tests/e2e/fixtures/user.js": 'export const user = "ada";\n' }, async (root) => {
+    const fixture = path.join(root, "tests", "e2e", "fixtures", "user.js");
+    let edit = true;
+    const during = async () => {
+      if (!edit) return;
+      edit = false;
+      await writeFile(fixture, 'export const user = "grace";\n');
+    };
+    const build = recordingBuild(root, { reads: ["src/main.js", "tests/e2e/fixtures/user.js"], during });
+    const rebuilds = () => build.rebuilds({ testDirs: [path.join(root, "tests", "e2e")] });
+    assert.equal(await rebuilds(), true);
+    assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /ada/u);
+    assert.equal(await rebuilds(), true, "the first build holds ada");
+    assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /grace/u);
+    assert.equal(await rebuilds(), false);
+  });
+});
+
+test("an installed file edited in place rebuilds the frontend: one the build bundled, one a plugin the Vite config " +
+  "imports imports in turn, and a host's record of a package it swapped in place", async () => {
+  await withProject({
+    "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": 'import "tiny-lib";\n',
+    "vite.config.mjs": 'import plugin from "fake-plugin";\nexport default { plugins: [plugin()] };\n',
+    "node_modules/.package-lock.json": { name: "app", lockfileVersion: 3, packages: {} },
+    "node_modules/tiny-lib/package.json": { name: "tiny-lib", main: "index.js" },
+    "node_modules/tiny-lib/index.js": "export const tiny = 1;\n",
+    "node_modules/fake-plugin/package.json": { name: "fake-plugin", type: "module", exports: "./index.js" },
+    "node_modules/fake-plugin/index.js": 'import { transform } from "./lib/transform.js";\nexport default () => ({ name: "fake", transform });\n',
+    "node_modules/fake-plugin/lib/transform.js": "export const transform = (code) => code;\n",
+    "node_modules/.host-swaps/swaps.json": "{}\n"
+  }, async (root) => {
+    const build = recordingBuild(root, { reads: ["src/main.js", "node_modules/tiny-lib/index.js"] });
+    assert.equal(await build.rebuilds(), true);
+    assert.equal(await build.rebuilds(), false);
+    for (const file of ["tiny-lib/index.js", "fake-plugin/lib/transform.js", ".host-swaps/swaps.json"]) {
+      await writeFile(path.join(root, "node_modules", file), `/* ${file}, changed */\n`);
+      assert.equal(await build.rebuilds(), true, file);
+    }
+    assert.equal(await build.rebuilds(), false);
+  });
+});
+
+test("an edit made and reverted while the frontend builds, which the build read, keeps that build from reuse", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": 'export const v = "kept";\n' },
+    async (root) => {
+      const main = path.join(root, "src", "main.js");
+      let editing = false;
+      // The edit lands before the build reads the file, the revert after: the build holds the edit, the file is as it was.
+      const reads = async () => {
+        if (editing) await writeFile(main, 'export const v = "draft";\n');
+        return ["src/main.js"];
+      };
+      const during = async () => {
+        if (!editing) return;
+        editing = false;
+        await writeFile(main, 'export const v = "kept";\n');
+      };
+      const build = recordingBuild(root, { reads, during });
+      assert.equal(await build.rebuilds(), true);
+      await writeFile(path.join(root, "src", "other.js"), "export {};\n");
+      editing = true;
+      const edited = await printed(() => build.rebuilds());
+      assert.equal(edited.result, true);
+      assert.match(edited.output, /not kept for reuse, as src\/main\.js was written while it ran\./u);
+      assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /draft/u);
+      assert.equal(await build.rebuilds(), true, "the build the edit landed in is not reused");
+      assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /kept/u);
+      assert.equal(await build.rebuilds(), false);
+    });
+});
+
+test("a file of the test folder that is no script, such as a fixture's JSON, and an openapi.spec.json are inputs", async () => {
+  const read = ["tests/e2e/fixtures/users.json", "openapi.spec.json"];
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    "tests/e2e/fixtures/users.json": '[{ "name": "ada" }]\n', "openapi.spec.json": '{ "openapi": "3.1.0" }\n',
+    "tests/e2e/home.spec.js": "// the home page\n" }, async (root) => {
+    const build = recordingBuild(root, {
+      unrecorded: async (appRoot) => (await Promise.all(read.map((file) => readFile(path.join(appRoot, file), "utf8")))).join("")
+    });
+    const rebuilds = () => build.rebuilds({ testDirs: [path.join(root, "tests", "e2e")] });
+    assert.equal(await rebuilds(), true);
+    assert.equal(await rebuilds(), false);
+    await writeFile(path.join(root, "tests", "e2e", "home.spec.js"), "// the home page, signed in\n");
+    assert.equal(await rebuilds(), false, "a test script is no input");
+    for (const file of read) {
+      await writeFile(path.join(root, file), `{ "changed": ${JSON.stringify(file)} }\n`);
+      assert.equal(await rebuilds(), true, file);
+    }
+  });
+});
+
+test("a run that takes the lock over from a launcher killed outright ends the build that launcher left running", async () => {
+  await withProject({
+    "package.json": { name: "app" }, "index.html": "<div id=app></div>", "src/main.js": "export {};\n",
+    // A build that says its process id, then takes a minute to write dist/.
+    "slow-build.mjs": 'import { mkdirSync, writeFileSync } from "node:fs";\nprocess.stderr.write(`slow build ${process.pid}\\n`);\n' +
+      "await new Promise((resolve) => setTimeout(resolve, 60_000));\n" +
+      'mkdirSync("dist", { recursive: true });\nwriteFileSync("dist/index.html", "the killed launcher\'s build");\n',
+    "launch.mjs": `import { buildFrontend } from ${JSON.stringify(new URL("../scripts/browser-test-build.mjs", import.meta.url).href)};\n` +
+      `await buildFrontend({ appRoot: process.cwd(), build: ${JSON.stringify(`${process.execPath} slow-build.mjs`)} });\n`
+  }, async (root) => {
+    const launcher = spawn(process.execPath, ["launch.mjs"], { cwd: root, stdio: ["ignore", "ignore", "pipe"] });
+    let errors = "";
+    const orphan = await new Promise((resolve, reject) => {
+      launcher.stderr.on("data", (chunk) => {
+        errors += chunk;
+        const found = /slow build (\d+)/u.exec(errors);
+        if (found) resolve(Number(found[1]));
+      });
+      launcher.once("exit", (code) => reject(new Error(`the launcher stopped (${code}): ${errors}`)));
+    });
+    const runs = () => {
+      try {
+        process.kill(orphan, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    try {
+      launcher.kill("SIGKILL");
+      await once(launcher, "exit");
+      assert.equal(runs(), true, "the build outlived its launcher");
+      const build = recordingBuild(root);
+      assert.equal(await build.rebuilds(), true);
+      assert.equal(runs(), false, "the build the killed launcher left running still runs");
+      assert.match(await readFile(path.join(root, "dist", "index.html"), "utf8"), /src\/main\.js=/u);
+    } finally {
+      if (runs()) process.kill(orphan, "SIGKILL");
+    }
   });
 });
 
