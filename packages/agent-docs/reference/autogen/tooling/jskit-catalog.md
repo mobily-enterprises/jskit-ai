@@ -36,30 +36,40 @@ Local functions
 - `localTime(time)`
 - `within(folder, file)`
 - `segments(relative)`
+- `realOf(file)`
 - `defaultCacheRoot(env = process.env)`
 - `recordFile(appRoot, cacheRoot)`
 - `contentsDigest(absolute, salt)`
 - `filesUnder(folder)`
 - `outputDigest(appRoot)`
 - `git(folder, args)`
-- `workTree(folder)`
-- `buildFingerprint(appRoot, build, { salt, modules = [], testDirs = [], outputDirs = ["test-results"], cacheRoot = "", env = process.env })`
-- `environmentRead(realRoot)`
+- `repositoryOf(folder)`
+- `listed(output)`
+- `buildFingerprint(appRoot, build, { salt, modules = null, testDirs = [], outputDirs = ["test-results"], cacheRoot = "", env = process.env })`
+- `keyHiddenFolders(installed, onFile)`
+- `installedFiles(installed)`
+- `buildConfigFiles(realRoot, build)`
+- `configGraph(realRoot, build)`
 - `topLevelArguments(text)`
 - `importedFile(specifier, folder)`
 - `entryOf(manifest)`
 - `workspaceRoot(folder)`
 - `linkedPackages(installed)`
 - `changedWhileBuilding(before, after)`
+- `writtenWhileBuilding(keys, from, until)`
 - `inputName(key)`
 - `changedInputs(recorded = {}, current = {})`
 - `bundledModules(appRoot, modulesFile)`
 - `signalGroup(pid, signal)`
+- `sameBuild(group, startedAt)`
+- `groupGone(pid, ms)`
+- `noteBuildGroup(group)`
 - `runToCompletion(command, appRoot, environment = {})`
 - `lastBuild(record)`
 - `writeRecord(record, contents)`
 - `processState(pid)`
 - `generations(folder)`
+- `makeExclusively(file, contents)`
 - `lockBuild(folder)`
 - `currentBuild(appRoot, build, record, options)`
 
