@@ -154,37 +154,25 @@ serves with the app, so no spec starts a server or a browser of its own.
 JSKIT's `genesis/stack.md` declares it as its `test-app` target, with `jskit
 browser-test-server`, as an app does.
 
-The build and the snapshot are reused while their sources are unchanged, so a
-focused check after an edit to a test, or to server code the client never
-imports, never rebuilds them, not even after `npm ci`: the record of the last
-build lives in the user's cache folder (`$XDG_CACHE_HOME` when it is
-absolute, else `~/.cache`, under `jskit/browser-test-builds/`), not in
-`node_modules`. The build's inputs,
-each by its contents, are what it read: its modules, the files its Vite config
-imports and the source files of the assets it emits, which
-`createJskitClientBootstrapPlugin()` in the app's Vite config records, and
-every file its Node processes read through `node:fs`, inside the app or
-outside it, such as a style sheet's `@import` or Sass partial, a small asset
-Vite inlines from `url()` or a locale file a plugin loads (npm's own reads are
-left out); the names in each folder holding one of them
-and in each parent folder up to the app's root, so an added file counts, with
-those folders' `package.json`, `tsconfig.json` and `jsconfig.json`. With them
-come every file at the app's root but other dotfiles and notes (`index.html`,
-`vite.config.*`, `package.json`, `package-lock.json`, the `.env` files), every
-file of Vite's public folder, the installed packages, every file of a package
-linked into `node_modules` from outside it, `patches/`, the build command,
-Node's version, every variable with Vite's env prefix (`VITE_`) and each
-upper-case name in its Vite config, or every variable when the config reads
-one by a computed name. Files Git ignores are inputs only when the build read
-them. A file that only a native tool reads, outside Node, is not seen. A build that records no modules, or leaves files in its output
-folder it did not record, is keyed on every source file (`src/`, `packages/`,
-`shared/`, `config/`, `node_modules/@jskit-ai/`). Every file it left in
-`dist/` must still be the one it made, and a build during which an input
-changed is not kept. A run that builds says why, such as `Frontend built in
-15.4s, as src/pages/home.vue changed since its last build.` After a change to
-the browser-test setup, run the suite twice: the second run says `Frontend
-unchanged since its last build: reused (built <time>)` and passes the same
-tests.
+The harness reuses the last build when nothing in the app outside its test
+files changed (source, styles, config, assets, `.env*` files, installed and
+linked packages, environment). Editing a test reuses it; editing anything
+else, server code included, rebuilds. Its test files are the files under the
+Playwright config's `testDir` (unless the build bundles a module from there,
+as when specs sit beside the code in `src`) and every `*.test.*`, `*.spec.*`
+and `__tests__/` file the build does not bundle; the folder Playwright writes
+its results to (`test-results/`) and `dist/` are never inputs either. In a Git
+checkout, a file Git ignores counts only when it is a `.env*` file or one the
+build bundled, so uploads the app's servers store while tests run reuse the
+build. The record of the last build lives in the user's cache folder
+(`$XDG_CACHE_HOME` when it is absolute, else `~/.cache`, under
+`jskit/browser-test-builds/`), not in `node_modules`, so a rerun after
+`npm ci` reuses it too. Every file it left in `dist/` must still be the one it
+made, and a build during which something changed is not kept. A run that
+builds says why, such as `Frontend built in 15.4s, as src/pages/home.vue
+changed since its last build.` After a change to the browser-test setup, run
+the suite twice: the second run says `Frontend unchanged since its last build:
+reused (built <time>)` and passes the same tests.
 
 The servers' ready line says where the start's time went:
 `jskit browser tests: 2 server(s) ready in 31.4s (frontend 15.4s beside

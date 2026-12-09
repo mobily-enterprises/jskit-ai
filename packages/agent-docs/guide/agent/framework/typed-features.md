@@ -1215,9 +1215,9 @@ the last run's largest app server reached.**
 - An application's `playwright.config.mjs` is
   `defineConfig(browserTestConfig({ testDir: "./tests/e2e" }))` from
   `@jskit-ai/jskit-catalog/browser-tests`. It builds the production frontend
-  once (reused while the files it read are unchanged, so an edit to server
-  code alone does not rebuild it) and gives each worker its own server, port
-  and, through its `prepare` module, its own seeded database; a
+  once (reused while nothing in the app outside its test files changed, so
+  an edit to a test does not rebuild it) and gives each worker its own server,
+  port and, through its `prepare` module, its own seeded database; a
   spec file's tests run in order in one worker. With `PLAYWRIGHT_BASE_URL`, the
   tests use that managed target as its host serves it. A local run takes free
   ports of its own, so two runs on one machine never meet. Every run is bounded

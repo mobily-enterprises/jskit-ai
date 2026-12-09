@@ -25,48 +25,39 @@ Local functions
 - `catalogBlock()`
 - `locateBlock(text)`
 
-### `scripts/browser-test-build-reads.mjs`
-Exports
-- None
-Local functions
-- `noted(absolute)`
-- `isNpm(script)`
-- `pathOf(target)`
-- `reads(flags)`
-
 ### `scripts/browser-test-build.mjs`
 Exports
-- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot() } = {})`
+- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot(), testDirs = [], outputDirs = ["test-results"] } = {})`
 - `stopFrontendBuild()`
 Local functions
 - `seconds(since)`
 - `sha256(content)`
 - `twoDigits(value)`
 - `localTime(time)`
-- `outsideRoot(relative)`
-- `inNodeModules(relative)`
+- `within(folder, file)`
+- `segments(relative)`
 - `defaultCacheRoot(env = process.env)`
 - `recordFile(appRoot, cacheRoot)`
 - `contentsDigest(absolute, salt)`
 - `filesUnder(folder)`
-- `outputDigest(appRoot, outDir)`
-- `linkedPackages(realRoot)`
-- `configVariables(realRoot, configFiles)`
-- `listedFolders(realRoot, read)`
-- `buildFingerprint(appRoot, build, { salt, read = null, env = { ...process.env, NODE_ENV: "production" }, during = null })`
+- `outputDigest(appRoot)`
+- `git(folder, args)`
+- `workTree(folder)`
+- `buildFingerprint(appRoot, build, { salt, modules = [], testDirs = [], outputDirs = ["test-results"], cacheRoot = "", env = process.env })`
+- `workspaceRoot(folder)`
+- `linkedPackages(installed)`
 - `changedWhileBuilding(before, after)`
 - `inputName(key)`
 - `changedInputs(recorded = {}, current = {})`
-- `readModules(appRoot, modulesFile)`
-- `outputRecorded(appRoot, read, outDir)`
-- `buildRuns(child)`
+- `bundledModules(appRoot, modulesFile)`
+- `signalGroup(pid, signal)`
 - `runToCompletion(command, appRoot, environment = {})`
 - `lastBuild(record)`
 - `writeRecord(record, contents)`
 - `processState(pid)`
-- `takeOver(lock, stale)`
-- `lockBuild(lock)`
-- `currentBuild(appRoot, build, record)`
+- `generations(folder)`
+- `lockBuild(folder)`
+- `currentBuild(appRoot, build, record, options)`
 
 ### `scripts/browser-test-server.mjs`
 Exports
@@ -78,6 +69,7 @@ Exports
 Local functions
 - `seconds(since)`
 - `words(command)`
+- `playwrightFolders(appRoot, testDir)`
 - `timed(timeline, name, work)`
 - `prepareWorkers(appRoot, prepare, workers, baseUrls)`
 - `signInWorkers(appRoot, signIn, baseUrls, environments, signedInStates)`

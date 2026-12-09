@@ -154,9 +154,9 @@ The rules it applies are in [Typed features](typed-features.md),
   while its inputs are unchanged, and gives each of `browserTestWorkers()`
   workers (half the budget, at least one) its own server, port and seeded copy
   of `BROWSER_TEST_DB_NAME`; with a `signIn` module each worker signs in once.
-  An edit to a test, or to server code the client never imports, reuses the
-  build; an edit to a file it read, or a file added beside one, rebuilds it,
-  and a build during which an input changed is not kept for reuse. Vue-router's
+  Editing a test reuses the build; editing anything else in the app, server
+  code included, rebuilds it, and a build during which something changed is not
+  kept for reuse. Vue-router's
   generated types go to `types/typed-router.d.ts`, outside `src`: kept outside
   the source folders, a generated file is never mistaken for source, edited by
   hand or reviewed as a source change, and `src` stays exactly what people
