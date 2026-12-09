@@ -153,6 +153,34 @@
     inset-inline-start: 0;
   }
 
+  /* Every switch, checkbox and radio keeps its visual size and gets a 48dp touch target, as a button does, at every
+     density: Vuetify's transparent input over the control's box (40dp, 36dp comfortable, 28dp compact; a switch's
+     handle) reaches 48dp, centred on that box, with none of the browser's default margin, which moved a checkbox's or
+     radio's input 3px down and 4px across. The press has to land on the input itself (or a switch's track), so the
+     input is the target, where a button's is a pseudo-element; the selection control's own layout containment makes
+     what reaches outside it ink overflow, so the target moves nothing and never adds a scrollbar. */
+  .v-selection-control__input > input {
+    block-size: max(100%, 48px);
+    inline-size: max(100%, 48px);
+    inset-block-start: min(0px, calc(50% - 24px));
+    inset-inline-start: min(0px, calc(50% - 24px));
+    margin: 0;
+  }
+
+  /* A touch target never covers the control beside it in a group: radios sit closer than 48dp (a group's column puts
+     them 40dp apart), and a control that follows another paints over it, so its target stops at its own box on that
+     side (the top in a column, the start in an inline group) and a press on either control's box reaches that control.
+     The earlier control's target still reaches into a gap, under the later one. */
+  .v-selection-control-group:not(.v-selection-control-group--inline) > .v-selection-control + .v-selection-control .v-selection-control__input > input {
+    block-size: max(100%, calc(50% + 24px));
+    inset-block-start: 0;
+  }
+
+  .v-selection-control-group--inline > .v-selection-control + .v-selection-control .v-selection-control__input > input {
+    inline-size: max(100%, calc(50% + 24px));
+    inset-inline-start: 0;
+  }
+
   /* With buttons and pressable chips no longer clipping (their touch target reaches outside them), their state layer,
      underlay and ripple take the control's corners themselves, as the focus ring already does: a tonal button or chip,
      a disabled filled button (whose state layer shows at rest) and a hovered, focused, pressed or selected one stay

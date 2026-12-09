@@ -103,8 +103,12 @@ test("switches, checkboxes and radios have a 48dp touch target centred on their 
       if (!testId.startsWith("switch")) assert.deepEqual([reach.left, reach.right], [24, 24], `${name}: a 48px target side to side`);
       assert.ok(corners, `${name}: a press at each corner of the 48px target reaches the control`);
     } else if (testId === "radios-inline") {
-      assert.deepEqual([reach.up, reach.down, reach.right], [24, 24, 24], `${name}: a 48px target top to bottom, and to its label`);
-      assert.equal(reach.left, index === 0 ? 24 : size / 2, `${name}: its target reaches 24px before it, or stops at the label before it`);
+      // An inline radio after the first follows a label of fractional width, so its box starts between pixels, which
+      // the browser's hit testing rounds: across the row its reach is read to within a pixel.
+      const across = (actual, expected) => Math.abs(actual - expected) <= (index === 0 ? 0 : 1);
+      assert.deepEqual([reach.up, reach.down], [24, 24], `${name}: a 48px target top to bottom`);
+      assert.ok(across(reach.right, 24), `${name}: its target reaches 24px into its label (${reach.right})`);
+      assert.ok(across(reach.left, index === 0 ? 24 : size / 2), `${name}: its target reaches 24px before it, or stops at the label before it (${reach.left})`);
     } else {
       assert.deepEqual([reach.left, reach.right], [24, 24], `${name}: a 48px target side to side`);
       assert.equal(reach.up, index === 0 ? 24 : size / 2, `${name}: its target reaches 24px above it, or stops at the radio above`);

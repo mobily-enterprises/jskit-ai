@@ -406,7 +406,7 @@ test("material.css holds the exact-size rules without Sass or !important", async
   // in a group stops at its own box on the side of the control before it (touchTargets.browser.test.js measures it).
   assert.match(
     css,
-    /\.v-selection-control__input > input \{\s*block-size: max\(100%, 48px\);\s*inline-size: max\(100%, 48px\);\s*inset-block-start: min\(0px, calc\(50% - 24px\)\);\s*inset-inline-start: min\(0px, calc\(50% - 24px\)\);\s*\}/u
+    /\.v-selection-control__input > input \{\s*block-size: max\(100%, 48px\);\s*inline-size: max\(100%, 48px\);\s*inset-block-start: min\(0px, calc\(50% - 24px\)\);\s*inset-inline-start: min\(0px, calc\(50% - 24px\)\);\s*margin: 0;\s*\}/u
   );
   assert.match(
     css,
