@@ -117,7 +117,10 @@ function useAccountSettingsRuntime() {
     securityAlerts: ACCOUNT_SETTINGS_DEFAULTS.notifications.securityAlerts
   });
 
+  // The account's avatar as the settings give it. `mode` is the app's users.avatars: only "upload" lets the person
+  // upload and remove a picture; with no picture and no Gravatar (`effectiveUrl` empty) the screens show initials.
   const profileAvatar = reactive({
+    mode: "upload",
     uploadedUrl: null,
     gravatarUrl: "",
     effectiveUrl: "",
@@ -184,6 +187,7 @@ function useAccountSettingsRuntime() {
   function applyAvatarData(avatar) {
     const nextAvatar = avatar && typeof avatar === "object" ? avatar : {};
 
+    profileAvatar.mode = String(nextAvatar.mode || "upload");
     profileAvatar.uploadedUrl = nextAvatar.uploadedUrl ? String(nextAvatar.uploadedUrl) : null;
     profileAvatar.gravatarUrl = String(nextAvatar.gravatarUrl || "");
     profileAvatar.effectiveUrl = String(nextAvatar.effectiveUrl || profileAvatar.gravatarUrl || "");

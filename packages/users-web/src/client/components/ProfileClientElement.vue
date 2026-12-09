@@ -26,7 +26,7 @@
                 {{ copyText.previewSizePrefix }} {{ state.preferencesForm.avatarSize }} {{ copyText.previewSizeSuffix }}
               </div>
             </v-col>
-            <v-col cols="12" md="8">
+            <v-col v-if="uploadsAvatar" cols="12" md="8">
               <div class="d-flex flex-wrap ga-2 mb-2">
                 <v-btn variant="tonal" color="secondary" :data-testid="uiTestIds.avatarReplaceButton" @click="onAvatarReplace">
                   {{ copyText.replaceAvatar }}
@@ -148,6 +148,8 @@ const resolvedFeatures = computed(() => resolveProfileFeatures(props.features));
 const uiClasses = computed(() => resolveProfileUiClasses(props.ui));
 const uiTestIds = computed(() => resolveProfileUiTestIds(props.ui));
 const rootClasses = computed(() => resolveProfileRootClasses(resolvedVariant.value, uiClasses.value));
+// The app's users.avatars lets people upload a picture only in "upload" mode, which an absent mode means.
+const uploadsAvatar = computed(() => (state.profileAvatar.mode ?? "upload") === "upload");
 
 async function onSubmitProfile() {
   const payload = {

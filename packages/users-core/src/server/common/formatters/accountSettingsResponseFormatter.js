@@ -40,8 +40,9 @@ function formatUserSettingsSection(fieldKeys, settings = {}) {
  * @param {object | null} input.settings
  * @param {object | null} input.securityStatus
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} input.authService The installed provider's `auth.service`.
+ * @param {import("../../types.js").AvatarPolicy} input.avatars The app's `users.avatars`.
  */
-function accountSettingsResponseFormatter({ profile, settings, securityStatus, authService }) {
+function accountSettingsResponseFormatter({ profile, settings, securityStatus, authService, avatars }) {
   const authProfileSettings = resolveAuthProfileSettings(authService);
 
   return {
@@ -50,7 +51,7 @@ function accountSettingsResponseFormatter({ profile, settings, securityStatus, a
       email: normalizeLowerText(profile?.email),
       emailManagedBy: authProfileSettings.emailManagedBy,
       emailChangeFlow: authProfileSettings.emailChangeFlow,
-      avatar: accountAvatarFormatter(profile, settings)
+      avatar: accountAvatarFormatter(profile, settings, avatars)
     },
     security: accountSecurityStatusFormatter(securityStatus),
     preferences: formatUserSettingsSection(USER_SETTINGS_PREFERENCE_KEYS, settings),

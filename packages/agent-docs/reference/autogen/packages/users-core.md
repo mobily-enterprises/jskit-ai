@@ -24,7 +24,7 @@ Exports
 
 ### `src/server/accountNotifications/accountNotificationsService.js`
 Exports
-- `createService({ userSettingsRepository, userProfilesRepository, authService })`
+- `createService({ userSettingsRepository, userProfilesRepository, authService, avatars })`
 
 ### `src/server/accountPreferences/accountPreferencesActions.js`
 Exports
@@ -36,19 +36,23 @@ Exports
 
 ### `src/server/accountPreferences/accountPreferencesService.js`
 Exports
-- `createService({ userSettingsRepository, userProfilesRepository, authService })`
+- `createService({ userSettingsRepository, userProfilesRepository, authService, avatars })`
 
 ### `src/server/accountProfile/accountProfileActions.js`
 Exports
-- `createAccountProfileActions({ accountProfileService })`
+- `createAccountProfileActions({ accountProfileService, avatars })`
+Local functions
+- `createAvatarActions({ accountProfileService })`
 
 ### `src/server/accountProfile/accountProfileRoutes.js`
 Exports
-- `registerAccountProfileRoutes(router, { accountProfileService, authService, uploads })`
+- `registerAccountProfileRoutes(router, { accountProfileService, authService, uploads, avatars })`
+Local functions
+- `registerAvatarRoutes(router, { accountProfileService, uploads })`
 
 ### `src/server/accountProfile/accountProfileService.js`
 Exports
-- `createService({ userSettingsRepository, userProfilesRepository, authService, avatarService })`
+- `createService({ userSettingsRepository, userProfilesRepository, authService, avatarService, avatars })`
 
 ### `src/server/accountProfile/avatarService.js`
 Exports
@@ -73,11 +77,11 @@ Exports
 
 ### `src/server/accountSecurity/accountSecurityService.js`
 Exports
-- `createService({ userSettingsRepository, userProfilesRepository, authService, events })`
+- `createService({ userSettingsRepository, userProfilesRepository, authService, events, avatars })`
 
 ### `src/server/common/formatters/accountAvatarFormatter.js`
 Exports
-- `accountAvatarFormatter(profile, settings)`
+- `accountAvatarFormatter(profile, settings, avatars)`
 Local functions
 - `buildGravatarUrl(email, size)`
 - `buildUploadedAvatarUrl(profile)`
@@ -91,7 +95,7 @@ Local functions
 
 ### `src/server/common/formatters/accountSettingsResponseFormatter.js`
 Exports
-- `accountSettingsResponseFormatter({ profile, settings, securityStatus, authService })`
+- `accountSettingsResponseFormatter({ profile, settings, securityStatus, authService, avatars })`
 - `formatUserSettingsSection(fieldKeys, settings = {})`
 Local functions
 - `resolveAuthProfileSettings(authService)`
@@ -168,6 +172,7 @@ Exports
 - `type UserProfilesRepository`
 - `type UserSettingsRepository`
 - `type ResolveProfileSyncLifecycleContributors`
+- `type AvatarPolicy`
 - `type AccountNotificationsService`
 - `type AccountPreferencesService`
 - `type AccountProfileService`
@@ -177,7 +182,7 @@ Exports
 
 ### `src/server/usersBootstrapContributor.js`
 Exports
-- `createUsersBootstrapContributor({ userProfilesRepository, userSettingsRepository, authService })`
+- `createUsersBootstrapContributor({ userProfilesRepository, userSettingsRepository, authService, avatars })`
 Local functions
 - `getOAuthProviderCatalogPayload(authService)`
 - `buildAnonymousBootstrapPayload(surfaceAccess)`
@@ -207,7 +212,12 @@ Exports
 
 ### `src/server/usersRuntime.js`
 Exports
-- `createUsersRuntime({ authService, profileProjector, profiles: userProfilesRepository, settings: userSettingsRepository, storage, events })`
+- `createUsersRuntime({ authService, profileProjector, profiles: userProfilesRepository, settings: userSettingsRepository, storage, events, avatars })`
+
+### `src/shared/avatarPolicy.js`
+Exports
+- `AVATAR_MODES`
+- `resolveAvatarPolicy(appConfig)`
 
 ### `src/shared/index.js`
 Exports

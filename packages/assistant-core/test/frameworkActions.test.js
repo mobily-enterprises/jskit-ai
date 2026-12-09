@@ -8,6 +8,7 @@ import { createServiceToolCatalog } from "../src/server/lib/serviceToolCatalog.j
 import { createAssistantActions } from "../../assistant-runtime/src/server/actions.js";
 import { accountSettingsResponseFormatter } from "../../users-core/src/server/common/formatters/accountSettingsResponseFormatter.js";
 import { DEFAULT_USER_SETTINGS } from "../../users-core/src/shared/settings.js";
+import { resolveAvatarPolicy } from "../../users-core/src/shared/avatarPolicy.js";
 
 // Each action's definition with a run(service, input, context) that executes
 // it against the service a test supplies.
@@ -46,7 +47,8 @@ const invite = { id: "31", email: "invite@example.test", roleSid: "member", stat
 const invitesResult = { workspace, invites: [invite], roleCatalog };
 // An auth service without the optional settings-profile operation: email is managed by auth.
 const settings = accountSettingsResponseFormatter({
-  authService: {}, profile: { id: "7", displayName: "Alice", email: "alice@example.test" }, settings: DEFAULT_USER_SETTINGS
+  authService: {}, profile: { id: "7", displayName: "Alice", email: "alice@example.test" }, settings: DEFAULT_USER_SETTINGS,
+  avatars: resolveAvatarPolicy({})
 });
 const workspaceSettings = {
   workspace: { id: "11", slug: "acme", ownerUserId: "7" }, roleCatalog,

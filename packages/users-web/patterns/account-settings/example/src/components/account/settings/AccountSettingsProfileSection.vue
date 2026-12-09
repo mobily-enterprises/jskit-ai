@@ -45,14 +45,15 @@ const conflictItems = computed(() =>
         />
       </ShellPageActions>
       <v-form id="account-settings-profile-form" @submit.prevent="profile.submit" novalidate>
-        <!-- The avatar in a container colour, at the size the person chose, with its actions beside it. -->
+        <!-- The avatar in a container colour, at the size the person chose, with its actions beside it when the app's
+             users.avatars lets people upload a picture; without a picture or Gravatar it shows the initials. -->
         <div class="d-flex flex-wrap align-center ga-4 mb-6">
           <v-avatar :size="profile.avatar.size" color="primary-container" rounded="circle">
             <v-img v-if="profile.avatar.effectiveUrl" alt="" :src="profile.avatar.effectiveUrl" cover />
             <span v-else class="text-title-large">{{ profile.initials.value }}</span>
           </v-avatar>
 
-          <div>
+          <div v-if="profile.avatar.mode === 'upload'">
             <div class="d-flex flex-wrap ga-2">
               <v-btn
                 variant="flat"

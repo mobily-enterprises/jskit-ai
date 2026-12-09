@@ -46,6 +46,7 @@ test("UsersFeature assembles account behavior through explicit capabilities", as
       "runtime.logger": silentLogger,
       "auth.service": {},
       "runtime.bootstrap": bootstrap,
+      "runtime.config": {},
       "runtime.http": {
         router: {
           register(method, path) {

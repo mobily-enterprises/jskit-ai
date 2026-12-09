@@ -20,8 +20,10 @@ const USER_SETTINGS_RESOURCE_TRANSPORT = Object.freeze({
  * @param {import("../types.js").AccountProfileService} dependencies.accountProfileService
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} dependencies.authService
  * @param {import("@jskit-ai/uploads-runtime/server/types").RuntimeUploads} dependencies.uploads
+ * @param {import("../types.js").AvatarPolicy} dependencies.avatars The app's `users.avatars`: without uploads the
+ *   avatar routes do not exist, and a picture stored before stays in storage, unserved.
  */
-function registerAccountProfileRoutes(router, { accountProfileService, authService, uploads }) {
+function registerAccountProfileRoutes(router, { accountProfileService, authService, uploads, avatars }) {
   router.register(
     "GET",
     "/api/settings",
@@ -75,6 +77,19 @@ function registerAccountProfileRoutes(router, { accountProfileService, authServi
     }
   );
 
+  if (avatars.uploads) {
+    registerAvatarRoutes(router, { accountProfileService, uploads });
+  }
+}
+
+/**
+ * The uploaded profile picture: read, upload and delete.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeRouter} router
+ * @param {object} dependencies
+ * @param {import("../types.js").AccountProfileService} dependencies.accountProfileService
+ * @param {import("@jskit-ai/uploads-runtime/server/types").RuntimeUploads} dependencies.uploads
+ */
+function registerAvatarRoutes(router, { accountProfileService, uploads }) {
   router.register(
     "GET",
     "/api/settings/profile/avatar",

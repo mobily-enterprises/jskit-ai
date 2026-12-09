@@ -40,6 +40,43 @@ field.
 Loading uses layout-stable skeletons. Mutation errors use a toast, not an
 in-page banner that moves the form.
 
+### Profile pictures
+
+`users.avatars` in the app's config says where profile pictures come from:
+
+```js
+// config/public.js
+config.users = {
+  avatars: "none"
+};
+```
+
+| `users.avatars` | Upload a picture | Gravatar | The avatar shows |
+| --- | --- | --- | --- |
+| `"upload"` (the default) | yes | yes | the uploaded picture, else the Gravatar |
+| `"gravatar"` | no | yes | the Gravatar |
+| `"none"` | no | no | the person's initials |
+
+`users-core` reads it once, when the server starts (`runtime.config`, which
+holds `config/public.js` and `config/server.js` together); any other value
+refuses to start, naming the three it takes. The screens never read the
+config: each settings and bootstrap answer carries it, as
+`profile.avatar.mode`.
+
+- Without uploads (`"gravatar"` or `"none"`) the avatar routes
+  (`GET`, `POST` and `DELETE /api/settings/profile/avatar`) and the actions
+  `settings.profile.avatar.upload` and `settings.profile.avatar.delete` do not
+  exist: a request to them answers 404, as any unknown route does. The answer
+  names no uploaded picture (`uploadedUrl` and `version` are null,
+  `hasUploadedAvatar` is false). A picture uploaded before stays in storage,
+  untouched.
+- With `"none"`, `gravatarUrl` and `effectiveUrl` are null: no answer names
+  Gravatar or carries the hash of an email address, and the avatars show the
+  person's initials.
+- The account settings' profile section and `ProfileClientElement` show
+  replacing and removing the picture only when `profile.avatar.mode` is
+  `"upload"`.
+
 ## User administration
 
 Use `users/user-administration-server` only when the product needs global or

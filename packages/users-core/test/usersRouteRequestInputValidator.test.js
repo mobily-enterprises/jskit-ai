@@ -5,6 +5,7 @@ import { createRouter } from "../../kernel/server/http/lib/router.js";
 import { validateOperationSection } from "../../http-runtime/src/shared/validators/operationValidation.js";
 import { userProfileContract } from "../src/shared/resources/userProfileResource.js";
 import { registerAccountProfileRoutes } from "../src/server/accountProfile/accountProfileRoutes.js";
+import { resolveAvatarPolicy } from "../src/shared/avatarPolicy.js";
 import { registerAccountPreferencesRoutes } from "../src/server/accountPreferences/accountPreferencesRoutes.js";
 import { registerAccountNotificationsRoutes } from "../src/server/accountNotifications/accountNotificationsRoutes.js";
 import { registerAccountSecurityRoutes } from "../src/server/accountSecurity/accountSecurityRoutes.js";
@@ -48,7 +49,8 @@ async function registerRoutes({
   registerAccountProfileRoutes(router, {
     accountProfileService,
     authService,
-    uploads: { readSingleMultipartFile }
+    uploads: { readSingleMultipartFile },
+    avatars: resolveAvatarPolicy({})
   });
   registerAccountPreferencesRoutes(router);
   registerAccountNotificationsRoutes(router);

@@ -44,7 +44,9 @@
  * @typedef {object} ProfileElementState
  * @property {{ displayName: string, email: string }} profileForm
  * @property {{ avatarSize: number }} preferencesForm
- * @property {{ effectiveUrl: string, hasUploadedAvatar: boolean }} profileAvatar
+ * @property {{ effectiveUrl: string, hasUploadedAvatar: boolean, mode?: "upload" | "gravatar" | "none" }} profileAvatar
+ *   `mode` is the app's users.avatars, as the account settings give it: replacing and removing the picture show only
+ *   for `"upload"`, which an absent `mode` means.
  * @property {string} profileInitials
  * @property {string} selectedAvatarFileName
  * @property {{ displayName?: string }} profileFieldErrors

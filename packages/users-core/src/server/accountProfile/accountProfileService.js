@@ -15,8 +15,9 @@ import {
  * @param {import("../types.js").UserProfilesRepository} dependencies.userProfilesRepository
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} dependencies.authService The installed provider's `auth.service`; it may keep the display name itself.
  * @param {import("../types.js").AvatarService} dependencies.avatarService
+ * @param {import("../types.js").AvatarPolicy} dependencies.avatars The app's `users.avatars`, which the settings' avatar follows.
  */
-function createService({ userSettingsRepository, userProfilesRepository, authService, avatarService }) {
+function createService({ userSettingsRepository, userProfilesRepository, authService, avatarService, avatars }) {
   async function getForUser(request, user) {
     const profile = await resolveUserProfile(userProfilesRepository, user);
     if (!profile) {
@@ -30,7 +31,8 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
       profile,
       settings,
       securityStatus,
-      authService
+      authService,
+      avatars
     }));
   }
 
@@ -54,7 +56,8 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
         profile: updatedProfile,
         settings,
         securityStatus,
-        authService
+        authService,
+        avatars
       }))
     };
   }
@@ -73,7 +76,8 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
       profile,
       settings,
       securityStatus,
-      authService
+      authService,
+      avatars
     }));
   }
 
@@ -86,7 +90,8 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
       profile,
       settings,
       securityStatus,
-      authService
+      authService,
+      avatars
     }));
   }
 

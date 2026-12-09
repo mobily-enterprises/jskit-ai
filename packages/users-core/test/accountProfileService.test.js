@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createService } from "../src/server/accountProfile/accountProfileService.js";
+import { resolveAvatarPolicy } from "../src/shared/avatarPolicy.js";
 
 test("profile updates use the auth provider's display-name input contract", async () => {
   const request = { cookies: {} };
@@ -10,6 +11,7 @@ test("profile updates use the auth provider's display-name input contract", asyn
     userProfilesRepository: { async findById() { return profile; } },
     userSettingsRepository: { async ensureForUserId(id) { assert.equal(id, 7); return {}; } },
     avatarService: {},
+    avatars: resolveAvatarPolicy({}),
     authService: {
       getCapabilities() { return {}; },
       async updateDisplayName(actualRequest, input) {

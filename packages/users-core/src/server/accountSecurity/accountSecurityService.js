@@ -20,8 +20,9 @@ import { accountSecurityStatusFormatter } from "../common/formatters/accountSecu
  * @param {import("../types.js").UserProfilesRepository} dependencies.userProfilesRepository
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} dependencies.authService The installed provider's `auth.service`.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEvents} dependencies.events Where `account.deleting` is published.
+ * @param {import("../types.js").AvatarPolicy} dependencies.avatars The app's `users.avatars`, which the settings' avatar follows.
  */
-function createService({ userSettingsRepository, userProfilesRepository, authService, events }) {
+function createService({ userSettingsRepository, userProfilesRepository, authService, events, avatars }) {
   async function changePassword(request, payload) {
     if (payload.confirmPassword !== payload.newPassword) {
       throw createValidationError({
@@ -92,7 +93,8 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
         profile,
         settings,
         securityStatus,
-        authService
+        authService,
+        avatars
       })
     });
   }

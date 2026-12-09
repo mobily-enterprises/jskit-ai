@@ -45,6 +45,7 @@
         "auth.service",
         "runtime.actions",
         "runtime.bootstrap",
+        "runtime.config",
         "runtime.database",
         "runtime.events",
         "runtime.http",

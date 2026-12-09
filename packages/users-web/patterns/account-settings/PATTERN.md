@@ -106,7 +106,9 @@ closing or reloading the tab asks through the browser. The runtime's
 `hasUnsavedEdits` and `discardEdits()` cover its three forms; a section with a
 form of its own asks the same way only through its own guard. The example profile section shows the
 avatar in `primary-container` with **Change avatar** (**Add avatar** without
-one), a filled tonal button in `secondary-container`, beside it, Display name
+one), a filled tonal button in `secondary-container`, beside it (only when
+`runtime.profile.avatar.mode` is `"upload"`, the app's `users.avatars`; without
+a picture or Gravatar the avatar shows the initials), Display name
 with its leading icon in Material 3's 56dp outlined field, and the email, which
 the sign-in account manages, as a detail row to read: the address first, then
 "Email" and who manages it, its icon and text on the field's keylines.

@@ -15,6 +15,7 @@ import { createService as createAccountSecurityService } from "./accountSecurity
  * @param {import("./types.js").UsersProfiles} dependencies.profiles
  * @param {import("./types.js").UsersSettings} dependencies.settings
  * @param {import("@jskit-ai/storage-runtime/server/types").RuntimeStorage} dependencies.storage
+ * @param {import("./types.js").AvatarPolicy} dependencies.avatars The app's `users.avatars`.
  */
 function createUsersRuntime({
   authService,
@@ -22,7 +23,8 @@ function createUsersRuntime({
   profiles: userProfilesRepository,
   settings: userSettingsRepository,
   storage,
-  events
+  events,
+  avatars
 }) {
   const avatarStorageService = createAvatarStorageService({ storage });
   const avatarService = createAvatarService({ userProfilesRepository, avatarStorageService });
@@ -30,26 +32,31 @@ function createUsersRuntime({
     authService,
     avatarService,
     userProfilesRepository,
-    userSettingsRepository
+    userSettingsRepository,
+    avatars
   });
   const accountPreferencesService = createAccountPreferencesService({
     authService,
     userProfilesRepository,
-    userSettingsRepository
+    userSettingsRepository,
+    avatars
   });
   const accountNotificationsService = createAccountNotificationsService({
     authService,
     userProfilesRepository,
-    userSettingsRepository
+    userSettingsRepository,
+    avatars
   });
   const accountSecurityService = createAccountSecurityService({
     authService,
     userProfilesRepository,
     userSettingsRepository,
-    events
+    events,
+    avatars
   });
 
   return Object.freeze({
+    avatars,
     services: Object.freeze({
       accountNotifications: accountNotificationsService,
       accountPreferences: accountPreferencesService,

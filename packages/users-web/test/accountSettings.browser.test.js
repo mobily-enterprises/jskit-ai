@@ -962,3 +962,48 @@ test("ProfileClientElement shows a refused field", options, async ({ browser, vi
   await expect(page.getByText("Name is taken.")).toBeVisible();
   await finish(api);
 });
+
+// An app whose users.avatars is "gravatar" or "none": the server has no upload routes, and its settings say so.
+const PICTURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+function avatarSettings(mode, gravatarUrl) {
+  return settings({
+    profile: {
+      ...settings().profile,
+      avatar: { mode, uploadedUrl: null, gravatarUrl, effectiveUrl: gravatarUrl, hasUploadedAvatar: false, size: 64, version: null }
+    }
+  });
+}
+
+test("without profile picture uploads the profile section offers no avatar upload or removal", options, async ({ browser, vite }) => {
+  for (const [mode, gravatarUrl] of [["gravatar", PICTURE], ["none", null]]) {
+    const api = await openApp({ browser, vite }, { routes: { "GET /api/settings": document(avatarSettings(mode, gravatarUrl)) } });
+    const { page } = api;
+    await page.goto("/account/profile");
+    await expect(page.getByLabel("Display name"), mode).toHaveValue("Ada");
+    for (const name of ["Add avatar", "Change avatar", "Remove avatar"]) {
+      await expect(page.getByRole("button", { name }), `${mode}: ${name}`).toHaveCount(0);
+    }
+    const avatars = page.locator(".account-settings-section .v-avatar");
+    if (gravatarUrl) {
+      await expect(avatars.locator("img"), mode).toHaveAttribute("src", PICTURE);
+    } else {
+      // No picture at all: the person's initials, in the section and beside the account's name.
+      await expect(avatars.locator("img"), mode).toHaveCount(0);
+      await expect(avatars, mode).toHaveText("A");
+      await expect(page.getByTestId("account-settings-account").locator(".v-avatar"), mode).toHaveText("A");
+    }
+    await finish(api);
+  }
+});
+
+test("ProfileClientElement offers no avatar upload or removal when the account's avatars are not uploaded", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
+  const { page } = api;
+  await page.goto("/profile-element");
+  await expect(page.getByTestId("profile-avatar-replace-button")).toBeVisible();
+  await page.evaluate(() => Object.assign(window.accountFixture.profileState.profileAvatar, { mode: "none", hasUploadedAvatar: false }));
+  await expect(page.getByTestId("profile-avatar-replace-button")).toHaveCount(0);
+  await expect(page.getByTestId("profile-avatar-remove-button")).toHaveCount(0);
+  await expect(page.getByText("AD", { exact: true })).toBeVisible();
+  await finish(api);
+});

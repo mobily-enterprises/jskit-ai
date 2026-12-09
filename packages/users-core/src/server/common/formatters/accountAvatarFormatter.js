@@ -24,18 +24,27 @@ function buildUploadedAvatarUrl(profile) {
   return `${ACCOUNT_AVATAR_FILE_PATH}?v=${encodeURIComponent(avatarVersion)}`;
 }
 
-function accountAvatarFormatter(profile, settings) {
+/**
+ * A profile's avatar under the app's `users.avatars`: an uploaded picture only while uploads are on (one stored before
+ * stays in storage, unnamed), and a Gravatar address only while Gravatar is on. `effectiveUrl` is null when there is
+ * neither, and the screens show initials.
+ * @param {object | null} profile
+ * @param {object | null} settings
+ * @param {import("../../types.js").AvatarPolicy} avatars
+ */
+function accountAvatarFormatter(profile, settings, avatars) {
   const size = Number(settings?.avatarSize || DEFAULT_USER_SETTINGS.avatarSize);
-  const uploadedUrl = buildUploadedAvatarUrl(profile);
-  const gravatarUrl = buildGravatarUrl(profile?.email, size);
+  const uploadedUrl = avatars.uploads ? buildUploadedAvatarUrl(profile) : null;
+  const gravatarUrl = avatars.gravatar ? buildGravatarUrl(profile?.email, size) : null;
 
   return {
+    mode: avatars.mode,
     uploadedUrl,
     gravatarUrl,
     effectiveUrl: uploadedUrl || gravatarUrl,
     hasUploadedAvatar: Boolean(uploadedUrl),
     size,
-    version: profile?.avatarVersion || null
+    version: uploadedUrl ? profile?.avatarVersion || null : null
   };
 }
 

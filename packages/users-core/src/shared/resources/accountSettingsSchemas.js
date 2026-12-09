@@ -1,9 +1,12 @@
 import { createSchema } from "json-rest-schema";
+import { AVATAR_MODES } from "../avatarPolicy.js";
 
+// The app's `users.avatars` decides which addresses an avatar has: null where its mode has none.
 const accountAvatarOutputSchema = createSchema({
+  mode: { type: "string", required: true, enum: AVATAR_MODES },
   uploadedUrl: { type: "string", required: true, nullable: true },
-  gravatarUrl: { type: "string", required: true, minLength: 1 },
-  effectiveUrl: { type: "string", required: true, minLength: 1 },
+  gravatarUrl: { type: "string", required: true, nullable: true, minLength: 1 },
+  effectiveUrl: { type: "string", required: true, nullable: true, minLength: 1 },
   hasUploadedAvatar: { type: "boolean", required: true },
   size: { type: "number", required: true, min: 1 },
   version: { type: "string", required: true, nullable: true }

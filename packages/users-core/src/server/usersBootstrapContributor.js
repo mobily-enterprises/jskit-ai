@@ -51,8 +51,9 @@ function buildAnonymousBootstrapPayload(surfaceAccess) {
  * @param {import("./types.js").UserProfilesRepository} dependencies.userProfilesRepository
  * @param {import("./types.js").UserSettingsRepository} dependencies.userSettingsRepository
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} dependencies.authService
+ * @param {import("./types.js").AvatarPolicy} dependencies.avatars The app's `users.avatars`.
  */
-function createUsersBootstrapContributor({ userProfilesRepository, userSettingsRepository, authService }) {
+function createUsersBootstrapContributor({ userProfilesRepository, userSettingsRepository, authService, avatars }) {
   async function contribute({ request, reply, payload: existingPayload }) {
     const authResult = await request.executeAction({
       actionId: "auth.session.read"
@@ -86,7 +87,7 @@ function createUsersBootstrapContributor({ userProfilesRepository, userSettingsR
         profile: {
           displayName: latestProfile.displayName,
           email: latestProfile.email,
-          avatar: accountAvatarFormatter(latestProfile, userSettings)
+          avatar: accountAvatarFormatter(latestProfile, userSettings, avatars)
         },
         app: {},
         surfaceAccess: inheritedSurfaceAccess,

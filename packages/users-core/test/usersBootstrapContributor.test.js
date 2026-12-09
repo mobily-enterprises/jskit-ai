@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createUsersBootstrapContributor } from "../src/server/usersBootstrapContributor.js";
+import { resolveAvatarPolicy } from "../src/shared/avatarPolicy.js";
 
 function createAuthenticatedProfile(overrides = {}) {
   return {
@@ -33,6 +34,7 @@ test("users bootstrap contributor exposes the generic authenticated bootstrap pa
   const profile = createAuthenticatedProfile({ id: "12" });
   const writtenSessions = [];
   const contributor = createUsersBootstrapContributor({
+    avatars: resolveAvatarPolicy({}),
     userProfilesRepository: {
       async findById() {
         return profile;
@@ -106,6 +108,7 @@ test("users bootstrap contributor exposes the generic authenticated bootstrap pa
 
 test("users bootstrap contributor emits anonymous bootstrap payload without workspace fields", async () => {
   const contributor = createUsersBootstrapContributor({
+    avatars: resolveAvatarPolicy({}),
     userProfilesRepository: {
       async findById() {
         return null;

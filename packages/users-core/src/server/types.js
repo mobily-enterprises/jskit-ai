@@ -27,6 +27,7 @@
  * @typedef {UsersExtensions["profileSyncLifecycleContributors"]} ResolveProfileSyncLifecycleContributors
  */
 
+/** @typedef {ReturnType<typeof import("../shared/avatarPolicy.js").resolveAvatarPolicy>} AvatarPolicy The app's `users.avatars`, resolved once at start-up: `avatars` of `users.core`. */
 /** @typedef {ReturnType<typeof import("./accountNotifications/accountNotificationsService.js").createService>} AccountNotificationsService The notification settings service: `services.accountNotifications` of `users.core`. */
 /** @typedef {ReturnType<typeof import("./accountPreferences/accountPreferencesService.js").createService>} AccountPreferencesService The preferences service: `services.accountPreferences` of `users.core`. */
 /** @typedef {ReturnType<typeof import("./accountProfile/accountProfileService.js").createService>} AccountProfileService The profile service: `services.accountProfile` of `users.core`. */

@@ -14,8 +14,9 @@ import {
  * @param {import("../types.js").UserSettingsRepository} dependencies.userSettingsRepository
  * @param {import("../types.js").UserProfilesRepository} dependencies.userProfilesRepository
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} dependencies.authService The installed provider's `auth.service`; it reports the security status.
+ * @param {import("../types.js").AvatarPolicy} dependencies.avatars The app's `users.avatars`, which the settings' avatar follows.
  */
-function createService({ userSettingsRepository, userProfilesRepository, authService }) {
+function createService({ userSettingsRepository, userProfilesRepository, authService, avatars }) {
   // Saves the validated preference fields and answers with the account's settings.
   async function updatePreferences(request, user, payload) {
     const profile = await resolveUserProfile(userProfilesRepository, user);
@@ -30,7 +31,8 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
       profile,
       settings,
       securityStatus,
-      authService
+      authService,
+      avatars
     }));
   }
 

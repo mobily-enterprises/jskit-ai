@@ -17,6 +17,7 @@ import { createService as createAccountProfileService } from "../src/server/acco
 import { createService as createAvatarService } from "../src/server/accountProfile/avatarService.js";
 import { createService as createAvatarStorageService } from "../src/server/accountProfile/avatarStorageService.js";
 import { DEFAULT_USER_SETTINGS } from "../src/shared/settings.js";
+import { resolveAvatarPolicy } from "../src/shared/avatarPolicy.js";
 
 const PNG_BYTES = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
 const S3_BUCKET = Object.freeze({
@@ -71,14 +72,15 @@ async function profileApp(t, { storage, logStream } = {}) {
       }
     },
     authService,
-    avatarService
+    avatarService,
+    avatars: resolveAvatarPolicy({})
   });
 
   const actions = createActionCatalogue();
-  actions.register({ contributorId: "users.core", domain: "settings", actions: createAccountProfileActions({ accountProfileService }) });
+  actions.register({ contributorId: "users.core", domain: "settings", actions: createAccountProfileActions({ accountProfileService, avatars: resolveAvatarPolicy({}) }) });
   actions.registerContextContributor({ id: "test.actor", contribute: () => ({ actor: { id: "7" } }) });
   const router = createRouter();
-  registerAccountProfileRoutes(router, { accountProfileService, authService, uploads: { readSingleMultipartFile } });
+  registerAccountProfileRoutes(router, { accountProfileService, authService, uploads: { readSingleMultipartFile }, avatars: resolveAvatarPolicy({}) });
 
   const app = Fastify(logStream ? { logger: { level: "info", stream: logStream } } : {});
   t.after(() => app.close());
