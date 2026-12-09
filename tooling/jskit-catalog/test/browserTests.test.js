@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build as viteBuild } from "vite";
 import { createJskitClientBootstrapPlugin } from "../../../packages/kernel/client/vite/clientBootstrapPlugin.js";
@@ -20,6 +20,24 @@ import { freeConsecutivePorts } from "../../testUtils/ports.mjs";
 const SERVERS = fileURLToPath(new URL("../scripts/browser-test-servers.mjs", import.meta.url));
 const TIMES_REPORTER = fileURLToPath(new URL("../scripts/browser-test-times.mjs", import.meta.url));
 const JSKIT = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
+
+// What a browser run records about its last frontend build lives in the user's cache folder (XDG_CACHE_HOME), outside
+// the app; this file's runs, and the launchers they start, keep theirs in a folder of its own.
+process.env.XDG_CACHE_HOME = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-tests-cache-"));
+after(() => rm(process.env.XDG_CACHE_HOME, { recursive: true, force: true }));
+
+/** What `work` printed with console.log, and its result. */
+async function printed(work) {
+  const lines = [];
+  const log = console.log;
+  console.log = (...values) => lines.push(values.join(" "));
+  try {
+    const result = await work();
+    return { result, output: lines.join("\n") };
+  } finally {
+    console.log = log;
+  }
+}
 
 async function withProject(files, run) {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-tests-"));
@@ -265,11 +283,10 @@ test("the frontend is built once, and rebuilt only when an input's contents chan
       await writeFile(path.join(root, "dist", "index.html"), `<!-- build ${builds} -->`);
     };
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: true });
-    // The first build added typed-router.d.ts, an input the next run sees.
-    assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: true });
+    // The first build added typed-router.d.ts, which is not an input: no build bundles a declaration file.
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: false });
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: false });
-    assert.equal(builds, 2);
+    assert.equal(builds, 1);
 
     await writeFile(path.join(root, "src", "main.js"), "export const changed = true;\n");
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: true });
@@ -281,7 +298,7 @@ test("the frontend is built once, and rebuilt only when an input's contents chan
     await writeFile(path.join(root, "dist", "index.html"), "<!-- someone else's build -->");
     assert.deepEqual(await buildFrontend({ appRoot: root, run }), { built: true });
     assert.deepEqual(await buildFrontend({ appRoot: root, run, build: "npm run build:all" }), { built: true });
-    assert.equal(builds, 5);
+    assert.equal(builds, 4);
 
     await assert.rejects(buildFrontend({ appRoot: root, run: async () => rm(path.join(root, "dist"), { recursive: true }) }),
       /made no dist\/index\.html/u);
@@ -394,6 +411,135 @@ test("every file at the app's root is a build input except other dotfiles and no
   });
 });
 
+test("a rerun after `npm ci`, which empties node_modules, reuses the frontend build and says when it was built; a " +
+  "changed client file builds it again", async () => {
+  const lockfile = { name: "app", lockfileVersion: 3, packages: { "node_modules/vue": { version: "3.5.0" } } };
+  await withProject({
+    "package.json": { name: "app" },
+    "index.html": "<div id=app></div>",
+    "src/main.js": "export {};\n",
+    "tests/e2e/home.spec.js": "// the home page\n",
+    "node_modules/.package-lock.json": lockfile
+  }, async (root) => {
+    let builds = 0;
+    const run = async () => {
+      builds += 1;
+      await mkdir(path.join(root, "dist"), { recursive: true });
+      await writeFile(path.join(root, "dist", "index.html"), `<!-- build ${builds} -->`);
+    };
+    assert.equal((await buildFrontend({ appRoot: root, run })).built, true);
+    // A test-only edit, then a reinstall of the same packages: node_modules goes, and comes back as it was.
+    await writeFile(path.join(root, "tests", "e2e", "home.spec.js"), "// the home page, signed in\n");
+    await rm(path.join(root, "node_modules"), { recursive: true });
+    await mkdir(path.join(root, "node_modules"));
+    await writeFile(path.join(root, "node_modules", ".package-lock.json"), `${JSON.stringify(lockfile, null, 2)}\n`);
+    const reused = await printed(() => buildFrontend({ appRoot: root, run }));
+    assert.equal(reused.result.built, false, reused.output);
+    assert.match(reused.output,
+      /^\[browser-tests\] Frontend unchanged since its last build: reused \(built \d{4}-\d\d-\d\d \d\d:\d\d:\d\d\)\.$/mu);
+    assert.equal(builds, 1);
+
+    await writeFile(path.join(root, "src", "main.js"), "export const changed = true;\n");
+    const rebuilt = await printed(() => buildFrontend({ appRoot: root, run }));
+    assert.equal(rebuilt.result.built, true);
+    // It says why it built.
+    assert.match(rebuilt.output, /^\[browser-tests\] Frontend built in \d+\.\ds, as src\/main\.js changed since its last build[;.]/mu);
+    assert.equal(builds, 2);
+  });
+});
+
+test("the frontend build is keyed on everything it reads besides its modules: the Vite config's own imports and the " +
+  "environment it reads, style sheets' imports and assets, linked packages' manifests, and every file it left in dist",
+  async () => {
+    await withProject({
+      "package.json": { name: "app", private: true, type: "module" },
+      "index.html": '<!doctype html><html><body><script type="module" src="/src/main.js"></script></body></html>',
+      "vite.config.mjs": 'import { base } from "./config/vite-base.mjs";\n' +
+        "export default { base: process.env.APP_BASE_PATH || base };\n",
+      "config/vite-base.mjs": 'export const base = "/";\n',
+      "src/main.js": 'import { badge } from "../packages/billing/src/client/badge.js";\n' +
+        'import "../packages/billing/src/client/styles/badge.css";\ndocument.body.textContent = badge;\n',
+      "packages/billing/package.json": { name: "@local/billing", private: true, type: "module" },
+      "packages/billing/src/client/badge.js": 'export const badge = "paid";\n',
+      "packages/billing/src/client/styles/badge.css": '@import "../partials/colors.css";\n' +
+        "body { background: url(../../../assets/dot.svg); }\n.hero { background: url(../../../../../assets/hero.png); }\n",
+      // Over Vite's 4 KiB inline limit, so the build emits it as a file of its own, from a folder that holds no module.
+      "assets/hero.png": "a".repeat(5000),
+      "packages/billing/src/client/partials/colors.css": "body { color: rgb(0, 0, 1); }\n",
+      "packages/billing/assets/dot.svg": '<svg xmlns="http://www.w3.org/2000/svg"><circle r="1"/></svg>\n',
+      "packages/billing/src/server/charge.js": "export const charge = () => 1;\n",
+      // A linked package none of whose code the client bundles yet.
+      "packages/notes/package.json": { name: "@local/notes", private: true, type: "module" },
+      "tests/e2e/home.spec.js": "// the home page\n"
+    }, async (root) => {
+      // npm links each workspace package into node_modules.
+      await mkdir(path.join(root, "node_modules", "@local"), { recursive: true });
+      for (const name of ["billing", "notes"]) {
+        await symlink(path.join("..", "..", "packages", name), path.join(root, "node_modules", "@local", name));
+      }
+      let builds = 0;
+      // The app's `vite build`, in this process, with its own Vite config and the JSKIT plugin every app's config has.
+      const run = async (command, appRoot, environment) => {
+        builds += 1;
+        const [previousDirectory, nodeEnv] = [process.cwd(), process.env.NODE_ENV];
+        Object.assign(process.env, environment);
+        process.chdir(appRoot);
+        try {
+          await viteBuild({
+            root: appRoot,
+            configFile: path.join(appRoot, "vite.config.mjs"),
+            logLevel: "silent",
+            plugins: [createJskitClientBootstrapPlugin()]
+          });
+        } finally {
+          process.chdir(previousDirectory);
+          for (const name of Object.keys(environment)) delete process.env[name];
+          if (nodeEnv === undefined) delete process.env.NODE_ENV;
+          else process.env.NODE_ENV = nodeEnv;
+        }
+      };
+      const rebuilds = async () => {
+        // jskit-test: fixed-wait - a tick of the file system's coarse clock, so an edit falls before or after a build
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return (await buildFrontend({ appRoot: root, run })).built;
+      };
+      try {
+        assert.equal(await rebuilds(), true);
+        assert.equal(await rebuilds(), false);
+        for (const [file, content] of [
+          ["packages/billing/src/server/charge.js", "export const charge = () => 2;\n"],
+          ["tests/e2e/home.spec.js", "// the home page, signed in\n"]
+        ]) {
+          await writeFile(path.join(root, file), content);
+          assert.equal(await rebuilds(), false, `${file} is not read by the build`);
+        }
+        for (const [file, content] of [
+          ["config/vite-base.mjs", 'export const base = "/app/";\n'],
+          ["packages/billing/src/client/partials/colors.css", "body { color: rgb(0, 0, 2); }\n"],
+          ["packages/billing/assets/dot.svg", '<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/></svg>\n'],
+          ["assets/hero.png", "b".repeat(5000)],
+          ["packages/notes/package.json", '{ "name": "@local/notes", "private": true, "type": "module", "jskit": {} }\n']
+        ]) {
+          await writeFile(path.join(root, file), content);
+          assert.equal(await rebuilds(), true, `${file} is read by the build`);
+        }
+        process.env.APP_BASE_PATH = "/billing/";
+        assert.equal(await rebuilds(), true, "the Vite config reads APP_BASE_PATH");
+        assert.equal(await rebuilds(), false);
+
+        // A file of the build it serves changed after it was made: the build is not the one recorded.
+        const assets = path.join(root, "dist", "assets");
+        const script = (await readdir(assets)).find((name) => name.endsWith(".js"));
+        await writeFile(path.join(assets, script), "// not this build\n");
+        assert.equal(await rebuilds(), true, "dist/ is not the build recorded");
+        assert.equal(await rebuilds(), false);
+        assert.equal(builds, 8);
+      } finally {
+        delete process.env.APP_BASE_PATH;
+      }
+    });
+  });
+
 const APP_SERVER = `import http from "node:http";
 http.createServer((request, response) => {
   response.setHeader("content-type", "application/json");
@@ -465,6 +611,12 @@ test("a local run starts one server per worker, each on its own port and with it
     try {
       const output = await waitForReady(child);
       assert.match(output, /Frontend built in/u);
+      // Where the start's time went: the frontend and the workers' preparation side by side, then the servers' start,
+      // the check of how they send the build, and the sign-ins.
+      assert.match(output, /^\[browser-tests\] tests\/e2e\/databases\.mjs prepared 3 worker environment\(s\) in \d+\.\ds\.$/mu);
+      assert.match(output, new RegExp("^jskit browser tests: 3 server\\(s\\) ready in \\d+\\.\\ds \\(frontend \\d+\\.\\ds beside " +
+        "preparation \\d+\\.\\ds, servers \\d+\\.\\ds, served build check \\d+\\.\\ds, sign-in \\d+\\.\\ds\\); logs in " +
+        "test-results/browser-test-servers\\.$", "mu"));
       assert.equal(await readFile(path.join(root, "dist", "index.html"), "utf8"), "built");
       const servers = await Promise.all([0, 1, 2].map(async (index) =>
         (await fetch(`http://127.0.0.1:${basePort + index}/api/health`)).json()));
