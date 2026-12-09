@@ -27,28 +27,35 @@ Local functions
 
 ### `scripts/browser-test-build.mjs`
 Exports
-- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot() } = {})`
+- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot(), testDir = "" } = {})`
 Local functions
 - `seconds(since)`
 - `sha256(content)`
 - `twoDigits(value)`
 - `localTime(time)`
+- `inside(folder, relative)`
+- `outsideRoot(relative)`
 - `defaultCacheRoot(env = process.env)`
-- `recordPaths(appRoot, cacheRoot)`
-- `outputDigest(appRoot)`
-- `configVariables(appRoot, configFiles)`
-- `sourceRootOf(relative)`
-- `linkedManifests(appRoot, realRoot)`
-- `buildFingerprint(appRoot, build, read = null, env = { ...process.env, NODE_ENV: "production" })`
+- `recordFile(appRoot, cacheRoot)`
+- `filesUnder(folder)`
+- `outputDigest(appRoot, outDir)`
+- `gitFiles(realRoot)`
+- `leftOut(relative, isDirectory, rules)`
+- `walkFiles(realRoot, relative, rules, onFile, { shallow = false, seen = new Set() } = {})`
+- `linkedPackages(realRoot)`
+- `configVariables(realRoot, configFiles)`
+- `buildFingerprint(appRoot, build, { read = null, complete = false, outDir = DEFAULT_OUTPUT, testDirs = [], env = { ...process.env, NODE_ENV: "production" }, during = null } = {})`
+- `changedWhileBuilding(appRoot, before, after)`
 - `inputName(key)`
 - `changedInputs(recorded = {}, current = {})`
 - `readModules(appRoot, modulesFile)`
+- `outputRecorded(appRoot, read, outDir)`
 - `runToCompletion(command, appRoot, environment = {})`
 - `lastBuild(record)`
-- `writeRecord({ folder, record }, contents)`
+- `writeRecord(record, contents)`
 - `isRunning(pid)`
 - `lockBuild(lock)`
-- `currentBuild(appRoot, build, record)`
+- `currentBuild(appRoot, build, record, testDirs)`
 
 ### `scripts/browser-test-server.mjs`
 Exports

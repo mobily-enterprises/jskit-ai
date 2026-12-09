@@ -155,20 +155,31 @@ JSKIT's `genesis/stack.md` declares it as its `test-app` target, with `jskit
 browser-test-server`, as an app does.
 
 The build and the snapshot are reused while their sources are unchanged, so a
-focused check never rebuilds them, not even after `npm ci`: the record of the
-last build lives in the user's cache folder (`$XDG_CACHE_HOME`, else
-`~/.cache`, under `jskit/browser-test-builds/`), not in `node_modules`. The
-build's inputs are what it read: its modules, the files its Vite config
-imports, the source files of the assets it emits, every style sheet and asset
-file in the folders those came from, everything under `src/` and `public/`, the
-manifest of each package linked into `node_modules`, the app's root files, the
-installed packages, the build command, and every `VITE_` variable and variable
-its Vite config names. Every file it left in `dist/` must still be the one it
-made. An edit to server code or to a test reuses it. A run that builds says
-why, such as `Frontend built in 15.4s, as src/pages/home.vue changed since its
-last build.` After a change to the browser-test setup, run the suite twice:
-the second run says `Frontend unchanged since its last build: reused (built
-<time>)` and passes the same tests.
+focused check after an edit to a test never rebuilds them, not even after
+`npm ci`: the record of the last build lives in the user's cache folder
+(`$XDG_CACHE_HOME` when it is absolute, else `~/.cache`, under
+`jskit/browser-test-builds/`), not in `node_modules`. When in doubt, the run
+builds. The build's inputs, each by its contents, are every file of the app,
+server code and root dotfiles such as `.browserslistrc` included, but its
+tests (`tests/`, `test/`, `__tests__/`, `e2e/`, Playwright's `testDir`, and
+`*.test.*`, `*.spec.*` and `*.vitest.*` files), its output folder, generated
+folders and caches, `*.log` and `*.d.ts` files, Git checkouts inside it and
+notes at its root. In a Git checkout, files Git ignores are left out too, such
+as uploads the app's servers store while tests run. Then come every file the
+build recorded reading wherever it is (its modules, the files its Vite config
+imports, the source files of the assets it emits), the `.env` files and the
+public folder Vite reads, the installed packages and every file of a package
+linked into `node_modules` from outside it, the build command, Node's
+version, every variable with Vite's env prefix (`VITE_`) and each variable its
+Vite config names, or every variable when the config reads one by a computed
+name. A build that records nothing, or leaves files in its output folder it
+did not record, is keyed on every file of the app. Every file it left in
+`dist/` must still be the one it made, and a build during which an input
+changed is not kept. A run that builds says why, such as `Frontend built in
+15.4s, as src/pages/home.vue changed since its last build.` After a change to
+the browser-test setup, run the suite twice: the second run says `Frontend
+unchanged since its last build: reused (built <time>)` and passes the same
+tests.
 
 The servers' ready line says where the start's time went:
 `jskit browser tests: 2 server(s) ready in 31.4s (frontend 15.4s beside
