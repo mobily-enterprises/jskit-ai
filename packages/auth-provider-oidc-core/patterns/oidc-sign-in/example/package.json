@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@jskit-ai/auth-provider-oidc-core": "0.2.116",
-    "@jskit-ai/auth-web": "0.2.103"
+    "@jskit-ai/auth-provider-oidc-core": "0.2.117",
+    "@jskit-ai/auth-web": "0.2.104"
   }
 }

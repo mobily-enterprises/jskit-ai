@@ -7,7 +7,7 @@
     "@capacitor/browser": "^9.0.2",
     "@capacitor/core": "^9.0.0",
     "@capacitor/ios": "^9.0.0",
-    "@jskit-ai/mobile-capacitor": "^0.2.89"
+    "@jskit-ai/mobile-capacitor": "^0.2.90"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.0.0"
