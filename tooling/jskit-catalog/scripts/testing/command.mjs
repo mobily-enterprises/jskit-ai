@@ -39,7 +39,8 @@ import {
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
 // after its last test and after hooks, naming what its process still has open; this process stops from outside, by
-// its process id, a file whose process never yields to take its own stop (watchFileStops). Marked files get the same.
+// its process id, a file whose process never yields to take its own stop (watchFileStops; Linux and macOS). Marked
+// files get the same.
 // With --databases, a run whose
 // test databases let fewer files run at once than the budget asked for (no usable TEST_DB_NAME, or copies the database
 // user may not create) says so, and why, at its start and its end, and fails once its tests have run: a machine that
@@ -478,7 +479,7 @@ async function runTests(args) {
   const started = performance.now();
   let exitCode = 0;
   let interrupted = false;
-  const stopWatching = watchFileStops([timesDirectory]);
+  const stopWatching = watchFileStops([{ directory: timesDirectory }]);
   try {
     for (const [index, run] of plan.runs.entries()) {
       const env = {
@@ -502,6 +503,8 @@ async function runTests(args) {
       interrupted = Boolean(signal);
       if (interrupted) break;
     }
+    // The watch ends, timing the last files' exits, before the report reads its records.
+    stopWatching();
     const times = interrupted
       ? null
       : reportTestTimes({ cwd: process.cwd(), collected, directory: timesDirectory, wallMs: performance.now() - started,
@@ -563,6 +566,7 @@ function reportPoolTimes(groups, wallMs) {
   const stopped = [];
   const lingered = [];
   const exited = [];
+  const exitTook = [];
   const empty = [];
   for (const { group, directory, collected } of groups) {
     const times = recordTestTimes({ cwd: group.cwd, collected, directory });
@@ -578,11 +582,12 @@ function reportPoolTimes(groups, wallMs) {
     stopped.push(...times.stopped.map(named));
     lingered.push(...times.lingered.map(named));
     exited.push(...times.exited.map(named));
+    exitTook.push(...times.exitTook.map(named));
     empty.push(...times.empty.map(name));
   }
   if (Object.keys(files).length === 0 && stopped.length === 0 && lingered.length === 0) return null;
   return checkTestTimes({ bounds: { ...readTestTimeBounds(process.cwd()), files: fileBounds }, files, tests, wallMs, stopped,
-    lingered, exited, empty });
+    lingered, exited, exitTook, empty });
 }
 
 /** All a stream's chunks as one string. */
@@ -640,7 +645,8 @@ async function runTestPool(groups) {
     const stops = writeFileStops({ cwd: group.cwd, files: files.filter((entry) => entry.group === group).map(({ file }) => file), directory });
     return [group, { group, directory, stops, collected: [] }];
   }));
-  const stopWatching = watchFileStops([...runs.values()].map((run) => run.directory));
+  // Its stops name each file by its group, as the pool names it.
+  const stopWatching = watchFileStops([...runs.values()].map((run) => ({ directory: run.directory, label: run.group.name })));
   const abort = new AbortController();
   const failed = [];
   let interruption = null;
@@ -708,6 +714,8 @@ async function runTestPool(groups) {
     }
     // An interrupted pool ends with the signal's code, and records no times: its files did not all run.
     if (interruption) return 128 + (os.constants.signals[interruption] ?? 0);
+    // The watch ends, timing the last files' exits, before the report reads its records.
+    stopWatching();
     const times = reportPoolTimes([...runs.values()], performance.now() - started);
     if (times) process.stderr.write(times.report);
     if (times?.overruns.length > 0 || times?.empty.length > 0) exitCode = 1;

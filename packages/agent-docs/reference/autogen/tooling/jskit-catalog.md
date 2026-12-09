@@ -575,21 +575,41 @@ Exports
 
 ### `scripts/testing/file-stop.mjs`
 Exports
+- `EXIT_TOOK_PREFIX`
 - `EXITED_PREFIX`
+- `GRACE_MIN_MS`
+- `GRACE_MS`
 - `LINGERED_PREFIX`
 - `STOPPED_PREFIX`
 - `STOPS_VARIABLE`
+- `claimStop(directory, key, warn = warnOnce)`
 - `describeHold(resources)`
-- `watchFileStops(directories)`
+- `parsePs(text)`
+- `processOf(pid, { procfs: fromProc = hasProcfs(), processes } = {})`
+- `stopKey(pid, start)`
+- `watchFileStops(directories, { write = (text) => process.stderr.write(text) } = {})`
 Local functions
 - `clock()`
 - `stdioHandle(fd)`
 - `heldOpen()`
 - `stoppedLine(stopped)`
 - `lingeredLine(lingered)`
-- `claimStop(directory, pid)`
-- `processOf(pid)`
-- `stopFromOutside(directory, running, now)`
+- `startedLine(file, stopped)`
+- `claimed(directory, key)`
+- `claimedWhen(directory, key)`
+- `warnOnce(text)`
+- `hasProcfs()`
+- `procStat(text)`
+- `psStart(text)`
+- `ps(args)`
+- `psFailure(error)`
+- `readProcesses()`
+- `descendantsIn(processes, pid)`
+- `killSame(started)`
+- `stopStarted(pid, processes)`
+- `stopFromOutside({ directory, label }, running, now, write, processes)`
+- `alive(pid)`
+- `readRunning(where)`
 
 ### `scripts/testing/network-guard-preload.mjs`
 Exports
@@ -683,7 +703,7 @@ Local functions
 Exports
 - `BOUNDS_FILE`
 - `FILE_TIMES`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], empty = [] })`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [] })`
 - `fileStop({ bound, recorded })`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`
