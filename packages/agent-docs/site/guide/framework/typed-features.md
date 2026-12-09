@@ -1259,7 +1259,11 @@ the last run's largest app server reached.**
   time), is stopped and fails the run by name, so the other
   files still finish and report: look for what it leaves open (a server, child
   process, timer or socket) or a test without a timeout. A file with its own
-  bound is stopped at twice that bound.
+  bound is stopped at twice that bound. A file whose process never yields to
+  its event loop (a synchronous loop, a microtask loop, a blocking call), which
+  then runs neither node's `--test-timeout` nor any timer of its own, is
+  stopped from outside it a second later, by its process id, and the run says
+  it was `not yielding to its event loop`.
 - A file whose tests and top-level `after` hooks have all ended but whose
   process is still running 10 seconds later (the linger bound, `lingerMs`)
   is stopped too, and so is one whose `after` hooks still run 10 seconds
@@ -1271,8 +1275,10 @@ the last run's largest app server reached.**
   `PipeWrap` for a pipe or stdin being read. A test left it running: close
   it in the test or an `after` hook. A file still busy past the bound with
   nothing open fails the run as `busy, not held open`, with how long it
-  lived on, whether its stop met it late or it ended by itself first: finish
-  the work it does after its last test and `after` hooks within them. One
+  lived on, whether its stop met it late or it ended by itself first, and one
+  still busy a second past the bound is stopped from outside it, as `busy, not
+  yielding to its event loop`: finish the work it does after its last test
+  and `after` hooks within them. One
   stopped while its `after` hooks still ran waits on something that never
   ends, such as a server's open connections: end it. A file's process
   normally ends within moments of its `after` hooks, and the report says the

@@ -10,7 +10,7 @@ import { BUDGET_VARIABLE, testConcurrency } from "./budget.mjs";
 import { DATABASES_OPTION, testDatabaseRunFor } from "./databases.mjs";
 import { useTestAppEnvironment } from "./environment.mjs";
 import { networkGuardEnvironment, withoutNetworkGuard } from "./network-guard.mjs";
-import { STOPS_VARIABLE } from "./file-stop.mjs";
+import { STOPS_VARIABLE, watchFileStops } from "./file-stop.mjs";
 import {
   checkTestTimes,
   readRecordedTimes,
@@ -38,7 +38,9 @@ import {
 // fails a file it takes that declares no tests.
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
-// after its last test and after hooks, naming what its process still has open. Marked files get the same. With --databases, a run whose
+// after its last test and after hooks, naming what its process still has open; this process stops from outside, by
+// its process id, a file whose process never yields to take its own stop (watchFileStops). Marked files get the same.
+// With --databases, a run whose
 // test databases let fewer files run at once than the budget asked for (no usable TEST_DB_NAME, or copies the database
 // user may not create) says so, and why, at its start and its end, and fails once its tests have run: a machine that
 // should run files in parallel never silently runs them one at a time. A budget set to what the databases allow
@@ -476,6 +478,7 @@ async function runTests(args) {
   const started = performance.now();
   let exitCode = 0;
   let interrupted = false;
+  const stopWatching = watchFileStops([timesDirectory]);
   try {
     for (const [index, run] of plan.runs.entries()) {
       const env = {
@@ -510,6 +513,7 @@ async function runTests(args) {
       if (exitCode === 0) exitCode = 1;
     }
   } finally {
+    stopWatching();
     // However the run ended, its settings go; its test databases stay for the next run, which restores them. A restore
     // of the run's own that failed fails it.
     const ended = await databases?.cleanup();
@@ -636,6 +640,7 @@ async function runTestPool(groups) {
     const stops = writeFileStops({ cwd: group.cwd, files: files.filter((entry) => entry.group === group).map(({ file }) => file), directory });
     return [group, { group, directory, stops, collected: [] }];
   }));
+  const stopWatching = watchFileStops([...runs.values()].map((run) => run.directory));
   const abort = new AbortController();
   const failed = [];
   let interruption = null;
@@ -707,6 +712,7 @@ async function runTestPool(groups) {
     if (times) process.stderr.write(times.report);
     if (times?.overruns.length > 0 || times?.empty.length > 0) exitCode = 1;
   } finally {
+    stopWatching();
     process.off("SIGINT", interrupt);
     process.off("SIGTERM", interrupt);
     rmSync(timesDirectory, { recursive: true, force: true });

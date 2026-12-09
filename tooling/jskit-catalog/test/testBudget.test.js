@@ -723,8 +723,9 @@ test("jskit test stops a file still running past the linger bound after its last
   });
 });
 
-// 2.5 s of work without a break, which no timer can interrupt.
-const BUSY = "const busy = () => { const until = Date.now() + 2500; while (Date.now() < until); };\n";
+// 1.5 s of work without a break, which no timer can interrupt: past a 1 s linger bound, and within the second past it
+// that `jskit test` leaves a file's own stop before it stops the file from outside.
+const BUSY = "const busy = () => { const until = Date.now() + 1500; while (Date.now() < until); };\n";
 
 test("jskit test fails a file still busy past the linger bound after its last test with nothing holding it open, busy, not held open", async () => {
   await withProject({

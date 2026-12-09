@@ -14,7 +14,8 @@ import { EXITED_PREFIX, LINGERED_PREFIX, STOPPED_PREFIX, describeHold } from "./
 // (file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
 // own ceiling ends it; so is a file still running `lingerMs` after its last test and after hooks, or whose after hooks
 // still run `lingerMs` after its last test, naming what keeps it running, and a file still busy then that ends by itself
-// before its stop gets a turn fails the run too. So does a file the run took
+// before its stop gets a turn fails the run too. A file whose process never yields to take its own stop is stopped from
+// outside it a second later, said to be busy, not yielding to its event loop. So does a file the run took
 // as a test file that declares no tests, a helper or fixture outside the folders `jskit test` sets apart.
 const SHOWN = 10;
 // Stops a file at twice its bound (at least two seconds, well past any file's start-up), or at ten times its recorded
@@ -139,10 +140,10 @@ function writeFileStops({ cwd, files, directory }) {
  * @param {{ bounds: { runMs: number, fileMs: number, lingerMs?: number, files: Record<string, number> },
  *   files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
  *   stopped?: Array<{ file: string, ms: number, reason: string }>,
- *   lingered?: Array<{ file: string, ms: number, resources: string[], afterHooks?: boolean }>,
+ *   lingered?: Array<{ file: string, ms: number, resources: string[] | null, afterHooks?: boolean }>,
  *   exited?: Array<{ file: string, ms: number }>, empty?: string[] }} times `stopped`: the files stopped while running;
  *   `lingered`: those stopped after their last test and after hooks, or while their after hooks still ran
- *   (`afterHooks`), with what was still open; `exited`: how long after its last test and after hooks each other file's
+ *   (`afterHooks`), with what was still open (null: stopped from outside, never yielding); `exited`: how long after its last test and after hooks each other file's
  *   process ended, failing one past `lingerMs`, which was still busy then with nothing holding it open; `empty`: the
  *   files that passed declaring no tests, which fail too
  */
@@ -156,7 +157,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
       ? `${stop.file}'s after hooks still ran ${seconds(stop.ms)} after its last test, and it was stopped, ` +
         `${describeHold(stop.resources)}. ${END_THE_WAIT}`
       : `${stop.file} outlived its last test and after hooks by ${seconds(stop.ms)} and was stopped, ` +
-        `${describeHold(stop.resources)}. ${stop.resources.length > 0 ? CLOSE_WHAT_IS_OPEN : FINISH_THE_WORK}`)),
+        `${describeHold(stop.resources)}. ${stop.resources?.length > 0 ? CLOSE_WHAT_IS_OPEN : FINISH_THE_WORK}`)),
     // Its stop never got a turn: the process was still working when the bound passed, then ended with nothing open.
     ...exited.filter((exit) => exit.ms > lingerMs).map((exit) => `${exit.file} ended ${seconds(exit.ms)} after its last ` +
       `test and after hooks, past its ${seconds(lingerMs)} linger bound: busy, not held open. ${FINISH_THE_WORK}`),
@@ -204,7 +205,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
  *   ran only the tests a name pattern or `only` picked, so a file whose tests it left out declares none it ran
  * @returns {{ files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>,
  *   stopped: Array<{ file: string, ms: number, reason: string }>,
- *   lingered: Array<{ file: string, ms: number, resources: string[], afterHooks?: boolean }>,
+ *   lingered: Array<{ file: string, ms: number, resources: string[] | null, afterHooks?: boolean }>,
  *   exited: Array<{ file: string, ms: number }>,
  *   empty: string[] } | null} `empty`: the files that passed declaring no test
  */
