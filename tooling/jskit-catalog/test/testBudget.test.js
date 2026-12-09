@@ -756,6 +756,53 @@ test("jskit test fails a file still busy past the linger bound after its last te
   });
 });
 
+// 30 s of work without a turn of the process's event loop, so no timer in it runs: bounded, so that a process left
+// running ends by itself.
+const SPIN = "const until = Date.now() + 30_000;\n";
+
+test("jskit test stops from outside a file whose process never yields past its stop time, names it, and leaves the other files alone", async () => {
+  await withProject({
+    // Each test keeps its process busy past the file's stop at twice its 2 s bound: a synchronous loop, a microtask loop.
+    "test/spins.test.js": `import test from "node:test";\ntest("spins", () => {\n  ${SPIN}  while (Date.now() < until);\n});\n`,
+    "test/microtasks.test.js": `import test from "node:test";\ntest("loops in microtasks", async () => {\n  ${SPIN}  while (Date.now() < until) await null;\n});\n`,
+    // Its test passes, then work its after hook starts keeps its process busy past the 1 s linger bound.
+    "test/busy-after.test.js": `import { after, test } from "node:test";\ntest("passes, then its after hook starts work", () => {});\n` +
+      `after(() => setImmediate(() => {\n  ${SPIN}  while (Date.now() < until);\n}));\n`,
+    "test/quick.test.js": "import test from \"node:test\";\ntest(\"quick\", () => {});\n",
+    "test-time-bounds.json": { lingerMs: 1000, files: { "test/spins.test.js": 2000, "test/microtasks.test.js": 2000 } }
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "4" };
+    delete env.NODE_TEST_CONTEXT;
+    const started = performance.now();
+    const outcome = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env, timeout: 60_000 })
+      .then((result) => ({ ...result, code: 0 }), (error) => error);
+    const elapsed = performance.now() - started;
+    const said = `after ${Math.round(elapsed)} ms\nstdout:\n${outcome.stdout}\nstderr:\n${outcome.stderr}`;
+    assert.equal(outcome.signal ?? null, null, said);
+    assert.equal(outcome.code, 1, said);
+    // Stopped about a second after their stop times, long before their work would have ended.
+    assert.ok(elapsed < 20_000, said);
+    for (const file of ["test/spins.test.js", "test/microtasks.test.js"]) {
+      const name = file.replaceAll(".", "\\.");
+      const stopped = new RegExp(`^ {2}${name} was stopped after ([\\d.]+) s, past twice its 2\\.0 s bound, not yielding to its event ` +
+        "loop: it did not finish\\.$", "mu").exec(outcome.stderr);
+      assert.ok(stopped && Number(stopped[1]) >= 4 && Number(stopped[1]) < 8, said);
+      assert.match(outcome.stderr, new RegExp(`^jskit test: stopped ${name} after [\\d.]+ s, past twice its 2\\.0 s bound, not yielding to ` +
+        "its event loop\\.$", "mu"), said);
+      assert.match(outcome.stdout, new RegExp(`^✖ ${name} \\(`, "mu"), said);
+    }
+    const lingered = new RegExp("^ {2}test/busy-after\\.test\\.js outlived its last test and after hooks by ([\\d.]+) s and was stopped, busy, " +
+      "not yielding to its event loop\\. Find the work it still does after its last test and after hooks", "mu").exec(outcome.stderr);
+    assert.ok(lingered && Number(lingered[1]) >= 1 && Number(lingered[1]) < 5, said);
+    assert.match(outcome.stderr, /^jskit test: stopped test\/busy-after\.test\.js [\d.]+ s after its last test and after hooks, busy, not yielding to its event loop\.$/mu, said);
+    // The other file passed, is named nowhere as stopped, and its time is the only one recorded.
+    assert.match(outcome.stdout, /^✔ quick \(/mu, said);
+    assert.doesNotMatch(`${outcome.stdout}${outcome.stderr}`, /quick\.test\.js (?:was stopped|outlived|ended)|stopped test\/quick/u, said);
+    const recorded = JSON.parse(await readFile(path.join(root, FILE_TIMES), "utf8"));
+    assert.deepEqual(Object.keys(recorded), ["test/quick.test.js"], said);
+  });
+});
+
 test("jskit test starts the linger bound once a file's after hooks end, and stops a file whose after hooks still run at the bound", async () => {
   await withProject({
     // Its after hook takes 1.2 s, then its process lives 1.2 s more: each within the 2 s bound, together past it.
