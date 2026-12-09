@@ -120,7 +120,9 @@ const TIME_REPORTER_PARTS = [
     message: "the config's own reporter replaces browserTestConfig()'s, so no browser test is held to its time budget: keep " +
       `JSKIT's beside yours, reporter: [...harness.reporter, ["./yours.mjs"]] or [["list"], ["${BROWSER_TEST_TIMES_REPORTER}"]], ` +
       "in every case the config chooses between." },
-  { key: "globalTeardown", kept: /(?:\.globalTeardown\b|browser-test-teardown(?:\.mjs)?)/u,
+  // The harness's teardowns spread into an array, or the array itself (alone, or concatenated), never nested in another.
+  { key: "globalTeardown",
+    kept: /(?:\.\.\.\s*[\w$.()]*\.globalTeardown\b|^\s*[\w$.()]*\.globalTeardown\b|concat\(\s*[\w$.()]*\.globalTeardown\b|browser-test-teardown(?:\.mjs)?)/u,
     message: "the config's own globalTeardown replaces browserTestConfig()'s, which says when a run's --reporter left JSKIT's " +
       "time reporter out: keep it beside yours, globalTeardown: [...harness.globalTeardown, \"./yours.mjs\"]." }
 ];
@@ -201,10 +203,35 @@ function casesOf(expression) {
   return sides.length > 0 ? [...sides, expression.slice(sideStart)].flatMap(casesOf) : [expression];
 }
 
+/** Whether the object literal around `at` in `code` is a destructuring pattern: `{ … } =`, not `==` or `=>`. */
+function inPattern(code, at) {
+  let depth = 0;
+  let open = -1;
+  for (let index = at; index >= 0; index -= 1) {
+    if (")]}".includes(code[index])) depth += 1;
+    else if ("([{".includes(code[index])) {
+      if (depth === 0) {
+        open = index;
+        break;
+      }
+      depth -= 1;
+    }
+  }
+  if (open < 0 || code[open] !== "{") return false;
+  // Its closing brace: past every comma and bracket inside it.
+  let close = open + 1;
+  for (let inside = expressionAt(code, close); code[close + inside.length] === ","; inside = expressionAt(code, close)) {
+    close += inside.length + 1;
+  }
+  close += expressionAt(code, close).length;
+  return /^\s*=(?![=>])/u.test(code.slice(close + 1));
+}
+
 /**
  * A config built by browserTestConfig() that sets its own reporter or globalTeardown keeps the harness's in every case
  * it chooses between (`[...harness.reporter, …]`, `harness.reporter.concat(…)`, the reporter's package or file path),
- * also as a shorthand property whose value a variable of that name holds; comments and imports do not count.
+ * also as a shorthand property whose value a `const`, `let` or `var` of that name holds; comments and imports do not
+ * count. A binding it cannot read (destructured, imported, a parameter) is left alone, as is a destructuring pattern.
  */
 function checkTimeReporterKept({ file, source, report }) {
   const code = codeOf(source);
@@ -212,12 +239,14 @@ function checkTimeReporterKept({ file, source, report }) {
   for (const { key, kept, message } of TIME_REPORTER_PARTS) {
     for (const match of code.matchAll(new RegExp(`[{,]\\s*(${key})\\s*([:,}])`, "gu"))) {
       const at = match.index + match[0].indexOf(key);
-      let value = "";
+      if (inPattern(code, at)) continue;
+      let value;
       if (match[2] === ":") {
         value = expressionAt(code, match.index + match[0].length);
       } else {
         const declaration = new RegExp(`\\b(?:const|let|var)\\s+${key}\\s*=`, "u").exec(code);
-        value = declaration ? expressionAt(code, declaration.index + declaration[0].length) : "";
+        if (!declaration) continue;
+        value = expressionAt(code, declaration.index + declaration[0].length);
       }
       if (casesOf(value).every((option) => kept.test(option))) continue;
       report({ file, line: lineAt(at), rule: "test/playwright-time-reporter", message });

@@ -1002,7 +1002,11 @@ test("jskit check passes a Playwright config built by browserTestConfig() and fa
     "teardown.config.mjs": harnessed("export default defineConfig({ ...harness, globalTeardown: \"./tests/e2e/teardown.mjs\" });"),
     "kept.config.mjs": harnessed("const reporter = process.env.CI\n  ? [[\"github\"], ...harness.reporter]\n  : harness.reporter.concat([[\"html\"]]);\n" +
       "export default defineConfig({\n  ...harness,\n  reporter,\n  globalTeardown: [...harness.globalTeardown, \"./tests/e2e/teardown.mjs\"]\n});"),
-    "full-path.config.mjs": harnessed("export default defineConfig({ ...harness, reporter: [[\"list\"], [\"/srv/app/node_modules/@jskit-ai/jskit-catalog/scripts/browser-test-times.mjs\"]] });")
+    "full-path.config.mjs": harnessed("export default defineConfig({ ...harness, reporter: [[\"list\"], [\"/srv/app/node_modules/@jskit-ai/jskit-catalog/scripts/browser-test-times.mjs\"]] });"),
+    // A binding the check cannot read, destructured or imported, is left alone; a nested teardown array is not kept.
+    "destructured.config.mjs": harnessed("const { reporter, ...rest } = harness;\nexport default defineConfig({ ...rest, reporter });"),
+    "imported.config.mjs": harnessed("import { reporter } from \"./tests/e2e/reporters.mjs\";\nexport default defineConfig({ ...harness, reporter });"),
+    "nested.config.mjs": harnessed("export default defineConfig({ ...harness, globalTeardown: [harness.globalTeardown, \"./tests/e2e/teardown.mjs\"] });")
   };
   await withProject({
     "package.json": { name: "browser-app", scripts: Object.fromEntries(Object.keys(ownConfigs).map((name) => [`test:${name.split(".")[0]}`, `playwright test -c ${name}`])) },
@@ -1010,6 +1014,7 @@ test("jskit check passes a Playwright config built by browserTestConfig() and fa
   }, async (root) => assert.deepEqual(await findings(root), [
     "chooses.config.mjs:7 test/playwright-time-reporter",
     "commented.config.mjs:8 test/playwright-time-reporter",
+    "nested.config.mjs:5 test/playwright-time-reporter",
     "shorthand.config.mjs:6 test/playwright-time-reporter",
     "teardown.config.mjs:5 test/playwright-time-reporter"
   ]));

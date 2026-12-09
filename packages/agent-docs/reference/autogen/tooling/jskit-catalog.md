@@ -85,12 +85,13 @@ Local functions
 - `keyOf({ project, file, title })`
 - `readBrowserTestTimes(file)`
 - `passedTimes(tests)`
+- `lastRunFileOf(config)`
 - `overrunMessage({ file, line, title, ms, budget, own })`
 
 ### `scripts/browser-tests.mjs`
 Exports
 - `SETTINGS_VARIABLE`
-- `browserTestConfig({ testDir = "./tests/e2e", port = 0, server = "node ./bin/server.js", build = "npm run build", prepare = "", signIn = "", env = {}, health = "/api/health", globalTimeout, actionTimeout = ACTION_TIMEOUT_MS, navigationTimeout = NAVIGATION_TIMEOUT_MS, environment = process.env, cwd = process.cwd(), availableMemory = systemAvailableMemory } = {})`
+- `browserTestConfig({ testDir = "./tests/e2e", port = 0, server = "node ./bin/server.js", build = "npm run build", prepare = "", signIn = "", env = {}, health = "/api/health", globalTimeout, actionTimeout = ACTION_TIMEOUT_MS, navigationTimeout = NAVIGATION_TIMEOUT_MS, environment = process.env, cwd: ownCwd, availableMemory = systemAvailableMemory } = {})`
 - `browserTestServerPeakBytes({ cwd = process.cwd() } = {})`
 - `browserTestWorkers({ env = process.env, argv = process.argv, cwd = process.cwd(), availableMemory = systemAvailableMemory } = {})`
 Local functions
@@ -106,6 +107,7 @@ Local functions
 - `freeConsecutivePorts(host, count)`
 - `preparedWorkerEnvironment(file, index)`
 - `workerEnvironment({ managed, servedPort, workerEnvironments, workerIndex })`
+- `callerDirectory()`
 
 ### `scripts/build-catalog.mjs`
 Exports
@@ -673,6 +675,7 @@ Local functions
 - `codeOf(source)`
 - `expressionAt(code, start)`
 - `casesOf(expression)`
+- `inPattern(code, at)`
 - `checkTimeReporterKept({ file, source, report })`
 - `checkPlaywrightIsolation({ file, source, report })`
 - `checkLoggerLevel({ root, report })`

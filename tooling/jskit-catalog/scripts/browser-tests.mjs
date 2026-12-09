@@ -250,6 +250,20 @@ function workerEnvironment({ managed, servedPort, workerEnvironments, workerInde
 }
 
 /**
+ * The folder of the module that called browserTestConfig(), the app's Playwright config: the first frame of the call's
+ * stack outside this module (a path, or a file: URL for an ES module); null when the stack names none.
+ */
+function callerDirectory() {
+  const here = fileURLToPath(import.meta.url);
+  for (const line of String(new Error().stack).split("\n").slice(1)) {
+    const location = /((?:file:\/\/)?[^\s(]+):\d+:\d+\)?$/u.exec(line.trim())?.[1] ?? "";
+    const file = location.startsWith("file://") ? fileURLToPath(location) : location;
+    if (path.isAbsolute(file) && file !== here) return path.dirname(file);
+  }
+  return null;
+}
+
+/**
  * The Playwright configuration of an application's browser tests.
  * @param {object} [options]
  * @param {string} [options.testDir] Where the specs are.
@@ -278,7 +292,9 @@ function workerEnvironment({ managed, servedPort, workerEnvironments, workerInde
  * @param {number} [options.navigationTimeout] One navigation's bound in milliseconds (30 s); never 0.
  * @param {Record<string, string | undefined>} [options.environment] Read, and given a worker's prepared environment,
  *   instead of process.env (tests).
- * @param {string} [options.cwd] The directory Playwright runs in (tests).
+ * @param {string} [options.cwd] The directory Playwright runs in, and the app's, whose test-time-bounds.json gives the
+ *   run's timeout (tests). By default Playwright's working folder, and for test-time-bounds.json the folder of the
+ *   config that calls this, as the reporter reads it, so a run from another folder gets the same budgets.
  */
 function browserTestConfig({
   testDir = "./tests/e2e",
@@ -293,9 +309,10 @@ function browserTestConfig({
   actionTimeout = ACTION_TIMEOUT_MS,
   navigationTimeout = NAVIGATION_TIMEOUT_MS,
   environment = process.env,
-  cwd = process.cwd(),
+  cwd: ownCwd,
   availableMemory = systemAvailableMemory
 } = {}) {
+  const cwd = ownCwd ?? process.cwd();
   if (globalTimeout !== undefined && (!Number.isInteger(globalTimeout) || globalTimeout < 1)) {
     throw new Error("browserTestConfig() needs a globalTimeout of at least 1 ms; a run is always bounded.");
   }
@@ -349,7 +366,7 @@ function browserTestConfig({
 
   // The largest of the tests' budgets (test-time-bounds.json's browser.testMs, 30 s unless it says otherwise, and each
   // measured exception) stops a test that hangs; the reporter holds each test to its own.
-  const { browser } = readTestTimeBounds(cwd);
+  const { browser } = readTestTimeBounds(ownCwd ?? callerDirectory() ?? cwd);
   const hangStop = Math.max(browser.testMs, ...Object.values(browser.tests).flatMap((tests) => Object.values(tests)));
   return {
     testDir,

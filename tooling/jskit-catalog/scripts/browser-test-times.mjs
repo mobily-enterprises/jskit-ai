@@ -91,6 +91,24 @@ function passedTimes(tests) {
   return times;
 }
 
+/**
+ * Playwright's own record of a run (its --last-failed file, written as the run ends): --last-failed-file or
+ * PLAYWRIGHT_LAST_RUN_OUTPUT_FILE, else `.last-run.json` in the output folder of the first project the run takes (the
+ * first a --project names, in the config's order).
+ */
+function lastRunFileOf(config) {
+  const argv = config.argv ?? [];
+  const optionValues = (name) => argv.flatMap((word, index) => (word === name ? [argv[index + 1]]
+    : word.startsWith(`${name}=`) ? [word.slice(name.length + 1)] : [])).filter(Boolean);
+  const override = optionValues("--last-failed-file")[0] ?? process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE;
+  if (override) return path.resolve(process.cwd(), override);
+  // A --project name matches regardless of case, a * standing for anything, as Playwright matches it.
+  const escape = (part) => part.replace(/[.+?^${}()|[\]\\]/gu, "\\$&");
+  const named = optionValues("--project").map((name) => new RegExp(`^${name.split("*").map(escape).join(".*")}$`, "iu"));
+  const project = config.projects.find((candidate) => named.length < 1 || named.some((name) => name.test(candidate.name)));
+  return project?.outputDir ? path.join(project.outputDir, ".last-run.json") : null;
+}
+
 /** What a test past its budget is told: its time, its budget, and the fix or how to record a measured exception. */
 function overrunMessage({ file, line, title, ms, budget, own }) {
   return `${file}:${line} › ${title} took ${seconds(ms)}, past its ${seconds(budget)} budget ` +
@@ -115,6 +133,7 @@ class SlowestTests {
     this.run = { id: `${Date.now()}-${process.pid}` };
     this.overruns = 0;
     this.pending = null;
+    this.nothing = null;
     globalThis[ACTIVE] = true;
   }
 
@@ -124,10 +143,7 @@ class SlowestTests {
       this.cwd = path.dirname(config.configFile);
       this.bounds = readTestTimeBounds(this.cwd).browser;
     }
-    // Playwright's own record of the run (its --last-failed file), written as the run ends.
-    const override = process.env.PLAYWRIGHT_LAST_RUN_OUTPUT_FILE;
-    const outputDir = config.projects[0]?.outputDir;
-    this.lastRunFile = override ? path.resolve(process.cwd(), override) : outputDir ? path.join(outputDir, ".last-run.json") : null;
+    this.lastRunFile = lastRunFileOf(config);
   }
 
   onTestEnd(test, result) {
@@ -140,6 +156,10 @@ class SlowestTests {
 
   onEnd(result = {}) {
     const times = [...this.results.values()];
+    // A run stopped before its end (Ctrl-C, the global timeout) keeps its own exit status and the times already kept.
+    const stopped = result.status === "interrupted" || result.status === "timedout";
+    if (stopped) this.nothing = result.status === "timedout" ? "it was stopped at its global timeout" : "it was interrupted";
+    else if (times.length < 1) this.nothing = "no test ran";
     if (times.length < 1) return undefined;
     const slowest = [...times].sort((left, right) => right.ms - left.ms).slice(0, SLOWEST_REPORTED);
     const lines = [`[test-time] Slowest ${slowest.length} of ${times.length} tests, time / budget:`];
@@ -154,8 +174,6 @@ class SlowestTests {
     if (overruns.length > 0) {
       lines.push(`[test-time] ${overruns.length} test(s) went past their time budget:`, ...overruns.map((entry) => `[test-time]   ${overrunMessage(entry)}`));
     }
-    // A run stopped before its end (Ctrl-C, the global timeout) keeps its own exit status and the times already kept.
-    const stopped = result.status === "interrupted" || result.status === "timedout";
     if (stopped) lines.push(`[test-time] The run was ${result.status === "timedout" ? "stopped at its global timeout" : "interrupted"}, so it recorded no time.`);
     this.output.write(`${lines.join("\n")}\n`);
     if (stopped) return undefined;
@@ -163,7 +181,6 @@ class SlowestTests {
     // after Playwright's own record of the run.
     const ran = new Set(times.map(keyOf));
     this.pending = {
-      timesFile,
       tests: [...previous.tests.filter((entry) => !ran.has(keyOf(entry))),
         ...times.map(({ project, file, title, ms, status }) => ({ project, file, title, ms, status, run: this.run.id }))]
     };
@@ -175,9 +192,12 @@ class SlowestTests {
   // never ends on a line that reads as passed; and the times are written, with when Playwright wrote its own record of
   // the run, so `jskit test-bounds record` knows a later run that recorded no times.
   async onExit() {
-    if (this.pending) {
-      const { timesFile, tests } = this.pending;
-      const lastRun = { ...this.run, ...(this.lastRunFile && existsSync(this.lastRunFile)
+    // A run that recorded nothing says why, beside the times kept, so record names its cause.
+    const timesFile = path.join(this.cwd, TIMES_FILE);
+    const { tests, recordedNothing } = this.pending ?? (this.nothing
+      ? { tests: readBrowserTestTimes(timesFile).tests, recordedNothing: this.nothing } : {});
+    if (tests) {
+      const lastRun = { ...this.run, ...(recordedNothing ? { recordedNothing } : {}), ...(this.lastRunFile && existsSync(this.lastRunFile)
         ? { lastRunFile: this.lastRunFile, lastRunMs: statSync(this.lastRunFile).mtimeMs } : {}) };
       mkdirSync(path.dirname(timesFile), { recursive: true });
       // Written whole, then renamed, so a run beside this one never reads half a file.
@@ -213,6 +233,10 @@ function recordBrowserBounds({ cwd = process.cwd(), reason = "", timesFile = pat
   const own = existsSync(boundsFile) ? JSON.parse(readFileSync(boundsFile, "utf8")) : {};
   const { browser } = readTestTimeBounds(cwd);
   const { tests, lastRun } = readBrowserTestTimes(timesFile);
+  if (lastRun?.recordedNothing) {
+    throw new Error(`jskit test-bounds record: the last browser run recorded nothing (${lastRun.recordedNothing}): run the tests to ` +
+      "measure again, then record.");
+  }
   if (lastRun?.lastRunFile && existsSync(lastRun.lastRunFile) && statSync(lastRun.lastRunFile).mtimeMs !== lastRun.lastRunMs) {
     throw new Error(`jskit test-bounds record: the last browser run (Playwright's ${lastRun.lastRunFile}, ` +
       `${statSync(lastRun.lastRunFile).mtime.toISOString()}) recorded no times: JSKIT's time reporter did not run in it (a ` +
