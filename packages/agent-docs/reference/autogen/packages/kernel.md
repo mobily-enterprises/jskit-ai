@@ -651,6 +651,9 @@ Local functions
 - `normalizeBootProviders(bootImports)`
 - `clientBootSpecifiers(entry)`
 - `resolveClientRuntimeDedupeSpecifiers(userResolveConfig = {})`
+- `noteWatchFiles(context, watchFiles)`
+- `pluginNotingWatchFiles(plugin, watchFiles)`
+- `flatPlugins(plugins)`
 
 ### `client/vite/index.js`
 Exports

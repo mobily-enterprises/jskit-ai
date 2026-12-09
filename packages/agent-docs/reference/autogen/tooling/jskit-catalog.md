@@ -31,8 +31,10 @@ Exports
 Local functions
 - `seconds(since)`
 - `digest(file)`
+- `installedPackage(from, name)`
 - `buildFingerprint(appRoot, build, read = null, env = process.env)`
-- `readModules(appRoot, modulesFile)`
+- `namedPackage(directory, found)`
+- `readBuildInputs(appRoot, modulesFile)`
 - `runToCompletion(command, appRoot, environment = {})`
 - `lastBuild(appRoot)`
 - `isRunning(pid)`
