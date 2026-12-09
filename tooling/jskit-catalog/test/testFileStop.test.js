@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +9,8 @@ import { setTimeout as wait } from "node:timers/promises";
 import * as fileStop from "../scripts/testing/file-stop.mjs";
 
 const PROC = existsSync("/proc/self/stat");
+// This system's ps, which the outside stop reads processes with where there is no /proc.
+const PS = process.platform !== "win32" && spawnSync("ps", ["-p", String(process.pid)]).status === 0;
 // The outside stop's clock: the machine's monotonic one, in milliseconds.
 const clock = () => Number(process.hrtime.bigint()) / 1e6;
 // Several turns of the watch, which looks every 250 ms.
@@ -108,8 +110,11 @@ test("the file's own stop, its exit and the stop from outside claim one stop: wh
     const claimedInside = await startProcess("test/inside.test.js");
     const stoppedOutside = await startProcess("test/outside.test.js");
     try {
-      // The file's own stop, or its exit, claimed it first: the watch leaves it to them.
-      const inside = writeRunning(directory, { file: "test/inside.test.js", pid: claimedInside.child.pid, start: startOf(claimedInside.child.pid) });
+      // The file's own stop, or its exit, claimed it first: the watch leaves it to them, and stops it only if it is still
+      // exiting its linger bound later, which this one is not yet.
+      const inside = writeRunning(directory, {
+        file: "test/inside.test.js", pid: claimedInside.child.pid, start: startOf(claimedInside.child.pid), lingerMs: 60_000
+      });
       assert.equal(fileStop.claimStop(directory, inside.key), true);
       const outside = writeRunning(directory, { file: "test/outside.test.js", pid: stoppedOutside.child.pid, start: startOf(stoppedOutside.child.pid) });
       const said = await watchFor(directory);
@@ -126,11 +131,19 @@ test("the file's own stop, its exit and the stop from outside claim one stop: wh
   });
 });
 
-test("a stop is made even when its claim cannot be written, and the watch says what failed instead of failing", { skip: !PROC && "reads processes from /proc" }, async () => {
+test("a stop is made even when its claim cannot be written, and the watch says what failed instead of failing", { skip: !PROC && "reads processes from /proc" }, async (t) => {
   await withDirectory(async (directory) => {
     // Only a claim another made holds a stop back.
     let warned = "";
     chmodSync(directory, 0o555);
+    try {
+      writeFileSync(path.join(directory, "probe"), "");
+      // Root, or any user with that power, writes into a read-only directory, so no claim fails for it.
+      t.skip("this user writes into a read-only directory");
+      return;
+    } catch {
+      // A claim here cannot be written, as the test needs.
+    }
     assert.equal(fileStop.claimStop(directory, "1-1", (text) => { warned += text; }), true);
     assert.match(warned, /^jskit test: could not claim a test file's stop in .+ \(EACCES\); stopping it anyway\.$/mu);
     chmodSync(directory, 0o755);
@@ -148,9 +161,19 @@ test("a stop is made even when its claim cannot be written, and the watch says w
   });
 });
 
-test("ps's process lines are read as the outside stop reads processes on macOS: id, parent, state and start time", async () => {
-  // Captured from `LC_ALL=C TZ=UTC ps -ww -o pid= -o ppid= -o stat= -o lstart=` (procps-ng 4.0.4, the desktop test host,
-  // 9 Dec 2026): the columns and the C locale's start time macOS's ps prints, less a line it cannot read.
+test("the key of a file process's records and claims is its id and start time, or with no start time its id and a part no other has", () => {
+  assert.equal(fileStop.stopKey(123, 456), "123-456");
+  const first = fileStop.stopKey(123, null);
+  const second = fileStop.stopKey(123, null);
+  // A later process given the same id, its start time unread too (Windows, or a ps that failed), never finds its claims.
+  assert.match(first, /^123-\S+$/u);
+  assert.notEqual(first, second);
+  assert.notEqual(first, "123");
+});
+
+test("ps's process lines are read as the outside stop reads processes where there is no /proc: id, parent, state and start time", () => {
+  // Captured from `LC_ALL=C TZ=UTC ps -ww -o pid= -o ppid= -o stat= -o lstart=` on Linux (procps-ng 4.0.4, the desktop
+  // test host, 9 Dec 2026), plus a line it cannot read: the columns macOS's ps is asked for, not yet checked on a Mac.
   const captured = "2259215 2259212 S    Wed Dec  9 15:14:01 2026\n      1       0 Ss   Fri Nov 20 08:38:14 2026\n" +
     "      4       2 I<   Fri Nov 20 08:38:14 2026\n  77   1 Z+   not a time\n";
   assert.deepEqual(fileStop.parsePs(captured), [
@@ -158,7 +181,9 @@ test("ps's process lines are read as the outside stop reads processes on macOS: 
     { pid: 1, ppid: 0, state: "Ss", start: Date.UTC(2026, 10, 20, 8, 38, 14) / 1000 },
     { pid: 4, ppid: 2, state: "I<", start: Date.UTC(2026, 10, 20, 8, 38, 14) / 1000 }
   ]);
-  // The same reading of a running process and of an ended one, from this system's ps.
+});
+
+test("the outside stop reads a running process and an ended one from this system's ps", { skip: !PS && "this system has no ps" }, async () => {
   const own = await startProcess("test/own.test.js");
   try {
     const found = fileStop.processOf(own.child.pid, { procfs: false });
