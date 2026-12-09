@@ -151,35 +151,36 @@ serves with the app, so no spec starts a server or a browser of its own.
 JSKIT's `genesis/stack.md` declares it as its `test-app` target, with `jskit
 browser-test-server`, as an app does.
 
-The harness reuses the last build when nothing in the app outside its test
-files changed (source, styles, config, assets, `.env*` files, installed and
-linked packages, environment). Editing a test reuses it; editing anything
-else, server code included, rebuilds. Its test files are the files under the
-Playwright config's `testDir` (unless the build bundles a module from there,
-as when specs sit beside the code in `src`) and every `*.test.*`, `*.spec.*`
-and `__tests__/` file the build does not bundle; the folder Playwright writes
-its results to (`test-results/`) and `dist/` are never inputs either. In a Git
-checkout, a file Git ignores counts only when it is a `.env*` file or one the
-build bundled, so uploads the app's servers store while tests run reuse the
-build. The environment variables that count are those Vite gives the app
-(`VITE_*`, or the config's `envPrefix`), `NODE_ENV`, `APP_ENV`, `BABEL_ENV` and
-`BROWSERSLIST*`, and each variable the Vite config and the files it imports
-name (`process.env.API_URL`, `"API_URL"`, or a prefix such as
-`loadEnv(mode, root, "APP_")`); a variable read only inside an installed
-package, not one linked into `node_modules`, is not seen unless it is one of
-those. When one of those files reads the environment by a computed name
-(`process.env[name]`, `{ ...process.env }`, `loadEnv(mode, root, "")`), every
-variable counts but the few a shell, a terminal, npm, Playwright or the run
-itself sets anew each time, and the build line names that file. The record of
-the last build lives in the user's cache folder
-(`$XDG_CACHE_HOME` when it is absolute, else `~/.cache`, under
-`jskit/browser-test-builds/`), not in `node_modules`, so a rerun after
-`npm ci` reuses it too. Every file it left in `dist/` must still be the one it
-made, and a build during which something changed is not kept. A run that
-builds says why, such as `Frontend built in 15.4s, as src/pages/home.vue
-changed since its last build.` After a change to the browser-test setup, run
-the suite twice: the second run says `Frontend unchanged since its last build:
-reused (built <time>)` and passes the same tests.
+The harness reuses the last build when nothing it could read changed, and
+builds again whenever it cannot tell. It keys every file of the Git repository
+that holds the app, from the repository's top level, tracked, untracked and
+Git-ignored alike (without Git, every file of the app), except installed
+packages, the build and test output (`dist/`, `test-results/`,
+`playwright-report/`, `blob-report/`, `coverage/`) and test scripts: `*.test.*`
+and `*.spec.*` scripts, and the scripts under the Playwright config's
+`testDir`, unless the build bundled them. Installed packages count by their
+package manager's record, the files the build bundled from them, the files its
+config files import from them and the files in `node_modules`' hidden folders,
+and a package linked into `node_modules` counts whole. Environment variables
+count when Vite gives them to the app (`VITE_*`, or the config's `envPrefix`),
+when they are `NODE_ENV`, `APP_ENV`, `BABEL_ENV` or `BROWSERSLIST*`, or when the
+build's config files (`vite.config.*`, the file a build command names with
+`--config`, and the PostCSS, Tailwind and Babel configs) or the files they
+import name them; when one of those reads the environment by a computed name,
+every variable counts but the few a shell, a terminal, npm, Playwright or the
+run itself sets anew each time, and the build line names that file. Files
+outside the repository are not keyed, nor is a variable read only inside an
+installed package unless it is one of those listed. So editing a test reuses
+the build, and editing anything else, server code included, rebuilds it, as
+does a file the app's servers write into the repository while tests run; a
+build during which a keyed file was written is not kept. The record of the
+last build lives in the user's cache folder (`$XDG_CACHE_HOME` when it is
+absolute, else `~/.cache`, under `jskit/browser-test-builds/`), so a rerun
+after `npm ci` reuses it too. A run that builds says why, such as `Frontend
+built in 15.4s, as src/pages/home.vue changed since its last build.` After a
+change to the browser-test setup, run the suite twice: the second run says
+`Frontend unchanged since its last build: reused (built <time>)` and passes the
+same tests.
 
 The servers' ready line says where the start's time went:
 `jskit browser tests: 2 server(s) ready in 31.4s (frontend 15.4s beside
