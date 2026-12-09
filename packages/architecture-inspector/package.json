@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/architecture-inspector",
-  "version": "0.1.53",
+  "version": "0.1.54",
   "description": "Static Vue architecture inspector for the portable architecture-inspection command contract.",
   "repository": {
     "type": "git",
@@ -27,7 +27,7 @@
     "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.54",
+    "@jskit-ai/kernel": "0.2.55",
     "vue-router": "^5.3.1"
   },
   "engines": {

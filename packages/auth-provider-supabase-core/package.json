@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-supabase-core",
-  "version": "0.2.70",
+  "version": "0.2.71",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -65,7 +65,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.66",
-    "@jskit-ai/kernel": "0.2.54"
+    "@jskit-ai/auth-core": "0.2.67",
+    "@jskit-ai/kernel": "0.2.55"
   }
 }

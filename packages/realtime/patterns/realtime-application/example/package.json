@@ -2,7 +2,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@jskit-ai/realtime": "0.2.98",
-    "@jskit-ai/shell-web": "0.2.90"
+    "@jskit-ai/realtime": "0.2.99",
+    "@jskit-ai/shell-web": "0.2.91"
   }
 }
