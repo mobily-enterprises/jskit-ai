@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import http from "node:http";
@@ -80,7 +81,9 @@ test("each local worker reaches its own server's port, and the run is bounded an
     prepare: "",
     env: {},
     health: "/api/health",
-    workerEnvironments: path.resolve("node_modules", ".cache", "jskit-browser-tests", `workers-${basePort}.json`)
+    workerEnvironments: path.resolve("node_modules", ".cache", "jskit-browser-tests", `workers-${basePort}.json`),
+    // Its files are no inputs of the frontend build.
+    testDir: "./tests/e2e"
   });
 
   const baseURLs = ["0", "1", "2", "3"].map((index) =>
@@ -441,8 +444,9 @@ test("a rerun after `npm ci`, which empties node_modules, reuses the frontend bu
     await rm(path.join(root, "node_modules"), { recursive: true });
     await mkdir(path.join(root, "node_modules"));
     await writeFile(path.join(root, "node_modules", ".package-lock.json"), `${JSON.stringify(lockfile, null, 2)}\n`);
+    // The record is named after the app folder's real path.
     const records = path.join(process.env.XDG_CACHE_HOME, "jskit", "browser-test-builds");
-    const [record] = (await readdir(records)).filter((name) => name.endsWith(".json"));
+    const record = `${createHash("sha256").update(await realpath(root)).digest("hex").slice(0, 32)}.json`;
     // Only its user may read it.
     assert.equal((await stat(records)).mode & 0o777, 0o700);
     assert.equal((await stat(path.join(records, record))).mode & 0o777, 0o600);

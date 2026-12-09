@@ -244,7 +244,7 @@ const started = performance.now();
 const appRoot = process.cwd();
 const {
   workers, host, basePort, server, build, prepare, env, health, workerEnvironments: workerEnvironmentsFile, signIn,
-  signedInStates, terminal, memory
+  signedInStates, terminal, memory, testDir
 } = JSON.parse(process.env[SETTINGS_VARIABLE] || "{}");
 serverMemoryFile = workerEnvironmentsFile ? path.join(path.dirname(workerEnvironmentsFile), SERVER_MEMORY) : "";
 // Fewer workers than the test budget allows, for the memory available: said before anything starts.
@@ -262,7 +262,7 @@ try {
   // A server that builds what it serves (no build command) is started without one.
   const [frontendTime, preparationTime] = [[], []];
   const [built, prepared] = await Promise.allSettled([
-    build ? timed(frontendTime, "frontend", () => buildFrontend({ appRoot, build })) : null,
+    build ? timed(frontendTime, "frontend", () => buildFrontend({ appRoot, build, testDir })) : null,
     prepare ? timed(preparationTime, "preparation", () => prepareWorkers(appRoot, prepare, workers, baseUrls))
       : prepareWorkers(appRoot, prepare, workers, baseUrls)
   ]);

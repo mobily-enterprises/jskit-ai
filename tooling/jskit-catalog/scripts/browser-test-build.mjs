@@ -1,30 +1,45 @@
 // The production build of the frontend that every browser-test server serves, as a staging or production server
 // does: a page then loads a few bundled files instead of every source module from a development server. The build goes where the app
 // server serves it from (dist/), never a folder of its own: the server tells every page which build it serves from
-// dist/index.html, and a page from any other build offers a reload over the screen. It is reused while its inputs' contents
-// are unchanged and every file of dist/ is still the one it made, so a repeated focused run does not rebuild. Its inputs
-// are what the build read: the modules it bundled, the files its Vite config imported and the source files of the assets it
-// emitted, which @jskit-ai/kernel's createJskitClientBootstrapPlugin (in every JSKIT app's Vite config) records; the
-// listing of every folder they came from, so an added file counts; every style sheet and asset file under the folders
-// they came from, which a style sheet imports or names in url() without making it a module; every file under src/ and
-// public/; the manifest of every package linked into node_modules (a workspace package's jskit section decides what the
-// client loads); the files at the app's root; the installed packages; the build command; and the environment the build
-// reads: every VITE_ variable, and each variable its Vite config names. An edit to server code alone, or to a test,
-// reuses the build. Those are read after the build, so a build during which one of them changed is not kept for reuse:
-// it may hold code from before the change. A build that records no modules (a Vite config without that plugin, or a
-// build that is not Vite's) is keyed on every source file instead, taken before it runs. Declaration files (*.d.ts) are
-// never inputs: no build bundles one, and vue-router rewrites its own while it builds.
+// dist/index.html, and a page from any other build offers a reload over the screen.
 //
-// What it was made from is recorded outside the app, in the user's cache folder ($XDG_CACHE_HOME, else ~/.cache, under
-// jskit/browser-test-builds/), under the app folder's real path: `npm ci`, which empties node_modules, keeps it, so a
-// rerun after a reinstall of the same packages reuses the build. Two runs in one tree build one at a time: the second
-// waits, then reuses the first one's build. A build that runs says why: no build of this tree was recorded, dist/ is no
-// longer the build recorded, or the first input that changed.
-import { spawn } from "node:child_process";
+// It is reused while nothing it could have read has changed and every file of its output folder is still the one it
+// made, so a rerun after an edit to a test does not rebuild. When in doubt, it builds. Its inputs, each by its contents:
+//
+// - every file of the app, root dotfiles (.browserslistrc, .postcssrc) and server code included, but its tests (the
+//   folders tests/, test/, __tests__/ and e2e/, Playwright's testDir, and *.test.*, *.spec.* and *.vitest.* files),
+//   its output folder, what tools generate (node_modules/, .git/, test-results/, playwright-report/, blob-report/,
+//   coverage/, .nyc_output/, caches such as .eslintcache, the native android/ and ios/ projects, *.log files), Git
+//   checkouts inside it (helpers' worktrees), declaration files (*.d.ts, which no build bundles and vue-router rewrites
+//   while it builds) and notes at its root (*.md, *.txt). In a Git checkout, of a build that recorded everything it read,
+//   files Git ignores are left out too, such as uploads the app's servers store while tests run;
+// - every file the build recorded reading, wherever it is, Git-ignored and installed ones included: the modules it
+//   bundled, the files its Vite config imported and the source files of the assets it emitted, which @jskit-ai/kernel's
+//   createJskitClientBootstrapPlugin (in every JSKIT app's Vite config) records, with the files it wrote and Vite's
+//   resolved outDir, publicDir, envDir and envPrefix; and, beside a recorded file outside the app, its folder;
+// - the .env files in Vite's envDir, and every file of its publicDir;
+// - the installed packages (node_modules/.package-lock.json), and every file of each package linked into node_modules
+//   from outside it (npm workspaces, file: dependencies, npm link), whose changes the lockfile never shows;
+// - the build command, Node's version, and the environment the build reads: every variable with Vite's envPrefix
+//   (VITE_), each variable its Vite config names (process.env.NAME, process.env["NAME"], env.NAME of loadEnv()), and
+//   every variable when the config reads one by a computed name (process.env[name], { ...process.env }).
+//
+// A build that recorded nothing (a Vite config without the plugin, or a build that is not Vite's), or that left files in
+// its output folder it did not record (a second `vite build` without the plugin, a compressor), is keyed on every file
+// of the app, Git-ignored ones and root notes included. A build during which an input changed, by its contents before
+// and after the build or by its modification time, is not kept for reuse: it may hold code from before the change.
+//
+// What it was made from is recorded outside the app, in the user's cache folder ($XDG_CACHE_HOME when it is absolute,
+// else ~/.cache, under jskit/browser-test-builds/, readable by the user alone), under the app folder's real path: `npm
+// ci`, which empties node_modules, keeps it. A record no run used for 30 days is removed. A cache folder the run may not
+// write to costs the reuse, not the run. Two runs in one tree build one at a time, under a lock in the tree: the second
+// waits, then reuses the first one's build. A build that runs says why: no build of this tree was recorded, the output
+// folder is no longer the build recorded, or the first input that changed.
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync,
-  writeFileSync, writeSync
+  utimesSync, writeFileSync, writeSync
 } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -32,37 +47,43 @@ import process from "node:process";
 
 // Where the record of each tree's last build lives, in the user's cache folder.
 const RECORDS_FOLDER = path.join("jskit", "browser-test-builds");
-// A record no run has written for this long belongs to a tree that is gone, or no longer runs its browser tests.
+// A record no run has used for this long belongs to a tree that is gone, or no longer runs its browser tests.
 const RECORD_KEPT_MS = 30 * 24 * 60 * 60_000;
+const RECORD_VERSION = 3;
 // Where earlier releases kept the record, which `npm ci` removed with node_modules.
 const EARLIER_RECORD = path.join("node_modules", ".cache", "jskit-browser-test-build.json");
-const RECORD_VERSION = 2;
+// Held, with its holder's process id, while a run builds: the tree's own.
+const BUILD_LOCK = path.join("node_modules", ".cache", "jskit-browser-test-build.lock");
 const BUILD_WAIT_MS = 10 * 60_000;
-const OUTPUT_FOLDER = "dist";
-const SERVED_INDEX = path.join(OUTPUT_FOLDER, "index.html");
-// The file a build appends what it read to, one absolute path per line, when this variable names it
-// (createJskitClientBootstrapPlugin in @jskit-ai/kernel/client/vite): its modules' ids, the source files of the assets it
-// emitted, and, after `config:`, each file its Vite config imported.
+const DEFAULT_OUTPUT = "dist";
+// The file a build appends what it read and wrote to, one line each, when this variable names it
+// (createJskitClientBootstrapPlugin in @jskit-ai/kernel/client/vite): a module's id, or the source file of an asset it
+// emitted, alone on its line; after a prefix, a file its Vite config imported, a file it wrote, and Vite's resolved
+// output, public and env folders and env prefixes.
 const BUILD_MODULES_VARIABLE = "JSKIT_BUILD_MODULES_FILE";
 const BUILD_MODULES_FILE = path.join("node_modules", ".cache", "jskit-browser-test-build-modules.txt");
-const CONFIG_LINE = "config:";
-// Read by every build: Vite copies public/, src/ is the client's own folder, and the installed packages decide the bundled
-// code. Every file at the app's root is an input too (index.html, vite.config.*, favicon.svg, package.json,
-// package-lock.json, the .env files Vite reads), except other dotfiles, such as caches, and notes.
-const INSTALLED_PACKAGES = "node_modules/.package-lock.json";
-const ALWAYS_READ = Object.freeze(["public", "src", INSTALLED_PACKAGES]);
-// Without the modules a build read: the app's folders a frontend build may read, and the installed packages it bundles.
-const SOURCE_DIRECTORIES = Object.freeze(["src", "packages", "shared", "config", "node_modules/@jskit-ai"]);
-const NOT_AN_INPUT = /^\.(?!env(?:\.|$))|\.(?:md|log|txt)$/u;
+const RECORDED = Object.freeze({
+  config: "config:", wrote: "wrote:", outDir: "outDir:", publicDir: "publicDir:", envDir: "envDir:", envPrefix: "envPrefix:"
+});
+// The launcher's own settings, with this run's ports: never the build's.
+const SETTINGS_VARIABLE = "JSKIT_BROWSER_TESTS";
+const INSTALLED_PACKAGES = path.join("node_modules", ".package-lock.json");
+const GENERATED_FOLDERS = new Set(["node_modules", ".git", "test-results", "playwright-report", "blob-report", "coverage",
+  ".nyc_output"]);
+const TEST_FOLDERS = new Set(["test", "tests", "__tests__", "e2e"]);
+const NATIVE_FOLDERS = new Set(["android", "ios"]);
+const TEST_FILE = /\.(?:test|spec|vitest)\.[cm]?[jt]sx?$/u;
 const DECLARATION_FILE = /\.d\.[cm]?ts$/u;
-// What a style sheet imports or names in url() without making it a module: style sheets, images, fonts and media.
-const STYLE_OR_ASSET = /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|sss|png|jpe?g|gif|webp|avif|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|ogg|mp3|wav|flac|aac|m4a|opus)$/iu;
+const LOG_FILE = /\.log$/u;
+const NOTE = /\.(?:md|markdown|txt)$/iu;
+const CACHE_ENTRY = /^\..*cache/iu;
+const ENV_FILE = /^\.env(?:\..+)?$/u;
 const VITE_CONFIGS = Object.freeze(["vite.config.js", "vite.config.mjs", "vite.config.cjs", "vite.config.ts",
   "vite.config.mts", "vite.config.cts"]);
-// The variables a Vite config names: process.env.NAME, process.env["NAME"], env.NAME of loadEnv()'s result, and
-// const { NAME } = process.env or loadEnv(...).
+// The variables a Vite config names: process.env.NAME, process.env["NAME"], and env.NAME of loadEnv()'s result.
 const CONFIG_VARIABLE = /\bprocess\.env\.([A-Za-z_]\w*)|\bprocess\.env\[\s*(["'`])([^"'`]+)\2\s*\]|\benv\.([A-Z_][A-Z0-9_]*)\b/gu;
-const CONFIG_DESTRUCTURED = /\{([^{}]*)\}\s*=\s*(?:process\.env\b|loadEnv\s*\()/gu;
+// A config that reads the environment otherwise: by a computed name, or as a whole.
+const COMPUTED_VARIABLE = /\bprocess\.env\b(?!\s*(?:\.\s*[A-Za-z_]|\[\s*["'`]))|\benv\s*\[\s*(?!["'`])/u;
 
 const seconds = (since) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
 const sha256 = (content) => createHash("sha256").update(content).digest("hex");
@@ -72,74 +93,132 @@ const localTime = (time) => {
   return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())} ` +
     `${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}:${twoDigits(date.getSeconds())}`;
 };
+const inside = (folder, relative) => relative === folder || relative.startsWith(`${folder}${path.sep}`);
+const outsideRoot = (relative) => relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
 
-/** The user's cache folder: $XDG_CACHE_HOME, else ~/.cache. */
+/** The user's cache folder: $XDG_CACHE_HOME when it is absolute (the XDG specification ignores a relative one), else ~/.cache. */
 function defaultCacheRoot(env = process.env) {
-  return String(env.XDG_CACHE_HOME || "").trim() || path.join(os.homedir(), ".cache");
+  const configured = String(env.XDG_CACHE_HOME || "").trim();
+  if (path.isAbsolute(configured)) return configured;
+  const home = os.homedir();
+  return path.isAbsolute(home) ? path.join(home, ".cache") : "";
 }
 
-/** The record of the tree's last build and its build lock, named after the app folder's real path. */
-function recordPaths(appRoot, cacheRoot) {
-  const folder = path.join(cacheRoot, RECORDS_FOLDER);
-  const key = sha256(realpathSync(appRoot)).slice(0, 32);
-  return { folder, record: path.join(folder, `${key}.json`), lock: path.join(folder, `${key}.lock`) };
+/** The record of the tree's last build, named after the app folder's real path, or "" without a cache folder. */
+function recordFile(appRoot, cacheRoot) {
+  if (!path.isAbsolute(String(cacheRoot || ""))) return "";
+  return path.join(cacheRoot, RECORDS_FOLDER, `${sha256(realpathSync(appRoot)).slice(0, 32)}.json`);
 }
 
-/** Every file of dist/, its path and contents, hashed, or "" when dist/index.html, which the app server serves, is missing. */
-function outputDigest(appRoot) {
-  const output = path.join(appRoot, OUTPUT_FOLDER);
-  if (!existsSync(path.join(appRoot, SERVED_INDEX))) return "";
-  const hash = createHash("sha256");
+/** Every file under `folder`, relative to it. */
+function filesUnder(folder) {
+  const files = [];
   const visit = (relative) => {
-    const absolute = path.join(output, relative);
-    const stats = statSync(absolute);
-    if (!stats.isDirectory()) {
-      hash.update(`${relative}\0${stats.size}\0`).update(readFileSync(absolute));
+    const absolute = path.join(folder, relative);
+    if (!statSync(absolute).isDirectory()) {
+      files.push(relative);
       return;
     }
     for (const entry of readdirSync(absolute).sort()) visit(path.join(relative, entry));
   };
-  visit("");
-  return hash.digest("hex");
+  if (existsSync(folder)) visit("");
+  return files;
 }
 
-/** The variables the app's Vite config, and each file it imported, name. */
-function configVariables(appRoot, configFiles) {
-  const names = new Set();
-  for (const file of [...VITE_CONFIGS, ...configFiles]) {
-    const absolute = path.resolve(appRoot, file);
-    if (!existsSync(absolute) || !statSync(absolute).isFile()) continue;
-    const text = readFileSync(absolute, "utf8");
-    for (const match of text.matchAll(CONFIG_VARIABLE)) names.add(match[1] || match[3] || match[4]);
-    for (const [, list] of text.matchAll(CONFIG_DESTRUCTURED)) {
-      for (const part of list.split(",")) {
-        const name = part.trim().split(/[\s:=]/u)[0];
-        if (/^[A-Za-z_]\w*$/u.test(name)) names.add(name);
-      }
+/**
+ * Every file of the output folder, its path and contents, hashed; "" when its index.html, which the app server serves,
+ * is missing, and null when it changed while it was read (another run's build replacing it).
+ */
+function outputDigest(appRoot, outDir) {
+  const output = path.join(appRoot, outDir);
+  try {
+    if (!existsSync(path.join(output, "index.html"))) return "";
+    const hash = createHash("sha256");
+    for (const file of filesUnder(output)) {
+      const content = readFileSync(path.join(output, file));
+      hash.update(`${file}\0${content.length}\0`).update(content);
+    }
+    return hash.digest("hex");
+  } catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+    throw error;
+  }
+}
+
+/** The files Git would track under `realRoot` (tracked, or untracked and not ignored), or null outside a Git checkout. */
+function gitFiles(realRoot) {
+  let listing;
+  try {
+    listing = execFileSync("git", ["-C", realRoot, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+      encoding: "utf8", maxBuffer: 512 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"]
+    });
+  } catch {
+    return null;
+  }
+  const files = listing.split("\0").filter(Boolean);
+  // A folder Git ignores as a whole, or a checkout it does not see into, lists no package.json of the app.
+  return files.includes("package.json") ? files : null;
+}
+
+/** Whether `relative`, a path from the app's root, is left out of the files of the app (see the top of this file). */
+function leftOut(relative, isDirectory, rules) {
+  if (rules.folders.some((folder) => inside(folder, relative))) return true;
+  const parts = relative.split(path.sep);
+  for (const [index, part] of parts.entries()) {
+    if (part === "node_modules" || part === ".git" || CACHE_ENTRY.test(part)) return true;
+    const folder = isDirectory || index < parts.length - 1;
+    if (folder && (GENERATED_FOLDERS.has(part) || TEST_FOLDERS.has(part) || (index === 0 && NATIVE_FOLDERS.has(part)))) return true;
+  }
+  if (isDirectory) return false;
+  const name = parts.at(-1);
+  if (DECLARATION_FILE.test(name) || LOG_FILE.test(name) || TEST_FILE.test(name)) return true;
+  return parts.length === 1 && NOTE.test(name) && rules.rootNotesLeftOut;
+}
+
+/**
+ * Calls `onFile(relative, stats)` for every file of the folder tree at `relative` (from realRoot) that `rules` keep,
+ * following links once, and leaving out Git checkouts inside it; `shallow` reads the folder's own files only.
+ */
+function walkFiles(realRoot, relative, rules, onFile, { shallow = false, seen = new Set() } = {}) {
+  let real;
+  try {
+    real = realpathSync(path.join(realRoot, relative));
+  } catch {
+    return;
+  }
+  if (seen.has(real)) return;
+  seen.add(real);
+  for (const entry of readdirSync(real).sort()) {
+    const child = path.join(relative, entry);
+    let stats;
+    try {
+      stats = statSync(path.join(realRoot, child));
+    } catch {
+      continue; // A link to nothing.
+    }
+    if (stats.isDirectory()) {
+      if (shallow || leftOut(child, true, rules) || existsSync(path.join(realRoot, child, ".git"))) continue;
+      walkFiles(realRoot, child, rules, onFile, { seen });
+    } else if (stats.isFile() && !leftOut(child, false, rules)) {
+      onFile(child, stats);
     }
   }
-  return names;
 }
 
-/** The top folder of a file the build read, outside node_modules: packages/<name> for a workspace package, else its first folder. */
-function sourceRootOf(relative) {
-  const parts = relative.split(path.sep);
-  if (parts[0] === ".." || parts.includes("node_modules") || parts.length < 2) return "";
-  return parts[0] === "packages" && parts.length > 2 ? path.join(parts[0], parts[1]) : parts[0];
-}
-
-/** The package.json of each package linked into node_modules (npm workspaces and file: dependencies), relative to appRoot. */
-function linkedManifests(appRoot, realRoot) {
-  const modules = path.join(appRoot, "node_modules");
+/** The packages linked into node_modules from outside it, each one's real folder. */
+function linkedPackages(realRoot) {
+  const modules = path.join(realRoot, "node_modules");
   if (!existsSync(modules)) return [];
-  const manifests = [];
+  const installed = `${modules}${path.sep}`;
+  const folders = [];
   const look = (folder) => {
     for (const entry of readdirSync(folder, { withFileTypes: true })) {
       const absolute = path.join(folder, entry.name);
       if (entry.name.startsWith("@") && entry.isDirectory()) look(absolute);
       else if (entry.isSymbolicLink()) {
         try {
-          manifests.push(path.relative(realRoot, path.join(realpathSync(absolute), "package.json")));
+          const real = realpathSync(absolute);
+          if (!real.startsWith(installed) && statSync(real).isDirectory()) folders.push(real);
         } catch {
           // A link to nothing: npm reinstalls it, and nothing reads it meanwhile.
         }
@@ -147,76 +226,122 @@ function linkedManifests(appRoot, realRoot) {
     }
   };
   look(modules);
-  return manifests.sort();
+  return folders.sort();
+}
+
+/** The variables the app's Vite config, and each file it imported, name, or null when it reads them by a computed name. */
+function configVariables(realRoot, configFiles) {
+  const names = new Set();
+  for (const file of new Set([...VITE_CONFIGS, ...configFiles])) {
+    const absolute = path.resolve(realRoot, file);
+    if (!existsSync(absolute) || !statSync(absolute).isFile()) continue;
+    const text = readFileSync(absolute, "utf8");
+    if (COMPUTED_VARIABLE.test(text)) return null;
+    for (const match of text.matchAll(CONFIG_VARIABLE)) names.add(match[1] || match[3] || match[4]);
+  }
+  return names;
 }
 
 /**
- * Every build input's path and contents, the build command and the environment it reads, each hashed, together and on
- * its own, and the input changed last. The inputs are what the last build read (see the top of this file), or, without
- * it, every source file.
+ * Every build input's contents, hashed, together and each on its own, and the inputs found by walking the app's files
+ * (`walked`) rather than from what the build recorded (see the top of this file).
  * @param {string} appRoot
  * @param {string} build
- * @param {{ files: string[], directories: string[], config?: string[] } | null} [read] what the build read, relative to appRoot
- * @param {Record<string, string | undefined>} [env] the build's environment, which runs with NODE_ENV=production
- * @returns {{ inputs: string, entries: Record<string, string>, newest: { path: string, time: number } }}
+ * @param {object} options
+ * @param {object | null} [options.read] what the build recorded (readModules()), paths relative to appRoot
+ * @param {boolean} [options.complete] whether the build recorded everything it read and wrote
+ * @param {string} [options.outDir]
+ * @param {string[]} [options.testDirs] the folders of the app's specs, relative to appRoot
+ * @param {Record<string, string | undefined>} [options.env] the build's environment, which runs with NODE_ENV=production
+ * @param {{ from: number, to: number }} [options.during] the build's start and end, by the file system's clock
+ * @returns {{ inputs: string, entries: Record<string, string>, digests: Map<string, string>, walked: Set<string>,
+ *   touched: string }} touched: an input modified after the build started and before it ended, or ""
  */
-function buildFingerprint(appRoot, build, read = null, env = { ...process.env, NODE_ENV: "production" }) {
+function buildFingerprint(appRoot, build, {
+  read = null, complete = false, outDir = DEFAULT_OUTPUT, testDirs = [], env = { ...process.env, NODE_ENV: "production" },
+  during = null
+} = {}) {
   const realRoot = realpathSync(appRoot);
   const digests = new Map();
-  const newest = { path: "", time: 0 };
-  const changed = (relative, stats) => {
-    if (stats.mtimeMs > newest.time) Object.assign(newest, { path: relative, time: stats.mtimeMs });
-    return stats;
-  };
-  // A file or folder tree, each file once; `only` keeps the files of a folder tree it matches.
-  const visit = (relative, only = null) => {
+  const walked = new Set();
+  let touched = "";
+  const hashFile = (relative, stats, origin = walked) => {
     if (digests.has(relative)) return;
-    const absolute = path.join(realRoot, relative);
+    // After the start, not at it: the clock is coarse, and a file written just before the start may carry its time.
+    if (during && !touched && stats.mtimeMs > during.from && stats.mtimeMs <= during.to) touched = relative;
+    digests.set(relative, createHash("sha256").update(`${stats.size}\0`).update(readFileSync(path.join(realRoot, relative))).digest("hex"));
+    origin?.add(relative);
+  };
+  const hashPath = (relative, origin = walked) => {
     let stats;
     try {
-      stats = statSync(absolute);
+      stats = statSync(path.join(realRoot, relative));
     } catch {
       return;
     }
-    if (!stats.isDirectory()) {
-      if (only && !only.test(path.basename(relative))) return;
-      changed(relative, stats);
-      digests.set(relative, createHash("sha256").update(`${stats.size}\0`).update(readFileSync(absolute)).digest("hex"));
-      return;
-    }
-    if (!only) changed(relative, stats);
-    for (const entry of readdirSync(absolute).sort()) {
-      if (entry !== "node_modules" && !entry.startsWith(".") && !DECLARATION_FILE.test(entry)) visit(path.join(relative, entry), only);
-    }
+    if (stats.isFile()) hashFile(relative, stats, origin);
   };
+  const rules = { folders: [outDir, ...testDirs].filter((folder) => folder && !outsideRoot(folder)), rootNotesLeftOut: complete };
+  const fromRecord = { add: () => {} };
+
   digests.set(">build", sha256(build));
-  for (const entry of readdirSync(realRoot, { withFileTypes: true }).sort((left, right) => left.name.localeCompare(right.name))) {
-    if (!entry.isDirectory() && !NOT_AN_INPUT.test(entry.name) && !DECLARATION_FILE.test(entry.name)) visit(entry.name);
-  }
-  ALWAYS_READ.forEach((relative) => visit(relative));
-  linkedManifests(appRoot, realRoot).forEach((relative) => visit(relative));
-  if (!read) {
-    SOURCE_DIRECTORIES.forEach((relative) => visit(relative));
-  } else {
-    read.files.forEach((relative) => visit(relative));
-    (read.config || []).forEach((relative) => visit(relative));
-    for (const directory of read.directories) {
-      const absolute = path.join(realRoot, directory);
-      let listing = "(missing)";
-      if (existsSync(absolute)) {
-        changed(directory, statSync(absolute));
-        listing = readdirSync(absolute).filter((entry) => !DECLARATION_FILE.test(entry)).sort().join("\0");
+  digests.set(">node", sha256(process.version));
+  // The files of the app.
+  const tracked = complete ? gitFiles(realRoot) : null;
+  if (tracked) {
+    for (const file of tracked) {
+      const relative = path.normalize(file);
+      // A checkout Git does not see into lists as its folder.
+      if (file.endsWith("/")) continue;
+      let stats;
+      try {
+        stats = statSync(path.join(realRoot, relative));
+      } catch {
+        continue; // Deleted, not yet staged.
       }
-      digests.set(`${directory}${path.sep}`, sha256(listing));
-      visit(path.join(directory, "package.json"));
+      if (stats.isDirectory()) {
+        if (!leftOut(relative, true, rules)) walkFiles(realRoot, relative, rules, hashFile);
+      } else if (!leftOut(relative, false, rules)) {
+        hashFile(relative, stats);
+      }
     }
-    const roots = new Set([...read.files, ...(read.config || [])].map(sourceRootOf).filter(Boolean));
-    for (const root of [...roots].sort()) visit(root, STYLE_OR_ASSET);
+  } else {
+    walkFiles(realRoot, "", rules, hashFile);
   }
-  const variables = configVariables(realRoot, read?.config || []);
-  for (const name of Object.keys(env)) if (name.startsWith("VITE_")) variables.add(name);
+  // What Vite reads besides: the .env files of its envDir, and every file of its publicDir.
+  const envDir = read?.envDir ?? "";
+  if (existsSync(path.join(realRoot, envDir))) {
+    for (const entry of readdirSync(path.join(realRoot, envDir)).sort()) {
+      if (ENV_FILE.test(entry)) hashPath(path.join(envDir, entry));
+    }
+  }
+  const publicDir = read?.publicDir ?? "public";
+  if (publicDir) walkFiles(realRoot, publicDir, { folders: [], rootNotesLeftOut: false }, hashFile);
+  // The installed packages, and every file of each package linked from outside node_modules.
+  hashPath(INSTALLED_PACKAGES);
+  for (const folder of linkedPackages(realRoot)) {
+    walkFiles(realRoot, path.relative(realRoot, folder), { folders: [], rootNotesLeftOut: false }, hashFile);
+  }
+  // Every file the build recorded reading, and the folder of each one outside the app.
+  for (const relative of [...(read?.files || []), ...(read?.config || [])]) {
+    hashPath(relative, fromRecord);
+    if (!outsideRoot(relative) || relative.split(path.sep).includes("node_modules")) continue;
+    const folder = path.dirname(relative);
+    const holdsApp = !outsideRoot(path.relative(path.resolve(realRoot, folder), realRoot));
+    walkFiles(realRoot, folder, { folders: [], rootNotesLeftOut: false }, (file, stats) => hashFile(file, stats, fromRecord),
+      { shallow: holdsApp });
+  }
+  // The environment the build reads.
+  const buildEnv = { ...env };
+  delete buildEnv[SETTINGS_VARIABLE];
+  delete buildEnv[BUILD_MODULES_VARIABLE];
+  const named = configVariables(realRoot, read?.config || []);
+  const prefixes = read?.envPrefix?.length ? read.envPrefix : ["VITE_"];
+  const variables = named === null ? new Set(Object.keys(buildEnv)) : named;
+  for (const name of Object.keys(buildEnv)) if (prefixes.some((prefix) => name.startsWith(prefix))) variables.add(name);
   for (const name of [...variables].sort()) {
-    digests.set(`$${name}`, sha256(env[name] === undefined ? "\0unset" : `=${env[name]}`));
+    digests.set(`$${name}`, sha256(buildEnv[name] === undefined ? "\0unset" : `=${buildEnv[name]}`));
+    walked.add(`$${name}`);
   }
   const hash = createHash("sha256");
   const entries = {};
@@ -224,14 +349,31 @@ function buildFingerprint(appRoot, build, read = null, env = { ...process.env, N
     hash.update(`${key}\0${digests.get(key)}\n`);
     entries[key] = digests.get(key).slice(0, 16);
   }
-  return { inputs: hash.digest("hex"), entries, newest };
+  return { inputs: hash.digest("hex"), entries, digests, walked, touched };
+}
+
+/**
+ * The first input that changed while the build ran, by its contents: one the files of the app gained, or one that
+ * changed or went; a file only the rules after the build leave out (a root note of a build that recorded everything)
+ * is not one. "" when none did.
+ */
+function changedWhileBuilding(appRoot, before, after) {
+  const realRoot = realpathSync(appRoot);
+  for (const key of [...after.walked].sort()) {
+    if (before.digests.get(key) !== after.digests.get(key)) return key;
+  }
+  for (const key of [...before.walked].sort()) {
+    if (after.digests.has(key) || key.startsWith("$")) continue;
+    if (!existsSync(path.join(realRoot, key))) return key;
+  }
+  return "";
 }
 
 /** What an input's key in a fingerprint names, for a person. */
 function inputName(key) {
   if (key === ">build") return "its build command";
+  if (key === ">node") return "Node's version";
   if (key.startsWith("$")) return `the environment variable ${key.slice(1)}`;
-  if (key.endsWith(path.sep)) return `the listing of ${key}`;
   return key;
 }
 
@@ -245,47 +387,60 @@ function changedInputs(recorded = {}, current = {}) {
 }
 
 /**
- * The files and folders the build recorded reading, relative to appRoot, or null when it recorded no module. Virtual
- * modules and queries (`?vue&type=style`) are not files; installed packages' folders are left to their record.
+ * What the build recorded, paths relative to appRoot, or null when it recorded no module: the files it read, the files
+ * its config imported, the files it wrote, and Vite's resolved folders and env prefixes. Virtual modules and queries
+ * (`?vue&type=style`) are not files.
  */
 function readModules(appRoot, modulesFile) {
   if (!existsSync(modulesFile)) return null;
   // Vite names modules by their real paths.
   const root = realpathSync(appRoot);
+  const relative = (file) => path.relative(root, file);
   const files = new Set();
-  const directories = new Set();
   const config = new Set();
+  const wrote = new Set();
+  const facts = {};
   for (const line of readFileSync(modulesFile, "utf8").split("\n")) {
-    const isConfig = line.startsWith(CONFIG_LINE);
-    const file = (isConfig ? line.slice(CONFIG_LINE.length) : line).split("?")[0];
-    if (!path.isAbsolute(file) || !existsSync(file) || !statSync(file).isFile()) continue;
-    const relative = path.relative(root, file);
-    if (isConfig) {
-      config.add(relative);
-      continue;
+    const kind = Object.keys(RECORDED).find((name) => line.startsWith(RECORDED[name]));
+    const value = kind ? line.slice(RECORDED[kind].length) : line;
+    if (kind === "envPrefix") {
+      facts.envPrefix = [...new Set([...(facts.envPrefix || []), ...[JSON.parse(value)].flat().map(String)])];
+    } else if (kind === "outDir" || kind === "publicDir" || kind === "envDir") {
+      facts[kind] = value ? relative(value) : "";
+    } else if (kind === "wrote") {
+      wrote.add(relative(value));
+    } else {
+      const file = value.split("?")[0];
+      if (!path.isAbsolute(file) || !existsSync(file) || !statSync(file).isFile()) continue;
+      (kind === "config" ? config : files).add(relative(file));
     }
-    files.add(relative);
-    if (relative.split(path.sep).includes("node_modules") || relative.startsWith(`..${path.sep}`)) continue;
-    for (let directory = path.dirname(relative); directory !== "."; directory = path.dirname(directory)) directories.add(directory);
   }
-  return files.size ? { files: [...files].sort(), directories: [...directories].sort(), config: [...config].sort() } : null;
+  if (files.size === 0) return null;
+  return { files: [...files].sort(), config: [...config].sort(), wrote: [...wrote].sort(), ...facts };
+}
+
+/** Whether every file of the output folder is one a recorded build wrote, or a copy of its publicDir. */
+function outputRecorded(appRoot, read, outDir) {
+  if (!read?.wrote?.length) return false;
+  const expected = new Set(read.wrote.map((file) => path.relative(outDir, file)));
+  for (const file of read.publicDir ? filesUnder(path.join(appRoot, read.publicDir)) : []) expected.add(file);
+  return filesUnder(path.join(appRoot, outDir)).every((file) => expected.has(file));
 }
 
 function runToCompletion(command, appRoot, environment = {}) {
   const [program, ...args] = String(command).trim().split(/\s+/u);
+  const env = { ...process.env, ...environment, NODE_ENV: "production" };
+  delete env[SETTINGS_VARIABLE];
   return new Promise((resolve, reject) => {
     // The build a staging or production server serves, whatever NODE_ENV the launcher was given.
-    const child = spawn(program, args, {
-      cwd: appRoot,
-      env: { ...process.env, ...environment, NODE_ENV: "production" },
-      stdio: ["ignore", "ignore", "inherit"]
-    });
+    const child = spawn(program, args, { cwd: appRoot, env, stdio: ["ignore", "ignore", "inherit"] });
     child.once("error", reject);
     child.once("exit", (code, signal) => (code === 0 ? resolve() : reject(new Error(`${command} failed (${signal || `exit ${code}`}).`))));
   });
 }
 
 function lastBuild(record) {
+  if (!record) return {};
   try {
     const last = JSON.parse(readFileSync(record, "utf8"));
     return last.version === RECORD_VERSION ? last : {};
@@ -294,10 +449,14 @@ function lastBuild(record) {
   }
 }
 
-/** Writes the record whole, then renames it into place, so a run beside this one never reads half of it. */
-function writeRecord({ folder, record }, contents) {
-  mkdirSync(folder, { recursive: true });
-  writeFileSync(`${record}.${process.pid}`, JSON.stringify(contents));
+/**
+ * Writes the record whole, readable by its user alone, then renames it into place, so a run beside this one never reads
+ * half of it; and removes the records no run used for 30 days.
+ */
+function writeRecord(record, contents) {
+  const folder = path.dirname(record);
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  writeFileSync(`${record}.${process.pid}`, JSON.stringify(contents), { mode: 0o600 });
   renameSync(`${record}.${process.pid}`, record);
   for (const entry of readdirSync(folder)) {
     const file = path.join(folder, entry);
@@ -309,6 +468,10 @@ function writeRecord({ folder, record }, contents) {
   }
 }
 
+// The build locks this process holds: a lock naming this process that it does not hold was left by an earlier process
+// with the same id (a container's, or one that ended without giving it back).
+const heldLocks = new Set();
+
 function isRunning(pid) {
   try {
     process.kill(pid, 0);
@@ -318,7 +481,11 @@ function isRunning(pid) {
   }
 }
 
-/** Takes the tree's build lock, waiting while another live run holds it; a dead holder's lock is taken over. */
+/**
+ * Takes the tree's build lock, waiting while another live run holds it; a dead holder's lock, or one naming this
+ * process that this process does not hold, is taken over. It is given back when this process exits, however it exits,
+ * as a launcher stopped by a signal does.
+ */
 async function lockBuild(lock) {
   mkdirSync(path.dirname(lock), { recursive: true });
   const deadline = Date.now() + BUILD_WAIT_MS;
@@ -328,7 +495,14 @@ async function lockBuild(lock) {
       const descriptor = openSync(lock, "wx");
       writeSync(descriptor, String(process.pid));
       closeSync(descriptor);
-      return () => rmSync(lock, { force: true });
+      heldLocks.add(lock);
+      const unlock = () => {
+        process.removeListener("exit", unlock);
+        heldLocks.delete(lock);
+        rmSync(lock, { force: true });
+      };
+      process.once("exit", unlock);
+      return unlock;
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
     }
@@ -338,7 +512,7 @@ async function lockBuild(lock) {
     } catch (error) {
       if (error.code !== "ENOENT") throw error;
     }
-    if (holder && !isRunning(holder)) {
+    if (holder && (holder === process.pid ? !heldLocks.has(lock) : !isRunning(holder))) {
       rmSync(lock, { force: true });
       continue;
     }
@@ -349,37 +523,54 @@ async function lockBuild(lock) {
   }
 }
 
-/** Whether dist/ holds the build of the current inputs, and, when not, why. */
-function currentBuild(appRoot, build, record) {
+/** Whether the output folder holds the build of the current inputs, and, when not, why. */
+function currentBuild(appRoot, build, record, testDirs) {
   const last = lastBuild(record);
   if (!last.builtAt) return { current: false, last, reason: "no earlier build of this tree is recorded" };
   if (!last.inputs) return { current: false, last, reason: "its last build was not kept for reuse" };
-  if (last.output !== outputDigest(appRoot)) return { current: false, last, reason: `${OUTPUT_FOLDER}/ is no longer the build recorded` };
-  const { inputs, entries } = buildFingerprint(appRoot, build, last.read || null);
+  const outDir = last.outDir || DEFAULT_OUTPUT;
+  const output = outputDigest(appRoot, outDir);
+  if (output === null) return { current: false, last, reason: `${outDir}/ changed while it was read` };
+  if (last.output !== output) return { current: false, last, reason: `${outDir}/ is no longer the build recorded` };
+  const { inputs, entries } = buildFingerprint(appRoot, build, { read: last.read, complete: last.complete, outDir, testDirs });
   if (last.inputs !== inputs) return { current: false, last, reason: changedInputs(last.entries, entries) };
   return { current: true, last, reason: "" };
 }
 
 /**
- * Builds the frontend with `build` unless dist/ already holds the build of the current inputs.
- * @param {{ appRoot?: string, build?: string, cacheRoot?: string,
+ * Builds the frontend with `build` unless its output folder already holds the build of the current inputs.
+ * @param {{ appRoot?: string, build?: string, cacheRoot?: string, testDir?: string,
  *   run?: (command: string, appRoot: string, environment: Record<string, string>) => Promise<void> }} [options]
- *   cacheRoot: the user's cache folder, where the record of the last build lives ($XDG_CACHE_HOME, else ~/.cache).
+ *   cacheRoot: the user's cache folder, where the record of the last build lives ($XDG_CACHE_HOME, else ~/.cache);
+ *   testDir: the folder of the app's specs (Playwright's testDir), whose files are no inputs.
  * @returns {Promise<{ built: boolean }>}
  */
-async function buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot() } = {}) {
+async function buildFrontend({
+  appRoot = process.cwd(), build = "npm run build", run = runToCompletion, cacheRoot = defaultCacheRoot(), testDir = ""
+} = {}) {
   const started = performance.now();
-  const paths = recordPaths(appRoot, cacheRoot);
-  rmSync(path.join(appRoot, EARLIER_RECORD), { force: true });
-  const before = currentBuild(appRoot, build, paths.record);
+  const record = recordFile(appRoot, cacheRoot);
+  const testDirs = testDir ? [path.relative(appRoot, path.resolve(appRoot, testDir))] : [];
+  try {
+    rmSync(path.join(appRoot, EARLIER_RECORD), { force: true });
+  } catch {
+    // Read-only: an earlier release's record, which nothing reads.
+  }
+  const before = currentBuild(appRoot, build, record, testDirs);
   if (before.current) {
+    try {
+      // Used: kept for 30 days more.
+      utimesSync(record, new Date(), new Date());
+    } catch {
+      // A record it may read but not touch is removed sooner.
+    }
     console.log(`[browser-tests] Frontend unchanged since its last build: reused (built ${localTime(before.last.builtAt)}).`);
     return { built: false };
   }
-  const unlock = await lockBuild(paths.lock);
+  const unlock = await lockBuild(path.join(appRoot, BUILD_LOCK));
   try {
     // The run that held the lock may have just built these inputs.
-    const waited = currentBuild(appRoot, build, paths.record);
+    const waited = currentBuild(appRoot, build, record, testDirs);
     if (waited.current) {
       console.log(`[browser-tests] Frontend built by another run, reused (${seconds(started)}).`);
       return { built: false };
@@ -387,24 +578,42 @@ async function buildFrontend({ appRoot = process.cwd(), build = "npm run build",
     const modulesFile = path.join(appRoot, BUILD_MODULES_FILE);
     mkdirSync(path.dirname(modulesFile), { recursive: true });
     // Made empty as the build starts: its modification time is the start by the file system's own clock, which stamps
-    // the inputs' times too.
+    // the inputs' times too. Every input is also read before and after the build: one whose contents changed while it
+    // ran, whatever its time says (rsync -a keeps a file's old time), keeps the build from being reused.
     writeFileSync(modulesFile, "");
-    const buildStart = statSync(modulesFile).mtimeMs;
-    const everySource = buildFingerprint(appRoot, build);
+    const from = statSync(modulesFile).mtimeMs;
+    // Every file of the app, as the build starts, to compare with what it holds after.
+    const last = waited.last;
+    const beforeBuild = buildFingerprint(appRoot, build, { read: last.read || null, outDir: last.outDir || DEFAULT_OUTPUT, testDirs });
     await run(build, appRoot, { [BUILD_MODULES_VARIABLE]: modulesFile });
-    const output = outputDigest(appRoot);
-    if (!output) throw new Error(`${build} made no ${SERVED_INDEX}, which the app server serves.`);
     const read = readModules(appRoot, modulesFile);
+    // Its end, by the same clock: a file modified later than this, or dated into the future, was not edited while it ran.
+    writeFileSync(modulesFile, "");
+    const to = statSync(modulesFile).mtimeMs;
     rmSync(modulesFile, { force: true });
-    let { inputs, entries } = everySource;
-    let note = "; it recorded no modules, so every source file is its input";
-    if (read) {
-      const fingerprint = buildFingerprint(appRoot, build, read);
-      entries = fingerprint.entries;
-      inputs = fingerprint.newest.time >= buildStart ? "" : fingerprint.inputs;
-      note = inputs ? "" : `; not kept for reuse, as ${fingerprint.newest.path} changed while it ran`;
+    const outDir = read?.outDir && !outsideRoot(read.outDir) ? read.outDir : DEFAULT_OUTPUT;
+    const output = outputDigest(appRoot, outDir);
+    if (!output) throw new Error(`${build} made no ${path.join(outDir, "index.html")}, which the app server serves.`);
+    const complete = outputRecorded(appRoot, read, outDir);
+    const afterBuild = buildFingerprint(appRoot, build, { read, complete, outDir, testDirs, during: { from, to } });
+    const changed = changedWhileBuilding(appRoot, beforeBuild, afterBuild) || afterBuild.touched;
+    let note = "";
+    if (!read) note = "; it recorded nothing it read, so every file of the app is its input";
+    else if (!complete) note = `; ${outDir}/ holds files it did not record writing, so every file of the app is its input`;
+    if (changed) note += `; not kept for reuse, as ${inputName(changed)} changed while it ran`;
+    if (record) {
+      try {
+        writeRecord(record, {
+          version: RECORD_VERSION, inputs: changed ? "" : afterBuild.inputs, entries: afterBuild.entries, output, outDir,
+          read, complete, builtAt: Date.now()
+        });
+      } catch (error) {
+        console.log(`[browser-tests] The frontend build's record could not be written (${error.message}); the next run builds it again.`);
+      }
+    } else {
+      console.log("[browser-tests] The frontend build's record could not be written (no absolute cache folder: set " +
+        "XDG_CACHE_HOME or HOME); the next run builds it again.");
     }
-    writeRecord(paths, { version: RECORD_VERSION, inputs, entries, output, read, builtAt: Date.now() });
     console.log(`[browser-tests] Frontend built in ${seconds(started)}, as ${waited.reason}${note}.`);
     return { built: true };
   } finally {

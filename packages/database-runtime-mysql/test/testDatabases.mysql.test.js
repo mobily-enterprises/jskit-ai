@@ -834,8 +834,9 @@ test("a browser run's launcher, stopped by SIGTERM, stops its servers within Pla
   const settings = { workers, host: "127.0.0.1", basePort: await freePorts(workers), server: `${process.execPath} server.mjs`,
     build: `${process.execPath} build.mjs`, prepare: "tests/e2e/databases.js", env: {}, health: "/",
     workerEnvironments: path.join(appRoot, "test-results", "workers.json") };
+  // The frontend build's record goes to a cache folder of the app's own, never the user's.
   const env = { ...process.env, JSKIT_BROWSER_TESTS: JSON.stringify(settings), BROWSER_TEST_DB_NAME: name,
-    DB_NAME: `${name}_application`, DATABASE_URL: "" };
+    DB_NAME: `${name}_application`, DATABASE_URL: "", XDG_CACHE_HOME: path.join(appRoot, "test-results", "xdg-cache") };
   for (const variable of ["NODE_TEST_CONTEXT", "TEST_DB_NAME", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD"]) delete env[variable];
 
   launcher = spawn(process.execPath, [BROWSER_LAUNCHER], { cwd: appRoot, env, stdio: ["pipe", "pipe", "pipe"] });

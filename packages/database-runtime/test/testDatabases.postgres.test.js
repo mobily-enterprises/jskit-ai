@@ -299,8 +299,9 @@ test("a browser run's launcher on PostgreSQL, stopped by SIGTERM, stops its serv
     build: `${process.execPath} build.mjs`, prepare: "tests/e2e/databases.js", env: {}, health: "/",
     workerEnvironments: path.join(appRoot, "test-results", "workers.json") };
   // The application's database is TEST_DB_NAME, which the browser run's copies are made beside.
+  // The frontend build's record goes to a cache folder of the app's own, never the user's.
   const env = { ...process.env, JSKIT_BROWSER_TESTS: JSON.stringify(settings), BROWSER_TEST_DB_NAME: name, DB_CLIENT: "pg",
-    DB_NAME: TEST_DB_NAME, DATABASE_URL: "" };
+    DB_NAME: TEST_DB_NAME, DATABASE_URL: "", XDG_CACHE_HOME: path.join(appRoot, "test-results", "xdg-cache") };
   for (const variable of ["NODE_TEST_CONTEXT", "TEST_DB_NAME", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD"]) delete env[variable];
 
   launcher = spawn(process.execPath, [BROWSER_LAUNCHER], { cwd: appRoot, env, stdio: ["pipe", "pipe", "pipe"] });

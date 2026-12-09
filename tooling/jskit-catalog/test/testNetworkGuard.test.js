@@ -263,7 +263,9 @@ test("the browser test servers are guarded: an app server's outside call is refu
     };
     const child = spawn(process.execPath, [SERVERS], {
       cwd: root,
-      env: unguardedEnvironment({ JSKIT_BROWSER_TESTS: JSON.stringify(settings) }),
+      // The frontend build's record goes to a cache folder of the app's own, never the user's.
+      env: unguardedEnvironment({ JSKIT_BROWSER_TESTS: JSON.stringify(settings),
+        XDG_CACHE_HOME: path.join(root, "test-results", "xdg-cache") }),
       stdio: ["ignore", "pipe", "pipe"],
       detached: true
     });

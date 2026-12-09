@@ -520,10 +520,12 @@ function resolveClientRuntimeDedupeSpecifiers(userResolveConfig = {}) {
   return sortStrings([...userDedupe, ...CLIENT_RUNTIME_DEDUPE_SPECIFIERS]);
 }
 
-// A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) names a file here and reuses its build while the files
-// the build read are unchanged: a build appends to that file, one per line, the id of every module it read, the source
-// file of every asset it emitted (an image a style sheet names in url(), which is no module), and, after `config:`, every
-// file its Vite config imported.
+// A browser run (@jskit-ai/jskit-catalog's browser-test-build.mjs) names a file here and reuses its build while nothing it
+// could have read changed: a build appends to that file, one per line, the id of every module it read and the source
+// file of every asset it emitted (an image a style sheet names in url(), which is no module), each alone on its line;
+// after `config:`, every file its Vite config imported; after `wrote:`, every file it wrote; and Vite's resolved output,
+// public and env folders (`outDir:`, `publicDir:`, `envDir:`, empty when there is none) and env prefixes (`envPrefix:`,
+// as JSON).
 const BUILD_MODULES_VARIABLE = "JSKIT_BUILD_MODULES_FILE";
 const BUILD_CONFIG_LINE = "config:";
 
@@ -539,6 +541,7 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   let clientScanSpecifiers = [];
   let buildRoot = appRoot;
   let configFiles = [];
+  let buildFacts = [];
 
   async function config(userConfig = {}) {
     appRoot = process.cwd();
@@ -615,6 +618,13 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   async function configResolved(resolvedConfig) {
     buildRoot = resolvedConfig.root || appRoot;
     configFiles = [...(resolvedConfig.configFileDependencies || [])];
+    const folder = (value) => (typeof value === "string" && value ? path.resolve(buildRoot, value) : "");
+    buildFacts = [
+      `outDir:${folder(resolvedConfig.build?.outDir)}`,
+      `publicDir:${folder(resolvedConfig.publicDir)}`,
+      `envDir:${folder(resolvedConfig.envDir === undefined ? buildRoot : resolvedConfig.envDir)}`,
+      `envPrefix:${JSON.stringify(resolvedConfig.envPrefix ?? "VITE_")}`
+    ];
     if (hasMutableLocalPackages && resolvedConfig.resolve?.preserveSymlinks === true) {
       throw new Error(
         "JSKIT mutable local packages require Vite real-path resolution. Remove resolve.preserveSymlinks: true."
@@ -652,8 +662,16 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
   function buildEnd(error) {
     const modulesFile = buildModulesFile();
     if (modulesFile && !error) {
-      appendFileSync(modulesFile, [...this.getModuleIds(), ...configFiles.map((file) => `${BUILD_CONFIG_LINE}${file}`)]
-        .map((line) => `${line}\n`).join(""));
+      appendFileSync(modulesFile, [...this.getModuleIds(), ...configFiles.map((file) => `${BUILD_CONFIG_LINE}${file}`),
+        ...buildFacts].map((line) => `${line}\n`).join(""));
+    }
+  }
+
+  function writeBundle(outputOptions, bundle) {
+    const modulesFile = buildModulesFile();
+    if (modulesFile) {
+      const outputRoot = path.resolve(buildRoot, outputOptions.dir || path.dirname(outputOptions.file || "dist/index.html"));
+      appendFileSync(modulesFile, Object.keys(bundle).map((fileName) => `wrote:${path.join(outputRoot, fileName)}\n`).join(""));
     }
   }
 
@@ -701,6 +719,7 @@ function createJskitClientBootstrapPlugin({ proxyTarget = "" } = {}) {
     resolveId,
     load,
     buildEnd,
+    writeBundle,
     generateBundle: {
       // After Vite emits the pages. A build whose pages would put Vuetify's layers out of order fails here, instead
       // of shipping buttons and fields that lost their type.
