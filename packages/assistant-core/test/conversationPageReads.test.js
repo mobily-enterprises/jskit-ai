@@ -164,7 +164,8 @@ for (const turnCount of [40, 300]) {
   });
 }
 
-test("page reads from turn facts equal reads of every turn at 12,000 turns: first, middle, oldest and unknown cursors", async () => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 5.4 s in three green Verify runs (9 Dec 2026).
+test("page reads from turn facts equal reads of every turn at 12,000 turns: first, middle, oldest and unknown cursors", { timeout: 15_000 }, async () => {
   const record = chatRecord(12_000);
   const facts = countedStorage(record).transcript;
   const full = countedStorage(record, { hideFacts: true }).transcript;

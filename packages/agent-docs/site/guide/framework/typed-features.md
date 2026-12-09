@@ -1230,6 +1230,49 @@ the last run's largest app server reached.**
   each test signing in. `jskit check` fails a webServer that runs the development server
   (`npm run develop`, `vite`), one webServer shared by every worker, and a
   config without a `globalTimeout`.
+- Each browser test has a time budget: `browser.testMs` in
+  `test-time-bounds.json`, 30 s unless the file says otherwise (of 751
+  browser tests in one app's six green CI runs, 749 took under 20 s), or the
+  test's own measured exception in `browser.tests`, by spec path and title
+  (its describe titles and its own, joined by ` › `, as Playwright prints
+  them). The run's Playwright timeout is the largest budget, which stops a
+  test that hangs; when a test ends, the run's reporter holds it to its own
+  budget, whatever timeout it ran under (`test.setTimeout()`, `test.slow()`,
+  `--timeout`), and fails the run naming each test past it, with its time,
+  its budget and the fix:
+  `tests/e2e/x.spec.ts:12 › opens › signs in took 31.2 s, past its 30.0 s budget (…)`.
+  The budget lives in `test-time-bounds.json`, not in the spec. A test that
+  hangs runs until its Playwright timeout: the largest budget, or the longer
+  one it set itself. A test is judged by the time Playwright's test timeout
+  covers (its beforeEach hooks, its test fixtures' setup and its body; not
+  beforeAll or afterAll hooks or worker fixtures, nor afterEach hooks and
+  fixture teardown, each timed on its own) on its last attempt; an earlier
+  attempt that failed is Playwright's to report, as flaky. The run's timeout
+  is also each beforeAll and afterAll hook's and each worker fixture's: a
+  slower one sets its own (`test.setTimeout(ms)` inside the hook,
+  `{ scope: "worker", timeout: ms }` on the fixture), with its measurement
+  beside it. Every run ends with its 10 slowest tests, time against budget,
+  and keeps each test's time from the latest run that ran it, and which run
+  was the last, in `node_modules/.cache/jskit-browser-tests/test-times.json`.
+  A `--reporter` on the command line replaces the config's reporters, and
+  with them the budgets: keep JSKIT's with
+  `--reporter=list,@jskit-ai/jskit-catalog/browser-test-times`; a run without
+  it says so as it ends, and `jskit check` fails a config whose own `reporter`
+  leaves it out (`test/playwright-time-reporter`). A test whose work truly
+  needs longer gets its measured exception from a run that lets it finish,
+  with Playwright's `--timeout=0` (through the host's managed browser runner
+  where it provides one, as
+  [browser verification](/guide/framework/ui-operations#browser-verification)
+  says; otherwise `npx playwright test <spec> --timeout=0`), then, right
+  after it,
+  `npx jskit test-bounds record --browser --reason "<why its work needs it>"`
+  (given the run's times file when the run wrote it elsewhere), which writes,
+  for each test of that last run that passed in more than half its budget,
+  twice its longest time rounded up to the next 5 s, that time and the
+  reason, raising an exception its test outgrew:
+  `"browser": { "tests": { "tests/e2e/x.spec.ts": { "opens › signs in": { "ms": 50000, "measuredMs": 22800, "reason": "…" } } } }`.
+  After a run of the whole suite it also drops the entries of tests that run
+  did not have. A test that got slow is fixed instead.
 - A file that truly cannot run beside others, because it holds a resource of
   the whole machine, says why on its first line,
   `// jskit-test: alone - <reason>`. `jskit test` runs it after the others,
@@ -1246,13 +1289,49 @@ the last run's largest app server reached.**
   must reach one says why on its first line,
   `// jskit-test: network - <reason>`, and `jskit test` runs it without the
   guard, after the others; a marker without a reason fails the run.
+- `jskit test` gives each test and each hook the command's
+  `--test-timeout`, else `testMs` in `test-time-bounds.json` (10 s unless the
+  file says otherwise), so a test that hangs fails by name in seconds. Every
+  hook, top-level or in a `describe` (`before`, `after`, `beforeEach`,
+  `afterEach`), gets it on its own, and a test with its subtests together; a
+  file's `before` hook's time shows as its first test's. A test or hook that
+  needs more sets its own `{ timeout }` (`before(fn, { timeout })`), about
+  twice its longest measured time, with the measurement in a comment beside
+  it: node:test lets nothing outside a test file give one test a timeout. An
+  app whose node tests are slow runs its whole suite once, then gives each
+  test or hook over about 5 s its own `{ timeout }`, or for the time that
+  takes sets a ceiling with its reason,
+  `"testMs": { "ms": 600000, "reason": "<the measurement, and that it comes down>" }`,
+  and lowers it as the tests get their own.
 - `jskit test` ends with its 10 slowest test files and tests, records each
   file's time in `node_modules/.cache/jskit-test/file-times.json`, and fails
   when a file takes more than 10 minutes or the whole command more than 45:
   bounds only a clearly broken suite reaches, such as a file waiting out its
   timeouts. A suite whose measured work needs more sets `runMs`, `fileMs` or a
   file's own bound in `test-time-bounds.json`, with the measurement in the
-  commit that raises it; a file that got slow is fixed instead. A file still
+  commit that raises it; a file that got slow is fixed instead. A run whose
+  files took more than 20% and 30 s longer in all than the last time each
+  ran warns, naming the five that grew most (a browser run does
+  the same for its tests); it does not fail.
+- `test-time-bounds.json`'s bounds only shrink without a stated reason. Each
+  bound may be a number of milliseconds or `{ "ms": …, "reason": "…" }`
+  (a browser test's entry also keeps its `measuredMs`), and plain
+  `jskit check` fails a bound added or raised since where the checkout's work
+  began, its merge base with `origin/HEAD` (else `origin/main`), or HEAD's
+  parent on that branch, without a reason (`test/time-bound-reason`); a
+  raise needs a reason of its own, not the one the bound had. Lowering or
+  removing one needs none, nor does a new entry that only tightens a default
+  (a file's at or below `fileMs`, a browser test's at or below
+  `browser.testMs`) or one moved unchanged to its renamed file once the old
+  file is gone. A shallow clone, which has no such commit, is not compared,
+  and the check says so. It also fails an entry for a file that does not
+  exist (`test/time-bound-stale`): a renamed or removed file's bound bounds
+  nothing (a browser test's title only a run knows, so `jskit test-bounds
+  record` drops those). A tool that reads the file itself takes each bound
+  through `boundOf()` from `@jskit-ai/jskit-catalog/test-time-bounds`. JSKIT
+  before this release refuses a file entry, `runMs`, `fileMs` or `lingerMs`
+  written as an object: write one only after the app moves to it; the new
+  `testMs` and `browser` keys it ignores. A file still
   running at twice its bound, or sooner at ten times the time it last finished
   all its tests in (at least two minutes; a run filtered by
   `--test-name-pattern`, `--test-skip-pattern` or `--test-only` records no

@@ -18,7 +18,8 @@ test("preparation retains unpublished versions for both existing and never-publi
   assert.deepEqual(await snapshotFiles(f.repo), after);
 });
 
-test("a failed lockfile refresh applies nothing, and preparation repairs a stale lockfile without bumping prepared versions", async t => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.6 s in three green Verify runs (9 Dec 2026).
+test("a failed lockfile refresh applies nothing, and preparation repairs a stale lockfile without bumping prepared versions", { timeout: 15_000 }, async t => {
   const f = await publicationFixture(t, "jskit");
   await publishFixtureBaseline(f);
   await writeFile(path.join(f.packages[0].dir, "index.js"), "export const value = 2;\n");
@@ -113,7 +114,8 @@ test("preparation ignores archive metadata differences and reuses package compar
   assert.equal(calls.filter(call => call.args[0] === "pack" && !call.args[1].startsWith("--")).length, 2);
 });
 
-test("selectively prepared publication resumes after partial success and becomes a no-op", async t => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 7.8 s in three green Verify runs (9 Dec 2026).
+test("selectively prepared publication resumes after partial success and becomes a no-op", { timeout: 20_000 }, async t => {
   const f = await publicationFixture(t, "jskit");
   const independent = await f.addPackage("@jskit-ai/independent");
   await publishFixtureBaseline(f);

@@ -23,7 +23,8 @@ const gvisor = gvisorExecutor();
 const executors = [["local", localExecutor(), false], ["gVisor", gvisor, gvisor.available() ? false : "gVisor's runsc isn't installed (AGENT_RUNSC)"]];
 
 for (const [name, executor, unavailable] of executors) {
-  test(`commands run in the workspace (${name}): output cut and read whole, background, the server's environment kept out`, { skip: DATABASE || unavailable }, async (context) => {
+  // Its own timeout, about twice its longest (jskit test gives a test 10 s): 12.6 s in three green Verify runs (9 Dec 2026).
+  test(`commands run in the workspace (${name}): output cut and read whole, background, the server's environment kept out`, { skip: DATABASE || unavailable, timeout: 30_000 }, async (context) => {
     const knex = await testDatabase(context);
     const agent = await agentOwner(knex);
     const root = await mkdtemp(path.join(os.tmpdir(), "agent-commands-"));

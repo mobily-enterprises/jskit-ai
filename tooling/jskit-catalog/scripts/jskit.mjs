@@ -16,6 +16,7 @@ import { runBuild } from "./mobile-build.mjs";
 import { runMobileBundle } from "./mobile-bundle.mjs";
 import { runStorePurchases } from "./store-purchases.mjs";
 import { serveBrowserTestTarget } from "./browser-test-server.mjs";
+import { runTestBounds } from "./browser-test-times.mjs";
 import { checkMaterial3, formatMaterial3Report } from "./material3.mjs";
 import { packageNix } from "./package-nix.mjs";
 import { CATALOG_PATH, runProjectCheck } from "./project-check.mjs";
@@ -44,6 +45,7 @@ function usage() {
     "  jskit store-purchases reconcile --source app_store|google_play --report <file> --server <url> --as <user> --from <date> --before <date>",
     "  jskit test [node options] [files or globs]",
     "  jskit test --list [node options] [files or globs]",
+    "  jskit test-bounds record --browser --reason <why> [times file]",
     "  jskit migration-history",
     "  jskit verify [args for the last part]",
     "  jskit verify --list [files]",
@@ -74,7 +76,12 @@ function usage() {
     "               budget, as each worker drives a browser and often its own app server). A Playwright",
     "               config with a webServer uses browserTestConfig() of @jskit-ai/jskit-catalog/browser-tests (one",
     "               production-build server and database per worker), never a development server, and every one",
-    "               has a globalTimeout. It fails on the app's test sources (test/*): a test file that waits a fixed",
+    "               has a globalTimeout; one built by browserTestConfig() keeps its time reporter beside any reporter",
+    "               of its own (test/playwright-time-reporter). It fails when test-time-bounds.json bounds a file that",
+    "               does not exist (test/time-bound-stale), or adds or raises a bound, since where the checkout's work",
+    "               began (its merge base with origin/HEAD or origin/main, or HEAD's parent on that branch), without a",
+    "               reason of its own (test/time-bound-reason). It fails on the app's test sources (test/*): a test",
+    "               file that waits a fixed",
     "               time (waitForTimeout, a setTimeout promise, an awaited sleep; not a timer racing another wait in",
     "               Promise.race, nor a poll loop's interval) without `// jskit-test: fixed-wait - <what the window",
     "               proves, or the latency the stand-in simulates>` on the line before, a test script, runner config",
@@ -146,7 +153,12 @@ function usage() {
     "               files, it fails when a file under tests/ is named as a test (x.integration.js, x.spec.js) that",
     "               node's default pattern would leave out; a database test is named x.integration.test.js. With",
     "               --list it prints the files that run would take, one per line, then Total: <n> file(s), and runs",
-    "               nothing, preparing no database.",
+    "               nothing, preparing no database. Each test gets the command's --test-timeout, else",
+    "               test-time-bounds.json's testMs (10 s unless the file says otherwise).",
+    "  test-bounds  record --browser: write, in test-time-bounds.json's browser.tests, the measured exception of each",
+    "               browser test that passed in the last run (or the run whose times file is given) in more than half",
+    "               its budget: twice its longest time, rounded up to the next 5 s, with that time and the reason",
+    "               given. Run the tests with --timeout=0 first, so each runs to its end, one with an exception too.",
     "  migration-history",
     "               Prove the full migration history, which test runs never replay (they restore TEST_DB_NAME and its",
     "               copies from a stored snapshot): replay every migration of the app and its packages, or the knexfile's",
@@ -192,7 +204,7 @@ function parseArgs(argv = []) {
   const command = commandArgument === "--help" || commandArgument === "-h"
     ? "help"
     : commandArgument;
-  if (command === "test" || command === "browser-test-server" || command === "migration-history" || command === "verify" ||
+  if (command === "test" || command === "test-bounds" || command === "browser-test-server" || command === "migration-history" || command === "verify" ||
     command === "verify-pass" || command === "build" || command === "store-purchases" ||
     command === "mobile-bundle") {
     return { command, args };
@@ -416,6 +428,10 @@ async function main(argv = process.argv.slice(2)) {
   }
   if (options.command === "test") {
     process.exitCode = await runTests(options.args);
+    return;
+  }
+  if (options.command === "test-bounds") {
+    process.exitCode = runTestBounds(options.args);
     return;
   }
   if (options.command === "verify") {

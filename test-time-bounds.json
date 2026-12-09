@@ -1,0 +1,18 @@
+{
+  "browser": {
+    "tests": {
+      "packages/shell-web/test/colorContrast.browser.test.js": {
+        "every button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme": {
+          "ms": 35000,
+          "measuredMs": 15300,
+          "reason": "axe judges 35 buttons in four states and two themes, 280 checks, on eight pages at once; this test and its active-button twin, the same work, took 14.8 and 15.3 s on the office test host, 9 Dec 2026 (82 s each when one page per theme judged every button in turn)"
+        },
+        "an active button's label keeps 4.5:1 at rest, hovered, focused and pressed, in each colour, variant and theme": {
+          "ms": 35000,
+          "measuredMs": 15300,
+          "reason": "axe judges 35 active buttons in four states and two themes, 280 checks, on eight pages at once; this test and its twin, the same work, took 15.3 and 14.8 s on the office test host, 9 Dec 2026 (82 s each when one page per theme judged every button in turn)"
+        }
+      }
+    }
+  }
+}

@@ -109,7 +109,8 @@ test("publish --trusted-publishing on main refuses, naming the fix, a HEAD that 
   assert.equal(existsSync(f.pushMarker), false);
 });
 
-test("publish --trusted-publishing refuses, before any upload, a package whose repository is not the workflow's, and so does its dry run", async t => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 5.1 s in three green Verify runs (9 Dec 2026).
+test("publish --trusted-publishing refuses, before any upload, a package whose repository is not the workflow's, and so does its dry run", { timeout: 15_000 }, async t => {
   const f = await trustedFixture(t, { repositories: [REPOSITORY_URL, null] });
   const refusal = /npm trusted publishing publishes provenance, which needs each package's package\.json repository\.url to name github\.com\/mobily-enterprises\/jskit-ai exactly, and these do not:\n- @jskit-ai\/b \(no repository\)/u;
   const dryRun = f.run(["publish", "--trusted-publishing", "--dry-run"], { ...OIDC, ACTIONS_ID_TOKEN_REQUEST_URL: "" });
@@ -129,7 +130,8 @@ test("publish --trusted-publishing refuses, before any upload, a package npm has
   assert.deepEqual(uploads(await f.calls()), []);
 });
 
-test("publish --trusted-publishing uploads the catalog under latest only once npm serves its pins, and never moves a dist-tag", async t => {
+// Its own timeout, about twice its longest (jskit test gives a test 10 s): 5.4 s in three green Verify runs (9 Dec 2026).
+test("publish --trusted-publishing uploads the catalog under latest only once npm serves its pins, and never moves a dist-tag", { timeout: 15_000 }, async t => {
   const f = await trustedFixture(t, { catalog: true });
   const calls = (await f.calls()).length;
   const waited = f.run(["publish", "--trusted-publishing"],

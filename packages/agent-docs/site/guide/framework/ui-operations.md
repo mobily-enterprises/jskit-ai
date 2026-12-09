@@ -86,6 +86,17 @@ main-menu destinations show no arrow, a reload keeps the trail, and Save or
 Cancel never leaves the form in it. Find a field by its exact label:
 `page.getByLabel("Email", { exact: true })`.
 
+Each browser test fails by name past its time budget, 30 s unless the app's
+`test-time-bounds.json` gives it a measured exception, and every run ends with
+its slowest tests against their budgets. A test past its budget is made
+faster; a spec's own `test.setTimeout()` does not lift it. Only a test whose
+work truly needs longer gets an exception: run it with `--timeout=0` (through
+the managed runner below where the host provides one), then
+`npx jskit test-bounds record --browser --reason "<why its work needs it>"`.
+A `--reporter` on the command line replaces JSKIT's time reporter: keep it
+with `--reporter=list,@jskit-ai/jskit-catalog/browser-test-times`
+([test files run in parallel](/guide/framework/typed-features#test-files-run-in-parallel)).
+
 Where the host provides a managed browser runner, such as Vibe64's, every
 Playwright suite runs through it from the first run, on a declared test target:
 give the runner the package script (on Vibe64,

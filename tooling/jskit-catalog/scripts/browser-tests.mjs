@@ -5,6 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { testConcurrency } from "./testing/budget.mjs";
+import { readTestTimeBounds } from "./testing/time-report.mjs";
 
 // An application's Playwright configuration: `defineConfig(browserTestConfig({ ... }))`. A local run builds the
 // production frontend once (cached by its sources) and starts one app server per Playwright worker, each on its own port
@@ -14,10 +15,16 @@ import { testConcurrency } from "./testing/budget.mjs";
 // as its host serves it and with the login state its host supplies, one worker at a time unless the runner sets
 // PLAYWRIGHT_WORKERS. A host serving such a target several app servers (Vibe64's targets whose Run step takes
 // {workers}) lists them in PLAYWRIGHT_WORKER_TARGETS: one Playwright worker per server, each with its own signed-in
-// state.
+// state. Each test has a time budget in the app's test-time-bounds.json (testing/time-report.mjs): browser.testMs, 30 s
+// unless the file says otherwise, or its own measured exception in browser.tests. Playwright's configuration has no
+// per-test timeout, so the run's timeout is the largest budget, which stops a test that hangs (and bounds each
+// beforeAll and afterAll hook and worker fixture, which Playwright gives the run's timeout), and the reporter
+// (browser-test-times.mjs) fails by name, after it ends, each test that went past its own budget; the global teardown
+// (browser-test-teardown.mjs) says when a --reporter on the command line left that reporter out.
 
 const SERVERS = fileURLToPath(new URL("./browser-test-servers.mjs", import.meta.url));
 const SLOWEST_TESTS = fileURLToPath(new URL("./browser-test-times.mjs", import.meta.url));
+const TIME_REPORTER_CHECK = fileURLToPath(new URL("./browser-test-teardown.mjs", import.meta.url));
 const SETTINGS_VARIABLE = "JSKIT_BROWSER_TESTS";
 const READY = /^jskit browser tests: \d+ server\(s\) ready/mu;
 const HOST = "127.0.0.1";
@@ -340,14 +347,20 @@ function browserTestConfig({
     ...(memory ? { memory } : {})
   };
 
+  // The largest of the tests' budgets (test-time-bounds.json's browser.testMs, 30 s unless it says otherwise, and each
+  // measured exception) stops a test that hangs; the reporter holds each test to its own.
+  const { browser } = readTestTimeBounds(cwd);
+  const hangStop = Math.max(browser.testMs, ...Object.values(browser.tests).flatMap((tests) => Object.values(tests)));
   return {
     testDir,
     workers,
     globalTimeout: runTimeout,
-    timeout: 60_000,
+    timeout: hangStop,
     expect: { timeout: 10_000 },
-    // Every run ends with its 10 slowest tests and their times.
+    // Every run ends with its 10 slowest tests, their times and budgets, and fails a test that went past its budget; a run
+    // whose command line or config replaced that reporter says so as it ends.
     reporter: [["list"], [SLOWEST_TESTS]],
+    globalTeardown: TIME_REPORTER_CHECK,
     use: {
       baseURL: workerTarget?.baseURL || managed || `http://${HOST}:${basePort + workerIndex}`,
       headless: true,

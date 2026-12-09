@@ -65,9 +65,28 @@ Local functions
 - `stopServers()`
 - `stopAndExit(code)`
 
+### `scripts/browser-test-teardown.mjs`
+Exports
+- `checkTimeReporter()`
+
 ### `scripts/browser-test-times.mjs`
 Exports
-- None
+- `ACTIVE`
+- `REPORTER`
+- `TIMES_FILE`
+- `recordBrowserBounds({ cwd = process.cwd(), reason = "", timesFile = path.join(cwd, TIMES_FILE) })`
+- `runTestBounds(args)`
+Local functions
+- `seconds(ms)`
+- `titleOf(test)`
+- `projectOf(test)`
+- `wholeSuite(config, suite)`
+- `afterAllHook(step, sources)`
+- `coveredMs(result, sources)`
+- `keyOf({ project, file, title })`
+- `readBrowserTestTimes(file)`
+- `passedTimes(tests)`
+- `overrunMessage({ file, line, title, ms, budget, own })`
 
 ### `scripts/browser-tests.mjs`
 Exports
@@ -655,6 +674,8 @@ Local functions
 - `checkPlaywrightIsolation({ file, source, report })`
 - `checkLoggerLevel({ root, report })`
 - `checkRunnerConfig({ root, configPath, directory, runner, report })`
+- `baseBounds(root)`
+- `checkTimeBounds({ root, report })`
 
 ### `scripts/testing/sources-scan.mjs`
 Exports
@@ -702,11 +723,17 @@ Local functions
 ### `scripts/testing/time-report.mjs`
 Exports
 - `BOUNDS_FILE`
+- `BROWSER_TEST_MS`
 - `FILE_TIMES`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [] })`
+- `boundEntries(own)`
+- `boundOf(entry)`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], empty = [], previous = {}, finished = {} })`
 - `fileStop({ bound, recorded })`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`
+- `resolveTestTimeBounds(own)`
+- `timeGrowth({ previous, current, what, prefix, indent = " " })`
+- `unexplainedBounds(previous, current, { exists = () => false } = {})`
 - `recordTestTimes({ cwd, collected, directory, filtered = false })`
 - `reportTestTimes({ cwd, collected, directory, wallMs, filtered = false })`
 - `testTimesOf`

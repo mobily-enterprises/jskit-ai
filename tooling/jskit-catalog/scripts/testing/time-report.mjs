@@ -9,9 +9,14 @@ import { EXIT_TOOK_PREFIX, EXITED_PREFIX, GRACE_MIN_MS, GRACE_MS, LINGERED_PREFI
 // ten slowest files and tests, records each file's time in node_modules/.cache/jskit-test/file-times.json, and fails
 // when a file or the whole command went past a coarse bound that only a clearly broken suite reaches: a file waiting
 // out its timeouts, a suite that would run for hours. An application whose measured suite needs more writes its own
-// bounds in test-time-bounds.json, `{ "runMs": ..., "fileMs": ..., "lingerMs": ..., "graceMs": ..., "files": { "<path>":
-// ... } }`, with the measurement. A file that has not finished by a generous multiple of its time is stopped while it
-// runs (file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
+// bounds in test-time-bounds.json, `{ "runMs": ..., "fileMs": ..., "lingerMs": ..., "graceMs": ..., "testMs": ...,
+// "files": { "<path>": ... }, "browser": { "testMs": ..., "tests": { "<spec>": { "<title>": ... } } } }`, each a number
+// of milliseconds or `{ "ms": ..., "measuredMs": ..., "reason": "..." }`: `testMs` is each node test's timeout
+// (--test-timeout, unless the command passes its own), and the browser bounds hold each Playwright test when it ends
+// (browser-test-times.mjs). One that a change adds or raises carries its reason (plain `jskit check`, testing/runs.mjs),
+// and names a file that exists. After a run, the report warns when its files took noticeably longer than the last time
+// each ran (timeGrowth). A file that has not finished by a generous multiple of its time is stopped while it runs
+// (file-stop.mjs), so one file that never ends fails by name instead of holding up the whole run until a runner's
 // own ceiling ends it; so is a file still running `lingerMs` after its last test and after hooks, or whose after hooks
 // still run `lingerMs` after its last test, naming what keeps it running, and a file still busy then that ends by itself
 // before its stop gets a turn fails the run too. So does a file the run took as a test file that declares no tests, a
@@ -49,9 +54,35 @@ const END_THE_BUSY_TEST = `Find what keeps its process busy without yielding ${B
 const END_THE_BLOCKING_HOOK = `Find the work its after hooks do without yielding ${BLOCKING} and make it end, or run it asynchronously and await it.`;
 const END_THE_BLOCKING_EXIT = "Find what its process.on(\"exit\") listeners do that never ends (a blocking call such as execFileSync or " +
   "spawnSync) and end it, or do that work in an after hook.";
+// Every test's own bound, node:test's --test-timeout, which `jskit test` passes unless its command passes one. It is low:
+// a test that needs more sets its own `{ timeout }`, about twice its longest measured time, with the measurement
+// beside it (node:test lets nothing outside a test file give one test a timeout). It bounds a file's top-level `before`
+// hooks and a test's subtests with it too (Node 26.5: both fail at it). Measured (CI, 9 Dec 2026): of JSKIT's own
+// tests, fourteen took more than 5 s, the slowest 12.6 s.
+const TEST_MS = 10_000;
+// Every browser test's own bound, Playwright's timeout: Playwright's default. Measured (CI, 9 Dec 2026): of public
+// Vibe64's 751 browser tests in six green runs, 723 took under 10 s and 749 under 20 s, the slowest 22.8 s; of JSKIT's
+// own 359, 350 took under 10 s, then two at 19.0 and 22.7 s and two at 78 s; a stale locator waits out the 15 s action
+// timeout. A test that needs more has its measured exception in `browser.tests`.
+const BROWSER_TEST_MS = 30_000;
+const DEFAULT_BROWSER = Object.freeze({ testMs: BROWSER_TEST_MS, tests: Object.freeze({}) });
 const DEFAULT_BOUNDS = Object.freeze({
-  runMs: 45 * 60_000, fileMs: 10 * 60_000, lingerMs: LINGER_MS, graceMs: GRACE_MS, files: Object.freeze({})
+  runMs: 45 * 60_000,
+  fileMs: 10 * 60_000,
+  lingerMs: LINGER_MS,
+  graceMs: GRACE_MS,
+  testMs: TEST_MS,
+  files: Object.freeze({}),
+  browser: DEFAULT_BROWSER
 });
+// The bounds a bounds file sets for the whole suite, beside its entries for files and browser tests.
+const SUITE_BOUNDS = Object.freeze(["runMs", "fileMs", "lingerMs", "graceMs", "testMs"]);
+// A whole run warns when its files or tests took more than this share and this time more than they did when last
+// recorded. Measured (CI, 9 Dec 2026): the summed test time of six green runs of public Vibe64's browser suite varied
+// by 9.8% (2170 to 2382 s), of three of JSKIT's own by 19.2% (607 to 723 s); 30 s keeps a small suite's noise quiet.
+const GROWTH_SHARE = 0.2;
+const GROWTH_MIN_MS = 30_000;
+const GROWTH_SHOWN = 5;
 const FILE_TIMES = path.join("node_modules", ".cache", "jskit-test", "file-times.json");
 
 const seconds = (ms) => (ms >= 60_000 ? `${(ms / 60_000).toFixed(1)} min` : `${(ms / 1000).toFixed(1)} s`);
@@ -96,19 +127,135 @@ function readRecordedTimes(cwd) {
   return existsSync(record) ? JSON.parse(readFileSync(record, "utf8")) : {};
 }
 
-/** The application's bounds over JSKIT's defaults; each must be a positive number of milliseconds. */
+/**
+ * A bound as the file gives it, a number of milliseconds or `{ ms, measuredMs?, reason? }`: its milliseconds. A tool that
+ * reads test-time-bounds.json itself takes each bound through this (`@jskit-ai/jskit-catalog/test-time-bounds`), or
+ * reads the whole file resolved with readTestTimeBounds().
+ */
+const boundOf = (entry) => (entry !== null && typeof entry === "object" ? entry.ms : entry);
+
+/**
+ * Every bound a bounds file's JSON sets, by name: the suite's (`fileMs`, `browser.testMs`, ...), each file's
+ * (`files › <path>`) and each browser test's (`browser › <spec> › <title>`), with its milliseconds, the file it bounds,
+ * if any, and its reason. Each may be a number of milliseconds or `{ ms, measuredMs?, reason? }`.
+ * @param {object} own
+ * @returns {Array<{ name: string, kind: "suite" | "files" | "browser", ms: unknown, file?: string, title?: string,
+ *   reason?: string, defaultMs?: number }>} `defaultMs`: JSKIT's default for a suite bound
+ */
+function boundEntries(own) {
+  const browser = own?.browser ?? {};
+  const reasonOf = (entry) => (entry !== null && typeof entry === "object" ? entry.reason : undefined);
+  const suite = (name, entry, defaultMs) => (entry === undefined ? [] : [{ name, kind: "suite", ms: boundOf(entry), reason: reasonOf(entry), defaultMs }]);
+  return [
+    ...SUITE_BOUNDS.flatMap((name) => suite(name, own?.[name], DEFAULT_BOUNDS[name])),
+    ...suite("browser.testMs", browser.testMs, BROWSER_TEST_MS),
+    ...Object.entries(own?.files ?? {}).map(([file, entry]) => ({ name: `files › ${file}`, kind: "files", file, ms: boundOf(entry),
+      reason: reasonOf(entry) })),
+    ...Object.entries(browser.tests ?? {}).flatMap(([file, tests]) => Object.entries(tests ?? {})
+      .map(([title, entry]) => ({ name: `browser › ${file} › ${title}`, kind: "browser", file, title, ms: boundOf(entry),
+        reason: reasonOf(entry) })))
+  ];
+}
+
+/**
+ * The application's bounds over JSKIT's defaults, each a positive number of milliseconds: `files` by path, and
+ * `browser.tests` by spec path and test title (its describe titles and its own, joined by " › ").
+ * @param {object} own the bounds file's JSON
+ */
+function resolveTestTimeBounds(own) {
+  for (const entry of boundEntries(own)) {
+    if (!(Number.isFinite(entry.ms) && entry.ms > 0)) {
+      throw new Error(`${BOUNDS_FILE}: ${entry.name} must be a positive number of milliseconds.`);
+    }
+  }
+  // Its own stop always gets one of the watch's looks before the stop from outside.
+  if (own.graceMs !== undefined && boundOf(own.graceMs) < GRACE_MIN_MS) {
+    throw new Error(`${BOUNDS_FILE}: graceMs must be at least ${GRACE_MIN_MS} ms, two of the outside stop's looks.`);
+  }
+  const browser = own.browser ?? {};
+  const resolved = (entries) => Object.fromEntries(Object.entries(entries ?? {}).map(([name, entry]) => [name, boundOf(entry)]));
+  return {
+    ...DEFAULT_BOUNDS,
+    ...Object.fromEntries(SUITE_BOUNDS.filter((name) => own[name] !== undefined).map((name) => [name, boundOf(own[name])])),
+    files: resolved(own.files),
+    browser: {
+      testMs: browser.testMs === undefined ? BROWSER_TEST_MS : boundOf(browser.testMs),
+      tests: Object.fromEntries(Object.entries(browser.tests ?? {}).map(([file, tests]) => [file, resolved(tests)]))
+    }
+  };
+}
+
+/** The application's bounds in `cwd` over JSKIT's defaults (resolveTestTimeBounds). */
 function readTestTimeBounds(cwd) {
   const file = path.join(cwd, BOUNDS_FILE);
   if (!existsSync(file)) return DEFAULT_BOUNDS;
-  const own = JSON.parse(readFileSync(file, "utf8"));
-  const bounds = { ...DEFAULT_BOUNDS, ...own, files: { ...own.files } };
-  for (const [name, ms] of [["runMs", bounds.runMs], ["fileMs", bounds.fileMs], ["lingerMs", bounds.lingerMs], ["graceMs", bounds.graceMs],
-    ...Object.entries(bounds.files)]) {
-    if (!(Number.isFinite(ms) && ms > 0)) throw new Error(`${BOUNDS_FILE}: ${name} must be a positive number of milliseconds.`);
+  return resolveTestTimeBounds(JSON.parse(readFileSync(file, "utf8")));
+}
+
+/**
+ * The bounds `current` adds, or raises above what `previous` set, without a reason of their own: the measured
+ * exceptions only shrink without one. A raise needs a reason other than the one the bound had; a suite bound
+ * `previous` leaves unset is compared with JSKIT's default. Lowering or removing a bound needs none, nor does a new entry
+ * that only tightens the default it had at the base (a file's at or below fileMs, a browser test's at or below
+ * browser.testMs, as `previous` set them), nor one moved unchanged to a renamed file's path (an entry `previous` had
+ * that `current` lacks, of the same kind, title, bound and reason, for a file that no longer exists).
+ * @param {object} previous the bounds file's JSON at the base it is compared with ({} when it had none)
+ * @param {object} current the bounds file's JSON now
+ * @param {{ exists?: (file: string) => boolean }} [options] whether a file an entry names exists now
+ * @returns {Array<{ name: string, ms: unknown, raised: boolean, keptReason: boolean }>} `raised`: above what it was;
+ *   `keptReason`: raised with the reason it had
+ */
+function unexplainedBounds(previous, current, { exists = () => false } = {}) {
+  const reasonOf = (entry) => String(entry?.reason ?? "").trim();
+  const before = new Map(boundEntries(previous).map((entry) => [entry.name, entry]));
+  const now = boundEntries(current);
+  const names = new Set(now.map((entry) => entry.name));
+  const removed = [...before.values()].filter((entry) => !names.has(entry.name) && entry.file && !exists(entry.file));
+  const defaults = {
+    files: boundOf(previous?.fileMs) ?? DEFAULT_BOUNDS.fileMs,
+    browser: boundOf(previous?.browser?.testMs) ?? BROWSER_TEST_MS
+  };
+  const unexplained = [];
+  for (const entry of now) {
+    const was = before.get(entry.name);
+    const reason = reasonOf(entry);
+    if (was) {
+      if (!(entry.ms <= was.ms) && (!reason || reason === reasonOf(was))) {
+        unexplained.push({ ...entry, raised: true, keptReason: Boolean(reason) });
+      }
+    } else if (entry.kind === "suite") {
+      if (!(entry.ms <= entry.defaultMs) && !reason) unexplained.push({ ...entry, raised: true, keptReason: false });
+    } else {
+      const moved = removed.findIndex((old) => old.kind === entry.kind && old.title === entry.title && old.ms === entry.ms &&
+        reasonOf(old) === reason);
+      if (moved >= 0) removed.splice(moved, 1);
+      else if (!(entry.ms <= defaults[entry.kind]) && !reason) unexplained.push({ ...entry, raised: false, keptReason: false });
+    }
   }
-  // Its own stop always gets one of the watch's looks before the stop from outside.
-  if (bounds.graceMs < GRACE_MIN_MS) throw new Error(`${BOUNDS_FILE}: graceMs must be at least ${GRACE_MIN_MS} ms, two of the outside stop's looks.`);
-  return bounds;
+  return unexplained;
+}
+
+/**
+ * Warning lines when a run's files or tests took noticeably longer in all than the last time each ran
+ * (GROWTH_SHARE and GROWTH_MIN_MS more), naming those that grew most; none otherwise. Only those with a recorded time
+ * count.
+ * @param {{ previous: Record<string, number>, current: Record<string, number>, what: string, prefix: string,
+ *   indent?: string }} times `what`: the plural they are named by ("test files", "tests"); `prefix`: the first line's
+ *   start; `indent`: each other line's
+ */
+function timeGrowth({ previous, current, what, prefix, indent = "  " }) {
+  const common = Object.keys(current).filter((name) => previous[name] > 0);
+  const sum = (times) => common.reduce((total, name) => total + times[name], 0);
+  const before = sum(previous);
+  const after = sum(current);
+  if (!(after - before > GROWTH_MIN_MS && after > before * (1 + GROWTH_SHARE))) return [];
+  const grew = common.map((name) => ({ name, ms: current[name] - previous[name] })).filter((row) => row.ms > 0)
+    .sort((a, b) => b.ms - a.ms).slice(0, GROWTH_SHOWN);
+  return [
+    `${prefix}warning: these ${common.length} ${what} took ${seconds(after)} in all, ${Math.round((after / before - 1) * 100)}% ` +
+      `more than the ${seconds(before)} they took the last time each ran; grew most:`,
+    ...grew.map((row) => `${indent}+${seconds(row.ms)}  ${row.name}`)
+  ];
 }
 
 /**
@@ -155,7 +302,8 @@ function writeFileStops({ cwd, files, directory }) {
  *   files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
  *   stopped?: Array<{ file: string, ms: number, reason: string, outside?: boolean }>,
  *   lingered?: Array<{ file: string, ms: number, resources: string[] | null, afterHooks?: boolean, exiting?: boolean }>,
- *   exited?: Array<{ file: string, ms: number }>, exitTook?: Array<{ file: string, ms: number }>, empty?: string[] }} times
+ *   exited?: Array<{ file: string, ms: number }>, exitTook?: Array<{ file: string, ms: number }>, empty?: string[],
+ *   previous?: Record<string, number>, finished?: Record<string, number> }} times
  *   `stopped`: the files stopped while running
  *   (`outside`: from outside their process, which never yielded); `lingered`: those stopped after their last test and
  *   after hooks, or while their after hooks still ran (`afterHooks`), or while their process exited (`exiting`), with
@@ -163,9 +311,11 @@ function writeFileStops({ cwd, files, directory }) {
  *   `exited`: how long after its last test and after hooks each other file's process ended, failing one past
  *   `lingerMs`, which was still busy then with nothing holding it open; `exitTook`: how long each file's exit took, from
  *   its exit listeners to its end, as the stop from outside saw it; `empty`: the files that passed declaring no tests,
- *   which fail too
+ *   which fail too; `previous`: each file's time when last recorded, before this run, and `finished`: the times of this
+ *   run's files that finished all their tests, which the report warns about when they grew noticeably (timeGrowth)
  */
-function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [] }) {
+function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [],
+  previous = {}, finished = {} }) {
   const rows = Object.entries(files).map(([name, ms]) => ({ name, ms, bound: bounds.files[name] ?? bounds.fileMs }));
   const ended = new Set([...stopped, ...lingered].map((stop) => stop.file));
   const lingerMs = bounds.lingerMs ?? LINGER_MS;
@@ -205,6 +355,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
     lines.push(`jskit test: the longest a file's process took to exit (its exit listeners and Node's own exit work, to a ` +
       `quarter second), time / bound: ${seconds(slowestExit.ms)} / ${seconds(lingerMs)}  ${slowestExit.file}`);
   }
+  lines.push(...timeGrowth({ previous, current: finished, what: "test files", prefix: "jskit test: " }));
   if (empty.length > 0) {
     lines.push(
       `jskit test: ${empty.length} file(s) it takes as test files declare no tests: move each under a support/ or ` +
@@ -236,7 +387,8 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
  *   lingered: Array<{ file: string, ms: number, resources: string[] | null, afterHooks?: boolean, exiting?: boolean,
  *     atLeast?: boolean }>,
  *   exited: Array<{ file: string, ms: number }>, exitTook: Array<{ file: string, ms: number }>,
- *   empty: string[] } | null} `empty`: the files that passed declaring no test
+ *   empty: string[], finished: Record<string, number>, previous: Record<string, number> } | null} `empty`: the files that
+ *   passed declaring no test; `finished`: the times it recorded; `previous`: the record before it
  */
 function recordTestTimes({ cwd, collected, directory, filtered = false }) {
   const runs = collected.filter((file) => existsSync(file) && readFileSync(file, "utf8").trim())
@@ -258,7 +410,8 @@ function recordTestTimes({ cwd, collected, directory, filtered = false }) {
   writeFileSync(`${record}.${process.pid}`, `${JSON.stringify({ ...recorded, ...finished }, null, 2)}\n`);
   renameSync(`${record}.${process.pid}`, record);
   const empty = filtered ? [] : [...new Set(runs.flatMap((run) => run.empty ?? []))].sort();
-  return { files, tests: runs.flatMap((run) => run.tests), stopped, lingered, exited: read(EXITED_PREFIX), exitTook: read(EXIT_TOOK_PREFIX), empty };
+  return { files, finished, previous: recorded, tests: runs.flatMap((run) => run.tests), stopped, lingered,
+    exited: read(EXITED_PREFIX), exitTook: read(EXIT_TOOK_PREFIX), empty };
 }
 
 /**
@@ -273,11 +426,17 @@ function reportTestTimes({ cwd, collected, directory, wallMs, filtered = false }
 
 export {
   BOUNDS_FILE,
+  BROWSER_TEST_MS,
   FILE_TIMES,
+  boundEntries,
+  boundOf,
   checkTestTimes,
   fileStop,
   readRecordedTimes,
   readTestTimeBounds,
+  resolveTestTimeBounds,
+  timeGrowth,
+  unexplainedBounds,
   recordTestTimes,
   reportTestTimes,
   testTimesOf,

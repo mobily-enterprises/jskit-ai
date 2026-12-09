@@ -1,6 +1,9 @@
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileExists, toPosixPath } from "../files.mjs";
+import { BOUNDS_FILE, boundEntries, unexplainedBounds } from "./time-report.mjs";
 
 // The test-run part of plain `jskit check`: every test run uses the machine's test budget, so a suite neither runs one
 // file at a time nor overwhelms the machine. A package script runs node's test runner through `jskit test`, passes no
@@ -12,10 +15,14 @@ import { fileExists, toPosixPath } from "../files.mjs";
 // does so through browserTestConfig(): the production build, and a server, port and database for each worker.
 // An app's server/lib/loggerOptions.js (the foundation patterns') takes its level from LOG_LEVEL, which `jskit test` and
 // the browser test servers set to warn, so a test server does not log every request.
+// The app's test-time-bounds.json names only files that exist (a renamed or removed file's bound bounds nothing), and
+// its measured exceptions only shrink without a stated reason: a bound added or raised since the base it is compared
+// with (baseBounds) carries its `reason`.
 
 const GUIDE = "https://mobily-enterprises.github.io/jskit-ai/guide/framework/typed-features#test-files-run-in-parallel";
 const BUDGET_MODULE = "@jskit-ai/jskit-catalog/test-budget";
 const BROWSER_TESTS_MODULE = "@jskit-ai/jskit-catalog/browser-tests";
+const BROWSER_TEST_TIMES_REPORTER = "@jskit-ai/jskit-catalog/browser-test-times";
 // `npm run develop`, `npm run dev[:surface]`, `node ./bin/develop.js`, `vite` and `vite dev`/`vite serve`: not
 // `vite build` or `vite preview`.
 const DEVELOPMENT_SERVER = /\bnpm\s+run\s+(?:develop|dev(?::[\w-]+)?)(?:\s|$)|\bbin\/develop\.js\b|(?:^|[\s/])vite(?:\s+(?:dev|serve)\b|\s+-|\s*$)/u;
@@ -118,6 +125,14 @@ function checkPlaywrightIsolation({ file, source, report }) {
       report({ file, line: lineOf(source, "globalTimeout"), rule: "test/playwright-global-timeout",
         message: "globalTimeout: 0 lets a run go on for hours; keep the harness's bound." });
     }
+    // A config's own reporters replace browserTestConfig()'s, and with them the one that holds each test to its budget,
+    // unless they name it or spread the harness's (`[...harness.reporter, [own]]`).
+    const keepsTimeReporter = source.includes(BROWSER_TEST_TIMES_REPORTER) || /\.\.\.[\w$.()"'{}:\s/-]*\.reporter\b/u.test(source);
+    if (/\breporter\s*:/u.test(source) && !keepsTimeReporter) {
+      report({ file, line: lineOf(source, "reporter"), rule: "test/playwright-time-reporter",
+        message: "the config's own reporter replaces browserTestConfig()'s, so no browser test is held to its time budget: " +
+          `drop it, or keep JSKIT's beside yours: reporter: [["list"], ["${BROWSER_TEST_TIMES_REPORTER}"]].` });
+    }
     return;
   }
   if (/\bwebServer\b/u.test(source) && !/\bworkers\s*:\s*1\b/u.test(source)) {
@@ -176,6 +191,84 @@ async function checkRunnerConfig({ root, configPath, directory, runner, report }
 }
 
 /**
+ * The bounds file as it was where this checkout's work began, which the reason rule compares with: at the merge base of
+ * HEAD with the remote's default branch (origin/HEAD, else origin/main), or at HEAD's first parent when HEAD is on that
+ * branch (a run on the default branch itself, such as CI's after a merge; HEAD itself when it is the first commit), {}
+ * when the file was not there yet; with why, and no base, when Git cannot say (no Git checkout, no such remote branch,
+ * a shallow clone without that commit).
+ * @returns {{ own: object, where: string } | { why: string }}
+ */
+function baseBounds(root) {
+  const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  const attempt = (...args) => {
+    try {
+      return git(...args);
+    } catch {
+      return "";
+    }
+  };
+  if (!attempt("rev-parse", "--verify", "--quiet", "HEAD")) return { why: "it is not a Git checkout with a commit" };
+  const remote = ["origin/HEAD", "origin/main"].find((ref) => attempt("rev-parse", "--verify", "--quiet", `${ref}^{commit}`));
+  if (!remote) return { why: "Git has no origin/HEAD or origin/main to compare with" };
+  const head = attempt("rev-parse", "HEAD");
+  let base = attempt("merge-base", "HEAD", remote);
+  let where = `its merge base with ${remote}, ${base.slice(0, 12)}`;
+  if (base === head) {
+    const parent = attempt("rev-parse", "--verify", "--quiet", "HEAD^1^{commit}");
+    if (parent) {
+      base = parent;
+      where = `HEAD's parent, ${base.slice(0, 12)}`;
+    } else if (attempt("rev-parse", "--is-shallow-repository") === "true") {
+      return { why: "it is a shallow clone, without HEAD's parent" };
+    } else {
+      where = `HEAD, ${base.slice(0, 12)}, the first commit`;
+    }
+  }
+  if (!base) return { why: `Git found no merge base of HEAD and ${remote} (a shallow clone has none)` };
+  const text = attempt("show", `${base}:./${BOUNDS_FILE}`);
+  return { own: text ? JSON.parse(text) : {}, where };
+}
+
+/**
+ * The bounds file's rules: each entry names a file that exists (test/time-bound-stale), and each bound added or raised
+ * since the base carries its reason (test/time-bound-reason). Returns why the bounds were not compared with a base, or
+ * "" (no file, or compared).
+ */
+async function checkTimeBounds({ root, report }) {
+  const file = path.join(root, BOUNDS_FILE);
+  if (!await fileExists(file)) return "";
+  const contents = await readFile(file, "utf8");
+  const own = JSON.parse(contents);
+  // An entry's line: its title after its file's, its file's, or a suite bound's (the top level's indented by at most two
+  // spaces, as the file is written; browser.testMs after "browser").
+  const at = (entry) => {
+    if (entry.title) return lineOf(contents, JSON.stringify(entry.title), JSON.stringify(entry.file));
+    if (entry.file) return lineOf(contents, JSON.stringify(entry.file));
+    if (entry.name === "browser.testMs") return lineOf(contents, "\"testMs\"", "\"browser\"");
+    const topLevel = new RegExp(`^ {0,2}"${entry.name}"`, "mu").exec(contents);
+    return topLevel ? contents.slice(0, topLevel.index).split("\n").length : 1;
+  };
+  // A browser test's title is what Playwright makes of the spec's code, which only a run knows: `jskit test-bounds
+  // record --browser` drops an entry whose test a run of the whole suite did not have. Here, each entry's file exists.
+  for (const entry of boundEntries(own).filter((bound) => bound.file)) {
+    if (await fileExists(path.join(root, entry.file))) continue;
+    report({ file: BOUNDS_FILE, line: at(entry), rule: "test/time-bound-stale",
+      message: `${entry.name} bounds ${entry.file}, which does not exist, so it bounds nothing: move the entry to the ` +
+        "file's new path, or remove it." });
+  }
+  const base = baseBounds(root);
+  if (base.why) return base.why;
+  for (const entry of unexplainedBounds(base.own, own, { exists: (file) => existsSync(path.join(root, file)) })) {
+    report({ file: BOUNDS_FILE, line: at(entry), rule: "test/time-bound-reason",
+      message: `${entry.name} is ${entry.raised ? "raised" : "added"} since ${base.where}, ` +
+        `${entry.keptReason ? "keeping the reason it had" : "without a reason"}: find what got slow and fix it, or, when ` +
+        `the work itself needs it, write it as { "ms": ${entry.ms}, "reason": "<why the work needs it, with the ` +
+        "measurement>\" }. Lowering or removing a bound needs none." });
+  }
+  return "";
+}
+
+/**
  * @param {{ projectRoot: string, manifests: ReadonlyArray<{ absolutePath: string, contents: string, value: object }> }} input
  */
 async function checkTestRuns({ projectRoot, manifests }) {
@@ -212,12 +305,17 @@ async function checkTestRuns({ projectRoot, manifests }) {
   }
   for (const config of configs.values()) await checkRunnerConfig({ root, report, ...config });
   await checkLoggerLevel({ root, report });
+  const uncompared = await checkTimeBounds({ root, report });
   findings.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);
-  return { ok: findings.length < 1, findings, manifests: manifests.length };
+  return { ok: findings.length < 1, findings, manifests: manifests.length, uncompared };
 }
 
 function formatTestRunsReport(result) {
   const lines = result.findings.flatMap(({ file, line, rule, message }) => [`${file}:${line}  ${rule}  ${message}`, `  ${GUIDE}`]);
+  if (result.uncompared) {
+    lines.push(`JSKIT test runs: ${BOUNDS_FILE} was not compared with an earlier version, as ${result.uncompared}, so ` +
+      "the bounds it adds or raises were not checked for a reason.");
+  }
   lines.push(result.ok
     ? `JSKIT test runs use the machine's test budget in ${result.manifests} manifest(s).`
     : `JSKIT test runs: ${result.findings.length} error(s). Each test run takes its concurrency from the machine's test budget; ` +
