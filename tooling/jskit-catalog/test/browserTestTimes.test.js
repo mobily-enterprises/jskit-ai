@@ -15,6 +15,8 @@ const PLAYWRIGHT = path.dirname(createRequire(import.meta.url).resolve("@playwri
 const SPEC = "tests/e2e/waits.spec.mjs";
 const TEARDOWN_SPEC = "tests/e2e/teardown.spec.mjs";
 const AFTER_ALL_SPEC = "tests/e2e/after-all.spec.mjs";
+// Declares its one test only with SHOW_TIMEOUT set, so the other runs have none of it.
+const TIMEOUT_SPEC = "tests/e2e/timeout.spec.mjs";
 const MANAGED = "http://127.0.0.1:9";
 // Where each run leaves its tests' times, which the next run and `jskit test-bounds record` read.
 const TIMES_FILE = path.join("node_modules", ".cache", "jskit-browser-tests", "test-times.json");
@@ -61,6 +63,9 @@ test("works before a slow afterAll", async () => {
   await wait(${800});
 });
 `,
+  [TIMEOUT_SPEC]: `import { test } from "@playwright/test";
+if (process.env.SHOW_TIMEOUT) test("says its timeout", () => console.log(\`its timeout: \${test.info().timeout} ms\`));
+`,
   "test-time-bounds.json": {
     browser: {
       testMs: 500,
@@ -78,14 +83,14 @@ test("works before a slow afterAll", async () => {
 let root;
 let first;
 
-/** `node <args>` in the project, as a person runs it, outside this run's own test context: its exit code and output. */
-async function run(args) {
-  const env = { ...process.env, PLAYWRIGHT_BASE_URL: MANAGED };
+/** `node <args>` in the project (or `cwd`), as a person runs it, outside this run's own test context: its exit code and output. */
+async function run(args, { cwd = root, more = {} } = {}) {
+  const env = { ...process.env, PLAYWRIGHT_BASE_URL: MANAGED, ...more };
   for (const name of ["NODE_TEST_CONTEXT", "JSKIT_TEST_FILE_STOPS", "PLAYWRIGHT_WORKERS", "PLAYWRIGHT_PORT", "PLAYWRIGHT_WORKER_TARGETS",
     "PLAYWRIGHT_STORAGE_STATE", "TEST_PARALLEL_INDEX"]) {
     delete env[name];
   }
-  const child = spawn(process.execPath, args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+  const child = spawn(process.execPath, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
   const timer = setTimeout(() => process.kill(-child.pid, "SIGKILL"), 60_000);
@@ -193,6 +198,25 @@ test("jskit test-bounds record --browser, after a --timeout=0 run, writes the me
     ["waits › for its measured work", "waits › past its budget", "waits › past its measured work", "waits › since renamed"]);
   const passing = await playwright();
   assert.equal(passing.code, 0, passing.output);
+});
+
+test("a run stopped at its global timeout records nothing, and record says that, not that a reporter was left out", async () => {
+  const stopped = await playwright("--global-timeout=1500", SPEC);
+  assert.notEqual(stopped.code, 0, stopped.output);
+  assert.match(stopped.output, /\[test-time\] The run was stopped at its global timeout, so it recorded no time\./u);
+  const refused = await run([JSKIT, "test-bounds", "record", "--browser", "--reason", "measured"]);
+  assert.notEqual(refused.code, 0);
+  assert.match(refused.output, /the last browser run recorded nothing \(it was stopped at its global timeout\): run the tests to measure again, then record\./u);
+  assert.doesNotMatch(refused.output, /--reporter/u);
+});
+
+test("a run from another working folder takes the config folder's budgets, its timeout too", async () => {
+  const elsewhere = await run([path.join(PLAYWRIGHT, "cli.js"), "test", "-c", path.join(root, "playwright.config.mjs"), "timeout\\.spec"],
+    { cwd: path.join(root, "tests"), more: { SHOW_TIMEOUT: "1" } });
+  assert.equal(elsewhere.code, 0, elsewhere.output);
+  // The largest budget in the config folder's test-time-bounds.json, 5 s: from the tests folder there is none, 30 s.
+  assert.match(elsewhere.output, /its timeout: 5000 ms/u);
+  assert.match(elsewhere.output, /\[test-time\] {3}0\.\d s \/ 0\.5 s {2}tests\/e2e\/timeout\.spec\.mjs:2 says its timeout/u);
 });
 
 test("jskit test-bounds record --browser takes the longest of a test's times in the last run (its projects and repeats), never an earlier run's", async () => {
