@@ -151,12 +151,15 @@ test("a run whose command line replaced JSKIT's reporter says so, loudly, naming
   const listed = await playwright("--reporter=list", TEARDOWN_SPEC);
   assert.match(listed.output, /\[test-time\] WARNING: JSKIT's browser test time reporter did not run .*so no test was held to its time budget and no time was recorded\. Keep it: --reporter=list,@jskit-ai\/jskit-catalog\/browser-test-times,/u);
   assert.doesNotMatch(first.output, /WARNING/u);
+  // That run recorded no time, so record will not take the run before it for it.
+  const stale = await run([JSKIT, "test-bounds", "record", "--browser", "--reason", "measured"]);
+  assert.notEqual(stale.code, 0);
+  assert.match(stale.output, /the last browser run \(Playwright's .*\.last-run\.json, .*\) recorded no times: JSKIT's time reporter did not run in it .*--reporter=list,@jskit-ai\/jskit-catalog\/browser-test-times, then record\./u);
 });
 
 // Its own timeout, about twice its longest (jskit test gives a test 10 s): three Playwright runs and three of jskit.
-test("jskit test-bounds record --browser, after a --timeout=0 run, writes the measured exception of each test of that run past half its budget, raising one it had, and after a run of the whole suite drops the entries of tests it did not have", { timeout: 45_000 }, async () => {
-  // A run of some tests: only they are recorded (not the afterAll spec's test, which the first run measured), and no
-  // entry is dropped.
+test("jskit test-bounds record --browser, after a --timeout=0 run, writes the measured exception of each test of that run past half its budget, raising one it had, and names, never removing, the entries that run did not see", { timeout: 45_000 }, async () => {
+  // A run of some tests: only they are recorded (not the afterAll spec's test, which the first run measured).
   const some = await playwright("--timeout=0", SPEC, "-g", "past its");
   assert.equal(some.code, 1, some.output);
   const refused = await run([JSKIT, "test-bounds", "record", "--browser"]);
@@ -178,15 +181,16 @@ test("jskit test-bounds record --browser, after a --timeout=0 run, writes the me
   assert.deepEqual(entry("waits › past its measured work", 1200), { ms: 5000, measured: true, reason: "it waits for a stand-in's work" });
   // The entry already there allows twice its time, so it stays as it was.
   assert.deepEqual(browser.tests[SPEC]["waits › for its measured work"], { ms: 5000, measuredMs: 800, reason: "a stand-in's work" });
-  // A run of the whole suite: its afterAll spec's test gets its exception, and the renamed test's entry goes.
-  const whole = await playwright("--timeout=0");
-  assert.equal(whole.code, 1, whole.output);
-  const pruned = await run([JSKIT, "test-bounds", "record", "--browser", "--reason", "it waits for a stand-in's work"]);
-  assert.equal(pruned.code, 0, pruned.output);
-  assert.match(pruned.output, /1 measured exception\(s\) .*\n.* {2}tests\/e2e\/after-all\.spec\.mjs › works before a slow afterAll\n/u);
-  assert.match(pruned.output, /1 entry dropped from test-time-bounds\.json, for tests the last run, of the whole suite, did not have:\n {2}tests\/e2e\/waits\.spec\.mjs › waits › since renamed\n/u);
+  // A run of every spec: its afterAll spec's test gets its exception, and the renamed test's entry is named, and kept.
+  const every = await playwright("--timeout=0");
+  assert.equal(every.code, 1, every.output);
+  const named = await run([JSKIT, "test-bounds", "record", "--browser", "--reason", "it waits for a stand-in's work"]);
+  assert.equal(named.code, 0, named.output);
+  assert.match(named.output, /1 measured exception\(s\) .*\n.* {2}tests\/e2e\/after-all\.spec\.mjs › works before a slow afterAll\n/u);
+  assert.match(named.output, /1 entry of test-time-bounds\.json not seen in the last run: remove it by hand if the test was renamed or deleted .*:\n {2}tests\/e2e\/waits\.spec\.mjs › waits › since renamed\n/u);
   ({ browser } = JSON.parse(await readFile(path.join(root, "test-time-bounds.json"), "utf8")));
-  assert.deepEqual(Object.keys(browser.tests[SPEC]).sort(), ["waits › for its measured work", "waits › past its budget", "waits › past its measured work"]);
+  assert.deepEqual(Object.keys(browser.tests[SPEC]).sort(),
+    ["waits › for its measured work", "waits › past its budget", "waits › past its measured work", "waits › since renamed"]);
   const passing = await playwright();
   assert.equal(passing.code, 0, passing.output);
 });
@@ -196,9 +200,9 @@ test("jskit test-bounds record --browser takes the longest of a test's times in 
   try {
     const tests = [[4000, "2"], [1500, "2"], [9000, "1"]]
       .map(([ms, run], index) => ({ project: "", file: SPEC, title: index < 2 ? "waits › past its budget" : "waits › once slow", ms, status: "passed", run }));
-    await writeProject(cwd, { [SPEC]: "", [TIMES_FILE]: { lastRun: { id: "2", whole: false }, tests }, "test-time-bounds.json": { browser: { testMs: 1000 } } });
+    await writeProject(cwd, { [SPEC]: "", [TIMES_FILE]: { lastRun: { id: "2" }, tests }, "test-time-bounds.json": { browser: { testMs: 1000 } } });
     assert.deepEqual(recordBrowserBounds({ cwd, reason: "measured" }),
-      { written: [{ file: SPEC, title: "waits › past its budget", ms: 10_000, measuredMs: 4000 }], dropped: [] });
+      { written: [{ file: SPEC, title: "waits › past its budget", ms: 10_000, measuredMs: 4000 }], unseen: [] });
     const { browser } = JSON.parse(await readFile(path.join(cwd, "test-time-bounds.json"), "utf8"));
     assert.deepEqual(browser.tests[SPEC]["waits › past its budget"], { ms: 10_000, measuredMs: 4000, reason: "measured" });
   } finally {
@@ -220,6 +224,7 @@ test("a browser run warns when its tests took noticeably longer than the last ti
         { duration: ms, status: "passed", steps: [] });
     }
     reporter.onEnd();
+    await reporter.onExit();
     // 124 s against 90 s: 38% and 34 s more.
     assert.match(printed, /\[test-time\] warning: these 3 tests took 2\.1 min in all, 38% more than the 1\.5 min they took the last time each ran; grew most:\n\[test-time\] {3}\+32\.0 s {2}tests\/e2e\/waits\.spec\.mjs › signs in\n/u);
     const { tests } = JSON.parse(await readFile(path.join(cwd, TIMES_FILE), "utf8"));
