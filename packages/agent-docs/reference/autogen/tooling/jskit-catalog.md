@@ -580,9 +580,16 @@ Exports
 - `STOPPED_PREFIX`
 - `STOPS_VARIABLE`
 - `describeHold(resources)`
+- `watchFileStops(directories)`
 Local functions
+- `clock()`
 - `stdioHandle(fd)`
 - `heldOpen()`
+- `stoppedLine(stopped)`
+- `lingeredLine(lingered)`
+- `claimStop(directory, pid)`
+- `processOf(pid)`
+- `stopFromOutside(directory, running, now)`
 
 ### `scripts/testing/network-guard-preload.mjs`
 Exports
