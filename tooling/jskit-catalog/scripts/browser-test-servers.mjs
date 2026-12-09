@@ -17,7 +17,8 @@
 // starts, reaches only this machine and the test database (testing/network-guard.mjs).
 // Once the servers answer, a run that built the frontend asks the first how it sends that build (web-build-serving.mjs),
 // and stops, naming the fix, when browsers would fetch its content-hashed files again on every load, get them
-// uncompressed, or keep its page.
+// uncompressed, or keep its page. Its ready line says where the start's time went: the frontend and the workers'
+// preparation, which run side by side, then the servers' start, the served build's check and the sign-ins.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createWriteStream, fstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -45,15 +46,27 @@ const SERVER_MEMORY = "server-memory.json";
 const seconds = (since) => `${((performance.now() - since) / 1000).toFixed(1)}s`;
 const words = (command) => String(command).trim().split(/\s+/u).filter(Boolean);
 
+/** Runs `work` and keeps how long it took under `name` in `timeline`. */
+async function timed(timeline, name, work) {
+  const started = performance.now();
+  try {
+    return await work();
+  } finally {
+    timeline.push(`${name} ${seconds(started)}`);
+  }
+}
+
 /** Each worker's server environment from the app's prepare module, given each worker's base URL, or none. */
 async function prepareWorkers(appRoot, prepare, workers, baseUrls) {
   if (!prepare) return Array.from({ length: workers }, () => ({}));
+  const started = performance.now();
   const { default: prepareWorkerEnvironments } = await import(pathToFileURL(path.resolve(appRoot, prepare)).href);
   const environments = await prepareWorkerEnvironments({ workers, baseUrls });
   if (!Array.isArray(environments) || environments.length < workers) {
     throw new Error(`${prepare} prepared ${environments?.length ?? 0} worker environment(s) for ${workers} worker(s); ` +
       "let the database user create the copies, or set PLAYWRIGHT_WORKERS lower.");
   }
+  console.log(`[browser-tests] ${prepare} prepared ${workers} worker environment(s) in ${seconds(started)}.`);
   return environments;
 }
 
@@ -247,9 +260,15 @@ try {
   await refuseBusyPorts(host, baseUrls.map((_, index) => basePort + index));
   // Both settle before a failure of either ends the start.
   // A server that builds what it serves (no build command) is started without one.
-  const [built, prepared] = await Promise.allSettled([build ? buildFrontend({ appRoot, build }) : null,
-    prepareWorkers(appRoot, prepare, workers, baseUrls)]);
+  const [frontendTime, preparationTime] = [[], []];
+  const [built, prepared] = await Promise.allSettled([
+    build ? timed(frontendTime, "frontend", () => buildFrontend({ appRoot, build })) : null,
+    prepare ? timed(preparationTime, "preparation", () => prepareWorkers(appRoot, prepare, workers, baseUrls))
+      : prepareWorkers(appRoot, prepare, workers, baseUrls)
+  ]);
   for (const result of [built, prepared]) if (result.status === "rejected") throw result.reason;
+  const sideBySide = [...frontendTime, ...preparationTime];
+  const timeline = sideBySide.length > 0 ? [sideBySide.join(" beside ")] : [];
   // A stop during the start ends it; no server starts.
   if (stopping) throw new Error("The run was stopped while it started.");
   const workerEnvironments = prepared.value;
@@ -272,7 +291,7 @@ try {
     };
     return { ...serverEnvironment, ...networkGuardEnvironment(serverEnvironment, "jskit browser tests") };
   });
-  await Promise.all(serverEnvironments.map((serverEnvironment, index) => {
+  await timed(timeline, "servers", () => Promise.all(serverEnvironments.map((serverEnvironment, index) => {
     const baseUrl = baseUrls[index];
     const name = `The browser test server of worker ${index} (${baseUrl})`;
     const log = path.join(LOG_DIRECTORY, `worker-${index}.log`);
@@ -291,10 +310,11 @@ try {
     });
     servers.push(child);
     return waitUntilReady(new URL(health, baseUrl), child, name);
-  }));
-  if (build) await checkServedBuild(baseUrls[0]);
-  if (signIn) await signInWorkers(appRoot, signIn, baseUrls, serverEnvironments, signedInStates);
-  console.log(`jskit browser tests: ${workers} server(s) ready in ${seconds(started)}; logs in ${LOG_DIRECTORY}.`);
+  })));
+  if (build) await timed(timeline, "served build check", () => checkServedBuild(baseUrls[0]));
+  if (signIn) await timed(timeline, "sign-in", () => signInWorkers(appRoot, signIn, baseUrls, serverEnvironments, signedInStates));
+  console.log(`jskit browser tests: ${workers} server(s) ready in ${seconds(started)} (${timeline.join(", ")}); ` +
+    `logs in ${LOG_DIRECTORY}.`);
 } catch (error) {
   console.error(`[browser-tests] ${error.message}`);
   await stopAndExit(1);
