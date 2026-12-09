@@ -89,7 +89,12 @@ export const theme = {
 - **`material.css`.** What props cannot set: 40dp buttons and 40dp icon
   buttons (none under 32dp, whatever its density), a 48dp touch target on
   every button size (small and x-small keep their look, and their state
-  layers keep their corners) that stops at a neighbouring button, disabled container
+  layers keep their corners) that stops at a neighbouring button, a 48dp touch
+  target on every switch, checkbox and radio at every density (the control's
+  own transparent input reaches 48dp around its box, which keeps its size and
+  place) that stops at a neighbouring radio's box in a radio group, whose
+  radios sit closer than 48dp (40dp apart, 36dp comfortable, 28dp compact),
+  disabled container
   buttons in on-surface at 12% and 38%, a slider's inactive track at full
   strength (Vuetify fades it to 24%) and a disabled slider in on-surface at
   38% with its inactive track at 12%, a pagination's current page in the

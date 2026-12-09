@@ -241,6 +241,12 @@ JSKIT ships these exact sizes; an app never re-implements or overrides them:
   and the 48dp target. No icon button is under 32dp, and a target stops at
   the edge of a button beside it, so each of a row's touching icon buttons
   answers its own press;
+- a 48dp touch target on every switch, checkbox and radio, at every density,
+  centred on the control, which keeps its size. A radio group's radios sit
+  closer than 48dp (40dp apart, 36dp comfortable, 28dp compact), so each
+  one's target stops at the box of the radio beside it, and a press always
+  selects the radio it lands on; keep the default density where people use
+  touch;
 - one-line button and chip labels, ending in an ellipsis: keep labels short,
   and give one that can run long, such as a name, its full label as `title`;
 - 12dp cards: flat (the default) and tonal at level 0, `variant="elevated"`
