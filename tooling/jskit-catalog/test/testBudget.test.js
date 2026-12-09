@@ -723,8 +723,8 @@ test("jskit test stops a file still running past the linger bound after its last
   });
 });
 
-// 1.5 s of work without a break, which no timer can interrupt: past a 1 s linger bound, and within the second past it
-// that `jskit test` leaves a file's own stop before it stops the file from outside.
+// 1.5 s of work without a break, which no timer can interrupt: past a 1 s linger bound, and well within the 10 s past it
+// (graceMs) that the tests below leave a file's own stop before `jskit test` stops the file from outside.
 const BUSY = "const busy = () => { const until = Date.now() + 1500; while (Date.now() < until); };\n";
 
 test("jskit test fails a file still busy past the linger bound after its last test with nothing holding it open, busy, not held open", async () => {
@@ -735,7 +735,7 @@ test("jskit test fails a file still busy past the linger bound after its last te
     // Busy in work its after hook starts: its process takes another turn after it, and the stop, late, finds nothing open.
     "test/busy-stopped.test.js": `import { after, test } from "node:test";\n${BUSY}test("passes, then its after hook starts work", () => {});\n` +
       "after(() => setImmediate(busy));\n",
-    "test-time-bounds.json": { lingerMs: 1000 }
+    "test-time-bounds.json": { lingerMs: 1000, graceMs: 10_000 }
   }, async (root) => {
     const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
     delete env.NODE_TEST_CONTEXT;
@@ -786,7 +786,8 @@ test("jskit test stops from outside a file whose process never yields past its s
     for (const file of ["test/spins.test.js", "test/microtasks.test.js"]) {
       const name = file.replaceAll(".", "\\.");
       const stopped = new RegExp(`^ {2}${name} was stopped after ([\\d.]+) s, past twice its 2\\.0 s bound, not yielding to its event ` +
-        "loop: it did not finish\\.$", "mu").exec(outcome.stderr);
+        "loop: it did not finish\\. Find what keeps its process busy without yielding \\(a synchronous loop, a microtask loop, a blocking " +
+        "call such as execSync or spawnSync\\), which no timeout can interrupt, and make it end or yield\\.$", "mu").exec(outcome.stderr);
       assert.ok(stopped && Number(stopped[1]) >= 4 && Number(stopped[1]) < 8, said);
       assert.match(outcome.stderr, new RegExp(`^jskit test: stopped ${name} after [\\d.]+ s, past twice its 2\\.0 s bound, not yielding to ` +
         "its event loop\\.$", "mu"), said);

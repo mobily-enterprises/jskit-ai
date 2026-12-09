@@ -576,20 +576,28 @@ Exports
 ### `scripts/testing/file-stop.mjs`
 Exports
 - `EXITED_PREFIX`
+- `GRACE_MS`
 - `LINGERED_PREFIX`
 - `STOPPED_PREFIX`
 - `STOPS_VARIABLE`
+- `claimStop(directory, key, warn = warnOnce)`
 - `describeHold(resources)`
-- `watchFileStops(directories)`
+- `parsePs(text)`
+- `processOf(pid, { procfs: fromProc = hasProcfs() } = {})`
+- `watchFileStops(directories, { write = (text) => process.stderr.write(text) } = {})`
 Local functions
 - `clock()`
 - `stdioHandle(fd)`
 - `heldOpen()`
 - `stoppedLine(stopped)`
 - `lingeredLine(lingered)`
-- `claimStop(directory, pid)`
-- `processOf(pid)`
-- `stopFromOutside(directory, running, now)`
+- `warnOnce(text)`
+- `hasProcfs()`
+- `procStat(text)`
+- `psStart(text)`
+- `ps(args)`
+- `descendantsOf(pid)`
+- `stopFromOutside({ directory, label }, running, now, write)`
 
 ### `scripts/testing/network-guard-preload.mjs`
 Exports

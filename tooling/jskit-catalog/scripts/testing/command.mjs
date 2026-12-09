@@ -39,7 +39,8 @@ import {
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
 // after its last test and after hooks, naming what its process still has open; this process stops from outside, by
-// its process id, a file whose process never yields to take its own stop (watchFileStops). Marked files get the same.
+// its process id, a file whose process never yields to take its own stop (watchFileStops; Linux and macOS). Marked
+// files get the same.
 // With --databases, a run whose
 // test databases let fewer files run at once than the budget asked for (no usable TEST_DB_NAME, or copies the database
 // user may not create) says so, and why, at its start and its end, and fails once its tests have run: a machine that
@@ -478,7 +479,7 @@ async function runTests(args) {
   const started = performance.now();
   let exitCode = 0;
   let interrupted = false;
-  const stopWatching = watchFileStops([timesDirectory]);
+  const stopWatching = watchFileStops([{ directory: timesDirectory }]);
   try {
     for (const [index, run] of plan.runs.entries()) {
       const env = {
@@ -640,7 +641,8 @@ async function runTestPool(groups) {
     const stops = writeFileStops({ cwd: group.cwd, files: files.filter((entry) => entry.group === group).map(({ file }) => file), directory });
     return [group, { group, directory, stops, collected: [] }];
   }));
-  const stopWatching = watchFileStops([...runs.values()].map((run) => run.directory));
+  // Its stops name each file by its group, as the pool names it.
+  const stopWatching = watchFileStops([...runs.values()].map((run) => ({ directory: run.directory, label: run.group.name })));
   const abort = new AbortController();
   const failed = [];
   let interruption = null;
