@@ -229,6 +229,13 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
   on any of them.
 - A failed, cancelled or timed-out test, and a file that fails to load, fail
   `jskit test`; `jskit test --list` shows the files the run takes.
+- A part runs only the files it is given, so a failed check reruns only what
+  failed: `jskit test` takes its folder from its own configuration, never the
+  script, and `test:e2e` is `playwright test` with the specs' folder in
+  `browserTestConfig({ testDir })`
+  ([Browser verification](/guide/framework/ui-operations#browser-verification)).
+  `npm test -- tests/one.test.js` running one file, and
+  `npm run test:e2e -- tests/e2e/one.spec.js` running one spec, prove it.
 
 ## The guidance says how the suite runs
 
