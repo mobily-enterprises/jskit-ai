@@ -166,6 +166,13 @@ person's development target or database. The host's own instructions name its
 command; give it the file and case selection too. The UI operations guide's
 browser verification shows the test target's declaration.
 
+The `test:e2e` script is `playwright test`: the specs' folder is the config's
+`testDir` (`browserTestConfig({ testDir: "./tests/e2e" })`), never a word of the
+script. Given spec files, the script then runs only those, so a host reruns
+only the specs that failed. A script that names its folder
+(`playwright test tests/e2e`) runs every spec whatever it is given, since
+Playwright runs each file that matches any name it gets.
+
 Only a machine with no managed browser runner runs Playwright directly, for
 example:
 

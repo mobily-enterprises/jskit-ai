@@ -174,6 +174,13 @@ For explicitly enabled direct-local auth, use
 `loginAsExistingUser()` from `@jskit-ai/auth-web/test/playwright`; never expose
 the exchange secret to browser code, URLs, or client environment.
 
+The `test:e2e` script is `playwright test`: the specs' folder is the config's
+`testDir` (`browserTestConfig({ testDir: "./tests/e2e" })`), never a word of the
+script. Given spec files, the script then runs only those, so a host reruns
+only the specs that failed. A script that names its folder
+(`playwright test tests/e2e`) runs every spec whatever it is given, since
+Playwright runs each file that matches any name it gets.
+
 Without a managed runner, `npm run test:e2e` runs the whole suite locally,
 each worker on its own server, port and database; run the narrow test
 directly:

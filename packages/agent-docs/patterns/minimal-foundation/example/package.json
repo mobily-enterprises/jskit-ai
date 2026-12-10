@@ -26,7 +26,7 @@
     "lint": "eslint .",
     "test": "jskit test",
     "test:client": "vitest run tests/client",
-    "test:e2e": "playwright test tests/e2e",
+    "test:e2e": "playwright test",
     "jskit:update": "npx --yes @jskit-ai/jskit-catalog@latest update",
     "jskit:check": "jskit check",
     "verify": "npm run jskit:check && npm run lint && npm run test && npm run test:client && npm run test:e2e"
