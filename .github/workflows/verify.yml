@@ -88,8 +88,24 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The browser's system packages (fonts, dbus, ...) come from the runner's Ubuntu mirror, which once took 13.5 of
+      # this job's 20 minutes for 28 packages (Publish run 48582865630, 10 Dec 2026), while the browser itself took 8 s.
+      # apt keeps them in a cached folder, so a run downloads only what changed since the last one.
+      - name: Restore the browser's system packages
+        uses: actions/cache@v6
+        with:
+          path: ~/browser-apt-archives
+          key: browser-apt-${{ runner.os }}-${{ runner.arch }}-playwright-1.61.1-${{ github.run_id }}
+          restore-keys: browser-apt-${{ runner.os }}-${{ runner.arch }}-playwright-1.61.1-
+
       - name: Install Chromium
-        run: npx --yes --allow-scripts=fsevents playwright@1.61.1 install --with-deps chromium
+        run: |
+          mkdir -p ~/browser-apt-archives/partial
+          printf 'Dir::Cache::Archives "%s/browser-apt-archives/";\nAPT::Keep-Downloaded-Packages "true";\n' "$HOME" |
+            sudo tee /etc/apt/apt.conf.d/99-browser-apt-archives > /dev/null
+          npx --yes --allow-scripts=fsevents playwright@1.61.1 install --with-deps chromium
+          sudo chown -R "$(id -u):$(id -g)" ~/browser-apt-archives
+          echo "browser system packages kept: $(ls ~/browser-apt-archives/*.deb 2>/dev/null | wc -l)"
 
       # Each step runs one group of browser test files, the Playwright specs whose tag its --grep names; the Material 3
       # baselines, an opt-in tag every other run leaves out, run in their own step (npm run test:material-baselines).
