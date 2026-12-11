@@ -8,7 +8,7 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@jskit-ai/assistant-core": "0.2.145",
+    "@jskit-ai/assistant-core": "0.2.146",
     "@jskit-ai/http-runtime": "0.2.58",
     "@jskit-ai/kernel": "0.2.55",
     "@jskit-ai/material-web": "0.1.23",
