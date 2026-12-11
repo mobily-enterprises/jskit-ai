@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-runtime",
-  "version": "0.2.161",
+  "version": "0.2.162",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -21,9 +21,9 @@
   },
   "peerDependencies": {
     "@jskit-ai/http-runtime": "0.2.58",
-    "@jskit-ai/http-web": "0.2.107",
+    "@jskit-ai/http-web": "0.2.108",
     "@jskit-ai/kernel": "0.2.55",
-    "@jskit-ai/realtime": "0.2.99",
+    "@jskit-ai/realtime": "0.2.100",
     "@jskit-ai/shell-web": "0.2.91",
     "@tanstack/vue-query": "^5.90.5",
     "vue": "^3.5.13",
