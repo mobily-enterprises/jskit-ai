@@ -224,10 +224,13 @@ authenticates each upload with the job's GitHub Actions OIDC identity and
 records provenance, and no npm token exists in, or is read by, the workflow.
 Start it by hand (Actions, Publish Packages, Run workflow) on `main`; its
 `dry_run` input reports the plan without uploading. It checks out the exact
-commit it was started on, runs the browser test specs and `npm run verify`
-again, then runs `npm run npm-publish -- --trusted-publishing` in the
+commit it was started on and runs `npm run npm-publish -- --trusted-publishing`
+in the
 `npm-publish` GitHub environment, with `permissions: id-token: write` (and
-`actions: read` for the CI gate), and finally `npm run verify:registry`.
+`actions: read` for the CI gate), and finally `npm run verify:registry`. It
+runs no tests of its own: the CI gate refuses a commit unless Verify on push,
+which runs `npm run verify`, every browser test spec and the Material 3
+baselines, passed on it.
 
 `jskit-release publish --trusted-publishing`:
 

@@ -49,9 +49,9 @@ test("test:browser is playwright test; test:material-baselines runs the baseline
   assert.deepEqual([...greps].sort(), tags);
   assert.equal(greps.length, 24);
 
-  // The publish workflow runs every spec once: the default run, then the baselines alone.
+  // The publish workflow runs no browser spec: jskit-release's CI gate publishes only a commit whose Verify on push
+  // passed, and Verify's browser job runs every spec (above). The owner, 11 Dec 2026, asked for a faster publish: the
+  // publish workflow's own browser run repeated Verify's on the same commit.
   const publish = readFileSync(".github/workflows/publish-packages.yml", "utf8");
-  const publishJob = publish.slice(publish.indexOf("\n  browser-contracts:"), publish.indexOf("\n  publish:"));
-  assert.deepEqual([...publishJob.matchAll(/^ +run: (.*)$/gmu)].map((match) => match[1]).filter((run) => /playwright test|test:browser|baselines/u.test(run)),
-    ["npm run test:browser", "npm run test:material-baselines"]);
+  assert.deepEqual([...publish.matchAll(/^ +run: (.*)$/gmu)].map((match) => match[1]).filter((run) => /playwright|test:browser|baselines/u.test(run)), []);
 });

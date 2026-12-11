@@ -27,54 +27,12 @@ env:
   npm_config_strict_allow_scripts: "true"
 
 jobs:
-  browser-contracts:
+  # It publishes what Verify already checked: jskit-release's CI gate refuses a commit unless every GitHub Actions run
+  # on push of it passed, and Verify on push runs the whole `npm run verify` (with its databases), every browser test
+  # spec and the Material 3 baselines. Running them again here cost a release ~20 minutes (11 Dec 2026).
+  publish:
     # A release is published from main only.
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    # It runs every browser test spec, as verify's browser job does; 20 minutes, as there.
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      # The browser's system packages (fonts, dbus, ...) come from the runner's Ubuntu mirror, which once took 13.5 of
-      # this job's 20 minutes for 28 packages (Publish run 48582865630, 10 Dec 2026), while the browser itself took 8 s.
-      # apt keeps them in a cached folder, so a run downloads only what changed since the last one.
-      - name: Restore the browser's system packages
-        uses: actions/cache@v6
-        with:
-          path: ~/browser-apt-archives
-          key: browser-apt-${{ runner.os }}-${{ runner.arch }}-playwright-1.61.1-${{ github.run_id }}
-          restore-keys: browser-apt-${{ runner.os }}-${{ runner.arch }}-playwright-1.61.1-
-
-      - name: Install Chromium
-        run: |
-          mkdir -p ~/browser-apt-archives/partial
-          printf 'Dir::Cache::Archives "%s/browser-apt-archives/";\nAPT::Keep-Downloaded-Packages "true";\n' "$HOME" |
-            sudo tee /etc/apt/apt.conf.d/99-browser-apt-archives > /dev/null
-          npx --yes --allow-scripts=fsevents playwright@1.61.1 install --with-deps chromium
-          sudo chown -R "$(id -u):$(id -g)" ~/browser-apt-archives
-          echo "browser system packages kept: $(ls ~/browser-apt-archives/*.deb 2>/dev/null | wc -l)"
-
-      # Every browser test spec runs once: the default run, then the Material 3 baselines, an opt-in tag the default run
-      # leaves out, alone.
-      - name: Verify the browser test specs
-        run: npm run test:browser
-
-      - name: Verify the Material 3 baselines
-        run: npm run test:material-baselines
-
-  publish:
-    needs: browser-contracts
     runs-on: ubuntu-latest
     # The environment each package's npm trusted publisher names: only a job in it can publish, and its protection rules
     # (required reviewers, say) gate every release.
@@ -85,22 +43,6 @@ jobs:
       actions: read
       # npm trusted publishing: npm exchanges this job's OIDC token for a one-time publish credential.
       id-token: write
-    # The release source is verified as verify.yml's verify job verifies a commit: the data tests never skip, and each
-    # MariaDB one makes and drops a database of its own beside TEST_DB_NAME on this server (check:ci refuses a step that
-    # runs them without one).
-    services:
-      mariadb:
-        image: mariadb:11.4
-        env:
-          MARIADB_DATABASE: application
-          MARIADB_ROOT_PASSWORD: native_test_password
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
     steps:
       # The exact commit the run was started on, detached: jskit-release refuses it unless it is still origin's main.
       - name: Checkout
@@ -116,17 +58,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Verify release source
-        env:
-          DB_CLIENT: mysql2
-          DB_HOST: 127.0.0.1
-          DB_PORT: 3306
-          DB_USER: root
-          DB_PASSWORD: native_test_password
-          DB_NAME: application
-          TEST_DB_NAME: jskit_data_test
-        run: npm run verify
 
       # Trusted publishing: no NPM_TOKEN or NODE_AUTH_TOKEN (jskit-release refuses either), and setup-node is given no
       # registry-url, whose .npmrc would read NODE_AUTH_TOKEN. GH_TOKEN only lets the CI gate read this commit's runs:
