@@ -6,8 +6,8 @@ own. People create one account there (email and password, optional "Continue
 with Google" with the owner's own Google client); the owner approves each app
 that wants to use those accounts.
 
-Start from the **JSKIT · Accounts hub** template (seed-jskit branch
-`accounts-hub`): it has the sign-in, account and admin pages, the tests and a
+Start from the **JSKIT · Accounts hub** template (the `accounts-hub`
+folder of seed-jskit): it has the sign-in, account and admin pages, the tests and a
 quick start. To build a hub by hand, follow the `auth/accounts-hub` pattern.
 
 ```sh

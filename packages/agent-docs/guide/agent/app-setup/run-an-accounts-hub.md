@@ -12,8 +12,8 @@ own session.
 npm install @jskit-ai/oidc-issuer-core @jskit-ai/database-runtime @jskit-ai/database-runtime-mysql
 ```
 
-Start from the "JSKIT · Accounts hub" template (seed-jskit branch
-`accounts-hub`) when you can: it already has the pages, the Stack and the tests.
+Start from the "JSKIT · Accounts hub" template (the `accounts-hub`
+folder of seed-jskit) when you can: it already has the pages, the Stack and the tests.
 Use the `auth/accounts-hub` pattern for the composition rules. Apps connect with
 `@jskit-ai/auth-provider-oidc-core`; see
 [Sign in through an OIDC issuer](/guide/app-setup/sign-in-through-oidc-issuer).
