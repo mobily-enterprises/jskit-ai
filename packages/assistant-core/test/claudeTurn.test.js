@@ -979,12 +979,15 @@ test("Claude reports a final reply that waits only for background tasks as the b
   await turn.receive({ type: "stream_event", event: { type: "message_start", message: { id: "report" } } });
   await turn.receive({ type: "result", subtype: "success", result: "Report" });
   assert.deepEqual([turn.read().active, turn.read().phase, turn.read().text], [true, "background", "Report"]);
+  // A killed task is not answered: the finished turn settles with its result,
+  // and an answer Claude still writes reopens it.
   await turn.receive({ type: "system", subtype: "task_notification", task_id: "helper", status: "killed" });
+  assert.deepEqual([turn.read().active, turn.read().phase, turn.read().status], [false, "", "completed"]);
   await turn.receive({ type: "user", uuid: "notice", origin: { kind: "task-notification" } });
-  assert.equal(turn.read().phase, "");
+  assert.deepEqual([turn.read().active, turn.read().phase], [true, ""]);
   await turn.receive({ type: "result", subtype: "success", result: "Helper stopped" });
   assert.deepEqual([turn.read().active, turn.read().phase], [false, ""]);
-  assert.deepEqual(phases(), ["background", "", "background", ""]);
+  assert.deepEqual(phases(), ["background", "", "background"]);
 });
 
 test("Claude can steer background-only work without waiting for an already completed generation", async () => {
@@ -3181,12 +3184,15 @@ for (const [timeout, limitMs] of [[150_000, 150_000], [undefined, 120_000]]) {
     assert.deepEqual(requests, [{ subtype: "background_tasks" }, { subtype: "stop_task", task_id: "b0wait" }],
       "The moved call is stopped when its own limit passes");
     assert.equal(events.filter(event => event.type === "diagnostic" && event.stage === "steered_command_limit").length, 1);
-    // Claude stops the task, reports it, and answers that notification.
+    // Claude stops the task and reports it: the answered turn settles with its
+    // answer at once. An answer Claude writes to that notification reopens it.
     await turn.receive({ type: "system", subtype: "task_notification", task_id: "b0wait", status: "stopped" });
+    assert.deepEqual([turn.read().active, turn.read().status, turn.read().text], [false, "completed", "Here is the answer."]);
     await turn.receive({ type: "user", uuid: "stopped-notice", origin: { kind: "task-notification" } });
     await turn.receive({ type: "result", subtype: "success", result: "The wait hit its time limit." });
     assert.deepEqual([turn.read().active, turn.read().phase, turn.read().status], [false, "", "completed"]);
-    assert.equal(events.filter(event => event.type === "settled").length, 1);
+    assert.deepEqual(events.filter(event => event.type === "settled").map(event => event.text),
+      ["Here is the answer.", "The wait hit its time limit."]);
   });
 }
 

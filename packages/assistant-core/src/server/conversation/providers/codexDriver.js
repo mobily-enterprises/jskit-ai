@@ -76,6 +76,15 @@ function beginShutdown({ native }) {
   return native.runOwner.beginShutdown();
 }
 
+// A detached conversation's turn and thread belong to its host's run owner, which stops and deletes them.
+function interruptDetachedConversation({ sessionId, native, input, context }) {
+  return native.runOwner.interruptDetachedTurn(sessionId, input, context, null, { stop: conversationStop(context) });
+}
+
+function deleteDetachedConversation({ sessionId, native, input, context }) {
+  return native.runOwner.deleteDetachedThread(sessionId, input, context);
+}
+
 /**
  * Conversations own threads and observers on the account's shared native runtime.
  * @param {object} dependencies
@@ -197,14 +206,6 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
 
   function validateConfiguration(config) {
     validateConversationConfiguration(config, { engine: "Codex", connections, structuredOutput: true, maxOutputCharacters: maximumOutput });
-  }
-
-  function interruptDetachedConversation({ sessionId, native, input, context }) {
-    return native.runOwner.interruptDetachedTurn(sessionId, input, context, null, { stop: conversationStop(context) });
-  }
-
-  function deleteDetachedConversation({ sessionId, native, input, context }) {
-    return native.runOwner.deleteDetachedThread(sessionId, input, context);
   }
 
   function listConversationStorage(prepared) {
@@ -484,7 +485,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
       accountIdentity, connections, env, host, limits, nativeHost, nativeTools
     });
     const { stop, selection, connect } = connection;
-    const { goalContext, interrupt, run } = createCodexDriverTurns({
+    const { goalContext, interrupt, stopBackgroundTask, run } = createCodexDriverTurns({
       session, supplied, conversation, sessionId, providerKey, providerOwner, owner, runtime, updateBinding, drainNotifications,
       connection
     });
@@ -627,6 +628,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
       },
       run,
       cancel: interrupt,
+      stopBackgroundTask,
       async dispose(options) {
         if (supplied) {
           try {
@@ -661,7 +663,7 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
     attachmentTypes: ["text", "image", "localFile"],
     capabilities: Object.freeze({ streaming: true, cancellation: true, history: true,
       instructions: true, configuration: true, steering: true, ...goalCapabilities,
-      attachments: true, tools: true, nativeTools, structuredOutput: true }),
+      attachments: true, tools: true, nativeTools, structuredOutput: true, backgroundTasks: true }),
     validateConfiguration,
     disposeNative,
     interruptDetachedConversation,

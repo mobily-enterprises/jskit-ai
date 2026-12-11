@@ -16,6 +16,7 @@ import {
   codexAppServerNotificationUsageLimitExceeded
 } from "./codexEvents.js";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
+import { isCodexBackgroundCommand } from "./codexProviderTurns.js";
 
 /**
  * Native notification routing, goal updates and provider-generation subscriptions. Ordering belongs to the
@@ -75,6 +76,16 @@ export function createCodexNotificationObserver({
     const record = codexAppServerEventSubscriptions.get(key);
     record?.unsubscribe();
     codexAppServerEventSubscriptions.delete(key);
+  }
+
+  // The thread's open background commands as Claude's turns report their tasks: the `background_tasks` diagnostic.
+  function backgroundTasksDiagnostic(provider, threadId, nativeEvent) {
+    return { type: "diagnostic", stage: "background_tasks", nativeEvent, threadId, ...provider.readBackgroundTasks(threadId) };
+  }
+
+  /** Publishes a thread's open background commands after a change no native event reports (a stop asked for). */
+  function publishBackgroundTasks(sessionId, provider, threadId, nativeEvent) {
+    return publish(normalizeText(sessionId), backgroundTasksDiagnostic(provider, normalizeText(threadId), nativeEvent));
   }
 
   function queueCodexAppServerReasoning(context, notification) {
@@ -241,6 +252,11 @@ export function createCodexNotificationObserver({
       };
       // Anything Codex reports about a turn means it has started that turn, even before its answer to turn/start.
       journal.noteTurnReported(normalizedThreadId, notificationContext.turnId);
+      if (["item/started", "item/completed"].includes(method) && isCodexBackgroundCommand(codexAppServerNotificationItem(notification))) {
+        // The provider has applied this notification to its list; publish the list as it is now, in arrival order.
+        const diagnostic = backgroundTasksDiagnostic(provider, normalizedThreadId, method);
+        notificationQueue.run(notificationContext, () => publish(normalizedSessionId, diagnostic));
+      }
       if (method === "thread/tokenUsage/updated") {
         notificationQueue.run(notificationContext, async () => {
           const store = await createStore(normalizedSessionId);
@@ -472,6 +488,7 @@ export function createCodexNotificationObserver({
     eventSubscriptionIsCurrent: codexAppServerEventSubscriptionIsCurrent,
     unsubscribeEventSubscription: unsubscribeCodexAppServerEventSubscription,
     reconcileGoalUpdated: reconcileCodexAppServerGoalUpdated,
+    publishBackgroundTasks,
     subscribeEvents: subscribeCodexAppServerEvents
   });
 }

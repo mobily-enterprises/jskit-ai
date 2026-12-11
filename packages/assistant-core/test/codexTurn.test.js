@@ -4277,3 +4277,42 @@ test("a Main turn that ends once shutdown has begun is left to the next server, 
   assert.equal(f.run.state, "completed");
   assert.deepEqual(f.checkpoints.map(({ status }) => status), ["completed"]);
 });
+
+// Vibe64 reads a conversation's background commands from the `background_tasks` diagnostic, as it does Claude's tasks.
+test("Codex publishes its open background commands as the background_tasks diagnostic when one starts, is being stopped or completes", async () => {
+  const f = await receiptFixture();
+  const native = new CodexAppServerAgentProvider({}, { credentials: { assertCurrent() {} } });
+  native.client = { isOpen: () => true, close() {}, async request(method) {
+    if (method === "thread/backgroundTerminals/list") {
+      return { data: [{ processId: "process-watch", itemId: "watch", command: "npm run watch", cwd: "/work" }] };
+    }
+    assert.equal(method, "thread/backgroundTerminals/terminate");
+    return { terminated: true };
+  } };
+  f.provider.readBackgroundTasks = threadId => native.readBackgroundTasks(threadId);
+  const emit = notification => { native.publishNotification(notification); f.emit(notification); };
+  const command = { type: "commandExecution", id: "watch", command: "npm run watch", cwd: "/work", commandActions: [],
+    status: "inProgress", source: "unifiedExecStartup", processId: "process-watch" };
+  const frame = (method, item) => ({ method, params: { threadId: f.threadId, turnId: f.turnId, item } });
+  try {
+    f.observe();
+    emit(frame("item/started", command));
+    emit(frame("item/started", { ...command, id: "foreground", source: "agent", processId: null }));
+    await f.drain();
+    const stopped = await native.stopBackgroundTask(f.threadId, "watch", {
+      onChange: nativeEvent => f.owner.publishBackgroundTasks(f.sessionId, native, f.threadId, nativeEvent) });
+    assert.deepEqual(stopped, { ok: true, stopped: true });
+    emit(frame("item/completed", { ...command, status: "failed", exitCode: 143 }));
+    await f.drain();
+    const diagnostics = f.publications.filter(event => event.type === "diagnostic");
+    assert.deepEqual(diagnostics.map(event => [event.stage, event.nativeEvent, event.threadId, event.backgroundTasks,
+      event.tasks.map(task => [task.id, task.kind, task.description, task.status])]), [
+      ["background_tasks", "item/started", f.threadId, 1, [["watch", "command", "npm run watch", "running"]]],
+      ["background_tasks", "stop_requested", f.threadId, 1, [["watch", "command", "npm run watch", "stopping"]]],
+      ["background_tasks", "item/completed", f.threadId, 0, []]
+    ]);
+  } finally {
+    native.close();
+    f.owner.clearSessionRecoveryTimers(f.sessionId);
+  }
+});

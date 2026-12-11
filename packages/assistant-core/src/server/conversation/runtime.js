@@ -173,6 +173,31 @@ export function createConversationRuntime({ engine: defaultEngine = "api", defau
     return scopedConversations.stopPersistentConversation(options);
   }
 
+  /**
+   * A person's stop of one background task (a command or agent the engine runs beside its turn) in a conversation
+   * open on this server: the turn keeps running. The application authorizes it as a Stop ("cancel") before anything
+   * else; the engine refuses a task that is not running and answers whether it stopped.
+   * @param {{ conversationId: string, namespace?: string, taskId: string, context: object }} options `namespace`: a
+   *   host-prepared conversation's namespace, which its open entry is kept under.
+   */
+  async function stopPersistentConversationBackgroundTask({ conversationId, namespace, taskId, context } = {}) {
+    assertRuntimeOpen();
+    if (typeof conversationId !== "string" || !conversationId.trim()) throw new TypeError("A conversation id is required.");
+    await events.access(context, conversationId, "cancel");
+    const entry = entries.find(namespace || conversationId);
+    if (!entry || entry.id !== conversationId || entry.disposed) {
+      throw failure("This conversation is not open on this server, so its background tasks cannot be stopped here.",
+        "conversation_background_task_unavailable", 409, { messageCode: "assistant.conversation.backgroundTaskUnavailable" });
+    }
+    await entry.initializing;
+    await events.access(context, conversationId, "cancel", entry);
+    if (reads.capabilities(entry).backgroundTasks !== true) {
+      throw failure("This assistant cannot stop a single background task.", "conversation_background_task_unsupported", 400,
+        { messageCode: "assistant.conversation.backgroundTaskUnsupported" });
+    }
+    return entry.provider.stopBackgroundTask({ taskId, context });
+  }
+
   async function deletePersistentConversation(options) {
     assertRuntimeOpen();
     return scopedConversations.deletePersistentConversation(options);
@@ -239,6 +264,7 @@ export function createConversationRuntime({ engine: defaultEngine = "api", defau
     preparePersistentConversationChangeover,
     inspectPersistentConversationDelivery,
     stopPersistentConversation,
+    stopPersistentConversationBackgroundTask,
     deletePersistentConversation,
     runScopedTurn,
     inspectNativeTemporaryActivity: lifecycle.inspectNativeTemporaryActivity,

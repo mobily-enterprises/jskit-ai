@@ -591,16 +591,21 @@ export function createCodexAppServerProviderOwner({
     return { status: "unavailable", windows: [] };
   }
 
-  async function readSessionGoal(sessionKey, threadId) {
-    if (!threadId) return { status: "available", threadId: "", goal: null };
+  // The session's live conversation provider, which observes its threads now; none starts one.
+  function liveSessionProvider(sessionKey) {
     for (const [key, provider] of providers) {
       if (providerOwners.get(key)?.sessionKey === sessionKey && !transientReleases.has(key) &&
-          !provider.isHelperProvider() && provider.isAvailable()) {
-        const result = await provider.readGoal(threadId);
-        return { status: "available", threadId, goal: result.goal || null };
-      }
+          !provider.isHelperProvider() && provider.isAvailable()) return provider;
     }
-    return { status: "unavailable", goal: null };
+    return null;
+  }
+
+  async function readSessionGoal(sessionKey, threadId) {
+    if (!threadId) return { status: "available", threadId: "", goal: null };
+    const provider = liveSessionProvider(sessionKey);
+    if (!provider) return { status: "unavailable", goal: null };
+    const result = await provider.readGoal(threadId);
+    return { status: "available", threadId, goal: result.goal || null };
   }
 
   function isHeld(providerKey) {
@@ -643,7 +648,7 @@ export function createCodexAppServerProviderOwner({
     stopThreadBeforeRelease: sessionRelease.stopThreadBeforeRelease,
     readModelCatalog: modelCatalog.read,
     invalidateRuntimes: invalidation.invalidateRuntimes,
-    recover, reportRecoveryEvent, pendingRecovery, readSessionGoal, readPlanUsage,
+    recover, reportRecoveryEvent, pendingRecovery, liveSessionProvider, readSessionGoal, readPlanUsage,
     stopCachedProvidersForSession: sessionRelease.stopCachedProvidersForSession,
     stopProvidersForProject: sessionRelease.stopProvidersForProject,
     drainThreadEnvironmentTasks: sessionRelease.drainThreadEnvironmentTasks,

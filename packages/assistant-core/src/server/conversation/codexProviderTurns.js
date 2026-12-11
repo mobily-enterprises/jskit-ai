@@ -1,3 +1,4 @@
+import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { CODEX_APP_SERVER_PROVIDER_ID } from "./codexProcess.js";
 import { createHash, randomUUID } from "node:crypto";
 import { codexAppServerErrorText } from "./codexEvents.js";
@@ -5,6 +6,31 @@ import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText as normalizeAgentText } from "./normalize.js";
 
 /** @typedef {import("./codexProvider.js").CodexAppServerAgentProvider} CodexAppServerAgentProvider */
+
+// The open background commands a thread lists, and the characters of each one's command text.
+const BACKGROUND_TASKS_LISTED = 50;
+const BACKGROUND_TASK_DESCRIPTION_LENGTH = 200;
+
+// A native command Codex keeps running in the background: a unified exec startup with its own process.
+export function isCodexBackgroundCommand(item) {
+  return item?.type === "commandExecution" && Boolean(item.processId) && item.source === "unifiedExecStartup";
+}
+
+/** The refusal of a background command id this conversation's live Codex does not run. */
+export function codexBackgroundTaskNotRunning(errorPrefix = "") {
+  return new AppError(404, "This Codex background command is not running.", {
+    code: `${errorPrefix}codex_background_task_not_running`,
+    messageCode: "assistant.codex.backgroundTaskNotRunning", messageParams: {}
+  });
+}
+
+/** A stop whose caller follows no list change. */
+function ignoreBackgroundTaskChange() {}
+
+// A command's text as a background task describes it: its first 200 characters.
+function backgroundTaskDescription(command = "") {
+  return Array.from(String(command ?? "")).slice(0, BACKGROUND_TASK_DESCRIPTION_LENGTH).join("");
+}
 
 export function codexAppServerEndpointForTarget(endpoint = "") {
   const normalizedEndpoint = normalizeAgentText(endpoint);
@@ -151,8 +177,8 @@ export function codexAppServerDeliveredTurn(delivery) {
   };
 }
 /**
- * The provider's turns: sending, steering and interrupting them, the native commands they start, and the
- * control probes that verify a thread's environment.
+ * The provider's turns: sending, steering and interrupting them, the native commands they start (each
+ * background one listed and stoppable on its own), and the control probes that verify a thread's environment.
  * @param {object} dependencies
  * @param {CodexAppServerAgentProvider} dependencies.provider
  */
@@ -233,40 +259,43 @@ export function createCodexProviderTurns({ provider }) {
     return result;
   }
 
+  // Ends one native command's process: the inventory must still name this command for its process ID.
+  async function terminateCommand(command) {
+    const signal = AbortSignal.timeout(5000);
+    const request = (method, params) => command.client.request(method, params, { signal });
+    while (!command.completed) {
+      signal.throwIfAborted();
+      let cursor;
+      let terminal;
+      const cursors = new Set();
+      do {
+        const page = await request("thread/backgroundTerminals/list", {
+          threadId: command.threadId, limit: 100, ...(cursor ? { cursor } : {})
+        });
+        if (!Array.isArray(page.data)) throw new Error("Codex returned no command inventory.");
+        terminal = page.data.find((entry) => entry.processId === command.processId);
+        cursor = page.nextCursor;
+        if (cursor && cursors.has(cursor)) throw new Error("Codex repeated its command inventory cursor.");
+        cursors.add(cursor);
+      } while (!terminal && cursor);
+      if (command.completed) return;
+      if (terminal) {
+        // A recycled process ID must never target a different command.
+        if (terminal.itemId !== command.itemId) throw new Error("The native command identity changed during Stop.");
+        const stopped = await request("thread/backgroundTerminals/terminate", {
+          threadId: command.threadId, processId: command.processId
+        });
+        if (stopped.terminated === true) return;
+      }
+      // Codex emits command-start before adding it to the process inventory.
+      // Absence during that interval is not proof that the command exited.
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+  }
+
   function stopCommandExecution(command) {
     if (command.stopTask) return command.stopTask;
-    command.stopTask = (async () => {
-      const signal = AbortSignal.timeout(5000);
-      const request = (method, params) => command.client.request(method, params, { signal });
-      while (!command.completed) {
-        signal.throwIfAborted();
-        let cursor;
-        let terminal;
-        const cursors = new Set();
-        do {
-          const page = await request("thread/backgroundTerminals/list", {
-            threadId: command.threadId, limit: 100, ...(cursor ? { cursor } : {})
-          });
-          if (!Array.isArray(page.data)) throw new Error("Codex returned no command inventory.");
-          terminal = page.data.find((entry) => entry.processId === command.processId);
-          cursor = page.nextCursor;
-          if (cursor && cursors.has(cursor)) throw new Error("Codex repeated its command inventory cursor.");
-          cursors.add(cursor);
-        } while (!terminal && cursor);
-        if (command.completed) return;
-        if (terminal) {
-          // A recycled process ID must never target a different command.
-          if (terminal.itemId !== command.itemId) throw new Error("The native command identity changed during Stop.");
-          const stopped = await request("thread/backgroundTerminals/terminate", {
-            threadId: command.threadId, processId: command.processId
-          });
-          if (stopped.terminated === true) return;
-        }
-        // Codex emits command-start before adding it to the process inventory.
-        // Absence during that interval is not proof that the command exited.
-        await new Promise((resolve) => setTimeout(resolve, 25));
-      }
-    })().catch((cause) => {
+    command.stopTask = terminateCommand(command).catch((cause) => {
       const error = Object.assign(new Error("Codex could not confirm that the stopped turn's command exited.", { cause }), {
         code: `${provider.errorPrefix}codex_command_stop_unconfirmed`
       });
@@ -278,6 +307,40 @@ export function createCodexProviderTurns({ provider }) {
       throw error;
     });
     return command.stopTask;
+  }
+
+  // The thread's background commands still running: how many, and the oldest 50.
+  function readBackgroundTasks(threadId = "") {
+    const id = normalizeAgentText(threadId);
+    const open = [...commandExecutions.values()].filter((command) => command.threadId === id && !command.completed);
+    return { backgroundTasks: open.length, tasks: open.slice(0, BACKGROUND_TASKS_LISTED).map((command) => ({
+      id: command.itemId,
+      kind: "command",
+      description: command.description,
+      startedAt: command.startedAt,
+      status: command.stopTask || command.requestedStop ? "stopping" : "running"
+    })) };
+  }
+
+  // A person's stop of one background command: only its process ends, so its turn neither fails nor
+  // reads as interrupted. A stop Codex does not confirm is answered, and leaves the turn and its observation as they were.
+  // `onChange` hears the list change that has no native event: "stop_requested", then "stop_unconfirmed" if Codex does not confirm.
+  async function stopBackgroundTask(threadId = "", taskId = "", { onChange = ignoreBackgroundTaskChange } = {}) {
+    const id = normalizeAgentText(threadId);
+    const itemId = normalizeAgentText(taskId);
+    const command = itemId && [...commandExecutions.values()]
+      .find((candidate) => candidate.threadId === id && candidate.itemId === itemId && !candidate.completed);
+    if (!command) throw codexBackgroundTaskNotRunning(provider.errorPrefix);
+    command.requestedStop ||= command.stopTask || terminateCommand(command);
+    await onChange("stop_requested");
+    try {
+      await command.requestedStop;
+    } catch (error) {
+      command.requestedStop = null;
+      await onChange("stop_unconfirmed");
+      return { ok: false, stopped: false, messageCode: "assistant.codex.backgroundTaskStopUnconfirmed", error: error.message };
+    }
+    return { ok: true, stopped: true };
   }
 
   function nativeCliResumeCommand(threadId = "") {
@@ -345,7 +408,7 @@ export function createCodexProviderTurns({ provider }) {
     const threadId = notification.params?.threadId;
     const turnId = notification.params?.turnId;
     const item = notification.params?.item;
-    if (item?.type === "commandExecution" && item.processId && item.source === "unifiedExecStartup") {
+    if (isCodexBackgroundCommand(item)) {
       const key = JSON.stringify([threadId, turnId, item.id]);
       if (notification.method === "item/completed") {
         const command = commandExecutions.get(key);
@@ -353,7 +416,8 @@ export function createCodexProviderTurns({ provider }) {
         commandExecutions.delete(key);
       } else if (notification.method === "item/started") {
         const command = commandExecutions.get(key) || {
-          threadId, turnId, itemId: item.id, processId: item.processId, client: provider.client
+          threadId, turnId, itemId: item.id, processId: item.processId, client: provider.client,
+          description: backgroundTaskDescription(item.command), startedAt: new Date().toISOString()
         };
         commandExecutions.set(key, command);
         // Native startup may finish after turn/interrupt has already returned.
@@ -449,6 +513,8 @@ export function createCodexProviderTurns({ provider }) {
     recordInterruption,
     abandonControlProbe,
     observeNotification,
+    readBackgroundTasks,
+    stopBackgroundTask,
     stopThreadForObservationLoss,
     clear
   });

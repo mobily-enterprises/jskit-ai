@@ -1,6 +1,6 @@
 import { codexAppServerFrozenTurnInterruptResponse } from "../codexTurn.js";
 import { assertCodexApplicationToolSchemaIdentity, codexApplicationToolConfiguration } from "../codexProviderThreads.js";
-import { codexLocalImageInput } from "../codexProviderTurns.js";
+import { codexBackgroundTaskNotRunning, codexLocalImageInput } from "../codexProviderTurns.js";
 import { jsonHash as hash } from "../normalize.js";
 import { conversationStop, turnEnding } from "../conversationRefusals.js";
 
@@ -23,7 +23,8 @@ const nativeInput = input => [
 async function rejectNoNativePrompt() {}
 
 /**
- * The turns of one driver conversation: message delivery, goal context, interruption and the run of a turn. It
+ * The turns of one driver conversation: message delivery, goal context, interruption, a stop of one background
+ * command and the run of a turn. It
  * reads and updates the conversation's session record and uses its native connection.
  * @param {object} dependencies
  * @param {import("./codexDriver.js").CodexDriverSession} dependencies.session
@@ -267,6 +268,17 @@ export function createCodexDriverTurns({
     return result.value;
   }
 
+  // One background command of the conversation's thread, on the live provider that observes it; the run owner
+  // publishes the list while Codex stops it.
+  async function stopBackgroundTask({ taskId } = {}) {
+    const threadId = supplied ? await conversation.identity.read() : session.binding.threadId;
+    const provider = supplied ? providerOwner.liveSessionProvider(conversation.namespace) : session.native;
+    if (!threadId || !provider?.isAvailable()) throw codexBackgroundTaskNotRunning(provider?.errorPrefix);
+    return provider.stopBackgroundTask(threadId, taskId, {
+      onChange: nativeEvent => owner.publishBackgroundTasks(sessionId, provider, threadId, nativeEvent)
+    });
+  }
+
   async function run({ configuration, context, input, tools, signal, beforeDispatch, accept, onNativeReceipt, onReceiptPersisted,
     onEvent, onNativeTurn, finishIfCurrent }) {
     if (session.disposed || session.current) throw new Error("This Codex conversation is closed or already working.");
@@ -466,6 +478,7 @@ export function createCodexDriverTurns({
     sendMessage,
     goalContext,
     interrupt,
+    stopBackgroundTask,
     run
   });
 }

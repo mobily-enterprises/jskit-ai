@@ -146,6 +146,8 @@ export class CodexAppServerAgentProvider {
     this.nativeCliResumeCommand = turns.nativeCliResumeCommand;
     this.isControlProbeTurn = turns.isControlProbeTurn;
     this.stopThreadForObservationLoss = turns.stopThreadForObservationLoss;
+    this.readBackgroundTasks = turns.readBackgroundTasks;
+    this.stopBackgroundTask = turns.stopBackgroundTask;
 
     this.startThread = threads.startThread;
     this.resumeThread = threads.resumeThread;

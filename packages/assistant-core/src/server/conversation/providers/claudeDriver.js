@@ -528,6 +528,11 @@ export function createClaudeConversationDriver({
         const value = await owner.cancel(control, { context, acquire, reportFailure, entry, stop });
         return supplied && representation === "native" ? { value } : value;
       },
+      // One background task of the conversation's native turn, with Claude's stop_task control.
+      async stopBackgroundTask({ taskId, context } = {}) {
+        if (scoped) return unsupportedScopedConversation();
+        return owner.stopBackgroundTask(await acquire(context), taskId);
+      },
       async dispose(options) {
         try {
           let result;
@@ -562,7 +567,7 @@ export function createClaudeConversationDriver({
     attachmentTypes: ["text", "image"],
     capabilities: Object.freeze({ streaming: true, cancellation: true, instructions: true,
       configuration: true, history: true, steering: true, ...goalCapabilities,
-      attachments: true, tools: true, nativeTools, structuredOutput: true }),
+      attachments: true, tools: true, nativeTools, structuredOutput: true, backgroundTasks: true }),
     validateConfiguration,
     readState,
     inspectTemporaryActivity,

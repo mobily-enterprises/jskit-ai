@@ -370,6 +370,12 @@ Local functions
 Exports
 - `createClaudeAssistantRoles({ roles, pending, started, messages, publishMessage })`
 
+### `src/server/conversation/claudeBackgroundTasks.js`
+Exports
+- `createClaudeBackgroundTasks({ failure })`
+Local functions
+- `taskDescription(value)`
+
 ### `src/server/conversation/claudeClient.js`
 Exports
 - `CLAUDE_JSON_MAX_FRAME_BYTES`
@@ -446,7 +452,6 @@ Local functions
 - `claudeTurnResult(entry, current)`
 - `claudeProviderChange(frame)`
 - `continuesClaudeTurn(frame)`
-- `updateClaudeBackgroundTasks(tasks, frame)`
 - `liveClaudeBlock(messages, messageId, frame, role)`
 - `claudeResultError(frame, output)`
 - `claudeResultMessage(frame, turnId, result)`
@@ -962,6 +967,8 @@ Local functions
 
 ### `src/server/conversation/codexProviderTurns.js`
 Exports
+- `isCodexBackgroundCommand(item)`
+- `codexBackgroundTaskNotRunning(errorPrefix = "")`
 - `codexAppServerEndpointForTarget(endpoint = "")`
 - `codexTextInput(text = "")`
 - `codexLocalImageInput(attachments = [])`
@@ -974,6 +981,8 @@ Exports
 - `createCodexProviderTurns({ provider })`
 - `type CodexAppServerAgentProvider`
 Local functions
+- `ignoreBackgroundTaskChange()`
+- `backgroundTaskDescription(command = "")`
 - `normalizeAgentTurn(value = {})`
 
 ### `src/server/conversation/codexReasoning.js`
@@ -1738,6 +1747,8 @@ Local functions
 - `codexOutputTooLarge()`
 - `nativeGoalChanged()`
 - `beginShutdown({ native })`
+- `interruptDetachedConversation({ sessionId, native, input, context })`
+- `deleteDetachedConversation({ sessionId, native, input, context })`
 
 ### `src/server/conversation/providers/codexDriverConnection.js`
 Exports

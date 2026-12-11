@@ -214,6 +214,8 @@
       },
       "conversation": {
         "handleClosed": "This conversation handle is closed.",
+        "backgroundTaskUnavailable": "This conversation is not open on this server, so its background tasks cannot be stopped here.",
+        "backgroundTaskUnsupported": "This assistant cannot stop a single background task.",
         "handleDisposed": "This conversation handle is disposed.",
         "runtimeClosed": "This conversation runtime is closed.",
         "pagedHistoryUnsupported": "This conversation does not supply paged history.",
@@ -401,7 +403,10 @@
         "toolCallLimit": "Claude exceeded the application tool-call limit.",
         "turnStillWorking": "This Claude turn is still working.",
         "workEnded": "Claude work ended.",
-        "outputTooLarge": "Claude output exceeded its size limit."
+        "outputTooLarge": "Claude output exceeded its size limit.",
+        "backgroundTaskNotRunning": "This Claude background task is not running.",
+        "backgroundTaskControlUnavailable": "Claude can't be reached to stop this background task.",
+        "backgroundTaskStopRefused": "Claude could not stop this background task."
       },
       "codex": {
         "helperThreadUnavailable": "This low-cost assistant thread is no longer available. Start the background task again instead of reusing another assistant conversation.",
@@ -436,6 +441,8 @@
         "credentialsUnreadable": "Codex credential data could not be read. Restore its account configuration.",
         "ephemeralInstructionsFixed": "Start a new ephemeral conversation to change its instructions.",
         "goalPauseUnconfirmed": "Codex did not confirm that the same goal was paused.",
+        "backgroundTaskNotRunning": "This Codex background command is not running.",
+        "backgroundTaskStopUnconfirmed": "Codex did not confirm that the background command stopped. Try again.",
         "goalsAreControls": "Codex goals are controls. Inspect any unresolved goal-message record before continuing.",
         "helperAccessTokenStale": "The selected Codex account has not produced a newer access token yet. Reconnect Codex and retry.",
         "helperAccountActivationFailed": "Codex could not activate the selected account for isolated helper work. Reconnect Codex and retry.",

@@ -64,7 +64,8 @@ export async function runScopedConversationTurn({ operations, scope = {}, input 
 }
 
 export const SCOPED_CONVERSATION_CAPABILITIES = Object.freeze({ streaming: false, instructions: false, configuration: false,
-  goals: false, goalBudgets: false, goalCommands: Object.freeze({}), attachments: false, tools: false, nativeTools: false });
+  goals: false, goalBudgets: false, goalCommands: Object.freeze({}), attachments: false, tools: false, nativeTools: false,
+  backgroundTasks: false });
 
 /** Bind an operation's input to this scoped conversation, refusing another one. */
 export function scopedConversationInput(conversationId) {

@@ -645,6 +645,7 @@ export function createCodexAppServerRunOwner({
     stopTurnWithProviderFailure: codexTurnRecovery.stopTurnWithProviderFailure,
     writeDeliveredUserMessage: codexMessageDelivery.writeDeliveredUserMessage,
     subscribeEvents: codexNotificationObserver.subscribeEvents,
+    publishBackgroundTasks: codexNotificationObserver.publishBackgroundTasks,
     activeTimers: codexRunJournal.activeTimers,
     finalizingTimers: codexRunJournal.finalizingTimers,
     resultFinalizations: codexResultSettlement.resultFinalizations,

@@ -1,6 +1,7 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { claudeMessageBlocks } from "./claudeHistory.js";
 import { createClaudeAssistantRoles } from "./claudeAssistantRoles.js";
+import { createClaudeBackgroundTasks } from "./claudeBackgroundTasks.js";
 import { setClaudeTurnState, stopClaudeEntryProcess } from "./claudeEntryStop.js";
 import { createClaudeConversationAdapter } from "./providers/claude.js";
 import { createClaudeSteeringBackground } from "./claudeSteeringBackground.js";
@@ -58,19 +59,6 @@ function continuesClaudeTurn(frame) {
   return (frame.type === "user" && frame.origin?.kind === "task-notification") ||
     (frame.type === "command_lifecycle" && frame.state === "started") ||
     (frame.type === "stream_event" && frame.event?.type === "message_start") || frame.type === "assistant";
-}
-
-// The native background tasks a system frame starts, lists or finishes.
-function updateClaudeBackgroundTasks(tasks, frame) {
-  if (frame.subtype === "background_tasks_changed") {
-    tasks.clear();
-    for (const task of frame.tasks || []) if (task.task_id && !task.ambient) tasks.add(task.task_id);
-  }
-  if (frame.subtype === "task_started" && frame.task_id && !frame.ambient) tasks.add(frame.task_id);
-  if (["task_notification", "task_updated"].includes(frame.subtype) &&
-      ["completed", "failed", "stopped", "killed"].includes(frame.status || frame.patch?.status)) {
-    tasks.delete(frame.task_id);
-  }
 }
 
 // Native split frames arrive before their block's stop event. The one live
@@ -143,12 +131,12 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   const waitingSteers = new Set();
   const assistantText = createClaudeAssistantRoles({ roles: assistantRoles, pending: pendingAssistantMessages, started: startedInputs, messages, publishMessage });
   let steeringClient = null;
-  const tasks = new Set();
+  const tasks = createClaudeBackgroundTasks({ failure: claudeTurnFailure });
   const stopState = createClaudeStopState();
   // The steps of this turn a person's Stop runs (see stopClaudeTurn).
   const turnStop = { ...entryStop, interrupt, stopState, inFlight, startedInputs, isStopped: () => stopped };
-  const steeringBackground = createClaudeSteeringBackground({ publish, running: taskId => tasks.has(taskId) && !stopped && !cancelling,
-    counts: () => ({ pendingCommands: inFlight.size, backgroundTasks: tasks.size }) });
+  const steeringBackground = createClaudeSteeringBackground({ publish, running: taskId => tasks.isRunning(taskId) && !stopped && !cancelling,
+    counts: () => ({ pendingCommands: inFlight.size, backgroundTasks: tasks.count() }) });
   let turnId = "";
   let messageId = "";
   let currentCommandId = "";
@@ -191,6 +179,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     assistantRoles.clear();
     result = "";
     outcome = null;
+    tasks.release();
     steeringBackground.clear();
     invalidateFinalAssistantResult();
   }
@@ -215,14 +204,14 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   function readFinalAssistantResult(threadId, expectedTurnId) {
     if (threadId !== conversationId || expectedTurnId !== turnId || !finalAssistantResult ||
         active || stopped || cancelling || outcome?.status !== "completed" || outcome.error ||
-        inFlight.size || tasks.size || admissions.size || !currentReceiptOwner(acceptedInput)) return null;
+        inFlight.size || tasks.count() || admissions.size || !currentReceiptOwner(acceptedInput)) return null;
     return structuredClone(finalAssistantResult);
   }
 
   function read() {
     return { turnId, active, text: result, phase, status: active ? "inProgress" : outcome?.status || "ready",
       error: outcome?.error || "", messages: structuredClone([...messages.values()]),
-      pendingCommands: inFlight.size, backgroundTasks: tasks.size };
+      pendingCommands: inFlight.size, backgroundTasks: tasks.count(), tasks: tasks.list() };
   }
 
   function readResult() {
@@ -376,6 +365,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   async function receiveFrame(frame, emit, hold) {
     await emit({ type: "provider-event", event: frame });
     if (continuesClaudeTurn(frame)) stopState.loopStarted();
+    if (continuesClaudeTurn(frame) || frame.type === "result") tasks.release();
     if (continuesClaudeTurn(frame) && turnId && !cancelling) {
       const wasActive = active;
       if (outcome || !active) {
@@ -443,29 +433,27 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
         await publishMessage({ id: `claude_${frame.uuid}`, role: "commentary", text: frame.content, complete: true,
           data: { native: { engineId: "claude", type: "system", subtype: "local_command_output" } } }, emit);
       }
-      const previousTaskCount = tasks.size;
-      updateClaudeBackgroundTasks(tasks, frame);
+      // A task that ends on its own retires the result Claude wrote while it ran:
+      // the main model answers it. One that ends by a stop is not answered, so a
+      // finished turn settles with its result. A Stop's outcome stands.
+      const taskOutcome = tasks.received(frame, outcome);
+      if (!stopState.isHalted()) outcome = taskOutcome;
       steeringBackground.received(frame);
       // A command Claude started before reading a waiting steer would hold it too.
       if (frame.subtype === "task_started") backgroundForegroundWork();
-      // Inventory removal can precede the task notification and the main model's
-      // response to it. A foreground result written while that worker was live
-      // cannot complete this follow-up or retire its admitted application tools.
-      // A Stop's outcome stands: the stopped turn wrote no result to undo.
-      if (tasks.size < previousTaskCount && !stopState.isHalted()) outcome = null;
       if (phase === "background" && !outcome) {
         phase = "";
         await emit({ type: "phase", phase });
       }
       if (["background_tasks_changed", "task_started", "task_notification", "task_updated"].includes(frame.subtype)) {
-        if (tasks.size && turnId && !active && !cancelling && !stopState.isHalted()) {
+        if (tasks.count() && turnId && !active && !cancelling && !stopState.isHalted()) {
           generation++;
           active = true;
           clearFinalAssistantResult();
           await emit({ type: "continued", source: frame.subtype });
         }
         await emit({ type: "diagnostic", stage: "background_tasks", nativeEvent: frame.subtype,
-          active, pendingCommands: inFlight.size, backgroundTasks: tasks.size });
+          active, pendingCommands: inFlight.size, backgroundTasks: tasks.count(), tasks: tasks.list() });
       }
     } else if (frame.type === "stream_event") {
       const event = frame.event || {};
@@ -540,16 +528,16 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
       outcome = { status, error: message };
       // The reply is final, but native background tasks still own the turn
       // (and may continue it). Keep it active and say what it is waiting for.
-      if (active && tasks.size && !inFlight.size && phase !== "background") {
+      if (active && tasks.count() && !inFlight.size && phase !== "background") {
         phase = "background";
         await emit({ type: "phase", phase });
       }
       // A steer prepared during that wait owns completion and cleared this outcome.
       await emit({ type: "diagnostic", stage: "native_result", status,
-        terminalReason: frame.terminal_reason, active, pendingCommands: inFlight.size, backgroundTasks: tasks.size });
+        terminalReason: frame.terminal_reason, active, pendingCommands: inFlight.size, backgroundTasks: tasks.count() });
     }
     if ((frame.type === "system" || frame.type === "result" || frame.type === "command_lifecycle" && frame.state === "completed") &&
-        active && !cancelling && outcome && inFlight.size === 0 && tasks.size === 0) {
+        active && !cancelling && outcome && inFlight.size === 0 && tasks.count() === 0) {
       active = false;
       phase = "";
       const candidate = publishedAssistant;
@@ -581,6 +569,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     waitingSteers.clear();
     steeringClient = null;
     if (!processLives) tasks.clear();
+    else tasks.release();
     retainStoppedClaudeMessages(messages, pendingAssistantMessages);
     pendingAssistantMessages.clear();
     assistantRoles.clear();
@@ -623,7 +612,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   }
 
   function reset() {
-    if (active || inFlight.size || tasks.size) throw claudeTurnFailure("Stop Claude before resetting its turn view.", { messageCode: "assistant.claude.stopBeforeReset" });
+    if (active || inFlight.size || tasks.count()) throw claudeTurnFailure("Stop Claude before resetting its turn view.", { messageCode: "assistant.claude.stopBeforeReset" });
     epoch++;
     clearTurnView();
   }
@@ -678,11 +667,17 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     // The next input owns completion now: a result or task finishing before
     // it starts must not settle this turn with the previous answer.
     outcome = null;
+    tasks.release();
     acceptedInput = null;
     clearFinalAssistantResult();
     const lease = epoch;
-    await publish({ type: "diagnostic", stage: "steering_queued", pendingCommands: inFlight.size, backgroundTasks: tasks.size });
+    await publish({ type: "diagnostic", stage: "steering_queued", pendingCommands: inFlight.size, backgroundTasks: tasks.count() });
     return lease;
+  }
+
+  // Stops one open background task with Claude's stop_task control; a stopped task never ends the turn as interrupted.
+  function stopBackgroundTask(taskId) {
+    return tasks.stop(taskId, (process ? process.getProcess()?.client : null) || steeringClient);
   }
 
   // A person's Stop (see stopClaudeTurn).
@@ -709,6 +704,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     reset,
     send,
     prepareSteering,
+    stopBackgroundTask,
     cancel
   });
 }

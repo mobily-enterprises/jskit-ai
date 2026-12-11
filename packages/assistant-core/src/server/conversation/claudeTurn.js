@@ -482,6 +482,11 @@ export function createClaudeConversationOwner({
     return { ok: true, interrupted: true, thread: { id: entry.id }, turn: snapshot(entry) };
   }
 
+  // A person's stop of one background task leaves the turn running (see the native turn's stopBackgroundTask).
+  function stopBackgroundTask(entry, taskId) {
+    return entry.nativeTurn.stopBackgroundTask(taskId);
+  }
+
   async function read(entry, input = {}) {
     if (entry.executionId && !entry.process && !hasPendingClaudeStartup(entry)) await entry.nativeTurn.stopProcess(disconnectedMessage);
     const history = await readHistory(entry);
@@ -664,6 +669,7 @@ export function createClaudeConversationOwner({
     send: delivery.send,
     startTurn,
     interrupt,
+    stopBackgroundTask,
     read,
     inspectAdmission,
     hasActiveTemporaryConversation,

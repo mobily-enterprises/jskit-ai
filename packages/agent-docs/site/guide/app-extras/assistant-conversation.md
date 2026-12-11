@@ -2917,6 +2917,59 @@ the whole active run, including steering and pending native work. A configured
 request deadline applies to the whole run; steering does not extend it. API
 connections report steering as unsupported.
 
+### Stopping one background task
+
+Claude and Codex report `capabilities.backgroundTasks: true`: their turns run
+work beside the conversation (Claude's background Bash commands and agents,
+Codex's background commands), list it, and stop one piece of it without
+stopping the turn. API, OpenCode and scoped conversations do not.
+
+```js
+const answer = await runtime.stopPersistentConversationBackgroundTask({
+  conversationId,
+  namespace, // a host-prepared conversation's namespace; omit it otherwise
+  taskId,
+  context: authenticatedContext
+});
+// { ok: true, stopped: true }, or { ok: false, stopped: false, messageCode, error }
+```
+
+The runtime checks authorization with `operation: "cancel"` before anything
+else, so another person's conversation is refused (`conversation_forbidden`)
+whether or not it is open. It reaches only a conversation open on this server;
+any other is refused (409, `conversation_background_task_unavailable`,
+`assistant.conversation.backgroundTaskUnavailable`), and so is an engine without
+the capability (400, `conversation_background_task_unsupported`,
+`assistant.conversation.backgroundTaskUnsupported`). The engine's provider handle
+(`stopBackgroundTask({ taskId, context })`) then answers, and refuses an id it
+does not run. A stopped task never makes its turn read as interrupted or failed.
+
+Claude's native turn lists its tasks in `read()` and the `background_tasks`
+diagnostic, and stops one with Claude's `stop_task` control; how a stopped task
+settles its turn is described with Claude's Stop, under
+[Stopped native SQLite inspection](#stopped-native-sqlite-inspection).
+Codex's provider keeps each background command it sees start (a
+`commandExecution` item with a `processId` and `source: "unifiedExecStartup"`)
+until Codex completes it. `readBackgroundTasks(threadId)` answers
+`{ backgroundTasks, tasks }`: the count of the thread's open commands and the
+oldest 50, each `{ id, kind: "command", description, startedAt, status }`, where
+`id` is Codex's item id, `description` the command's first 200 characters,
+`startedAt` when the provider first saw it, and `status` is `running`, or
+`stopping` once a stop is asked for. The run owner publishes
+`{ type: "diagnostic", stage: "background_tasks", nativeEvent, threadId,
+backgroundTasks, tasks }`, the event Claude's turns publish, when a command
+starts (`item/started`), completes (`item/completed`) or is asked to stop
+(`stop_requested`, then `stop_unconfirmed` if Codex does not confirm it).
+`stopBackgroundTask(threadId, taskId)` checks that Codex's terminal list still
+names that command for its process, then ends only that process with
+`thread/backgroundTerminals/terminate` (`{ threadId, processId }`), and answers
+`{ ok: true, stopped: true }`. A stop Codex does not confirm answers
+`{ ok: false, stopped: false, messageCode:
+"assistant.codex.backgroundTaskStopUnconfirmed", error }`; the turn and its
+observation stay as they were. An id that is not running, or a conversation with
+no live Codex provider, is refused (404, `codex_background_task_not_running`,
+`assistant.codex.backgroundTaskNotRunning`) without asking Codex.
+
 ### Native goals
 
 Codex and Claude expose `capabilities.goals`; only Codex exposes
@@ -5158,8 +5211,10 @@ a task notification; the blocked tool call returns at once. A Bash command moved
 this way keeps its own time limit (its `timeout`, or Claude's two-minute default),
 counted from when it started: when that passes, the shared owner stops its task
 with the `stop_task` control and publishes the `steered_command_limit` diagnostic
-(`steered_command_stop_failed` if Claude refuses it). Claude then answers the task
-notification and the turn settles as it would have after a foreground timeout.
+(`steered_command_stop_failed` if Claude refuses it). A stopped task is not
+answered, so a turn that has already answered settles with that answer when the
+task's notification arrives; if Claude does answer the notification, the turn
+reopens and settles with that answer.
 Commands Claude itself starts with `run_in_background` have no limit.
 Claude Code 2.1.308 supports the control. A refused control (an older CLI) only
 leaves the input waiting for the tool call and publishes the
@@ -5171,6 +5226,34 @@ Interrupting for a steer would kill a running foreground tool such as a deploy.
 Only explicit **Stop** (and goal Pause, Block and Cancel) sends the interrupt
 control. The client keeps its capability-gated targeted Send now control for an
 explicit action, but conversation steering does not use it.
+
+The native turn keeps Claude's background tasks by task id, from
+`task_started`, `background_tasks_changed` (Claude's full list, which replaces
+the open set) and `task_notification` or `task_updated`; ambient tasks are
+never counted. `read()` and the `background_tasks` diagnostic carry
+`backgroundTasks`, the count of open tasks, and `tasks`, at most 50 open tasks,
+each `{ id, kind, description, startedAt, status }`: `kind` is Claude's
+`task_type` (such as `local_bash` or `local_agent`), `description` is Claude's
+own description cut to 200 characters (never the command), `startedAt` is when
+the turn first saw the task, and `status` is `running`, or `stopping` once a
+stop was asked for. `stopBackgroundTask(taskId)` stops one open task with
+Claude's `stop_task` control through the process's control client and answers
+`{ ok: true, stopped: true }`, or `{ ok: false, stopped: false, messageCode:
+"assistant.claude.backgroundTaskStopRefused", error }` when Claude refuses the
+control. It refuses an id that is not open (`assistant_claude_background_task_not_running`,
+`assistant.claude.backgroundTaskNotRunning`) and a turn with no Claude process
+to reach (`assistant_claude_background_task_control_unavailable`,
+`assistant.claude.backgroundTaskControlUnavailable`).
+
+A task that ends on its own (`completed` or `failed`) is reported to Claude's
+main model, which answers it, so the answer the turn already had is retired
+until that new answer. A task that ends by a stop (`stopped` or `killed`: one
+the AI stopped itself, a steered command's time limit, or `stopBackgroundTask`)
+is not answered: when it is the turn's last open task after its answer, the
+turn settles at once as completed with that answer, never as interrupted. A
+task Claude's list drops before its notification retires the answer until the
+notification arrives; a `stopped` or `killed` notification with no new model
+loop in between gives it back.
 
 A person's **Stop** ends Claude's running turn as Esc does in Claude Code and
 keeps the process. A native-representation conversation's Stop (the provider's
