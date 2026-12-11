@@ -16,10 +16,10 @@
 // it rewrites files it generates among them (a declaration file vue-router writes into src). Two runs in one tree
 // build one at a time: the second waits, then reuses the first one's build.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
-  writeSync
+  closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync,
+  writeFileSync, writeSync
 } from "node:fs";
 import path from "node:path";
 import process from "node:process";
@@ -28,9 +28,14 @@ import process from "node:process";
 const FINGERPRINT_FILE = path.join("node_modules", ".cache", "jskit-browser-test-build.json");
 // Changes when what a fingerprint covers does, so a build an older version kept is not reused.
 const FINGERPRINT_FORMAT = "2";
-// Held, with its holder's process id, while a run builds.
+// Held while a run builds, naming its holder's process id and a token of its own. A process id alone does not say
+// whether the holder lives: a host that starts each server in its own process namespace reuses small ids, so a dead
+// run's id often names some live process. The holder instead touches the lock while it builds, and a lock untouched
+// for LOCK_STALE_MS is a dead run's, taken over. A waiter gives up after BUILD_WAIT_MS, before a host's readiness
+// check (Vibe64's waits 5 minutes) fails with no word of why.
 const BUILD_LOCK = path.join("node_modules", ".cache", "jskit-browser-test-build.lock");
-const BUILD_WAIT_MS = 10 * 60_000;
+const BUILD_WAIT_MS = 4 * 60_000;
+const LOCK_STALE_MS = 30_000;
 const SERVED_INDEX = path.join("dist", "index.html");
 // The file a build appends the ids of the modules it read and the files its plugins watched to, one per line, when
 // this variable names it (createJskitClientBootstrapPlugin in @jskit-ai/kernel/client/vite).
@@ -251,42 +256,67 @@ function lastBuild(appRoot) {
   }
 }
 
-function isRunning(pid) {
+/** The lock's holder, as it wrote itself, and how long ago it last touched the lock; null when no lock is held. */
+function readLock(lock) {
   try {
-    process.kill(pid, 0);
-    return true;
+    const touched = statSync(lock).mtimeMs;
+    const text = readFileSync(lock, "utf8");
+    let holder = {};
+    try {
+      holder = JSON.parse(text);
+    } catch {
+      holder = { pid: Number.parseInt(text, 10) || 0 };
+    }
+    return { ...holder, age: Date.now() - touched };
   } catch (error) {
-    return error.code === "EPERM";
+    if (error.code === "ENOENT") return null;
+    throw error;
   }
 }
 
-/** Takes the tree's build lock, waiting while another live run holds it; a dead holder's lock is taken over. */
-async function lockBuild(appRoot) {
+/**
+ * Takes the tree's build lock, waiting while another run holds it and keeps it fresh; a lock its holder stopped
+ * touching is taken over. Releasing removes the lock only while it is still this run's.
+ */
+async function lockBuild(appRoot, { waitMs = BUILD_WAIT_MS, staleMs = LOCK_STALE_MS } = {}) {
   const lock = path.join(appRoot, BUILD_LOCK);
   mkdirSync(path.dirname(lock), { recursive: true });
-  const deadline = Date.now() + BUILD_WAIT_MS;
+  const token = randomUUID();
+  const deadline = Date.now() + waitMs;
   let reported = false;
   while (true) {
     try {
       const descriptor = openSync(lock, "wx");
-      writeSync(descriptor, String(process.pid));
+      writeSync(descriptor, JSON.stringify({ pid: process.pid, token }));
       closeSync(descriptor);
-      return () => rmSync(lock, { force: true });
+      const ours = () => readLock(lock)?.token === token;
+      const heartbeat = setInterval(() => {
+        try {
+          if (ours()) utimesSync(lock, new Date(), new Date());
+        } catch {
+          // A lock removed meanwhile has nothing left to keep fresh.
+        }
+      }, Math.max(10, Math.floor(staleMs / 4)));
+      heartbeat.unref();
+      return () => {
+        clearInterval(heartbeat);
+        if (ours()) rmSync(lock, { force: true });
+      };
     } catch (error) {
       if (error.code !== "EEXIST") throw error;
     }
-    let holder = 0;
-    try {
-      holder = Number.parseInt(readFileSync(lock, "utf8"), 10);
-    } catch (error) {
-      if (error.code !== "ENOENT") throw error;
-    }
-    if (holder && !isRunning(holder)) {
+    const holder = readLock(lock);
+    if (!holder) continue;
+    if (holder.age > staleMs) {
+      console.log(`[browser-tests] Taking over the frontend build lock of process ${holder.pid}, untouched for ${(holder.age / 1000).toFixed(1)}s.`);
       rmSync(lock, { force: true });
       continue;
     }
-    if (Date.now() > deadline) throw new Error(`Another run (process ${holder}) has been building the frontend for 10 minutes.`);
-    if (!reported) console.log(`[browser-tests] Waiting for another run's frontend build (process ${holder}).`);
+    if (Date.now() > deadline) {
+      throw new Error(`Another run (process ${holder.pid}) still holds ${lock} and keeps it fresh after ` +
+        `${(waitMs / 1000).toFixed(1)}s of waiting; wait for it to finish, or stop it.`);
+    }
+    if (!reported) console.log(`[browser-tests] Waiting for another run's frontend build (process ${holder.pid}).`);
     reported = true;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -301,16 +331,17 @@ function isCurrent(appRoot, build) {
 /**
  * Builds the frontend with `build` unless dist/ already holds the build of the current inputs.
  * @param {{ appRoot?: string, build?: string,
- *   run?: (command: string, appRoot: string, environment: Record<string, string>) => Promise<void> }} [options]
+ *   run?: (command: string, appRoot: string, environment: Record<string, string>) => Promise<void>,
+ *   lock?: { waitMs?: number, staleMs?: number } }} [options]
  * @returns {Promise<{ built: boolean }>}
  */
-async function buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion } = {}) {
+async function buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, lock = {} } = {}) {
   const started = performance.now();
   if (isCurrent(appRoot, build)) {
     console.log(`[browser-tests] Frontend build unchanged, reused (${seconds(started)}).`);
     return { built: false };
   }
-  const unlock = await lockBuild(appRoot);
+  const unlock = await lockBuild(appRoot, lock);
   try {
     // The run that held the lock may have just built these inputs.
     if (isCurrent(appRoot, build)) {

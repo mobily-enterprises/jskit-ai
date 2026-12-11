@@ -27,7 +27,7 @@ Local functions
 
 ### `scripts/browser-test-build.mjs`
 Exports
-- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion } = {})`
+- `buildFrontend({ appRoot = process.cwd(), build = "npm run build", run = runToCompletion, lock = {} } = {})`
 Local functions
 - `seconds(since)`
 - `digest(file)`
@@ -39,8 +39,8 @@ Local functions
 - `readBuildInputs(appRoot, modulesFile)`
 - `runToCompletion(command, appRoot, environment = {})`
 - `lastBuild(appRoot)`
-- `isRunning(pid)`
-- `lockBuild(appRoot)`
+- `readLock(lock)`
+- `lockBuild(appRoot, { waitMs = BUILD_WAIT_MS, staleMs = LOCK_STALE_MS } = {})`
 - `isCurrent(appRoot, build)`
 
 ### `scripts/browser-test-server.mjs`

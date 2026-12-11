@@ -548,6 +548,50 @@ test("each link in the node_modules folders Node searches is a build input, what
     });
   });
 
+test("a build lock its holder stopped touching is taken over, even when its process id now names a live process", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>" }, async (root) => {
+    const run = async () => {
+      await mkdir(path.join(root, "dist"), { recursive: true });
+      await writeFile(path.join(root, "dist", "index.html"), "<!-- built -->");
+    };
+    // A run killed mid-build left its lock; its process id is now another live process's, as after reuse in a namespace.
+    const lock = path.join(root, "node_modules", ".cache", "jskit-browser-test-build.lock");
+    await writeFiles(root, { "node_modules/.cache/jskit-browser-test-build.lock": String(process.pid) });
+    const minuteAgo = new Date(Date.now() - 60_000);
+    await utimes(lock, minuteAgo, minuteAgo);
+    const timedOut = new Promise((resolve) => setTimeout(resolve, 5_000, "still waiting")).finally(() => {});
+    assert.deepEqual(await Promise.race([buildFrontend({ appRoot: root, run }), timedOut]), { built: true });
+    await assert.rejects(stat(lock), { code: "ENOENT" });
+  });
+});
+
+test("a run keeps its build lock fresh while it builds, and a waiter gives up in time, naming the holder", async () => {
+  await withProject({ "package.json": { name: "app" }, "index.html": "<div id=app></div>" }, async (root) => {
+    let builds = 0;
+    const run = async () => {
+      builds += 1;
+      // jskit-test: fixed-wait - a build longer than the lock's stale age, which only the holder's touches keep fresh
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      await mkdir(path.join(root, "dist"), { recursive: true });
+      await writeFile(path.join(root, "dist", "index.html"), `<!-- build ${builds} -->`);
+    };
+    const lock = { staleMs: 200, waitMs: 5_000 };
+    const both = await Promise.all([buildFrontend({ appRoot: root, run, lock }), buildFrontend({ appRoot: root, run, lock })]);
+    assert.deepEqual(both.map(({ built }) => built).sort(), [false, true]);
+    assert.equal(builds, 1);
+
+    // A holder that is alive and touching its lock, but whose build outlasts the wait.
+    const slow = Promise.withResolvers();
+    const holder = buildFrontend({ appRoot: root, run: () => slow.promise, build: "npm run build:slow", lock: { staleMs: 200 } });
+    // jskit-test: fixed-wait - lets the holder take the lock before the waiter starts
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await assert.rejects(buildFrontend({ appRoot: root, run, build: "npm run build:slow", lock: { staleMs: 200, waitMs: 400 } }),
+      new RegExp(`process ${process.pid}\\b.*jskit-browser-test-build\\.lock`, "u"));
+    slow.resolve();
+    assert.deepEqual(await holder, { built: true });
+  });
+});
+
 test("every file at the app's root is a build input except other dotfiles and notes, and runs in one tree build once", async () => {
   await withProject({ "package.json": { name: "app" }, "index.html": "<link rel=icon href=/favicon.svg>", "favicon.svg": "<svg/>" }, async (root) => {
     let builds = 0;
