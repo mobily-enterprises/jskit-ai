@@ -285,8 +285,13 @@ event it missed), elsewhere every 500 ms. Each receiving server checks its own s
 before delivering, as it does for its own events. Set `REALTIME_REDIS_URL` to
 the same Redis on every server to carry events through Redis instead, for
 example when the servers share no database or need lower latency on MySQL.
-`diagnostics()` reports `redisConfigured` and `databaseFanout`. A server with
-neither a database nor Redis delivers only to its own browsers. Each browser's connection is one WebSocket, so the load balancer
+`diagnostics()` reports `redisConfigured` and `databaseFanout`. A server whose
+database does not answer when it starts starts anyway: realtime warns once,
+saying so, tries its first read again every 5 seconds, and delivers the other
+servers' events once the database answers, while the app's own health check
+reports the database down. A database that answers without the
+`realtime_deliveries` table refuses the start, naming the migrations to run. A
+server with neither a database nor Redis delivers only to its own browsers. Each browser's connection is one WebSocket, so the load balancer
 needs no sticky sessions for it. Credentials stay outside Git and never enter
 public client config. [Run on more than one server](/guide/app-setup/more-than-one-server)
 covers the rest of what several copies need.

@@ -143,14 +143,12 @@ function createRealtimeCapability({ io, logger, authService, events, appRoot, au
     if (!redisConnection.enabled && database) {
       databaseFanout = createDatabaseFanout({ database, logger });
       try {
+        // Refused only when the database answers without the realtime_deliveries table, naming the migrations; a
+        // database that does not answer yet starts the server anyway (realtimeFanout.js).
         await databaseFanout.start(delivery.receive);
       } catch (error) {
         databaseFanout = null;
-        throw new Error(
-          "Realtime delivers events to the other servers through the realtime_deliveries table, which it could not " +
-            "read: run the application's migrations (npm run db:migrate).",
-          { cause: error }
-        );
+        throw error;
       }
     }
     delivery.start({ redisConfigured: redisConnection.enabled, databaseFanout });

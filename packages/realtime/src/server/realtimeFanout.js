@@ -24,6 +24,8 @@ function schemaKey(schema) {
 const POLL_MS = 500;
 // While PostgreSQL's LISTEN fails, how often the server tries it again, reading the events on each try meanwhile.
 const LISTEN_RETRY_MS = 5_000;
+// A server whose database did not answer at start tries its first read again this often (realtimeFanout's start).
+const BEGIN_RETRY_MS = 5_000;
 // A listening connection that has heard nothing for this long is asked whether an event newer than the last one read
 // exists: a connection that died silently is replaced instead of waiting unheard (one that gets no answer within the
 // timeout is ended), and an event whose NOTIFY never went out (its publisher stopped between its insert and its
@@ -40,6 +42,17 @@ const RETENTION_MS = 120_000;
 const PRUNE_EVERY_MS = 30_000;
 
 /** @typedef {import("./types.js").DeliveryEnvelope} DeliveryEnvelope */
+
+/**
+ * Whether `error` says the database answered without the realtime_deliveries table (MySQL, PostgreSQL, SQLite), so
+ * that only running the migrations helps: every other failure of the first read is a database that does not answer yet.
+ */
+function deliveriesTableMissing(error) {
+  return ["ER_NO_SUCH_TABLE", "42P01"].includes(error?.code) || /no such table/iu.test(String(error?.message || ""));
+}
+
+const TABLE_MISSING_MESSAGE = "Realtime delivers events to the other servers through the realtime_deliveries table, " +
+  "which this database does not have: run the application's migrations (npm run db:migrate).";
 
 /**
  * Realtime events between the servers that share the application's database, for a deployment without Redis. A
@@ -89,6 +102,12 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
   let closed = false;
   /** @type {Set<Promise<void>>} The publishes in flight, which stop() waits for. */
   const publishing = new Set();
+  /** Whether the first read has succeeded: until then the timer only tries it again, every BEGIN_RETRY_MS. */
+  let begun = false;
+  let lastBeganAt = 0;
+  /** @type {Promise<void> | null} */
+  let beginning = null;
+  let toldMissing = false;
 
   async function prune(at) {
     try {
@@ -284,6 +303,10 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
 
   function tick() {
     if (stopped) return;
+    if (!begun) {
+      beginAgain();
+      return;
+    }
     if (!postgres) {
       wake();
       return;
@@ -292,16 +315,11 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
     ticking = tickPostgres().finally(() => { ticking = null; });
   }
 
-  /**
-   * Starts after the last event stored now, and hands each later event of another server to `receiveEnvelope`.
-   * @param {(envelope: DeliveryEnvelope) => Promise<void>} receiveEnvelope
-   */
-  async function start(receiveEnvelope) {
+  /** The first read: the newest stored id, and on PostgreSQL the schema's channel and its LISTEN. */
+  async function begin() {
+    lastBeganAt = now();
     const latest = await knex(DELIVERIES_TABLE).max({ id: "id" }).first();
     lastId = Number(latest?.id) || 0;
-    receive = receiveEnvelope;
-    stopped = false;
-    closed = false;
     if (postgres) {
       // The schema the table's statements resolve to, as every server sharing it sees it.
       const resolved = await knex.raw("select current_schema() as schema");
@@ -310,6 +328,41 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
       await listen();
       // What was published between reading the newest id and the LISTEN.
       wake();
+    }
+    begun = true;
+  }
+
+  /** The timer's try at the first read, after a start whose database did not answer. */
+  function beginAgain() {
+    if (beginning || now() - lastBeganAt < BEGIN_RETRY_MS) return;
+    beginning = begin().then(() => {
+      logger.info("Realtime reaches the database: it delivers the other servers' events again.");
+    }, (error) => {
+      if (deliveriesTableMissing(error) && !toldMissing) {
+        toldMissing = true;
+        logger.error({ error }, TABLE_MISSING_MESSAGE);
+      }
+    }).finally(() => { beginning = null; });
+  }
+
+  /**
+   * Starts after the last event stored now, and hands each later event of another server to `receiveEnvelope`. A
+   * database without the realtime_deliveries table refuses the start (TABLE_MISSING_MESSAGE). One that does not answer
+   * does not: the server starts, its app's own health check reports the database down, and the first read is tried
+   * again every BEGIN_RETRY_MS, so the other servers' events reach it once the database answers.
+   * @param {(envelope: DeliveryEnvelope) => Promise<void>} receiveEnvelope
+   */
+  async function start(receiveEnvelope) {
+    receive = receiveEnvelope;
+    stopped = false;
+    closed = false;
+    try {
+      await begin();
+    } catch (error) {
+      if (deliveriesTableMissing(error)) throw new Error(TABLE_MISSING_MESSAGE, { cause: error });
+      logger.warn({ error }, "Realtime could not read its realtime_deliveries table because the database did not " +
+        `answer (${error?.message || error}). The server starts anyway, without the other servers' realtime events, ` +
+        `and tries again every ${BEGIN_RETRY_MS / 1000} seconds until the database answers.`);
     }
     timer = setInterval(tick, POLL_MS);
     timer.unref();
@@ -326,6 +379,7 @@ function createDatabaseFanout({ database, logger, now = () => Date.now() }) {
     await checking;
     await reading;
     await pruning;
+    await beginning;
     if (listener) {
       const connection = listener;
       listener = null;

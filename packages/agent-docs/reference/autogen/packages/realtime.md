@@ -142,6 +142,7 @@ Exports
 - `type DeliveryEnvelope`
 Local functions
 - `schemaKey(schema)`
+- `deliveriesTableMissing(error)`
 
 ### `src/server/RealtimeProvider.js`
 Exports
