@@ -61,7 +61,7 @@ async function runFile(context, suffix) {
       await db.destroy();
     }
   };
-  return { name, file, admin, fileEnvironment, titles };
+  return { name, file, admin, knexConfig, fileEnvironment, titles };
 }
 
 /** A test context whose teardown the test runs itself, to see what it drops. */
@@ -129,7 +129,7 @@ test("on PostgreSQL resetTestDatabase() refuses mid-file, naming the ways a test
 });
 
 test("on PostgreSQL testDatabaseDefinitions() reads each table's definition, as the snapshot compares it", { skip: SKIP }, async (context) => {
-  const { name, admin } = await runFile(context, "defs1");
-  const definitions = await testDatabaseDefinitions({ client: "pg", connection: admin.client.config.connection }, `${name}_snapshot`);
+  const { name, knexConfig } = await runFile(context, "defs1");
+  const definitions = await testDatabaseDefinitions(knexConfig, `${name}_snapshot`);
   assert.match(definitions.get("books"), /books/u);
 });
