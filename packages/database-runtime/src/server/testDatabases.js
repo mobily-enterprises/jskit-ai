@@ -737,6 +737,24 @@ async function tableNames(knex) {
   return DIALECTS.mysql2.tables(knex, database);
 }
 
+/**
+ * Each table, view and sequence of a PostgreSQL `database`, by name, with the definition a snapshot compares (its
+ * columns, constraints, indexes and partitions) and a digest of its rows; dates and times inside `window`, a build's
+ * [start, end] in seconds since the epoch, read as "clock". For an app's test of what its migrations define, such as a
+ * table's partitions. Refuses any other database.
+ * @param {import("knex").Knex.Config} knexConfig
+ * @param {string} database
+ * @param {[number, number]} [window]
+ * @returns {Promise<Map<string, string>>}
+ */
+async function testDatabaseDefinitions(knexConfig, database, window) {
+  if (knexConfig?.client !== "pg") {
+    throw new Error("testDatabaseDefinitions() reads a PostgreSQL database's tables, views and sequences; this Knex " +
+      `configuration is ${knexConfig?.client}.`);
+  }
+  return dialectOf(knexConfig).definitions(knexConfig, database, window);
+}
+
 export {
   RUN_SETTINGS_FILE,
   RUN_SETTINGS_VARIABLE,
@@ -753,6 +771,7 @@ export {
   resetTestDatabase,
   restoreTestDatabase,
   tableNames,
+  testDatabaseDefinitions,
   testDatabaseNames,
   testDatabaseRun,
   testDatabaseSnapshotKey

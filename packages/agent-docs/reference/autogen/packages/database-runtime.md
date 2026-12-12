@@ -151,6 +151,7 @@ Exports
 - `resetTestDatabase({ environment })`
 - `restoreTestDatabase(knexConfig, database, snapshot, databasesAtOnce = 1)`
 - `tableNames(knex)`
+- `testDatabaseDefinitions(knexConfig, database, window)`
 - `testDatabaseNames(name, count)`
 - `testDatabaseRun({ knexConfig, environment, count, spares = 0, schema, appRoot = process.cwd(), checkDatabase, waitMs })`
 - `testDatabaseSnapshotKey(knexConfig, { appRoot = process.cwd(), schemaFiles = [] } = {})`
