@@ -22,6 +22,7 @@
     "./packages": "./catalog/packages.json",
     "./project-packages": "./scripts/project-packages.mjs",
     "./test-budget": "./scripts/testing/budget.mjs",
+    "./network-guard": "./scripts/testing/network-guard.mjs",
     "./browser-tests": "./scripts/browser-tests.mjs",
     "./browser-test-times": "./scripts/browser-test-times.mjs",
     "./test-time-bounds": "./scripts/time-bounds.mjs",

@@ -1315,7 +1315,12 @@ the last run's largest app server reached.**
   double, or a test-only env value pointing at a local fake. A test file that
   must reach one says why on its first line,
   `// jskit-test: network - <reason>`, and `jskit test` runs it without the
-  guard, after the others; a marker without a reason fails the run.
+  guard, after the others; a marker without a reason fails the run. A test
+  runner whose workers `jskit test` does not start, such as Vitest's (its
+  `test.setupFiles`), installs the guard itself in a setup file:
+  `import { installNetworkGuard } from "@jskit-ai/jskit-catalog/network-guard";`
+  then `installNetworkGuard({ command: "npm run test:client" })`, where
+  `command` names the run in the refusal.
 - `jskit test` gives each test and each hook the command's
   `--test-timeout`, else `testMs` in `test-time-bounds.json` (10 s unless the
   file says otherwise), so a test that hangs fails by name in seconds. Every

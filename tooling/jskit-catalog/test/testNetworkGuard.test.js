@@ -296,3 +296,12 @@ test("the browser test servers are guarded: an app server's outside call is refu
 test("the preload is a module URL the guard's environment names", () => {
   assert.equal(NETWORK_GUARD_PRELOAD, pathToFileURL(fileURLToPath(NETWORK_GUARD_PRELOAD)).href);
 });
+
+// A runner jskit test does not start (Vitest's own workers, a setupFiles module) installs the guard itself, through the
+// package's own export rather than a path inside it.
+test("the network guard is a package export, the same module as the one jskit test preloads", async () => {
+  const exported = await import("@jskit-ai/jskit-catalog/network-guard");
+  const own = await import("../scripts/testing/network-guard.mjs");
+  assert.equal(exported.installNetworkGuard, own.installNetworkGuard);
+  assert.equal(exported.NETWORK_REFUSED_CODE, NETWORK_REFUSED_CODE);
+});
