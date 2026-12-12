@@ -575,6 +575,7 @@ Exports
 - `runnerInvocation(options)`
 - `withTimeReporter(run, destination)`
 Local functions
+- `otherRunnersFile(file, cwd)`
 - `readMarkedFiles(files, cwd)`
 - `markedDestination(destination, kind)`
 - `markedRunOptions(options, kind)`

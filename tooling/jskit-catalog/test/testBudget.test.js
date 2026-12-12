@@ -400,6 +400,26 @@ test("jskit test leaves the browser test files a glob takes to Playwright, and r
   });
 });
 
+test("jskit test leaves named Vitest and Playwright files to their runners, lists only its own, and refuses a run of only theirs", async () => {
+  await withProject({
+    "tests/server/a.test.js": MARKS("a"),
+    "tests/client/b.vitest.js": 'import { test } from "vitest";\n',
+    // Named as a Node test, so node's, though it drives a browser through Playwright's library.
+    "tests/server/e.test.js": 'import { chromium } from "@playwright/test";\n',
+    "tests/e2e/c.spec.ts": 'import { test } from "./harness";\n',
+    "tests/e2e/d.test.js": MARKS("d")
+  }, async (root) => {
+    const named = ["tests/server/a.test.js", "tests/client/b.vitest.js", "tests/e2e/c.spec.ts", "tests/e2e/d.test.js", "tests/server/e.test.js"];
+    assert.deepEqual(planTestRuns(named, { cwd: root, concurrency: 2 }).paths, ["tests/e2e/d.test.js", "tests/server/a.test.js", "tests/server/e.test.js"]);
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const listed = await execFileAsync(process.execPath, [CLI_PATH, "test", "--list", ...named], { cwd: root, env, timeout: 60_000 });
+    assert.equal(listed.stdout, "tests/e2e/d.test.js\ntests/server/a.test.js\ntests/server/e.test.js\nTotal: 3 files\n");
+    assert.throws(() => planTestRuns(["tests/client/b.vitest.js", "tests/e2e/c.spec.ts"], { cwd: root, concurrency: 2 }),
+      /^Error: jskit test: tests\/client\/b\.vitest\.js, tests\/e2e\/c\.spec\.ts are another runner's test files .*run them with that runner\.$/u);
+  });
+});
+
 // An app's database setup whose installed runtime records that a run prepared its test databases.
 const RECORDING_DATABASES = {
   "knexfile.js": "export default {};\n",

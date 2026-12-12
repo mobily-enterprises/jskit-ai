@@ -75,6 +75,8 @@ const DEFAULT_FILES = "test.js, test-*.js, *.test.js, *_test.js, *-test.js, or a
 const TEST_LIKE_PATTERN = "**/tests/**/*[._-]{integration,spec,specs,tests}.{js,mjs,cjs,ts,mts,cts}";
 const OTHER_RUNNER_FOLDER = /(?:^|\/)(?:e2e|browser)\//u;
 const OTHER_RUNNER_IMPORT = /\b(?:from|import|require)\s*\(?\s*["'](?:vitest|@playwright\/test)["']/u;
+// node --test's own name for a test file (NAMED_PATTERN's).
+const NAMED_TEST = /(?:^|\/)(?:test|test-[^/]*|[^/]*[._-]test)\.[cm]?[jt]s$/u;
 const MARKER = /^\s*\/\/\s*jskit-test:(.*)$/u;
 // jskit check's marker for the wait on the line after it (sources.mjs), wherever that is: not a file marker.
 const CHECK_MARKER = /^\s*fixed-wait\b/u;
@@ -157,11 +159,19 @@ function defaultTestFiles(cwd) {
   return [...new Set([...findTestFiles([NAMED_PATTERN], cwd), ...inTestFolders])].filter((file) => !BROWSER_SPEC.test(file)).sort();
 }
 
+/**
+ * Whether a file not named as a Node test is another runner's: one in Playwright's e2e or browser folders, or one that
+ * imports Vitest or Playwright (`x.vitest.js`, `x.spec.ts`). A file named as a Node test is node's, as in the default
+ * files, even when it drives a browser through Playwright's library.
+ */
+function otherRunnersFile(file, cwd) {
+  return !NAMED_TEST.test(file) && (OTHER_RUNNER_FOLDER.test(file) || OTHER_RUNNER_IMPORT.test(readFileSync(path.resolve(cwd, file), "utf8")));
+}
+
 /** The files named as Node tests that a run of node's default files would silently leave out. */
 function missedTestFiles(defaultFiles, cwd) {
   const found = new Set(defaultFiles);
-  return findTestFiles([TEST_LIKE_PATTERN], cwd).filter((file) => !found.has(file) && !OTHER_RUNNER_FOLDER.test(file) &&
-    !OTHER_RUNNER_IMPORT.test(readFileSync(path.resolve(cwd, file), "utf8")));
+  return findTestFiles([TEST_LIKE_PATTERN], cwd).filter((file) => !found.has(file) && !otherRunnersFile(file, cwd));
 }
 
 /**
@@ -296,7 +306,16 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
     throw new Error(`jskit test: ${matched.join(", ")} ${matched.length === 1 ? "is a browser test file, a Playwright spec" : "are browser " +
       "test files, Playwright specs"} (<name>.browser.test.js), which Playwright runs, not node --test: npx playwright test ${matched.join(" ")}`);
   }
-  const files = split.candidates.length > 0 ? named : defaultTestFiles(cwd);
+  // So is another runner's test file, named or taken by a glob (12 Dec 2026: a plan check naming an app's Vitest and
+  // Playwright files beside its Node tests ran them all with node --test, where each failed): a run takes only its own,
+  // so its listing names only those and a host sends the rest to their runner. Naming only such files is refused.
+  const own = named.filter((file) => !otherRunnersFile(file, cwd));
+  if (named.length > 0 && own.length === 0) {
+    throw new Error(`jskit test: ${named.join(", ")} ${named.length === 1 ? "is another runner's test file" : "are another runner's test files"} `
+      + "(in an e2e/ or browser/ folder, or importing Vitest or Playwright), which node --test doesn't run: run "
+      + `${named.length === 1 ? "it" : "them"} with that runner.`);
+  }
+  const files = split.candidates.length > 0 ? own : defaultTestFiles(cwd);
   const missed = split.candidates.length > 0 ? [] : missedTestFiles(files, cwd);
   if (missed.length > 0) {
     throw new Error("jskit test: given no files, node --test runs only the files its default pattern matches " +

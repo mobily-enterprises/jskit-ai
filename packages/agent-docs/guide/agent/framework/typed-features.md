@@ -1178,9 +1178,13 @@ the last run's largest app server reached.**
   `<name>.spec.js`, and on a run that takes no test file at all, before it
   prepares any test database.
 - Given files or globs (`npm test -- tests/server/orders.test.js`), it runs
-  those, less any browser test files; a file or glob that matches no file
-  fails the run before anything runs, naming it, so a mistyped or moved file
-  never runs the whole suite in its place.
+  those, less another runner's: browser test files, and files not named as
+  Node tests that sit in an `e2e/` or `browser/` folder or import Vitest or
+  Playwright (`<name>.vitest.js`, `<name>.spec.ts`). So `--list` names only its
+  own, and a host sends the rest to their runner; naming only another runner's
+  files is refused. A file or glob that matches no file fails the run before
+  anything runs, naming it, so a mistyped or moved file never runs the whole
+  suite in its place.
 - A helper or fixture that tests import goes under `test/support/` or
   `test/fixtures/`, named as no test is (not `test-*.js`, `*.test.js`,
   `*_test.js` or `*-test.js`): `jskit test` fails a file it takes that declares
