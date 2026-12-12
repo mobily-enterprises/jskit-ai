@@ -11,7 +11,8 @@ import { testFilesOf } from "./testing/command.mjs";
 
 // `jskit verify`: an app's whole check (its Verification): first the app's JSKIT check (plain `jskit check`'s rules, run
 // here, so no app can leave its JSKIT drift out), then the npm scripts package.json's jskitVerify.parts names, run in
-// order and stopped at the first that fails (a part whose script is `jskit check` is that check, run once), kept once
+// order, every one of them though an earlier one failed, so a run names every failed part at its end (a part marked
+// `stopsTheRun` that fails ends it there; a part whose script is `jskit check` is that check, run once), kept once
 // per exact tree: a check that passed on the exact tree is never
 // run again. A whole run that passes records exactly what it checked in node_modules/.cache/jskit/verify-passes/, and a
 // whole run on the same inputs prints that record and runs nothing. The inputs are the project's tree (the tree of
@@ -83,17 +84,17 @@ export function readVerifyConfig(projectRoot) {
   }
   const scripts = manifest.scripts || {};
   const parts = declared.parts.map((part) => {
-    const { script, env = {} } = typeof part === "string" ? { script: part } : (part ?? {});
+    const { script, env = {}, stopsTheRun = false } = typeof part === "string" ? { script: part } : (part ?? {});
     if (typeof script !== "string" || !script || typeof env !== "object" || Array.isArray(env) ||
-      Object.values(env).some((value) => typeof value !== "string")) {
+      Object.values(env).some((value) => typeof value !== "string") || typeof stopsTheRun !== "boolean") {
       throw new Error(`jskitVerify.parts holds ${JSON.stringify(part)}: a part is a script's name, or { "script": "<name>", ` +
-        `"env": { "<NAME>": "<value>" } } (${GUIDE}).`);
+        `"env": { "<NAME>": "<value>" }, "stopsTheRun": true } (${GUIDE}).`);
     }
     if (typeof scripts[script] !== "string") throw new Error(`jskitVerify.parts names ${script}, which package.json's scripts lack.`);
     if (RUNS_ITSELF.test(scripts[script])) {
       throw new Error(`jskitVerify.parts names ${script}, which runs jskit verify itself: name the scripts it runs instead.`);
     }
-    return Object.freeze({ script, env: Object.freeze({ ...env }) });
+    return Object.freeze({ script, env: Object.freeze({ ...env }), ...(stopsTheRun ? { stopsTheRun } : {}) });
   });
   const settings = declared.settings ?? [];
   if (!Array.isArray(settings) || settings.some((each) => typeof each !== "string" || !SETTING_PATTERN.test(each))) {
@@ -369,6 +370,10 @@ export async function runVerify({
     log(`the JSKIT check (${PROJECT_CHECK.command}) failed: no part ran, nothing recorded.`);
     return 1;
   }
+  // Every part runs, in order, though one before it failed, so one run names every failure; a failed part marked
+  // stopsTheRun ends the run there, for the parts after it that rely on it.
+  const failed = [];
+  const runParts = config.parts.filter(({ script }) => !config.checkParts.includes(script));
   for (const [index, part] of config.parts.entries()) {
     if (config.checkParts.includes(part.script)) {
       log(`npm run ${part.script} is ${PROJECT_CHECK.command}, which ran first: not run again.`);
@@ -376,10 +381,19 @@ export async function runVerify({
     }
     const args = index === last ? argv : [];
     const status = runPart({ script: part.script, args, cwd: projectRoot, env: { ...env, ...part.env } });
-    if (status !== 0) {
-      log(`npm run ${part.script} failed (exit ${status}): nothing recorded.`);
+    if (status === 0) continue;
+    failed.push({ script: part.script, status });
+    if (part.stopsTheRun) {
+      const skipped = runParts.slice(runParts.indexOf(part) + 1).map(({ script }) => `npm run ${script}`);
+      log(`npm run ${part.script} failed (exit ${status}), and it stops the run${skipped.length > 0
+        ? `: ${skipped.join(", ")} did not run` : ""}. Nothing recorded.`);
       return status;
     }
+  }
+  if (failed.length > 0) {
+    log(`${failed.length} of ${runParts.length} parts failed: ${failed.map(({ script, status }) => `npm run ${script} (exit ${status})`)
+      .join(", ")}. Nothing recorded.`);
+    return failed[0].status;
   }
   if (!before) return 0;
   const after = await read();

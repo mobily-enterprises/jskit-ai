@@ -80,7 +80,7 @@ async function verify(where, { argv = [], env = {}, node = "v26.5.0", fail = "",
       calls.push(part);
       order.push(part.script);
       during(part.script);
-      return part.script === fail ? 1 : 0;
+      return [fail].flat().includes(part.script) ? 1 : 0;
     },
     print: (line) => lines.push(line)
   });
@@ -322,8 +322,8 @@ test("a failed or interrupted run, or a tree that changed while it ran, records 
   const where = await project(t);
   const failed = await verify(where, { fail: "build" });
   assert.equal(failed.status, 1);
-  assert.deepEqual(failed.ran, ["lint", "build"], "it stops at the first failure");
-  assert.match(failed.output, /npm run build failed \(exit 1\): nothing recorded/u);
+  assert.deepEqual(failed.ran, PARTS, "a failed part does not stop the parts after it");
+  assert.match(failed.output, /^jskit verify: 1 of 3 parts failed: npm run build \(exit 1\)\. Nothing recorded\.$/mu);
 
   await assert.rejects(verify(where, { during: (script) => {
     if (script === "test") throw new Error("interrupted");
@@ -337,6 +337,22 @@ test("a failed or interrupted run, or a tree that changed while it ran, records 
   assert.deepEqual(await records(where), []);
   git(where.other, "checkout", "--", "README.md");
   assert.deepEqual((await verify(where)).ran, PARTS);
+});
+
+test("every part runs after one fails, and the run names each failed part; a part marked stopsTheRun ends it", async (t) => {
+  const where = await project(t);
+  const both = await verify(where, { fail: ["lint", "test"] });
+  assert.equal(both.status, 1);
+  assert.deepEqual(both.ran, PARTS);
+  assert.match(both.output, /^jskit verify: 2 of 3 parts failed: npm run lint \(exit 1\), npm run test \(exit 1\)\. Nothing recorded\.$/mu);
+  assert.deepEqual(await records(where), []);
+
+  const gated = await project(t, { parts: [{ script: "lint", stopsTheRun: true }, "build", "test"] });
+  const stopped = await verify(gated, { fail: ["lint", "test"] });
+  assert.equal(stopped.status, 1);
+  assert.deepEqual(stopped.ran, ["lint"], "a failed part marked stopsTheRun runs nothing after it");
+  assert.match(stopped.output, /^jskit verify: npm run lint failed \(exit 1\), and it stops the run: npm run build, npm run test did not run\. Nothing recorded\.$/mu);
+  assert.deepEqual((await verify(gated)).ran, PARTS);
 });
 
 test("named files run every part, the words going to the last, and neither read nor write a pass", async (t) => {

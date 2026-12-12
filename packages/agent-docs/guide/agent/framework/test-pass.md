@@ -224,11 +224,12 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
 - Each part is one command that runs all its files in one parallel run:
   `jskit check` names a script that runs `node --test` itself, a fixed
   concurrency or worker count, and files or globs given to `jskit test`.
-- `npm run verify` chains its parts with `&&`: it stops at the first part that
-  fails, exits non-zero and npm names that script. Prove it once without a
-  whole run: put a lint error in a file, see `npm run verify` stop at
-  `lint` with a non-zero exit, and remove it. CI runs the same parts and fails
-  on any of them.
+- `npm run verify` (`jskit verify`) runs every part even after one fails, then
+  names each failed part and exits non-zero; a part marked `stopsTheRun` ends
+  it when it fails. Prove it once without a whole run: put a lint error in a
+  file, see `npm run verify` run the parts after `lint` and end naming `lint`
+  with a non-zero exit, and remove it. CI runs the same parts and fails on any
+  of them.
 - A failed, cancelled or timed-out test, and a file that fails to load, fail
   `jskit test`; `jskit test --list` shows the files the run takes.
 - A part runs only the files it is given, so a failed check reruns only what

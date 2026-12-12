@@ -1662,8 +1662,13 @@ declares what it runs:
   they would never run. Words for the last part when every part is that check
   are refused.
 - `parts` are the npm scripts of the whole check, run in order as
-  `npm run <part>`; the first that fails ends the run with its exit status. A
-  part given as an object gets its `env` settings, and only it does.
+  `npm run <part>`, every one of them even after an earlier one fails, so one
+  run reports every failure: it ends by naming each failed part with its exit
+  status (`jskit verify: 2 of 3 parts failed: npm run lint (exit 1), npm run
+  test:client (exit 1). Nothing recorded.`) and exits with the first one's. A
+  part given as an object gets its `env` settings, and only it does; with
+  `"stopsTheRun": true` its failure ends the run there, for parts after it that
+  rely on what it makes.
 - `settings` names the settings whose values the check depends on, a trailing
   `*` taking every name it starts. A value that names a folder in a Git
   checkout counts as that checkout's tree, one that names a file as its
