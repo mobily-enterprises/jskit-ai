@@ -57,8 +57,10 @@ const PROMISE_SLEEP_END = /\s*;?\s*\}?\s*\)?/uy;
 // An awaited setTimeout, sleep, delay or pause, its own or an object's (timers.setTimeout), and wait: its own or node's
 // scheduler.wait, up to its delay. Another object's wait is that object's method, such as a fake clock's advance
 // (page.wait(60_000)), and an own wait is often a helper that waits for an event (wait("accept", intervene)), so its
-// delay counts only when it comes to a number.
+// delay counts only when it comes to a number. So does an object's sleep, delay or pause: helpers.sleep(50) waits, while
+// computers.sleep(computer) puts a computer to sleep.
 const AWAITED_SLEEP = /\bawait\s+((?:[A-Za-z_$][\w$]*\.)?(?:setTimeout|sleep|delay|pause)|(?:scheduler\.)?wait)\s*\(/gu;
+const OBJECT_SLEEP = /\.(?:sleep|delay|pause)$/u;
 // A delay's parts: a number, a name or an object's value (`timings.settle`), an operator or a bracket.
 const DELAY_PART = /\s*(?:(\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)|([A-Za-z_$][\w$]*(?:\s*\??\.\s*[A-Za-z_$][\w$]*)*)|([-+*/%()]))/uy;
 // A name a delay reads, not another's property (`timings`, not `settle`, in `timings.settle`).
@@ -234,7 +236,7 @@ function timedWaits(line) {
       PROMISE_SLEEP_END.lastIndex = call.end;
       const end = pattern === PROMISE_SLEEP && call.closed ? call.end + PROMISE_SLEEP_END.exec(line)[0].length : call.end;
       waits.push({ wait: line.slice(match.index, end).trimEnd(), column: match.index, delay: call.delay, delayColumn: call.start,
-        numberOnly: pattern === AWAITED_SLEEP && match[1] === "wait" });
+        numberOnly: pattern === AWAITED_SLEEP && (match[1] === "wait" || OBJECT_SLEEP.test(match[1])) });
     }
   }
   return waits.sort((left, right) => left.column - right.column);

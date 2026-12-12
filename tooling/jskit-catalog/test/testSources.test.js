@@ -256,7 +256,7 @@ test("a stand-in's latency marker on a later line excuses its wait in jskit chec
 
 // Mercbot's offlinePage test advances its page's fake clock with `await page.wait(60_000)`: a member call named wait is
 // some object's own method, while node's timers stay timers.
-test("test/fixed-sleep reads a member call named wait as the object's own method, but node's timers and named sleeps as waits", async () => {
+test("test/fixed-sleep reads a member call named wait, or a sleep, delay or pause given no number, as the object's own method, but node's timers as waits", async () => {
   await withProject({
     "package.json": { name: "clocks", private: true },
     "tests/server/clock.test.js": [
@@ -268,10 +268,17 @@ test("test/fixed-sleep reads a member call named wait as the object's own method
       "await utils.delay(20);",
       "await runner.pause(10);",
       "await wait(100);",
+      // Mercbot puts a bot's computer to sleep: an object's sleep, delay or pause waits only when given a number.
+      "await computers.sleep(computer);",
+      "await first.sleep(BOT);",
+      "await player.pause(track);",
+      "await queue.delay(job.id);",
+      "const SETTLE_MS = 40;",
+      "await helpers.sleep(SETTLE_MS);",
       ""
     ].join("\n")
   }, async (root) => {
-    assert.deepEqual(await findings(root), [3, 4, 5, 6, 7, 8].map((line) => `tests/server/clock.test.js:${line} test/fixed-sleep`));
+    assert.deepEqual(await findings(root), [3, 4, 5, 6, 7, 8, 14].map((line) => `tests/server/clock.test.js:${line} test/fixed-sleep`));
   });
 });
 

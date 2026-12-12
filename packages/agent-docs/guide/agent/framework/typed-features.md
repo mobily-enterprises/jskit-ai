@@ -1858,6 +1858,9 @@ timer. It does not report:
 - an own `wait(…)` whose delay does not come to a number, such as
   `wait("accept", intervene)` or `wait(event.type)`: an own `wait` is often
   a helper that waits for an event;
+- an object's `sleep(…)`, `delay(…)` or `pause(…)` whose delay does not come
+  to a number, such as `computers.sleep(computer)`: that object's own method,
+  where `helpers.sleep(50)` and `helpers.sleep(SETTLE_MS)` are reported;
 - a timer that is an element of `Promise.race([…])`, which bounds the wait
   for something else;
 - a poll's interval: a wait in a loop that re-reads its condition each round,
