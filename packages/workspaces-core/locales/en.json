@@ -11,6 +11,7 @@
         "creationDisabled": "Workspace creation is disabled for this tenancy mode.",
         "contextDisabled": "Workspace context is disabled.",
         "slugRequired": "workspaceSlug is required.",
+        "slugTaken": "The workspace address {slug} is taken.",
         "notFound": "Workspace not found.",
         "avatarUrlInvalid": "Workspace avatar URL must be a valid absolute URL (http:// or https://)."
       },

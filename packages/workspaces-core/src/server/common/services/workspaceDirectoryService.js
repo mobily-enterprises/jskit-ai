@@ -79,6 +79,18 @@ function createService({
   const resolvedTenancyMode = tenancyProfile.mode;
   const workspacePolicy = tenancyProfile.workspace;
 
+  /** A slug the caller asked for: taken (a deleted workspace's included), it is refused, never moved to a numbered one. */
+  async function ensureRequestedWorkspaceSlug(requestedSlug, options = {}) {
+    const slug = toSlugPart(requestedSlug);
+    if (!(await workspacesRepository.listSlugsIn([slug], options)).has(slug)) {
+      return slug;
+    }
+    throw new AppError(409, `The workspace address ${slug} is taken.`, {
+      code: "workspaces.workspace.slugTaken",
+      params: { slug }
+    });
+  }
+
   async function ensureUniqueWorkspaceSlug(baseSlug, options = {}) {
     const slugPart = toSlugPart(baseSlug);
     // The base, then base-2 to base-1000, read in one query however many are taken.
@@ -108,18 +120,21 @@ function createService({
    * the read and the insert, a transaction of its own answers the winner when it is the same owner's same kind of
    * workspace (a personal workspace made at two first sign-ins at once, a form sent twice), and otherwise runs again
    * under a new slug; inside the caller's transaction the duplicate fails the caller's transaction.
+   * A slug the caller asked for (`requested`) is taken as it is or refused: a taken one, or one another create takes
+   * meanwhile, fails with 409 `workspaces.workspace.slugTaken`.
    * @param {string} baseSlug
    * @param {{ name: string, isPersonal: boolean, avatarUrl: string }} payload The workspace, without its slug and owner.
    * @param {{ id: string }} owner The user who owns it.
    * @param {object} [options]
+   * @param {{ requested?: boolean }} [slugOptions]
    */
-  async function createOwnedWorkspace(baseSlug, payload, owner, options = {}) {
+  async function createOwnedWorkspace(baseSlug, payload, owner, options = {}, { requested = false } = {}) {
     // The slug while the workspace's own insert runs: a duplicate from a later write is not a lost slug.
     let insertingSlug = null;
     for (let attempt = 1; ; attempt += 1) {
       try {
         return await workspacesRepository.withTransaction(options, async (txOptions) => {
-          insertingSlug = await ensureUniqueWorkspaceSlug(baseSlug, txOptions);
+          insertingSlug = await (requested ? ensureRequestedWorkspaceSlug : ensureUniqueWorkspaceSlug)(baseSlug, txOptions);
           const workspace = await workspacesRepository.insert(
             { ...payload, slug: insertingSlug, ownerUserId: owner.id },
             txOptions
@@ -265,7 +280,8 @@ function createService({
         avatarUrl: ""
       },
       { ...user, id: normalizedUserId },
-      options
+      options,
+      { requested: Boolean(requestedSlug) }
     ));
   }
 

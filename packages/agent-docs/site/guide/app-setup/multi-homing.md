@@ -742,6 +742,13 @@ out of it. An existing personal workspace is not created again and does not call
 it, and a create that loses its slug to the same owner's identical create answers
 that workspace without calling it a second time.
 
+The `workspace.workspaces.create` action takes the `slug` the caller names as
+it is: when another workspace has it, a deleted one included, or another create
+takes it meanwhile, it refuses with 409 `workspaces.workspace.slugTaken`
+(`params: { slug }`) and creates nothing. Without one, the slug comes from the
+name, and a personal workspace's from its user; such a slug moves to the first
+free numbered one (`acme-2`) when taken.
+
 ### Compatibility and verification
 
 Since `@jskit-ai/workspaces-core@0.1.198`, transactional `createInvite` callers

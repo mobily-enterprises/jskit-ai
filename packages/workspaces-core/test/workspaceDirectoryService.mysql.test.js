@@ -108,8 +108,21 @@ test("createWorkspaceForAuthenticatedUser makes an owned workspace with a free s
   assert.deepEqual({ roleSid: owner.roleSid, status: owner.status }, { roleSid: "owner", status: "active" });
   assert.equal((await db.settings.findByWorkspaceId(created.value.id)).id, created.value.id);
 
-  const taken = await directory.createWorkspaceForAuthenticatedUser(user, { name: "Another", slug: "create-acme" });
-  assert.equal(taken.value.slug, "create-acme-2", "a taken requested slug moves to the first free numbered one");
+  // A slug the caller asked for is the address they chose: taken, it is refused, never moved to a numbered one.
+  await assert.rejects(directory.createWorkspaceForAuthenticatedUser(user, { name: "Another", slug: "create-acme" }), (error) => {
+    errorWith(409, "workspaces.workspace.slugTaken", "The workspace address create-acme is taken.")(error);
+    assert.deepEqual(error.params, { slug: "create-acme" });
+    return true;
+  });
+  assert.equal(await countWhere(db, "workspaces", { name: "Another" }), 0, "nothing is created");
+  // A deleted workspace keeps its slug.
+  const gone = await db.workspaces.insert({ slug: "create-gone", name: "Gone", ownerUserId: user.id });
+  await db.knex("workspaces").where({ id: gone.id }).update({ deleted_at: new Date() });
+  await assert.rejects(directory.createWorkspaceForAuthenticatedUser(user, { name: "Again", slug: "create-gone" }),
+    errorWith(409, "workspaces.workspace.slugTaken"));
+  // A slug made from the name still moves to the first free numbered one.
+  const named = await directory.createWorkspaceForAuthenticatedUser(user, { name: "Create Acme" });
+  assert.equal(named.value.slug, "create-acme-2", "a taken slug from the name moves to the first free numbered one");
   const fromName = await directory.createWorkspaceForAuthenticatedUser(user, { name: "Create Globex & Co!" });
   assert.equal(fromName.value.slug, "create-globex-co", "an omitted slug comes from the name");
 
