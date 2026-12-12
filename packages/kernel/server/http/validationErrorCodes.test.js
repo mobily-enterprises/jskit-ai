@@ -75,16 +75,16 @@ test("a body schema failure on a plain JSON route is a validation error with cod
     messageCode: "kernel.validation.schemaFailed",
     messageParams: {},
     fieldErrors: {
-      name: "Length must be at least 3 characters.",
+      name: "Use at least 3 characters.",
       age: "Value must be no more than 120."
     },
     details: {
       fieldErrors: {
-        name: "Length must be at least 3 characters.",
+        name: "Use at least 3 characters.",
         age: "Value must be no more than 120."
       },
       fieldErrorCodes: {
-        name: { code: "kernel.validation.field.minLength", params: { min: 3, actual: 2 } },
+        name: { code: "kernel.validation.field.minLength", params: { min: 3, actual: 2, count: 3 } },
         age: { code: "kernel.validation.field.maxValue", params: { max: 120, actual: 200 } }
       }
     }

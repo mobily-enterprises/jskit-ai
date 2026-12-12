@@ -28,8 +28,6 @@ test("each json-rest-schema error keeps its English and gains a kernel.validatio
     ["REQUIRED", "kernel.validation.field.required", { value: { type: "string", required: true } }, {}],
     ["TYPE_CAST_FAILED", "kernel.validation.field.typeCastFailed", { value: { type: "number" } }, { value: "abc" }],
     ["NOT_NULLABLE", "kernel.validation.field.notNullable", { value: { type: "string" } }, { value: null }],
-    ["MIN_LENGTH", "kernel.validation.field.minLength", { value: { type: "string", minLength: 3 } }, { value: "ab" }],
-    ["MAX_LENGTH", "kernel.validation.field.maxLength", { value: { type: "string", maxLength: 1 } }, { value: "ab" }],
     ["MIN_VALUE", "kernel.validation.field.minValue", { value: { type: "number", min: 5 } }, { value: 1 }],
     ["MAX_VALUE", "kernel.validation.field.maxValue", { value: { type: "number", max: 5 } }, { value: 9 }],
     ["PATTERN", "kernel.validation.field.pattern", { value: { type: "string", pattern: "^a$" } }, { value: "b" }],
@@ -54,6 +52,26 @@ test("each json-rest-schema error keeps its English and gains a kernel.validatio
     assert.deepEqual(error.fieldErrorCodes.value, { code, params: libraryError.params }, libraryCode);
     assert.deepEqual(error.details.fieldErrorCodes, error.fieldErrorCodes);
     assertCatalogRenders(error.fieldErrorCodes.value, error.fieldErrors.value);
+  }
+});
+
+test("a length limit reads as a sentence, one character or many, rendered from the catalog it is coded with", () => {
+  const cases = [
+    ["MIN_LENGTH", { minLength: 1 }, "", "kernel.validation.field.minLength", "Use at least 1 character."],
+    ["MIN_LENGTH", { minLength: 3 }, "ab", "kernel.validation.field.minLength", "Use at least 3 characters."],
+    ["MAX_LENGTH", { maxLength: 1 }, "ab", "kernel.validation.field.maxLength", "Use no more than 1 character."],
+    ["MAX_LENGTH", { maxLength: 4 }, "abcdef", "kernel.validation.field.maxLength", "Use no more than 4 characters."]
+  ];
+  for (const [libraryCode, limit, value, code, sentence] of cases) {
+    const schema = createSchema({ value: { type: "string", ...limit } });
+    const libraryError = schema.create({ value }).errors.value;
+    assert.equal(libraryError?.code, libraryCode);
+
+    const error = validationFailure({ schema, mode: "create" }, { value });
+    assert.equal(error.fieldErrors.value, sentence);
+    const count = limit.minLength ?? limit.maxLength;
+    assert.deepEqual(error.fieldErrorCodes.value, { code, params: { ...libraryError.params, count } });
+    assertCatalogRenders(error.fieldErrorCodes.value, sentence);
   }
 });
 
@@ -107,7 +125,7 @@ test("a field's messages override the English, and an override object gives it a
     isbn: "Use digits only."
   });
   assert.deepEqual(invalid.fieldErrorCodes, {
-    title: { code: "books.title.tooShort", params: { min: 3, actual: 2, field: "title" } },
+    title: { code: "books.title.tooShort", params: { min: 3, actual: 2, count: 3, field: "title" } },
     slug: { code: "books.slug.invalid", params: {} },
     isbn: { code: "books.isbn.invalid", params: { pattern: "^[0-9]+$" } }
   });

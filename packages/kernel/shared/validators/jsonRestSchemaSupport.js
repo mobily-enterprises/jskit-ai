@@ -1,15 +1,18 @@
+import english from "../../locales/en.json" with { type: "json" };
+import { catalogMessage, formatMessage, messageKeyForCode } from "../i18n/index.js";
 import { isRecord, normalizeObject, normalizeText } from "../support/normalize.js";
 
 const JSON_REST_SCHEMA_MODES = new Set(["create", "replace", "patch"]);
 // Each json-rest-schema error code: the field `messages` key that overrides its
 // English, and the code that English renders from. CUSTOM_VALIDATOR_FAILED has no
-// code because the validator writes its own sentence.
+// code because the validator writes its own sentence. A length limit's English is the
+// catalog's, chosen by `count` (its limit), so one character reads as one.
 const JSON_REST_SCHEMA_ERRORS = Object.freeze({
   REQUIRED: { messageKey: "required", code: "kernel.validation.field.required" },
   TYPE_CAST_FAILED: { messageKey: "default", code: "kernel.validation.field.typeCastFailed" },
   NOT_NULLABLE: { messageKey: "default", code: "kernel.validation.field.notNullable" },
-  MIN_LENGTH: { messageKey: "minLength", code: "kernel.validation.field.minLength" },
-  MAX_LENGTH: { messageKey: "maxLength", code: "kernel.validation.field.maxLength" },
+  MIN_LENGTH: { messageKey: "minLength", code: "kernel.validation.field.minLength", count: "min" },
+  MAX_LENGTH: { messageKey: "maxLength", code: "kernel.validation.field.maxLength", count: "max" },
   MIN_ITEMS: { messageKey: "minItems", code: "kernel.validation.field.minItems" },
   MAX_ITEMS: { messageKey: "maxItems", code: "kernel.validation.field.maxItems" },
   MIN_VALUE: { messageKey: "min", code: "kernel.validation.field.minValue" },
@@ -123,7 +126,8 @@ function resolveFieldMessageOverride(messages, key) {
 function resolveJsonRestSchemaFieldError(fieldName, entry, schemaDefinition = null) {
   const errorCode = normalizeText(entry?.code).toUpperCase();
   const known = JSON_REST_SCHEMA_ERRORS[errorCode] || {};
-  const issueParams = normalizeObject(entry?.params);
+  const libraryParams = normalizeObject(entry?.params);
+  const issueParams = known.count ? { ...libraryParams, count: libraryParams[known.count] } : libraryParams;
   const directMessages = resolveJsonRestSchemaFieldMessages(schemaDefinition, fieldName);
   const messages = errorCode === "FIELD_NOT_ALLOWED" && Object.keys(directMessages).length < 1
     ? resolveJsonRestSchemaParentFieldMessages(schemaDefinition, fieldName)
@@ -137,7 +141,9 @@ function resolveJsonRestSchemaFieldError(fieldName, entry, schemaDefinition = nu
       : { message: override.message };
   }
 
-  const libraryMessage = normalizeText(entry?.message);
+  const libraryMessage = known.count
+    ? formatMessage(catalogMessage(english, messageKeyForCode(known.code)), issueParams)
+    : normalizeText(entry?.message);
   if (libraryMessage) {
     return known.code ? { message: libraryMessage, code: known.code, params: issueParams } : { message: libraryMessage };
   }

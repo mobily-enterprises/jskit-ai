@@ -243,7 +243,7 @@ const title = page.getByRole("textbox", { name: "Title", exact: true });
 const save = page.getByRole("button", { name: "Save book", exact: true });
 await title.fill("");
 await save.click();
-await expect(page.getByText("Length must be at least 1 characters.", { exact: true })).toBeVisible();
+await expect(page.getByText("Use at least 1 character.", { exact: true })).toBeVisible();
 await expect(page).toHaveURL(/\/books\/new$/);
 
 await title.fill("A saved book");

@@ -35,7 +35,7 @@ function createEveryRowReads({ api, name, resource, jsonRest, readFields, contex
    * (pageLimits().requestRows); a system context, and the workspace and user
    * contexts it derives, read without one, holding every row in memory:
    * queryPages() reads them a page at a time. With `take`, it answers the first
-   * `take` of them in that order and reads no further (see takeRows), in a request
+   * `take` of them in that order and reads one row more a page (see takeRows), in a request
    * too, where `take` is the bound instead of the request row limit.
    * @param {{ filters?: object, sort?: string | string[], include?: string | string[], fields?: string[] | object, take?: number }} [params]
    * @param {{ context?: object | null, trx?: object | null }} [options]
@@ -76,9 +76,10 @@ function createEveryRowReads({ api, name, resource, jsonRest, readFields, contex
 
   /**
    * queryAll() with `take`: the first `take` records the filters match, in id order (or `sort`), read in pages of at
-   * most pageLimits().server rows, the last page no larger than the rows still wanted, so nothing past the `take`-th
-   * row is read. `take` bounds the read, so a request reads past the request row limit when it names more, and never
-   * throws RowLimitError: name a bound the work can hold. The pages after the first are reported as queryPages()
+   * most pageLimits().server rows, the last page no larger than the rows still wanted. Each page's statement asks for
+   * one row more than the page, which json-rest-api reads to tell whether more follow and never answers: a `take` of
+   * 20 in one page reads 21 rows and answers 20. `take` bounds the read, so a request reads past the request row limit
+   * when it names more, and never throws RowLimitError: name a bound the work can hold. The pages after the first are reported as queryPages()
    * reports its own, so expectFlatQueries() allows them.
    * @param {{ filters?: object, sort?: string | string[], include?: string | string[], fields?: string[] | object }} params
    * @param {unknown} take
