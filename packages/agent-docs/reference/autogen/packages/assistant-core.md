@@ -851,6 +851,7 @@ Exports
 - `codexAppServerLivenessTimeoutMs(options = {})`
 - `codexAppServerProcessCommandHash({ codexArgs = [], codexCommand = "", executionMode = "", processCwd = "", runtimeDir = "" } = {})`
 - `codexCommandHookDefinition(command)`
+- `codexReadHookDefinition(command)`
 - `CODEX_APP_SERVER_EXECUTION_MODES`
 - `CODEX_APP_SERVER_METADATA_SCHEMA_VERSION`
 - `CODEX_APP_SERVER_PROVIDER_ID`
