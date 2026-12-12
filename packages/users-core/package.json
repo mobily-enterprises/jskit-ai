@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/users-core",
-  "version": "0.2.114",
+  "version": "0.2.115",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -217,9 +217,9 @@
   },
   "peerDependencies": {
     "@jskit-ai/auth-core": "0.2.68",
-    "@jskit-ai/database-runtime": "0.1.316",
+    "@jskit-ai/database-runtime": "0.1.317",
     "@jskit-ai/http-runtime": "0.2.59",
     "@jskit-ai/kernel": "0.2.56",
-    "@jskit-ai/resource-runtime": "0.2.85"
+    "@jskit-ai/resource-runtime": "0.2.86"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/realtime",
-  "version": "0.2.102",
+  "version": "0.2.103",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -24,7 +24,7 @@
     "socket.io-client": "^4.8.3"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.316",
+    "@jskit-ai/database-runtime": "0.1.317",
     "@jskit-ai/kernel": "0.2.56",
     "vue": "^3.5.13"
   },
