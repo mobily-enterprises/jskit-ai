@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/agent-docs",
-  "version": "0.1.446",
+  "version": "0.1.447",
   "description": "Distributed JSKIT agent references, prompts, guides, and generated reference maps.",
   "repository": {
     "type": "git",

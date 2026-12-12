@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-oidc-core",
-  "version": "0.2.119",
+  "version": "0.2.120",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -20,8 +20,8 @@
     "openid-client": "6.8.8"
   },
   "devDependencies": {
-    "@jskit-ai/auth-provider-local-core": "0.2.79",
-    "@jskit-ai/auth-web": "0.2.106",
+    "@jskit-ai/auth-provider-local-core": "0.2.80",
+    "@jskit-ai/auth-web": "0.2.107",
     "oidc-provider": "9.12.2"
   },
   "description": "Sign in through any OpenID Connect issuer: self-registration or a static client, app-owned sessions, and back-channel logout.",
@@ -96,8 +96,8 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.67",
-    "@jskit-ai/database-runtime": "0.1.314",
-    "@jskit-ai/kernel": "0.2.55"
+    "@jskit-ai/auth-core": "0.2.68",
+    "@jskit-ai/database-runtime": "0.1.315",
+    "@jskit-ai/kernel": "0.2.56"
   }
 }

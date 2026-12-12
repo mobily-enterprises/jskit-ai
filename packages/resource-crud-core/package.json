@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/resource-crud-core",
-  "version": "0.1.249",
+  "version": "0.1.250",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -14,7 +14,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.246"
+    "@jskit-ai/resource-core": "0.1.247"
   },
   "description": "CRUD contracts on table resources, with their field, lookup, filter, and namespace support.",
   "repository": {
@@ -40,6 +40,6 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.55"
+    "@jskit-ai/kernel": "0.2.56"
   }
 }

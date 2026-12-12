@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-core",
-  "version": "0.2.67",
+  "version": "0.2.68",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -154,6 +154,6 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.55"
+    "@jskit-ai/kernel": "0.2.56"
   }
 }
