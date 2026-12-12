@@ -56,10 +56,14 @@ const MYSQL_GENERATED_COLUMN = /\b(?:VIRTUAL|STORED|PERSISTENT) GENERATED\b/iu;
 // A SHOW CREATE TABLE's AUTO_INCREMENT counter, the next id the table gives: shown only past 1.
 const MYSQL_COUNTER = / AUTO_INCREMENT=(\d+)/u;
 // The tables of a database keyed by one auto-increment column, with that column, that no trigger is on.
+// Each subquery names the schema as a constant, as the outer read does (the same value three times): MariaDB narrows an
+// information_schema read to one database only by a constant, TRIGGERS only by EVENT_OBJECT_SCHEMA (a trigger lives in
+// its table's schema), and a schema compared to the outer row's reads STATISTICS and TRIGGERS for every database on the
+// server (80 s a restore on a server with many databases, under a second with constants).
 const MYSQL_AUTO_INCREMENT_KEYS = "SELECT c.TABLE_NAME AS name, c.COLUMN_NAME AS keyColumn FROM information_schema.COLUMNS c WHERE " +
   "c.TABLE_SCHEMA = ? AND c.COLUMN_KEY = 'PRI' AND c.EXTRA LIKE '%auto_increment%' AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS s " +
-  "WHERE s.TABLE_SCHEMA = c.TABLE_SCHEMA AND s.TABLE_NAME = c.TABLE_NAME AND s.INDEX_NAME = 'PRIMARY' AND s.COLUMN_NAME <> c.COLUMN_NAME) " +
-  "AND NOT EXISTS (SELECT 1 FROM information_schema.TRIGGERS t WHERE t.TRIGGER_SCHEMA = c.TABLE_SCHEMA AND t.EVENT_OBJECT_TABLE = c.TABLE_NAME)";
+  "WHERE s.TABLE_SCHEMA = ? AND s.TABLE_NAME = c.TABLE_NAME AND s.INDEX_NAME = 'PRIMARY' AND s.COLUMN_NAME <> c.COLUMN_NAME) " +
+  "AND NOT EXISTS (SELECT 1 FROM information_schema.TRIGGERS t WHERE t.EVENT_OBJECT_SCHEMA = ? AND t.EVENT_OBJECT_TABLE = c.TABLE_NAME)";
 // The date and time columns whose values a PostgreSQL build can take from the clock, and how the bounds of a build's
 // window, in seconds since the epoch, read as each: in the session's time zone, as now() is stored in them, and for a
 // column without a zone also as this process's wall clock (localWallClock()), as a JavaScript Date written to it is.
@@ -336,7 +340,7 @@ const mysql = {
    */
   async deleteAddedRows(knex, database, names, snapshot) {
     const captured = new Map(snapshot.definitions.map((definition) => [definition.name, definition]));
-    const [keys] = await knex.raw(MYSQL_AUTO_INCREMENT_KEYS, [database]);
+    const [keys] = await knex.raw(MYSQL_AUTO_INCREMENT_KEYS, [database, database, database]);
     const added = [];
     for (const { name, keyColumn } of keys.filter((key) => names.includes(key.name) && captured.has(key.name))) {
       const { create } = captured.get(name);
@@ -755,6 +759,7 @@ function postgresCopyStrategy({ version, fsync }) {
 
 export {
   DIALECTS,
+  MYSQL_AUTO_INCREMENT_KEYS,
   POSTGRES_INSUFFICIENT_PRIVILEGE,
   POSTGRES_MAINTENANCE_DATABASE,
   dialectOf,

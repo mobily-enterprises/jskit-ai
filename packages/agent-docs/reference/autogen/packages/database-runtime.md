@@ -168,6 +168,7 @@ Local functions
 ### `src/server/testDatabaseSnapshots.js`
 Exports
 - `DIALECTS`
+- `MYSQL_AUTO_INCREMENT_KEYS`
 - `POSTGRES_INSUFFICIENT_PRIVILEGE`
 - `POSTGRES_MAINTENANCE_DATABASE`
 - `dialectOf(knexConfig)`
