@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/connectors-web",
-  "version": "0.2.90",
+  "version": "0.2.91",
   "description": "Shared Vue fields for portable application integration configuration.",
   "repository": {
     "type": "git",
@@ -20,7 +20,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/connectors-core": "0.2.90"
+    "@jskit-ai/connectors-core": "0.2.91"
   },
   "peerDependencies": {
     "@jskit-ai/kernel": "0.2.56",
