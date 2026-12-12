@@ -6,9 +6,10 @@ const RAW_METHODS = new Set(["raw", "whereRaw", "orWhereRaw", "havingRaw", "orde
 // A Knex placeholder: ? for a value, ?? for an identifier. \? is a question mark.
 const PLACEHOLDER = /(?<!\\)\?/u;
 // A statement's or a subquery's words. Raw SQL is an expression inside a scoped query, so a statement or a subquery in it
-// would reach rows outside the scope. The FROM inside EXTRACT, TRIM, SUBSTRING, OVERLAY and POSITION is an expression's.
+// would reach rows outside the scope. The FROM inside EXTRACT, TRIM, SUBSTRING, OVERLAY and POSITION is an expression's,
+// and so is the one ending IS [NOT] DISTINCT FROM, a comparison.
 const STATEMENT_WORD = /\b(?:FROM|JOIN|INTO|UPDATE|DELETE|INSERT)\b/iu;
-const FROM_FUNCTION = /\b(?:EXTRACT|TRIM|SUBSTRING|OVERLAY|POSITION)\s*\([^()]*\)/giu;
+const EXPRESSION_FROM = /\b(?:EXTRACT|TRIM|SUBSTRING|OVERLAY|POSITION)\s*\([^()]*\)|\bDISTINCT\s+FROM\b/giu;
 
 // The SQL method a call names: a Knex method (`query.whereRaw(...)`, `handle.raw(...)`), or `raw(...)` itself, which a
 // query field's select destructures from what it receives (`select({ raw, column })`).
@@ -53,7 +54,7 @@ const sqlLiteral = Object.freeze({
         } else if (!bindings && PLACEHOLDER.test(text)) {
           context.report({ node: sql, messageId: "noBindings", data: { method: method.name } });
         } else {
-          const word = onKnex ? undefined : text.replace(FROM_FUNCTION, "").match(STATEMENT_WORD)?.[0];
+          const word = onKnex ? undefined : text.replace(EXPRESSION_FROM, "").match(STATEMENT_WORD)?.[0];
           if (word) {
             context.report({ node: sql, messageId: "statement", data: { method: method.name, word: word.toUpperCase() } });
           }
