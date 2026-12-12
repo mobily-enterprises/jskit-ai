@@ -98,6 +98,22 @@ test("on PostgreSQL claimTestDatabaseCopy() gives a file two more databases hold
   assert.deepEqual(rows, []);
 });
 
+test("on PostgreSQL claimTestDatabaseCopy() with empty: true gives a database with no tables, dropped in the test's teardown", {
+  skip: SKIP
+}, async (context) => {
+  const { admin, fileEnvironment } = await runFile(context, "empty1");
+  const scratch = teardown();
+  const { database, knex: db } = await claimTestDatabaseCopy(scratch.context, { environment: fileEnvironment, empty: true });
+  try {
+    const { rows } = await db.raw("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+    assert.deepEqual(rows, [], "an empty claim restores nothing");
+  } finally {
+    await scratch.run();
+  }
+  const { rows } = await admin.raw("SELECT datname FROM pg_database WHERE datname = ?", [database]);
+  assert.deepEqual(rows, []);
+});
+
 test("on PostgreSQL claimTestDatabaseCopy() outside a jskit test --databases run fails, naming the command", { skip: SKIP }, async () => {
   const scratch = teardown();
   await assert.rejects(claimTestDatabaseCopy(scratch.context, { environment: { ...process.env, JSKIT_TEST_DATABASE_SETTINGS: "" } }),

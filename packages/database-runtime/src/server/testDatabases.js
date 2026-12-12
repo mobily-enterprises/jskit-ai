@@ -610,30 +610,34 @@ function runSettings(environment, use) {
  * own TEST_DB_NAME copy (a second tenant, a second server): one of the run's designated database's 26 lettered copies,
  * `<name>_a` to `_z`, that no other test holds, claimed under a lock on the database server held for as long as the
  * test runs (createPackageTestKnex() claims the same copies on MySQL and MariaDB, under the same locks), and restored
- * from the run's snapshot, rows included. Each call claims another. The test's teardown destroys the Knex and drops the
- * copy, whether the test passed or failed. Outside such a run it fails, naming the command.
+ * from the run's snapshot, rows included; with `empty: true` it is left empty, for a test that only needs another
+ * database on the server, so neither its claim nor its drop pays for the snapshot's tables. Each call claims another.
+ * The test's teardown destroys the Knex and drops the copy, whether the test passed or failed. Outside such a run it
+ * fails, naming the command.
  * @param {{ after(cleanup: () => unknown): unknown }} context The test's context (node:test's `t`).
- * @param {{ environment: import("@jskit-ai/kernel/server/types").RuntimeEnv }} options The file's environment, such as
- *   `process.env`.
+ * @param {{ environment: import("@jskit-ai/kernel/server/types").RuntimeEnv, empty?: boolean }} options The file's
+ *   environment, such as `process.env`, and whether the copy stays empty.
  * @returns {Promise<{ database: string, knex: import("knex").Knex }>}
  */
-async function claimTestDatabaseCopy(context, { environment }) {
+async function claimTestDatabaseCopy(context, { environment, empty = false }) {
   const { databases, snapshot, knexConfig } = runSettings(environment, "claimTestDatabaseCopy() copies");
   const knexFactory = loadKnexFactory();
   if (knexConfig.client !== "pg") {
+    // A claimed copy is created empty; filling it restores the snapshot.
+    const fill = empty ? undefined : (database) => restoreTestDatabase(knexConfig, database, snapshot, databases.length);
     const knex = await createMysqlPackageTestKnex(context, { knexFactory, environment, testDatabase: databases[0],
-      pool: PACKAGE_TEST_POOL, fill: (database) => restoreTestDatabase(knexConfig, database, snapshot, databases.length) });
+      pool: PACKAGE_TEST_POOL, fill });
     return { database: knex.client.config.connection.database, knex };
   }
-  return claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base: databases[0] });
+  return claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base: databases[0], empty });
 }
 
 /**
  * claimTestDatabaseCopy() on PostgreSQL: the first lettered copy of `base` whose advisory lock no other session holds,
  * the lock held by a session of its own on the maintenance database for as long as the test runs, recreated from the
- * snapshot database.
+ * snapshot database, or created empty.
  */
-async function claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base }) {
+async function claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base, empty }) {
   const admin = knexFactory({ client: "pg", connection: { ...knexConfig.connection, database: POSTGRES_MAINTENANCE_DATABASE },
     pool: { min: 0, max: 1 } });
   let session;
@@ -676,7 +680,12 @@ async function claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, b
       await giveUp();
     }
   });
-  await restoreTestDatabase(knexConfig, database, snapshot);
+  if (empty) {
+    await on("DROP DATABASE IF EXISTS ??", [database]);
+    await on("CREATE DATABASE ??", [database]);
+  } else {
+    await restoreTestDatabase(knexConfig, database, snapshot);
+  }
   knex = knexFactory({ client: "pg", connection: { ...knexConfig.connection, database },
     pool: { ...resolveKnexPool("pg"), ...PACKAGE_TEST_POOL } });
   return { database, knex };

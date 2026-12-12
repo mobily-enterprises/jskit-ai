@@ -617,8 +617,11 @@ the application's `knexfile.js`:
   `@jskit-ai/database-runtime/server/testDatabases`): one of the same 26
   lettered copies, under the same lock on the database server, restored from
   the run's snapshot. Each call claims another; the test's teardown drops each,
-  passed or failed. It needs a `jskit test --databases` run, and fails outside
-  one, naming it. Never build slots of your own in a global setup.
+  passed or failed. A test that only needs another database on the server
+  (to hold a transaction or a lock there) passes `empty: true`: the copy is
+  left empty, so neither the claim nor the drop pays for the snapshot's tables.
+  It needs a `jskit test --databases` run, and fails outside one, naming it.
+  Never build slots of your own in a global setup.
 - A test that runs migrations up or down, or otherwise changes the tables,
   leaves its database dirty: its tables or migration ledger differ from the
   snapshot's. The harness restores the snapshot before another test file uses

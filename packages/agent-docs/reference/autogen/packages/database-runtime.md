@@ -139,7 +139,7 @@ Exports
 - `RUN_SETTINGS_FILE`
 - `RUN_SETTINGS_VARIABLE`
 - `TestDatabaseMissingError`
-- `claimTestDatabaseCopy(context, { environment })`
+- `claimTestDatabaseCopy(context, { environment, empty = false })`
 - `countQueries(knex, work)`
 - `createPackageTestKnex(context, { environment })`
 - `countRuntimeQueries(work)`
@@ -163,7 +163,7 @@ Local functions
 - `recordStatements(listen, work)`
 - `dropPackageTestData(knex, admin, statement, name)`
 - `runSettings(environment, use)`
-- `claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base })`
+- `claimPostgresCopy(context, { knexFactory, knexConfig, snapshot, base, empty })`
 
 ### `src/server/testDatabaseSnapshots.js`
 Exports
