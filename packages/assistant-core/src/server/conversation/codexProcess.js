@@ -545,3 +545,12 @@ export function codexCommandHookDefinition(command) {
   return [{ matcher: "^Bash$", hooks: [{ type: "command", command, timeout: 30 }] }];
 }
 
+/**
+ * The host's PostToolUse hook: every shell command, a helper agent's too, with what it printed, for the host to record
+ * (a host proving which files its agents read).
+ * @param {string} command
+ */
+export function codexReadHookDefinition(command) {
+  return [{ matcher: "^Bash$", hooks: [{ type: "command", command, timeout: 30 }] }];
+}
+

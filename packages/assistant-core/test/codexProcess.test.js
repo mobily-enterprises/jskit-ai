@@ -90,6 +90,19 @@ test("main and helper app-servers start with plugin and app background work off"
   }
 });
 
+test("a host's read hook is the main app-server's PostToolUse hook on shell commands, with hooks on; none without one", async (t) => {
+  const request = await launchRequest(t, { commandHookCommand: "node /host/hook.js", readHookCommand: "node /host/hook.js codex" });
+  const codexArgs = request.args.slice(request.args.indexOf("app-server"));
+  assert.ok(codexArgs.includes("features.hooks=true"));
+  const flag = codexArgs.find((arg) => arg.startsWith("hooks.PostToolUse="));
+  assert.equal(codexArgs[codexArgs.indexOf(flag) - 1], "-c");
+  assert.match(flag, /^hooks\.PostToolUse=\[\{matcher="\^Bash\$",hooks=\[\{type="command",command="node \/host\/hook\.js codex",timeout=30\}\]\}\]$/u);
+  const none = await launchRequest(t, { commandHookCommand: "node /host/hook.js" });
+  assert.equal(none.args.find((arg) => arg.startsWith("hooks.PostToolUse=")), undefined);
+  const helper = await launchRequest(t, { readHookCommand: "node /host/hook.js codex" }, "helper");
+  assert.equal(helper.args.find((arg) => arg.startsWith("hooks.PostToolUse=")), undefined);
+});
+
 test("a helper app-server starts with the catalogue its start exports from the binary's bundled models, in its own home", async (t) => {
   const { request, error, runtimeDir, calls, launchCatalogue } = await startRecorded(t, {}, "helper");
   assert.match(error?.message ?? "", /recorded launch/);

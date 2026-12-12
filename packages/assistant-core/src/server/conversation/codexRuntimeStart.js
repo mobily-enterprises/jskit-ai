@@ -16,7 +16,7 @@ import {
   codexAppServerCredentialHome, codexAppServerExecutionMode, codexAppServerHelperCommandBaseEnv,
   codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, codexAppServerLogPath, codexAppServerProcessCommandHash,
   codexAppServerProcessCwd, codexAppServerProjectTrustOverride, codexAppServerSocketPath, codexAppServerSocketPathBytes,
-  codexAppServerSocketPathTooLong, codexAppServerTerminalEnvHash, codexAppServerUnixEndpoint, codexCommandHookDefinition,
+  codexAppServerSocketPathTooLong, codexAppServerTerminalEnvHash, codexAppServerUnixEndpoint, codexCommandHookDefinition, codexReadHookDefinition,
   codexHistoryAdapterUrlIsValid, ensureWritablePrivateDirectory, fileExists, normalizeCodexAppServerTerminalEnv,
   stableHash, tailTextFile
 } from "./codexProcess.js";
@@ -54,6 +54,7 @@ export function createCodexAppServerProcessStart({
 }) {
   const {
     commandHookCommand,
+    readHookCommand,
     errorPrefix,
     modelCatalogEnvironmentName,
     processLabel,
@@ -253,8 +254,10 @@ export function createCodexAppServerProcessStart({
         "-c",
         'sandbox_mode="danger-full-access"',
         "-c",
-        `features.hooks=${Boolean(commandHookCommand)}`,
-        ...(commandHookCommand ? ["-c", codexAppServerSessionCommandHookConfig()] : [])
+        `features.hooks=${Boolean(commandHookCommand || readHookCommand)}`,
+        ...(commandHookCommand ? ["-c", codexAppServerSessionCommandHookConfig()] : []),
+        // Trusted with the command hook: every enabled session-flags hook's hash (codexAppServerProjectHookTrustConfig).
+        ...(readHookCommand ? ["-c", `hooks.PostToolUse=${tomlInlineValue(codexReadHookDefinition(readHookCommand))}`] : [])
       ]),
       "-c",
       "check_for_update_on_startup=false",

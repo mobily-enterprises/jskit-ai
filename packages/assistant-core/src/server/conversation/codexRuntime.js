@@ -43,6 +43,7 @@ import { createConversationProcessIdentity } from "./processIdentity.js";
  * What the process start reads from the runtime configuration.
  * @typedef {object} CodexRuntimeSettings
  * @property {string | undefined} commandHookCommand
+ * @property {string | undefined} readHookCommand the host's PostToolUse hook command, given every shell command's output
  * @property {string} errorPrefix
  * @property {string} modelCatalogEnvironmentName
  * @property {string} processLabel
@@ -106,6 +107,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
   const {
     clientInfo = { name: "jskit", title: "JSKIT", version: "0.1.0" },
     commandHookCommand,
+    readHookCommand,
     errorPrefix = "",
     modelCatalogEnvironmentName = CODEX_APP_SERVER_DEFAULT_ENVIRONMENT.modelCatalogSource,
     processLabel = "jskit-codex-app-server",
@@ -130,6 +132,7 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
     waitForCodexAppServer,
     settings: {
       commandHookCommand,
+      readHookCommand,
       errorPrefix,
       modelCatalogEnvironmentName,
       processLabel,
