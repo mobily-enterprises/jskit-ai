@@ -9,7 +9,7 @@
 //   length. Its label, a table of its own, names its key, the server's version, the second its build's clock was
 //   stopped at, its migrations and each table's definition, columns and checksum;
 // - PostgreSQL: a prepared database, `<name>_snapshot`, that every copy is created from with
-//   CREATE DATABASE ... TEMPLATE (STRATEGY FILE_COPY from PostgreSQL 15).
+//   CREATE DATABASE ... TEMPLATE (STRATEGY FILE_COPY from PostgreSQL 15 on a server with fsync off).
 //
 // Either lives on the database server, where `npm ci` cannot remove it, one for each test database, replaced when its
 // key changes.
@@ -37,8 +37,13 @@ const MYSQL_LABEL_TABLE = "jskit_test_snapshot";
 const MYSQL_RESTORE_LOCK_SECONDS = 600;
 const MYSQL_ACCESS_DENIED = new Set(["ER_DBACCESS_DENIED_ERROR", "ER_ACCESS_DENIED_ERROR", "ER_SPECIFIC_ACCESS_DENIED_ERROR"]);
 const POSTGRES_INSUFFICIENT_PRIVILEGE = "42501";
-// PostgreSQL 15 and later copy a template file by file (STRATEGY FILE_COPY) instead of through the write-ahead log, the
-// default there: about half the time per copy of a test schema, and less again with copies made at once.
+// PostgreSQL 15 and later can copy a template file by file (STRATEGY FILE_COPY) instead of through the write-ahead log
+// (WAL_LOG, the default there). FILE_COPY checkpoints the server and flushes every file it copies, so it is the faster
+// copy only where the server skips its disk flushes (fsync off). Measured on PostgreSQL 18.6 with a 42 MB template,
+// six copies one after another and four at once: with fsync off, FILE_COPY took 1.7 s and 0.4 s where WAL_LOG took
+// 2.9 s and 0.7 s (ZFS), 1.9 s and 0.6 s where WAL_LOG took 3.3 s and 1.3 s (ext4); with fsync on, FILE_COPY took
+// 30 to 33 s and 4.4 s where WAL_LOG took 3.5 to 4.0 s and 0.8 s (ZFS), 3.0 to 4.2 s and 0.8 s where WAL_LOG took
+// 2.8 to 4.3 s and 2.0 s (ext4).
 const POSTGRES_FILE_COPY_VERSION = 150000;
 // MySQL values read as text, as a failed migration history proof shows the rows that differ.
 const MYSQL_TEXT_CONNECTION = Object.freeze({
@@ -690,9 +695,9 @@ const postgres = {
     return postgres.maintenance(knexConfig, async (knex) => {
       try {
         await knex.raw("DROP DATABASE IF EXISTS ??", [database]);
-        const { rows: [{ server_version_num: version }] } = await knex.raw("SHOW server_version_num");
-        const strategy = Number(version) >= POSTGRES_FILE_COPY_VERSION ? " STRATEGY FILE_COPY" : "";
-        await knex.raw(`CREATE DATABASE ?? TEMPLATE ??${strategy}`, [database, snapshot.database]);
+        const { rows: [server] } = await knex.raw(
+          "SELECT current_setting('server_version_num') AS version, current_setting('fsync') AS fsync");
+        await knex.raw(`CREATE DATABASE ?? TEMPLATE ??${postgresCopyStrategy(server)}`, [database, snapshot.database]);
         return snapshot.tables;
       } catch (error) {
         if (error.code === POSTGRES_INSUFFICIENT_PRIVILEGE) return null;
@@ -739,6 +744,15 @@ function dialectOf(knexConfig) {
   return dialect;
 }
 
+/**
+ * The STRATEGY clause a copy of a PostgreSQL template takes: FILE_COPY where the server skips its disk flushes, else
+ * the server's default (see POSTGRES_FILE_COPY_VERSION).
+ * @param {{ version: string | number, fsync: string }} server
+ */
+function postgresCopyStrategy({ version, fsync }) {
+  return Number(version) >= POSTGRES_FILE_COPY_VERSION && fsync === "off" ? " STRATEGY FILE_COPY" : "";
+}
+
 export {
   DIALECTS,
   POSTGRES_INSUFFICIENT_PRIVILEGE,
@@ -746,6 +760,7 @@ export {
   dialectOf,
   fillConnections,
   ledgerOf,
+  postgresCopyStrategy,
   rowDifference,
   settleAll,
   withKnex

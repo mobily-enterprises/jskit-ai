@@ -173,6 +173,7 @@ Exports
 - `dialectOf(knexConfig)`
 - `fillConnections(databasesAtOnce = 1)`
 - `ledgerOf(knexConfig)`
+- `postgresCopyStrategy({ version, fsync })`
 - `rowDifference(table, built, captured)`
 - `settleAll(promises)`
 - `withKnex(knexConfig, database, use, connectionOptions)`

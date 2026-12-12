@@ -13,7 +13,7 @@
 // - MySQL and MariaDB: a prepared database, `<name>_0`, whose tables each copy's are made from on the server (SHOW
 //   CREATE TABLE, then INSERT ... SELECT); a restore replaces only the tables that differ from it;
 // - PostgreSQL: a prepared database, `<name>_snapshot`, that every copy is created from with
-//   CREATE DATABASE ... TEMPLATE (STRATEGY FILE_COPY from PostgreSQL 15).
+//   CREATE DATABASE ... TEMPLATE (STRATEGY FILE_COPY from PostgreSQL 15 on a server with fsync off).
 //
 // Either stays on the database server between runs, so `npm ci`, which empties node_modules, keeps it. So do the
 // designated database and its copies: the next run restores each one it takes, on MySQL and MariaDB replacing only the

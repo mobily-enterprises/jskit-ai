@@ -567,7 +567,11 @@ the application's `knexfile.js`:
   definition and the `CHECKSUM TABLE` a copy is compared with. On PostgreSQL
   it is the database `<TEST_DB_NAME>_snapshot`, which `CREATE DATABASE <name>
   TEMPLATE <snapshot>` copies while nothing is connected to it (the user needs
-  `CREATEDB`), file by file (`STRATEGY FILE_COPY`) from PostgreSQL 15. Its key
+  `CREATEDB`). From PostgreSQL 15, on a server with `fsync` off, it copies
+  file by file (`STRATEGY FILE_COPY`), the faster copy there; with `fsync` on
+  it keeps the server's default (`WAL_LOG`), since `FILE_COPY` checkpoints the
+  server and flushes every file it copies, which made each copy up to eight
+  times slower. Its key
   is a digest of the dialect, of the name and contents of every migration file
   that the application's `migrations/` and its installed packages supply, and
   of `package-lock.json`, since an upgraded package can change a helper its
