@@ -158,3 +158,19 @@ test("a withdrawn draft's line opens, is readable in light and dark at phone and
     }
   }
 });
+
+test("a question's answer fields turn the browser's autofill off and carry a name nothing has saved", options, async ({ browser, vite }) => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await page.goto(`${vite.baseURL}/?questions=1`);
+  // Without them the select is an ordinary <input> Chrome offers its saved form values on, over the answer list.
+  const fields = page.locator(".assistant-questions__question-field input:not([type=hidden])");
+  await expect(fields).toHaveCount(2);
+  // Chrome keys saved values on the input's name, else its id: Vuetify's select names only its hidden input, so the
+  // visible one goes by its id.
+  const attributes = await fields.evaluateAll((inputs) => inputs.map((input) =>
+    [input.getAttribute("autocomplete"), input.getAttribute("name") || input.id]));
+  assert.deepEqual(attributes.map(([autocomplete]) => autocomplete), ["off", "off"]);
+  for (const [, name] of attributes) assert.match(String(name), /^assistant-answer-/u);
+  assert.notEqual(attributes[0][1], attributes[1][1]);
+  await page.close();
+});

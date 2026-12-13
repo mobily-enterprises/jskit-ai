@@ -9,6 +9,7 @@ import App from "./App.vue";
 import ConversationFixture from "./ConversationFixture.vue";
 import ProgressFixture from "./ProgressFixture.vue";
 import DeliveryFixture from "./DeliveryFixture.vue";
+import QuestionsFixture from "./QuestionsFixture.vue";
 
 const query = new URLSearchParams(location.search);
 const material = createMaterialVuetifyOptions();
@@ -22,6 +23,6 @@ const vuetify = createVuetify({
   }
 });
 
-createApp(query.has("delivery") ? DeliveryFixture : query.has("progress") ? ProgressFixture : query.has("conversation") ? ConversationFixture : App)
+createApp(query.has("questions") ? QuestionsFixture : query.has("delivery") ? DeliveryFixture : query.has("progress") ? ProgressFixture : query.has("conversation") ? ConversationFixture : App)
   .use(vuetify)
   .mount("#app");

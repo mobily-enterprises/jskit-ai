@@ -2657,6 +2657,10 @@ Exports
 Local functions
 - `append(role)`
 
+### `fixtures/responsive-assistant/QuestionsFixture.vue`
+Exports
+- None
+
 ### `fixtures/responsive-assistant/vite.config.mjs`
 Exports
 - None

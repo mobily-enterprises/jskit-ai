@@ -35,11 +35,14 @@ const emit = defineEmits(["dismiss"]);
       :key="question.name"
       class="assistant-questions__question-field"
     >
+      <!-- Chrome offers its saved form values on a field it takes for a form's: autocomplete off, and a name no form has
+        saved values under, keep that list off the answers. -->
       <!-- readable-check: allow selection-field - data: the choices arrive with the assistant question they answer, so nothing loads -->
       <v-select
         v-if="question.choices.length"
         :model-value="answers[question.name]"
         @update:model-value="answers = { ...answers, [question.name]: $event }"
+        autocomplete="off"
         class="assistant-questions__question-select"
         density="compact"
         hide-details="auto"
@@ -47,6 +50,8 @@ const emit = defineEmits(["dismiss"]);
         item-value="value"
         :items="selectItems[question.name] || question.choices"
         :label="t('jskit.assistant.questions.fieldLabel', { number: question.number, label: question.label })"
+        :id="`assistant-answer-${question.name}`"
+        :name="`assistant-answer-${question.name}`"
         :title="question.label"
         variant="outlined"
       />
@@ -58,6 +63,8 @@ const emit = defineEmits(["dismiss"]);
         density="compact"
         hide-details="auto"
         :label="t('jskit.assistant.questions.fieldLabel', { number: question.number, label: question.label })"
+        :id="`assistant-answer-${question.name}`"
+        :name="`assistant-answer-${question.name}`"
         :title="question.label"
         variant="outlined"
       />
