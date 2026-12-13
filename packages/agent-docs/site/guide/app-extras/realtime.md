@@ -245,10 +245,11 @@ page's socket sends its cookies as before.
 
 Whatever runs in front of the application, a proxy, load balancer or edge,
 must pass WebSocket upgrades on `/socket.io`; the realtime package's Vite
-development proxy does (`ws: true`). Where a network blocks WebSockets,
-realtime stays disconnected and Socket.IO keeps retrying with its backoff, by
-default at most five seconds apart; pages and API calls work as before,
-without live updates.
+development proxy does (`ws: true`). It must not offer WebSockets over HTTP/2
+([No WebSockets over HTTP/2](#no-websockets-over-http-2)). Where a network
+blocks WebSockets, realtime stays disconnected and Socket.IO keeps retrying
+with its backoff, by default at most five seconds apart; pages and API calls
+work as before, without live updates.
 
 The browser connects with `socket.io-client`, whose Engine.IO client lists `ws`
 for Node.js at `~8.21.0`, below 8.23.0, the first `ws` past GHSA-37g9-w4hg-h9qr.
@@ -271,6 +272,44 @@ carries the override JSKIT's own does, and `npm install` then keeps one `ws`:
 npm applies it in this nested form; keyed by `engine.io-client` alone, npm
 11.17 leaves the lock as it was. Remove it once `socket.io-client`'s Engine.IO
 client takes `ws` 8.23 by itself.
+
+### No WebSockets over HTTP/2
+
+Whatever runs in front of the application, a reverse proxy, load balancer or
+CDN, must not offer WebSockets over HTTP/2 (RFC 8441, extended CONNECT). Where
+it does, a browser opens each WebSocket as a stream on one of its HTTP/2
+connections to the site, a stream that never ends. Chrome retires its HTTP/2
+connections now and then, for example when its certificate verifier updates or
+the front reloads and sends GOAWAY, but keeps a retired connection open, still
+counted among its six connections to the site, while any stream on it is open.
+With one realtime WebSocket per tab, the pinned connections add up to six, and
+that browser then loads nothing from the site, not even a new tab's icon, until
+those tabs close. The application's own WebSocket routes pin connections the
+same way.
+
+A front that does not announce extended CONNECT makes the browser open each
+WebSocket on an HTTP/1.1 connection of its own, in Chrome's separate WebSocket
+pool, while every other request keeps HTTP/2.
+
+- HAProxy 3.x: set `h2-workaround-bogus-websocket-clients` in its `global`
+  section.
+- nginx: nothing to set; it offers no WebSockets over HTTP/2 to clients.
+- Any other front: check it. Envoy offers them with `allow_connect`, Caddy and
+  other Go servers may announce `SETTINGS_ENABLE_CONNECT_PROTOCOL`, and a CDN
+  decides for itself.
+
+To check a front, connect to it over HTTP/2 and read the settings it sends:
+`enableConnectProtocol` must be `false`.
+
+```js
+import http2 from "node:http2";
+
+const session = http2.connect("https://example.com");
+session.on("remoteSettings", (settings) => {
+  console.log(settings.enableConnectProtocol);
+  session.close();
+});
+```
 
 ## Single process and Redis
 

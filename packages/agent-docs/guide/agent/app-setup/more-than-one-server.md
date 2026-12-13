@@ -81,7 +81,8 @@ REDIS_NAMESPACE=shop
 Each browser's realtime connection is one WebSocket (realtime takes no
 long-polling; see [WebSocket only](/guide/app-extras/realtime#websocket-only)),
 so the load balancer needs no sticky sessions for it, only to pass WebSocket
-upgrades on `/socket.io`.
+upgrades on `/socket.io` and to offer no WebSockets over HTTP/2
+([No WebSockets over HTTP/2](/guide/app-extras/realtime#no-websockets-over-http-2)).
 
 With the database-backed assistant, the person who sent a message reads its
 answer live on their own request, and the other members of a shared

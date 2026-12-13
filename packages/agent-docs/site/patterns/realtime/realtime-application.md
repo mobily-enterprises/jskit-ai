@@ -41,7 +41,9 @@ staging or production needs a Redis backplane rather than the shared database.
   the app has no `upgrade` listener of its own, or else after 30 seconds, so a
   route answers its upgrade, or listens to its socket, within them.
 - Realtime connects over WebSocket only, so no address carries its session id;
-  whatever runs in front of the app passes WebSocket upgrades on `/socket.io`.
+  whatever runs in front of the app passes WebSocket upgrades on `/socket.io`
+  and offers no WebSockets over HTTP/2
+  ([No WebSockets over HTTP/2](https://mobily-enterprises.github.io/jskit-ai/guide/app-extras/realtime#no-websockets-over-http-2)).
 
 ## Framework APIs
 
