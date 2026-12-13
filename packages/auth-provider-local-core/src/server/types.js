@@ -89,11 +89,13 @@
  * @property {{
  *   save(record: AuthLocalRegistration): Promise<AuthLocalRegistration>,
  *   findByEmail(email: string): Promise<AuthLocalRegistration | null>,
+ *   lock(email: string): Promise<AuthLocalRegistration | null>,
  *   findByTokenHash(tokenHash: string): Promise<AuthLocalRegistration | null>,
  *   delete(email: string): Promise<number>,
  *   deleteExpired(now: string): Promise<number>
  * }} registrations Registrations waiting for their email to be confirmed, one per
- *   email; `save` replaces the email's registration. Saved only while
+ *   email; `save` replaces the email's registration, and `lock` reads it and holds it until the transaction ends,
+ *   so concurrent code guesses count one after another. Saved only while
  *   AUTH_LOCAL_EMAIL_CONFIRMATION is on; a sign-in reads them whatever it says.
  * @property {{
  *   use(input: { id: string, expiresAt: string }): Promise<boolean>,
@@ -119,14 +121,20 @@
 
 /**
  * A registration waiting for its email to be confirmed: the account it will
- * create, the hash of its confirmation link's code, and when that link
- * expires. Times are ISO strings.
+ * create, the hashes of its confirmation link's code, of its 6-digit
+ * confirmation code and of the pending-registration handle its browser was
+ * given, the code's wrong guesses, and when the link and code expire. Times are
+ * ISO strings. A registration saved before codes has "" for both hashes, so it
+ * confirms only by its link.
  * @typedef {object} AuthLocalRegistration
  * @property {string} email
  * @property {string} displayName
  * @property {object} password The stored password record, as users keep it.
  * @property {{ token: string, source: string } | null} invitation The invitation it registered with.
  * @property {string} tokenHash
+ * @property {string} handleHash
+ * @property {string} codeHash
+ * @property {number} codeFailures
  * @property {string} createdAt
  * @property {string} expiresAt
  */
@@ -262,8 +270,13 @@
 /**
  * The `auth.local.confirmation-sender` capability: sends a new registration's
  * email confirmation link to the address it registered, as APP_ENV says, like
- * `AuthLocalRecoverySender`.
- * @typedef {(delivery: { email: string, originalEmail?: string, confirmationUrl: string }) => Promise<void>} AuthLocalConfirmationSender
+ * `AuthLocalRecoverySender`. A registration's email also carries `code`, its
+ * 6-digit confirmation code as six digits with no space ("482913"), which the
+ * browser that registered can type instead of opening the link; the email may
+ * show it grouped, as "482 913", since a typed code's spaces are ignored. A
+ * signed-in account's address confirmation (requestAddressConfirmation) has a
+ * link only, and no `code`.
+ * @typedef {(delivery: { email: string, originalEmail?: string, confirmationUrl: string, code?: string }) => Promise<void>} AuthLocalConfirmationSender
  */
 
 /**

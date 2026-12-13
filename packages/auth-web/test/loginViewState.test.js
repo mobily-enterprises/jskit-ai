@@ -41,7 +41,6 @@ test("a sign-in with no usable returnTo, as after a sign-out, lands on the app's
   for (const search of ["", "?returnTo=https://elsewhere.example/steal", "?returnTo=/auth/login", "?returnTo=/auth/signout"]) {
     const state = stateAt(t, search, { placementContext: ref(WEBSITE_AT_ROOT) });
     assert.equal(state.requestedReturnTo.value, "/home", search);
-    assert.equal(state.mainScreenPath.value, "/home", search);
   }
   assert.equal(stateAt(t, "?returnTo=/home/orders", { placementContext: ref(WEBSITE_AT_ROOT) }).requestedReturnTo.value, "/home/orders");
   assert.equal(stateAt(t, "", { placementContext: ref(WEBSITE_AT_ROOT), fallbackReturnTo: "/account" }).requestedReturnTo.value,
@@ -96,59 +95,44 @@ test("on a server whose emails are only logged, the forgot password screen says 
   assert.equal(inResponse.emailDeliveryNotice.value, "");
 });
 
-// What the register answer says, which promises an email the person may never get.
-const CHECK_YOUR_EMAIL = "Check your email to confirm the account before logging in.";
-const NEUTRAL_CONFIRM = "Please confirm your email address. After confirmation, you can sign in.";
-
-/** The confirm email screen after registering ada@example.com on a server whose emails reach people as `emailDelivery`. */
-function confirmEmailScreen(t, emailDelivery, pending = {}) {
+/** The confirm email screen at `step` for sam@example.com, on a server whose emails reach people as `emailDelivery`. */
+function confirmEmailScreen(t, emailDelivery, step = "code") {
   const state = stateAt(t, "");
   state.applyCapabilities(capabilities(emailDelivery));
-  state.enterEmailConfirmationPendingState({ emailAddress: "ada@example.com", message: CHECK_YOUR_EMAIL, ...pending });
-  return {
-    message: state.emailConfirmationMessage.value,
-    subtitle: state.authSubtitle.value,
-    notice: state.emailDeliveryNotice.value
-  };
+  state.enterEmailConfirmationPendingState({ step, emailAddress: "sam@example.com", pendingRegistration: "handle-1" });
+  return { title: state.authTitle.value, sentence: state.authSubtitle.value, notice: state.emailDeliveryNotice.value };
 }
 
-test("on staging the confirm email screen says no email was sent to the address registered, and where the link is", (t) => {
+test("the waiting screen says in one sentence where the email went: the address typed, staging's test inbox, or the log", (t) => {
+  assert.deepEqual(confirmEmailScreen(t, "email"), {
+    title: "Check your email",
+    sentence: "We sent a code and a link to sam@example.com.",
+    notice: ""
+  });
   assert.deepEqual(confirmEmailScreen(t, "staging-redirect"), {
-    message: NEUTRAL_CONFIRM,
-    subtitle: "Open the confirmation link from the staging test inbox to finish signing in.",
-    notice: "This is staging: no email was sent to a***@example.com. Staging sends its emails only to its test inbox " +
-      "(STAGING_EMAIL_TO), so the confirmation link is there."
+    title: "Check your email",
+    sentence: "This is a test copy: the email went to the test inbox, not to sam@example.com.",
+    notice: ""
   });
   assert.deepEqual(confirmEmailScreen(t, "log"), {
-    message: NEUTRAL_CONFIRM,
-    subtitle: "Open your confirmation link to finish signing in.",
-    notice: "No email was sent to a***@example.com: this server sends no email (as on staging without " +
-      "STAGING_EMAIL_TO, and in development), so the confirmation link is written to the app's server log."
+    title: "Check your email",
+    sentence: "This server sends no email: look in the app's server log.",
+    notice: ""
   });
-  // Development's link in the response is on the page, so it needs no word about email, and promises none.
-  assert.deepEqual(confirmEmailScreen(t, "log", { confirmationUrl: "http://localhost/x" }), {
-    message: NEUTRAL_CONFIRM,
-    subtitle: "Open your confirmation link to finish signing in.",
+  assert.deepEqual(confirmEmailScreen(t, "email", "inbox"), {
+    title: "Check your email",
+    sentence: "Open the email we sent to sam@example.com to finish signing up.",
     notice: ""
   });
 });
 
-test("where emails reach people, the confirm email screen says what it always has", (t) => {
-  assert.deepEqual(confirmEmailScreen(t, "email"), {
-    message: CHECK_YOUR_EMAIL,
-    subtitle: "Open the confirmation link sent to a***@example.com to finish signing in.",
-    notice: ""
-  });
-});
-
-test("a page opened from the confirmation link asks for the password whatever the delivery, and sign in has no notice", (t) => {
+test("a confirmation link's page says what it needs in one sentence, whatever the delivery", (t) => {
   for (const emailDelivery of ["email", "staging-redirect", "log"]) {
-    const fromLink = stateAt(t, "");
-    fromLink.applyCapabilities(capabilities(emailDelivery));
-    fromLink.enterEmailConfirmationPendingState({ message: "Enter the password you chose when you registered.", linkToken: "abc" });
-    assert.equal(fromLink.emailDeliveryNotice.value, "", emailDelivery);
-    assert.equal(fromLink.emailConfirmationMessage.value, "Enter the password you chose when you registered.", emailDelivery);
-    assert.equal(fromLink.authSubtitle.value, "Enter your password to finish confirming your email.", emailDelivery);
+    assert.deepEqual(confirmEmailScreen(t, emailDelivery, "password"), {
+      title: "Confirm your email",
+      sentence: "For your security, enter the password you just chose.",
+      notice: ""
+    }, emailDelivery);
   }
   const signIn = stateAt(t, "");
   signIn.applyCapabilities(capabilities("log"));

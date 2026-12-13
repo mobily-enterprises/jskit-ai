@@ -71,6 +71,44 @@ test("the actions that sign someone in hand auth.service the request they came i
   ]);
 });
 
+test("registration confirmation takes a link with its password, or a code with its email and the browser's handle", async () => {
+  const calls = [];
+  const authService = {
+    confirmRegistration: async (...args) => calls.push(["confirmRegistration", ...args]),
+    getRegistrationStatus: async (...args) => calls.push(["getRegistrationStatus", ...args]),
+    inspectRegistrationConfirmation: async (...args) => calls.push(["inspectRegistrationConfirmation", ...args])
+  };
+  const actions = createAuthActions({ authService });
+  const confirm = actions.find((action) => action.id === "auth.register.confirm");
+  const refusedFields = (input) => {
+    try {
+      confirm.checkInput(input);
+    } catch (error) {
+      assert.equal(error.code, "validation_failed");
+      return Object.fromEntries(Object.entries(error.details.fieldErrorCodes).map(([field, coded]) => [field, coded.code]));
+    }
+    return {};
+  };
+  assert.deepEqual(refusedFields({ token: "link", password: "correct horse" }), {});
+  assert.deepEqual(refusedFields({ email: "ada@example.com", pendingRegistration: "handle", code: "482913" }), {});
+  // The link alone does not confirm: the registration's password is required.
+  assert.deepEqual(refusedFields({ token: "link" }), { password: "auth.validation.passwordRequired" });
+  assert.deepEqual(refusedFields({ code: "482913" }), {
+    email: "auth.validation.emailRequired",
+    pendingRegistration: "auth.validation.pendingRegistrationRequired"
+  });
+  assert.deepEqual(refusedFields({}), { code: "auth.validation.confirmationCodeRequired" });
+
+  const status = actions.find((action) => action.id === "auth.register.confirmation.status");
+  const inspect = actions.find((action) => action.id === "auth.register.confirmation.inspect");
+  await status.execute({ email: "ada@example.com", pendingRegistration: "handle" }, {});
+  await inspect.execute({ token: "link" }, {});
+  assert.deepEqual(calls, [
+    ["getRegistrationStatus", { email: "ada@example.com", pendingRegistration: "handle" }],
+    ["inspectRegistrationConfirmation", { token: "link" }]
+  ]);
+});
+
 test("second factor actions hand the request's own session and the input to auth.service", async () => {
   const calls = [];
   const record = (name) => async (...args) => {

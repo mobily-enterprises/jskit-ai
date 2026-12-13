@@ -17,9 +17,11 @@ Use this on demand; do not load the full index at startup.
 ### `src/client/browser.js`
 Exports
 - `pageActiveElement()`
+- `pageBroadcastChannel(name)`
 - `pageClipboard()`
 - `pageDocument()`
 - `pageLocation()`
+- `pageSessionStorage()`
 - `pageWindow()`
 - `replacePage(path)`
 - `saveTextFile(fileName, text)`
@@ -37,6 +39,7 @@ Exports
 - `FORGOT_MODE`
 - `OTP_MODE`
 - `EMAIL_CONFIRMATION_MODE`
+- `CONFIRMATION_STEP`
 - `AUTH_TITLE_BY_MODE`
 - `AUTH_SUBTITLE_BY_MODE`
 - `SUBMIT_LABEL_BY_MODE`
@@ -57,12 +60,20 @@ Exports
 - `forgetOAuthStart()`
 - `readOAuthStart()`
 - `rememberOAuthStart({ provider, returnTo, invitationToken = "" })`
-Local functions
-- `tabStorage()`
 
-### `src/client/composables/loginView/registerCompletion.js`
+### `src/client/composables/loginView/pendingRegistrationStorage.js`
 Exports
-- `resolveRegisterCompletionState(registerResult)`
+- `PENDING_REGISTRATION_KEY`
+- `forgetPendingRegistration()`
+- `readPendingRegistration()`
+- `rememberPendingRegistration({ email, pendingRegistration })`
+
+### `src/client/composables/loginView/registrationConfirmation.js`
+Exports
+- `createRegistrationConfirmation({ state, request, refreshSession, completeLogin, registerAgain, signOut, postToOtherTabs, setErrorMessage })`
+Local functions
+- `typedCode(input)`
+- `sameAddress(left, right)`
 
 ### `src/client/composables/loginView/rememberedAccountStorage.js`
 Exports
@@ -75,10 +86,9 @@ Local functions
 
 ### `src/client/composables/loginView/useLoginViewActions.js`
 Exports
-- `useLoginViewActions({ state, validation, queryClient, errorRuntime, oauthLaunchClient })`
+- `useLoginViewActions({ state, validation, queryClient, errorRuntime, oauthLaunchClient, signOut, postToOtherTabs })`
 Local functions
 - `signInNativelyIfOffered(oauthLaunchClient, provider)`
-- `resentConfirmationMessage(resendResult, emailDelivery)`
 
 ### `src/client/composables/loginView/useLoginViewState.js`
 Exports
@@ -92,9 +102,17 @@ Local functions
 Exports
 - `useLoginViewValidation({ state })`
 
+### `src/client/composables/loginView/useRegistrationStatusPoll.js`
+Exports
+- `useRegistrationStatusPoll(check, waiting)`
+
 ### `src/client/composables/loginView/useSessionRecheckOnShow.js`
 Exports
 - `useSessionRecheckOnShow(recheck)`
+
+### `src/client/composables/loginView/useTabChannel.js`
+Exports
+- `useTabChannel(name, receive)`
 
 ### `src/client/composables/loginView/validationHelpers.js`
 Exports

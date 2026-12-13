@@ -163,13 +163,25 @@ const okMessageOutputValidator = deepFreeze({
 // sign-in screen can show it.
 const confirmationUrlFieldDefinition = deepFreeze({ type: "string", required: false, minLength: 1, maxLength: 4096 });
 
+// In development, when no email is sent, the 6-digit confirmation code the email would carry.
+const confirmationCodeOutputFieldDefinition = deepFreeze({ type: "string", required: false, minLength: 6, maxLength: 6 });
+
+// The handle of a registration waiting for its email, which the register answer gives the browser that registered:
+// opaque, never the email. It is sent back with a confirmation code and to read the registration's status.
+const pendingRegistrationFieldDefinition = deepFreeze({ type: "string", minLength: 1, maxLength: 256 });
+
+// A typed confirmation code: six digits, which may be spaced as an application shows them ("482 913").
+const confirmationCodeFieldDefinition = deepFreeze({ type: "string", minLength: 1, maxLength: 16 });
+
 const registerOutputValidator = deepFreeze({
   schema: createSchema({
     ok: { type: "boolean", required: true },
     requiresEmailConfirmation: { type: "boolean", required: true },
     username: { type: "string", required: false, minLength: 1, maxLength: 120 },
     message: { type: "string", required: false, minLength: 1 },
+    pendingRegistration: { ...pendingRegistrationFieldDefinition, required: false },
     confirmationUrl: confirmationUrlFieldDefinition,
+    confirmationCode: confirmationCodeOutputFieldDefinition,
     ...messageCodeFieldDefinitions
   }),
   mode: "replace"
@@ -180,6 +192,7 @@ const registerConfirmationResendOutputValidator = deepFreeze({
     ok: { type: "boolean", required: true },
     message: { type: "string", required: true, minLength: 1 },
     confirmationUrl: confirmationUrlFieldDefinition,
+    confirmationCode: confirmationCodeOutputFieldDefinition,
     ...messageCodeFieldDefinitions
   }),
   mode: "replace"
@@ -484,6 +497,10 @@ const AUTH_FIELD_MESSAGES = deepFreeze({
     code: "auth.validation.confirmationCodeRequired",
     message: "Enter the confirmation code or link from the email."
   },
+  pendingRegistrationRequired: {
+    code: "auth.validation.pendingRegistrationRequired",
+    message: "This browser didn't start this registration. Open the link in the email instead."
+  },
   setupCodeInvalid: { code: "auth.validation.setupCodeInvalid", message: "Enter the setup code from the server's log or its hosting service." }
 });
 
@@ -508,6 +525,8 @@ export {
   authPasswordFieldDefinition,
   authLoginPasswordFieldDefinition,
   authRecoveryTokenFieldDefinition,
+  pendingRegistrationFieldDefinition,
+  confirmationCodeFieldDefinition,
   authAccessTokenFieldDefinition,
   authRefreshTokenFieldDefinition,
   oauthProviderFieldDefinition,

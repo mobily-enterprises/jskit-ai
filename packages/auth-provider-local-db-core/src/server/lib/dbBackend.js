@@ -190,6 +190,9 @@ function mapRegistration(record) {
     password: readPassword(record),
     invitation: invitationToken ? { token: invitationToken, source: text(record.invitationSource) } : null,
     tokenHash: text(record.tokenHash),
+    handleHash: text(record.handleHash),
+    codeHash: text(record.codeHash),
+    codeFailures: Number(record.codeFailures || 0),
     createdAt: readDateTime(record.createdAt),
     expiresAt: readDateTime(record.expiresAt)
   };
@@ -202,6 +205,9 @@ function registrationRecord(input = {}) {
     invitationToken: input.invitation?.token ? String(input.invitation.token) : null,
     invitationSource: input.invitation?.token ? text(input.invitation.source) : null,
     tokenHash: text(input.tokenHash),
+    handleHash: text(input.handleHash),
+    codeHash: text(input.codeHash),
+    codeFailures: Number(input.codeFailures || 0),
     createdAt: requiredDateTime(input.createdAt),
     expiresAt: requiredDateTime(input.expiresAt)
   };
@@ -626,6 +632,11 @@ function registrationRecords(registrations, options) {
     },
     async findByEmail(email) {
       return mapRegistration(await findById(registrations, email, options));
+    },
+    // Locks the email's registration until the transaction ends, so concurrent code guesses count one after another.
+    async lock(email) {
+      const id = text(email);
+      return id ? mapRegistration(await registrations.lock(id, { ...options, missing: "skip" })) : null;
     },
     async findByTokenHash(tokenHash) {
       return mapRegistration(await findOne(registrations, "tokenHash", tokenHash, options));

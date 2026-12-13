@@ -33,6 +33,8 @@ Exports
 ### `src/server/actions/authActions.js`
 Exports
 - `createAuthActions({ authService })`
+Local functions
+- `checkRegisterConfirmInput(input)`
 
 ### `src/server/actions/emailChangeActions.js`
 Exports
@@ -412,6 +414,8 @@ Exports
 - `authPasswordFieldDefinition`
 - `authLoginPasswordFieldDefinition`
 - `authRecoveryTokenFieldDefinition`
+- `pendingRegistrationFieldDefinition`
+- `confirmationCodeFieldDefinition`
 - `authAccessTokenFieldDefinition`
 - `authRefreshTokenFieldDefinition`
 - `oauthProviderFieldDefinition`
@@ -536,6 +540,11 @@ Exports
 - `AUTH_REGISTER_MESSAGES`
 - `authRegisterCommand`
 
+### `src/shared/commands/authRegisterConfirmationReadCommands.js`
+Exports
+- `authRegisterConfirmationInspectCommand`
+- `authRegisterConfirmationStatusCommand`
+
 ### `src/shared/commands/authRegisterConfirmationResendCommand.js`
 Exports
 - `authRegisterConfirmationResendBodyValidator`
@@ -569,6 +578,8 @@ Exports
 - `authRegisterCommand`
 - `authRegisterConfirmationResendCommand`
 - `authRegisterConfirmCommand`
+- `authRegisterConfirmationInspectCommand`
+- `authRegisterConfirmationStatusCommand`
 - `authLoginPasswordCommand`
 - `authLoginOtpRequestCommand`
 - `authLoginOtpVerifyCommand`

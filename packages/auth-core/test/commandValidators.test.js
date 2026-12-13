@@ -4,6 +4,10 @@ import { resolveSchemaTransportSchemaDefinition } from "@jskit-ai/kernel/shared/
 import { authRegisterCommand } from "../src/shared/commands/authRegisterCommand.js";
 import { authRegisterConfirmationResendCommand } from "../src/shared/commands/authRegisterConfirmationResendCommand.js";
 import { authRegisterConfirmCommand } from "../src/shared/commands/authRegisterConfirmCommand.js";
+import {
+  authRegisterConfirmationInspectCommand,
+  authRegisterConfirmationStatusCommand
+} from "../src/shared/commands/authRegisterConfirmationReadCommands.js";
 import { authLoginPasswordCommand } from "../src/shared/commands/authLoginPasswordCommand.js";
 import { authLoginOtpRequestCommand } from "../src/shared/commands/authLoginOtpRequestCommand.js";
 import { authLoginOtpVerifyCommand } from "../src/shared/commands/authLoginOtpVerifyCommand.js";
@@ -71,6 +75,8 @@ test("every auth command message is coded and its English renders from the catal
     authRegisterCommand,
     authRegisterConfirmationResendCommand,
     authRegisterConfirmCommand,
+    authRegisterConfirmationStatusCommand,
+    authRegisterConfirmationInspectCommand,
     authLoginPasswordCommand,
     authLoginOtpRequestCommand,
     authLoginOtpVerifyCommand,
@@ -149,7 +155,7 @@ test("auth command body validators lowercase email inputs", () => {
   }
 });
 
-test("registration takes the first account's setup code and confirmation takes its link's code and password", () => {
+test("registration takes the first account's setup code, and confirmation takes a link's code or a 6-digit code", () => {
   const registered = authRegisterCommand.operation.body.schema.create({
     email: "owner@example.com",
     password: "correct horse battery staple",
@@ -161,9 +167,24 @@ test("registration takes the first account's setup code and confirmation takes i
     "token",
     "password"
   ]);
-  // The link's code alone does not confirm: the registration's password is required.
-  assert.deepEqual(Object.keys(confirmBody.create({ token: "code" }).errors), ["password"]);
-  assert.deepEqual(Object.keys(confirmBody.create({ token: "code", password: "" }).errors), ["password"]);
+  // Which fields a shape needs is the confirm action's checkInput (authActions.test.js); the schema takes either.
+  assert.deepEqual(
+    confirmBody.create({ email: "Ada@Example.com", pendingRegistration: "handle", code: "482 913" }).validatedObject,
+    { email: "ada@example.com", pendingRegistration: "handle", code: "482 913" }
+  );
+  assert.deepEqual(Object.keys(confirmBody.create({ code: "1".repeat(17) }).errors), ["code"]);
+
+  // The register answer carries the handle; status and inspect take what each needs.
+  assert.equal(Object.hasOwn(authRegisterCommand.operation.response.schema.structure, "pendingRegistration"), true);
+  const status = authRegisterConfirmationStatusCommand.operation.body.schema;
+  assert.deepEqual(Object.keys(status.create({}).errors).sort(), ["email", "pendingRegistration"]);
+  const inspect = authRegisterConfirmationInspectCommand.operation.body.schema;
+  assert.deepEqual(Object.keys(inspect.create({}).errors), ["token"]);
+  assert.deepEqual(
+    authRegisterConfirmationInspectCommand.operation.response.schema.create({ ok: true, status: "used", email: "ada@example.com" }).errors,
+    {}
+  );
+  assert.deepEqual(Object.keys(authRegisterConfirmationStatusCommand.operation.response.schema.create({ ok: true, status: "lost" }).errors), ["status"]);
 });
 
 test("confirming an authenticator takes its code, and a proof takes a code or a recovery code", () => {

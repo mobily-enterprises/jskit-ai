@@ -66,4 +66,9 @@ function isExpiredIso(value) {
   return Date.parse(String(value || "")) <= Date.now();
 }
 
-export { createId, isExpiredIso, isoFromNow, randomToken, sha256Base64url, signToken, verifySignedToken };
+/** Seconds since the epoch, as a token's and a database's times are kept. */
+function nowSeconds() {
+  return Math.floor(Date.now() / 1000);
+}
+
+export { createId, isExpiredIso, isoFromNow, nowSeconds, randomToken, sha256Base64url, signToken, verifySignedToken };

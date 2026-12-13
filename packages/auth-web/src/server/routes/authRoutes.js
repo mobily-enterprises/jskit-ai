@@ -3,6 +3,8 @@ import {
   authRegisterCommand,
   authRegisterConfirmationResendCommand,
   authRegisterConfirmCommand,
+  authRegisterConfirmationInspectCommand,
+  authRegisterConfirmationStatusCommand,
   authLoginPasswordCommand,
   authLoginOtpRequestCommand,
   authLoginOtpVerifyCommand,
@@ -75,7 +77,7 @@ function buildRoutes(controller, { includeDevLoginAs = false, rateLimits = DEFAU
       auth: "public",
       meta: {
         tags: ["auth"],
-        summary: "Confirm a registration's email with the code from its link"
+        summary: "Confirm a registration's email with its link and password, or its emailed code from the browser that registered"
       },
       body: authRegisterConfirmCommand.operation.body,
       responses: withStandardErrorResponses(
@@ -86,6 +88,42 @@ function buildRoutes(controller, { includeDevLoginAs = false, rateLimits = DEFAU
       ),
       rateLimit: rateLimits.registerConfirm,
       handler: (request, reply) => controller.confirmRegistration(request, reply)
+    },
+    {
+      path: AUTH_PATHS.REGISTER_CONFIRMATION_STATUS,
+      method: "POST",
+      auth: "public",
+      meta: {
+        tags: ["auth"],
+        summary: "Read whether the registration this browser made was confirmed"
+      },
+      body: authRegisterConfirmationStatusCommand.operation.body,
+      responses: withStandardErrorResponses(
+        {
+          200: authRegisterConfirmationStatusCommand.operation.response
+        },
+        { includeValidation400: true }
+      ),
+      rateLimit: rateLimits.registerConfirmationStatus,
+      handler: (request, reply) => controller.getRegistrationStatus(request, reply)
+    },
+    {
+      path: AUTH_PATHS.REGISTER_CONFIRMATION_INSPECT,
+      method: "POST",
+      auth: "public",
+      meta: {
+        tags: ["auth"],
+        summary: "Read which email a registration's confirmation link confirms, and whether it still can"
+      },
+      body: authRegisterConfirmationInspectCommand.operation.body,
+      responses: withStandardErrorResponses(
+        {
+          200: authRegisterConfirmationInspectCommand.operation.response
+        },
+        { includeValidation400: true }
+      ),
+      rateLimit: rateLimits.registerConfirmationInspect,
+      handler: (request, reply) => controller.inspectRegistrationConfirmation(request, reply)
     },
     {
       path: AUTH_PATHS.LOGIN,

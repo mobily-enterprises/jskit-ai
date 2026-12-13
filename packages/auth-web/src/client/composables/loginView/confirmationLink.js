@@ -4,16 +4,15 @@ import { pageLocation, pageWindow } from "../../browser.js";
 const CONFIRMATION_TOKEN_PARAM = "confirmation_token";
 
 /**
- * The code in a pasted confirmation link, or the pasted text itself when it is
- * the bare code.
+ * The code of a whole confirmation link pasted where the emailed code goes; "" for anything else, a typed code
+ * included.
  * @param {unknown} input
  */
 function confirmationTokenFromInput(input) {
-  const text = String(input || "").trim();
   try {
-    return String(new URL(text).searchParams.get(CONFIRMATION_TOKEN_PARAM) || "").trim() || text;
+    return String(new URL(String(input || "").trim()).searchParams.get(CONFIRMATION_TOKEN_PARAM) || "").trim();
   } catch {
-    return text;
+    return "";
   }
 }
 

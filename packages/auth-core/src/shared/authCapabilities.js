@@ -14,6 +14,8 @@ const AUTH_OPERATION_FEATURES = Object.freeze({
   register: "password.register",
   resendRegisterConfirmation: "emailConfirmation",
   confirmRegistration: "emailConfirmationCode",
+  getRegistrationStatus: "emailConfirmationCode",
+  inspectRegistrationConfirmation: "emailConfirmationCode",
   login: "password.login",
   requestOtpLogin: "otp.login",
   verifyOtpLogin: "otp.login",

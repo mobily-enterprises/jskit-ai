@@ -421,80 +421,6 @@ for (const refusal of [
   });
 }
 
-test("a page opened from a confirmation link asks for the registration's password, and confirming sends both", async (t) => {
-  const state = createMinimalLoginViewState("/home");
-  Object.assign(state, { confirmationLinkToken: { value: "" }, passwordTouched: { value: false } });
-  state.password.value = "";
-  const pending = [];
-  state.enterEmailConfirmationPendingState = (entry) => {
-    pending.push(entry);
-    state.confirmationLinkToken.value = entry.linkToken;
-  };
-  const destinations = [];
-  const addresses = [];
-  const originalWindow = globalThis.window;
-  globalThis.window = {
-    location: {
-      href: "https://example.com/auth/login?confirmation_token=link-code&returnTo=%2Fhome",
-      replace: (path) => destinations.push(path)
-    },
-    history: { replaceState: (_state, _title, url) => addresses.push(url) }
-  };
-  t.after(() => {
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
-    clearAuthCsrfTokenCache();
-  });
-  const confirmations = [];
-  let signedIn = false;
-  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
-    const method = String(options.method || "GET").toUpperCase();
-    if (url === "/api/session" && method === "GET") {
-      return createJsonResponse({ authenticated: signedIn, csrfToken: "csrf-session" });
-    }
-    assert.equal(`${method} ${url}`, "POST /api/register/confirm");
-    const body = JSON.parse(options.body);
-    confirmations.push(body);
-    if (body.password !== "the registration's password") {
-      return createJsonResponse({
-        error: "That is not the password this registration was made with. Enter the password you registered with, or register again.",
-        code: "auth.local.register.confirmationPasswordInvalid"
-      }, { status: 400 });
-    }
-    signedIn = true;
-    return createJsonResponse({ ok: true, email: "ada@example.com", username: "Ada", message: "Your email is confirmed." });
-  });
-  const actions = useLoginViewActions({
-    state,
-    validation: {},
-    queryClient: { fetchQuery: ({ queryFn }) => queryFn() },
-    errorRuntime: { report() {} }
-  });
-
-  // Opening the link takes its code out of the address and asks for the password; nothing is confirmed yet.
-  await actions.initializeOnMounted();
-  assert.deepEqual(addresses, ["/auth/login?returnTo=%2Fhome"]);
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0].linkToken, "link-code");
-  assert.deepEqual(confirmations, []);
-
-  // Without a password nothing is sent; a wrong one is refused and the page stays.
-  await actions.confirmRegistrationCode();
-  assert.deepEqual(confirmations, []);
-  assert.notEqual(state.errorMessage.value, "");
-  state.password.value = "a wrong password";
-  await actions.confirmRegistrationCode();
-  assert.deepEqual(confirmations, [{ token: "link-code", password: "a wrong password" }]);
-  assert.match(state.errorMessage.value, /^That is not the password this registration was made with\./u);
-  assert.deepEqual(destinations, []);
-
-  // The registration's password confirms, signs in and opens the requested page.
-  state.password.value = "the registration's password";
-  await actions.confirmRegistrationCode();
-  assert.deepEqual(confirmations.at(-1), { token: "link-code", password: "the registration's password" });
-  assert.deepEqual(destinations, ["/home"]);
-});
-
 // A tab's session storage, as the browser keeps it.
 function memorySessionStorage(entries = {}) {
   const values = new Map(Object.entries(entries));
@@ -685,55 +611,8 @@ test("a sent password reset says where its link went when this server only logs 
   );
 });
 
-/** The message a resent confirmation link shows, on a server whose emails reach people as `emailDelivery`. */
-async function resentConfirmationAnswer(t, emailDelivery) {
-  clearAuthCsrfTokenCache();
-  t.after(clearAuthCsrfTokenCache);
-  const state = {
-    ...createMinimalLoginViewState("/"),
-    isEmailConfirmationPending: { value: true },
-    pendingEmailConfirmationAddress: { value: "ada@example.com" },
-    emailDelivery: { value: emailDelivery }
-  };
-  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
-    if (url === "/api/session") return createJsonResponse({ authenticated: false, csrfToken: "csrf" });
-    assert.equal(`${options.method} ${url}`, "POST /api/register/confirmation/resend");
-    // Answered the same whether or not a registration waits for the address.
-    return createJsonResponse({
-      ok: true,
-      message: "If a registration is waiting for that email, a new confirmation link has been sent.",
-      messageCode: "auth.local.register.confirmationResent"
-    });
-  });
-  const actions = useLoginViewActions({
-    state,
-    validation: {},
-    queryClient: { fetchQuery: ({ queryFn }) => queryFn() },
-    errorRuntime: { report() {} }
-  });
-  await actions.resendRegisterConfirmationEmail();
-  assert.equal(state.errorMessage.value, "");
-  return state.infoMessage.value;
-}
-
-test("a resent confirmation link says where it went on staging, never whether a registration waits", async (t) => {
-  assert.equal(
-    await resentConfirmationAnswer(t, "email"),
-    "If a registration is waiting for that email, a new confirmation link has been sent."
-  );
-  assert.equal(
-    await resentConfirmationAnswer(t, "staging-redirect"),
-    "If a registration is waiting for that email, its new confirmation link went to the staging test inbox " +
-      "(STAGING_EMAIL_TO): this is staging, so no email was sent to that address."
-  );
-  assert.equal(
-    await resentConfirmationAnswer(t, "log"),
-    "If a registration is waiting for that email, its new confirmation link is written to the app's server log: " +
-      "this server sends no email."
-  );
-});
-
-test("the Confirmation link field takes the whole link, or the bare code inside it", () => {
+test("the code field takes a whole confirmation link pasted there, and nothing else, as a link", () => {
   assert.equal(confirmationTokenFromInput(" http://localhost:5173/auth/login?confirmation_token=abc123 "), "abc123");
-  assert.equal(confirmationTokenFromInput(" abc123 "), "abc123");
+  assert.equal(confirmationTokenFromInput(" 482 913 "), "");
+  assert.equal(confirmationTokenFromInput("http://localhost:5173/auth/login"), "");
 });

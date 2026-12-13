@@ -17,6 +17,8 @@ test("authApi exposes the expected methods and request routes", async () => {
     "register",
     "resendRegisterConfirmation",
     "confirmRegistration",
+    "registrationStatus",
+    "inspectRegistrationConfirmation",
     "login",
     "requestOtp",
     "verifyOtp",
@@ -47,6 +49,15 @@ test("authApi exposes the expected methods and request routes", async () => {
   assert.equal(calls[4].options.method, "POST");
   assert.equal(calls[5].url, "/api/register/confirm");
   assert.deepEqual(calls[5].options, { method: "POST", body: { token: "confirmation-code", password: "correct horse" } });
+
+  await api.confirmRegistration({ email: "x@example.com", pendingRegistration: "handle", code: "482913" });
+  await api.registrationStatus({ email: "x@example.com", pendingRegistration: "handle" });
+  await api.inspectRegistrationConfirmation({ token: "confirmation-code" });
+  assert.deepEqual(calls.slice(6), [
+    { url: "/api/register/confirm", options: { method: "POST", body: { email: "x@example.com", pendingRegistration: "handle", code: "482913" } } },
+    { url: "/api/register/confirmation/status", options: { method: "POST", body: { email: "x@example.com", pendingRegistration: "handle" } } },
+    { url: "/api/register/confirmation/inspect", options: { method: "POST", body: { token: "confirmation-code" } } }
+  ]);
 });
 
 test("authApi oauthStartUrl builds provider path with optional returnTo", () => {

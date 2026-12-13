@@ -154,6 +154,7 @@ test("a database the released migrations left half-migrated recovers on the next
     ...EARLY,
     "auth_local_db_oauth_invitation.cjs",
     "auth_local_db_oauth_setup_code.cjs",
+    "auth_local_db_registrations_codes.cjs",
     "auth_local_db_sessions_app_tokens.cjs",
     "auth_local_db_sessions_metadata.cjs",
     "auth_local_db_sign_in_facts.cjs",

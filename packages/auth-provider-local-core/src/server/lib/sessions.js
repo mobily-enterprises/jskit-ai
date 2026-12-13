@@ -2,7 +2,7 @@ import { AUTH_TEXTS, createAuthError } from "@jskit-ai/auth-core/server/authText
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { hostOnlyCookieName } from "@jskit-ai/auth-core/server/utils";
 import { FRAME_SESSION_PURPOSE, buildSessionAuthPayload, isAuthenticatingSession } from "./authPayloads.js";
-import { createId, isExpiredIso, isoFromNow, randomToken, sha256Base64url, signToken, verifySignedToken } from "./tokens.js";
+import { createId, isExpiredIso, isoFromNow, nowSeconds, randomToken, sha256Base64url, signToken, verifySignedToken } from "./tokens.js";
 import { resolveServiceKeyCall, serviceKeyRefusal } from "./serviceKeys.js";
 
 const ACCESS_TOKEN_COOKIE_NAME = "jskit_local_access_token";
@@ -14,10 +14,6 @@ const REFRESH_TTL_SECONDS = 60 * 60 * 24 * 30;
 const SEEN_AGAIN_AFTER_MS = 5 * 60 * 1000;
 // The longest browser description a session keeps.
 const USER_AGENT_MAX_LENGTH = 512;
-
-function nowSeconds() {
-  return Math.floor(Date.now() / 1000);
-}
 
 function safeRequestCookies(request) {
   return request && request.cookies && typeof request.cookies === "object" ? request.cookies : {};

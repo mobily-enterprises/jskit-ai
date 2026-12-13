@@ -24,11 +24,15 @@ class AuthController {
       reply.code(201).send({
         ok: true,
         requiresEmailConfirmation: true,
+        // The handle of the waiting registration, for this browser alone: it confirms with the emailed code and
+        // reads the registration's status with it.
+        ...(result.pendingRegistration ? { pendingRegistration: result.pendingRegistration } : {}),
         message: "Check your email to confirm the account before logging in.",
         messageCode: "auth.register.confirmEmail",
         messageParams: {},
-        // In development without an email sender, the link to open instead.
-        ...(result.confirmationUrl ? { confirmationUrl: result.confirmationUrl } : {})
+        // In development without an email sender, the link to open and the code to type instead.
+        ...(result.confirmationUrl ? { confirmationUrl: result.confirmationUrl } : {}),
+        ...(result.confirmationCode ? { confirmationCode: result.confirmationCode } : {})
       });
       return;
     }
@@ -59,6 +63,16 @@ class AuthController {
       messageCode: "auth.register.confirmed",
       messageParams: {}
     });
+  }
+
+  /** Whether the registration this browser made still waits, was confirmed, or expired. */
+  async getRegistrationStatus(request, reply) {
+    reply.code(200).send(await this.service.getRegistrationStatus(request, request.body || {}));
+  }
+
+  /** Which email a confirmation link confirms, and whether it still can. */
+  async inspectRegistrationConfirmation(request, reply) {
+    reply.code(200).send(await this.service.inspectRegistrationConfirmation(request, request.body || {}));
   }
 
   async login(request, reply) {

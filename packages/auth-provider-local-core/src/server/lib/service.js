@@ -68,7 +68,7 @@ function fetchFromNetwork(url, init) {
  * @param {import("@jskit-ai/auth-core/server/types").AuthProfileProjector} dependencies.profileProjector The
  *   `auth.profile.projector`, or noAppProfiles.
  * @param {import("@jskit-ai/kernel/server/types").RuntimeHttpRateLimits} dependencies.rateLimits Where each email
- *   address's sign-in attempts are counted: the `runtime.http.rate-limits` every server of the application shares, or
+ *   address's sign-in attempts, and each network address's confirmation code attempts, are counted: the `runtime.http.rate-limits` every server of the application shares, or
  *   kernel's createProcessRateLimits() for counts in this process alone.
  * @param {import("../types.js").AuthLocalRecoverySender} dependencies.recoverySender The
  *   `auth.local.recovery-sender`, or one made by createLoggedRecoverySender.
@@ -175,6 +175,7 @@ function createLocalAuthService({
     logger,
     passwords,
     profileProjector,
+    rateLimits,
     sessions
   });
   const accounts = createLocalAccounts({
@@ -264,6 +265,20 @@ function createLocalAuthService({
     return emailConfirmation.confirm(input, request);
   }
 
+  function getRegistrationStatus(input) {
+    if (!config.emailConfirmation) {
+      return throwUnsupportedAuthOperation("getRegistrationStatus");
+    }
+    return emailConfirmation.status(input);
+  }
+
+  function inspectRegistrationConfirmation(input) {
+    if (!config.emailConfirmation) {
+      return throwUnsupportedAuthOperation("inspectRegistrationConfirmation");
+    }
+    return emailConfirmation.inspect(input);
+  }
+
   function requestOtpLogin() {
     return throwUnsupportedAuthOperation("requestOtpLogin");
   }
@@ -291,6 +306,8 @@ function createLocalAuthService({
     register: accounts.register,
     resendRegisterConfirmation,
     confirmRegistration,
+    getRegistrationStatus,
+    inspectRegistrationConfirmation,
     login: accounts.login,
     signInWithPass: passSignIn.signInWithPass,
     requestOtpLogin,

@@ -25,18 +25,21 @@ const {
   canUseOtp,
   canUseOAuth,
   canResendEmailConfirmation,
-  canEnterConfirmationCode,
   needsFirstAccountSetupCode,
   setupCode,
-  confirmationUrl,
+  confirmationStep,
+  pendingEmailConfirmationAddress,
+  signedInEmail,
   confirmationCode,
-  confirmationLinkToken,
+  confirmationFieldError,
+  confirmationDevCode,
   registrationConfirmPending,
-  confirmRegistrationFromLink,
-  emailConfirmationMessage,
+  startWithDifferentEmail,
+  continueAfterConfirmation,
+  confirmOtherAccount,
+  stayAsCurrentAccount,
   showRememberedAccount,
   switchMode,
-  goToMainScreen,
   rememberedAccountDisplayName,
   rememberedAccountMaskedEmail,
   rememberedAccountSwitchLabel,
@@ -103,54 +106,79 @@ function providerName(providerId) {
       <p v-else-if="infoMessage" class="auth-message" role="status">{{ infoMessage }}</p>
 
       <form class="auth-form" novalidate @submit.prevent="submitAuth">
+        <!-- Confirm your email: the sentence above says what happened; each step has one way on. -->
         <template v-if="isEmailConfirmationPending">
-          <p class="auth-note">{{ emailConfirmationMessage }}</p>
-          <div class="auth-field">
-            <label :for="`${id}-registration-password`">{{ t("jskit.auth.login.field.registrationPassword") }}</label>
+          <div v-if="confirmationStep === 'code'" class="auth-field">
+            <label :for="`${id}-confirmation-code`">{{ t("jskit.auth.login.field.confirmationCode") }}</label>
             <input
-              :id="`${id}-registration-password`"
+              :id="`${id}-confirmation-code`"
+              v-model="confirmationCode"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              spellcheck="false"
+              :aria-invalid="Boolean(confirmationFieldError)"
+              :aria-describedby="`${id}-confirmation-code-line`"
+            >
+            <p :id="`${id}-confirmation-code-line`" class="auth-field__line" :class="{ 'auth-field__line--error': confirmationFieldError }">
+              {{ confirmationFieldError || (confirmationDevCode ? t("jskit.auth.login.confirmEmail.devCode", { code: confirmationDevCode }) : "") }}
+            </p>
+          </div>
+          <div v-if="confirmationStep === 'password'" class="auth-field">
+            <label :for="`${id}-confirmation-password`">{{ t("jskit.auth.login.field.password") }}</label>
+            <input
+              :id="`${id}-confirmation-password`"
               v-model="password"
               type="password"
               autocomplete="current-password"
-              :aria-invalid="passwordErrorMessages.length > 0"
-              :aria-describedby="`${id}-registration-password-hint`"
-              @blur="passwordTouched = true"
+              :aria-invalid="Boolean(confirmationFieldError)"
+              :aria-describedby="`${id}-confirmation-password-line`"
             >
-            <p :id="`${id}-registration-password-hint`" class="auth-field__line">
-              {{ passwordErrorMessages[0] || t("jskit.auth.login.confirmEmail.passwordHint") }}
-            </p>
-          </div>
-          <div v-if="canEnterConfirmationCode && !confirmationLinkToken" class="auth-field">
-            <label :for="`${id}-confirmation-code`">{{ t("jskit.auth.login.field.confirmationCode") }}</label>
-            <input :id="`${id}-confirmation-code`" v-model="confirmationCode" autocomplete="off">
+            <p :id="`${id}-confirmation-password-line`" class="auth-field__line auth-field__line--error">{{ confirmationFieldError }}</p>
           </div>
           <button
-            v-if="confirmationLinkToken || canEnterConfirmationCode"
+            v-if="confirmationStep === 'code' || confirmationStep === 'password'"
             class="auth-button auth-button--primary"
             type="submit"
-            :disabled="!password || registrationConfirmPending || (!confirmationLinkToken && !confirmationCode.trim())"
+            :disabled="registrationConfirmPending"
           >
             {{ t("jskit.auth.login.confirmEmail.confirm") }}
           </button>
-          <div v-if="confirmationUrl" class="auth-note">
-            <p>{{ t("jskit.auth.login.confirmEmail.devLink") }}</p>
-            <p class="auth-code">{{ confirmationUrl }}</p>
-            <button class="auth-button" type="button" :disabled="!password || registrationConfirmPending" @click="confirmRegistrationFromLink">
-              {{ t("jskit.auth.login.confirmEmail.useDevLink") }}
+          <button
+            v-else-if="confirmationStep === 'expired' || confirmationStep === 'link-expired'"
+            class="auth-button auth-button--primary"
+            type="button"
+            :disabled="registerConfirmationResendPending"
+            @click="resendRegisterConfirmationEmail"
+          >
+            {{ t(confirmationStep === "expired" ? "jskit.auth.login.confirmEmail.resend" : "jskit.auth.login.confirmEmail.sendNewLink") }}
+          </button>
+          <button
+            v-else-if="confirmationStep === 'confirmed' || confirmationStep === 'same-account' || confirmationStep === 'link-used'"
+            class="auth-button auth-button--primary"
+            type="button"
+            @click="continueAfterConfirmation"
+          >
+            {{ t(confirmationStep === "link-used" ? "jskit.auth.login.backToSignIn" : "jskit.auth.login.confirmEmail.continue") }}
+          </button>
+          <template v-else-if="confirmationStep === 'other-account'">
+            <button class="auth-button auth-button--primary" type="button" :disabled="registrationConfirmPending" @click="confirmOtherAccount">
+              {{ t("jskit.auth.login.confirmEmail.confirmAs", { email: pendingEmailConfirmationAddress }) }}
             </button>
-          </div>
-          <div class="auth-row">
-            <button class="auth-button" type="button" @click="goToMainScreen">{{ t("jskit.auth.login.confirmEmail.goToMainScreen") }}</button>
+            <button class="auth-link" type="button" @click="stayAsCurrentAccount">
+              {{ t("jskit.auth.login.confirmEmail.stayAs", { email: signedInEmail }) }}
+            </button>
+          </template>
+          <div v-if="confirmationStep === 'code' || confirmationStep === 'inbox' || confirmationStep === 'expired'" class="auth-row">
             <button
-              v-if="canResendEmailConfirmation"
-              class="auth-button"
+              v-if="canResendEmailConfirmation && confirmationStep !== 'expired'"
+              class="auth-link"
               type="button"
               :disabled="registerConfirmationResendPending"
               @click="resendRegisterConfirmationEmail"
             >
-              {{ t("jskit.auth.login.confirmEmail.resend") }}
+              {{ t(confirmationStep === "code" ? "jskit.auth.login.confirmEmail.resend" : "jskit.auth.login.confirmEmail.resendEmail") }}
             </button>
-            <button class="auth-link" type="button" @click="switchMode('login')">{{ t("jskit.auth.login.backToSignIn") }}</button>
+            <button class="auth-link" type="button" @click="startWithDifferentEmail">{{ t("jskit.auth.login.confirmEmail.differentEmail") }}</button>
           </div>
         </template>
 
@@ -464,10 +492,5 @@ function providerName(providerId) {
 .auth-message--error {
   background: var(--ds-danger-soft);
   color: var(--ds-danger);
-}
-
-.auth-code {
-  font-family: monospace;
-  overflow-wrap: anywhere;
 }
 </style>

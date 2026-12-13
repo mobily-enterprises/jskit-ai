@@ -337,12 +337,15 @@ function serializeSecondFactors(records) {
 }
 
 // A registration waiting for its email to be confirmed; the invitation fields
-// are empty when it came without one.
+// are empty when it came without one. Thirteen fields, sixteen since a
+// registration keeps the hashes of its pending-registration handle and
+// confirmation code, and the code's wrong guesses; a shorter line has neither,
+// so it confirms only by its link.
 function parseRegistrations(content) {
   const records = [];
   for (const line of String(content || "").split("\n").filter(Boolean)) {
     const parts = splitLine(line, "registration");
-    if (parts.length !== 13) {
+    if (parts.length !== 13 && parts.length !== 16) {
       throw new Error("Invalid registration record field count.");
     }
     const invitationToken = decodeField(parts[8]);
@@ -358,7 +361,10 @@ function parseRegistrations(content) {
       invitation: invitationToken ? { token: invitationToken, source: decodeField(parts[9]) } : null,
       tokenHash: parts[10],
       createdAt: decodeField(parts[11]),
-      expiresAt: decodeField(parts[12])
+      expiresAt: decodeField(parts[12]),
+      handleHash: parts[13] || "",
+      codeHash: parts[14] || "",
+      codeFailures: Number(parts[15] || 0)
     });
   }
   return records;
@@ -381,7 +387,10 @@ function serializeRegistrations(records) {
         encodeField(record.invitation?.source || ""),
         record.tokenHash,
         encodeField(record.createdAt),
-        encodeField(record.expiresAt)
+        encodeField(record.expiresAt),
+        record.handleHash || "",
+        record.codeHash || "",
+        String(Number(record.codeFailures || 0))
       ].join(":")
     )
     .join("\n") + (records.length > 0 ? "\n" : "");

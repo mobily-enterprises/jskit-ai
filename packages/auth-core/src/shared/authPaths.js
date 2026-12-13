@@ -2,6 +2,9 @@ const AUTH_PATHS = Object.freeze({
   REGISTER: "/api/register",
   REGISTER_CONFIRMATION_RESEND: "/api/register/confirmation/resend",
   REGISTER_CONFIRM: "/api/register/confirm",
+  // A pending registration's status for the browser that made it, and what a confirmation link confirms.
+  REGISTER_CONFIRMATION_STATUS: "/api/register/confirmation/status",
+  REGISTER_CONFIRMATION_INSPECT: "/api/register/confirmation/inspect",
   LOGIN: "/api/login",
   LOGIN_OTP_REQUEST: "/api/login/otp/request",
   LOGIN_OTP_VERIFY: "/api/login/otp/verify",

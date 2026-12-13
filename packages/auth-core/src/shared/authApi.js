@@ -27,6 +27,14 @@ function createApi({ request }) {
     return request(AUTH_PATHS.REGISTER_CONFIRM, { method: "POST", body: payload });
   }
 
+  function registrationStatus(payload) {
+    return request(AUTH_PATHS.REGISTER_CONFIRMATION_STATUS, { method: "POST", body: payload });
+  }
+
+  function inspectRegistrationConfirmation(payload) {
+    return request(AUTH_PATHS.REGISTER_CONFIRMATION_INSPECT, { method: "POST", body: payload });
+  }
+
   function login(payload) {
     return request(AUTH_PATHS.LOGIN, { method: "POST", body: payload });
   }
@@ -82,6 +90,8 @@ function createApi({ request }) {
     register,
     resendRegisterConfirmation,
     confirmRegistration,
+    registrationStatus,
+    inspectRegistrationConfirmation,
     login,
     requestOtp,
     verifyOtp,

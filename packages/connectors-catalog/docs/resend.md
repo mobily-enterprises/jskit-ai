@@ -135,9 +135,12 @@ request. Do not log recovery content or provider request bodies.
 
 Local auth's `auth.local.confirmation-sender`, which emails the link that
 confirms a new account's address, is built the same way: it receives
-`{ email, confirmationUrl }` and sends, for example, the subject "Confirm your
-email" and the text `Open this link to confirm your email:\n\n${confirmationUrl}\n`,
-with an idempotency key prefixed `confirmation/` instead of `recovery/`.
+`{ email, confirmationUrl, code }` and sends, for example, the subject "Confirm
+your email" and the text
+`Open this link to confirm your email:\n\n${confirmationUrl}\n\nOr enter this code: ${code}\n`,
+with an idempotency key prefixed `confirmation/` instead of `recovery/`. `code`
+is six digits with no space; the email may show it as "482 913". A signed-in
+account's address confirmation has no `code`, so leave that line out then.
 
 `test/resend.test.js` uses controlled HTTP to verify the read-only connection
 check, explicit POST/body/header, input rejection, application isolation and

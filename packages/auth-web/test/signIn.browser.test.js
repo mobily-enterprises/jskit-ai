@@ -33,10 +33,12 @@ function deny(status, message) {
 
 /**
  * One page with the auth API behind it. `routes` answers "METHOD /path" with a fulfil value or a function of the
- * request's body; anything else under /api is a test failure.
+ * request's body; anything else under /api is a test failure. `sameBrowserAs`, another page's api, opens this page as
+ * another tab of that page's browser.
  */
-async function openAppPage(browser, baseURL, { session = SIGNED_OUT, routes = {}, viewport = { width: 1280, height: 900 } } = {}) {
-  const page = await browser.newPage({ baseURL, viewport });
+async function openAppPage(browser, baseURL, { session = SIGNED_OUT, routes = {}, viewport = { width: 1280, height: 900 }, sameBrowserAs = null } = {}) {
+  const context = sameBrowserAs ? sameBrowserAs.page.context() : await browser.newContext({ baseURL, viewport });
+  const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.setDefaultNavigationTimeout(60_000);
   // `holdSession`, a promise, holds every session read after the first (the shell's, at boot) until it settles.
@@ -401,18 +403,22 @@ test("register waits for email confirmation, and the other modes reach their req
   await expect(page.getByTestId("auth-submit")).toBeDisabled();
   await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
   await page.getByTestId("auth-submit").click();
-  await expect(page.getByText("Confirm your email")).toBeVisible();
-  await expect(page.getByText("a***@example.com")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  // A provider that takes no code: the email is the way on.
+  await expect(page.getByText("Open the email we sent to ada@example.com to finish signing up.")).toBeVisible();
   assert.deepEqual(api.requests.at(-1).body, {
     email: "ada@example.com",
     password: "Correct-horse-1",
     invitation: { token: "invite-1", source: "workspace-invite" }
   });
-  await page.getByRole("button", { name: "Resend confirmation email" }).click();
+  await page.getByRole("button", { name: "Send it again" }).click();
   await expect.poll(() => api.requests.at(-1).key).toBe("POST /api/register/confirmation/resend");
   assert.deepEqual(api.requests.at(-1).body, { email: "ada@example.com" });
+  await expect(page.getByText("We sent a new email to ada@example.com.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Use a different email" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
+  await page.getByTestId("auth-mode-sign-in").click();
   await page.getByRole("button", { name: "Forgot password?" }).click();
   await expect(page.getByText("Reset your password")).toBeVisible();
   // The way back is named for where it goes, beside the question it answers.
@@ -437,19 +443,254 @@ test("register waits for email confirmation, and the other modes reach their req
   await finish(api);
 });
 
-// Material 3 reflows actions that do not fit: on a phone, Confirm your email's three actions wrap inside the card.
-test("on a phone, Confirm your email's three actions wrap inside the card, none clipped", options, async ({ openApp }) => {
-  const api = await openApp({
-    viewport: { width: 390, height: 844 },
-    routes: { "POST /api/register": { json: { requiresEmailConfirmation: true, username: "Ada" } } }
-  });
-  const { page } = api;
-  await page.goto("/auth/login?returnTo=/home&mode=register");
-  await page.getByLabel("Email").fill("ada@example.com");
+// The local provider: it confirms an email with the emailed code, or its link.
+const CODE_CAPABILITIES = { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmationCode: true } };
+const CODE_SIGNED_OUT = { ...SIGNED_OUT, authCapabilities: CODE_CAPABILITIES };
+const SAM_SIGNED_IN = { ...CODE_SIGNED_OUT, authenticated: true, username: "Sam", email: "sam@example.com", permissions: ["read"] };
+const ADA_SIGNED_IN = { ...SAM_SIGNED_IN, username: "Ada Lovelace", email: "ada@example.com" };
+// The register answer of a registration waiting for its email.
+const WAITING = {
+  status: 201,
+  json: {
+    ok: true,
+    requiresEmailConfirmation: true,
+    pendingRegistration: "handle-1",
+    message: "Check your email to confirm the account before logging in.",
+    messageCode: "auth.register.confirmEmail"
+  }
+};
+const PENDING = { json: { ok: true, status: "pending" } };
+
+function wrongCode() {
+  return { status: 400, json: { error: "That code isn't right. Check the email and try again.", code: "auth.local.register.confirmationCodeWrong" } };
+}
+
+/** The register form, filled for sam@example.com and sent. */
+async function registerSam(page) {
+  await page.goto("/auth/login?mode=register&returnTo=/home");
+  await page.getByLabel("Email").fill("sam@example.com");
   await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
   await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
   await page.getByTestId("auth-submit").click();
-  await expect(page.getByText("Confirm your email")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+}
+
+function bodiesOf(api, key) {
+  return api.requests.filter((entry) => entry.key === key).map((entry) => entry.body);
+}
+
+test("a person signing up types the emailed code on one plain screen and is signed in, asked for no password", options, async ({ openApp }) => {
+  const api = await openApp({ session: CODE_SIGNED_OUT });
+  Object.assign(api.routes, {
+    "POST /api/register": WAITING,
+    "POST /api/register/confirmation/status": PENDING,
+    "POST /api/register/confirm": (body) => {
+      if (body.code !== "482913") return wrongCode();
+      api.session = SAM_SIGNED_IN;
+      return { json: { ok: true, email: "sam@example.com", username: "Sam", message: "Your email is confirmed." } };
+    }
+  });
+  const { page } = api;
+  await registerSam(page);
+  await expect(page.getByText("We sent a code and a link to sam@example.com.")).toBeVisible();
+  // One field, one main button, two quiet ways out: no password, no pasted link, no competing Sign in.
+  await expect(page.locator(".auth-card input:visible")).toHaveCount(1);
+  await expect(page.getByLabel("Code from the email", { exact: true })).toHaveAttribute("inputmode", "numeric");
+  await expect(page.getByLabel("Code from the email", { exact: true })).toHaveAttribute("autocomplete", "one-time-code");
+  const buttons = await page.locator(".auth-card .v-btn:visible").allInnerTexts();
+  assert.deepEqual(buttons.map((text) => text.trim()), ["Confirm", "Send a new code", "Use a different email"]);
+  // The sixth digit confirms, spaces and all.
+  await page.getByLabel("Code from the email", { exact: true }).fill("482 913");
+  await waitForHome(page);
+  assert.deepEqual(bodiesOf(api, "POST /api/register/confirm"), [
+    { email: "sam@example.com", pendingRegistration: "handle-1", code: "482913" }
+  ]);
+  await finish(api);
+});
+
+test("a wrong code is refused in plain words, and the fifth says the code expired and offers Send a new code", options, async ({ openApp }) => {
+  let tries = 0;
+  const api = await openApp({ session: CODE_SIGNED_OUT });
+  Object.assign(api.routes, {
+    "POST /api/register": WAITING,
+    "POST /api/register/confirmation/status": PENDING,
+    "POST /api/register/confirm": () => {
+      tries += 1;
+      if (tries < 5) return wrongCode();
+      return { status: 400, json: { error: "That code has expired. Send a new one.", code: "auth.local.register.confirmationCodeExpired" } };
+    },
+    "POST /api/register/confirmation/resend": { json: { ok: true, message: "If a registration is waiting for that email, a new confirmation link has been sent." } }
+  });
+  const { page } = api;
+  await registerSam(page);
+  const code = page.getByLabel("Code from the email", { exact: true });
+  await code.fill("111111");
+  await expect(page.getByText("That code isn't right. Check the email and try again.")).toBeVisible();
+  for (const [index, typed] of ["222222", "333333", "444444"].entries()) {
+    await code.fill(typed);
+    await expect.poll(() => tries).toBe(index + 2);
+  }
+  await code.fill("555555");
+  await expect(page.getByText("That code has expired.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Send a new code" }).click();
+  await expect(page.getByText("We sent a new code to sam@example.com.")).toBeVisible();
+  assert.deepEqual(bodiesOf(api, "POST /api/register/confirmation/resend"), [{ email: "sam@example.com" }]);
+  await expect(page.getByLabel("Code from the email", { exact: true })).toHaveValue("");
+  await finish(api);
+});
+
+test("the waiting tab moves on by itself once the email is confirmed elsewhere", options, async ({ openApp }) => {
+  let status = "pending";
+  const api = await openApp({ session: CODE_SIGNED_OUT });
+  Object.assign(api.routes, {
+    "POST /api/register": WAITING,
+    "POST /api/register/confirmation/status": () => ({ json: { ok: true, status } }),
+    "POST /api/login": () => {
+      api.session = SAM_SIGNED_IN;
+      return { json: { ok: true, username: "Sam" } };
+    }
+  });
+  const { page } = api;
+  await page.clock.install();
+  await registerSam(page);
+  await page.clock.runFor(4_000);
+  await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/status").length).toBeGreaterThan(0);
+  assert.deepEqual(bodiesOf(api, "POST /api/register/confirmation/status")[0], { email: "sam@example.com", pendingRegistration: "handle-1" });
+  status = "confirmed";
+  await page.clock.runFor(4_000);
+  await waitForHome(page);
+  assert.deepEqual(bodiesOf(api, "POST /api/login"), [{ email: "sam@example.com", password: "Correct-horse-1" }]);
+  await finish(api);
+});
+
+/** The routes of a page a confirmation link opens: `inspect` answers what the link confirms. */
+function linkRoutes(api, inspect) {
+  return {
+    "POST /api/register/confirmation/inspect": { json: { ok: true, ...inspect } },
+    "POST /api/register/confirmation/resend": { json: { ok: true, message: "Sent." } },
+    "POST /api/register/confirm": (body) => {
+      if (body.password !== "Correct-horse-1") {
+        return {
+          status: 400,
+          json: { error: "That is not the password this registration was made with.", code: "auth.local.register.confirmationPasswordInvalid" }
+        };
+      }
+      api.session = SAM_SIGNED_IN;
+      return { json: { ok: true, email: "sam@example.com", username: "Sam" } };
+    },
+    "POST /api/logout": () => {
+      api.session = CODE_SIGNED_OUT;
+      return { json: { ok: true } };
+    }
+  };
+}
+
+const LINK = "/auth/login?confirmation_token=link-code&returnTo=/home";
+
+test("a link opened while signed in as someone else offers the choice, which focus does not take away", options, async ({ openApp }) => {
+  const confirming = await openApp({ session: ADA_SIGNED_IN });
+  Object.assign(confirming.routes, linkRoutes(confirming, { status: "pending", email: "sam@example.com" }));
+  const { page } = confirming;
+  await page.goto(LINK);
+  await expect(page.getByText("You're signed in as ada@example.com. This link confirms sam@example.com.")).toBeVisible();
+  // Coming back to the tab checks again; a confirmation in progress is not carried off into the app.
+  const reads = confirming.sessionReads;
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByRole("button", { name: "Confirm sam@example.com" })).toBeVisible();
+  assert.equal(confirming.sessionReads, reads);
+  assert.equal(new URL(page.url()).pathname, "/auth/login");
+
+  await page.getByRole("button", { name: "Confirm sam@example.com" }).click();
+  await expect(page.getByText("For your security, enter the password you just chose.")).toBeVisible();
+  assert.equal(bodiesOf(confirming, "POST /api/logout").length, 1);
+  await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
+  await page.getByLabel("Password", { exact: true }).press("Enter");
+  await waitForHome(page);
+  assert.deepEqual(bodiesOf(confirming, "POST /api/register/confirm"), [{ token: "link-code", password: "Correct-horse-1" }]);
+  await finish(confirming);
+
+  const staying = await openApp({ session: ADA_SIGNED_IN });
+  Object.assign(staying.routes, linkRoutes(staying, { status: "pending", email: "sam@example.com" }));
+  await staying.page.goto(LINK);
+  await staying.page.getByRole("button", { name: "Stay as ada@example.com" }).click();
+  await waitForHome(staying.page);
+  assert.deepEqual(bodiesOf(staying, "POST /api/logout"), []);
+  assert.deepEqual(bodiesOf(staying, "POST /api/register/confirm"), []);
+  await finish(staying);
+});
+
+test("a link opened in a fresh browser asks once for the password, saying why; in the browser that registered it asks nothing", options, async ({ openApp }) => {
+  const fresh = await openApp({ session: CODE_SIGNED_OUT });
+  Object.assign(fresh.routes, linkRoutes(fresh, { status: "pending", email: "sam@example.com" }));
+  await fresh.page.goto(LINK);
+  await expect(fresh.page.getByText("For your security, enter the password you just chose.")).toBeVisible();
+  await expect(fresh.page.locator(".auth-card input:visible")).toHaveCount(1);
+  await fresh.page.getByLabel("Password", { exact: true }).fill("not it");
+  await fresh.page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(fresh.page.getByText("That isn't the password you chose. Try again.")).toBeVisible();
+  await fresh.page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
+  await fresh.page.getByRole("button", { name: "Confirm", exact: true }).click();
+  await waitForHome(fresh.page);
+  await finish(fresh);
+
+  // The tab that registered holds the password: the link, opened in another tab of that browser, is confirmed there.
+  const waiting = await openApp({ session: CODE_SIGNED_OUT });
+  Object.assign(waiting.routes, { "POST /api/register": WAITING, "POST /api/register/confirmation/status": PENDING });
+  await registerSam(waiting.page);
+  const linkTab = await openApp({ session: CODE_SIGNED_OUT, sameBrowserAs: waiting });
+  Object.assign(linkTab.routes, linkRoutes(linkTab, { status: "pending", email: "sam@example.com" }));
+  Object.assign(waiting.routes, {
+    "POST /api/register/confirm": (body) => {
+      waiting.session = SAM_SIGNED_IN;
+      linkTab.session = SAM_SIGNED_IN;
+      return linkRoutes(waiting, {})["POST /api/register/confirm"](body);
+    }
+  });
+  await linkTab.page.goto(LINK);
+  await waitForHome(linkTab.page);
+  await waitForHome(waiting.page);
+  assert.deepEqual(bodiesOf(waiting, "POST /api/register/confirm"), [{ token: "link-code", password: "Correct-horse-1" }]);
+  assert.deepEqual(bodiesOf(linkTab, "POST /api/register/confirm"), []);
+  await finish(linkTab);
+  await finish(waiting);
+});
+
+test("a used or expired link says so in one sentence with one button, never Register again", options, async ({ openApp }) => {
+  const used = await openApp({ session: CODE_SIGNED_OUT });
+  Object.assign(used.routes, linkRoutes(used, { status: "used", email: "sam@example.com" }));
+  await used.page.goto(LINK);
+  await expect(used.page.getByText("This link has already been used.", { exact: true })).toBeVisible();
+  assert.deepEqual((await used.page.locator(".auth-card .v-btn:visible").allInnerTexts()).map((text) => text.trim()), ["Sign in"]);
+  await expect(used.page.getByText(/register again/iu)).toHaveCount(0);
+  await used.page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(used.page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(used.page.getByLabel("Email")).toHaveValue("sam@example.com");
+  await finish(used);
+
+  const expired = await openApp({ session: CODE_SIGNED_OUT });
+  Object.assign(expired.routes, linkRoutes(expired, { status: "expired", email: "sam@example.com" }));
+  await expired.page.goto(LINK);
+  await expect(expired.page.getByText("This link has expired.", { exact: true })).toBeVisible();
+  assert.deepEqual((await expired.page.locator(".auth-card .v-btn:visible").allInnerTexts()).map((text) => text.trim()), ["Send a new one"]);
+  await expect(expired.page.getByText(/register again/iu)).toHaveCount(0);
+  await expired.page.getByRole("button", { name: "Send a new one" }).click();
+  await expect(expired.page.getByText("We sent a new email to sam@example.com.")).toBeVisible();
+  assert.deepEqual(bodiesOf(expired, "POST /api/register/confirmation/resend"), [{ email: "sam@example.com" }]);
+  await finish(expired);
+});
+
+// Material 3 reflows actions that do not fit: on a phone, the waiting screen's quiet actions stay inside the card.
+test("on a phone, the waiting screen's quiet actions stay inside the card, none clipped", options, async ({ openApp }) => {
+  const api = await openApp({
+    session: CODE_SIGNED_OUT,
+    viewport: { width: 390, height: 844 },
+    routes: { "POST /api/register": WAITING, "POST /api/register/confirmation/status": PENDING }
+  });
+  const { page } = api;
+  await registerSam(page);
   const layout = await page.locator(".switch-row").evaluate((element) => ({
     row: element.getBoundingClientRect().toJSON(),
     overflows: element.scrollWidth > element.clientWidth,
@@ -458,124 +699,16 @@ test("on a phone, Confirm your email's three actions wrap inside the card, none 
       ...button.getBoundingClientRect().toJSON()
     }))
   }));
-  assert.deepEqual(layout.buttons.map(({ text }) => text), ["Go to main screen", "Resend confirmation email", "Sign in"]);
+  assert.deepEqual(layout.buttons.map(({ text }) => text), ["Send a new code", "Use a different email"]);
   assert.equal(layout.overflows, false, "the row does not overflow");
   for (const button of layout.buttons) {
     assert.ok(button.left >= layout.row.left - 0.5 && button.right <= layout.row.right + 0.5, `${button.text} lies inside the row`);
     assert.ok(button.right <= 390, `${button.text} lies inside the screen`);
   }
-  assert.ok(new Set(layout.buttons.map(({ top }) => Math.round(top))).size > 1, "the actions wrap onto more than one line");
   await finish(api);
 });
 
-test("email confirmation takes the registration's password: the development link, a pasted link after an unconfirmed sign-in, and the emailed link", options, async ({ openApp }) => {
-  const session = {
-    ...SIGNED_OUT,
-    authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmationCode: true } }
-  };
-  const confirmations = [];
-  async function openConfirmingApp() {
-    const api = await openApp({ session });
-    Object.assign(api.routes, {
-      "POST /api/register": {
-        status: 201,
-        json: {
-          ok: true,
-          requiresEmailConfirmation: true,
-          message: "Check your email to confirm the account before logging in.",
-          messageCode: "auth.register.confirmEmail",
-          messageParams: {},
-          confirmationUrl: "http://localhost:5173/auth/login?confirmation_token=dev-token-1"
-        }
-      },
-      "POST /api/register/confirm": (body) => {
-        confirmations.push(body.token);
-        if (body.password !== "Correct-horse-1") {
-          return {
-            status: 400,
-            json: {
-              error: "That is not the password this registration was made with. Enter the password you registered with, or register again.",
-              code: "auth.local.register.confirmationPasswordInvalid"
-            }
-          };
-        }
-        if (body.token === "expired-token") {
-          return {
-            status: 400,
-            json: {
-              error: "This confirmation link is invalid or has expired. Register again to get a new one.",
-              code: "auth.local.register.confirmationInvalid"
-            }
-          };
-        }
-        api.session = SIGNED_IN;
-        return { json: { ok: true, email: "ada@example.com", username: "Ada", message: "Your email is confirmed." } };
-      },
-      "POST /api/login": {
-        status: 403,
-        json: {
-          error: "Confirm your email address before signing in: open the link we emailed you, or ask for a new one.",
-          code: "auth.login.emailUnconfirmed"
-        }
-      }
-    });
-    return api;
-  }
-
-  // Registering in development shows the link, and its button confirms with the password just typed and signs in.
-  const registering = await openConfirmingApp();
-  await registering.page.goto("/auth/login?mode=register&returnTo=/home");
-  await registering.page.getByLabel("Email").fill("ada@example.com");
-  await registering.page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
-  await registering.page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
-  await registering.page.getByTestId("auth-submit").click();
-  await expect(registering.page.getByTestId("auth-confirmation-dev-link")).toContainText("confirmation_token=dev-token-1");
-  await registering.page.getByTestId("auth-confirmation-dev-confirm").click();
-  await waitForHome(registering.page);
-  assert.deepEqual(confirmations, ["dev-token-1"]);
-  await finish(registering);
-
-  // Signing in before confirming opens "Confirm your email", where a pasted link confirms with the password typed.
-  const signingIn = await openConfirmingApp();
-  await signingIn.page.goto("/auth/login?returnTo=/home");
-  await signIn(signingIn.page, "ada@example.com", "Correct-horse-1");
-  await expect(signingIn.page.getByText("Confirm your email", { exact: true })).toBeVisible();
-  await expect(signingIn.page.getByText("Confirm your email address before signing in")).toBeVisible();
-  await signingIn.page.getByLabel("Confirmation link").fill(
-    "http://localhost:5173/auth/login?confirmation_token=pasted-token-2"
-  );
-  await signingIn.page.getByLabel("Confirmation link").press("Enter");
-  await waitForHome(signingIn.page);
-  assert.deepEqual(confirmations.at(-1), "pasted-token-2");
-  await finish(signingIn);
-
-  // An emailed link asks for the registration's password, and its code leaves the address. A wrong password, or a link
-  // that expired, says so; the right password confirms and signs in.
-  const expired = await openConfirmingApp();
-  await expired.page.goto("/auth/login?confirmation_token=expired-token&returnTo=/home");
-  await expect(expired.page.getByText("Enter your password to finish confirming your email.")).toBeVisible();
-  assert.equal(new URL(expired.page.url()).search, "?returnTo=%2Fhome");
-  await expect(expired.page.getByTestId("auth-confirmation-link-submit")).toBeDisabled();
-  await expired.page.getByLabel("Password you registered with", { exact: true }).fill("Correct-horse-1");
-  await expired.page.getByTestId("auth-confirmation-link-submit").click();
-  await expect.poll(async () => (await reports(expired.page)).at(-1)?.message)
-    .toBe("This confirmation link is invalid or has expired. Register again to get a new one.");
-  await finish(expired);
-  const emailed = await openConfirmingApp();
-  await emailed.page.goto("/auth/login?confirmation_token=emailed-token-3&returnTo=/home");
-  await emailed.page.getByLabel("Password you registered with", { exact: true }).fill("a wrong password");
-  await emailed.page.getByTestId("auth-confirmation-link-submit").click();
-  await expect.poll(async () => (await reports(emailed.page)).at(-1)?.message).toBe(
-    "That is not the password this registration was made with. Enter the password you registered with, or register again."
-  );
-  await emailed.page.getByLabel("Password you registered with", { exact: true }).fill("Correct-horse-1");
-  await emailed.page.getByLabel("Password you registered with", { exact: true }).press("Enter");
-  await waitForHome(emailed.page);
-  assert.deepEqual(confirmations.slice(-3), ["expired-token", "emailed-token-3", "emailed-token-3"]);
-  await finish(emailed);
-});
-
-test("where the server only logs its emails, forgot password and confirm email say no email is sent and the link is in the server log", options, async ({ openApp }) => {
+test("where the server only logs its emails, forgot password and the waiting screen say no email is sent and to look in the server log", options, async ({ openApp }) => {
   const session = {
     ...SIGNED_OUT,
     authCapabilities: {
@@ -616,58 +749,38 @@ test("where the server only logs its emails, forgot password and confirm email s
 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await signIn(page, "ada@example.com", "Correct-horse-1");
-  await expect(page.getByText("Confirm your email", { exact: true })).toBeVisible();
-  await expect(page.getByText("Open your confirmation link to finish signing in.")).toBeVisible();
-  await expect(page.getByTestId("auth-email-delivery-notice")).toHaveText(
-    "No email was sent to a***@example.com: this server sends no email (as on staging without STAGING_EMAIL_TO, " +
-      "and in development), so the confirmation link is written to the app's server log."
-  );
-  // The sign-in answer's "open the link we emailed you" is not repeated, as no email was sent.
-  await expect(page.getByText("Please confirm your email address. After confirmation, you can sign in.")).toBeVisible();
-  await expect(page.getByLabel("Confirmation link", { exact: true })).toBeVisible();
+  // A sign-in to a registration this tab did not make: no code to type here, and the sentence says where the email is.
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  await expect(page.getByText("This server sends no email: look in the app's server log.", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Code from the email", { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId("auth-email-delivery-notice")).toHaveCount(0);
   await finish(api);
 });
 
-test("on staging, registering says no email was sent to the address and that the link is in the staging test inbox", options, async ({ openApp }) => {
+test("on staging, the waiting screen says the email is a test copy in the test inbox, not at the address typed", options, async ({ openApp }) => {
   const session = {
-    ...SIGNED_OUT,
-    authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmation: true, emailDelivery: "staging-redirect" } }
+    ...CODE_SIGNED_OUT,
+    authCapabilities: { ...CODE_CAPABILITIES, features: { ...CODE_CAPABILITIES.features, emailDelivery: "staging-redirect" } }
   };
   const api = await openApp({
     session,
     routes: {
-      "POST /api/register": {
-        status: 201,
-        json: {
-          ok: true,
-          requiresEmailConfirmation: true,
-          message: "Check your email to confirm the account before logging in.",
-          messageCode: "auth.register.confirmEmail"
-        }
-      },
+      "POST /api/register": WAITING,
+      "POST /api/register/confirmation/status": PENDING,
       "POST /api/register/confirmation/resend": {
         json: { ok: true, message: "If a registration is waiting for that email, a new confirmation link has been sent." }
       }
     }
   });
   const { page } = api;
-  await page.goto("/auth/login?returnTo=/home&mode=register");
-  await page.getByLabel("Email").fill("ada@example.com");
-  await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
-  await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
-  await page.getByTestId("auth-submit").click();
-  await expect(page.getByText("Confirm your email", { exact: true })).toBeVisible();
-  await expect(page.getByText("Open the confirmation link from the staging test inbox to finish signing in.")).toBeVisible();
-  await expect(page.getByTestId("auth-email-delivery-notice")).toHaveText(
-    "This is staging: no email was sent to a***@example.com. Staging sends its emails only to its test inbox " +
-      "(STAGING_EMAIL_TO), so the confirmation link is there."
-  );
+  const testCopy = "This is a test copy: the email went to the test inbox, not to sam@example.com.";
+  await registerSam(page);
+  await expect(page.getByText(testCopy, { exact: true })).toBeVisible();
+  await expect(page.getByText("We sent a code and a link to sam@example.com.")).toHaveCount(0);
   await expect(page.getByText("Check your email to confirm the account before logging in.")).toHaveCount(0);
-  await page.getByRole("button", { name: "Resend confirmation email" }).click();
-  await expect.poll(async () => (await reports(page)).at(-1)?.message).toBe(
-    "If a registration is waiting for that email, its new confirmation link went to the staging test inbox " +
-      "(STAGING_EMAIL_TO): this is staging, so no email was sent to that address."
-  );
+  await page.getByRole("button", { name: "Send a new code" }).click();
+  await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/resend")).toEqual([{ email: "sam@example.com" }]);
+  await expect(page.getByText(testCopy, { exact: true })).toBeVisible();
   await finish(api);
 });
 
@@ -1267,7 +1380,7 @@ test("every auth screen's text, its field labels and hints included, reads at WC
     await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
     await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
     await page.getByTestId("auth-submit").click();
-    await expect(page.getByRole("heading", { level: 1, name: "Confirm your email" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
     await readable(`${colorScheme} confirm email`);
   }
   assert.deepEqual(failures, []);

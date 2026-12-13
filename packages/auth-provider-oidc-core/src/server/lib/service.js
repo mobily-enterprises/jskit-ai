@@ -423,6 +423,8 @@ function createOidcAuthService({ config, store, issuer, profileProjector, logger
     register: unsupported("register"),
     resendRegisterConfirmation: unsupported("resendRegisterConfirmation"),
     confirmRegistration: unsupported("confirmRegistration"),
+    getRegistrationStatus: unsupported("getRegistrationStatus"),
+    inspectRegistrationConfirmation: unsupported("inspectRegistrationConfirmation"),
     login: unsupported("login"),
     requestOtpLogin: unsupported("requestOtpLogin"),
     verifyOtpLogin: unsupported("verifyOtpLogin"),

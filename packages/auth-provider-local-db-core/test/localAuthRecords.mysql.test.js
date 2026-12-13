@@ -344,7 +344,7 @@ test("registrations: save replaces the email's waiting registration, found by em
   const saved = await backend.withTransaction((tx) => tx.registrations.save(registration("ada@example.com", "token-one", "2026-11-09T00:00:00.000Z")));
   assert.deepEqual(saved, {
     email: "ada@example.com", displayName: "Ada", password: PASSWORD, invitation: null, tokenHash: "token-one",
-    createdAt: CREATED, expiresAt: "2026-11-09T00:00:00.000Z"
+    handleHash: "", codeHash: "", codeFailures: 0, createdAt: CREATED, expiresAt: "2026-11-09T00:00:00.000Z"
   });
   await backend.withTransaction(async (tx) => {
     assert.deepEqual(await tx.registrations.findByEmail("ada@example.com"), saved);
@@ -354,7 +354,7 @@ test("registrations: save replaces the email's waiting registration, found by em
   });
 
   const invited = registration("ada@example.com", "token-two", "2026-11-10T00:00:00.000Z", {
-    displayName: "Ada L.", invitation: { token: "invite-token", source: "workspace" }
+    displayName: "Ada L.", invitation: { token: "invite-token", source: "workspace" }, handleHash: "handle-hash", codeHash: "code-hash", codeFailures: 2
   });
   assert.deepEqual((await backend.withTransaction((tx) => tx.registrations.save(invited))).invitation, { token: "invite-token", source: "workspace" });
   await backend.withTransaction(async (tx) => {
@@ -364,6 +364,9 @@ test("registrations: save replaces the email's waiting registration, found by em
     assert.equal(replaced.tokenHash, "token-two");
     assert.equal(replaced.expiresAt, "2026-11-10T00:00:00.000Z");
     assert.deepEqual(replaced.invitation, { token: "invite-token", source: "workspace" });
+    assert.deepEqual([replaced.handleHash, replaced.codeHash, replaced.codeFailures], ["handle-hash", "code-hash", 2]);
+    assert.deepEqual(await tx.registrations.lock("ada@example.com"), replaced);
+    assert.equal(await tx.registrations.lock("nobody@example.com"), null);
     await tx.registrations.save(registration("bob@example.com", "token-bob", "2026-11-08T00:00:00.000Z", { invitation: { token: "", source: "x" } }));
     assert.equal((await tx.registrations.findByEmail("bob@example.com")).invitation, null, "an invitation without a token is none");
     await tx.registrations.save(registration("carol@example.com", "token-carol", "2026-11-07T00:00:00.000Z"));
@@ -432,6 +435,25 @@ test("concurrent failed sign-ins for one email each count: find holds the email'
   });
   await Promise.all([fail(), fail(), fail(), fail(), fail()]);
   assert.equal((await backend.withTransaction((tx) => tx.signInFailures.find("guess@example.com"))).failures, 6);
+});
+
+test("concurrent wrong codes for one registration each count: lock holds the email's registration until the transaction ends", async (context) => {
+  requireTestDatabase(process.env);
+  const { backend } = await openLocalAuthDatabase(context);
+  const waiting = {
+    email: "guess@example.com", displayName: "Ada", password: PASSWORD, tokenHash: "token-guess", handleHash: "handle", codeHash: "code",
+    codeFailures: 0, createdAt: CREATED, expiresAt: "2026-11-09T00:00:00.000Z"
+  };
+  await backend.withTransaction((tx) => tx.registrations.save(waiting));
+  // Each wrong code reads the count, waits as a code check does, then saves one more.
+  const guess = () => backend.withTransaction(async (tx) => {
+    const registration = await tx.registrations.lock("guess@example.com");
+    // jskit-test: fixed-wait - the latency of the code check this stand-in simulates, between the read and the save
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    return tx.registrations.save({ ...registration, codeFailures: registration.codeFailures + 1 });
+  });
+  await Promise.all([guess(), guess(), guess(), guess(), guess()]);
+  assert.equal((await backend.withTransaction((tx) => tx.registrations.findByEmail("guess@example.com"))).codeFailures, 5);
 });
 
 test("the owner APIs answer as the backend does and join a caller's transaction, whose rollback undoes their writes", async (context) => {

@@ -128,10 +128,62 @@ test("the sign-in view's codes have their icons too: one-time code, setup code, 
     "jskit.auth.login.field.password": "$lock",
     "jskit.auth.login.field.confirmPassword": "$lock"
   });
-  assert.deepEqual(
-    fieldIcons(await render(DefaultLoginView, { isEmailConfirmationPending: true, canEnterConfirmationCode: true, confirmationCode: "" })),
-    { "jskit.auth.login.field.registrationPassword": "$lock", "jskit.auth.login.field.confirmationCode": "$key" }
-  );
+  assert.deepEqual(fieldIcons(await render(DefaultLoginView, waitingScreen("code"))), { "jskit.auth.login.field.confirmationCode": "$key" });
+  assert.deepEqual(fieldIcons(await render(DefaultLoginView, waitingScreen("password"))), { "jskit.auth.login.field.password": "$lock" });
+});
+
+/** The confirm-your-email mode at `step`, its sentence in the header. */
+function waitingScreen(step) {
+  return {
+    isEmailConfirmationPending: true,
+    confirmationStep: step,
+    authTitle: "jskit.auth.login.title.checkEmail",
+    authSubtitle: "the one sentence",
+    canResendEmailConfirmation: true,
+    confirmationCode: "",
+    confirmationFieldError: "",
+    confirmationDevCode: "",
+    pendingEmailConfirmationAddress: "sam@example.com",
+    signedInEmail: "ada@example.com",
+    password: ""
+  };
+}
+
+/** The text of each button the view draws, in order. */
+function buttonTexts(html) {
+  return [...html.matchAll(/<button[^>]*>([\s\S]*?)<\/button>/gu)].map(([, text]) => text.replace(/<!--[\s\S]*?-->/gu, "").trim());
+}
+
+test("the waiting screen is one sentence, one code field, one Confirm, and two quiet ways out", async () => {
+  const DefaultLoginView = await importView("DefaultLoginView");
+  const html = await render(DefaultLoginView, waitingScreen("code"));
+  assert.equal((html.match(/the one sentence/gu) || []).length, 1);
+  assert.deepEqual(Object.keys(fieldIcons(html)), ["jskit.auth.login.field.confirmationCode"]);
+  assert.deepEqual(buttonTexts(html), [
+    "jskit.auth.login.confirmEmail.confirm",
+    "jskit.auth.login.confirmEmail.resend",
+    "jskit.auth.login.confirmEmail.differentEmail"
+  ]);
+});
+
+test("each confirmation step offers one way on: a used link Sign in, an expired one Send a new one, another account the choice", async () => {
+  const DefaultLoginView = await importView("DefaultLoginView");
+  const steps = {
+    expired: ["jskit.auth.login.confirmEmail.resend", "jskit.auth.login.confirmEmail.differentEmail"],
+    confirmed: ["jskit.auth.login.confirmEmail.continue"],
+    "same-account": ["jskit.auth.login.confirmEmail.continue"],
+    "link-used": ["jskit.auth.login.backToSignIn"],
+    "link-expired": ["jskit.auth.login.confirmEmail.sendNewLink"],
+    "link-resent": [],
+    checking: [],
+    password: ["jskit.auth.login.confirmEmail.confirm"],
+    "other-account": ["jskit.auth.login.confirmEmail.confirmAs", "jskit.auth.login.confirmEmail.stayAs"]
+  };
+  for (const [step, buttons] of Object.entries(steps)) {
+    const html = await render(DefaultLoginView, waitingScreen(step));
+    assert.deepEqual(buttonTexts(html), buttons, step);
+    assert.equal(Object.keys(fieldIcons(html)).length, step === "password" ? 1 : 0, step);
+  }
 });
 
 test("an app's fieldIcons change the fields it names and leave the others JSKIT's; an empty icon shows none", async () => {

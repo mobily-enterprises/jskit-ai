@@ -187,9 +187,18 @@
  * @property {(input: object, request?: object | null) => Promise<object>} register The request, when there is one,
  *   is the one the person registers from, as for login.
  * @property {(input: object) => Promise<object>} resendRegisterConfirmation
- * @property {(input: { token: string, password: string }, request?: object | null) => Promise<object>} confirmRegistration
- *   Creates the account a registration waited to create until its email was confirmed, from its link's code and the
- *   password it registered with, and signs the person in.
+ * @property {(input: { token: string, password: string } | { email: string, pendingRegistration: string, code: string }, request?: object | null) => Promise<object>} confirmRegistration
+ *   Creates the account a registration waited to create until its email was confirmed, and signs the person in: from
+ *   its link's code (`token`) and the password it registered with, or from the 6-digit code its email carries (`code`,
+ *   spaces ignored) with its email and the pending-registration handle the register answer gave the browser that
+ *   registered (`pendingRegistration`).
+ * @property {(input: { email: string, pendingRegistration: string }) => Promise<{ ok: true, status: "pending" | "confirmed" | "expired" }>} getRegistrationStatus
+ *   Whether the registration the handle's browser made is still waiting, was confirmed, or neither ("expired"); any
+ *   other handle, or the handle with another email, reads as expired, so it tells nothing about other emails.
+ * @property {(input: { token: string }) => Promise<{ ok: true, status: "pending" | "used" | "expired", email?: string }>} inspectRegistrationConfirmation
+ *   What a confirmation link's code is for, before it is used: whether a registration still waits for it, its email
+ *   got its account after it was sent ("used"), or neither ("expired"), with the email it was sent to, which its holder
+ *   already has; an unknown code answers no email.
  * @property {(input: object, request?: object | null) => Promise<object>} login The request the person signs in
  *   from, when there is one (an internal call has none): a provider may keep where its session was signed in from.
  * @property {(input: object) => Promise<object>} requestOtpLogin

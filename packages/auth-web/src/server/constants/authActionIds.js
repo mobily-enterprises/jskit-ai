@@ -2,6 +2,8 @@ const AUTH_ACTION_IDS = Object.freeze({
   REGISTER: "auth.register",
   REGISTER_CONFIRMATION_RESEND: "auth.register.confirmation.resend",
   REGISTER_CONFIRM: "auth.register.confirm",
+  REGISTER_CONFIRMATION_STATUS: "auth.register.confirmation.status",
+  REGISTER_CONFIRMATION_INSPECT: "auth.register.confirmation.inspect",
   LOGIN_PASSWORD: "auth.login.password",
   LOGIN_OTP_REQUEST: "auth.login.otp.request",
   LOGIN_OTP_VERIFY: "auth.login.otp.verify",

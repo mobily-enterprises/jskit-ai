@@ -80,6 +80,11 @@ test("normalizeAuthCapabilities returns one provider-neutral feature shape", () 
     isAuthOperationSupported(normalizeAuthCapabilities({ features: { emailConfirmationCode: true } }), "confirmRegistration"),
     true
   );
+  // So is reading a pending registration's status and what a confirmation link confirms.
+  for (const operation of ["getRegistrationStatus", "inspectRegistrationConfirmation"]) {
+    assert.equal(isAuthOperationSupported(capabilities, operation), false, operation);
+    assert.equal(isAuthOperationSupported(normalizeAuthCapabilities({ features: { emailConfirmationCode: true } }), operation), true, operation);
+  }
   assert.equal(
     isAuthOperationSupported(
       {

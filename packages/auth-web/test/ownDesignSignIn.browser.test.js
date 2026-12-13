@@ -213,10 +213,11 @@ test("an app's own sign-in screen without Vuetify registers: a field error on bl
   await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
   await submit.click();
 
-  // An account that must confirm its email waits there, with the way to send the email again.
-  await expect(page.getByRole("heading", { level: 1, name: "Confirm your email" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Resend confirmation email" }).click();
+  // An account that must confirm its email waits there, with the ways to send the email again or use another.
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  await expect(page.getByText("Open the email we sent to ada@example.com to finish signing up.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Use a different email" })).toBeVisible();
+  await page.getByRole("button", { name: "Send it again" }).click();
   await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/resend")).toEqual([{ email: "ada@example.com" }]);
 
   // An account that needs no confirmation is signed in at once and lands on the page returnTo names.

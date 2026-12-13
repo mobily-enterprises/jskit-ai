@@ -15,7 +15,8 @@ import { startLocalAuthRecords } from "./localAuthRuntime.js";
 const ROUNDS = 3;
 const PASSWORD = "correct horse battery staple";
 const closed = { status: 403, code: "auth.local.register.closed" };
-const invalidLink = { status: 400, code: "auth.local.register.confirmationInvalid" };
+// The loser of two confirmations of one link at once finds its account made since the link was sent.
+const usedLink = { status: 400, code: "auth.local.register.confirmationUsed" };
 
 /** Resolves once both parties of a round have called it; later calls (a transaction run again) pass at once. */
 function meeting() {
@@ -257,8 +258,8 @@ function firstAccountRaceCases(open, { database = false, skip = false, oneWriter
       assert.notEqual(winner, -1, label);
       assert.ok(answers[winner].value.session.access_token, label);
       assert.equal(answers[1 - winner].status, "rejected", label);
-      assert.equal(answers[1 - winner].reason.status, invalidLink.status, label);
-      assert.equal(answers[1 - winner].reason.code, invalidLink.code, label);
+      assert.equal(answers[1 - winner].reason.status, usedLink.status, label);
+      assert.equal(answers[1 - winner].reason.code, usedLink.code, label);
       assert.equal((await knex("auth_local_users").where({ email })).length, 1, label);
       assert.equal((await knex("auth_local_registrations").where({ email })).length, 0, label);
       // The loser's delete found the registration gone, so it never tried to create the account.

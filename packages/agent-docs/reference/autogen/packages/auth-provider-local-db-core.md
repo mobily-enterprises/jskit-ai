@@ -165,6 +165,10 @@ Exports
 Exports
 - None
 
+### `migrations/auth_local_db_registrations_codes.cjs`
+Exports
+- None
+
 ### `migrations/auth_local_db_sessions_app_tokens.cjs`
 Exports
 - None

@@ -132,15 +132,15 @@ test("sign-in and registration draw the app's buttons and type through the kit, 
   await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
   assert.deepEqual(await kitButton(page, "Create account"), { kit: true, emphasis: "high", tone: "accent", size: "default", block: true, icon: "" });
   await page.getByRole("button", { name: "Create account", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Confirm your email" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
   assert.deepEqual(bodiesOf(api, "POST /api/register"), [{ email: "ada@example.com", password: "Correct-horse-1" }]);
-  assert.deepEqual(await kitButton(page, "Go to main screen"), { kit: true, emphasis: "medium", tone: "accent", size: "default", block: false, icon: "" });
-  assert.deepEqual(await kitButton(page, "Resend confirmation email"), {
-    kit: true, emphasis: "subtle", tone: "neutral", size: "default", block: false, icon: ""
+  // Its two quiet ways out are text buttons.
+  assert.deepEqual(await kitButton(page, "Send it again"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "" });
+  assert.deepEqual(await kitButton(page, "Use a different email"), {
+    kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: ""
   });
-  assert.deepEqual(await kitButton(page, "Sign in"), { kit: true, emphasis: "low", tone: "accent", size: "default", block: false, icon: "$login" });
   assert.deepEqual(await materialLeftovers(page, ".auth-card"), []);
-  await page.getByRole("button", { name: "Resend confirmation email" }).click();
+  await page.getByRole("button", { name: "Send it again" }).click();
   await expect.poll(() => bodiesOf(api, "POST /api/register/confirmation/resend")).toEqual([{ email: "ada@example.com" }]);
   await finish(api);
 });

@@ -26,7 +26,12 @@
         "register": {
           "emailTaken": "An account already exists for this email.",
           "closed": "This app's accounts are by invitation only.",
-          "confirmationInvalid": "This confirmation link is invalid or has expired. Register again to get a new one.",
+          "confirmationExpired": "This link has expired. Send a new one.",
+          "confirmationUsed": "This link has already been used. Sign in.",
+          "confirmationCodeWrong": "That code isn't right. Check the email and try again.",
+          "confirmationCodeExpired": "That code has expired. Send a new one.",
+          "confirmationCodeRateLimited": "Too many codes were tried from this network. Try again in {count} minute. | Too many codes were tried from this network. Try again in {count} minutes.",
+          "alreadyConfirmed": "This email address is already confirmed. Sign in.",
           "confirmationPasswordInvalid": "That is not the password this registration was made with. Enter the password you registered with, or register again.",
           "confirmationResent": "If a registration is waiting for that email, a new confirmation link has been sent."
         },

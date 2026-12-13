@@ -111,8 +111,9 @@ request over it is refused with status 429, the code `kernel.http.rateLimited`
 defaults, per minute: `login`, `register`, `registerConfirm`,
 `loginOtpRequest`, `loginOtpVerify` and `emailChangeConfirm` 10;
 `registerConfirmationResend`, `passwordForgot` and `emailChange` 5;
-`oauthStart`, `oauthComplete`, `passSignIn`, `passwordRecovery` and `passwordReset` 20;
-`devLoginAs`, `appSessionRefresh` and `appSessionRevoke` 30; `sessionTicket` and `sessionLink` 60. Change one in the application's server configuration;
+`oauthStart`, `oauthComplete`, `passSignIn`, `passwordRecovery`, `passwordReset` and
+`registerConfirmationInspect` 20; `devLoginAs`, `appSessionRefresh`, `appSessionRevoke` and
+`registerConfirmationStatus` 30; `sessionTicket` and `sessionLink` 60. Change one in the application's server configuration;
 `false` removes it:
 
 ```js
@@ -472,14 +473,11 @@ and the first account a staging or production server's setup code admits (see be
 invitation passed through as given, with no resolver installed, or whose
 context names no email, proves nothing. Any other registration keeps waiting,
 with no account, profile or session, and answers
-`requiresEmailConfirmation: true`; the sign-in page then
-shows "Confirm your email", with a button to send a new link and a
-**Confirmation link** field, where the person pastes the emailed link (the
-bare code inside it works too). Confirming takes the link's code and the password the
+`requiresEmailConfirmation: true`; the sign-in page then waits for the email
+(see [The sign-in page while an email is confirmed](#the-sign-in-page-while-an-email-is-confirmed)).
+Confirming by the link takes the link's code and the password the
 registration was made with (`POST /api/register/confirm` with
-`{ token, password }`): opening the link (`/auth/login?confirmation_token=...`)
-asks for that password, and right after registering the page keeps the one
-just typed. Confirming creates the account and signs the person in. The
+`{ token, password }`). Confirming creates the account and signs the person in. The
 `auth.local.user.registered` hook runs then, not on registering. A missing or
 wrong password creates nothing and keeps the registration and its link, with
 status 400 and `auth.local.register.confirmationPasswordInvalid`. Signing in
@@ -489,23 +487,84 @@ confirm; a wrong password is an ordinary failed sign-in. The refusal holds
 even after `AUTH_LOCAL_EMAIL_CONFIRMATION=false`, which offers no
 confirming: the person registers again.
 
-A link's code is random, kept only as a hash, works once and expires after a
-day. Registering the same email again replaces the waiting registration whole
-and its link, so a waiting registration never keeps the email from its owner.
-Asking for a new link replaces the link and keeps the registration, password
-included; it answers the same whether or not a registration waits, and sends
-nothing for an expired one. The link proves the email and the password proves
-the registration: whoever registers an email, before its owner or after, the
-account its link creates has the password of the person who confirms it. A
-link its owner never asked for confirms nothing with the owner's password;
-the owner registers instead.
+A link's code is random, carries the email it was sent to and when, under
+`AUTH_LOCAL_SESSION_SECRET`, is kept only as a hash, works once and expires
+after a day. Registering the same email again replaces the waiting
+registration whole and its link, so a waiting registration never keeps the
+email from its owner. Asking for a new link replaces the link and the code
+(below) and keeps the registration, password and handle included; it answers
+the same whether or not a registration waits, and sends nothing for an expired
+one. The link proves the email and the password proves the registration:
+whoever registers an email, before its owner or after, the account its link
+creates has the password of the person who confirms it. A link its owner never
+asked for confirms nothing with the owner's password; the owner registers
+instead. For that reason opening a link always needs the password: a link
+alone would create an account with whatever password whoever registered the
+email chose.
+
+A link no registration waits for is refused in plain words, never "register
+again": 400 `auth.local.register.confirmationUsed` ("This link has already been
+used. Sign in.") when its email got its account after the link was sent, and
+400 `auth.local.register.confirmationExpired` ("This link has expired. Send a
+new one.") otherwise. An expired, a replaced and an unknown link all read as
+expired.
+
+### Confirming with a code
+
+The email also carries a 6-digit code, which the browser that registered can
+type instead of opening the link. Registering answers `pendingRegistration`, an
+opaque handle of the waiting registration for that browser alone: random,
+keyed to the email under `AUTH_LOCAL_SESSION_SECRET`, never containing it, and
+kept only as a hash. The browser keeps it with the email it registered and
+confirms with `POST /api/register/confirm` and
+`{ email, pendingRegistration, code }`; the handle proves the registration as
+the password does for a link, so no password is sent. Spaces in the code are
+ignored. The code is generated per registration from the system's random
+source, kept only as a hash, compared in constant time and expires with the
+registration; asking for a new link sends a new code too and kills the old
+one, and the handle stays. The refusals:
+
+| Status | Code | English |
+| --- | --- | --- |
+| 400 | `auth.local.register.confirmationCodeWrong` | That code isn't right. Check the email and try again. |
+| 400 | `auth.local.register.confirmationCodeExpired` | That code has expired. Send a new one. |
+| 400 | `auth.local.register.alreadyConfirmed` | This email address is already confirmed. Sign in. |
+| 429 | `auth.local.register.confirmationCodeRateLimited` | Too many codes were tried from this network. Try again in {count} minutes. |
+
+A code is expired once its registration expired or was replaced, once the
+handle is not that registration's, and after 5 wrong guesses, until a new one
+is sent. Each network address tries 10 codes in 15 minutes, right ones
+included, counted in the `runtime.http.rate-limits` every server shares, and
+the refusal carries `Retry-After`; the `registerConfirm` route limit applies
+too.
+
+Two reads, each a POST so neither the handle nor the link's code goes in an
+address:
+
+- `POST /api/register/confirmation/status` with `{ email, pendingRegistration }`
+  answers `{ ok: true, status }`: `"pending"` while that browser's registration
+  waits, `"confirmed"` once its email got its account after the handle was
+  issued (by the link or the code, in any browser), `"expired"` otherwise. Any
+  other handle, or the handle with another email, answers `"expired"`, as for an
+  email nobody registered, so it tells nothing about other emails. A waiting
+  tab can ask every few seconds (`registerConfirmationStatus`, 30 a minute).
+- `POST /api/register/confirmation/inspect` with `{ token }` answers
+  `{ ok: true, status, email }` for a link: `"pending"` while a registration
+  waits for it, `"used"` once its email got its account after it was sent,
+  `"expired"` otherwise, and `email`, the address it was sent to, which its
+  holder already has; an unknown link answers `"expired"` with no `email`. A
+  page opened from a link can say which email it confirms before confirming.
 
 The link is emailed by the optional `auth.local.confirmation-sender`
-capability, an async function accepting `{ email, confirmationUrl }`, built
-like the recovery sender below; with it, `APP_PUBLIC_URL` is required and the
-link is never returned or logged. In development without one, the link is in
-the registration's answer (`confirmationUrl`) and the log, and the sign-in page
-shows it with a button that confirms it with the password typed. In staging or production (`APP_ENV`)
+capability, an async function accepting `{ email, confirmationUrl, code }`,
+built like the recovery sender below; `code` is the 6-digit code as six digits
+with no space (`"482913"`), which the email may show grouped, as "482 913". A
+signed-in account's address confirmation goes through the same sender with no
+`code`. JSKIT renders no email of its own: the sender writes it. With a sender,
+`APP_PUBLIC_URL` is required and the link and code are never returned or
+logged. In development without one, the link and code are in the
+registration's answer (`confirmationUrl`, `confirmationCode`) and the log, and the sign-in page
+shows the code as the code field's hint. In staging or production (`APP_ENV`)
 without one, while anyone may register, the server refuses to start, naming
 the ways out: install a sender, set `AUTH_LOCAL_EMAIL_CONFIRMATION=false`, or
 set `AUTH_LOCAL_SELF_REGISTRATION=false`. For direct library
@@ -536,19 +595,11 @@ real people use; `"staging-redirect"` in other staging with `STAGING_EMAIL_TO`
 set; `"log"` in development, test and staging without `STAGING_EMAIL_TO`,
 where each email is only written to the application's log. A provider that
 does not say means `"email"`. Where it is `"log"`, the sign-in page's
-"Confirm your email" screen says "No email was sent to {masked address}: this
-server sends no email (as on staging without STAGING_EMAIL_TO, and in
-development), so the confirmation link is written to the app's server log.";
-where it is `"staging-redirect"`, its supporting line reads "Open the
-confirmation link from the staging test inbox to finish signing in." and it
-says "This is staging: no email was sent to {masked address}. Staging sends its
-emails only to its test inbox (STAGING_EMAIL_TO), so the confirmation link is
-there." In both, it shows "Please confirm your email address. After
-confirmation, you can sign in." in place of the answer's "check your email",
-and "Resend confirmation email" says where the new link went, never whether a
-registration waits. It says no notice when the link is on the page already:
-development's link in the answer, or a page opened from the link. Where it is
-`"email"`, the screen is as before.
+"Check your email" screen says "This server sends no email: look in the app's
+server log."; where it is `"staging-redirect"`, it says "This is a test copy:
+the email went to the test inbox, not to {email}." in place of "We sent a code
+and a link to {email}.". Where it is `"email"`, it names the address the email
+went to.
 
 An application that confirms new accounts at once while its email isn't set up
 says so with the optional `auth.local.confirmation-mode` capability, a function
@@ -611,11 +662,56 @@ report it offers registering whenever it supports it.
 Accounts that exist already are confirmed: only registrations made after the
 upgrade wait. Waiting registrations are kept in the file store
 (`registrations.passwd`) or, with `@jskit-ai/auth-provider-local-db-core`, in
-the `auth_local_registrations` table (run `npm run db:migrate`). A custom
-`auth.local.backend` implements the `registrations` collection. Tests that
+the `auth_local_registrations` table (run `npm run db:migrate`; migration
+`auth_local_db_registrations_codes` adds the code's columns, and a registration
+from before confirms by its link only). A custom `auth.local.backend`
+implements the `registrations` collection, `lock(email)` included. Tests that
 register and expect a session either confirm with the answer's
 `confirmationUrl` and the password they registered with, or set
 `AUTH_LOCAL_EMAIL_CONFIRMATION=false`.
+
+### The sign-in page while an email is confirmed
+
+`DefaultLoginView` (and `useLoginView()`, for an application's own design)
+asks a person signing up for as little as it can, one plain sentence and one
+next step per screen:
+
+- **Waiting.** After registering, "Check your email" says "We sent a code and
+  a link to {email}." (the address just typed, unmasked). It shows one field,
+  "Code from the email" (`inputmode="numeric"`,
+  `autocomplete="one-time-code"`; spaces and dashes are ignored, and the sixth
+  digit or Enter confirms), one Confirm button, and two text buttons, "Send a
+  new code" and "Use a different email". The code is confirmed with the
+  `pendingRegistration` handle, which the tab keeps with the email in its
+  session storage, so a reload keeps waiting; the password is never stored.
+  A wrong code is said under the field; after the fifth, "That code has
+  expired." offers "Send a new code". A whole link pasted in the field is
+  confirmed with the password just chosen, which the tab holds in memory.
+  Signing in to a registration this tab did not make shows "Open the email we
+  sent to {email} to finish signing up." instead of the field.
+- **The waiting tab moves on.** While it shows the field, the tab reads
+  `POST /api/register/confirmation/status` every 4 seconds and when it is
+  shown again. Once the email is confirmed elsewhere it signs in with the
+  password it holds, or, after a reload, says "Your email is confirmed." with
+  Continue to sign in. A registration that no longer waits says "That code has
+  expired."; "Send a new code" then registers again with the password it holds.
+- **A link opened.** `/auth/login?confirmation_token=...` reads
+  `POST /api/register/confirmation/inspect` first, and the session check on
+  focus does not carry the page into the app while it confirms. A used link
+  says "This link has already been used." with Sign in; an expired or unknown
+  one "This link has expired." with "Send a new one" (to the link's email, or
+  a fresh sign-up where the link names none). Signed in as another account, it
+  asks "You're signed in as {current}. This link confirms {email}.", with
+  "Confirm {email}" (which signs the current account out first) and
+  "Stay as {current}" (which leaves the registration waiting). Signed in as
+  that account, it says "Your email is already confirmed.". Otherwise it asks
+  once for the password, "For your security, enter the password you just
+  chose.", unless another tab of the same browser still waits with that
+  password: that tab confirms the link, told over a `BroadcastChannel`, and
+  both go on into the app.
+
+In development, where the register answer carries `confirmationCode`, the
+code is the field's hint.
 
 ## Local accounts from application code (database backend)
 

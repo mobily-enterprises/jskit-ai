@@ -33,6 +33,13 @@ function createRefusingAuthService() {
     async revokeAppSession() {
       return { ok: true };
     },
+    // Answers every handle and link as expired, as local auth does for one that is not the caller's.
+    async getRegistrationStatus() {
+      return { ok: true, status: "expired" };
+    },
+    async inspectRegistrationConfirmation() {
+      return { ok: true, status: "expired" };
+    },
     writeSessionCookies() {},
     clearSessionCookies() {}
   };
@@ -141,4 +148,24 @@ test("password reset requests from one address are refused past their limit, eac
   const same = [200, "If an account exists for that email, password reset instructions have been sent."];
   assert.deepEqual(answers.slice(0, limit.max), Array(limit.max).fill(same));
   assert.deepEqual(answers.slice(limit.max), Array(3).fill([429, "kernel.http.rateLimited"]));
+});
+
+test("a waiting tab's status reads and a link's inspection are refused past their limit from one address", async (t) => {
+  const app = await startAuthWeb(t);
+  for (const [path, limit, payload] of [
+    ["/api/register/confirmation/status", DEFAULT_AUTH_RATE_LIMITS.registerConfirmationStatus, { email: "ada@example.com", pendingRegistration: "handle" }],
+    ["/api/register/confirmation/inspect", DEFAULT_AUTH_RATE_LIMITS.registerConfirmationInspect, { token: "link-code" }]
+  ]) {
+    assert.ok(limit?.max > 0, `${path} has a limit`);
+    const statuses = [];
+    let last = null;
+    for (let attempt = 0; attempt < limit.max + 2; attempt += 1) {
+      last = await app.inject({ method: "POST", url: path, remoteAddress: "203.0.113.11", payload });
+      statuses.push(last.statusCode);
+    }
+    assert.deepEqual(statuses, [...Array(limit.max).fill(200), 429, 429], path);
+    assert.equal(last.json().code, "kernel.http.rateLimited", path);
+    const other = await app.inject({ method: "POST", url: path, remoteAddress: "198.51.100.11", payload });
+    assert.deepEqual(other.json(), { ok: true, status: "expired" }, path);
+  }
 });

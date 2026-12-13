@@ -101,11 +101,16 @@ Local functions
 Exports
 - `CONFIRMATION_TOKEN_TTL_SECONDS`
 - `confirmEveryRegistrationByLink()`
-- `createLocalEmailConfirmation({ backend, config, confirmationMode, confirmationSender, deliveries, firstAccountSetup, invitationContextResolver, logger, passwords, profileProjector, sessions })`
+- `createLocalEmailConfirmation({ backend, config, confirmationMode, confirmationSender, deliveries, firstAccountSetup, invitationContextResolver, logger, passwords, profileProjector, rateLimits, sessions })`
 - `createLoggedConfirmationSender(logger)`
 Local functions
 - `emailTakenError()`
-- `confirmationInvalidError()`
+- `confirmationExpiredError()`
+- `confirmationUsedError()`
+- `confirmationCodeWrongError()`
+- `confirmationCodeExpiredError()`
+- `alreadyConfirmedError()`
+- `confirmationCodeRateLimitedError(waitMs)`
 - `confirmationPasswordInvalidError()`
 
 ### `src/server/lib/fileBackend.js`
@@ -248,6 +253,20 @@ Local functions
 - `logNonBlockingHookFailure({ logger, hook, error })`
 - `runRegisterHook({ hook, result, logger })`
 
+### `src/server/lib/registrationReferences.js`
+Exports
+- `confirmationCodeHash(email, code)`
+- `newConfirmationCode()`
+- `newConfirmationLinkToken(email, secret)`
+- `newPendingRegistration(email, secret)`
+- `readConfirmationLinkToken(token, secret)`
+- `readPendingRegistration(handle, email, secret)`
+- `sameSecret(left, right)`
+- `typedConfirmationCode(code)`
+Local functions
+- `referenceMac(secret, purpose, parts)`
+- `readIssuedAtMs(text)`
+
 ### `src/server/lib/secondFactor.js`
 Exports
 - `createLocalSecondFactor({ backend, config, logger, secondFactorEvents, sessions })`
@@ -308,7 +327,6 @@ Exports
 - `createLoggedSignInEvents(logger)`
 - `safeRequestCookies(request)`
 Local functions
-- `nowSeconds()`
 - `requestClient(request)`
 - `sessionSignIn(session)`
 - `credentialsChangedAt(user)`
@@ -338,6 +356,7 @@ Exports
 - `createId(prefix)`
 - `isExpiredIso(value)`
 - `isoFromNow(seconds)`
+- `nowSeconds()`
 - `randomToken(bytes = 32)`
 - `sha256Base64url(value)`
 - `signToken(payload, secret)`
@@ -400,6 +419,16 @@ Exports
 Local functions
 - `linkRequest(linkedSession)`
 - `recordingReply(request)`
+
+### `test-support/confirmationCodeScenario.js`
+Exports
+- `exerciseConfirmationCode(t, service, recorder, storedRegistrations)`
+- `exerciseConfirmationCodeAddressLimit(service)`
+- `recordingConfirmationSender()`
+Local functions
+- `linkToken(confirmationUrl)`
+- `storedWords(stored)`
+- `fromAddress(ip)`
 
 ### `test-support/emailChangeScenario.js`
 Exports

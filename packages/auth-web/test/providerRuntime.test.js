@@ -160,6 +160,77 @@ test("auth session route returns provider capabilities", async () => {
   assert.equal(reply.payload.authCapabilities.features.password.register, true);
 });
 
+test("registration confirmation by code: the register answer carries the browser's handle, and status and inspect answer what the provider says", async () => {
+  const events = [];
+  const authService = {
+    ...createAuthService(events),
+    async register(input) {
+      return {
+        actor: null,
+        session: null,
+        requiresEmailConfirmation: true,
+        email: input.email,
+        pendingRegistration: "handle-1",
+        confirmationUrl: "http://localhost:5173/auth/login?confirmation_token=dev-token",
+        confirmationCode: "482913"
+      };
+    },
+    async confirmRegistration(input, request) {
+      events.push({ type: "confirm", input, hasRequest: Boolean(request) });
+      return {
+        actor: { displayName: "Ada", email: "ada@example.com" },
+        session: { access_token: "confirm-a", refresh_token: "confirm-r" }
+      };
+    },
+    async getRegistrationStatus(input) {
+      events.push({ type: "status", input });
+      return { ok: true, status: "pending" };
+    },
+    async inspectRegistrationConfirmation(input) {
+      events.push({ type: "inspect", input });
+      return { ok: true, status: "pending", email: "ada@example.com" };
+    }
+  };
+  const { fastify } = await startAuthWeb({ authService });
+  const route = (url) => fastify.routes.find((entry) => entry.method === "POST" && entry.url === url);
+
+  const registerReply = createReplyStub();
+  await route("/api/register").handler({ body: { email: "ada@example.com", password: "correct horse battery staple" } }, registerReply);
+  assert.deepEqual(registerReply.payload, {
+    ok: true,
+    requiresEmailConfirmation: true,
+    pendingRegistration: "handle-1",
+    message: "Check your email to confirm the account before logging in.",
+    messageCode: "auth.register.confirmEmail",
+    messageParams: {},
+    confirmationUrl: "http://localhost:5173/auth/login?confirmation_token=dev-token",
+    confirmationCode: "482913"
+  });
+
+  const confirmReply = createReplyStub();
+  const code = { email: "ada@example.com", pendingRegistration: "handle-1", code: "482 913" };
+  await route("/api/register/confirm").handler({ body: code }, confirmReply);
+  assert.equal(confirmReply.payload.messageCode, "auth.register.confirmed");
+
+  const statusRoute = route("/api/register/confirmation/status");
+  assert.deepEqual(statusRoute.config.rateLimit, { max: 30, timeWindow: 60_000 });
+  const statusReply = createReplyStub();
+  await statusRoute.handler({ body: { email: "ada@example.com", pendingRegistration: "handle-1" } }, statusReply);
+  assert.deepEqual([statusReply.statusCode, statusReply.payload], [200, { ok: true, status: "pending" }]);
+
+  const inspectRoute = route("/api/register/confirmation/inspect");
+  assert.deepEqual(inspectRoute.config.rateLimit, { max: 20, timeWindow: 60_000 });
+  const inspectReply = createReplyStub();
+  await inspectRoute.handler({ body: { token: "dev-token" } }, inspectReply);
+  assert.deepEqual([inspectReply.statusCode, inspectReply.payload], [200, { ok: true, status: "pending", email: "ada@example.com" }]);
+
+  assert.deepEqual(events.filter((entry) => ["confirm", "status", "inspect"].includes(entry.type)), [
+    { type: "confirm", input: code, hasRequest: true },
+    { type: "status", input: { email: "ada@example.com", pendingRegistration: "handle-1" } },
+    { type: "inspect", input: { token: "dev-token" } }
+  ]);
+});
+
 test("registration confirmation: the register answer carries the development link, and confirming signs the person in", async () => {
   const events = [];
   const authService = {

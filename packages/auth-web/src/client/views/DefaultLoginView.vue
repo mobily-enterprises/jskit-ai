@@ -56,106 +56,112 @@
         </div>
 
         <v-form @submit.prevent="submitAuth" novalidate>
+          <!-- Confirm your email: the header's one sentence says what happened, and the step its one way on. -->
           <template v-if="isEmailConfirmationPending">
-            <div class="email-confirmation-state mb-5">
-              <p class="email-confirmation-message mb-0" :class="text.body">
-                {{ emailConfirmationMessage }}
-              </p>
-            </div>
+            <v-progress-linear
+              v-if="confirmationStep === 'checking'"
+              class="mb-5"
+              indeterminate
+              color="primary"
+              data-testid="auth-confirmation-checking"
+            />
 
-            <!-- Confirming takes the password the registration was made with, so only its owner can confirm it. -->
+            <!-- The code from the email: typed or pasted, its sixth digit confirms. -->
             <v-text-field
+              v-if="confirmationStep === 'code'"
+              v-model="confirmationCode"
+              data-testid="auth-confirmation-code"
+              :label="t('jskit.auth.login.field.confirmationCode')"
+              variant="outlined"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              spellcheck="false"
+              :prepend-inner-icon="icons.confirmationCode || undefined"
+              :error-messages="confirmationFieldError || undefined"
+              :hint="confirmationDevCode ? t('jskit.auth.login.confirmEmail.devCode', { code: confirmationDevCode }) : undefined"
+              :persistent-hint="Boolean(confirmationDevCode)"
+              class="mb-2"
+            />
+
+            <v-text-field
+              v-if="confirmationStep === 'password'"
               v-model="password"
               data-testid="auth-confirmation-password"
-              :label="t('jskit.auth.login.field.registrationPassword')"
-              :hint="t('jskit.auth.login.confirmEmail.passwordHint')"
-              persistent-hint
+              :label="t('jskit.auth.login.field.password')"
               :type="showPassword ? 'text' : 'password'"
               variant="outlined"
               autocomplete="current-password"
+              autofocus
               :prepend-inner-icon="icons.password || undefined"
-              :error-messages="passwordErrorMessages"
+              :error-messages="confirmationFieldError || undefined"
               :append-inner-icon="showPassword ? '$visibilityOff' : '$visibility'"
               @click:append-inner="togglePasswordVisibility"
-              @blur="passwordTouched = true"
-              class="mb-5"
+              class="mb-2"
             />
 
-            <div v-if="confirmationLinkToken" class="email-confirmation-link mb-5">
-              <UiButton
-                class="text-none"
-                emphasis="high"
-                type="submit"
-                data-testid="auth-confirmation-link-submit"
-                :disabled="!password"
-                :pending="registrationConfirmPending"
-              >
-                {{ t("jskit.auth.login.confirmEmail.confirm") }}
-              </UiButton>
-            </div>
-
-            <!-- Where the confirmation email goes when not to the address registered: only the server log, or the staging
-                 test inbox. -->
-            <p v-if="emailDeliveryNotice" class="email-delivery-notice mb-5" :class="text.body" role="status" data-testid="auth-email-delivery-notice">
-              {{ emailDeliveryNotice }}
-            </p>
-
-            <div v-if="confirmationUrl" class="email-confirmation-dev-link mb-5" data-testid="auth-confirmation-dev-link">
-              <p class="on-surface-variant mb-2" :class="text.body">{{ t("jskit.auth.login.confirmEmail.devLink") }}</p>
-              <p class="email-confirmation-url mb-3" :class="text.caption">{{ confirmationUrl }}</p>
-              <UiButton
-                class="text-none"
-                emphasis="high"
-                data-testid="auth-confirmation-dev-confirm"
-                :disabled="!password"
-                :pending="registrationConfirmPending"
-                @click="confirmRegistrationFromLink"
-              >
-                {{ t("jskit.auth.login.confirmEmail.useDevLink") }}
-              </UiButton>
-            </div>
-
-            <div
-              v-if="canEnterConfirmationCode && !confirmationLinkToken"
-              class="email-confirmation-code d-flex align-start ga-2 mb-5"
+            <UiButton
+              v-if="confirmationStep === 'code' || confirmationStep === 'password'"
+              data-testid="auth-confirmation-submit"
+              block
+              emphasis="high"
+              type="submit"
+              :pending="registrationConfirmPending"
             >
-              <v-text-field
-                v-model="confirmationCode"
-                data-testid="auth-confirmation-code"
-                :label="t('jskit.auth.login.field.confirmationCode')"
-                variant="outlined"
-                autocomplete="off"
-                :prepend-inner-icon="icons.confirmationCode || undefined"
-                hide-details="auto"
-              />
+              {{ t("jskit.auth.login.confirmEmail.confirm") }}
+            </UiButton>
+            <UiButton
+              v-else-if="confirmationStep === 'expired' || confirmationStep === 'link-expired'"
+              data-testid="auth-confirmation-resend"
+              block
+              emphasis="high"
+              :pending="registerConfirmationResendPending"
+              @click="resendRegisterConfirmationEmail"
+            >
+              {{ t(confirmationStep === "expired" ? "jskit.auth.login.confirmEmail.resend" : "jskit.auth.login.confirmEmail.sendNewLink") }}
+            </UiButton>
+            <UiButton
+              v-else-if="confirmationStep === 'confirmed' || confirmationStep === 'same-account' || confirmationStep === 'link-used'"
+              data-testid="auth-confirmation-continue"
+              block
+              emphasis="high"
+              @click="continueAfterConfirmation"
+            >
+              {{ t(confirmationStep === "link-used" ? "jskit.auth.login.backToSignIn" : "jskit.auth.login.confirmEmail.continue") }}
+            </UiButton>
+            <template v-else-if="confirmationStep === 'other-account'">
               <UiButton
-                class="text-none mt-1"
-                emphasis="medium"
-                type="submit"
-                data-testid="auth-confirmation-submit"
-                :disabled="!confirmationCode.trim() || !password"
-                :pending="registrationConfirmPending"
-              >
-                {{ t("jskit.auth.login.confirmEmail.confirm") }}
-              </UiButton>
-            </div>
-
-            <div class="switch-row d-flex flex-wrap align-center justify-space-between ga-3">
-              <UiButton class="text-none" emphasis="medium" @click="goToMainScreen">
-                {{ t("jskit.auth.login.confirmEmail.goToMainScreen") }}
-              </UiButton>
-              <UiButton
-                v-if="canResendEmailConfirmation"
+                data-testid="auth-confirmation-other-account"
+                block
+                emphasis="high"
                 class="text-none"
-                emphasis="subtle"
-                tone="neutral"
+                :pending="registrationConfirmPending"
+                @click="confirmOtherAccount"
+              >
+                {{ t("jskit.auth.login.confirmEmail.confirmAs", { email: pendingEmailConfirmationAddress }) }}
+              </UiButton>
+              <div class="switch-row mt-2 d-flex flex-wrap justify-center ga-3">
+                <UiButton emphasis="low" class="text-none" data-testid="auth-confirmation-stay" @click="stayAsCurrentAccount">
+                  {{ t("jskit.auth.login.confirmEmail.stayAs", { email: signedInEmail }) }}
+                </UiButton>
+              </div>
+            </template>
+
+            <!-- The quiet ways out of waiting: a new code, or another address. -->
+            <div
+              v-if="confirmationStep === 'code' || confirmationStep === 'inbox' || confirmationStep === 'expired'"
+              class="switch-row mt-3 d-flex flex-wrap align-center justify-space-between ga-3"
+            >
+              <UiButton
+                v-if="canResendEmailConfirmation && confirmationStep !== 'expired'"
+                emphasis="low"
+                data-testid="auth-confirmation-resend"
                 :pending="registerConfirmationResendPending"
                 @click="resendRegisterConfirmationEmail"
               >
-                {{ t("jskit.auth.login.confirmEmail.resend") }}
+                {{ t(confirmationStep === "code" ? "jskit.auth.login.confirmEmail.resend" : "jskit.auth.login.confirmEmail.resendEmail") }}
               </UiButton>
-              <UiButton emphasis="low" icon="$login" @click="switchMode('login')">
-                {{ t("jskit.auth.login.backToSignIn") }}
+              <UiButton emphasis="low" data-testid="auth-confirmation-different-email" @click="startWithDifferentEmail">
+                {{ t("jskit.auth.login.confirmEmail.differentEmail") }}
               </UiButton>
             </div>
           </template>
@@ -438,19 +444,22 @@ const {
   canUseOtp,
   canUseOAuth,
   canResendEmailConfirmation,
-  canEnterConfirmationCode,
   needsFirstAccountSetupCode,
   emailDeliveryNotice,
   setupCode,
-  confirmationUrl,
+  confirmationStep,
+  pendingEmailConfirmationAddress,
+  signedInEmail,
   confirmationCode,
-  confirmationLinkToken,
+  confirmationFieldError,
+  confirmationDevCode,
   registrationConfirmPending,
-  confirmRegistrationFromLink,
-  emailConfirmationMessage,
+  startWithDifferentEmail,
+  continueAfterConfirmation,
+  confirmOtherAccount,
+  stayAsCurrentAccount,
   showRememberedAccount,
   switchMode,
-  goToMainScreen,
   rememberedAccountDisplayName,
   rememberedAccountMaskedEmail,
   rememberedAccountSwitchLabel,
@@ -596,15 +605,10 @@ function toggleConfirmPasswordVisibility() {
   opacity: 0;
 }
 
-.email-confirmation-state,
 .remembered-account {
   border-radius: 12px;
   background: rgb(var(--v-theme-secondary-container));
   color: rgb(var(--v-theme-on-secondary-container));
-}
-
-.email-confirmation-state {
-  padding: 16px;
 }
 
 .first-account-setup {
@@ -612,17 +616,6 @@ function toggleConfirmPasswordVisibility() {
   background: rgb(var(--v-theme-warning-container));
   color: rgb(var(--v-theme-on-warning-container));
   padding: 16px;
-}
-
-.email-confirmation-dev-link {
-  border-radius: 12px;
-  background: rgb(var(--v-theme-surface-container-highest));
-  padding: 16px;
-}
-
-.email-confirmation-url {
-  font-family: monospace;
-  overflow-wrap: anywhere;
 }
 
 .remembered-account {

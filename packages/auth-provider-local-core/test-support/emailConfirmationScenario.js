@@ -4,7 +4,8 @@ import { sha256Base64url } from "../src/server/lib/tokens.js";
 
 const PASSWORD = "correct horse battery staple";
 const EMAIL = "ada@example.com";
-const invalidLink = { status: 400, code: "auth.local.register.confirmationInvalid" };
+const expiredLink = { status: 400, code: "auth.local.register.confirmationExpired", message: "This link has expired. Send a new one." };
+const usedLink = { status: 400, code: "auth.local.register.confirmationUsed", message: "This link has already been used. Sign in." };
 const wrongPassword = { status: 400, code: "auth.local.register.confirmationPasswordInvalid" };
 const invalidCredentials = { status: 401, code: AUTH_TEXTS.invalidCredentials.code };
 const unconfirmed = { status: 403, code: AUTH_TEXTS.emailUnconfirmed.code };
@@ -48,7 +49,7 @@ async function exerciseEmailConfirmation(t, service, storedRegistrations, stored
   const resent = await service.resendRegisterConfirmation({ email: EMAIL });
   assert.equal(resent.messageCode, "auth.local.register.confirmationResent");
   const secondToken = linkToken(resent);
-  await assert.rejects(service.confirmRegistration({ token: firstToken, password: PASSWORD }), invalidLink);
+  await assert.rejects(service.confirmRegistration({ token: firstToken, password: PASSWORD }), expiredLink);
   // The answer for an email nobody registered is the same, without a link.
   assert.deepEqual(await service.resendRegisterConfirmation({ email: "nobody@example.com" }), {
     ok: true,
@@ -75,8 +76,8 @@ async function exerciseEmailConfirmation(t, service, storedRegistrations, stored
   assert.equal((await service.login({ email: EMAIL, password: PASSWORD })).actor.email, EMAIL);
   assert.equal((await storedRegistrations()).includes(sha256Base64url(secondToken)), false);
 
-  // The link works once, and the confirmed email cannot register again.
-  await assert.rejects(service.confirmRegistration({ token: secondToken, password: PASSWORD }), invalidLink);
+  // The link works once, and says so; the confirmed email cannot register again.
+  await assert.rejects(service.confirmRegistration({ token: secondToken, password: PASSWORD }), usedLink);
   await assert.rejects(service.register({ email: EMAIL, password: PASSWORD }), {
     status: 409,
     code: "auth.local.register.emailTaken"
@@ -86,7 +87,7 @@ async function exerciseEmailConfirmation(t, service, storedRegistrations, stored
   // none, and registering again starts afresh.
   const lateToken = linkToken(await service.register({ email: "late@example.com", password: PASSWORD }));
   t.mock.timers.tick(24 * 60 * 60 * 1000 + 1000);
-  await assert.rejects(service.confirmRegistration({ token: lateToken, password: PASSWORD }), invalidLink);
+  await assert.rejects(service.confirmRegistration({ token: lateToken, password: PASSWORD }), expiredLink);
   await assert.rejects(service.login({ email: "late@example.com", password: PASSWORD }), invalidCredentials);
   assert.equal(Object.hasOwn(await service.resendRegisterConfirmation({ email: "late@example.com" }), "confirmationUrl"), false);
   const againToken = linkToken(await service.register({ email: "late@example.com", password: PASSWORD }));
@@ -119,7 +120,7 @@ async function exerciseRegistrationTakeover(service) {
   const after = "after@example.com";
   const ownFirst = linkToken(await service.register({ email: after, password: ownPassword, displayName: "Owner" }));
   const theirs = linkToken(await service.register({ email: after, password: otherPassword, displayName: "Someone else" }));
-  await assert.rejects(service.confirmRegistration({ token: ownFirst, password: ownPassword }), invalidLink);
+  await assert.rejects(service.confirmRegistration({ token: ownFirst, password: ownPassword }), expiredLink);
   await assert.rejects(service.confirmRegistration({ token: theirs, password: ownPassword }), wrongPassword);
   await assert.rejects(service.login({ email: after, password: otherPassword }), unconfirmed);
   // Registering again gives the owner a link that works.

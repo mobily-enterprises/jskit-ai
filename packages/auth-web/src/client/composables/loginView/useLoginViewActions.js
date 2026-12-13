@@ -1,6 +1,4 @@
 import { authRegisterCommand } from "@jskit-ai/auth-core/shared/commands/authRegisterCommand";
-import { authRegisterConfirmationResendCommand } from "@jskit-ai/auth-core/shared/commands/authRegisterConfirmationResendCommand";
-import { authRegisterConfirmCommand } from "@jskit-ai/auth-core/shared/commands/authRegisterConfirmCommand";
 import { authLoginPasswordCommand } from "@jskit-ai/auth-core/shared/commands/authLoginPasswordCommand";
 import { authLoginOtpRequestCommand } from "@jskit-ai/auth-core/shared/commands/authLoginOtpRequestCommand";
 import { authLoginOtpVerifyCommand } from "@jskit-ai/auth-core/shared/commands/authLoginOtpVerifyCommand";
@@ -10,14 +8,13 @@ import { AUTH_PATHS, buildAuthOauthStartPath } from "@jskit-ai/auth-core/shared/
 import { authHttpRequest } from "../../runtime/authHttpClient.js";
 import { completeOAuthCallbackFromCurrentLocation } from "../../runtime/oauthCallbackRuntime.js";
 import { normalizeAuthReturnToPath } from "../../lib/returnToPath.js";
-import { normalizeEmailAddress } from "./identityHelpers.js";
 import { readRememberedAccountHint } from "./rememberedAccountStorage.js";
 import { stripOAuthParamsFromLocation } from "./oauthCallbackUrl.js";
 import { forgetOAuthStart, readOAuthStart, rememberOAuthStart } from "./oauthStartStorage.js";
 import { completeOAuthPopupSignIn } from "../../runtime/popupOAuthLaunchClient.js";
 import { ensureCommandSectionValid } from "./validationHelpers.js";
-import { resolveRegisterCompletionState } from "./registerCompletion.js";
-import { confirmationTokenFromInput, takeConfirmationTokenFromLocation } from "./confirmationLink.js";
+import { takeConfirmationTokenFromLocation } from "./confirmationLink.js";
+import { createRegistrationConfirmation } from "./registrationConfirmation.js";
 import { inactiveSessionMessage } from "../../runtime/inactiveSessionMessage.js";
 import { replacePage } from "../../browser.js";
 import { useJskitText } from "../../i18n.js";
@@ -34,35 +31,19 @@ async function signInNativelyIfOffered(oauthLaunchClient, provider) {
   return typeof oauthLaunchClient.signInNatively === "function" && await oauthLaunchClient.signInNatively(provider);
 }
 
-// Where a resent confirmation link went when not to the address: staging's test inbox, or the server log.
-const RESENT_KEY_BY_EMAIL_DELIVERY = Object.freeze({
-  "staging-redirect": "jskit.auth.login.emailDelivery.resentStaging",
-  log: "jskit.auth.login.emailDelivery.resentLogged"
-});
-
-/**
- * What a resent confirmation link says: the server's answer where emails reach people, or where development put the
- * link on the page; otherwise where the link went instead, never whether a registration waits.
- * @param {{ confirmationUrl?: string } | null | undefined} resendResult
- * @param {string | undefined} emailDelivery The capability `features.emailDelivery`.
- */
-function resentConfirmationMessage(resendResult, emailDelivery) {
-  const { serverMessage, t } = useJskitText();
-  const resentKey = RESENT_KEY_BY_EMAIL_DELIVERY[emailDelivery];
-  if (resentKey && !resendResult?.confirmationUrl) return t(resentKey);
-  return serverMessage(resendResult).trim() || t("jskit.auth.login.confirmEmail.resent");
-}
-
 /**
  * @param {{
  *   state: import("../../types.js").LoginViewState,
  *   validation: import("../../types.js").LoginViewValidation,
  *   queryClient: import("@jskit-ai/kernel/client/types").ClientQueryClient,
  *   errorRuntime: import("../../types.js").AuthErrorRuntime,
- *   oauthLaunchClient: import("../../types.js").AuthOAuthLaunchClient
- * }} options
+ *   oauthLaunchClient: import("../../types.js").AuthOAuthLaunchClient,
+ *   signOut: () => Promise<unknown>,
+ *   postToOtherTabs: (message: object) => void
+ * }} options `signOut` ends the session signed in now, for a confirmation link of another email; `postToOtherTabs`
+ *   tells this browser's other tabs on the sign-in page, for a link opened where another tab holds its password.
  */
-export function useLoginViewActions({ state, validation, queryClient, errorRuntime, oauthLaunchClient }) {
+export function useLoginViewActions({ state, validation, queryClient, errorRuntime, oauthLaunchClient, signOut, postToOtherTabs }) {
   const { serverMessage, t } = useJskitText();
 
   function reportAuthFeedback({
@@ -187,6 +168,20 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
     replacePage(state.requestedReturnTo.value);
   }
 
+  const confirmation = createRegistrationConfirmation({
+    state,
+    request,
+    refreshSession,
+    completeLogin,
+    registerAgain: () => submitRegister({
+      normalizedEmail: state.resolveNormalizedEmail(),
+      shouldRememberAccount: state.rememberAccountOnDevice.value !== false
+    }),
+    signOut,
+    postToOtherTabs,
+    setErrorMessage
+  });
+
   async function submitRegister({ normalizedEmail, shouldRememberAccount }) {
     const registerPayload = {
       email: normalizedEmail,
@@ -215,13 +210,12 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
       shouldRemember: shouldRememberAccount
     });
 
-    const registerCompletion = resolveRegisterCompletionState(registerResult);
-    if (!registerCompletion.shouldCompleteLogin) {
-      state.enterEmailConfirmationPendingState({
-        emailAddress: normalizedEmail,
-        message: registerCompletion.message,
-        confirmationUrl: registerResult?.confirmationUrl,
-        password: registerPayload.password
+    if (registerResult?.requiresEmailConfirmation === true) {
+      confirmation.waitForEmail({
+        email: normalizedEmail,
+        password: registerPayload.password,
+        pendingRegistration: String(registerResult?.pendingRegistration || ""),
+        devCode: String(registerResult?.confirmationCode || "")
       });
       return;
     }
@@ -294,11 +288,7 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
       if (error?.code !== "auth.login.emailUnconfirmed") {
         throw error;
       }
-      state.enterEmailConfirmationPendingState({
-        emailAddress: normalizedEmail,
-        message: serverMessage(error),
-        password: loginPayload.password
-      });
+      confirmation.waitAfterUnconfirmedSignIn(normalizedEmail, loginPayload.password);
       return;
     }
     state.applyRememberedAccountPreference({
@@ -372,7 +362,7 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
 
   async function submitAuth() {
     if (state.isEmailConfirmationPending.value) {
-      await confirmRegistrationCode();
+      await confirmation.confirmRegistration();
       return;
     }
     state.submitAttempted.value = true;
@@ -435,92 +425,6 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
     } finally {
       state.otpRequestPending.value = false;
     }
-  }
-
-  async function resendRegisterConfirmationEmail() {
-    const normalizedEmail = normalizeEmailAddress(state.pendingEmailConfirmationAddress.value || state.email.value);
-    if (!normalizedEmail) {
-      setErrorMessage(t("jskit.auth.login.error.emailRequiredForConfirmation"));
-      return;
-    }
-
-    state.registerConfirmationResendPending.value = true;
-    clearTransientMessages();
-    try {
-      const resendPayload = {
-        email: normalizedEmail
-      };
-      ensureCommandSectionValid(
-        authRegisterConfirmationResendCommand,
-        "body",
-        resendPayload,
-        t("jskit.auth.login.error.resendConfirmationFailed")
-      );
-      const resendResult = await request(AUTH_PATHS.REGISTER_CONFIRMATION_RESEND, {
-        method: "POST",
-        body: resendPayload
-      });
-      const info = resentConfirmationMessage(resendResult, state.emailDelivery?.value);
-      if (resendResult?.confirmationUrl) {
-        state.confirmationUrl.value = resendResult.confirmationUrl;
-      }
-      setInfoMessage(info, "auth-web.default-login-view:register-confirmation-resend");
-    } catch (error) {
-      setErrorMessage(serverMessage(error, t("jskit.auth.login.error.resendConfirmationFailed")));
-    } finally {
-      state.registerConfirmationResendPending.value = false;
-    }
-  }
-
-  /**
-   * Confirms a registration from its link's code, or from the whole link, with
-   * the password it was registered with, which signs the person in, and opens
-   * the requested page.
-   * @param {unknown} codeOrLink
-   */
-  async function confirmRegistration(codeOrLink) {
-    const confirmPayload = {
-      token: confirmationTokenFromInput(codeOrLink),
-      password: String(state.password.value || "")
-    };
-    state.passwordTouched.value = true;
-    state.registrationConfirmPending.value = true;
-    clearTransientMessages();
-    try {
-      ensureCommandSectionValid(
-        authRegisterConfirmCommand,
-        "body",
-        confirmPayload,
-        t("jskit.auth.login.error.confirmRegistrationFailed")
-      );
-      const confirmResult = await request(AUTH_PATHS.REGISTER_CONFIRM, {
-        method: "POST",
-        body: confirmPayload
-      });
-      state.applyRememberedAccountPreference({
-        email: confirmResult?.email,
-        displayName: confirmResult?.username || confirmResult?.email,
-        shouldRemember: state.rememberAccountOnDevice.value !== false
-      });
-      setInfoMessage(
-        serverMessage(confirmResult).trim() || t("jskit.auth.register.confirmed"),
-        "auth-web.default-login-view:register-confirmed"
-      );
-      await completeLogin();
-    } catch (error) {
-      setErrorMessage(serverMessage(error, t("jskit.auth.login.error.confirmRegistrationFailed")));
-    } finally {
-      state.registrationConfirmPending.value = false;
-    }
-  }
-
-  // The link this page was opened with, otherwise the code or link the person entered.
-  function confirmRegistrationCode() {
-    return confirmRegistration(state.confirmationLinkToken.value || state.confirmationCode.value);
-  }
-
-  function confirmRegistrationFromLink() {
-    return confirmRegistration(state.confirmationUrl.value);
   }
 
   function oauthProviderButtonLabel(provider) {
@@ -606,16 +510,13 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
     const remembered = readRememberedAccountHint();
     const named = state.emailNamedByLink || "";
     state.applyRememberedAccountHint(named && remembered && remembered.email !== named ? null : remembered);
-    // Opened from a registration's confirmation email: confirming it asks for the registration's password.
+    // Opened from a registration's confirmation email.
     const confirmationToken = takeConfirmationTokenFromLocation();
     state.loading.value = true;
     try {
       const session = await refreshSession();
       if (confirmationToken) {
-        state.enterEmailConfirmationPendingState({
-          message: t("jskit.auth.login.confirmEmail.linkOpened"),
-          linkToken: confirmationToken
-        });
+        await confirmation.openConfirmationLink(confirmationToken, session);
         return;
       }
       const callbackHandled = await handleOAuthCallbackIfPresent();
@@ -624,6 +525,8 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
         return;
       }
       state.redirectingSignedIn.value = false;
+      // A reloaded tab still waiting on the registration it made keeps waiting.
+      if (!callbackHandled) confirmation.resumeWaiting();
     } catch (error) {
       state.redirectingSignedIn.value = false;
       setErrorMessage(serverMessage(error, t("jskit.auth.login.error.initializeFailed")));
@@ -634,8 +537,9 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
 
   // A session can start while this page stays open: signed in from another tab,
   // an identity switch, or the page restored from the back-forward cache.
+  // Not while confirming an email: a link opened while another account is signed in asks first.
   async function redirectIfSignedIn() {
-    if (state.loading.value) {
+    if (state.loading.value || state.isEmailConfirmationPending.value) {
       return;
     }
     try {
@@ -649,12 +553,29 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
     }
   }
 
+  // The page is shown again: while waiting for the email, has it been confirmed elsewhere; otherwise, has a session
+  // started.
+  async function recheckOnShow() {
+    if (state.isEmailConfirmationPending.value) {
+      await confirmation.checkRegistrationStatus();
+      return;
+    }
+    await redirectIfSignedIn();
+  }
+
   return {
     submitAuth,
     requestOtpCode,
-    resendRegisterConfirmationEmail,
-    confirmRegistrationCode,
-    confirmRegistrationFromLink,
+    resendRegisterConfirmationEmail: confirmation.resendRegisterConfirmationEmail,
+    confirmRegistration: confirmation.confirmRegistration,
+    confirmTypedCode: confirmation.confirmTypedCode,
+    checkRegistrationStatus: confirmation.checkRegistrationStatus,
+    startWithDifferentEmail: confirmation.startWithDifferentEmail,
+    continueAfterConfirmation: confirmation.continueAfterConfirmation,
+    confirmOtherAccount: confirmation.confirmOtherAccount,
+    stayAsCurrentAccount: confirmation.stayAsCurrentAccount,
+    handleConfirmationMessage: confirmation.handleConfirmationMessage,
+    recheckOnShow,
     oauthProviderButtonLabel,
     oauthProviderIcon,
     startOAuthSignIn,

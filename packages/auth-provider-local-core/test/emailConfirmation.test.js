@@ -181,9 +181,9 @@ test("with self-registration off, of two first registrations waiting for their l
     status: 403,
     code: "auth.local.register.closed"
   });
-  // The refused confirmation used its link up, and made no account.
+  // The refused confirmation used its link up, and made no account: the link reads as expired.
   await assert.rejects(service.confirmRegistration({ token: tokens[1], password: PASSWORD }), {
-    code: "auth.local.register.confirmationInvalid"
+    code: "auth.local.register.confirmationExpired"
   });
   await assert.rejects(service.login({ email: "bob@example.com", password: PASSWORD }), invalidCredentials);
 });

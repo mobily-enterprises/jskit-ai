@@ -148,7 +148,7 @@ test("default login view's action rows wrap, so a phone shows every action inste
   const viewSource = readFileSync(fileURLToPath(new URL("../src/client/views/DefaultLoginView.vue", import.meta.url)), "utf8");
   const rows = [...viewSource.matchAll(/class="((?:switch-row|aux-links)\b[^"]*)"/gu)].map(([, classes]) => classes);
 
-  assert.equal(rows.filter((classes) => classes.startsWith("switch-row")).length, 3);
+  assert.equal(rows.filter((classes) => classes.startsWith("switch-row")).length, 4);
   for (const classes of rows.filter((entry) => entry.startsWith("switch-row"))) {
     assert.match(classes, /\bflex-wrap\b/u, classes);
     assert.match(classes, /\bga-3\b/u, classes);

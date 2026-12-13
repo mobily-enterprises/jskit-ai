@@ -57,6 +57,7 @@
         "recoveryTokenHashInvalid": "Recovery token hash is invalid.",
         "recoveryTypeUnsupported": "Only recovery links are supported.",
         "confirmationCodeRequired": "Enter the confirmation code or link from the email.",
+        "pendingRegistrationRequired": "This browser didn't start this registration. Open the link in the email instead.",
         "setupCodeInvalid": "Enter the setup code from the server's log or its hosting service."
       },
       "profile": {

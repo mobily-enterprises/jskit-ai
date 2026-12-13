@@ -4,7 +4,6 @@ import { AUTH_EMAIL_REGEX } from "@jskit-ai/auth-core/shared/authConstraints";
 import {
   readPlacementSurfaceConfig,
   resolveAllowedOriginsFromPlacementContext,
-  resolveSurfaceIdFromPlacementPathname,
   resolveSurfaceRootPathFromPlacementContext
 } from "@jskit-ai/shell-web/client/placement";
 import { normalizeAuthReturnToPath } from "../../lib/returnToPath.js";
@@ -14,11 +13,12 @@ import {
   FORGOT_MODE,
   OTP_MODE,
   EMAIL_CONFIRMATION_MODE,
+  CONFIRMATION_STEP,
   AUTH_TITLE_BY_MODE,
   AUTH_SUBTITLE_BY_MODE,
   SUBMIT_LABEL_BY_MODE
 } from "./constants.js";
-import { normalizeEmailAddress, maskEmail } from "./identityHelpers.js";
+import { normalizeEmailAddress } from "./identityHelpers.js";
 import { CONFIRMATION_TOKEN_PARAM } from "./confirmationLink.js";
 import { readOAuthCallbackParamsFromUrl } from "../../runtime/oauthCallbackRuntime.js";
 import { pageLocation } from "../../browser.js";
@@ -99,14 +99,24 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
   const signInPausedMinutes = ref(0);
   // The provider of a sign-in that took too long to complete, offered to start again; "" otherwise.
   const oauthRetryProvider = ref("");
-  const pendingEmailConfirmationMessage = ref("");
+  // The email the confirm-your-email mode is about: the one just registered, or the one a confirmation link confirms.
   const pendingEmailConfirmationAddress = ref("");
-  // In development without an email sender, the confirmation link itself.
-  const confirmationUrl = ref("");
-  // A confirmation code or link the person types or pastes.
+  // What the confirm-your-email mode shows (CONFIRMATION_STEP).
+  const confirmationStep = ref(CONFIRMATION_STEP.CODE);
+  // The handle of the registration this browser made, which a code is confirmed with; "" where it made none.
+  const pendingRegistration = ref("");
+  // The code from the email as typed, spaces and all, or a whole link pasted there.
   const confirmationCode = ref("");
-  // The code of the confirmation link this page was opened with, confirmed with the password typed next to it.
+  // Why the code or password just tried was refused, under its field; "" otherwise.
+  const confirmationFieldError = ref("");
+  // In development without an email sender, the code the email would carry.
+  const confirmationDevCode = ref("");
+  // A new code or email was sent from this screen.
+  const confirmationResent = ref(false);
+  // The code of the confirmation link this page was opened with, or of one pasted in the code field.
   const confirmationLinkToken = ref("");
+  // The account signed in when a confirmation link for another email opened this page.
+  const signedInEmail = ref("");
   const invitationToken = ref(readWindowSearchParam("invitationToken") || readWindowSearchParam("inviteToken"));
   // A browser the shell found signed in is sent on, so it is shown no form meanwhile; a confirmation link or a
   // sign-in callback shows its own state.
@@ -144,24 +154,24 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     const { delivery } = authCapabilities.value.features.passwordRecovery;
     return delivery === "dev-log" || (delivery === "email" && emailDelivery.value === "log");
   });
-  // Said on the forgot password and confirm email screens where their emails do not reach the address entered, so
-  // nobody waits for one that never comes; "" where they do, and where the confirmation link is already on the page.
+  // Said on the forgot password screen where its email does not reach the address entered, so nobody waits for one
+  // that never comes; "" where it does. The confirm email screen says it in its own sentence.
   const emailDeliveryNotice = computed(() => {
-    if (isForgot.value) {
-      if (recoveryLinkLogged.value) return t("jskit.auth.login.emailDelivery.resetLogged");
-      return authCapabilities.value.features.passwordRecovery.delivery === "email" && emailDelivery.value === "staging-redirect"
-        ? t("jskit.auth.login.emailDelivery.stagingInbox")
-        : "";
-    }
-    if (!isEmailConfirmationPending.value || confirmationUrl.value || confirmationLinkToken.value) return "";
-    const email = maskEmail(pendingEmailConfirmationAddress.value);
-    if (emailDelivery.value === "log") return t("jskit.auth.login.emailDelivery.confirmationLogged", { email });
-    return emailDelivery.value === "staging-redirect" ? t("jskit.auth.login.emailDelivery.confirmationStaging", { email }) : "";
+    if (!isForgot.value) return "";
+    if (recoveryLinkLogged.value) return t("jskit.auth.login.emailDelivery.resetLogged");
+    return authCapabilities.value.features.passwordRecovery.delivery === "email" && emailDelivery.value === "staging-redirect"
+      ? t("jskit.auth.login.emailDelivery.stagingInbox")
+      : "";
   });
-  // The confirmation email does not reach the address registered: staging sends it only to its test inbox, and a
-  // server that logs its emails sends none. The confirm email screen then promises no email.
-  const confirmationEmailWithheld = computed(
-    () => emailDelivery.value === "log" || emailDelivery.value === "staging-redirect"
+  // The screens that wait for the email: the person's next step is in their inbox.
+  const waitsForEmail = computed(() =>
+    [CONFIRMATION_STEP.CODE, CONFIRMATION_STEP.INBOX, CONFIRMATION_STEP.EXPIRED, CONFIRMATION_STEP.LINK_RESENT].includes(
+      confirmationStep.value
+    )
+  );
+  // The waiting tab reads its registration's status while it shows the code field.
+  const watchesRegistration = computed(
+    () => isEmailConfirmationPending.value && confirmationStep.value === CONFIRMATION_STEP.CODE && Boolean(pendingRegistration.value)
   );
   const showRememberedAccount = computed(
     () => (isLogin.value || isOtp.value) && useRememberedAccount.value && Boolean(rememberedAccount.value)
@@ -176,23 +186,47 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     const key = keysByMode[mode.value] || keysByMode[LOGIN_MODE];
     return key ? t(key) : "";
   }
-  const authTitle = computed(() => modeText(AUTH_TITLE_BY_MODE));
+  const authTitle = computed(() =>
+    isEmailConfirmationPending.value && waitsForEmail.value ? t("jskit.auth.login.title.checkEmail") : modeText(AUTH_TITLE_BY_MODE)
+  );
+  // Where the email went, said plainly: the address just typed, or, where it went elsewhere, where.
+  function emailSentSentence(sentKey) {
+    const email = pendingEmailConfirmationAddress.value;
+    if (emailDelivery.value === "staging-redirect") return t("jskit.auth.login.confirmEmail.stagingCopy", { email });
+    if (emailDelivery.value === "log") return t("jskit.auth.login.confirmEmail.logged");
+    return t(sentKey, { email });
+  }
+  // The confirm-your-email screen's one sentence.
+  const emailConfirmationMessage = computed(() => {
+    const email = pendingEmailConfirmationAddress.value;
+    switch (confirmationStep.value) {
+      case CONFIRMATION_STEP.CODE:
+        return emailSentSentence(confirmationResent.value ? "jskit.auth.login.confirmEmail.resentCode" : "jskit.auth.login.confirmEmail.sentCode");
+      case CONFIRMATION_STEP.INBOX:
+        return emailSentSentence(confirmationResent.value ? "jskit.auth.login.confirmEmail.resentEmail" : "jskit.auth.login.confirmEmail.sentEmail");
+      case CONFIRMATION_STEP.LINK_RESENT:
+        return emailSentSentence("jskit.auth.login.confirmEmail.resentEmail");
+      case CONFIRMATION_STEP.EXPIRED:
+        return t("jskit.auth.login.confirmEmail.codeExpired");
+      case CONFIRMATION_STEP.CONFIRMED:
+        return t("jskit.auth.login.confirmEmail.confirmed");
+      case CONFIRMATION_STEP.PASSWORD:
+        return t("jskit.auth.login.confirmEmail.passwordReason");
+      case CONFIRMATION_STEP.OTHER_ACCOUNT:
+        return t("jskit.auth.login.confirmEmail.otherAccount", { current: signedInEmail.value, email });
+      case CONFIRMATION_STEP.SAME_ACCOUNT:
+        return t("jskit.auth.login.confirmEmail.sameAccount");
+      case CONFIRMATION_STEP.LINK_USED:
+        return t("jskit.auth.login.confirmEmail.linkUsed");
+      case CONFIRMATION_STEP.LINK_EXPIRED:
+        return t("jskit.auth.login.confirmEmail.linkExpired");
+      default:
+        return t("jskit.auth.login.confirmEmail.checking");
+    }
+  });
   const authSubtitle = computed(() => {
     if (isEmailConfirmationPending.value) {
-      if (confirmationLinkToken.value) {
-        return t("jskit.auth.login.subtitle.confirmEmailPassword");
-      }
-      if (emailDelivery.value === "log") {
-        return t("jskit.auth.login.subtitle.confirmEmailLogged");
-      }
-      if (emailDelivery.value === "staging-redirect") {
-        return t("jskit.auth.login.subtitle.confirmEmailStaging");
-      }
-      const maskedEmail = maskEmail(pendingEmailConfirmationAddress.value);
-      if (maskedEmail) {
-        return t("jskit.auth.login.subtitle.confirmEmailSentTo", { email: maskedEmail });
-      }
-      return t("jskit.auth.login.subtitle.confirmEmailInbox");
+      return emailConfirmationMessage.value;
     }
     if (isForgot.value && recoveryLinkLogged.value) {
       return t("jskit.auth.login.subtitle.forgotLogged");
@@ -209,23 +243,6 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
       allowedOrigins: allowedReturnToOrigins.value
     })
   );
-  const mainScreenPath = computed(() => {
-    const normalizedReturnTo = normalizeAuthReturnToPath(requestedReturnTo.value, landing, {
-      allowedOrigins: allowedReturnToOrigins.value
-    });
-    const surfaceId = resolveSurfaceIdFromPlacementPathname(placementContext.value, normalizedReturnTo);
-    const rootPath = resolveSurfaceRootPathFromPlacementContext(placementContext.value, surfaceId || "");
-    return normalizeAuthReturnToPath(rootPath, landing, {
-      allowedOrigins: allowedReturnToOrigins.value
-    });
-  });
-  // The register and sign-in answers say to check your email, which a page opened from the link has no need of and
-  // a person whose confirmation email does not reach them would wait on in vain.
-  const emailConfirmationMessage = computed(() => {
-    const message = String(pendingEmailConfirmationMessage.value || "").trim();
-    if (message && (confirmationLinkToken.value || !confirmationEmailWithheld.value)) return message;
-    return t("jskit.auth.login.confirmEmail.message");
-  });
 
   function clearTransientMessages() {
     errorMessage.value = "";
@@ -338,10 +355,13 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     registerConfirmationResendPending.value = false;
     if (resolvedMode !== EMAIL_CONFIRMATION_MODE) {
       pendingEmailConfirmationAddress.value = "";
-      pendingEmailConfirmationMessage.value = "";
-      confirmationUrl.value = "";
+      pendingRegistration.value = "";
       confirmationCode.value = "";
+      confirmationFieldError.value = "";
+      confirmationDevCode.value = "";
+      confirmationResent.value = false;
       confirmationLinkToken.value = "";
+      signedInEmail.value = "";
     }
     clearTransientMessages();
     resetTransientValidationState();
@@ -357,27 +377,28 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
   }
 
   /**
-   * Shows "Confirm your email". Confirming takes the registration's password:
-   * the one just typed to register or sign in stays in its field, and a page
-   * opened from a confirmation link (`linkToken`) asks for it.
+   * Shows the confirm-your-email mode at `step`. The password just typed to register or sign in stays held, unseen:
+   * a link pasted on the waiting screen, or opened in another tab, is confirmed with it.
+   * @param {{ step: string, emailAddress?: string, password?: string, pendingRegistration?: string, devCode?: string, linkToken?: string }} entry
    */
   function enterEmailConfirmationPendingState({
+    step,
     emailAddress = "",
-    message = "",
-    confirmationUrl: url = "",
     password: typedPassword = "",
+    pendingRegistration: handle = "",
+    devCode = "",
     linkToken = ""
-  } = {}) {
+  }) {
     switchMode(EMAIL_CONFIRMATION_MODE);
+    confirmationStep.value = step;
     pendingEmailConfirmationAddress.value = normalizeEmailAddress(emailAddress);
-    pendingEmailConfirmationMessage.value = String(message || "").trim();
-    confirmationUrl.value = String(url || "").trim();
     password.value = String(typedPassword || "");
+    pendingRegistration.value = String(handle || "");
+    confirmationDevCode.value = String(devCode || "");
     confirmationLinkToken.value = String(linkToken || "").trim();
-  }
-
-  function goToMainScreen() {
-    window.location.assign(mainScreenPath.value);
+    confirmationCode.value = "";
+    confirmationFieldError.value = "";
+    confirmationResent.value = false;
   }
 
   return {
@@ -409,11 +430,15 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     infoMessage,
     signInPausedMinutes,
     oauthRetryProvider,
-    pendingEmailConfirmationMessage,
     pendingEmailConfirmationAddress,
-    confirmationUrl,
+    confirmationStep,
+    pendingRegistration,
     confirmationCode,
+    confirmationFieldError,
+    confirmationDevCode,
+    confirmationResent,
     confirmationLinkToken,
+    signedInEmail,
     invitationToken,
     redirectingSignedIn,
     isLogin,
@@ -432,6 +457,7 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     emailDelivery,
     recoveryLinkLogged,
     emailDeliveryNotice,
+    watchesRegistration,
     showRememberedAccount,
     rememberedAccountDisplayName,
     rememberedAccountMaskedEmail,
@@ -441,7 +467,6 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     submitLabel,
     allowedReturnToOrigins,
     requestedReturnTo,
-    mainScreenPath,
     emailConfirmationMessage,
     resolveNormalizedEmail,
     applyRememberedAccountHint,
@@ -450,7 +475,6 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     clearTransientMessages,
     switchMode,
     switchAccount,
-    enterEmailConfirmationPendingState,
-    goToMainScreen
+    enterEmailConfirmationPendingState
   };
 }

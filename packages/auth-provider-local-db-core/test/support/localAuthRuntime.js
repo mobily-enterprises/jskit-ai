@@ -8,6 +8,7 @@ import oauthMigration from "../../migrations/auth_local_db_oauth.cjs";
 import oauthInvitationMigration from "../../migrations/auth_local_db_oauth_invitation.cjs";
 import oauthSetupCodeMigration from "../../migrations/auth_local_db_oauth_setup_code.cjs";
 import protectionMigration from "../../migrations/auth_local_db_protection.cjs";
+import registrationsCodesMigration from "../../migrations/auth_local_db_registrations_codes.cjs";
 import sessionsAppTokensMigration from "../../migrations/auth_local_db_sessions_app_tokens.cjs";
 import sessionsMetadataMigration from "../../migrations/auth_local_db_sessions_metadata.cjs";
 import signInFactsMigration from "../../migrations/auth_local_db_sign_in_facts.cjs";
@@ -27,6 +28,7 @@ const LOCAL_AUTH_MIGRATIONS = Object.freeze([
   oauthInvitationMigration,
   oauthSetupCodeMigration,
   protectionMigration,
+  registrationsCodesMigration,
   sessionsAppTokensMigration,
   sessionsMetadataMigration,
   signInFactsMigration,

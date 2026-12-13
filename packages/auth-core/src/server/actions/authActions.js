@@ -7,9 +7,13 @@ import {
   composeSchemaDefinitions
 } from "@jskit-ai/kernel/shared/validators";
 import { deepFreeze } from "@jskit-ai/kernel/shared/support/deepFreeze";
+import { createValidationError } from "@jskit-ai/kernel/server/runtime/errors";
+import { AUTH_FIELD_MESSAGES } from "../../shared/commands/authCommandValidators.js";
 import {
   authRegisterCommand,
   authRegisterConfirmationResendCommand,
+  authRegisterConfirmationInspectCommand,
+  authRegisterConfirmationStatusCommand,
   authRegisterConfirmCommand,
   authLoginPasswordCommand,
   authLoginOtpRequestCommand,
@@ -37,6 +41,26 @@ const authLogoutOutput = deepFreeze({
   }),
   mode: "replace"
 });
+
+/**
+ * Refuses a registration confirmation without the fields of one of its two shapes: a link's code (`token`) needs the
+ * registration's password; a 6-digit `code` needs the email and the pending-registration handle.
+ * @param {{ token?: string, password?: string, email?: string, pendingRegistration?: string, code?: string }} input
+ */
+function checkRegisterConfirmInput(input) {
+  const missing = {};
+  if (input.token) {
+    if (!input.password) missing.password = AUTH_FIELD_MESSAGES.passwordRequired;
+  } else if (input.code) {
+    if (!input.email) missing.email = AUTH_FIELD_MESSAGES.emailRequired;
+    if (!input.pendingRegistration) missing.pendingRegistration = AUTH_FIELD_MESSAGES.pendingRegistrationRequired;
+  } else {
+    missing.code = AUTH_FIELD_MESSAGES.confirmationCodeRequired;
+  }
+  if (Object.keys(missing).length > 0) {
+    throw createValidationError(missing);
+  }
+}
 
 /**
  * The shared auth actions, each one call to the installed provider's auth.service.
@@ -69,7 +93,26 @@ function createAuthActions({ authService }) {
       channels: ["api", "internal"],
       surfaces: ["*"],
       input: authRegisterConfirmCommand.operation.body,
+      checkInput: checkRegisterConfirmInput,
       execute: (input, context) => authService.confirmRegistration(input, resolveRequest(context))
+    }),
+    Object.freeze({
+      id: "auth.register.confirmation.status",
+      version: 1,
+      kind: "query",
+      channels: ["api", "internal"],
+      surfaces: ["*"],
+      input: authRegisterConfirmationStatusCommand.operation.body,
+      execute: (input) => authService.getRegistrationStatus(input)
+    }),
+    Object.freeze({
+      id: "auth.register.confirmation.inspect",
+      version: 1,
+      kind: "query",
+      channels: ["api", "internal"],
+      surfaces: ["*"],
+      input: authRegisterConfirmationInspectCommand.operation.body,
+      execute: (input) => authService.inspectRegistrationConfirmation(input)
     }),
     Object.freeze({
       id: "auth.login.password",

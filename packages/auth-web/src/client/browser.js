@@ -23,6 +23,29 @@ function pageClipboard() {
   return pageWindow()?.navigator.clipboard || null;
 }
 
+/**
+ * This tab's session storage; null outside a browser, and where the browser refuses it (blocked site data, a private
+ * window), which throws on access.
+ */
+function pageSessionStorage() {
+  try {
+    return pageWindow()?.sessionStorage || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A channel to this site's other tabs in this browser, named `name`; null outside a browser, and in one without
+ * channels.
+ * @param {string} name
+ * @returns {BroadcastChannel | null}
+ */
+function pageBroadcastChannel(name) {
+  const Channel = pageWindow()?.BroadcastChannel;
+  return Channel ? new Channel(name) : null;
+}
+
 /** The element that has the page's focus; null outside a browser. */
 function pageActiveElement() {
   return pageDocument()?.activeElement || null;
@@ -63,9 +86,11 @@ function replacePage(path) {
 
 export {
   pageActiveElement,
+  pageBroadcastChannel,
   pageClipboard,
   pageDocument,
   pageLocation,
+  pageSessionStorage,
   pageWindow,
   replacePage,
   saveTextFile

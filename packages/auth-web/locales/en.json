@@ -11,17 +11,13 @@
           "register": "Create your account",
           "forgot": "Reset your password",
           "otp": "Use one-time code",
-          "confirmEmail": "Confirm your email"
+          "confirmEmail": "Confirm your email",
+          "checkEmail": "Check your email"
         },
         "subtitle": {
           "forgot": "We will send password reset instructions to your email.",
           "otp": "Request a one-time login code and verify it below.",
-          "confirmEmailSentTo": "Open the confirmation link sent to {email} to finish signing in.",
-          "confirmEmailInbox": "Open the confirmation link from your inbox to finish signing in.",
-          "confirmEmailPassword": "Enter your password to finish confirming your email.",
-          "forgotLogged": "Enter your email address to get a password reset link.",
-          "confirmEmailLogged": "Open your confirmation link to finish signing in.",
-          "confirmEmailStaging": "Open the confirmation link from the staging test inbox to finish signing in."
+          "forgotLogged": "Enter your email address to get a password reset link."
         },
         "submit": {
           "login": "Sign in",
@@ -40,28 +36,40 @@
           "password": "Password",
           "confirmPassword": "Confirm password",
           "otpCode": "One-time code",
-          "confirmationCode": "Confirmation link",
-          "registrationPassword": "Password you registered with",
+          "confirmationCode": "Code from the email",
           "setupCode": "Setup code"
         },
         "confirmEmail": {
-          "message": "Please confirm your email address. After confirmation, you can sign in.",
-          "goToMainScreen": "Go to main screen",
-          "resend": "Resend confirmation email",
-          "resent": "If an account exists for that email, a confirmation email has been sent.",
+          "sentCode": "We sent a code and a link to {email}.",
+          "sentEmail": "Open the email we sent to {email} to finish signing up.",
+          "resentCode": "We sent a new code to {email}.",
+          "resentEmail": "We sent a new email to {email}.",
+          "stagingCopy": "This is a test copy: the email went to the test inbox, not to {email}.",
+          "logged": "This server sends no email: look in the app's server log.",
+          "devCode": "Development: the code is {code}.",
+          "codeIncomplete": "Enter the 6-digit code from the email.",
+          "codeExpired": "That code has expired.",
+          "confirmed": "Your email is confirmed.",
+          "checking": "Confirming your email…",
+          "passwordReason": "For your security, enter the password you just chose.",
+          "passwordNeeded": "Enter your password.",
+          "passwordWrong": "That isn't the password you chose. Try again.",
+          "otherAccount": "You're signed in as {current}. This link confirms {email}.",
+          "sameAccount": "Your email is already confirmed.",
+          "linkUsed": "This link has already been used.",
+          "linkExpired": "This link has expired.",
           "confirm": "Confirm",
-          "devLink": "Development: no email is sent, so here is the confirmation link.",
-          "useDevLink": "Confirm with this link",
-          "passwordHint": "Confirming your email needs the password you chose when you registered.",
-          "linkOpened": "Enter the password you chose when you registered. If you did not register, or no longer know that password, register again."
+          "confirmAs": "Confirm {email}",
+          "stayAs": "Stay as {email}",
+          "resend": "Send a new code",
+          "resendEmail": "Send it again",
+          "sendNewLink": "Send a new one",
+          "differentEmail": "Use a different email",
+          "continue": "Continue"
         },
         "emailDelivery": {
           "resetLogged": "This server sends no email: the password reset link is written to the app's server log.",
-          "confirmationLogged": "No email was sent to {email}: this server sends no email (as on staging without STAGING_EMAIL_TO, and in development), so the confirmation link is written to the app's server log.",
-          "stagingInbox": "This is a staging server: its emails go to the staging test inbox, not to the address entered.",
-          "confirmationStaging": "This is staging: no email was sent to {email}. Staging sends its emails only to its test inbox (STAGING_EMAIL_TO), so the confirmation link is there.",
-          "resentStaging": "If a registration is waiting for that email, its new confirmation link went to the staging test inbox (STAGING_EMAIL_TO): this is staging, so no email was sent to that address.",
-          "resentLogged": "If a registration is waiting for that email, its new confirmation link is written to the app's server log: this server sends no email."
+          "stagingInbox": "This is a staging server: its emails go to the staging test inbox, not to the address entered."
         },
         "firstAccount": {
           "explain": "This app has no account yet. Its first account becomes its owner, so it needs the setup code the server wrote in its log when it started, or that its hosting service shows its owner."
@@ -107,7 +115,6 @@
           "otpVerifyFailed": "Unable to verify one-time code.",
           "signInFailed": "Unable to sign in.",
           "otpRequestFailed": "Unable to request one-time code.",
-          "emailRequiredForConfirmation": "Enter an email address before requesting confirmation.",
           "resendConfirmationFailed": "Unable to resend confirmation email.",
           "confirmRegistrationFailed": "Unable to confirm the email address.",
           "oauthCompleteFailed": "Unable to complete OAuth sign-in.",

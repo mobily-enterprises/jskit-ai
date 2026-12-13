@@ -63,10 +63,26 @@ test("local auth errors carry codes whose English is the thrown message", async 
   const waiting = await confirming.register({ email: "ada@example.com", password: "correct horse" });
   const token = new URL(waiting.confirmationUrl).searchParams.get("confirmation_token");
   await assert.rejects(() => confirming.confirmRegistration({ token: "unknown", password: "correct horse" }),
-    (error) => assertCoded(error, "auth.local.register.confirmationInvalid"));
+    (error) => assertCoded(error, "auth.local.register.confirmationExpired"));
   await assert.rejects(() => confirming.confirmRegistration({ token, password: "wrong password" }),
     (error) => assertCoded(error, "auth.local.register.confirmationPasswordInvalid"));
+  const { pendingRegistration, confirmationCode } = waiting;
+  const wrongCode = confirmationCode === "000000" ? "111111" : "000000";
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    await assert.rejects(() => confirming.confirmRegistration({ email: "ada@example.com", pendingRegistration, code: wrongCode }),
+      (error) => assertCoded(error, "auth.local.register.confirmationCodeWrong"));
+  }
+  await assert.rejects(() => confirming.confirmRegistration({ email: "ada@example.com", pendingRegistration, code: wrongCode }),
+    (error) => assertCoded(error, "auth.local.register.confirmationCodeExpired"));
   const confirmed = await confirming.confirmRegistration({ token, password: "correct horse" });
+  await assert.rejects(() => confirming.confirmRegistration({ token, password: "correct horse" }),
+    (error) => assertCoded(error, "auth.local.register.confirmationUsed"));
+  for (let attempt = 1; attempt <= 10; attempt += 1) {
+    await confirming.confirmRegistration({ email: "nobody@example.com", pendingRegistration: "x", code: "123456" }, { ip: "203.0.113.9" })
+      .catch(() => null);
+  }
+  await assert.rejects(() => confirming.confirmRegistration({ email: "nobody@example.com", pendingRegistration: "x", code: "123456" }, { ip: "203.0.113.9" }),
+    (error) => assertCoded(error, "auth.local.register.confirmationCodeRateLimited"));
   await assert.rejects(() => confirming.requestAddressConfirmation({ cookies: sessionCookies(confirmed.session) }),
     (error) => assertCoded(error, "auth.local.addressConfirmation.alreadyConfirmed"));
 

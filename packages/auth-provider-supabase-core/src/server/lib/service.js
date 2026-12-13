@@ -114,6 +114,8 @@ function createSupabaseAuthService({ config, profiles }) {
     register: profileMirror.withActorResult(accountFlows.register),
     resendRegisterConfirmation: accountFlows.resendRegisterConfirmation,
     confirmRegistration,
+    getRegistrationStatus: unsupported("getRegistrationStatus"),
+    inspectRegistrationConfirmation: unsupported("inspectRegistrationConfirmation"),
     login: profileMirror.withActorResult(accountFlows.login),
     requestOtpLogin: accountFlows.requestOtpLogin,
     verifyOtpLogin: profileMirror.withActorResult(accountFlows.verifyOtpLogin),

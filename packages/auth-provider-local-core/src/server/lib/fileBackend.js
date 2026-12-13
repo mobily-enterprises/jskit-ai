@@ -607,6 +607,10 @@ function createTx(state, touched) {
       async findByEmail(email) {
         return clone(state.registrations.find((record) => record.email === email) || null);
       },
+      // The store lock already holds every record until the transaction ends.
+      async lock(email) {
+        return clone(state.registrations.find((record) => record.email === email) || null);
+      },
       async findByTokenHash(tokenHash) {
         return clone(state.registrations.find((record) => record.tokenHash === tokenHash) || null);
       },

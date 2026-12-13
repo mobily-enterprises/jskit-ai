@@ -9,6 +9,9 @@ const DEFAULT_AUTH_RATE_LIMITS = Object.freeze({
   register: Object.freeze({ max: 10, timeWindow: "1 minute" }),
   registerConfirmationResend: Object.freeze({ max: 5, timeWindow: "1 minute" }),
   registerConfirm: Object.freeze({ max: 10, timeWindow: "1 minute" }),
+  // A waiting tab asks every few seconds whether its registration was confirmed.
+  registerConfirmationStatus: Object.freeze({ max: 30, timeWindow: "1 minute" }),
+  registerConfirmationInspect: Object.freeze({ max: 20, timeWindow: "1 minute" }),
   login: Object.freeze({ max: 10, timeWindow: "1 minute" }),
   loginOtpRequest: Object.freeze({ max: 10, timeWindow: "1 minute" }),
   loginOtpVerify: Object.freeze({ max: 10, timeWindow: "1 minute" }),
