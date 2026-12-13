@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/oidc-issuer-core",
-  "version": "0.1.98",
+  "version": "0.1.99",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -124,10 +124,10 @@
     "oidc-provider": "9.12.2"
   },
   "devDependencies": {
-    "@jskit-ai/auth-provider-local-core": "0.2.80"
+    "@jskit-ai/auth-provider-local-core": "0.2.81"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.317",
+    "@jskit-ai/database-runtime": "0.1.318",
     "@jskit-ai/kernel": "0.2.56"
   }
 }
