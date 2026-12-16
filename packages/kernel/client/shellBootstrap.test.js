@@ -341,9 +341,13 @@ test("shellScrollBehavior opens a page Up returns to at the position its navigat
     shellScrollBehavior(at("/home/contacts", [surface, contacts]), at("/home/contacts/1", [surface, contact]), null),
     { left: 0, top: 420 }
   );
-  // Back/Forward keep their own saved position, and an in-page change keeps the current one.
+  // Back/Forward keep their own saved position. Up to another view of the same page (one a link in its content had
+  // opened) opens at that view's position too.
   const saved = { left: 0, top: 10 };
   assert.equal(shellScrollBehavior(at("/home/contacts", [surface, contacts]), at("/home/contacts/1", [surface, contact]), saved), saved);
+  assert.deepEqual(shellScrollBehavior(at("/home/contacts", [surface, contacts]), at("/home/contacts", [surface, contacts]), null), { left: 0, top: 420 });
+  // Any other in-page change keeps the current position.
+  globalThis.window = createPageWindow({}).page;
   assert.equal(shellScrollBehavior(at("/home/contacts", [surface, contacts]), at("/home/contacts", [surface, contacts]), null), false);
   globalThis.window = { history: { state: {} } };
   assert.deepEqual(
@@ -397,6 +401,7 @@ test("shellScrollBehavior opens a page in a route folder at the top and lets Up 
   );
 
   // A layout in a folder that hosts tabs still keeps its tabs one page.
+  globalThis.window = createPageWindow({}).page;
   const settings = { path: "/w/settings", meta: {}, components: { default: page } };
   const general = { path: "/w/settings/general", meta: {}, components: { default: page } };
   const profile = { path: "/w/settings/profile", meta: {}, components: { default: page } };

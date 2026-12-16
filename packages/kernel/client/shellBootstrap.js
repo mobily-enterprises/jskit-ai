@@ -170,15 +170,13 @@ function whenDrawn(isDrawn, position) {
  * target's scroll-margin-top), and tab, query or hash changes within the same
  * page keep the current position. A navigation that carries
  * `state: { restoreScroll: { left, top } }`, as the shell's Up does when it
- * returns to a page, opens at that position. A restored position and a hash
+ * returns to a page or to another view of the same page, opens at that
+ * position. A restored position and a hash
  * target wait for the page to draw them (see whenDrawn).
  */
 function shellScrollBehavior(to, from, savedPosition) {
   if (savedPosition) {
     return whenDrawn((browserWindow) => canReach(browserWindow, savedPosition), () => savedPosition);
-  }
-  if (staysOnSamePage(to, from)) {
-    return false;
   }
   const restoreScroll = pageWindow()?.history?.state?.restoreScroll;
   if (isRecord(restoreScroll)) {
@@ -187,6 +185,9 @@ function shellScrollBehavior(to, from, savedPosition) {
       top: Number(restoreScroll.top) || 0
     };
     return whenDrawn((browserWindow) => canReach(browserWindow, position), () => position);
+  }
+  if (staysOnSamePage(to, from)) {
+    return false;
   }
   if (to.hash) {
     return whenDrawn(

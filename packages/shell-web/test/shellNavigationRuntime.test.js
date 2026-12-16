@@ -171,13 +171,71 @@ test("pages in a route folder are different pages, so a new page opens at the to
     globalThis.window.history.replaceState({ ...globalThis.window.history.state, ...pushedState }, "");
     assert.deepEqual(scrollFor(from), { left: 0, top: 1313 });
 
-    // Tabs of a settings layout stay one page: the scroll stays, and so does the trail.
+    // Tabs of a settings layout stay one page: a tab bar switches them in place (replace), so the scroll stays, and so
+    // does the trail.
     await router.push("/w/settings/general");
     const trail = runtime.trail.value;
     from = router.currentRoute.value;
-    await router.push("/w/settings/profile");
+    await router.replace("/w/settings/profile");
     assert.equal(scrollFor(from), false);
     assert.deepEqual(runtime.trail.value, trail);
+  } finally {
+    runtime.dispose();
+    delete globalThis.window;
+  }
+});
+
+// A link in a page's content that opens another view of the same page with a new history entry (push) is navigation:
+// Back returns to the view it left, and so does Up. A tab bar or a filter that changes the view in place (replace)
+// leaves the trail as it was, and a filter changed after the jump keeps Up on the view the person came from.
+test("a same-page push enters the trail and Up returns to that view with its query and scroll; same-page replaces don't", async () => {
+  const jobRoutes = [
+    { path: "/home/jobs", component, meta: { jskit: { title: "Jobs" } } },
+    { path: "/home/jobs/:id", component, meta: { jskit: { parent: "/jobs" } } }
+  ];
+  const router = browserLikeRouter(jobRoutes);
+  const push = router.push;
+  let pushedState = null;
+  router.push = (to) => {
+    pushedState = typeof to === "object" ? to.state || null : null;
+    return push(to);
+  };
+  const runtime = createShellNavigationRuntime({ router });
+  runtime.install();
+  runtime.attachShell();
+  const paths = () => runtime.trail.value.map((step) => step.path);
+  try {
+    await router.push("/home/jobs");
+    await router.push("/home/jobs/7");
+    await router.replace("/home/jobs/7?tab=checklist");
+    assert.deepEqual(paths(), ["/home/jobs"], "the tab bar's replace adds nothing");
+
+    globalThis.window.scrollY = 640;
+    await router.push("/home/jobs/7?tab=transactions&amountFilter=pda");
+    assert.deepEqual(runtime.trail.value.at(-1), {
+      path: "/home/jobs/7?tab=checklist",
+      scroll: { left: 0, top: 640 },
+      opened: "/home/jobs/7?tab=transactions&amountFilter=pda"
+    }, "the entry remembers the view its link opened, where Up looks for that link to focus it");
+
+    await router.replace("/home/jobs/7?tab=transactions&amountFilter=all");
+    assert.deepEqual(paths(), ["/home/jobs", "/home/jobs/7?tab=checklist"], "a filter changed in place keeps the view it left");
+
+    globalThis.window.scrollY = 12;
+    const from = router.currentRoute.value;
+    await runtime.up("/home/jobs");
+    assert.equal(router.currentRoute.value.fullPath, "/home/jobs/7?tab=checklist");
+    assert.deepEqual(paths(), ["/home/jobs"]);
+    assert.deepEqual(pushedState, { restoreScroll: { left: 0, top: 640 } });
+    globalThis.window.history.replaceState({ ...globalThis.window.history.state, ...pushedState }, "");
+    assert.deepEqual(shellScrollBehavior(router.currentRoute.value, from, null), { left: 0, top: 640 }, "Up restores the view's scroll");
+
+    // The tab bar back to the very view the trail holds: Up has nowhere new to return to, so the entry goes.
+    await router.push("/home/jobs/7?tab=transactions");
+    await router.replace("/home/jobs/7?tab=checklist");
+    assert.deepEqual(paths(), ["/home/jobs"]);
+    await runtime.up("/home/jobs");
+    assert.equal(router.currentRoute.value.fullPath, "/home/jobs");
   } finally {
     runtime.dispose();
     delete globalThis.window;

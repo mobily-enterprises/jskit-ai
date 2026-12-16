@@ -57,10 +57,17 @@ app and never leaves it.
   page. Up never leaves the app or opens sign-in.
 - **The trail:** one per tab; a refresh keeps it, a new tab or shared link
   starts empty. Navigating to another page pushes an entry; Save and Cancel on
-  a form, redirects, and same-page changes (filters, search, sort, paging, an
-  in-page tab, a dialog) replace it. A top-level destination starts a fresh
-  trail. Going back restores filters, sort, page, scroll and focus. The
-  browser's Back and Forward stay in sync with it; external links never enter.
+  a form, redirects, and same-page changes made in place (filters, search,
+  sort, paging, the tab bar, a dialog) replace it, so make them with
+  `router.replace` (`ShellSectionTabLinkItem` does). A link in a page's
+  content that opens another view of the same page with `router.push` (a
+  checklist item sending the person to the tab that holds its field) enters
+  the trail, so Up returns to the view it left, as Back does, and a filter
+  changed there in place keeps it so. A top-level destination starts a fresh
+  trail. Going back restores filters, sort, page, scroll and focus (on the link
+  that opened the page left: an `<a href>` to it, or an element marked
+  `data-jskit-opens` with its address). The browser's Back and Forward stay in
+  sync with it; external links never enter.
 
 ### What an app declares
 

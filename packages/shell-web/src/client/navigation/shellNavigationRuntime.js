@@ -70,7 +70,8 @@ function normalizeTrail(value) {
       scroll: {
         left: Number(step.scroll?.left) || 0,
         top: Number(step.scroll?.top) || 0
-      }
+      },
+      ...(typeof step.opened === "string" && step.opened.startsWith("/") ? { opened: step.opened } : {})
     }));
 }
 
@@ -106,8 +107,9 @@ function createClaimStack() {
 
 /**
  * The shell's Up navigation (Material's Up and Back model): one trail per browser tab, kept in history state.
- * In-app navigation to another inner page pushes the page left; same-page changes, replacements and top-level
- * destinations do not, and a top-level destination resets it. Up returns to the trail's last page when it still
+ * In-app navigation to another inner page pushes the page left, and so does a new history entry on the same inner page
+ * (a link in its content opening another of its views), so Up returns where Back does; a change made in place
+ * (a replace: a tab bar, a filter, a dialog) and a top-level destination do not, and a top-level destination resets it. Up returns to the trail's last page when it still
  * opens, otherwise to the page's declared parent, never to sign-in or outside the app; it restores that page's scroll
  * and focuses the element that opened the page left, or the page title.
  * @param {object} options
@@ -158,11 +160,8 @@ function createShellNavigationRuntime({ router }) {
     if (from.matched.length === 0 || mountedShells === 0) {
       return [];
     }
-    if (samePage(to, from)) {
-      return current.trail;
-    }
     if (!resolvePageParent(to.matched)) {
-      return [];
+      return samePage(to, from) ? current.trail : [];
     }
     return [
       ...current.trail,
@@ -171,17 +170,27 @@ function createShellNavigationRuntime({ router }) {
         scroll: leavingScroll || {
           left: 0,
           top: 0
-        }
+        },
+        // Another view of the same page: the location its link opened, where Up looks for that link to focus it,
+        // since the view may have changed in place (a filter) since.
+        ...(samePage(to, from) ? { opened: to.fullPath } : {})
       }
     ];
   }
 
-  function replacedTrail(steps, to) {
+  // A replacement drops the trail's last entry when it lands on that entry's page from another page (a form's Save
+  // returning to its list), or on that very view; a change in place on the page the entry left (a filter changed
+  // after a link opened another view) keeps it.
+  function replacedTrail(steps, to, from) {
     if (!resolvePageParent(to.matched)) {
       return [];
     }
     const top = steps.at(-1);
-    if (top && router.resolve(top.path).path === to.path) {
+    if (!top) {
+      return steps;
+    }
+    const left = router.resolve(top.path);
+    if (left.fullPath === to.fullPath || (left.path === to.path && left.path !== from.path)) {
       return steps.slice(0, -1);
     }
     return steps;
@@ -194,9 +203,11 @@ function createShellNavigationRuntime({ router }) {
     }
   }
 
-  function findOpener(documentRef, leftPath) {
-    const resolved = router.resolve(leftPath);
-    const hrefs = [...new Set([resolved.href, router.resolve(resolved.path).href])];
+  function findOpener(documentRef, leftPaths) {
+    const hrefs = [...new Set([leftPaths].flat().flatMap((leftPath) => {
+      const resolved = router.resolve(leftPath);
+      return [resolved.href, router.resolve(resolved.path).href];
+    }))];
     for (const href of hrefs) {
       const value = cssAttributeValue(href);
       const candidates = documentRef.querySelectorAll(`[data-jskit-opens="${value}"], main a[href="${value}"]`);
@@ -212,7 +223,7 @@ function createShellNavigationRuntime({ router }) {
   // After Up or Back, focus the element that opened the page left, or else the page title. The next navigation
   // cancels it (handleBeforeEach), and so does focus moved since it was scheduled: a person already typing in a field
   // keeps the caret there.
-  function scheduleFocus(leftPath) {
+  function scheduleFocus(leftPaths) {
     clearFocusTimer();
     const windowRef = pageWindow();
     if (!windowRef) {
@@ -230,7 +241,7 @@ function createShellNavigationRuntime({ router }) {
       if (focused && focused !== documentRef.body && focused !== focusedWhenScheduled) {
         return;
       }
-      const opener = findOpener(documentRef, leftPath);
+      const opener = findOpener(documentRef, leftPaths);
       if (opener) {
         opener.focus({ preventScroll: true });
         return;
@@ -323,7 +334,7 @@ function createShellNavigationRuntime({ router }) {
     } else if (stored && stored.id === current.id) {
       entry = {
         id: current.id,
-        trail: replacedTrail(current.trail, to)
+        trail: replacedTrail(current.trail, to, from)
       };
     } else {
       entry = {
@@ -378,7 +389,7 @@ function createShellNavigationRuntime({ router }) {
     const steps = current.trail;
     const top = steps.at(-1);
     const rest = steps.slice(0, -1);
-    const focusPath = router.currentRoute.value.fullPath;
+    const focusPath = [router.currentRoute.value.fullPath, top?.opened].filter(Boolean);
     const fallback = parentTarget && opens(parentTarget) ? { path: parentTarget, trail: rest } : null;
     if (top && opens(top.path)) {
       return navigate({
@@ -424,7 +435,7 @@ function createShellNavigationRuntime({ router }) {
     const bare = Object.keys(resolved.query).length === 0 && !resolved.hash;
     return navigate({
       target: returning && bare ? top.path : resolved.fullPath,
-      trail: replacedTrail(current.trail, resolved),
+      trail: replacedTrail(current.trail, resolved, router.currentRoute.value),
       scroll: returning ? top.scroll : null,
       focusPath: returning ? router.currentRoute.value.fullPath : "",
       fallback: null,

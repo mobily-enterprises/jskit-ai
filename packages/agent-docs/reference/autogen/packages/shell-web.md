@@ -920,6 +920,8 @@ Exports
 ### `fixtures/adaptive-shell/src/RecordPage.vue`
 Exports
 - None
+Local functions
+- `filterYear()`
 
 ### `fixtures/adaptive-shell/src/records.js`
 Exports

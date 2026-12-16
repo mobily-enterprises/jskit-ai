@@ -10,7 +10,8 @@ import { useJskitText } from "../i18n.js";
 // A Material 3 primary tab that links to a section of a page (page.section-nav): its label in title-small, with the
 // placement's icon above it when it names one, and under the active one's content a 3dp primary indicator with
 // rounded top corners. The tabs sit in the page's own row, which draws the 1dp outline-variant divider under them
-// and scrolls sideways when they don't fit; this is not the navigation bar's destination (ShellTabLinkItem).
+// and scrolls sideways when they don't fit; this is not the navigation bar's destination (ShellTabLinkItem). Sections
+// are peers: a tab switches in place (replace), so neither Back nor the shell's Up steps through the tabs visited.
 const props = defineProps(shellNavigationLinkProps);
 const { t } = useJskitText();
 const { resolvedLabel, resolvedTarget, resolvedIcon } = useShellNavigationLink(props);
@@ -29,6 +30,7 @@ const icon = computed(() => (props.icon ? resolvedIcon.value : ""));
     :class="{ 'section-tab-link-item--active': active, 'section-tab-link-item--icon': Boolean(icon) }"
     :to="resolvedTarget.sameOrigin ? resolvedTarget.href : undefined"
     :href="resolvedTarget.sameOrigin ? undefined : resolvedTarget.href"
+    :replace="resolvedTarget.sameOrigin"
     :active="active"
     :aria-current="active ? 'page' : undefined"
     :disabled="props.disabled"
