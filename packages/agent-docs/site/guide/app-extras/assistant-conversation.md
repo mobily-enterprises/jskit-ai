@@ -4417,6 +4417,35 @@ and deleting. The host supplies its authorized native home and preservation
 callback; it still owns provider acquisition, archive publication and retirement
 policy.
 
+### After a compaction
+
+A host can give a running turn text back once its context has been compacted,
+such as the working notes a long task needs to keep going. Every native owner
+takes the same two options: `afterCompaction` and `logger`. Pass them to
+`createClaudeConversationOwner`, Codex's `createCodexAppServerRunOwner` or
+OpenCode's `createOpenCodeSharedRuntime`, or, through the common runtime, as
+`host.afterCompaction` and `host.logger`.
+
+```js
+afterCompaction: async ({ conversationId, turnId, trigger }) => notesFor(conversationId)
+```
+
+- JSKIT calls it once per compaction, after the compaction has finished,
+  while that turn is still active: Claude's `compact_boundary`, Codex's
+  completed `contextCompaction` item, OpenCode's `session.compacted`.
+- `conversationId` is the id the host addresses that conversation by in its
+  own calls to the owner, the same for every engine: the runtime's
+  conversation id, or a managed host's own (OpenCode's managed hosts hand it
+  over as `conversationId` with the turn's `application`). `turnId` is the
+  running turn's; `trigger` is `"auto"` or `"manual"` where the engine says.
+- Non-empty text is steered into that same running turn with JSKIT's own
+  steer, as a note from the application rather than the person: it starts
+  `[Note from the application, not from the person]`, and it is never
+  recorded or shown as the person's message.
+- `""` steers nothing. A callback that throws is logged as a warning on
+  `logger` (the silent logger when none is given), and the turn goes on
+  untouched.
+
 ### Live native-provider text
 
 `createConversationStreams()` from `/server/conversation` holds transient output

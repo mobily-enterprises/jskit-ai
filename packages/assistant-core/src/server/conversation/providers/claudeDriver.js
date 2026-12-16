@@ -46,7 +46,9 @@ const LOCAL_HOST = Object.freeze({});
  *     allowAccountChange?: boolean,
  *     commands?: { claude?: string },
  *     limits?: object,
- *     commandWrapper?: object
+ *     commandWrapper?: object,
+ *     afterCompaction?: import("../claudeCompactionNotes.js").ClaudeAfterCompaction,
+ *     logger?: import("@jskit-ai/kernel/server/types").RuntimeLogger
  *   },
  *   limits?: Record<string, number>
  * }} options
@@ -152,7 +154,8 @@ export function createClaudeConversationDriver({
         entry.executionId = "";
       }
     };
-    standalone = createClaudeConversationOwner({ configRoot, store,
+    standalone = createClaudeConversationOwner({ configRoot, store, afterCompaction: host.afterCompaction,
+      ...(host.logger ? { logger: host.logger } : {}),
       preparation: {
         async configuration(entry, { configuration, context, signal, tools }) {
           const { selected, identity } = await bindAccount(entry, configuration, context, signal);

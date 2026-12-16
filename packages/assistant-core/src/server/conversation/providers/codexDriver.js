@@ -90,7 +90,9 @@ function deleteDetachedConversation({ sessionId, native, input, context }) {
  * @param {object} dependencies
  * @param {CodexConversationConnections} [dependencies.connections]
  * @param {Record<string, any>} [dependencies.host] The application's host description. Its env, the application's
- *   environment such as process.env, is required by the driver's own conversations.
+ *   environment such as process.env, is required by the driver's own conversations. Its optional afterCompaction
+ *   (codexTurn.js's CodexAfterCompaction) and logger? (a RuntimeLogger, where a failed afterCompaction is warned
+ *   about) go to the run owner.
  * @param {object} [dependencies.limits] `codexReadyPollMs`, the pause between the app-server's readiness checks
  *   (100 ms when unset), is shorter only in tests that start many app-servers.
  */
@@ -398,6 +400,8 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
       finalizingGraceMs: limits.codexFinalizingGraceMs,
       finalizingGraceAfterHistoryRead: limits.codexFinalizingGraceAfterHistoryRead,
       failureDetailGraceMs: limits.codexFailureDetailGraceMs,
+      afterCompaction: host.afterCompaction,
+      logger: host.logger,
       createRuntime: async () => runtime,
       createStore: async () => runtime.store,
       acquireProvider: async () => session.native,

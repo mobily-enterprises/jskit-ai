@@ -1,3 +1,4 @@
+import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { randomUUID } from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -191,15 +192,19 @@ export async function runClaudeRenewalTurn(conversation, {
  *   createError?: ClaudeConversationErrorFactory,
  *   disconnectedMessage?: string,
  *   interruptTimeoutMs?: number,
- *   goalAttachmentPollMs?: number
+ *   goalAttachmentPollMs?: number,
+ *   afterCompaction?: import("./claudeCompactionNotes.js").ClaudeAfterCompaction,
+ *   logger?: import("@jskit-ai/kernel/server/types").RuntimeLogger
  * }} options `interruptTimeoutMs` bounds a Stop's wait for Claude to end its turn
  *   before the owner stops the process instead (the native turn's default when absent). `goalAttachmentPollMs`, the
  *   pause between history reads while a goal command's attachment is awaited (250 ms), is shorter only in tests.
+ *   `afterCompaction`, the host's option, is asked `{ conversationId, turnId, trigger }` once Claude has compacted an
+ *   active turn's context; its non-empty text is steered into that same turn as a host note (see claudeCompactionNotes).
  */
 export function createClaudeConversationOwner({
   configRoot, store, preparation, process, onEvent, createError = claudeTurnFailure,
   disconnectedMessage = "Claude was interrupted when the application disconnected.", interruptTimeoutMs,
-  goalAttachmentPollMs = 250
+  goalAttachmentPollMs = 250, afterCompaction, logger = silentLogger
 }) {
   const entries = new Map();
   const applicationCall = new AsyncLocalStorage();
@@ -320,7 +325,7 @@ export function createClaudeConversationOwner({
     if (entry.pausedGoal && entry.blockedGoal) {
       throw createError("The saved Claude goal cannot be both paused and blocked.", { code: "conversation_claude_retained_goal_conflict" });
     }
-    entry.nativeTurn = createClaudeConversationTurn({ conversationId: id, entry, bound,
+    entry.nativeTurn = createClaudeConversationTurn({ conversationId: id, entry, bound, afterCompaction, logger,
       onEvent: event => onEvent(entry, event),
       process: {
         stopExecution: process.stopExecution,

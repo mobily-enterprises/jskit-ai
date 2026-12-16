@@ -2,6 +2,7 @@ import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { claudeMessageBlocks } from "./claudeHistory.js";
 import { createClaudeAssistantRoles } from "./claudeAssistantRoles.js";
 import { createClaudeBackgroundTasks } from "./claudeBackgroundTasks.js";
+import { createClaudeCompactionNotes } from "./claudeCompactionNotes.js";
 import { setClaudeTurnState, stopClaudeEntryProcess } from "./claudeEntryStop.js";
 import { createClaudeConversationAdapter } from "./providers/claude.js";
 import { createClaudeSteeringBackground } from "./claudeSteeringBackground.js";
@@ -109,10 +110,12 @@ function claudeResultMessage(frame, turnId, result) {
  *   onEvent: (event: Record<string, any>) => unknown,
  *   process?: ClaudeTurnProcess,
  *   entry?: Record<string, any>,
- *   bound?: boolean
- * }} options
+ *   bound?: boolean,
+ *   afterCompaction?: import("./claudeCompactionNotes.js").ClaudeAfterCompaction,
+ *   logger: import("@jskit-ai/kernel/server/types").RuntimeLogger
+ * }} options `afterCompaction`: the host's option, asked after each compaction of an active turn (see claudeCompactionNotes).
  */
-export function createClaudeConversationTurn({ conversationId, onEvent, process, entry, bound = false }) {
+export function createClaudeConversationTurn({ conversationId, onEvent, process, entry, bound = false, afterCompaction, logger }) {
   if (!conversationId) throw new TypeError("A Claude conversation id is required.");
   const instructions = process ? createClaudeConversationAdapter(process) : null;
   const publish = entry ? publishEntryEvent : onEvent;
@@ -129,6 +132,8 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   // Steers written into a running loop that Claude has not begun reading. Claude
   // Code reads queued input only when the running tool call returns.
   const waitingSteers = new Set();
+  const compactionNotes = createClaudeCompactionNotes({ afterCompaction, logger, conversationId, client: () => process?.getProcess()?.client,
+    holds, prepareSteering, send, inFlight, admissions });
   const assistantText = createClaudeAssistantRoles({ roles: assistantRoles, pending: pendingAssistantMessages, started: startedInputs, messages, publishMessage });
   let steeringClient = null;
   const tasks = createClaudeBackgroundTasks({ failure: claudeTurnFailure });
@@ -387,7 +392,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
       // Native notifications have their own lifecycle UUIDs, including work
       // folded into this input. They must not steal its receipt/result owner.
       if ((frame.state === "started" || frame.type === "user") && inFlight.has(uuid)) {
-        assistantText.read(uuid);
+        if (!compactionNotes.isNote(uuid)) assistantText.read(uuid);
         currentCommandId = uuid;
         startedInputs.add(uuid);
         stopState.loopStarted();
@@ -418,7 +423,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
           admissions.delete(uuid);
           pending.resolve();
         }
-        await emit({ type: "admitted", messageId: uuid, userEcho: frame.type === "user" });
+        if (!compactionNotes.isNote(uuid)) await emit({ type: "admitted", messageId: uuid, userEcho: frame.type === "user" });
       }
     } else if (frame.type === "system") {
       if (active && ["status", "compact_boundary"].includes(frame.subtype)) {
@@ -428,6 +433,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
           phase = nextPhase;
           await emit({ type: "phase", phase });
         }
+        if (frame.subtype === "compact_boundary" && active && turnId && !cancelling) compactionNotes.compacted(frame, turnId, epoch);
       }
       if (frame.subtype === "local_command_output" && frame.content) {
         await publishMessage({ id: `claude_${frame.uuid}`, role: "commentary", text: frame.content, complete: true,

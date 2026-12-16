@@ -6,6 +6,7 @@ import { createCodexPromptDispatch } from "./codexPromptDispatch.js";
 import { createCodexTurnControl } from "./codexTurnControl.js";
 import { createCodexObservationControl } from "./codexObservationControl.js";
 import { createCodexThreadReadiness } from "./codexThreadReadiness.js";
+import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { createCodexNotificationObserver } from "./codexNotificationObserver.js";
 import { createCodexThreadStatus } from "./codexThreadStatus.js";
 import { createCodexTurnRecovery } from "./codexTurnRecovery.js";
@@ -81,6 +82,12 @@ export { codexAppServerThreadIsMissing } from "./codexProviderThreads.js";
 /** @typedef {(runtime: any, session: object, options: object) => Promise<any>} CodexAdmissionRecovery */
 /** @typedef {(sessionId: string, input: object) => Promise<unknown>} CodexCheckpoint */
 /**
+ * The host's afterCompaction: once Codex has compacted a running turn's context, the text it returns is steered into
+ * that same turn as a host note; an empty answer steers nothing.
+ * @typedef {(details: { conversationId: string, turnId: string, trigger: string }) =>
+ *   string | null | undefined | Promise<string | null | undefined>} CodexAfterCompaction
+ */
+/**
  * Records a scoped conversation turn's checkpoint as owed to the next server,
  * once the server's shutdown has begun. The application passes the run back
  * on that server's next read as `stoppedByShutdown: { runId, ended }`, and
@@ -129,6 +136,11 @@ function captureNoContext() {
 
 function addNoMessageMetadata() {
   return null;
+}
+
+// No host note after a compaction: the host gave no afterCompaction.
+function answerNoHostNote() {
+  return "";
 }
 
 function keepDeliveredMessageMetadata(_store, _sessionId, metadata) {
@@ -193,6 +205,10 @@ function runInNoContext(_context, operation) {
  * @param {string} [options.steerFailedCode]
  * @param {string} [options.interruptFailedCode]
  * @param {string} [options.errorPrefix]
+ * @param {CodexAfterCompaction} [options.afterCompaction] Called once per compaction Codex finishes in a
+ *   running turn, while that turn is still active. Without it no note is steered.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} [options.logger] Where a failed afterCompaction (or its
+ *   steer) is warned about.
  */
 export function createCodexAppServerRunOwner({
   namespace = normalizeText,
@@ -234,7 +250,9 @@ export function createCodexAppServerRunOwner({
   failureDetailGraceMs = 0,
   steerFailedCode = "codex_turn_steer_failed",
   interruptFailedCode = "codex_turn_interrupt_failed",
-  errorPrefix = ""
+  errorPrefix = "",
+  afterCompaction = answerNoHostNote,
+  logger = silentLogger
 }) {
   if (typeof persistCommentary !== "boolean") throw new TypeError("Invalid Codex commentary persistence policy.");
   if (!Number.isSafeInteger(finalizingGraceMs) || finalizingGraceMs < 1) {
@@ -406,7 +424,9 @@ export function createCodexAppServerRunOwner({
     captureContext,
     debugLog,
     onNotificationSignal,
-    turnStateFromAgentRun
+    turnStateFromAgentRun,
+    afterCompaction,
+    logger
   });
 
   const codexThreadReadiness = createCodexThreadReadiness({

@@ -16,7 +16,10 @@ import { conversationStop, turnEnding } from "../conversationRefusals.js";
 const LOCAL_HOST = Object.freeze({});
 
 /**
- * Uses the application's authorized API connection; native state stays server-side.
+ * Uses the application's authorized API connection; native state stays server-side. `host.afterCompaction` and
+ * `host.logger` reach the OpenCode runtime this driver starts itself, whose turns report the runtime conversation's
+ * `sessionId` as their `conversationId`; a host that supplies its own runtime (`host.opencode`, or a native owner)
+ * passes them to createOpenCodeSharedRuntime and its own conversation id with each turn's `application`.
  * @param {{
  *   connections?: { resolve(request: { context: object, integrationId: string }): Promise<object> },
  *   host?: {
@@ -29,7 +32,9 @@ const LOCAL_HOST = Object.freeze({});
  *     opencode?: Function,
  *     commands?: { opencode?: string },
  *     limits?: object,
- *     commandWrapper?: object
+ *     commandWrapper?: object,
+ *     afterCompaction?: import("../openCodeTurnMonitor.js").OpenCodeAfterCompaction,
+ *     logger?: import("@jskit-ai/kernel/server/types").RuntimeLogger
  *   },
  *   limits?: Record<string, number>
  * }} options
@@ -363,7 +368,8 @@ export function createOpenCodeConversationDriver({
       stateDirectory,
       execution,
       nativeTools,
-      maximumOutput
+      maximumOutput,
+      conversationId: conversation?.sessionId
     }, { binding, writeBinding, reportFailure });
   }
 

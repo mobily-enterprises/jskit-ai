@@ -71,14 +71,17 @@ export async function executeOpenCodeApplicationTool({ active, turn, target, ses
  * @param {{
  *   connections: { resolve(request: { context: object, integrationId: string }): Promise<object> },
  *   host: { env?: import("@jskit-ai/kernel/server/types").RuntimeEnv, opencode?: Function, commands?: { opencode?: string },
- *     limits?: object, commandWrapper?: object },
+ *     limits?: object, commandWrapper?: object,
+ *     afterCompaction?: import("../openCodeTurnMonitor.js").OpenCodeAfterCompaction,
+ *     logger?: import("@jskit-ai/kernel/server/types").RuntimeLogger },
  *   limits: Record<string, number>,
  *   workdir: string,
  *   stateDirectory: string,
  *   execution: import("../localExecution.js").ConversationExecution,
  *   nativeTools: boolean,
- *   maximumOutput: number
- * }} settings
+ *   maximumOutput: number,
+ *   conversationId: string
+ * }} settings `conversationId` is the runtime's id for this conversation, which `host.afterCompaction` receives.
  * @param {{ binding: object, writeBinding(binding: object): Promise<void>, reportFailure(error: Error, options?: object): Promise<void> }} opening
  */
 export async function openStandaloneOpenCodeConversation({
@@ -89,7 +92,8 @@ export async function openStandaloneOpenCodeConversation({
   stateDirectory,
   execution,
   nativeTools,
-  maximumOutput
+  maximumOutput,
+  conversationId
 }, { binding, writeBinding, reportFailure }) {
   function prompt(input, configuration) {
     const text = `${input.text || ""}${input.attachmentManifest || ""}`;
@@ -203,7 +207,8 @@ export async function openStandaloneOpenCodeConversation({
         const runtimeDirectory = path.join(stateDirectory, "shared", hash([identity, host.commands?.opencode || "opencode"]));
         const selected = { modelProviderId: connection.providerId, canonicalUrl: connection.baseURL || "",
           endpointCode: connection.sdkPackage || "", fingerprint: identity };
-        facilities = { runtime: createOpenCodeSharedRuntime({ scope: runtimeDirectory }), runtimeDirectory,
+        facilities = { runtime: createOpenCodeSharedRuntime({ scope: runtimeDirectory, afterCompaction: host.afterCompaction,
+          logger: host.logger }), runtimeDirectory,
           registryPath: path.join(runtimeDirectory, "session-environments.json"),
           databasePath: path.join(runtimeDirectory, "opencode.db"), selected,
           async start({ signal, connection }) {
@@ -323,9 +328,9 @@ export async function openStandaloneOpenCodeConversation({
         if (command.signal.aborted) abort();
         const recoveryMessageId = nativeMessageId(`${command.input.messageId}:final-response`);
         return {
-          observe(_turn, signal) {
+          observe(_turn, signal, { onCompacted }) {
             return observeOpenCodeEvents(target.server.client, target.upstreamSessionId, {
-              abortController: turn.abortController, signal, eventStartedAt: turn.eventStartedAt,
+              abortController: turn.abortController, signal, eventStartedAt: turn.eventStartedAt, onCompacted,
               async onEvent(summary, event) {
                 if (summary.type === "session.status") {
                   const status = event.data.properties?.status?.type;
@@ -410,7 +415,8 @@ export async function openStandaloneOpenCodeConversation({
           active.deliveryCommitted = command.deliveryCommitted;
           accepted = true;
         },
-        monitor: messageMonitor(active, command)
+        monitor: messageMonitor(active, command),
+        conversationId
       });
       if (value.failure) throw value.failure.error;
       if (!value.delivered) throw Object.assign(new Error("OpenCode did not acknowledge the message."), {

@@ -1193,6 +1193,13 @@ async function activeDays(memberIds, options) {
 }
 ```
 
+Ownership, the row rules, `scopedQuery()` and `aggregate()` are json-rest-api's;
+the resource handle only passes them through (`resourceHandle.js` calls
+`jsonRest().scopedQuery()` and `jsonRest().aggregate()`). So a new kind of
+scoped read, such as distinct values by an index skip, is a json-rest-api
+change exposed through the handle afterwards, never something JSKIT builds
+around the scoped builder.
+
 - Each report is one named method in its owner's repository file
   (`*Repository.js`, `repository.js`, or a file under `repositories/`;
   `jskit/knex-reason` refuses `scopedQuery()` anywhere else), under

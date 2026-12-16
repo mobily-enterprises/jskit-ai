@@ -1,4 +1,5 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { openCodeAssistantMessageText as assistantMessageText } from "./openCodeClient.js";
 import { normalizeObject } from "@jskit-ai/kernel/shared/support/normalize";
@@ -15,6 +16,23 @@ export function recoverWithoutProjection() {}
 
 /** A detached turn whose caller keeps no state after observation closes. */
 function ignoreObservationClose() {}
+
+/** An observation that does nothing once its session's context is compacted. */
+function ignoreCompaction() {}
+
+// A host note's native message id starts with this. Messages the application sends for the person never do, so the
+// note's row in native history reads as the application's and stays part of the turn it was steered into.
+const OPENCODE_HOST_NOTE_ID_PREFIX = "msg_jskit_note_";
+
+/** A new native message id for a host note. */
+function openCodeHostNoteId() {
+  return `${OPENCODE_HOST_NOTE_ID_PREFIX}${randomUUID().replaceAll("-", "")}`;
+}
+
+/** Whether a native history row is a host note the application steered into a turn. */
+function openCodeHostNote(message) {
+  return message?.type === "user" && normalizeNullableText(message.id).startsWith(OPENCODE_HOST_NOTE_ID_PREFIX);
+}
 
 export function openCodeDetachedPrompt(input = {}) {
   const prompt = normalizeNullableText(input.prompt || input.message);
@@ -72,7 +90,7 @@ function openCodeEventSummary(event = {}) {
 }
 
 async function consumeOpenCodeEvents(client, conversationId, {
-  eventStartedAt = null, onEvent = null, onError = null, onReady,
+  eventStartedAt = null, onEvent = null, onError = null, onCompacted = ignoreCompaction, onReady,
   readError = openCodeMessageError, signal
 } = {}) {
   for await (const event of client.events(conversationId, { onReady, signal })) {
@@ -89,6 +107,11 @@ async function consumeOpenCodeEvents(client, conversationId, {
         name: normalizeNullableText(failure.name) || "Error", messageCode: "assistant.opencode.turnFailed", messageParams: {}
       }));
     }
+    // OpenCode publishes session.compacted once a compaction of the session's context has finished.
+    if (current && summary.type === "session.compacted" &&
+        normalizeNullableText(event.data?.properties?.sessionID) === conversationId) {
+      onCompacted(normalizeObject(event.data.properties));
+    }
     if (summary.type && current && typeof onEvent === "function") {
       await onEvent(summary, event);
     }
@@ -98,6 +121,10 @@ async function consumeOpenCodeEvents(client, conversationId, {
   });
 }
 
+/**
+ * Observes a native session's events until closed. `onCompacted(properties)` is called, without being awaited, for
+ * each session.compacted event of this session.
+ */
 export function observeOpenCodeEvents(client, conversationId, {
   abortController, signal = abortController.signal, ...options
 } = {}) {
@@ -181,6 +208,19 @@ export async function steerOpenCodeTurn(client, conversationId, turn, input, { s
     turn.inputMessageId = previousMessageId;
     throw error;
   }
+}
+
+/**
+ * Steers a host note (see afterCompaction.js) into a session's running turn. The note joins the turn's current input
+ * rather than becoming it: the turn, its tools and its answer stay the person's input's.
+ */
+export async function steerOpenCodeHostNote(client, conversationId, input, { signal }) {
+  return client.prompt(conversationId, {
+    ...input,
+    id: openCodeHostNoteId(),
+    delivery: "steer",
+    resume: true
+  }, { signal });
 }
 
 // options.client and options.conversationId are read at each use, so callers can
@@ -298,6 +338,11 @@ export function openCodeRowsForInput(value = null, inputMessageId = "") {
   const turnRows = [];
   let compactionFollowup = false;
   for (const message of rows.slice(index + 1)) {
+    if (openCodeHostNote(message)) {
+      // A host note steered into the turn, after a compaction, is part of it.
+      turnRows.push(message);
+      continue;
+    }
     if (message?.type === "user") {
       if (message.content?.some((part) => part.type === "compaction" && part.auto === true)) {
         compactionFollowup = true;

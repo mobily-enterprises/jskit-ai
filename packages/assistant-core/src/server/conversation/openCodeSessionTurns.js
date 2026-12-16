@@ -199,7 +199,7 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
       } else {
         eventReady = Promise.withResolvers();
         dispatchMonitor = turnMonitor.beginMessageMonitor(key, target, { id: providerMessageId, eventStartedAt, startedAt }, {
-          ...options, admission, eventReady
+          ...options, admission, eventReady, conversationId: application.conversationId
         }, application.monitor);
         dispatchTurn = turns.get(key);
       }
@@ -360,7 +360,7 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
         eventStartedAt: Date.parse(normalizeNullableText(activeRun.startedAt)) || Date.now(),
         id: normalizeNullableText(activeRun.turnId) || application.fallbackTurnId,
         startedAt: normalizeNullableText(activeRun.startedAt)
-      }, options, application.monitor);
+      }, { ...options, conversationId: application.conversationId }, application.monitor);
     }
     return Boolean(activeRun && !endedOnPreviousServer(activeRun));
   }

@@ -340,6 +340,11 @@ Exports
 - `type AssistantConversationActions`
 - `type AssistantModelChoices`
 
+### `src/server/conversation/afterCompaction.js`
+Exports
+- `hostNoteText(text)`
+- `runAfterCompaction({ afterCompaction, conversationId, turnId, trigger, steer, logger })`
+
 ### `src/server/conversation/agentRun.js`
 Exports
 - `conversationAgentRunRecord(record, normalizedRunId, { normalizeState = normalizeRunState, isActive = runStateIsActive } = {})`
@@ -391,6 +396,11 @@ Local functions
 ### `src/server/conversation/claudeCommandRun.js`
 Exports
 - `createClaudeCommandRun({ bound, preparation, send, interrupt })`
+
+### `src/server/conversation/claudeCompactionNotes.js`
+Exports
+- `createClaudeCompactionNotes({ afterCompaction, logger, conversationId, client, holds, prepareSteering, send, inFlight, admissions })`
+- `type ClaudeAfterCompaction`
 
 ### `src/server/conversation/claudeConversationGoals.js`
 Exports
@@ -444,7 +454,7 @@ Local functions
 ### `src/server/conversation/claudeNativeTurn.js`
 Exports
 - `claudeTurnFailure(message, { code = "assistant_claude_turn_failed", messageCode } = {})`
-- `createClaudeConversationTurn({ conversationId, onEvent, process, entry, bound = false })`
+- `createClaudeConversationTurn({ conversationId, onEvent, process, entry, bound = false, afterCompaction, logger })`
 - `type ClaudeTurnProcess`
 Local functions
 - `steeringRefusal(message, { messageCode, finished })`
@@ -515,7 +525,7 @@ Local functions
 Exports
 - `waitForClaudeConversationTurn(conversation, input = {}, { signal, defaultTimeoutMs = 180_000, maximumTimeoutMs = Infinity, createError = claudeTurnFailure, interruptedMessage = "Claude was interrupted when the application disconnected." } = {})`
 - `runClaudeRenewalTurn(conversation, { clientMessageId, prompt, outputSchema, expectedThreadId, forbiddenThreadId, requireFreshHistory = false, timeoutMs = 180_000 }, { createError = claudeTurnFailure, unreadableCode = "assistant_claude_turn_unreadable", failedCode = "assistant_claude_turn_failed", acceptedField = "inputAccepted" } = {})`
-- `createClaudeConversationOwner({ configRoot, store, preparation, process, onEvent, createError = claudeTurnFailure, disconnectedMessage = "Claude was interrupted when the application disconnected.", interruptTimeoutMs, goalAttachmentPollMs = 250 })`
+- `createClaudeConversationOwner({ configRoot, store, preparation, process, onEvent, createError = claudeTurnFailure, disconnectedMessage = "Claude was interrupted when the application disconnected.", interruptTimeoutMs, goalAttachmentPollMs = 250, afterCompaction, logger = silentLogger })`
 - `type ClaudeConversationEntry`
 - `type ClaudeConversationStore`
 - `type ClaudeConversationPreparation`
@@ -793,7 +803,7 @@ Local functions
 
 ### `src/server/conversation/codexNotificationObserver.js`
 Exports
-- `createCodexNotificationObserver({ journal, recovery, threadStatus, output, delivery, notificationQueue, namespace, createRuntime, createStore, publish, captureContext, debugLog, onNotificationSignal, turnStateFromAgentRun })`
+- `createCodexNotificationObserver({ journal, recovery, threadStatus, output, delivery, notificationQueue, namespace, createRuntime, createStore, publish, captureContext, debugLog, onNotificationSignal, turnStateFromAgentRun, afterCompaction, logger })`
 - `type CodexNotificationObserver`
 
 ### `src/server/conversation/codexNotificationQueue.js`
@@ -1114,7 +1124,7 @@ Exports
 
 ### `src/server/conversation/codexTurn.js`
 Exports
-- `createCodexAppServerRunOwner({ namespace = normalizeText, normalizeRunState = normalizeCodexAppServerRunState, debugLog = ignoreDebugLog, debugError = error => normalizeText(error?.message || error), createRuntime, createStore, publish = answerNothing, acquireProvider = answerNothing, providerSessions, serverClosingError, helperThreads = null, modelCatalogCacheMs = 30_000, conversationPreparation, sessionIdRequiredError = "A session ID is required.", turnAlreadyRunningError = "Codex is already working on this session.", messageIdPrefix = "codex:", idlePublishPayload, checkpoint = answerNothing, deferCheckpoint, messageMetadata = {}, persistCommentary = true, deliveryStateMetadataKey = "assistant_delivery", hasRuntime = () => true, recoverAdmission, admissionTaskFinished = () => false, outcomeNotice = answerNothing, resultDeliveryFailureMessage = codexResultDeliveryFailureMessage, orphanedPromptMessage = "The application restarted before Codex confirmed the message. Your message is safe; retry it.", onNotificationSignal = answerNothing, captureContext = captureNoContext, runInContext = runInNoContext, continueGoalAfterAccountChange, notificationQueue = null, activeReconcileMs = 2000, finalizingGraceMs = 10000, finalizingGraceAfterHistoryRead = false, failureDetailGraceMs = 0, steerFailedCode = "codex_turn_steer_failed", interruptFailedCode = "codex_turn_interrupt_failed", errorPrefix = "" })`
+- `createCodexAppServerRunOwner({ namespace = normalizeText, normalizeRunState = normalizeCodexAppServerRunState, debugLog = ignoreDebugLog, debugError = error => normalizeText(error?.message || error), createRuntime, createStore, publish = answerNothing, acquireProvider = answerNothing, providerSessions, serverClosingError, helperThreads = null, modelCatalogCacheMs = 30_000, conversationPreparation, sessionIdRequiredError = "A session ID is required.", turnAlreadyRunningError = "Codex is already working on this session.", messageIdPrefix = "codex:", idlePublishPayload, checkpoint = answerNothing, deferCheckpoint, messageMetadata = {}, persistCommentary = true, deliveryStateMetadataKey = "assistant_delivery", hasRuntime = () => true, recoverAdmission, admissionTaskFinished = () => false, outcomeNotice = answerNothing, resultDeliveryFailureMessage = codexResultDeliveryFailureMessage, orphanedPromptMessage = "The application restarted before Codex confirmed the message. Your message is safe; retry it.", onNotificationSignal = answerNothing, captureContext = captureNoContext, runInContext = runInNoContext, continueGoalAfterAccountChange, notificationQueue = null, activeReconcileMs = 2000, finalizingGraceMs = 10000, finalizingGraceAfterHistoryRead = false, failureDetailGraceMs = 0, steerFailedCode = "codex_turn_steer_failed", interruptFailedCode = "codex_turn_interrupt_failed", errorPrefix = "", afterCompaction = answerNoHostNote, logger = silentLogger })`
 - `CODEX_APP_SERVER_RUN_STATE`
 - `normalizeCodexAppServerRunState`
 - `codexAppServerRunStateIsActive`
@@ -1167,6 +1177,7 @@ Exports
 - `type CodexTurnOutcomes`
 - `type CodexAdmissionRecovery`
 - `type CodexCheckpoint`
+- `type CodexAfterCompaction`
 - `type CodexDeferCheckpoint`
 - `type CodexMessageMetadataHooks`
 - `type CodexProviderSessions`
@@ -1175,6 +1186,7 @@ Local functions
 - `answerNothing()`
 - `captureNoContext()`
 - `addNoMessageMetadata()`
+- `answerNoHostNote()`
 - `keepDeliveredMessageMetadata(_store, _sessionId, metadata)`
 - `codexResultDeliveryFailureMessage({ error = "" } = {})`
 - `runInNoContext(_context, operation)`
@@ -1626,7 +1638,7 @@ Exports
 - `readOpenCodeEnvironments(registryPath = "")`
 - `openCodeEnvironmentForDirectory(environments, cwd = "")`
 - `openCodeEnvironmentForSession(environments, sessionId = "", client = null)`
-- `createOpenCodeSharedRuntime({ onStop = ignoreRuntimeStop, scope, storageIdleMs = 60_000, healthTimeoutMs = OPENCODE_READY_TIMEOUT_MS })`
+- `createOpenCodeSharedRuntime({ onStop = ignoreRuntimeStop, afterCompaction, logger = silentLogger, scope, storageIdleMs = 60_000, healthTimeoutMs = OPENCODE_READY_TIMEOUT_MS })`
 Local functions
 - `ignoreRuntimeStop()`
 - `pathContains(root = "", candidate = "")`
@@ -1656,6 +1668,7 @@ Exports
 - `openCodeMessageError(message)`
 - `inspectOpenCodeMessageAdmission(client, conversationId, inputMessageId, { signal = AbortSignal.timeout(OPENCODE_INTERRUPT_TIMEOUT_MS), wait = false, readFailure = () => null, pollMs = OPENCODE_HISTORY_POLL_MS } = {})`
 - `steerOpenCodeTurn(client, conversationId, turn, input, { signal } = {})`
+- `steerOpenCodeHostNote(client, conversationId, input, { signal })`
 - `dispatchOpenCodeTurn(turn, input, options = {})`
 - `readOpenCodeMessagesUntil(client, conversationId, found, { signal } = {})`
 - `openCodeMessageRows(value = null)`
@@ -1672,8 +1685,11 @@ Exports
 - `OPENCODE_REFUSED_TOOL_ERROR`
 Local functions
 - `ignoreObservationClose()`
+- `ignoreCompaction()`
+- `openCodeHostNoteId()`
+- `openCodeHostNote(message)`
 - `openCodeEventSummary(event = {})`
-- `consumeOpenCodeEvents(client, conversationId, { eventStartedAt = null, onEvent = null, onError = null, onReady, readError = openCodeMessageError, signal } = {})`
+- `consumeOpenCodeEvents(client, conversationId, { eventStartedAt = null, onEvent = null, onError = null, onCompacted = ignoreCompaction, onReady, readError = openCodeMessageError, signal } = {})`
 - `hasMessage(id)`
 - `openCodeMessageResultForInput(value = null, inputMessageId = "", { readError = openCodeMessageError } = {})`
 - `latestOpenCodeMessageResult(value, readError)`
@@ -1682,12 +1698,15 @@ Local functions
 Exports
 - `openCodeTurnSnapshot(turn = null, threadId = "")`
 - `openCodeProviderApiFailure(error)`
-- `observePreparedEvents(target, turn, abortController, signal, projection)`
+- `observePreparedEvents(target, turn, abortController, signal, projection, onCompacted = ignoreCompaction)`
 - `writeConversationProjection(sessionId, messages = null, { inputMessageId = "", streaming = false, captureFinalAssistantResult = false } = {}, projection)`
-- `createOpenCodeTurnMonitor({ processes, monitors, turns, processOwner })`
+- `createOpenCodeTurnMonitor({ processes, monitors, turns, processOwner, afterCompaction, logger })`
+- `type OpenCodeAfterCompaction`
 - `type OpenCodeTurnMonitor`
 Local functions
 - `noOutputId()`
+- `ignoreCompaction()`
+- `settledUnlessAborted(promise, signal)`
 - `openCodeCredentialFailure(value = "")`
 
 ### `src/server/conversation/processIdentity.js`
@@ -1775,7 +1794,7 @@ Exports
 ### `src/server/conversation/providers/opencodeStandalone.js`
 Exports
 - `executeOpenCodeApplicationTool({ active, turn, target, sessionId, assertCurrent = acceptCurrentTurn }, input, signal)`
-- `openStandaloneOpenCodeConversation({ connections, host, limits, workdir, stateDirectory, execution, nativeTools, maximumOutput }, { binding, writeBinding, reportFailure })`
+- `openStandaloneOpenCodeConversation({ connections, host, limits, workdir, stateDirectory, execution, nativeTools, maximumOutput, conversationId }, { binding, writeBinding, reportFailure })`
 Local functions
 - `acceptCurrentTurn()`
 - `nativeMessageId(id)`

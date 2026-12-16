@@ -3,14 +3,37 @@
 // messages into the store, and the retained final-answer evidence.
 import {
   waitForOpenCodeFinalResponse, openCodeLastAssistantResult, observeOpenCodeEvents, openCodeMessageRows, openCodeRowsForInput,
-  recoverWithoutProjection
+  recoverWithoutProjection, steerOpenCodeHostNote, inspectOpenCodeMessageAdmission
 } from "./openCodeTurn.js";
 import { openCodeAssistantMessageText as assistantMessageText } from "./openCodeClient.js";
+import { runAfterCompaction } from "./afterCompaction.js";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText } from "./normalize.js";
 
+/**
+ * The host's afterCompaction option (see afterCompaction.js).
+ * @typedef {(details: { conversationId: string, turnId: string, trigger: string }) =>
+ *   string | null | undefined | Promise<string | null | undefined>} OpenCodeAfterCompaction
+ */
+
 /** A projection that keeps no native output identities. */
 function noOutputId() {}
+
+/** An observation that does nothing once its session's context is compacted. */
+function ignoreCompaction() {}
+
+/** Waits for `promise` to settle, or rejects once `signal` aborts. */
+async function settledUnlessAborted(promise, signal) {
+  signal.throwIfAborted();
+  const aborted = Promise.withResolvers();
+  const abort = () => aborted.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    await Promise.race([promise, aborted.promise]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
 
 /** A turn's public state, or null before it has one. */
 export function openCodeTurnSnapshot(turn = null, threadId = "") {
@@ -50,9 +73,9 @@ export function openCodeProviderApiFailure(error) {
 }
 
 /** Observes a target's native events for a projection that reports their failure and close. */
-export function observePreparedEvents(target, turn, abortController, signal, projection) {
+export function observePreparedEvents(target, turn, abortController, signal, projection, onCompacted = ignoreCompaction) {
   const observation = observeOpenCodeEvents(target.server.client, target.upstreamSessionId, {
-    abortController, signal,
+    abortController, signal, onCompacted,
     eventStartedAt: turn ? turn.eventStartedAt : null,
     readError: projection.readError,
     onEvent: summary => projection.onEvent(summary, target)
@@ -152,14 +175,24 @@ export async function writeConversationProjection(sessionId, messages = null, {
 /**
  * Starts and retires the monitor that observes a session's native turn, and
  * reads the final-answer evidence it retains.
+ *
+ * Once OpenCode has compacted the context of a session whose turn is active (its session.compacted event), the host's
+ * `afterCompaction` is called with the monitored turn's id and, as `conversationId`, the id the host addresses the
+ * conversation by: the `conversationId` option the turn's monitor was started with (sendMessage and reconciliation
+ * take it from their `application`). A turn without one is not reported; the skip is a warning on `logger`. The
+ * callback's text is steered into the same busy session as a host note (see afterCompaction.js), with the turn's
+ * agent and model. The turn does not end while that call or its steer is pending. A monitor projection's own
+ * `observe(turn, signal, { onCompacted })` passes `onCompacted` to observeOpenCodeEvents.
  * @param {{
  *   processes: Map<string, object>,
  *   monitors: Map<string, Promise<object>>,
  *   turns: Map<string, object>,
- *   processOwner: import("./openCodeProcessOwner.js").OpenCodeProcessOwner
+ *   processOwner: import("./openCodeProcessOwner.js").OpenCodeProcessOwner,
+ *   afterCompaction?: OpenCodeAfterCompaction,
+ *   logger: import("@jskit-ai/kernel/server/types").RuntimeLogger
  * }} options
  */
-export function createOpenCodeTurnMonitor({ processes, monitors, turns, processOwner }) {
+export function createOpenCodeTurnMonitor({ processes, monitors, turns, processOwner, afterCompaction, logger }) {
   // Evidence belongs to the exact retained native turn. This read never creates,
   // observes, resumes or projects a native conversation.
   function readFinalAssistantResult(key, threadId = "", turnId = "") {
@@ -194,6 +227,7 @@ export function createOpenCodeTurnMonitor({ processes, monitors, turns, processO
         error: "",
         eventStartedAt,
         id: normalizeNullableText(admitted.id),
+        conversationId: normalizeNullableText(options.conversationId),
         inputMessageId: normalizeNullableText(admitted.id),
         startedAt,
         state: options.admission ? "starting" : "active",
@@ -245,10 +279,39 @@ export function createOpenCodeTurnMonitor({ processes, monitors, turns, processO
     turns.set(key, turn);
     const releaseDirectory = processOwner.holdDirectory(target.workdir);
     const signal = AbortSignal.any([target.abortController.signal, turn.abortController.signal]);
+    let events;
+    // The host note is steered only while the turn still runs; the monitor holds the turn's end until it is admitted.
+    async function steerHostNote(note) {
+      if (!turn.active || signal.aborted) return;
+      const { agent, model, pollMs } = finalResponse;
+      const admitted = await steerOpenCodeHostNote(target.server.client, target.upstreamSessionId,
+        { agent, model, prompt: { text: note } }, { signal });
+      await inspectOpenCodeMessageAdmission(target.server.client, target.upstreamSessionId, admitted.id,
+        { wait: true, signal, readFailure: events.readFailure, pollMs });
+    }
+    function onCompacted(properties) {
+      if (!afterCompaction || !turn.active || signal.aborted) return;
+      const trigger = normalizeNullableText(properties.trigger) || "auto";
+      if (!turn.conversationId) {
+        logger.warn({ turnId: turn.id, trigger },
+          "OpenCode compacted a turn whose host gave no conversation id; afterCompaction was not called.");
+        return;
+      }
+      const running = runAfterCompaction({
+        afterCompaction, conversationId: turn.conversationId, turnId: turn.id, trigger, steer: steerHostNote, logger
+      });
+      // runAfterCompaction settles once the call and its steer are done, and logs their failures itself.
+      const pending = Promise.all([turn.pendingAfterCompaction, running]);
+      turn.pendingAfterCompaction = pending;
+      const settle = () => {
+        if (turn.pendingAfterCompaction === pending) delete turn.pendingAfterCompaction;
+      };
+      void pending.then(settle, settle);
+    }
     const monitor = Promise.resolve().then(async () => {
-      const events = observation
-        ? observePreparedEvents(target, turn, turn.abortController, signal, observation())
-        : observe(turn, signal);
+      events = observation
+        ? observePreparedEvents(target, turn, turn.abortController, signal, observation(), onCompacted)
+        : observe(turn, signal, { onCompacted });
       if (eventReady) {
         void events.waitUntilReady(readiness).then(eventReady.resolve, eventReady.reject);
       }
@@ -303,6 +366,11 @@ export function createOpenCodeTurnMonitor({ processes, monitors, turns, processO
               signal
             }
           );
+          // A host note may still be on its way into this turn: its answer, not this one, ends the turn.
+          if (turn.pendingAfterCompaction) {
+            await settledUnlessAborted(turn.pendingAfterCompaction, signal);
+            continue;
+          }
           const admission = turn.admission;
           await admission?.promise;
           signal.throwIfAborted();

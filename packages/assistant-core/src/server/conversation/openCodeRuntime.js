@@ -8,6 +8,7 @@ import {
 import { createOpenCodeSessionTurns } from "./openCodeSessionTurns.js";
 import { OPENCODE_READY_TIMEOUT_MS } from "./openCodeProcess.js";
 import { normalizeNullableText } from "./normalize.js";
+import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -76,14 +77,18 @@ export async function openCodeEnvironmentForSession(environments, sessionId = ""
  * Hosts supply authorized startup inputs and their own publication/cleanup work.
  * @param {{
  *   onStop?: (stop: { reason: string, sessions: number, startingSessions: number }) => void,
+ *   afterCompaction?: import("./openCodeTurnMonitor.js").OpenCodeAfterCompaction,
+ *   logger?: import("@jskit-ai/kernel/server/types").RuntimeLogger,
  *   scope?: string,
  *   storageIdleMs?: number,
  *   healthTimeoutMs?: number
  * }} options `healthTimeoutMs` bounds each health probe of the running server; it defaults to the readiness bound
- *   a starting server has, so only a hung server fails it, never a busy one.
+ *   a starting server has, so only a hung server fails it, never a busy one. `afterCompaction` is the host's
+ *   option of that name: OpenCode's turn monitor calls it once a running turn's context has been compacted (see
+ *   createOpenCodeTurnMonitor), and its failures are warnings on `logger`.
  */
 export function createOpenCodeSharedRuntime({
-  onStop = ignoreRuntimeStop, scope, storageIdleMs = 60_000, healthTimeoutMs = OPENCODE_READY_TIMEOUT_MS
+  onStop = ignoreRuntimeStop, afterCompaction, logger = silentLogger, scope, storageIdleMs = 60_000, healthTimeoutMs = OPENCODE_READY_TIMEOUT_MS
 }) {
   if (scope !== undefined && !path.isAbsolute(scope)) throw new TypeError("OpenCode runtime scopes require an absolute directory.");
   if (scope && sharedRuntimes.has(scope)) return sharedRuntimes.get(scope);
@@ -106,7 +111,7 @@ export function createOpenCodeSharedRuntime({
     healthTimeoutMs
   });
   const conversations = createOpenCodeTemporaryConversations({ processes, temporaryConversations, processOwner });
-  const turnMonitor = createOpenCodeTurnMonitor({ processes, monitors, turns, processOwner });
+  const turnMonitor = createOpenCodeTurnMonitor({ processes, monitors, turns, processOwner, afterCompaction, logger });
   const sessionTurns = createOpenCodeSessionTurns({ processes, monitors, turns, processOwner, turnMonitor, healthTimeoutMs });
 
   function writeBindings(filename, scope, entries) {

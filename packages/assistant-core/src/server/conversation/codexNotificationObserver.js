@@ -1,4 +1,4 @@
-import { codexAppServerTurnStatusIsActive, codexAppServerTurnStatusIsSuccessfulComplete, codexAppServerTurnStatusIsProviderFailure, CODEX_APP_SERVER_AGENT_RUN_ID, CODEX_AGENT_PROVIDER, CODEX_APP_SERVER_RUN_STATE } from "./codexTurnState.js";
+import { codexAppServerSteerFailure, codexAppServerTurnStatusIsActive, codexAppServerTurnStatusIsSuccessfulComplete, codexAppServerTurnStatusIsProviderFailure, CODEX_APP_SERVER_AGENT_RUN_ID, CODEX_AGENT_PROVIDER, CODEX_APP_SERVER_RUN_STATE } from "./codexTurnState.js";
 import { codexAppServerProviderConnectionGeneration } from "./codexModelCatalog.js";
 import {
   codexAppServerAssistantItemText,
@@ -13,10 +13,12 @@ import {
   codexAppServerNotificationTurnStatus,
   codexAppServerNotificationError,
   codexAppServerContextRefreshReason,
-  codexAppServerNotificationUsageLimitExceeded
+  codexAppServerNotificationUsageLimitExceeded,
+  codexAppServerUserMessageText
 } from "./codexEvents.js";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { isCodexBackgroundCommand } from "./codexProviderTurns.js";
+import { runAfterCompaction } from "./afterCompaction.js";
 
 /**
  * Native notification routing, goal updates and provider-generation subscriptions. Ordering belongs to the
@@ -36,6 +38,10 @@ import { isCodexBackgroundCommand } from "./codexProviderTurns.js";
  * @param {import("./codexTurn.js").CodexDebugLog} dependencies.debugLog
  * @param {(kind: string, details: object) => Promise<unknown>} dependencies.onNotificationSignal
  * @param {import("./codexTurn.js").CodexAgentRunTurnStateReader} dependencies.turnStateFromAgentRun
+ * @param {import("./codexTurn.js").CodexAfterCompaction} dependencies.afterCompaction The host's afterCompaction,
+ *   called once per compaction Codex finishes in the tracked running turn.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} dependencies.logger Where a failed afterCompaction
+ *   (or its steer) is warned about.
  */
 export function createCodexNotificationObserver({
   journal,
@@ -51,13 +57,71 @@ export function createCodexNotificationObserver({
   captureContext,
   debugLog,
   onNotificationSignal,
-  turnStateFromAgentRun
+  turnStateFromAgentRun,
+  afterCompaction,
+  logger
 }) {
   const CODEX_APP_SERVER_GOAL_STATUSES = new Set([
     "active", "blocked", "budgetLimited", "complete", "paused", "usageLimited"
   ]);
   const codexAppServerEventSubscriptions = new Map();
   const codexAppServerAutomaticHookThreads = new Set();
+  // Host notes steered into a turn after its compaction, by thread and turn, until Codex echoes each as a user item:
+  // that echo is the application's note, not the person's message, so the conversation log does not record it.
+  const codexAppServerHostNotes = new Map();
+
+  function hostNoteKey(threadId = "", turnId = "") {
+    return `${normalizeText(threadId)}\0${normalizeText(turnId)}`;
+  }
+
+  function forgetHostNote(key, note) {
+    const notes = codexAppServerHostNotes.get(key) || [];
+    const index = notes.indexOf(note);
+    if (index >= 0) notes.splice(index, 1);
+    if (!notes.length) codexAppServerHostNotes.delete(key);
+    return index >= 0;
+  }
+
+  /** Whether this completed user item is Codex's echo of a host note steered into its turn; consumes the note. */
+  function consumeHostNoteEcho(threadId = "", notification = {}) {
+    const item = codexAppServerNotificationItem(notification);
+    if (normalizeText(item?.type) !== "userMessage" || normalizeText(item?.clientId)) return false;
+    return forgetHostNote(hostNoteKey(threadId, codexAppServerNotificationTurnId(notification)),
+      normalizeText(codexAppServerUserMessageText(item)));
+  }
+
+  /**
+   * Once Codex has finished compacting the tracked running turn, asks the host's afterCompaction for a note and steers
+   * it into that same turn. It never waits for the host or the steer: notification processing goes on meanwhile.
+   */
+  async function afterCodexAppServerCompaction(sessionId, provider, threadId, notification) {
+    const turnId = await journal.resolveTurnId(sessionId, threadId, codexAppServerNotificationTurnId(notification));
+    const store = await createStore(sessionId);
+    const turn = turnStateFromAgentRun(await output.readAgentRunForSession(store, sessionId) || {});
+    if (!turnId || !turn.active || turn.state === "finalizing" || turn.threadId !== threadId || turn.turnId !== turnId) {
+      return;
+    }
+    const item = codexAppServerNotificationItem(notification);
+    const key = hostNoteKey(threadId, turnId);
+    runAfterCompaction({
+      afterCompaction,
+      conversationId: sessionId,
+      turnId,
+      trigger: normalizeText(item?.trigger) || "auto",
+      logger,
+      async steer(note) {
+        const text = normalizeText(note);
+        codexAppServerHostNotes.set(key, [...codexAppServerHostNotes.get(key) || [], text]);
+        try {
+          const failure = codexAppServerSteerFailure(await provider.steerTurn(threadId, turnId, text));
+          if (failure) throw new Error(failure.error);
+        } catch (error) {
+          forgetHostNote(key, text);
+          throw error;
+        }
+      }
+    }).catch(() => {});
+  }
 
   function codexAppServerEventSubscriptionKey(providerKey = "", threadId = "") {
     return `${normalizeText(providerKey)}:${normalizeText(threadId)}`;
@@ -281,6 +345,7 @@ export function createCodexNotificationObserver({
         codexAppServerAutomaticHookThreads.add(normalizedThreadId);
         return;
       }
+      if (method === "item/completed" && consumeHostNoteEcho(normalizedThreadId, notification)) return;
       // Automatic hook turns stay out of the visible conversation phase and output.
       const hookOwned = codexAppServerAutomaticHookThreads.has(normalizedThreadId);
       // In arrival order, before any of this item's writes are queued.
@@ -306,6 +371,10 @@ export function createCodexNotificationObserver({
             turnId: codexAppServerNotificationTurnId(notification)
           });
         });
+      }
+      if (method === "item/completed" && itemType === "contextCompaction") {
+        notificationQueue.run(notificationContext, () =>
+          afterCodexAppServerCompaction(normalizedSessionId, provider, normalizedThreadId, notification));
       }
       if (contextRefreshReason) {
         notificationQueue.run(notificationContext, () => {
@@ -407,6 +476,7 @@ export function createCodexNotificationObserver({
       if (method === "turn/completed") {
         codexAppServerAutomaticHookThreads.delete(normalizedThreadId);
         const turnId = codexAppServerNotificationTurnId(notification);
+        codexAppServerHostNotes.delete(hostNoteKey(normalizedThreadId, turnId));
         const status = codexAppServerNotificationTurnStatus(notification) || "completed";
         if (codexAppServerTurnStatusIsProviderFailure(status)) {
           runProviderFailure(notificationContext, turnId, status);
