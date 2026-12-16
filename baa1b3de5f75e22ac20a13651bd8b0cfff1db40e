@@ -1,0 +1,1 @@
+Published while CI is still running (Verify), at 2026-12-16T03:49:40.906Z: Publishing the Up fix for #516 now; the failing check was a test page's screenshot baseline, fixed in baa1b3de5
