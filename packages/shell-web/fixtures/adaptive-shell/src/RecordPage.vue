@@ -34,7 +34,8 @@ function filterYear() {
     <p v-if="related">
       <RouterLink :to="related.to">{{ related.label }}</RouterLink>
     </p>
-    <template v-if="kind === 'contacts'">
+    <!-- Only when the test asks for them (?views=1), so the record page every other check measures stays as it was. -->
+    <template v-if="kind === 'contacts' && route.query.views">
       <p data-testid="fixture-record-view">{{ view }}</p>
       <RouterLink v-if="view === 'details'" :to="{ query: { ...route.query, view: 'history' } }">Open history</RouterLink>
       <button v-else type="button" @click="filterYear">Only 2026</button>

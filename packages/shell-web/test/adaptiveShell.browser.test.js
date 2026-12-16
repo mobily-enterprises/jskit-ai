@@ -1606,17 +1606,16 @@ test("an expanded or large window's bar keeps its page actions beside a long tit
 // sending the person to the tab holding its field) is a step Up returns along, as Back does; a filter changed in
 // place on that view keeps Up pointing at the view the person came from, and focus returns to the link that opened it.
 test("Up returns along a same-page push to the view it left, its focus on the link; changes in place add nothing", options, async ({ page }) => {
-  await page.goto("/home/contacts");
-  await page.getByRole("link", { name: "Ada Lovelace", exact: true }).click();
+  await page.goto("/home/contacts/ada?views=1");
   await expect(page.getByTestId("fixture-record-view")).toHaveText("details");
   const opener = page.getByRole("link", { name: "Open history", exact: true });
   await opener.click();
-  await expect(page).toHaveURL(/\/home\/contacts\/ada\?view=history$/u);
+  await expect(page).toHaveURL(/\/home\/contacts\/ada\?views=1&view=history$/u);
   await page.getByRole("button", { name: "Only 2026", exact: true }).click();
-  await expect(page).toHaveURL(/\/home\/contacts\/ada\?view=history&year=2026$/u);
+  await expect(page).toHaveURL(/\/home\/contacts\/ada\?views=1&view=history&year=2026$/u);
 
   await shellBackButton(page).click();
-  await expect(page).toHaveURL(/\/home\/contacts\/ada$/u);
+  await expect(page).toHaveURL(/\/home\/contacts\/ada\?views=1$/u);
   await expect(page.getByTestId("fixture-record-view")).toHaveText("details");
   await expect(opener).toBeFocused();
 
