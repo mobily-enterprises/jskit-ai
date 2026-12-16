@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { access, mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm, writeFile } from "node:fs/promises";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createOpenCodeServerProcess, openCodeProcessEnvironment, readOpenCodeZenModelIds } from "../src/server/conversation/openCodeProcess.js";
 import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
+import { createLocalConversationExecution } from "../src/server/conversation/localExecution.js";
 import { eventually } from "./fixtures/eventually.js";
 
 async function fixture(t, options = {}) {
@@ -210,6 +212,98 @@ test("production stop retains failure for retry and keeps the complete confirmed
   assert.equal(await native.stop(), proof);
   assert.equal(attempt, 3);
   await assert.rejects(access(f.config.privateRoot), { code: "ENOENT" });
+});
+
+/**
+ * A local `opencode serve` stand-in: it listens where `--port` says and prints the line OpenCode 1.18.31 prints once it
+ * listens (its `serve` command's `console.log`, to stdout). `FAKE_OPENCODE` = `exit` fails before listening, `silent`
+ * runs without ever listening.
+ */
+async function localServer(t) {
+  const workdir = await mkdtemp(path.join(os.tmpdir(), "jskit-opencode-port-"));
+  const execution = createLocalConversationExecution();
+  t.after(async () => {
+    await execution.close();
+    await rm(workdir, { recursive: true, force: true });
+  });
+  const command = path.join(workdir, "opencode.mjs");
+  await writeFile(command, `#!${process.execPath}
+    import { createServer } from "node:http";
+    if (process.env.FAKE_OPENCODE === "exit") { console.error("Error: configuration rejected"); process.exit(1); }
+    if (process.env.FAKE_OPENCODE === "silent") setInterval(() => {}, 1_000);
+    else {
+      const server = createServer((request, response) => {
+        const expected = "Basic " + Buffer.from("opencode:" + process.env.OPENCODE_SERVER_PASSWORD).toString("base64");
+        if (request.headers.authorization !== expected) return response.writeHead(401).end();
+        response.end(JSON.stringify({ healthy: true, version: "1.18.31" }));
+      });
+      server.listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1",
+        () => console.log("opencode server listening on http://127.0.0.1:" + server.address().port));
+    }
+  `, { mode: 0o700 });
+  const config = (name, env = {}) => ({ command, execution, workdir, privateRoot: path.join(workdir, name), env,
+    readinessPollMs: 5 });
+  return { execution, config };
+}
+
+/** Listens on `port` of OpenCode's loopback address until the test ends, as another process would. */
+async function occupy(t, port) {
+  const server = net.createServer();
+  await new Promise((resolve, reject) => server.once("error", reject).listen(port, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+}
+
+test("OpenCode servers started at once listen where they report, though another process takes a port before they start", async t => {
+  const { execution, config } = await localServer(t);
+  const taken = [];
+  // Another process listens on any port a server is told to use, before that server can.
+  const host = { stop: execution.stop, async start(request) {
+    const port = Number(request.args[request.args.indexOf("--port") + 1]);
+    if (port) { await occupy(t, port); taken.push(port); }
+    return execution.start(request);
+  } };
+  const servers = await Promise.all(["first", "second"].map(name => createOpenCodeServerProcess({ ...config(name), execution: host })));
+  t.after(() => Promise.all(servers.map(server => server.stop())));
+  assert.deepEqual(taken, []);
+  assert.notEqual(servers[0].port, servers[1].port);
+  for (const server of servers) {
+    assert.ok(server.port > 0);
+    assert.equal((await server.client.health()).healthy, true);
+    assert.equal(server.attachArguments({ conversationId: "ses_one", directory: config("").workdir })[1],
+      `http://127.0.0.1:${server.port}`);
+  }
+});
+
+test("an explicit OpenCode port is the one the server is told to use, without waiting for its report", async t => {
+  const f = await fixture(t);
+  const native = await createOpenCodeServerProcess(f.config);
+  assert.deepEqual(f.starts[0].args.slice(f.starts[0].args.indexOf("--port"), f.starts[0].args.indexOf("--port") + 2),
+    ["--port", "12345"]);
+  assert.equal(native.port, 12345);
+  assert.equal(f.requests[0].url.origin, "http://127.0.0.1:12345");
+  await native.stop();
+});
+
+test("an OpenCode server that exits before reporting where it listens says why", async t => {
+  const { config } = await localServer(t);
+  await assert.rejects(createOpenCodeServerProcess(config("private", { FAKE_OPENCODE: "exit" })), error => {
+    assert.equal(error.code, "assistant_opencode_start_failed");
+    assert.equal(error.message, "OpenCode exited before reporting where its server listens: Error: configuration rejected");
+    assert.equal(error.stopProof.exited, true);
+    return true;
+  });
+});
+
+test("an OpenCode server that never reports where it listens fails at the startup deadline, naming the line it lacks", async t => {
+  const { config } = await localServer(t);
+  await assert.rejects(createOpenCodeServerProcess({ ...config("private", { FAKE_OPENCODE: "silent" }), readinessTimeoutMs: 300 }),
+    error => {
+      assert.equal(error.code, "assistant_opencode_start_timeout");
+      assert.equal(error.message, "OpenCode did not report where its server listens (\"opencode server listening on " +
+        "http://127.0.0.1:<port>\") before the startup deadline.");
+      assert.equal(error.stopProof.exited, true);
+      return true;
+    });
 });
 
 test("a server that needs no packages makes OpenCode's plugin install fail at once", () => {

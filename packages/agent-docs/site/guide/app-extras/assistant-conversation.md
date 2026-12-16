@@ -4899,6 +4899,15 @@ integration API; ordinary applications use the common conversation runtime.
 The lower-level operation takes an owned `execution` facility, private environment,
 absolute `workdir` and `privateRoot`, and authorized `{ providerId, apiKey }`
 connections. It removes the private root only after confirmed host cleanup.
+Without an explicit `port`, OpenCode starts with `--port 0` and chooses its own
+port as it listens; the server's address is the port its output names in
+`opencode server listening on http://127.0.0.1:<port>`. The execution facility
+therefore lets that output be read while the server runs: through the started
+process's `readLogs()`, or by writing the server's stdout and stderr to the
+`logPath` it is given, as the local facility does. A server that exits before
+that line fails with its last output line as the reason; one that never prints
+it fails with `assistant_opencode_start_timeout` within the same 30-second
+startup deadline. An explicit `port` is passed to OpenCode as it is.
 Readiness keeps the production 30-second deadline, bounded health probes, strict
 `healthy: true` response and exact trimmed version check. Startup timeout errors
 retain the last health failure as their cause. Authentication follows readiness

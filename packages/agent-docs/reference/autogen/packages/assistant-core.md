@@ -1615,8 +1615,9 @@ Exports
 Local functions
 - `ignoreServerStart()`
 - `ignoreServerFailure()`
-- `availableLoopbackPort()`
 - `openCodeExitReason(logs)`
+- `readOpenCodeStartupOutput(processHandle, logPath)`
+- `waitForOpenCodePort({ processHandle, logPath, deadline, pollMs, signal })`
 - `waitForOpenCodeReady({ client, expectedVersion = OPENCODE_EXPECTED_VERSION, processHandle, timeoutMs = OPENCODE_READY_TIMEOUT_MS, pollMs = OPENCODE_READY_POLL_MS, signal } = {})`
 - `actionPermission(action)`
 - `agentPermission(ask, nativeTools, tools)`

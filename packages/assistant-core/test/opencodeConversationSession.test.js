@@ -246,7 +246,9 @@ async function fixture(t, options = {}) {
     });
     log({ configuration, isolated: process.env.OPENCODE_DISABLE_PROJECT_CONFIG,
       inheritedSecret: process.env.UNRELATED_SECRET || null });
-    server.listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1");
+    // Like OpenCode 1.18.31's \`serve\`, it listens where --port says (0: a port the system gives it) and names the port.
+    server.listen(Number(process.argv[process.argv.indexOf("--port") + 1]), "127.0.0.1",
+      () => console.log("opencode server listening on http://127.0.0.1:" + server.address().port));
   `, { mode: 0o700 });
   const storage = options.storage || createFileConversationStorage({ directory: path.join(directory, "storage") });
   let key = "test-key";

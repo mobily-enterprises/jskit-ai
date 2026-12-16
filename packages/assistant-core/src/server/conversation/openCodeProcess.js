@@ -1,7 +1,6 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import net from "node:net";
+import { mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createOpenCodeServerClient, readBoundedResponse } from "./openCodeClient.js";
@@ -77,24 +76,6 @@ export function openCodeProcessEnvironment(baseEnv = {}, {
   };
 }
 
-async function availableLoopbackPort() {
-  const server = net.createServer();
-  return new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, OPENCODE_HOST, () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close((error) => {
-        if (error) {
-          reject(error);
-        } else {
-          resolve(port);
-        }
-      });
-    });
-  });
-}
-
 const OPENCODE_EXIT_REASON_MAX_CHARACTERS = 300;
 
 // OpenCode's last stderr line, as one bounded line of plain text.
@@ -110,6 +91,49 @@ function openCodeExitReason(logs) {
   return line.length > OPENCODE_EXIT_REASON_MAX_CHARACTERS
     ? `${line.slice(0, OPENCODE_EXIT_REASON_MAX_CHARACTERS - 1)}…`
     : line;
+}
+
+// The line `opencode serve` prints once its server listens (OpenCode 1.18.31: `console.log`, to stdout). Given
+// `--port 0`, OpenCode takes 4096, or the port the system gives it when 4096 is taken, and names it here.
+const OPENCODE_LISTENING_LINE = new RegExp(`^opencode server listening on http://${OPENCODE_HOST.replaceAll(".", "\\.")}:(\\d+)\\s*$`, "mu");
+const OPENCODE_STARTUP_OUTPUT_BYTES = 64 * 1024;
+
+/** The server's output so far: the host's own logs when it keeps them, or else the log file it writes both streams to. */
+async function readOpenCodeStartupOutput(processHandle, logPath) {
+  const logs = processHandle.hostLogs();
+  if (logs) return { text: `${logs.stdout || ""}\n${logs.stderr || ""}`, logs };
+  let file;
+  try { file = await open(logPath, "r"); }
+  catch { return { text: "", logs: null }; }
+  try {
+    const bytes = Buffer.alloc(OPENCODE_STARTUP_OUTPUT_BYTES);
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+    const text = bytes.subarray(0, bytesRead).toString("utf8");
+    return { text, logs: { stdout: text, stderr: text } };
+  } finally { await file.close(); }
+}
+
+/** Waits until the starting server names the port it listens on, which its output says once it listens. */
+async function waitForOpenCodePort({ processHandle, logPath, deadline, pollMs, signal }) {
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    // Read the exit first, so output read after it is all the output there is.
+    const exited = processHandle.exited;
+    const { text, logs } = await readOpenCodeStartupOutput(processHandle, logPath);
+    const port = Number(OPENCODE_LISTENING_LINE.exec(text)?.[1]);
+    if (Number.isSafeInteger(port) && port > 0 && port < 65_536) return port;
+    if (exited) {
+      const reason = openCodeExitReason(logs);
+      throw new Error(reason
+        ? `OpenCode exited before reporting where its server listens: ${reason}`
+        : "OpenCode exited before reporting where its server listens.");
+    }
+    await delay(Math.min(pollMs, Math.max(1, deadline - Date.now())), undefined, { signal });
+  }
+  signal?.throwIfAborted();
+  const error = new Error(`OpenCode did not report where its server listens ("opencode server listening on http://${OPENCODE_HOST}:<port>") before the startup deadline.`);
+  error.code = "assistant_opencode_start_timeout";
+  throw error;
 }
 
 async function waitForOpenCodeReady({
@@ -295,12 +319,8 @@ export async function createOpenCodeServerProcess({
   if (!path.isAbsolute(workdir || "") || !path.isAbsolute(privateRoot || "")) {
     throw new TypeError("OpenCode server processes require absolute working and private roots.");
   }
-  const selectedPort = Number(port) || await availableLoopbackPort();
-  const baseUrl = `http://${OPENCODE_HOST}:${selectedPort}`;
   const password = randomBytes(32).toString("base64url");
   const environment = { ...env, OPENCODE_SERVER_USERNAME: "opencode", OPENCODE_SERVER_PASSWORD: password };
-  const client = createOpenCodeServerClient({ baseUrl, password, directory, defaultDirectory: workdir, fetchImpl,
-    allowAttachmentDirectories });
   let native;
   let executionId;
   let closing = false;
@@ -312,6 +332,8 @@ export async function createOpenCodeServerProcess({
     get exited() { return stopped || native?.running === false; },
     // readable-check: allow optional-call - optional operation: an execution host's started process may not keep its logs
     readLogs: () => native?.readLogs?.() || { stderr: "", stdout: "" },
+    // readable-check: allow optional-call - optional operation: an execution host's started process may not keep its logs
+    hostLogs: () => native?.readLogs?.(),
     async stop() {
       const proof = await execution.stop(executionId, {
         allowMissingRecordScopeRecovery: true,
@@ -351,8 +373,11 @@ export async function createOpenCodeServerProcess({
     }
     signal?.throwIfAborted();
     await writeFile(logPath, "", { mode: 0o600 });
+    const deadline = Date.now() + readinessTimeoutMs;
+    // Without a port of its own, OpenCode chooses one as it listens and reports it: a port chosen here and handed to
+    // it could be taken by another process before OpenCode listens.
     native = await execution.start({ command, cwd: workdir, env: environment, limits: executionLimits,
-      logPath, args: ["serve", "--hostname", OPENCODE_HOST, "--port", String(selectedPort), "--mdns=false"] });
+      logPath, args: ["serve", "--hostname", OPENCODE_HOST, "--port", String(Number(port) || 0), "--mdns=false"] });
     executionId = native.id;
     await onStarted(native.id);
     const fail = error => {
@@ -361,8 +386,13 @@ export async function createOpenCodeServerProcess({
       Promise.resolve().then(() => onFailure(error)).catch(() => {});
     };
     native.exited.then(() => fail(new Error("The owned OpenCode process exited."))).catch(fail);
-    const health = await waitForOpenCodeReady({ client, expectedVersion, processHandle, timeoutMs: readinessTimeoutMs,
+    const selectedPort = Number(port) || await waitForOpenCodePort({ processHandle, logPath, deadline,
       pollMs: readinessPollMs, signal });
+    const baseUrl = `http://${OPENCODE_HOST}:${selectedPort}`;
+    const client = createOpenCodeServerClient({ baseUrl, password, directory, defaultDirectory: workdir, fetchImpl,
+      allowAttachmentDirectories });
+    const health = await waitForOpenCodeReady({ client, expectedVersion, processHandle,
+      timeoutMs: Math.max(0, deadline - Date.now()), pollMs: readinessPollMs, signal });
     const authenticated = new Set();
     for (const connection of connections) {
       const providerId = normalizeNullableText(connection?.providerId);
