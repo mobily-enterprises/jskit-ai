@@ -82,6 +82,10 @@ Exports
 Local functions
 - `labelsOf(blobs)`
 
+### `src/server/handleDistinctValues.js`
+Exports
+- `createDistinctValues({ name, jsonRest, contextOf })`
+
 ### `src/server/handleEveryRow.js`
 Exports
 - `createEveryRowReads({ api, name, resource, jsonRest, readFields, contextOf, hiddenFields, settings, resourceNamed })`

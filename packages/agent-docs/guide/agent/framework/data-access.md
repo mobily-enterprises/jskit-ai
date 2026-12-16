@@ -49,6 +49,7 @@ through its handle's calls, and every call takes the call's `options` last:
 | `claim({ filters, sort, take }, txOptions)` | the next rows no other worker holds |
 | `withTransaction(options, work)` | one transaction; `work` gets its `txOptions` |
 | `changeHorizon(options)` | PostgreSQL's snapshot horizon, where a read of what changed since starts ([What changed since](#what-changed-since)) |
+| `distinctValues({ field, after, limit, filters }, options)` | one field's distinct values, ascending, a page at a time: `{ values, more }` ([Layer 5](#layer-5-reports-the-resource-cannot-express)) |
 | `scopedQuery(params, options)` | a read-only builder for a report ([Layer 5](#layer-5-reports-the-resource-cannot-express)) |
 
 ```js
@@ -1204,6 +1205,18 @@ the resource handle only passes them through (`resourceHandle.js` calls
 scoped read, such as distinct values by an index skip, is a json-rest-api
 change exposed through the handle afterwards, never something JSKIT builds
 around the scoped builder.
+
+`distinctValues({ field, after, limit, filters }, { context, trx })` is that
+read, json-rest-api's own: it answers `{ values, more }`, the distinct non-null
+values of one stored field among the caller's rows, ascending, strictly after
+`after` (the last value of the previous page), at most `limit` of them (at most
+`pageLimits().request`), with ownership, the row policy and `filters` applied
+at every step of its one statement. It fills a picker or an activity filter
+without a `DISTINCT` that reads every row; its index skip needs an index on the
+equality-bound columns (the ownership column, equality filters) followed by
+the field. json-rest-api refuses an unknown option, a field that is no plain
+stored scalar, a bad `after` and a `limit` outside the page limits with
+`RestApiValidationError`, before any statement.
 
 - Each report is one named method in its owner's repository file
   (`*Repository.js`, `repository.js`, or a file under `repositories/`;

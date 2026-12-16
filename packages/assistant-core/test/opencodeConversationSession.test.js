@@ -1252,7 +1252,7 @@ for (const savedStatus of ["cancelled", "failed", "unknown-tool", "interrupted"]
 
 // Opt-in bound host uses the same native server, registry and Send/monitor owner.
 // The original standalone fixture above remains byte-for-byte unchanged.
-async function boundToolFixture(t, { runInContext, monitorRunInContext, monitorContext } = {}) {
+async function boundToolFixture(t, { runInContext, monitorRunInContext, monitorContext, unstartable = false } = {}) {
   const { createOpenCodeConversationServer, openCodeApplicationToolSchemas } = await import("../src/server/conversation/openCodeProcess.js");
   const { createOpenCodeSharedRuntime } = await import("../src/server/conversation/openCodeRuntime.js");
   const { ensureOpenCodeSession } = await import("../src/server/conversation/openCodeNativeSession.js");
@@ -1276,7 +1276,7 @@ async function boundToolFixture(t, { runInContext, monitorRunInContext, monitorC
     let lastConfiguration;
     const receipts = [];
     const start = async () => ({ connections: [selected], server: await createOpenCodeConversationServer({
-      command: f.driverOptions.host.commands.opencode, workdir: f.directory, stateDirectory: f.directory,
+      command: unstartable ? path.join(f.directory, "missing-opencode") : f.driverOptions.host.commands.opencode, workdir: f.directory, stateDirectory: f.directory,
       databasePath: path.join(f.directory, "bound-native.json"), sessionEnvironmentRegistry: registryPath,
       connection, env: f.driverOptions.host.env
     }) });
@@ -1344,11 +1344,24 @@ async function boundToolFixture(t, { runInContext, monitorRunInContext, monitorC
         ...(tools ? { tools: { schemas: openCodeApplicationToolSchemas, maximumArgumentBytes: 32000,
           execute: async (call, options) => { assert.equal(options.messageId, messageId); return execute(call, options); } } } : {}) };
       const completion = steering ? handle.steer(command) : handle.run(command);
+      // As for the runtime, a run that ends without admitting its message ends its delivery: its native server did not
+      // start, or its dispatch failed. The admission then fails with the run's own failure instead of never settling.
+      completion.then(result => accepted.reject(result?.value?.failure?.error ||
+        new Error("The run ended without admitting its message.")), accepted.reject);
+      accepted.promise.catch(() => {});
       return { completion, accepted: accepted.promise };
     }
     return { key, handle, send, steer: (messageId, message) => send(messageId, message, true, true), receipts, get threadId() { return threadId; }, get configuration() { return lastConfiguration; } };
   }
   return { ...f, owner, open };
+}
+
+// A step only a running send reaches (its tool call entered, its history read) fails with that run's own end when the
+// run ends first, as when its native server stops, instead of never settling.
+function duringRun(running, step) {
+  return Promise.race([step, running.completion.then(result => {
+    throw result?.value?.failure?.error || new Error("The run ended before reaching this step.");
+  })]);
 }
 
 test("opted bound OpenCode reuses native tool identity and authored commit with independent shared peers", async t => {
@@ -1440,23 +1453,41 @@ test("opted bound OpenCode owned tool failure stops its native turn and preserve
   await waiting.completion;
 });
 
+// A host can refuse to start the native server (here its executable is missing; under a host's task limit, its spawn
+// fails with EAGAIN). The send ends with that start failure at once and its admission fails with it, never waits.
+test("opted bound OpenCode send whose native server cannot start ends with that failure instead of awaiting admission", async t => {
+  const f = await boundToolFixture(t, { unstartable: true });
+  const main = await f.open("unstartable-main", async () => assert.fail("No native server ran this effect"));
+  const running = main.send("unstartable-words", "wait");
+  await assert.rejects(running.accepted, /Could not start .*missing-opencode/);
+  const { value } = await running.completion;
+  assert.match(value.failure.error.message, /Could not start .*missing-opencode/);
+  assert.equal(value.failure.attempted, false);
+  const turn = f.owner.turns.get(main.key);
+  assert.deepEqual([turn.active, turn.state], [false, "failed"]);
+  assert.equal(main.receipts.length, 0);
+});
+
 test("opted bound OpenCode Stop drains its invoked application action through the original native owner", async t => {
-  const f = await boundToolFixture(t);
   const entered = Promise.withResolvers(), complete = Promise.withResolvers();
+  // Before the fixture's own cleanup, which drains this action: a failed assertion must not leave it running.
   t.after(() => complete.resolve({}));
+  const f = await boundToolFixture(t);
   const main = await f.open("draining-main", async (_call, options) => {
     entered.resolve(options.signal);
     return complete.promise;
   });
   const running = main.send("drain-effect", "tools");
   await running.accepted;
-  const signal = await entered.promise;
+  const signal = await duringRun(running, entered.promise);
   let stopped = false;
   const stopping = main.handle.cancel().then(() => { stopped = true; });
+  // The Stop aborts the running action's signal; a Stop that ended first, without that abort, fails below.
+  await Promise.race([new Promise(resolve => signal.addEventListener("abort", resolve, { once: true })), stopping]);
+  assert.equal(signal.aborted, true);
   // jskit-test: fixed-wait - the window in which the Stop must not finish while the application effect runs
   await delay(50);
   assert.equal(stopped, false);
-  assert.equal(signal.aborted, true);
   complete.resolve({});
   await stopping;
   await running.completion;
@@ -1488,7 +1519,7 @@ test("opted bound OpenCode refuses an old input callback held across steering in
   await waiting.accepted;
   const running = main.send("input-a", "tools");
   await running.accepted;
-  await effectEntered.promise;
+  await duringRun(running, effectEntered.promise);
   const originalTurn = f.owner.turns.get(main.key);
   const { target, invoke } = await boundNativeToolRequest(f, main);
   const messages = target.server.client.messages;
@@ -1502,7 +1533,7 @@ test("opted bound OpenCode refuses an old input callback held across steering in
       return result;
     } } };
     const callback = invoke();
-    await readEntered.promise;
+    await duringRun(running, readEntered.promise);
     const steered = main.steer("input-b", "wait");
     await steered.accepted;
     await steered.completion;
@@ -1540,12 +1571,12 @@ test("opted bound OpenCode does not abort newer same-turn input when an already 
   await waiting.accepted;
   const running = main.send("input-a", "tools");
   await running.accepted;
-  await firstEntered.promise;
+  await duringRun(running, firstEntered.promise);
   const originalTurn = f.owner.turns.get(main.key);
   const { target, invoke } = await boundNativeToolRequest(f, main);
   try {
     const callback = invoke();
-    await secondEntered.promise;
+    await duringRun(running, secondEntered.promise);
     const steered = main.steer("input-b", "wait");
     await steered.accepted;
     await steered.completion;

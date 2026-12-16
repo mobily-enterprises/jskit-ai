@@ -4,6 +4,7 @@ import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { readChangeHorizon } from "./changeHorizon.js";
 import { createJsonRestContext } from "./contexts.js";
 import { checkBlobReads, checkBlobValues, namedBlobs, refuseBlobsInJson } from "./handleBlobs.js";
+import { createDistinctValues } from "./handleDistinctValues.js";
 import { createEveryRowReads } from "./handleEveryRow.js";
 import { createHiddenFieldReads, createJoinSource, markHandleFunctions } from "./handleHidden.js";
 import { aggregateTransactionOf, createLockReads, lockModeOf } from "./handleLocks.js";
@@ -269,6 +270,8 @@ function createResourceHandle({ api, resource, hooks, settings, resourceNamed, h
 
   // queryAll and queryPages (see handleEveryRow.js).
   const { queryAll, queryPages } = createEveryRowReads({ api, name, resource, jsonRest, readFields, contextOf, hiddenFields, settings, resourceNamed });
+  // distinctValues (see handleDistinctValues.js).
+  const distinctValues = createDistinctValues({ name, jsonRest, contextOf });
 
   /**
    * One record. A missing or hidden one throws json-rest-api's not-found error
@@ -710,6 +713,7 @@ function createResourceHandle({ api, resource, hooks, settings, resourceNamed, h
     queryPages,
     get,
     aggregate,
+    distinctValues,
     create,
     findOrCreate,
     patch,
