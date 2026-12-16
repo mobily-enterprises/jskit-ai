@@ -413,7 +413,7 @@ function assertTrustedPublishingEnvironment(repoRoot, env = process.env) {
   }
   if (env.GITHUB_ACTIONS !== "true") {
     throw new Error("--trusted-publishing runs only in a GitHub Actions job (the publish workflow), whose OIDC identity npm trusts; " +
-      "from a maintainer's machine, run jskit-release publish with NPM_TOKEN.");
+      "from a maintainer's machine, run jskit-release publish logged in with `npm login`.");
   }
   if (!env.ACTIONS_ID_TOKEN_REQUEST_URL || !env.ACTIONS_ID_TOKEN_REQUEST_TOKEN) {
     throw new Error("--trusted-publishing needs the job's OIDC identity: give the job `permissions: id-token: write`.");
@@ -695,10 +695,21 @@ async function publishRelease(records, { cwd: repoRoot, registry, trustedPublish
   const recordsByName = new Map(records.map((record) => [record.name, record]));
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-release-"));
   try {
-    const configPath = trustedPublishing ? "" : await createNpmUserConfig(registry, directory, records);
+    // With NPM_TOKEN, a private configuration holding it; without, the maintainer's own npm login (`npm login`), and
+    // npm asks for each upload's 2FA code itself, as packages whose Publishing access disallows tokens require.
+    const token = String(process.env.NPM_TOKEN || "").trim();
+    const configPath = trustedPublishing || !token ? "" : await createNpmUserConfig(registry, directory, records);
     const npmArgs = ["--registry", registry, "--workspaces=false", ...(configPath ? ["--userconfig", configPath] : [])];
     // An OIDC identity is exchanged only by an upload: there is no login for whoami to show.
-    if (configPath) await runNpm(["whoami", "--registry", registry, "--userconfig", configPath]);
+    if (!trustedPublishing) {
+      try {
+        await runNpm(["whoami", "--registry", registry, ...(configPath ? ["--userconfig", configPath] : [])]);
+      } catch (error) {
+        throw new Error(token
+          ? `npm refuses NPM_TOKEN (${error.message}): unset it to publish with your own npm login, or give a valid token.`
+          : `You are not logged in to npm (${error.message}): run \`npm login\`, then publish again; npm asks for a 2FA code at each upload.`);
+      }
+    }
     const inspection = createPublicationInspection({ directory, registry, configPath });
     const histories = await assertNoNewerVersions(records, inspection);
     const tarballs = carried ? await committedTarballs(repoRoot, records, carried) : new Map();

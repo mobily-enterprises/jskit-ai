@@ -309,3 +309,16 @@ test("uploads run several at a time, each package's once every package it requir
   const [b] = await f.spans(call => isUpload(call) && /jskit-ai-b-1\.0\.0\.tgz$/u.test(call.args[1]));
   assert.ok(b.start >= a.end, `b started at ${b.start}, a ended at ${a.end}`);
 });
+
+// A maintainer's own machine publishes with their npm login: with no NPM_TOKEN, the release writes no token file and
+// npm uses the maintainer's own configuration, asking for each upload's 2FA code itself.
+test("publish without NPM_TOKEN uses the maintainer's own npm login, with no token file", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.published(0);
+  const result = f.run(["publish"], { NPM_TOKEN: "" });
+  assert.equal(result.status, 0, result.stderr);
+  const calls = await f.calls();
+  assert.deepEqual(calls.filter(call => call.args.includes("--userconfig")).map(call => call.args.join(" ")), []);
+  assert.equal(calls.filter(call => call.args[0] === "whoami").length, 1, "it checks the login before any upload");
+  assert.equal(calls.filter(call => call.args[0] === "publish").length, 1);
+});
