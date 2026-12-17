@@ -658,12 +658,56 @@ test("bootstrap placement runtime tracks status per workspace slug across route 
   });
 
   const context = placementRuntime.getContext();
-  assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), WORKSPACE_BOOTSTRAP_STATUS_RESOLVED);
+  // The 404 cleared the context, acme's permissions with it, so acme is no longer "resolved" (issue #517).
+  assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), "");
   assert.equal(runtime.getWorkspaceBootstrapStatus("zen"), WORKSPACE_BOOTSTRAP_STATUS_NOT_FOUND);
-  assert.equal(context.workspaceBootstrapStatuses?.acme, WORKSPACE_BOOTSTRAP_STATUS_RESOLVED);
+  assert.equal(context.workspaceBootstrapStatuses?.acme, undefined);
   assert.equal(context.workspaceBootstrapStatuses?.zen, WORKSPACE_BOOTSTRAP_STATUS_NOT_FOUND);
   // The page of zen the route is on opens again, for the shell guard to show the Not found page there.
   assert.deepEqual(router.replaceCalls, ["reopen /w/zen/dashboard"]);
+});
+
+// Issue #517: an administrator left a workspace for the account pages and came back. The account pages' bootstrap
+// emptied the workspace and its permissions, yet the workspace's status stayed "resolved", so until its own bootstrap
+// answered, a page saw "resolved" with no permissions and chose the restricted view.
+test("bootstrap placement runtime forgets a workspace's resolved status once the context no longer holds it", async () => {
+  const placementRuntime = createPlacementRuntimeStub();
+  const router = createRouterStub("/w/acme/dashboard");
+  const runtime = createTestRuntime({ placementRuntime, router });
+  const session = { authenticated: true, userId: "1" };
+  const workspaces = [{ id: "1", slug: "acme", name: "Workspace" }];
+
+  await runtime.initialize();
+  await runtime.applyBootstrapPayload({
+    request: createBootstrapRequest("/w/acme/dashboard", "acme"),
+    payload: { session, workspaces, permissions: ["workspace.settings.view"] }
+  });
+  assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), WORKSPACE_BOOTSTRAP_STATUS_RESOLVED);
+
+  router.currentRoute.value.path = "/account/preferences";
+  router.currentRoute.value.fullPath = "/account/preferences";
+  router.emitAfterEach();
+  await flushTasks();
+  await runtime.applyBootstrapPayload({ request: createBootstrapRequest("/account/preferences"), payload: { session, workspaces, permissions: [] } });
+
+  // Back in the workspace, until its bootstrap answers: no workspace, no permissions, and no status claiming them known.
+  router.currentRoute.value.path = "/w/acme/dashboard";
+  router.currentRoute.value.fullPath = "/w/acme/dashboard";
+  router.emitAfterEach();
+  await flushTasks();
+  const waiting = placementRuntime.getContext();
+  assert.equal(waiting.workspace, null);
+  assert.deepEqual(waiting.permissions, []);
+  assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), "");
+  assert.equal(waiting.workspaceBootstrapStatuses?.acme, undefined);
+
+  await runtime.applyBootstrapPayload({
+    request: createBootstrapRequest("/w/acme/dashboard", "acme"),
+    payload: { session, workspaces, permissions: ["workspace.settings.view"] }
+  });
+  const answered = placementRuntime.getContext();
+  assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), WORKSPACE_BOOTSTRAP_STATUS_RESOLVED);
+  assert.deepEqual(answered.permissions, ["workspace.settings.view"]);
 });
 
 // The person taps another page of the workspace before its bootstrap answer arrives. Before, the answer was dropped

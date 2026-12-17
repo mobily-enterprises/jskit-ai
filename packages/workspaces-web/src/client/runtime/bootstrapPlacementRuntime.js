@@ -116,6 +116,27 @@ function createBootstrapPlacementRuntime({
     routeGuards.enforceWorkspaceRouteForStatusUpdate(payload);
   }
 
+  // "resolved" says a workspace's permissions are in the context. Once the context holds another workspace or none (an
+  // account page's bootstrap, a refusal that cleared it), every other workspace's "resolved" is dropped, so a page
+  // returning there sees no status until that workspace's own bootstrap answers (issue #517). Refusals stay: they are
+  // the server's answer whatever the context holds.
+  function forgetResolvedStatusesExcept(heldWorkspaceSlug = "", source = "workspaces-web.bootstrap-placement") {
+    const held = normalizeLowerText(heldWorkspaceSlug);
+    let forgot = false;
+    for (const [workspaceSlug, status] of workspaceBootstrapStatusBySlug) {
+      if (workspaceSlug !== held && status === WORKSPACE_BOOTSTRAP_STATUS_RESOLVED) {
+        workspaceBootstrapStatusBySlug.delete(workspaceSlug);
+        forgot = true;
+      }
+    }
+    if (forgot) {
+      placementRuntime.setContext(
+        { workspaceBootstrapStatuses: Object.freeze(Object.fromEntries(workspaceBootstrapStatusBySlug)) },
+        { source }
+      );
+    }
+  }
+
   function getWorkspaceBootstrapStatus(workspaceSlug = "") {
     const workspaceSlugKey = normalizeLowerText(workspaceSlug);
     if (!workspaceSlugKey) {
@@ -142,6 +163,7 @@ function createBootstrapPlacementRuntime({
     const workspaceInvitesEnabled = payload?.app?.features?.workspaceInvites === true;
     const pendingInvitesCount = workspaceInvitesEnabled ? countPendingInvites(payload?.pendingInvites) : 0;
 
+    forgetResolvedStatusesExcept(currentWorkspace?.slug, source);
     placementRuntime.setContext(
       {
         workspace: currentWorkspace,
@@ -159,6 +181,7 @@ function createBootstrapPlacementRuntime({
   }
 
   function clearWorkspacePlacementContext(source = "workspaces-web.bootstrap-placement") {
+    forgetResolvedStatusesExcept("", source);
     placementRuntime.setContext(
       {
         workspace: null,
