@@ -67,6 +67,7 @@ Local functions
 - `treeCpuSeconds(pid)`
 - `recordServerMemory()`
 - `stopServers()`
+- `dropPreparedCopies(exited)`
 - `stopAndExit(code)`
 
 ### `scripts/browser-test-teardown.mjs`

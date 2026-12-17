@@ -546,8 +546,8 @@ async function runTests(args) {
     }
   } finally {
     stopWatching();
-    // However the run ended, its settings go; its test databases stay for the next run, which restores them. A restore
-    // of the run's own that failed fails it.
+    // However the run ended, its settings and its copies of TEST_DB_NAME go; TEST_DB_NAME and its snapshot stay for the
+    // next run, which restores TEST_DB_NAME. A restore of the run's own that failed fails it.
     const ended = await databases?.cleanup();
     if (ended?.summary) process.stderr.write(`jskit test: ${ended.summary}.\n`);
     if (ended?.failure) {

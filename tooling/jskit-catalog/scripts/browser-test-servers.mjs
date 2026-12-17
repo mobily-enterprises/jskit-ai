@@ -9,8 +9,9 @@
 // which a host such as Vibe64 sends a target's command first), by the end of the stdin pipe Playwright gives its
 // webServer (a Playwright that ended without stopping it) or by a write its output refused (a hung-up terminal answers
 // EIO, a pipe without a reader EPIPE), the launcher stops its servers and waits for them, within Playwright's grace,
-// before it exits. The databases the prepare module gave the workers stay for the next run, which restores them
-// (database-runtime's prepareTestDatabases()). `jskit browser-test-server` (browser-test-server.mjs) runs it
+// then drops the copies of the test database the prepare module made for its workers (database-runtime's
+// testDatabaseCopies.js), all within Playwright's grace, before it exits; BROWSER_TEST_DB_NAME and its snapshot stay for
+// the next run. `jskit browser-test-server` (browser-test-server.mjs) runs it
 // for one server a host starts, with `terminal`: that server's output also reaches the launcher's own. A run takes free
 // ports of its own, so its worker environments and signed-in states have names of their own; the launcher removes them
 // when it stops, so they never pile up in the cache, nor outlive the sessions they hold. Each app server, and what it
@@ -41,6 +42,11 @@ const READY_TIMEOUT_MS = 60_000;
 // Within the 10 s gracefulShutdown browser-tests.mjs gives Playwright's webServer: the servers stop, and one still
 // running then is killed.
 const STOP_WAIT_MS = 4_000;
+// Then the copies the prepare module made are dropped, once its servers' sessions have gone.
+const DROP_WAIT_MS = 5_000;
+// The drops database-runtime's prepareTestDatabases() owes this process, by test database name: the app's prepare
+// module loads the app's own copy of that package, so the launcher reads them here.
+const PREPARED_DROPS = Symbol.for("@jskit-ai/database-runtime/testDatabaseCopyDrops");
 
 // The peak resident memory of the largest app server of a run, beside its worker environments, for the next run's
 // worker count (browserTestWorkers()).
@@ -133,6 +139,8 @@ async function checkServedBuild(baseUrl) {
 
 const servers = [];
 let stopping = false;
+// The prepare module's work, which a stop waits for (within DROP_WAIT_MS) so the copies it is making are dropped too.
+let preparing = Promise.resolve();
 // The files this run leaves for its workers, and its folder for their app files, which it removes when it stops.
 let runFiles = [];
 // Where this run records its servers' peak memory as they stop.
@@ -206,12 +214,26 @@ function stopServers() {
   stopping = true;
   for (const server of servers) if (running(server)) server.kill("SIGTERM");
 }
+/** Drops the copies prepare made, once the servers have exited and prepare has ended, and says what it did. */
+async function dropPreparedCopies(exited) {
+  await Promise.all([preparing.catch(() => {}), exited]);
+  const drops = [...(globalThis[PREPARED_DROPS]?.values() ?? [])];
+  globalThis[PREPARED_DROPS]?.clear();
+  for (const report of await Promise.all(drops.map((drop) => drop()))) if (report) console.log(`[browser-tests] ${report}.`);
+  return true;
+}
 async function stopAndExit(code) {
   if (stopping) return;
   stopServers();
   const stopped = Promise.all(servers.filter(running).map((server) => once(server, "exit")));
   await Promise.race([stopped, delay(STOP_WAIT_MS)]);
-  for (const server of servers.filter(running)) server.kill("SIGKILL");
+  const killed = servers.filter(running);
+  for (const server of killed) server.kill("SIGKILL");
+  const exited = Promise.all(killed.map((server) => once(server, "exit")));
+  if (!(await Promise.race([dropPreparedCopies(exited), delay(DROP_WAIT_MS)]))) {
+    console.error(`[browser-tests] The workers' test database copies were not all dropped within ${DROP_WAIT_MS / 1000}s; ` +
+      "the next run drops them before it makes its own.");
+  }
   for (const file of runFiles) rmSync(file, { recursive: true, force: true });
   process.exit(code);
 }
@@ -251,8 +273,8 @@ try {
   await refuseBusyPorts(host, baseUrls.map((_, index) => basePort + index));
   // Both settle before a failure of either ends the start.
   // A server that builds what it serves (no build command) is started without one.
-  const [built, prepared] = await Promise.allSettled([build ? buildFrontend({ appRoot, build }) : null,
-    prepareWorkers(appRoot, prepare, workers, baseUrls)]);
+  preparing = prepareWorkers(appRoot, prepare, workers, baseUrls);
+  const [built, prepared] = await Promise.allSettled([build ? buildFrontend({ appRoot, build }) : null, preparing]);
   for (const result of [built, prepared]) if (result.status === "rejected") throw result.reason;
   // A stop during the start ends it; no server starts.
   if (stopping) throw new Error("The run was stopped while it started.");

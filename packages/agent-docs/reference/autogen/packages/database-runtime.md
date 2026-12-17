@@ -114,6 +114,16 @@ Local functions
 - `markRestored(directory, index)`
 - `readClaims(directory)`
 
+### `src/server/testDatabaseCopies.js`
+Exports
+- `PREPARED_DROPS`
+- `dropPreparedTestDatabaseCopies()`
+- `dropTestDatabaseCopies(knexConfig, name)`
+- `isTestDatabaseCopy(name, database)`
+- `rememberTestDatabaseCopies(knexConfig, name)`
+Local functions
+- `escaped(text)`
+
 ### `src/server/testDatabaseFile.js`
 Exports
 - None

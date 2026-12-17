@@ -532,21 +532,20 @@ the application's `knexfile.js`:
   PostgreSQL the copy is made again from the snapshot database, which costs
   less than finding the tables; the snapshot database is analyzed once when
   it is built (`ANALYZE`), so each copy has its statistics.
-- `TEST_DB_NAME` and its copies stay on the server when the run ends,
-  whether its test files passed, failed or were stopped (Ctrl-C, `SIGTERM`),
-  or its foreign key check failed before the first file, and so do the copies
-  a run of fewer files does not take: the next run restores each one it takes
-  instead of making it again. A run that reaches its end, stopped or not,
-  first restores the copies its last files used, so the next finds them
-  ready. On MySQL and MariaDB a run after one that did not reach its end, and
-  whose files wrote three tables, copies those three, not the schema; its
-  summary says how many tables its restores copied (`restore 412ms of 3
-  table(s)`). A run that never reached its end (killed with `SIGKILL`, stopped
-  at a command's time limit, or on a machine that went down) leaves nothing
-  the next run does not restore, a table it was copying included. Each copy
-  takes the disk space of the snapshot's rows, and there are as many as the
-  most files a run took at once and its spares; they last until the project's
-  test databases are dropped. A run holds its test databases, on the
+- When a run ends, whether its test files passed, failed or were stopped
+  (Ctrl-C, `SIGTERM`), or its foreign key check failed before the first file,
+  it drops its copies: the numbered ones and its spares (`<name>_1`, `_2`,
+  ...) and the lettered ones tests claim (`<name>_a` to `<name>_z`). Only
+  `TEST_DB_NAME`, which the next run restores, and its snapshot stay, so a
+  workspace keeps three databases per session between runs, not one copy per
+  file the run took at once, each the snapshot's full size. A run that never
+  reached its end (killed with `SIGKILL`, stopped at a command's time limit, or
+  on a machine that went down) leaves its copies, and the next run drops them,
+  holding its run lock, before it makes its own. A copy a session is connected
+  to, or a test has claimed, is kept and named in the run's summary, and no
+  other name's databases are touched, another session's included. Its summary
+  says how many tables its restores copied (`restore 412ms of 3 table(s)`) and
+  how many copies it dropped. A run holds its test databases, on the
   database server, from before it prepares them until it ends, and so does
   `jskit migration-history`: another run on the same `TEST_DB_NAME`, from
   another checkout or another session of the project on that server, waits
@@ -680,9 +679,10 @@ transaction each, so stale rows never survive a run and the migrations are
 replayed only when one changes. It refuses the application's database,
 `STAGING_DB_NAME`, `PRODUCTION_DB_NAME`, `TEST_DB_NAME` and their copies.
 When the run stops (Playwright's `SIGTERM`, Ctrl-C, or a start that failed), the
-launcher stops its servers within the 10 s Playwright gives its webServer;
-`BROWSER_TEST_DB_NAME`, its copies and the snapshot stay for the next run, which
-restores them.
+launcher stops its servers and drops the copies its workers used, within the
+10 s Playwright gives its webServer; `BROWSER_TEST_DB_NAME` and the snapshot
+stay for the next run, which restores them, and a run that was killed leaves
+copies that the next one drops before it makes its own.
 
 Give disposable integration and migration tests their own `TEST_DB_NAME`;
 the two names, and their copies, must differ, and the application account

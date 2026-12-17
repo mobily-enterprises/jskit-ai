@@ -15,11 +15,10 @@
 // - PostgreSQL: a prepared database, `<name>_snapshot`, that every copy is created from with
 //   CREATE DATABASE ... TEMPLATE (STRATEGY FILE_COPY from PostgreSQL 15 on a server with fsync off).
 //
-// Either stays on the database server between runs, so `npm ci`, which empties node_modules, keeps it. So do the
-// designated database and its copies: the next run restores each one it takes, on MySQL and MariaDB replacing only the
-// tables that differ from the snapshot (on PostgreSQL making it again from the template), so a run after one whose files
-// wrote a few tables copies those tables, not the whole schema. Copies a run does not take stay for one that does, until
-// the project's databases are dropped. A run killed mid-way leaves nothing the next run does not restore.
+// Either stays on the database server between runs, so `npm ci`, which empties node_modules, keeps it, and so does the
+// designated database, which the next run restores. The copies do not: a run drops them when it ends, however it ends,
+// and drops those a killed run left before it makes its own (testDatabaseCopies.js), so a workspace keeps only the
+// designated database and its snapshot.
 //
 // testDatabaseSnapshots.js holds each dialect's snapshot and restore.
 //
@@ -48,6 +47,7 @@ import { RUNTIME_QUERY_CHANNEL } from "./database.js";
 import { loadKnexFactory } from "./knexFactory.js";
 import { createMysqlPackageTestKnex, letteredCopies } from "./mysqlPackageTestDatabase.js";
 import { backgroundRestores, markUsed } from "./testDatabaseClaims.js";
+import { dropTestDatabaseCopies, rememberTestDatabaseCopies } from "./testDatabaseCopies.js";
 import { holdingRun, whileHeld } from "./testDatabaseRunLock.js";
 import {
   DIALECTS,
@@ -215,6 +215,10 @@ async function prepareTestDatabases({
   const started = performance.now();
   const dialect = dialectOf(knexConfig);
   const name = requireDisposableDatabase(environment, variable, count, { connected: knexConfig.connection.database });
+  // An earlier run that never reached its end left its copies; they go before this run makes its own. This process
+  // drops the copies it makes when it stops: testDatabaseRun()'s cleanup(), or a browser run's launcher.
+  const swept = await dropTestDatabaseCopies(knexConfig, name);
+  rememberTestDatabaseCopies(knexConfig, name);
   const root = path.resolve(appRoot);
   const { key, migrations } = await testDatabaseSnapshotKey(knexConfig, { appRoot: root, schemaFiles: schema.files });
   const build = schema.build ?? ((knex) => knex.migrate.latest());
@@ -240,7 +244,8 @@ async function prepareTestDatabases({
       (replayed && schema.build ? "schema built once for a new snapshot, " : "") +
       (replayed && !schema.build ? `${migrations.length} migrations replayed once for a new snapshot, ` : "") +
       (replayed ? "" : "stored snapshot, ") +
-      `restore ${restoreMs}ms of ${restored} table(s)${seed ? `, seed ${seedMs}ms` : ""}${shortfall ? `; ${shortfall}` : ""}`
+      `restore ${restoreMs}ms of ${restored} table(s)${seed ? `, seed ${seedMs}ms` : ""}${swept ? `; ${swept}` : ""}` +
+      (shortfall ? `; ${shortfall}` : "")
   };
 }
 
@@ -367,9 +372,9 @@ function refusedPrivilege(error) {
  *
  * It holds its test databases from before it prepares them until cleanup() (testDatabaseRunLock.js): another run on the
  * same ones, this checkout's or another session's, waits for it up to a minute, then refuses, naming its session.
- * Its cleanup() ends the run: it restores the databases the last files used, waits for the restores going on, removes
- * the run's settings, and answers a summary of the files' restores and, when one of the run's own failed, why, which
- * fails the run. Its databases, spares included, stay for the next run, ready.
+ * Its cleanup() ends the run: it waits for the restores going on, removes the run's settings, drops the run's copies,
+ * spares included (testDatabaseCopies.js), and answers a summary of the files' restores and the drop and, when one of
+ * the run's own restores failed, why, which fails the run. TEST_DB_NAME and its snapshot stay for the next run.
  * @param {object} options
  * @param {{ client: string, connection: object, migrations?: object }} options.knexConfig
  * @param {Record<string, string | undefined>} options.environment
@@ -408,7 +413,13 @@ async function testDatabaseRun({ knexConfig, environment, count, spares = 0, sch
       if (!refusedPrivilege(error)) throw error;
       return oneAtATime(`the database user may not prepare ${testDatabase}: ${error.sqlMessage ?? error.message}`);
     }
-    const checked = checkDatabase ? await withKnex(knexConfig, prepared.databases[0], checkDatabase) : "";
+    let checked = "";
+    try {
+      checked = checkDatabase ? await withKnex(knexConfig, prepared.databases[0], checkDatabase) : "";
+    } catch (error) {
+      await dropTestDatabaseCopies(knexConfig, prepared.databases[0]);
+      throw error;
+    }
     const spareNames = prepared.shortfall ? [] : testDatabaseNames(prepared.databases[0], count + spares).slice(count);
     const databases = [...prepared.databases, ...spareNames];
     // mkdtemp makes the directory for this user alone; the settings file holds the connection password.
@@ -435,11 +446,19 @@ async function testDatabaseRun({ knexConfig, environment, count, spares = 0, sch
         (spareNames.length ? `; ${spareNames.length} spare(s), ready in the background` : "") +
         (waitedMs >= 1000 ? `; waited ${Math.round(waitedMs / 1000)}s for another test run on ${testDatabase} to end` : ""),
       async cleanup() {
+        let ended;
+        let stopFailure;
         try {
-          return await stopRestores();
-        } finally {
-          rmSync(directory, { recursive: true, force: true });
+          ended = await stopRestores();
+        } catch (error) {
+          stopFailure = error;
         }
+        rmSync(directory, { recursive: true, force: true });
+        // However the restores ended: the copies go, spares and lettered ones included, never TEST_DB_NAME or its
+        // snapshot. The drop never throws.
+        const dropped = await dropTestDatabaseCopies(knexConfig, prepared.databases[0]);
+        if (stopFailure) throw stopFailure;
+        return { ...ended, summary: [ended.summary, dropped].filter(Boolean).join("; ") };
       }
     };
   });

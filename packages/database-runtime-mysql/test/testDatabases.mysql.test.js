@@ -363,7 +363,7 @@ test("a test file's restore fills on its share of eight connections by the run's
   assert.equal(held, 2, "the fills the server held at once for the file's restore");
 });
 
-test("a jskit test --databases run on MySQL or MariaDB keeps its copies for the next run, whatever its count, which copies again only the tables a file changed", {
+test("a jskit test --databases run on MySQL or MariaDB drops its copies when it ends, whatever its count, and keeps TEST_DB_NAME and _0", {
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-run-"));
@@ -374,57 +374,53 @@ test("a jskit test --databases run on MySQL or MariaDB keeps its copies for the 
   const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
   const server = { ...knexConfig.connection, database: undefined };
   const admin = knex({ client: "mysql2", connection: server });
-  const candidates = [name, `${name}_0`, `${name}_1`, `${name}_2`];
+  const kept = [name, `${name}_0`];
   // Every database the runs left under this name, whatever it is called.
   const left = async () => (await admin("information_schema.schemata")
     .where("schema_name", "like", `${name.replaceAll("_", "\\_")}%`).pluck("schema_name")).sort();
   context.after(async () => {
-    for (const database of new Set([...candidates, ...await left()])) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    for (const database of new Set([...kept, `${name}_1`, `${name}_2`, ...await left()])) {
+      await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    }
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
   });
-  const present = async () => (await admin("information_schema.schemata").whereIn("schema_name", candidates).pluck("schema_name")).sort();
-  for (const database of candidates) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+  for (const database of [...kept, `${name}_1`, `${name}_2`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
 
   // The first run makes each database's four tables: books, reviews and the migration ledger's two.
   const run = await testDatabaseRun({ knexConfig, environment, count: 3, appRoot });
   assert.equal(run.concurrency, 3);
   assert.match(run.summary, /, restore \d+ms of 12 table\(s\)$/u);
-  await run.cleanup();
+  const ended = await run.cleanup();
+  assert.match(ended.summary, new RegExp(`; dropped 2 test database copy\\(ies\\) of ${name}$`, "u"));
   await assert.rejects(stat(run.env.JSKIT_TEST_DATABASES), { code: "ENOENT" });
-  assert.deepEqual(await present(), candidates, "the copies stay for the next run");
+  assert.deepEqual(await left(), kept, "TEST_DB_NAME and its snapshot alone stay");
 
-  // A file of that run wrote a book in `_2`: the next run copies that one table again, and nothing else.
-  await admin(`${name}_2.books`).insert({ title: "Written by a file" });
+  // A file of that run wrote a book in TEST_DB_NAME: the next run copies that one table back, and makes its copies again.
+  await admin(`${name}.books`).insert({ title: "Written by a file" });
   const next = await testDatabaseRun({ knexConfig, environment, count: 3, appRoot });
-  assert.match(next.summary, /: stored snapshot, restore \d+ms of 1 table\(s\)$/u);
-  assert.deepEqual(await admin(`${name}_2.books`).pluck("title"), ["Written by the migration"]);
+  assert.match(next.summary, /: stored snapshot, restore \d+ms of \d+ table\(s\)$/u);
+  for (const database of [name, `${name}_2`]) {
+    assert.deepEqual(await admin(`${database}.books`).pluck("title"), ["Written by the migration"], database);
+  }
   await next.cleanup();
+  assert.deepEqual(await left(), kept);
 
-  // A focused run of one file leaves the copies the whole runs use, and so does a run whose check fails.
-  const focused = await testDatabaseRun({ knexConfig, environment, count: 1, appRoot });
-  assert.match(focused.summary, /, restore \d+ms of 0 table\(s\)$/u);
-  await focused.cleanup();
+  // A run whose check fails drops the copies it made too.
   const checkDatabase = async () => {
     throw new Error("a declared foreign key is missing");
   };
   await assert.rejects(testDatabaseRun({ knexConfig, environment, count: 3, appRoot, checkDatabase }), /declared foreign key is missing/u);
+  assert.deepEqual(await left(), kept);
 
-  // A changed migration takes a new snapshot in the same `_0`, and a run of two files restores the two databases it
-  // takes to it; `_2`, which it does not take, keeps the old schema until a run takes it.
+  // A changed migration takes a new snapshot in the same `_0`; the run's copies are made from it, then go.
   await writeFile(path.join(appRoot, "migrations", "20200102000000_shelves.cjs"), SHELVES);
   const changed = await testDatabaseRun({ knexConfig, environment, count: 2, appRoot });
-  await changed.cleanup();
-  // Whatever the runs' counts and schemas, one database per slot a run took, and the snapshot: never one per run.
-  assert.deepEqual(await left(), candidates);
-  // Each takes the new table and the ledger's new row.
-  assert.match(changed.summary, /2 migrations replayed once for a new snapshot, restore \d+ms of 4 table\(s\)$/u);
-  const whole = await testDatabaseRun({ knexConfig, environment, count: 3, appRoot });
-  assert.match(whole.summary, /: stored snapshot, restore \d+ms of 2 table\(s\)$/u);
-  await whole.cleanup();
-  assert.deepEqual(await admin("information_schema.tables").where("table_schema", `${name}_2`).where("table_name", "shelves")
+  assert.match(changed.summary, /2 migrations replayed once for a new snapshot, restore \d+ms of \d+ table\(s\)$/u);
+  assert.deepEqual(await admin("information_schema.tables").where("table_schema", `${name}_1`).where("table_name", "shelves")
     .pluck("table_name"), ["shelves"]);
-  assert.deepEqual(await left(), candidates);
+  await changed.cleanup();
+  assert.deepEqual(await left(), kept);
 });
 
 const SHELF_COLOUR = "exports.up = (knex) => knex.schema.alterTable(\"shelves\", (table) => table.string(\"colour\"));\n" +
@@ -620,12 +616,12 @@ test("jskit test --databases gives each test file running at once its own restor
     assert.equal(other, true);
     assert.deepEqual(given, connection);
   }
-  // The run keeps TEST_DB_NAME and its copy for the next run, which restores them.
-  assert.doesNotMatch(stderr, /dropped/u);
+  // The run keeps TEST_DB_NAME for the next run, which restores it, and drops its copy.
+  assert.match(stderr, new RegExp(`dropped 1 test database copy\\(ies\\) of ${name}`, "u"));
   const admin = knex({ client: "mysql2", connection: server });
   try {
     assert.deepEqual(await admin("information_schema.schemata").whereIn("schema_name", [name, `${name}_1`]).orderBy("schema_name")
-      .pluck("schema_name"), [name, `${name}_1`]);
+      .pluck("schema_name"), [name]);
     assert.deepEqual(await admin(`${name}.books`).pluck("title"), ["Written by the migration"]);
   } finally {
     await admin.destroy();
@@ -696,22 +692,21 @@ test("jskit test --databases keeps a spare database ready, so a file that follow
   });
   const { stderr } = await execFileAsync(process.execPath, [JSKIT_CLI, "test", "--databases"], { cwd: appRoot, env });
   assert.match(stderr, /jskit test: 1 test database\(s\) from \S+_spare ready in \d+ms: [^\n]*; 1 spare\(s\), ready in the background\.\n/u);
-  // The spare made, then each file's database once that file ended: four restores, none by a file.
-  assert.match(stderr, /jskit test: 3 of 3 test file\(s\) started on a ready test database; 4 restore\(s\) in the background \(\d+ms\)\.\n/u);
+  // The spare made, then each file's database once that file ended, but for the last file's copy, which the run drops:
+  // three or four restores, none by a file.
+  assert.match(stderr, /jskit test: 3 of 3 test file\(s\) started on a ready test database; [34] restore\(s\) in the background \(\d+ms\); dropped 1 test database copy\(ies\) of \S+_spare\.\n/u);
   const seen = await seenBy(appRoot, ["a", "b", "c"]);
   assert.equal(seen[0].db, name);
   for (const { db, titles } of seen) {
     assert.ok(db === name || db === `${name}_1`, db);
     assert.deepEqual(titles, ["Written by the migration"], db);
   }
-  // The run leaves its database and its spare ready for the next run, and nothing else beside the snapshot.
+  // The run leaves its database ready for the next run, and nothing else beside the snapshot: its spare goes.
   const admin = knex({ client: "mysql2", connection: server });
   try {
     assert.deepEqual(await admin("information_schema.schemata").where("schema_name", "like", `${name.replaceAll("_", "\\_")}%`)
-      .orderBy("schema_name").pluck("schema_name"), [name, `${name}_0`, `${name}_1`]);
-    for (const database of [name, `${name}_1`]) {
-      assert.deepEqual(await admin(`${database}.books`).pluck("title"), ["Written by the migration"], database);
-    }
+      .orderBy("schema_name").pluck("schema_name"), [name, `${name}_0`]);
+    assert.deepEqual(await admin(`${name}.books`).pluck("title"), ["Written by the migration"], name);
   } finally {
     await admin.destroy();
   }
@@ -799,7 +794,7 @@ async function freePorts(count) {
   throw new Error(`No ${count} free ports in a row.`);
 }
 
-test("a browser run's launcher, stopped by SIGTERM, stops its servers within Playwright's grace and keeps BROWSER_TEST_DB_NAME and its copies for the next run", {
+test("a browser run's launcher, stopped by SIGTERM, stops its servers and drops its workers' copies within Playwright's grace, keeping BROWSER_TEST_DB_NAME and _0", {
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-browser-"));
@@ -855,8 +850,8 @@ test("a browser run's launcher, stopped by SIGTERM, stops its servers within Pla
   launcher.kill("SIGTERM");
   assert.equal(await exited, 143, output);
   assert.ok(performance.now() - stopped < 10_000, "within the 10 s Playwright gives its webServer to stop");
-  assert.doesNotMatch(output, /dropped/u);
-  assert.deepEqual(await present(), candidates, "the copies stay for the next run");
+  assert.match(output, new RegExp(`\\[browser-tests\\] dropped 2 test database copy\\(ies\\) of ${name}\\.`, "u"));
+  assert.deepEqual(await present(), [name, `${name}_0`], "BROWSER_TEST_DB_NAME and its snapshot alone stay");
 });
 
 test("prepareTestDatabases() refuses a test database a test left a view in, naming it", {

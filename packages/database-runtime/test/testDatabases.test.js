@@ -301,3 +301,14 @@ test("tableNames() lists a database's own tables, sorted, without SQLite's inter
     await knex.destroy();
   }
 });
+
+test("a test database's copies are its numbered and lettered ones, never itself, its snapshot or another name's", async () => {
+  const { isTestDatabaseCopy } = await import("../src/server/testDatabaseCopies.js");
+  for (const copy of ["app_test_1", "app_test_4", "app_test_15", "app_test_a", "app_test_z"]) {
+    assert.equal(isTestDatabaseCopy("app_test", copy), true, copy);
+  }
+  for (const other of ["app_test", "app_test_0", "app_test_snapshot", "app_test_1x", "app_test_ab", "app_test_01", "app_testing_1",
+    "app_browser_test_1", "app_test_1_1", "other_app_test_1"]) {
+    assert.equal(isTestDatabaseCopy("app_test", other), false, other);
+  }
+});

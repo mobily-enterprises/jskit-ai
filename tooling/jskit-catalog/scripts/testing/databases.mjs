@@ -126,8 +126,9 @@ async function applicationTestDatabases(cwd, command) {
  * The run's databases for `count` files at once, and `spares` more that the run keeps ready for the files that follow
  * (testDatabaseRun() in @jskit-ai/database-runtime), or one file at a time on the connected database. Its `cleanup()`
  * ends the run: it waits for the run's restores, removes its settings, and answers their summary and any restore of its
- * own that failed; the databases stay for the next run. An installed @jskit-ai/database-runtime from before keeps no
- * spares, and its cleanup answers nothing, or what it dropped.
+ * own that failed, and drops the run's copies, spares included; TEST_DB_NAME and its snapshot stay for the next run.
+ * An installed @jskit-ai/database-runtime from before keeps no spares, and its cleanup answers nothing, or what it
+ * dropped.
  * @param {number} count at most the run's test budget, and no more than its test files
  * @param {{ spares?: number, cwd?: string }} [options]
  * @returns {Promise<{ concurrency: number, env: Record<string, string>, preload: string, summary: string,

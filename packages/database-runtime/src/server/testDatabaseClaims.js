@@ -72,8 +72,8 @@ function readClaims(directory) {
 /**
  * The run's restorer: restores each of `databases` that needs it while no file holds it, at once and then as soon as
  * the file that held it ends, with `restore(database)`. A restore that fails leaves its database as it was, for a file
- * to restore itself, which fails as it would have, naming the cause. Answers how to stop: that restores those the last
- * files freed, waits for the restores going on, and answers the run's `summary` (how many files started on a ready
+ * to restore itself, which fails as it would have, naming the cause. Answers how to stop: that restores the designated
+ * database if the last files left it used, waits for the restores going on, and answers the run's `summary` (how many files started on a ready
  * database, and how many restored theirs first) and its `failure`, when one of its own restores failed.
  * @param {string} directory The run's directory.
  * @param {string[]} databases
@@ -98,9 +98,9 @@ function backgroundRestores(directory, databases, restore) {
       releaseDatabase(directory, index);
     }
   };
-  const restoreFreed = () => {
+  const restoreFreed = (wanted = () => true) => {
     for (const index of databases.keys()) {
-      if (failed.has(databases[index]) || !needsRestore(directory, index) || !takeDatabase(directory, index)) continue;
+      if (!wanted(index) || failed.has(databases[index]) || !needsRestore(directory, index) || !takeDatabase(directory, index)) continue;
       const restoring = restoreOne(index).finally(() => going.delete(restoring));
       going.add(restoring);
     }
@@ -111,9 +111,9 @@ function backgroundRestores(directory, databases, restore) {
   timer.unref();
   return async () => {
     clearInterval(timer);
-    // The databases the last files used too: the next run finds them ready, and a database this run's files left in a
-    // state no restore takes (a view, say) fails this run, not the next.
-    restoreFreed();
+    // The designated database the last files used too, the one database the run keeps (its copies are dropped): the
+    // next run finds it ready, and a state no restore takes (a view, say) fails this run, not the next.
+    restoreFreed((index) => index === 0);
     await Promise.all(going);
     const claims = readClaims(directory);
     return {

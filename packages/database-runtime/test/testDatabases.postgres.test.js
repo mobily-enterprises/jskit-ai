@@ -140,7 +140,7 @@ test("on PostgreSQL every copy carries the snapshot's planner statistics, and a 
   }
 });
 
-test("a jskit test --databases run on PostgreSQL keeps its copies for the next run, whatever its count, which makes each again from the snapshot", {
+test("a jskit test --databases run on PostgreSQL drops its copies when it ends, whatever its count, and the next makes each again from the snapshot", {
   skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-pg-run-"));
@@ -150,74 +150,72 @@ test("a jskit test --databases run on PostgreSQL keeps its copies for the next r
   const environment = { ...process.env, DB_CLIENT: "pg", DB_NAME: TEST_DB_NAME, DATABASE_URL: "", TEST_DB_NAME: name };
   const knexConfig = createKnexMigrationConfig({ client: "pg", environment, appRoot });
   const on = (database) => knexFactory({ client: "pg", connection: { ...knexConfig.connection, database } });
-  const candidates = [name, `${name}_1`, `${name}_2`, `${name}_snapshot`];
+  const kept = [name, `${name}_snapshot`];
   const admin = on(TEST_DB_NAME);
   // Every database the runs left under this name, whatever it is called.
   const left = async () => (await admin("pg_database").where("datname", "like", `${name.replaceAll("_", "\\_")}%`)
     .pluck("datname")).sort();
   context.after(async () => {
     try {
-      for (const database of new Set([...candidates, ...await left()])) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+      for (const database of new Set([...kept, `${name}_1`, `${name}_2`, ...await left()])) {
+        await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+      }
     } finally {
       await admin.destroy();
     }
     await rm(appRoot, { recursive: true, force: true });
   });
-  const present = async () => (await admin("pg_database").whereIn("datname", candidates).pluck("datname")).sort();
-  for (const database of candidates) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+  for (const database of [...kept, `${name}_1`, `${name}_2`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
 
   // Each database is a copy of the snapshot's three tables: books and the migration ledger's two.
   const run = await testDatabaseRun({ knexConfig, environment, count: 3, appRoot });
   assert.equal(run.concurrency, 3);
   assert.match(run.summary, /, restore \d+ms of 9 table\(s\)$/u);
-  await run.cleanup();
+  const ended = await run.cleanup();
+  assert.match(ended.summary, new RegExp(`; dropped 2 test database copy\\(ies\\) of ${name}$`, "u"));
   assert.equal(existsSync(run.env.JSKIT_TEST_DATABASES), false);
-  assert.deepEqual(await present(), candidates, "the copies stay for the next run");
+  assert.deepEqual(await left(), kept, "TEST_DB_NAME and its snapshot alone stay");
 
-  // A file of that run wrote a book in `_2`: the next run gives it the snapshot's again.
-  const copy = on(`${name}_2`);
+  // The designated database a file wrote in: the next run gives it the snapshot's again, and makes its copies again.
+  const designated = on(name);
   try {
-    await copy("books").insert({ title: "Written by a file" });
+    await designated("books").insert({ title: "Written by a file" });
   } finally {
-    await copy.destroy();
+    await designated.destroy();
   }
   const next = await testDatabaseRun({ knexConfig, environment, count: 3, appRoot });
   assert.match(next.summary, /: stored snapshot, restore \d+ms of 9 table\(s\)$/u);
-  const restored = on(`${name}_2`);
-  try {
-    assert.deepEqual(await restored("books").pluck("title"), ["Written by the migration"]);
-  } finally {
-    await restored.destroy();
+  for (const database of [name, `${name}_2`]) {
+    const restored = on(database);
+    try {
+      assert.deepEqual(await restored("books").pluck("title"), ["Written by the migration"], database);
+    } finally {
+      await restored.destroy();
+    }
   }
   await next.cleanup();
+  assert.deepEqual(await left(), kept);
 
-  // A focused run of one file leaves the copies the whole runs use, and so does a run whose check fails.
-  const focused = await testDatabaseRun({ knexConfig, environment, count: 1, appRoot });
-  await focused.cleanup();
+  // A run whose check fails drops the copies it made too.
   const checkDatabase = async () => {
     throw new Error("a declared foreign key is missing");
   };
   await assert.rejects(testDatabaseRun({ knexConfig, environment, count: 3, appRoot, checkDatabase }), /declared foreign key is missing/u);
+  assert.deepEqual(await left(), kept);
 
-  // A changed migration takes a new snapshot in the same `_snapshot`, and a run of two files makes the two databases it
-  // takes from it; `_2`, which it does not take, keeps the old schema until a run takes it.
+  // A changed migration takes a new snapshot in the same `_snapshot`; the run's copies are made from it, then go.
   await writeFile(path.join(appRoot, "migrations", "20200102000000_shelves.cjs"),
     "exports.up = (knex) => knex.schema.createTable(\"shelves\", (table) => table.increments(\"id\"));\nexports.down = () => {};\n");
   const changed = await testDatabaseRun({ knexConfig, environment, count: 2, appRoot });
   assert.match(changed.summary, /2 migrations replayed once for a new snapshot, restore \d+ms of 8 table\(s\)$/u);
-  await changed.cleanup();
-  // Whatever the runs' counts and schemas, one database per slot a run took, and the snapshot: never one per run.
-  assert.deepEqual(await left(), candidates);
-  const whole = await testDatabaseRun({ knexConfig, environment, count: 3, appRoot });
-  assert.match(whole.summary, /: stored snapshot, restore \d+ms of 12 table\(s\)$/u);
-  await whole.cleanup();
-  const third = on(`${name}_2`);
+  const copy = on(`${name}_1`);
   try {
-    assert.deepEqual(await third("pg_tables").where({ schemaname: "public", tablename: "shelves" }).pluck("tablename"), ["shelves"]);
+    assert.deepEqual(await copy("pg_tables").where({ schemaname: "public", tablename: "shelves" }).pluck("tablename"), ["shelves"]);
   } finally {
-    await third.destroy();
+    await copy.destroy();
   }
-  assert.deepEqual(await left(), candidates);
+  await changed.cleanup();
+  assert.deepEqual(await left(), kept);
 });
 
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -261,7 +259,7 @@ async function freePorts(count) {
   throw new Error(`No ${count} free ports in a row.`);
 }
 
-test("a browser run's launcher on PostgreSQL, stopped by SIGTERM, stops its servers within Playwright's grace and keeps BROWSER_TEST_DB_NAME and its copies for the next run", {
+test("a browser run's launcher on PostgreSQL, stopped by SIGTERM, stops its servers and drops its workers' copies within Playwright's grace, keeping BROWSER_TEST_DB_NAME and its snapshot", {
   skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-pg-browser-"));
@@ -319,8 +317,8 @@ test("a browser run's launcher on PostgreSQL, stopped by SIGTERM, stops its serv
   launcher.kill("SIGTERM");
   assert.equal(await exited, 143, output);
   assert.ok(performance.now() - stopped < 10_000, "within the 10 s Playwright gives its webServer to stop");
-  assert.doesNotMatch(output, /dropped/u);
-  assert.deepEqual(await present(), candidates, "the copies stay for the next run");
+  assert.match(output, new RegExp(`\\[browser-tests\\] dropped 2 test database copy\\(ies\\) of ${name}\\.`, "u"));
+  assert.deepEqual(await present(), [name, `${name}_snapshot`], "BROWSER_TEST_DB_NAME and its snapshot alone stay");
 });
 
 test("countQueries() counts a PostgreSQL path's statements, its transactions' included", { skip: SKIP }, async (context) => {
@@ -495,10 +493,11 @@ test("a jskit test --databases run on PostgreSQL makes its spare and restores a 
   } finally {
     ended = await run.cleanup();
   }
-  assert.match(ended.summary, /^0 of 0 test file\(s\) started on a ready test database; 2 restore\(s\) in the background \(\d+ms\)$/u);
+  assert.match(ended.summary, new RegExp("^0 of 0 test file\\(s\\) started on a ready test database; 2 restore\\(s\\) in the " +
+    `background \\(\\d+ms\\); dropped 1 test database copy\\(ies\\) of ${name}$`, "u"));
   assert.equal(ended.failure, "");
-  // The run's database, its spare and the snapshot, for the next run: never more.
-  assert.deepEqual(await left(), candidates.toSorted());
+  // The run's database and the snapshot, for the next run: its spare goes with the run.
+  assert.deepEqual(await left(), [name, `${name}_snapshot`].sort());
 });
 
 test("a jskit test --databases run of 16 files at once on PostgreSQL needs only a role that may create databases", {
