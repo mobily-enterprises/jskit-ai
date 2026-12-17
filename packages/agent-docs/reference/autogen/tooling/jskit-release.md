@@ -71,6 +71,7 @@ Local functions
 Exports
 - `assertNoOutsidePathDependencies`
 - `ciVerdict(runs)`
+- `recordCiOverride(repoRoot, head, message)`
 - `assertReleaseCheckout(repoRoot, { allowAhead = false, anyBranch = false, branch = "main" } = {})`
 - `bumpPatch`
 - `collectPublishDependencies`

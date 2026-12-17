@@ -10,6 +10,7 @@ import {
   assertReleaseCheckout,
   bumpPatch,
   ciVerdict,
+  recordCiOverride,
   collectPublishDependencies,
   collectPatternPackageJsonPaths,
   discoverReleasePackages,
@@ -322,4 +323,39 @@ test("--trusted-publishing is publish's mode alone, and takes no --ci-override",
   assert.throws(() => parseArgs(["pin", "--from", "/tmp/a", "--trusted-publishing"]), /Unknown argument: --trusted-publishing/u);
   assert.throws(() => parseArgs(["publish", "--trusted-publishing", "--ci-override", "Production is down, publish anyway"]),
     /--ci-override cannot be combined with --trusted-publishing: the publish workflow does not wait for CI/u);
+});
+
+// A --ci-override is a Git note pushed to origin's refs/notes/release-overrides. A fresh clone has none of the notes
+// other maintainers pushed, so appending to its empty notes and pushing was refused ("[rejected] ... (fetch first)"),
+// and the publish stopped.
+test("a --ci-override recorded from a fresh clone joins the notes origin already holds", async (t) => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const directory = await mkdtemp(path.join(tmpdir(), "release-override-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=Release test", "-c", "user.email=release-test@example.invalid",
+    "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  const origin = path.join(directory, "origin.git");
+  git(directory, "init", "--bare", "--initial-branch=main", origin);
+  const first = path.join(directory, "first");
+  git(directory, "clone", "--quiet", origin, first);
+  git(first, "commit", "--quiet", "--allow-empty", "-m", "One");
+  git(first, "push", "--quiet", "origin", "main");
+  git(first, "notes", "--ref=release-overrides", "add", "-m", "An earlier override", "HEAD");
+  git(first, "push", "--quiet", "origin", "refs/notes/release-overrides");
+  git(first, "commit", "--quiet", "--allow-empty", "-m", "Two");
+  git(first, "push", "--quiet", "origin", "main");
+
+  const fresh = path.join(directory, "fresh");
+  git(directory, "clone", "--quiet", origin, fresh);
+  git(fresh, "config", "user.name", "Release test");
+  git(fresh, "config", "user.email", "release-test@example.invalid");
+  recordCiOverride(fresh, git(fresh, "rev-parse", "HEAD"), "Published while CI is still running (Verify): a reason");
+  const notes = git(first, "ls-remote", "origin", "refs/notes/release-overrides").split(/\s+/u)[0];
+  git(first, "fetch", "--quiet", "origin", `+refs/notes/release-overrides:refs/notes/release-overrides`);
+  assert.ok(notes);
+  assert.equal(git(first, "notes", "--ref=release-overrides", "show", "HEAD~1"), "An earlier override");
+  assert.match(git(first, "notes", "--ref=release-overrides", "show", "HEAD"), /a reason$/u);
 });

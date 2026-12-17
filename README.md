@@ -314,7 +314,10 @@ account that may publish the JSKIT packages, with 2FA) and leave `NPM_TOKEN`
 unset: the publish checks the login with `npm whoami`, then npm asks for each
 upload's 2FA code itself, which packages whose Publishing access disallows
 tokens require. With `NPM_TOKEN` set, it publishes with that token instead, for
-packages that still allow tokens. In a hosted editor, store `NPM_TOKEN` as a secret in the JSKIT project's development
+packages that still allow tokens; a token npm refuses (`npm whoami` fails with
+it) is set aside, with a note, and the publish goes on with your own login.
+`--ci-override` works from a fresh clone too: it fetches the override notes
+origin holds before adding its own. In a hosted editor, store `NPM_TOKEN` as a secret in the JSKIT project's development
 environment; managed shell commands receive the saved value.
 Keep credentials out of source and chat. The publisher creates a private
 temporary npm configuration and removes it after publishing or failure.

@@ -322,3 +322,16 @@ test("publish without NPM_TOKEN uses the maintainer's own npm login, with no tok
   assert.equal(calls.filter(call => call.args[0] === "whoami").length, 1, "it checks the login before any upload");
   assert.equal(calls.filter(call => call.args[0] === "publish").length, 1);
 });
+
+// A maintainer whose shell still holds an NPM_TOKEN npm refuses (the packages disallow tokens) publishes with their own
+// npm login: the release says it set the token aside, and npm asks for each upload's 2FA code itself.
+test("publish with an NPM_TOKEN npm refuses falls back to the maintainer's own npm login", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.published(0);
+  const result = f.run(["publish"], { NPM_TOKEN: "stale-token", RELEASE_TEST_REFUSE_TOKEN: "1" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /npm refuses NPM_TOKEN; publishing with your own npm login instead/u);
+  const calls = await f.calls();
+  assert.deepEqual(calls.filter(call => call.args[0] === "publish" && call.args.includes("--userconfig")).map(call => call.args.join(" ")), []);
+  assert.equal(calls.filter(call => call.args[0] === "publish").length, 1);
+});

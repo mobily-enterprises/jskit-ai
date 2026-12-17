@@ -183,6 +183,12 @@ fs.appendFileSync(process.env.RELEASE_TEST_LOG,JSON.stringify(entry)+'\\n');
 if(args[0]==='install'&&Number(process.env.RELEASE_TEST_INSTALL_FAILURES||0)>=fs.readFileSync(process.env.RELEASE_TEST_LOG,'utf8').trim().split('\\n').filter(line=>JSON.parse(line).args[0]==='install').length){
   console.error('npm error code ETARGET');process.exit(1);
 }
+// RELEASE_TEST_REFUSE_TOKEN: npm refuses the NPM_TOKEN the release wrote into its --userconfig for whoami and an
+// upload, as for a package whose publishing access disallows tokens; public reads still answer, and so does the
+// maintainer's own login.
+if(process.env.RELEASE_TEST_REFUSE_TOKEN&&args.includes('--userconfig')&&['whoami','publish'].includes(args[0])){
+  console.error('npm error code E401');console.error('npm error 401 Unauthorized - GET https://registry.npmjs.org/-/whoami');process.exit(1);
+}
 if(process.env.RELEASE_TEST_FAIL===args[0]){
   console.log(JSON.stringify({error:{code:process.env.RELEASE_TEST_CODE||'E503'}}));process.exit(1);
 }

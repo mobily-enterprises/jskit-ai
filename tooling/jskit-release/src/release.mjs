@@ -520,10 +520,17 @@ function assertCiGreen(repoRoot, { override = "" } = {}) {
     throw new Error(`Publish refuses ${head.slice(0, 9)}: ${verdict}. Wait for CI to pass, or publish anyway with ` +
       "--ci-override \"<reason>\", which records the reason on the commit.");
   }
-  git(repoRoot, ["notes", "--ref=release-overrides", "append", "-m",
-    `Published while ${verdict}, at ${new Date().toISOString()}: ${override}`, head]);
-  git(repoRoot, ["push", "origin", "refs/notes/release-overrides"]);
+  recordCiOverride(repoRoot, head, `Published while ${verdict}, at ${new Date().toISOString()}: ${override}`);
   process.stdout.write(`Publishing ${head.slice(0, 9)} while ${verdict}; the override is recorded in refs/notes/release-overrides.\n`);
+}
+
+// Appends `message` to `head`'s note in refs/notes/release-overrides and pushes the notes to origin. It first takes
+// the notes origin holds: a fresh clone has none of them, and its own notes alone are refused as not a fast-forward.
+function recordCiOverride(repoRoot, head, message) {
+  const ref = "refs/notes/release-overrides";
+  if (git(repoRoot, ["ls-remote", "origin", ref])) git(repoRoot, ["fetch", "origin", `+${ref}:${ref}`]);
+  git(repoRoot, ["notes", "--ref=release-overrides", "append", "-m", message, head]);
+  git(repoRoot, ["push", "origin", ref]);
 }
 
 function git(repoRoot, args) {
@@ -738,16 +745,23 @@ async function publishRelease(records, { cwd: repoRoot, registry, trustedPublish
     // With NPM_TOKEN, a private configuration holding it; without, the maintainer's own npm login (`npm login`), and
     // npm asks for each upload's 2FA code itself, as packages whose Publishing access disallows tokens require.
     const token = String(process.env.NPM_TOKEN || "").trim();
-    const configPath = trustedPublishing || !token ? "" : await createNpmUserConfig(registry, directory, records);
-    const npmArgs = ["--registry", registry, "--workspaces=false", ...(configPath ? ["--userconfig", configPath] : [])];
+    let configPath = trustedPublishing || !token ? "" : await createNpmUserConfig(registry, directory, records);
     // Trusted publishing has no login for whoami to show: assertTrustedPublishers checks its OIDC identity instead.
-    if (!trustedPublishing) {
+    if (!trustedPublishing && configPath) {
+      // A token npm refuses (the packages disallow tokens, or it expired) gives way to the maintainer's own login.
       try {
-        await runNpm(["whoami", "--registry", registry, ...(configPath ? ["--userconfig", configPath] : [])]);
+        await runNpm(["whoami", "--registry", registry, "--userconfig", configPath]);
+      } catch {
+        process.stdout.write("npm refuses NPM_TOKEN; publishing with your own npm login instead.\n");
+        configPath = "";
+      }
+    }
+    const npmArgs = ["--registry", registry, "--workspaces=false", ...(configPath ? ["--userconfig", configPath] : [])];
+    if (!trustedPublishing && !configPath) {
+      try {
+        await runNpm(["whoami", "--registry", registry]);
       } catch (error) {
-        throw new Error(token
-          ? `npm refuses NPM_TOKEN (${error.message}): unset it to publish with your own npm login, or give a valid token.`
-          : `You are not logged in to npm (${error.message}): run \`npm login\`, then publish again; npm asks for a 2FA code at each upload.`);
+        throw new Error(`You are not logged in to npm (${error.message}): run \`npm login\`, then publish again; npm asks for a 2FA code at each upload.`);
       }
     }
     const inspection = createPublicationInspection({ directory, registry, configPath });
@@ -1055,6 +1069,7 @@ async function main(argv = process.argv.slice(2)) {
 export {
   assertNoOutsidePathDependencies,
   ciVerdict,
+  recordCiOverride,
   assertReleaseCheckout,
   bumpPatch,
   collectPublishDependencies,
