@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
@@ -25,16 +24,18 @@ test("a destination shows its live count as a badge in the bar and the rail and 
     const contacts = nav.getByRole("link", { name: "Contacts, 12 urgent", exact: true });
     await expect(contacts, presentation.name).toBeVisible();
     await expect(contacts.locator(presentation.count), presentation.name).toHaveText("12");
-    // The whole count shows: nothing around it (the bar's button, the rail) cuts its edges off.
-    const corners = await contacts.locator(presentation.count).evaluate((count) => {
+    // The whole count shows: nothing around it (the bar's button, the rail) cuts its edges off. Measured again until it
+    // holds, as the drawer slides in after a resize: on CI the first look caught it mid-slide, its right edge alone in
+    // place. A count that is cut off never shows all four edges.
+    const count = contacts.locator(presentation.count);
+    await expect.poll(() => count.evaluate((element) => {
       // Each edge's middle, 2px in: hit testing follows a badge's rounded corners, so its corners never hit it.
-      const box = count.getBoundingClientRect();
+      const box = element.getBoundingClientRect();
       const x = box.left + box.width / 2;
       const y = box.top + box.height / 2;
       return [[box.left + 2, y], [box.right - 2, y], [x, box.top + 2], [x, box.bottom - 2]]
-        .map(([pointX, pointY]) => count.contains(document.elementFromPoint(pointX, pointY)));
-    });
-    assert.deepEqual(corners, [true, true, true, true], `${presentation.name}: the count is cut off`);
+        .map(([pointX, pointY]) => element.contains(document.elementFromPoint(pointX, pointY)));
+    }), { message: `${presentation.name}: the count is cut off` }).toEqual([true, true, true, true]);
 
     // The count follows the context while the page is open, shown as 99+ past 99, and is gone at 0.
     await page.evaluate(() => window.__shellFixtureSetContext({ fixtureUrgentContacts: 130 }));
