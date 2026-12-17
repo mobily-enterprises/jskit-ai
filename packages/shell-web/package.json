@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/shell-web",
-  "version": "0.2.95",
+  "version": "0.2.96",
   "type": "module",
   "scripts": {
     "test": "jskit test"
