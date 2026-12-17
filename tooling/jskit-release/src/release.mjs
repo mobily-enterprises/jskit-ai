@@ -118,8 +118,8 @@ function parseArgs(argv = []) {
     throw new Error("pin requires at least one --from <repoDir>.");
   }
   if (options.trustedPublishing && options.ciOverride) {
-    throw new Error("--ci-override cannot be combined with --trusted-publishing: the publish workflow publishes only a commit whose CI " +
-      "passed; a maintainer who must publish anyway runs jskit-release publish --ci-override from their own machine.");
+    throw new Error("--ci-override cannot be combined with --trusted-publishing: the publish workflow does not wait for CI, so " +
+      "there is nothing to override.");
   }
   if (options.noCommit && options.noPush) {
     throw new Error("--no-commit and --no-push cannot be combined: --no-commit leaves the edits uncommitted, --no-push commits them without pushing.");
@@ -819,7 +819,9 @@ async function publishCommand(options) {
     return;
   }
   const branch = assertReleaseCheckout(options.cwd, { anyBranch: true });
-  assertCiGreen(options.cwd, { override: options.ciOverride });
+  // The publish workflow (--trusted-publishing) publishes without waiting for CI, as the owner asked (17 Dec 2026);
+  // a maintainer's own publish still waits for it, or records its --ci-override.
+  if (!trusted) assertCiGreen(options.cwd, { override: options.ciOverride });
   const held = branch !== "main" || trusted;
   const prepared = await prepareRelease({ ...options, carry: true, apply: !held });
   try {

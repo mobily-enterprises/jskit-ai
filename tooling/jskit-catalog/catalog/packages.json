@@ -44,7 +44,7 @@
       "@jskit-ai/push-core": "0.1.38",
       "@jskit-ai/push-web": "0.1.45",
       "@jskit-ai/realtime": "0.2.107",
-      "@jskit-ai/release": "0.1.26",
+      "@jskit-ai/release": "0.1.27",
       "@jskit-ai/resource-core": "0.1.249",
       "@jskit-ai/resource-crud-core": "0.1.252",
       "@jskit-ai/resource-runtime": "0.2.91",

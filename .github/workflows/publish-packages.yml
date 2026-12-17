@@ -3,8 +3,9 @@ name: Publish Packages
 # npm trusted publishing: the publish job uploads every @jskit-ai package through this job's GitHub Actions OIDC
 # identity, with provenance, and no npm token exists in or is read by this workflow. Each package's trusted publisher
 # on npmjs.com names this repository, this file (publish-packages.yml) and the npm-publish environment. Run it from
-# main once the release commit (`jskit-release prepare`, committed and pushed) is on main and its Verify run passed:
-# `jskit-release publish --trusted-publishing` refuses any other commit, and commits and pushes nothing.
+# main once the release commit (`jskit-release prepare`, committed and pushed) is on main; it does not wait for that
+# commit's Verify run. `jskit-release publish --trusted-publishing` refuses any other commit, and commits and pushes
+# nothing.
 on:
   workflow_dispatch:
     inputs:
@@ -27,9 +28,8 @@ env:
   npm_config_strict_allow_scripts: "true"
 
 jobs:
-  # It publishes what Verify already checked: jskit-release's CI gate refuses a commit unless every GitHub Actions run
-  # on push of it passed, and Verify on push runs the whole `npm run verify` (with its databases), every browser test
-  # spec and the Material 3 baselines. Running them again here cost a release ~20 minutes (11 Dec 2026).
+  # It runs no tests and does not wait for Verify on the commit it publishes, as the owner asked (17 Dec 2026): the
+  # release is published as soon as it is on main.
   publish:
     # A release is published from main only.
     if: github.ref == 'refs/heads/main'
@@ -39,8 +39,6 @@ jobs:
     environment: npm-publish
     permissions:
       contents: read
-      # jskit-release's CI gate reads the GitHub Actions runs of the commit it publishes.
-      actions: read
       # npm trusted publishing: npm exchanges this job's OIDC token for a one-time publish credential.
       id-token: write
     steps:
@@ -60,12 +58,9 @@ jobs:
         run: npm ci
 
       # Trusted publishing: no NPM_TOKEN or NODE_AUTH_TOKEN (jskit-release refuses either), and setup-node is given no
-      # registry-url, whose .npmrc would read NODE_AUTH_TOKEN. GH_TOKEN only lets the CI gate read this commit's runs:
-      # every GitHub Actions run on push of it must have passed, Verify's included.
+      # registry-url, whose .npmrc would read NODE_AUTH_TOKEN.
       - name: Publish coordinated packages
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           npm --version

@@ -303,13 +303,23 @@ test("publication takes a commit whose CI on push all passed, and names what is 
   assert.throws(() => parseArgs(["prepare", "--ci-override", "a reason in words"]), /Unknown argument/u);
 });
 
+// The publish workflow publishes the release on main without waiting for CI, as the owner asked (17 Dec 2026): it
+// cannot read the commit's runs (no actions: read, no GH_TOKEN), and jskit-release's CI gate is a maintainer's
+// publish's alone.
+test("the publish workflow publishes without waiting for CI: it cannot read the commit's runs", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const workflow = await readFile(new URL("../../../.github/workflows/publish-packages.yml", import.meta.url), "utf8");
+  assert.doesNotMatch(workflow, /^\s*actions: read/mu);
+  assert.doesNotMatch(workflow, /GH_TOKEN/u);
+});
+
 // npm trusted publishing (GitHub Actions OIDC) replaces the long-lived npm token: --trusted-publishing is publish's
-// mode for the publish workflow, and the overriding of CI is a maintainer's own decision, never the workflow's.
-test("--trusted-publishing is publish's mode alone, and never overrides CI", () => {
+// mode for the publish workflow, which never waits for CI, so --ci-override has nothing to override there.
+test("--trusted-publishing is publish's mode alone, and takes no --ci-override", () => {
   assert.equal(parseArgs(["publish", "--trusted-publishing"]).trustedPublishing, true);
   assert.equal(parseArgs(["publish", "--trusted-publishing", "--dry-run"]).dryRun, true);
   assert.throws(() => parseArgs(["prepare", "--trusted-publishing"]), /Unknown argument: --trusted-publishing/u);
   assert.throws(() => parseArgs(["pin", "--from", "/tmp/a", "--trusted-publishing"]), /Unknown argument: --trusted-publishing/u);
   assert.throws(() => parseArgs(["publish", "--trusted-publishing", "--ci-override", "Production is down, publish anyway"]),
-    /--ci-override cannot be combined with --trusted-publishing: the publish workflow publishes only a commit whose CI passed/u);
+    /--ci-override cannot be combined with --trusted-publishing: the publish workflow does not wait for CI/u);
 });

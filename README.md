@@ -226,11 +226,10 @@ Start it by hand (Actions, Publish Packages, Run workflow) on `main`; its
 `dry_run` input reports the plan without uploading. It checks out the exact
 commit it was started on and runs `npm run npm-publish -- --trusted-publishing`
 in the
-`npm-publish` GitHub environment, with `permissions: id-token: write` (and
-`actions: read` for the CI gate), and finally `npm run verify:registry`. It
-runs no tests of its own: the CI gate refuses a commit unless Verify on push,
-which runs `npm run verify`, every browser test spec and the Material 3
-baselines, passed on it.
+`npm-publish` GitHub environment, with `permissions: id-token: write`, and
+finally `npm run verify:registry`. It runs no tests of its own and does not
+wait for Verify on the commit: the release is published as soon as it is on
+`main`.
 
 `jskit-release publish --trusted-publishing`:
 
@@ -238,14 +237,13 @@ baselines, passed on it.
   identity (`GITHUB_ACTIONS`, `ACTIONS_ID_TOKEN_REQUEST_URL` and
   `ACTIONS_ID_TOKEN_REQUEST_TOKEN` set), with npm 11.5.1 or later, and with
   neither `NPM_TOKEN` nor `NODE_AUTH_TOKEN` set (npm would fall back to a token);
-- refuses `--ci-override`: the workflow publishes only a commit whose GitHub
-  Actions runs on push all passed (the same CI gate as above, Verify's
-  included), and HEAD must still be origin's `main`;
+- does not wait for CI, so it refuses `--ci-override`, which has nothing to
+  override there; HEAD must still be origin's `main`;
 - uploads only a release HEAD already holds, on `main` too, and commits and
   pushes nothing: a HEAD that still needs preparation is refused, naming the
   fix. Land the release commit first: `npm run release:prepare` on `main` (or in
-  a session, then Save), commit with the printed message and push, wait for its
-  Verify run to pass, then start the workflow;
+  a session, then Save), commit with the printed message and push, then start
+  the workflow;
 - passes `--provenance` to every `npm publish`, writes no npm configuration and
   runs no `npm whoami`;
 - refuses, before any upload, a package whose `package.json` `repository.url`
