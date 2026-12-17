@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/http-runtime",
-  "version": "0.2.60",
+  "version": "0.2.61",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -55,6 +55,6 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.57"
+    "@jskit-ai/kernel": "0.2.58"
   }
 }

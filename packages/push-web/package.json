@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-web",
-  "version": "0.1.41",
+  "version": "0.1.42",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -76,14 +76,14 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/push-core": "0.1.36"
+    "@jskit-ai/push-core": "0.1.37"
   },
   "peerDependencies": {
     "@capacitor/push-notifications": "^9.0.2",
-    "@jskit-ai/auth-web": "0.2.109",
-    "@jskit-ai/http-web": "0.2.113",
-    "@jskit-ai/kernel": "0.2.57",
-    "@jskit-ai/shell-web": "0.2.93",
+    "@jskit-ai/auth-web": "0.2.110",
+    "@jskit-ai/http-web": "0.2.114",
+    "@jskit-ai/kernel": "0.2.58",
+    "@jskit-ai/shell-web": "0.2.94",
     "vue": "^3.5.44",
     "vuetify": "^4.3.0"
   },
