@@ -275,8 +275,14 @@ if(args[0]==='view'){
 `, { mode: 0o755 });
 }
 
+// The template a publisher's fixtures copy, made once per test process. A file calls it from `before`, so making it
+// (seconds: JSKIT's generators run on it) falls outside its first test's time limit.
+function publicationTemplate(publisher = "file-linked") {
+  return fixtureTemplate(`publication:${publisher}`, directory => makePublicationTemplate(publisher, directory));
+}
+
 async function publicationFixture(t, publisher = "file-linked") {
-  const template = await fixtureTemplate(`publication:${publisher}`, directory => makePublicationTemplate(publisher, directory));
+  const template = await publicationTemplate(publisher);
   const directory = await mkdtemp(path.join(tmpdir(), "npm-publication-test-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   await copyFixtureTemplate(template, directory, { repo: "origin.git" });
@@ -395,4 +401,4 @@ async function fixtureVersions(f) {
   })));
 }
 
-export { copyFixtureTemplate, fixtureTemplate, fixtureVersions, publicationFixture, publishFixtureBaseline };
+export { copyFixtureTemplate, fixtureTemplate, fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline };

@@ -448,6 +448,46 @@ function assertTrustedRepository(records, repoRoot, env = process.env) {
   }
 }
 
+// One HTTP request of the trusted-publisher check: its status (0 when it never got an answer), its JSON body, and a
+// reason to show.
+async function requestJson(url, init) {
+  try {
+    const response = await fetch(url, { ...init, signal: AbortSignal.timeout(30_000) });
+    const text = await response.text();
+    let body = null;
+    try { body = JSON.parse(text); } catch { body = null; }
+    return { status: response.status, body, reason: `${response.status} ${body?.message || text.slice(0, 200) || response.statusText}` };
+  } catch (error) {
+    return { status: 0, body: null, reason: error.message };
+  }
+}
+
+/**
+ * Refuses the whole run, before any upload, when npm would not let this job publish one of `names`. npm's publish
+ * trades the job's GitHub Actions OIDC token for a publish credential one package at a time (npm's lib/utils/oidc.js:
+ * POST <registry>/-/npm/v1/oidc/token/exchange/package/<name>), and when a package's trusted publisher refuses that
+ * trade (npm expires an entry no publish used within about two days of its creation) npm goes on without a credential
+ * and that upload fails with ENEEDAUTH, after earlier packages were uploaded. The same exchange, made first for every
+ * package, uploads nothing; the short-lived credentials it returns are left unused.
+ */
+async function assertTrustedPublishers(names, registry, env = process.env) {
+  const audience = `npm:${new URL(registry).hostname}`;
+  const request = new URL(env.ACTIONS_ID_TOKEN_REQUEST_URL);
+  request.searchParams.append("audience", audience);
+  const identity = await requestJson(request, { headers: { Accept: "application/json", Authorization: `Bearer ${env.ACTIONS_ID_TOKEN_REQUEST_TOKEN}` } });
+  if (!identity.body?.value) {
+    throw new Error(`GitHub gave this job no OIDC token for ${audience} (${identity.reason}), so nothing was uploaded: run the publish workflow again.`);
+  }
+  const results = await Promise.all(names.map(async (name) => [name, await requestJson(
+    new URL(`/-/npm/v1/oidc/token/exchange/package/${name.replace("/", "%2f")}`, registry),
+    { method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${identity.body.value}` } })]));
+  const failed = results.filter(([, result]) => !result.body?.token);
+  if (!failed.length) return;
+  throw new Error(`npm would not let this workflow publish ${failed.length} of the ${names.length} packages this release uploads, so nothing ` +
+    `was uploaded:\n${failed.map(([name, result]) => `- ${name} (${result.reason}): ${result.status >= 400 && result.status < 500
+      ? "recreate its trusted publisher on npmjs.com" : "npm could not be asked; run the publish workflow again"}`).join("\n")}\n`);
+}
+
 /**
  * What a commit's CI says, from its GitHub Actions runs on push: "green" when there is at least one and every one
  * completed as success, skipped or neutral; otherwise the reason it is not.
@@ -700,7 +740,7 @@ async function publishRelease(records, { cwd: repoRoot, registry, trustedPublish
     const token = String(process.env.NPM_TOKEN || "").trim();
     const configPath = trustedPublishing || !token ? "" : await createNpmUserConfig(registry, directory, records);
     const npmArgs = ["--registry", registry, "--workspaces=false", ...(configPath ? ["--userconfig", configPath] : [])];
-    // An OIDC identity is exchanged only by an upload: there is no login for whoami to show.
+    // Trusted publishing has no login for whoami to show: assertTrustedPublishers checks its OIDC identity instead.
     if (!trustedPublishing) {
       try {
         await runNpm(["whoami", "--registry", registry, ...(configPath ? ["--userconfig", configPath] : [])]);
@@ -722,6 +762,7 @@ async function publishRelease(records, { cwd: repoRoot, registry, trustedPublish
         throw new Error(`npm trusted publishing cannot create a package, and npm has never had ${created.join(", ")}: publish its first ` +
           "version from a maintainer's machine (jskit-release publish), add its trusted publisher on npmjs.com, then run the publish workflow again.");
       }
+      await assertTrustedPublishers(uploading.map(entry => entry.name), registry);
     }
     for (const entry of uploading) await assertGitModes(entry.tarball, `${entry.name}@${entry.version}`);
     const upload = (entry, tag) => runNpm(["publish", entry.tarball, "--access", "public", "--tag", tag,

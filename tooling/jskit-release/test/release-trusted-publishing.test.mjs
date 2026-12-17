@@ -1,19 +1,48 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { before } from "node:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+import { fileURLToPath } from "node:url";
+import { publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 
 // npm trusted publishing: the publish workflow (.github/workflows/publish-packages.yml) publishes through GitHub
 // Actions OIDC, with no npm token. `jskit-release publish --trusted-publishing` runs there.
 const REPOSITORY = "mobily-enterprises/jskit-ai";
 const REPOSITORY_URL = `git+https://github.com/${REPOSITORY}.git`;
-// A GitHub Actions job granted `permissions: id-token: write`, with no npm token anywhere.
+// A GitHub Actions job granted `permissions: id-token: write`, with no npm token anywhere. Its ID-token endpoint,
+// ACTIONS_ID_TOKEN_REQUEST_URL, is the fixture's stand-in server (trustedFixture).
 const OIDC = {
-  NPM_TOKEN: "", NODE_AUTH_TOKEN: "", GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: REPOSITORY,
-  ACTIONS_ID_TOKEN_REQUEST_URL: "https://token.actions.invalid/request", ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-token"
+  NPM_TOKEN: "", NODE_AUTH_TOKEN: "", GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: REPOSITORY, ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-token"
 };
+// The fixture's template is made before the first test, outside its time limit.
+before(() => publicationTemplate("jskit"));
+
+const EXCHANGE_SERVER = fileURLToPath(new URL("./support/oidc-exchange-server.mjs", import.meta.url));
+
+// Starts the stand-in for GitHub's ID-token endpoint and npm's OIDC exchange (support/oidc-exchange-server.mjs), whose
+// exchange refuses the packages `refused` names, as npm refuses one whose trusted publisher expired.
+async function startExchangeServer(t, directory, refused) {
+  const log = path.join(directory, "oidc.jsonl");
+  await writeFile(log, "");
+  const server = spawn(process.execPath, [EXCHANGE_SERVER, log, refused.join(",")], { stdio: ["ignore", "pipe", "inherit"] });
+  const exited = once(server, "exit");
+  t.after(async () => {
+    server.kill();
+    await exited;
+  });
+  const port = await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    exited.then(([code]) => reject(new Error(`The OIDC stand-in exited (${code}) before listening.`)));
+    server.stdout.once("data", data => resolve(String(data).trim()));
+  });
+  server.stdout.destroy();
+  const origin = `http://127.0.0.1:${port}`;
+  const requests = async () => (await readFile(log, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+  return { origin, requests };
+}
 
 async function setManifest(record, change) {
   const file = path.join(record.dir, "package.json");
@@ -26,8 +55,15 @@ async function setManifest(record, change) {
 // its repository (`repositories`, by package index: a URL, or null for none), and, with `added`, a package npm never
 // had joins; that change is prepared, committed and pushed to main, as a maintainer's `jskit-release prepare` lands
 // the release commit the workflow publishes. From then on any push from the checkout leaves a marker and fails.
-async function trustedFixture(t, { catalog = false, repositories = [], added = false, prepared = true } = {}) {
+// A trusted run (--trusted-publishing) gets the stand-in as its ID-token endpoint and its registry, so npm's OIDC
+// exchange reaches it; `refused` names the packages whose trusted publisher it refuses.
+async function trustedFixture(t, { catalog = false, repositories = [], added = false, prepared = true, refused = [] } = {}) {
   const f = await publicationFixture(t, "jskit");
+  const exchange = await startExchangeServer(t, f.directory, refused);
+  f.oidcRequests = exchange.requests;
+  const run = f.run;
+  f.run = (args, env = {}, cwd) => run(args.includes("--trusted-publishing") ? [...args, "--registry", exchange.origin] : args,
+    { ACTIONS_ID_TOKEN_REQUEST_URL: `${exchange.origin}/id-token`, ...env }, cwd);
   if (catalog) await f.addPackage("@jskit-ai/jskit-catalog", { files: ["catalog", "scripts"] });
   await publishFixtureBaseline(f);
   if (added) await f.addPackage("@jskit-ai/c");
@@ -72,6 +108,9 @@ test("publish --trusted-publishing uploads the release main holds with provenanc
   // npm authenticates each upload with the job's OIDC identity: no token file, no token in its environment, no whoami.
   assert.deepEqual(made.filter(call => call.args.includes("--userconfig") || call.config || call.authEnv).map(call => call.args.join(" ")), []);
   assert.equal(made.some(call => call.args[0] === "whoami"), false);
+  // Before uploading, npm's OIDC exchange confirmed this job may publish each package it uploads.
+  assert.deepEqual((await f.oidcRequests()).map(request => request.path).filter(line => line.includes("/exchange/")).sort(),
+    ["@jskit-ai%2fa", "@jskit-ai%2fb"].map(name => `/-/npm/v1/oidc/token/exchange/package/${name}`));
   assert.equal(f.head(), head, "nothing was bumped or committed");
   assert.equal(f.git("status", "--porcelain").toString(), "");
   assert.equal(existsSync(f.pushMarker), false, "nothing was pushed");
@@ -122,6 +161,21 @@ test("publish --trusted-publishing refuses, before any upload, a package whose r
   assert.deepEqual(uploads(await f.calls()), []);
 });
 
+test("publish --trusted-publishing refuses the whole run before any upload, naming each package whose trusted publisher npm refuses this job", async t => {
+  const f = await trustedFixture(t, { catalog: true, refused: ["@jskit-ai/b", "@jskit-ai/jskit-catalog"] });
+  const result = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /npm would not let this workflow publish 2 of the 3 packages this release uploads, so nothing was uploaded:\n- @jskit-ai\/b \(404 No trusted publisher configuration matches @jskit-ai\/b\): recreate its trusted publisher on npmjs\.com\n- @jskit-ai\/jskit-catalog \(404 No trusted publisher configuration matches @jskit-ai\/jskit-catalog\): recreate its trusted publisher on npmjs\.com\n/u);
+  assert.deepEqual(uploads(await f.calls()), []);
+  // One ID token, for the registry's audience, then npm's own exchange for every package the release would upload.
+  const requests = await f.oidcRequests();
+  assert.equal(`${requests[0].method} ${requests[0].path}`, "GET /id-token");
+  assert.deepEqual(requests.slice(1).map(request => `${request.method} ${request.path}`).sort(),
+    ["@jskit-ai%2fa", "@jskit-ai%2fb", "@jskit-ai%2fjskit-catalog"].map(name => `POST /-/npm/v1/oidc/token/exchange/package/${name}`));
+  assert.equal(requests[0].audience, "npm:127.0.0.1");
+  assert.ok(requests.slice(1).every(request => request.authorization === "Bearer github-oidc-id-token"));
+});
+
 test("publish --trusted-publishing refuses, before any upload, a package npm has never had", async t => {
   const f = await trustedFixture(t, { added: true });
   const result = f.run(["publish", "--trusted-publishing"], OIDC);
@@ -150,7 +204,9 @@ test("publish --trusted-publishing uploads the catalog under latest only once np
   assert.deepEqual(registry["#tags"]["@jskit-ai/jskit-catalog"], { latest: "1.0.1" });
 });
 
-test("publish --trusted-publishing refuses, naming the command, a catalog a token publish left under next", async t => {
+// Its own timeout, about its sibling's above (two whole publish runs, a token one then a trusted one): 10.0 s and 11.9 s
+// on a Vibe64 test machine (v64tests-1, 12 CPUs, 17 Dec 2026), past jskit test's 10 s.
+test("publish --trusted-publishing refuses, naming the command, a catalog a token publish left under next", { timeout: 20_000 }, async t => {
   const f = await trustedFixture(t, { catalog: true });
   // A maintainer's token publish whose wait for npm failed: the catalog is up under next, latest still on 1.0.0.
   const local = f.run(["publish"], { JSKIT_RELEASE_RETRY_DELAY_MS: "0", JSKIT_RELEASE_SERVE_ATTEMPTS: "1", RELEASE_TEST_HIDE_VERSION: "1.0.1" });

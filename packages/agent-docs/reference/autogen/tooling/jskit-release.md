@@ -100,6 +100,8 @@ Local functions
 - `assertTrustedPublishingEnvironment(repoRoot, env = process.env)`
 - `manifestRepository(packageJson)`
 - `assertTrustedRepository(records, repoRoot, env = process.env)`
+- `requestJson(url, init)`
+- `assertTrustedPublishers(names, registry, env = process.env)`
 - `assertCiGreen(repoRoot, { override = "" } = {})`
 - `git(repoRoot, args)`
 - `commitAll(repoRoot, message)`

@@ -77,7 +77,11 @@ is up. The catalog goes up under npm's `next` dist-tag with them, and `latest`
 moves to it once npm serves every version it pins as latest, so `jskit update`
 never installs a catalog whose versions npm does not serve yet; a rerun after a
 failed wait uploads nothing and moves it. A retry checks npm again and needs no
-release-resume state. Dry runs
+release-resume state. `--trusted-publishing` (the publish workflow) uploads
+through the job's GitHub Actions OIDC identity with provenance, and before any
+upload makes npm's OIDC exchange for every package it would upload, which
+uploads nothing; when npm refuses one, the whole run is refused, naming each such
+package and its fix (recreate its trusted publisher on npmjs.com). Dry runs
 report the same plan without writing, pushing or uploading. Registry
 verification is a separate network-dependent operation. `release` verifies and
 then runs `npm-publish`. `jskit-release pin --from <repoDir>...` lets consuming

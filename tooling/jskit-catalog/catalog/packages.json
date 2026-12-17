@@ -1785,7 +1785,7 @@
         "dependencies": {
           "@jskit-ai/resource-core": "0.1.248",
           "@jskit-ai/resource-crud-core": "0.1.251",
-          "json-rest-api": "3.4.0",
+          "json-rest-api": "3.5.0",
           "json-rest-schema": "^1.0.20"
         },
         "peerDependencies": {
@@ -3003,7 +3003,7 @@
         "dependencies": {
           "@jskit-ai/resource-core": "0.1.248",
           "@jskit-ai/resource-crud-core": "0.1.251",
-          "json-rest-api": "3.4.0"
+          "json-rest-api": "3.5.0"
         },
         "peerDependencies": {
           "@jskit-ai/database-runtime": "0.1.319",

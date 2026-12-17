@@ -118,7 +118,7 @@ export function hideDatabaseError(error) {
 
 /**
  * The HTTP status an error answers a client with: json-rest-api's refusals, which carry no status, by their code
- * (REST_API_VALIDATION a 422, a REST_API_RESOURCE by its subtype, a missing one a 404), any other error by its own
+ * (REST_API_VALIDATION a 422, a REST_API_RESOURCE by its subtype, a missing one a 404, a unique field's clash a 409), any other error by its own
  * status when that is 400 to 599, else 500. The HTTP error handler answers with it, and so does anything else that
  * tells a client of a refusal, such as the assistant's tool results.
  * @param {any} error
@@ -136,7 +136,10 @@ export function resolveApiErrorStatus(error) {
         case "conflict": return 409;
         default: return 400;
       }
+    // A stale version, or a unique field's value another record holds (json-rest-api's AnyAPI storage), as
+    // json-rest-api's own HTTP transport answers it.
     case "REST_API_VERSION_CONFLICT":
+    case "REST_API_UNIQUE_VIOLATION":
       return 409;
     case "REST_API_PRECONDITION_FAILED":
       return 412;

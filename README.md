@@ -253,6 +253,13 @@ baselines, passed on it.
   exactly, since npm rejects its provenance, and a package npm has never had,
   since trusted publishing cannot create a package: publish its first version
   from a maintainer's machine, then add its trusted publisher;
+- refuses the whole run, before any upload, when npm would not let this job
+  publish one of the packages it uploads: it asks GitHub for the job's OIDC
+  token and makes, for each package, the exchange `npm publish` makes for it
+  (`POST <registry>/-/npm/v1/oidc/token/exchange/package/<name>`), which
+  uploads nothing. Each package npm refuses is named with its fix: recreate its
+  trusted publisher on npmjs.com (an expired one makes `npm publish` fail with
+  `ENEEDAUTH` after earlier packages were uploaded);
 - moves no dist-tag: it uploads the catalog under `latest` once npm serves every
   version the catalog pins as latest, and a rerun uploads it when that wait
   failed. A catalog a token publish left under `next` is refused, naming the
@@ -266,7 +273,8 @@ allowed; once a package's first trusted publish succeeds, its Publishing access
 becomes "Require two-factor authentication and disallow tokens". A newly
 created trusted publisher must complete a publish within 48 hours or it expires,
 so add them for the packages a release will publish (its dry run lists them)
-just before starting the workflow.
+just before starting the workflow; the publish refuses, naming them, any whose
+trusted publisher npm no longer accepts.
 
 After a JSKIT release, the repositories built on JSKIT move their pins only
 through their maintainers' pin-run command, which runs `jskit-release pin` and

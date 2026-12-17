@@ -98,6 +98,27 @@ test("an AnyAPI write from ./server/anyapi joins the transaction a handle opened
   assert.deepEqual(await knex("notes").pluck("title"), ["kept"]);
 });
 
+// json-rest-api 3.5.0 enforces an AnyAPI resource's unique fields: a clash fails with REST_API_UNIQUE_VIOLATION (wrapped
+// in the write's error, its code copied), which the kernel answers as json-rest-api's own HTTP transport does, a 409.
+test("an AnyAPI unique-field clash is refused as a 409 naming its field, never a 500", async (t) => {
+  const { AnyapiRegistry, JsonRestApi: AnyapiRestApi, RestApiAnyapiKnexPlugin, RestApiPlugin, ensureAnyApiSchema } =
+    await import("@jskit-ai/resource-runtime/server/anyapi");
+  const { resolveApiErrorStatus } = await import("@jskit-ai/kernel/server/runtime/errors");
+  const knex = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
+  t.after(() => knex.destroy());
+  await ensureAnyApiSchema(knex);
+  const api = new AnyapiRestApi({ name: "records" });
+  await api.use(RestApiPlugin, { format: "plain", returning: "full" });
+  await api.use(RestApiAnyapiKnexPlugin, { knex, registry: new AnyapiRegistry({ knex }), ownsKnex: false });
+  await api.addResource("accounts", { schema: { email: { type: "string", unique: true } } });
+
+  await api.resources.accounts.post({ data: { email: "ada@example.com" } });
+  const clash = await api.resources.accounts.post({ data: { email: "ada@example.com" } }).catch((error) => error);
+  assert.equal(clash.code, "REST_API_UNIQUE_VIOLATION", clash.stack);
+  assert.equal(clash.details.field, "email");
+  assert.equal(resolveApiErrorStatus(clash), 409);
+});
+
 test("standalone resources on a server's Knex client never own a table one of the server's features owns", async (t) => {
   const { createStandaloneResources } = await import("../src/server/index.js");
   const knex = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });

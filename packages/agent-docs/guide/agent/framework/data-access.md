@@ -2197,6 +2197,28 @@ and beside a second copy it fails with "transaction must be an active
 transaction from api.transaction". `npm run jskit:update` then moves the one
 copy with the catalog.
 
+An AnyAPI field declared `unique` (`unique: true`, or `{ scope, ignoreCase,
+liveWhenNull }`; at most 5 per resource) refuses a value another live record of
+the same tenant's resource holds, with json-rest-api's
+`RestApiUniqueViolationError` (code `REST_API_UNIQUE_VIOLATION`, the field in
+`details.field`; inside a write it arrives wrapped, its code copied, so test
+the code rather than `instanceof`). JSKIT answers it with a 409 and
+json-rest-api's own message, as json-rest-api's HTTP transport does. Run
+`ensureAnyApiSchema` from a migration before the application runs this
+json-rest-api: it adds the unique-key columns, their indexes, the
+`any_unique_keys` table and the triggers that fill them (with binary logging
+on, MySQL may need `log_bin_trust_function_creators` or the `TRIGGER`
+privilege), and gives existing tables the new indexed slots (20 string, 10
+number and 5 date). A `unique: true` declared before, which stored nothing, is
+enforced from the next start, and a resource whose live records already share
+such a value refuses to register, naming it. A declaration that adds or drops
+`indexed` on a stored field is refused at registration (rule
+`indexed_change`): copy the field into a new indexed one with `migrateField`.
+json-rest-api's guide, "AnyAPI unique fields" in its schema and migrations
+chapter, holds the rest. A table resource's unique index is unchanged: a clash
+there is a database error answered as a 500 unless the feature catches it and
+throws a `ConflictError`.
+
 `jskit check` also fails:
 
 - a table with two table resources;

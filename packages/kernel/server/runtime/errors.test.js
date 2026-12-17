@@ -109,6 +109,7 @@ test("resolveApiErrorStatus answers json-rest-api's refusals by their code and a
     [rest("REST_API_RESOURCE", { subtype: "conflict" }), 409],
     [rest("REST_API_RESOURCE"), 400],
     [rest("REST_API_VERSION_CONFLICT"), 409],
+    [rest("REST_API_UNIQUE_VIOLATION", { subtype: "conflict" }), 409],
     [rest("REST_API_PRECONDITION_FAILED"), 412],
     [rest("REST_API_FIELDSET_INVALID"), 400],
     [rest("REST_API_INCLUDE_INVALID"), 400],
