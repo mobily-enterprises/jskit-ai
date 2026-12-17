@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
 import { isDuplicateEntryError, retryLostInsertRace } from "@jskit-ai/database-runtime/shared";
+import { hideDatabaseError, resolveApiErrorStatus } from "@jskit-ai/kernel/server/runtime/errors";
 import { createPackageTestKnex, createTestResourceRuntime } from "../src/test/index.js";
 
 // SQLite in memory, or on a DB_CLIENT=pg or mysql2 run a schema or database of its own (see createPackageTestKnex).
@@ -62,4 +63,19 @@ test("retryLostInsertRace runs a transaction whose insert lost a unique race onc
   }))), (error) => isDuplicateEntryError(error));
   assert.equal(runs, 1);
   assert.deepEqual(await knex("requests").pluck("amount"), [5]);
+});
+
+test("a duplicate key, of a unique index or the primary key, is answered as a 409 naming no value, never a hidden 500", async (t) => {
+  const { knex, requests } = await createRequestFixture(t);
+  const options = { context: WORKSPACE_A };
+  const created = await requests.create({ requestKey: "secret-key", amount: 5 }, options);
+  const unique = await requests.create({ requestKey: "secret-key", amount: 9 }, options).catch((error) => error);
+  const primary = await knex("requests").insert({ id: created.id, workspace_id: 1, request_key: "other", amount: 1 }).catch((error) => error);
+  for (const [name, thrown] of [["unique index", unique], ["primary key", primary]]) {
+    assert.ok(isDuplicateEntryError(thrown), `${name}: ${thrown?.stack}`);
+    const shown = hideDatabaseError(thrown);
+    assert.equal(resolveApiErrorStatus(shown), 409, `${name}: ${thrown.code}`);
+    assert.equal(shown.code, "kernel.database.duplicateValue", name);
+    assert.doesNotMatch(JSON.stringify({ message: shown.message, details: shown.details }), /secret-key|requests/u, name);
+  }
 });

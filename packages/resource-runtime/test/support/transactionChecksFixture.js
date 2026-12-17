@@ -190,6 +190,16 @@ async function createTables(knex) {
   await knex.schema.alterTable("modules", (table) => {
     table.foreign("current_version_id").references("id").inTable("module_versions");
   });
+}
+
+// Empties the tables (the links between forms and modules and their versions first) and adds the users and their
+// memberships again: each test starts from the same rows in the tables the file created once.
+async function resetRows(knex) {
+  await knex("forms").update({ current_version_id: null });
+  await knex("modules").update({ current_version_id: null });
+  for (const table of ["module_versions", "modules", "form_versions", "forms", "drafts", "memberships", "users"]) {
+    await knex(table).delete();
+  }
   await knex("users").insert(USERS.map(({ id, name }) => ({ id, name })));
   await knex("memberships").insert(USERS.flatMap(({ id, workspaces }) => workspaces.map((workspace) => ({ workspace_id: workspace, user_id: id }))));
   // PostgreSQL's sequence does not follow ids inserted by hand.
@@ -202,8 +212,9 @@ async function createTables(knex) {
  * The tables, their users and memberships, and the handles of one feature that owns them all.
  * @param {import("knex").Knex} knex
  */
+// The handles over the tables createTables made, on the users' rows alone.
 async function moduleFixture(knex) {
-  await createTables(knex);
+  await resetRows(knex);
   const runtime = await createTestResourceRuntime({ knex });
   const handles = await runtime.own("modules.feature", [
     { resource: userResource, rowPolicy: workspaceMembers },
@@ -240,4 +251,4 @@ async function installModule(handles, tx, { name, author, publisher }) {
   return Object.freeze({ formId: form.id, formVersionId: formVersion.id, moduleId: module.id, moduleVersionId: moduleVersion.id });
 }
 
-export { USERS, USER_EIGHT, USER_SEVEN, WORKSPACE_ONE, WORKSPACE_TWO, installModule, moduleFixture };
+export { USERS, USER_EIGHT, USER_SEVEN, WORKSPACE_ONE, WORKSPACE_TWO, createTables, installModule, moduleFixture };

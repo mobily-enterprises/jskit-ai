@@ -275,8 +275,8 @@ if(args[0]==='view'){
 `, { mode: 0o755 });
 }
 
-// The template a publisher's fixtures copy, made once per test process. A file calls it from `before`, so making it
-// (seconds: JSKIT's generators run on it) falls outside its first test's time limit.
+// The template a publisher's fixtures copy, made once per test process. A file awaits it as it loads, so making it
+// (seconds: JSKIT's generators run on it) falls outside every test's time limit.
 function publicationTemplate(publisher = "file-linked") {
   return fixtureTemplate(`publication:${publisher}`, directory => makePublicationTemplate(publisher, directory));
 }

@@ -36,13 +36,12 @@ function refusedLink(type, id) {
 }
 
 /**
- * @param {(t: import("node:test").TestContext, suffix: string) => Promise<import("knex").Knex>} connect
- *   The test's own empty database; `suffix` names it where the database needs a name.
+ * @param {() => import("knex").Knex} connect The file's database, holding the tables createTables made.
  */
 function transactionChecksCases(connect) {
   return [
-    ["a transaction installing 32 modules checks the users they name once, and each module's new rows as often as one module's", async (t) => {
-      const knex = await connect(t, "tc_counts");
+    ["a transaction installing 32 modules checks the users they name once, and each module's new rows as often as one module's", async () => {
+      const knex = connect();
       const { handles } = await moduleFixture(knex);
       let installed = 0;
       const install = async (modules, { transactionEach = false } = {}) => {
@@ -80,8 +79,8 @@ function transactionChecksCases(connect) {
       assert.equal(many.statements - fixed, 32 * (one.statements - fixed), counts);
     }],
 
-    ["a transaction checks a row again once it removes the row, moves it out of the caller's scope or changes what hides it", async (t) => {
-      const knex = await connect(t, "tc_changes");
+    ["a transaction checks a row again once it removes the row, moves it out of the caller's scope or changes what hides it", async () => {
+      const knex = connect();
       const { handles } = await moduleFixture(knex);
       const { drafts, formVersions, forms, memberships } = handles;
       // User 8 leaves workspace 1 after a form named them.
@@ -111,8 +110,8 @@ function transactionChecksCases(connect) {
       assert.deepEqual(await knex("forms").select("name"), []);
     }],
 
-    ["a check made for one workspace or user never answers another's in the same transaction", async (t) => {
-      const knex = await connect(t, "tc_scopes");
+    ["a check made for one workspace or user never answers another's in the same transaction", async () => {
+      const knex = connect();
       const { handles } = await moduleFixture(knex);
       const { drafts, forms } = handles;
       // User 7 is a member of workspace 1 only.
@@ -129,8 +128,8 @@ function transactionChecksCases(connect) {
       assert.deepEqual(await knex("forms").select("name"), []);
     }],
 
-    ["each transaction checks again what an earlier one checked, whether it rolled back or committed", async (t) => {
-      const knex = await connect(t, "tc_next");
+    ["each transaction checks again what an earlier one checked, whether it rolled back or committed", async () => {
+      const knex = connect();
       const { handles } = await moduleFixture(knex);
       const { forms } = handles;
       const rollBack = new Error("roll back");
@@ -148,8 +147,8 @@ function transactionChecksCases(connect) {
       assert.deepEqual((await knex("forms").select("name")).map(({ name }) => name), ["b"]);
     }],
 
-    ["every link refused before is refused in a transaction that checked other rows of the table: another workspace's user, a missing row, another user's draft", async (t) => {
-      const knex = await connect(t, "tc_refusals");
+    ["every link refused before is refused in a transaction that checked other rows of the table: another workspace's user, a missing row, another user's draft", async () => {
+      const knex = connect();
       const { handles } = await moduleFixture(knex);
       const { drafts, forms } = handles;
       const mine = await drafts.create({ title: "mine" }, { context: USER_SEVEN });

@@ -69,6 +69,10 @@ export function isAppError(error) {
 // "Record has changed since last read"), a serialization failure, a locked SQLite database.
 const CONCURRENCY_CODES = new Set(["ER_CHECKREAD", "ER_LOCK_DEADLOCK", "ER_LOCK_WAIT_TIMEOUT", "40001", "40P01", "55P03", "SQLITE_BUSY"]);
 const CONCURRENCY_ERRNOS = new Set([1020, 1205, 1213]);
+// A duplicate key, of a unique index or the primary key: another record already holds the value. PostgreSQL's
+// unique_violation, MySQL's and MariaDB's ER_DUP_ENTRY (errno 1062), better-sqlite3's unique and primary key codes.
+const DUPLICATE_CODES = new Set(["23505", "ER_DUP_ENTRY", "SQLITE_CONSTRAINT_UNIQUE", "SQLITE_CONSTRAINT_PRIMARYKEY"]);
+const DUPLICATE_ERRNO = 1062;
 
 // A database driver's own error: MySQL's and MariaDB's (sqlMessage, sqlState, sql, ER_ codes), Postgres's (severity
 // and routine) and SQLite's (SQLITE_ codes).
@@ -95,7 +99,8 @@ function findDatabaseError(error) {
  * What a client may be told of an error. A database error, thrown as it is or as the cause of a wrapper that copies
  * its message and code (json-rest-api's RestApiWriteError), carries the statement, its values and the driver's codes,
  * which belong in the server log only: it is answered by a stand-in, a 409 ConflictError coded kernel.database.concurrentWrite
- * when the database refused the transaction for a concurrent one, so the request can be sent again, else a 500
+ * when the database refused the transaction for a concurrent one, so the request can be sent again, a 409 ConflictError
+ * coded kernel.database.duplicateValue for a duplicate key (a unique index or the primary key), else a 500
  * AppError coded internal_server_error, with the wrapper's transactionOutcome. Any other error, and an AppError whatever its cause, comes back
  * unchanged.
  * @param {any} error
@@ -106,10 +111,12 @@ export function hideDatabaseError(error) {
   if (!found) {
     return error;
   }
-  const conflict = CONCURRENCY_CODES.has(String(found.code ?? "").toUpperCase()) || CONCURRENCY_ERRNOS.has(Number(found.errno));
-  const shown = conflict
+  const code = String(found.code ?? "").toUpperCase();
+  const shown = CONCURRENCY_CODES.has(code) || CONCURRENCY_ERRNOS.has(Number(found.errno))
     ? new ConflictError("Another request changed the same data at the same time. Try again.", { code: "kernel.database.concurrentWrite" })
-    : new AppError(500, "Internal server error.", { code: "internal_server_error" });
+    : DUPLICATE_CODES.has(code) || Number(found.errno) === DUPLICATE_ERRNO
+      ? new ConflictError("Another record already holds this value.", { code: "kernel.database.duplicateValue" })
+      : new AppError(500, "Internal server error.", { code: "internal_server_error" });
   if (error.transactionOutcome !== undefined) {
     shown.transactionOutcome = error.transactionOutcome;
   }

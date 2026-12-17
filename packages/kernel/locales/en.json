@@ -23,7 +23,8 @@
     },
     "kernel": {
       "database": {
-        "concurrentWrite": "Another request changed the same data at the same time. Try again."
+        "concurrentWrite": "Another request changed the same data at the same time. Try again.",
+        "duplicateValue": "Another record already holds this value."
       },
       "http": {
         "rateLimited": "Too many requests. Try again in {count} second. | Too many requests. Try again in {count} seconds."

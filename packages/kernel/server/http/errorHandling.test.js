@@ -377,7 +377,8 @@ test("a database error reaches a client only as a generic answer, and its detail
   }
 });
 
-test("a database's refusal for a concurrent transaction answers 409 and any other database error 500", () => {
+test("a database's refusal for a concurrent transaction or a duplicate key answers 409 and any other database error 500", () => {
+  const DUPLICATE = "kernel.database.duplicateValue";
   const postgres = (code, detail) => Object.assign(new Error(`insert into "users" values ('secret-value') - ${detail}`), {
     code,
     severity: "ERROR",
@@ -390,19 +391,22 @@ test("a database's refusal for a concurrent transaction answers 409 and any othe
     [postgres("40P01", "deadlock detected"), 409],
     [postgres("40001", "could not serialize access"), 409],
     [Object.assign(new Error("UPDATE pets SET name = 'secret-value' - database is locked"), { code: "SQLITE_BUSY" }), 409],
-    // A duplicate key no code mapped to its own answer (as a ConflictError) is a failure of the server's.
-    [driverError({ code: "ER_DUP_ENTRY", errno: 1062, sqlMessage: "Duplicate entry 'secret-value' for key 'email'" }), 500],
-    [postgres("23505", "Key (email)=(secret-value) already exists."), 500],
-    [Object.assign(new Error("UNIQUE constraint failed: pets.name - 'secret-value'"), { code: "SQLITE_CONSTRAINT_UNIQUE" }), 500]
+    // A duplicate key, of a unique index or the primary key: another record holds the value.
+    [driverError({ code: "ER_DUP_ENTRY", errno: 1062, sqlMessage: "Duplicate entry 'secret-value' for key 'email'" }), 409, DUPLICATE],
+    [driverError({ code: "", errno: 1062, sqlMessage: "Duplicate entry 'secret-value' for key 'PRIMARY'" }), 409, DUPLICATE],
+    [postgres("23505", "Key (email)=(secret-value) already exists."), 409, DUPLICATE],
+    [Object.assign(new Error("UNIQUE constraint failed: pets.name - 'secret-value'"), { code: "SQLITE_CONSTRAINT_UNIQUE" }), 409, DUPLICATE],
+    [Object.assign(new Error("UNIQUE constraint failed: pets.id - 'secret-value'"), { code: "SQLITE_CONSTRAINT_PRIMARYKEY" }), 409, DUPLICATE],
+    [driverError({ code: "ER_NO_SUCH_TABLE", errno: 1146, sqlMessage: "Table 'secret-value' doesn't exist" }), 500]
   ];
-  for (const [cause, status] of cases) {
+  for (const [cause, status, code = status === 409 ? "kernel.database.concurrentWrite" : "internal_server_error"] of cases) {
     for (const thrown of [cause, writeErrorAround(cause)]) {
       const fastify = createFastifyStub();
       registerApiErrorHandler(fastify);
       const reply = createReplyStub();
       fastify.errorHandler(thrown, {}, reply);
       assert.equal(reply.statusCode, status, cause.code);
-      assert.equal(reply.payload.code, status === 409 ? "kernel.database.concurrentWrite" : "internal_server_error");
+      assert.equal(reply.payload.code, code, cause.code);
       assertNoDatabaseDetail(reply.payload);
       assert.equal(fastify.logged[0].fields.err, thrown);
     }

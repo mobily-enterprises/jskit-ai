@@ -1786,9 +1786,13 @@ thrown as it is or as a wrapper's cause, with a stand-in
 409 `kernel.database.concurrentWrite` when the database refused the transaction for a concurrent one
 (a deadlock or lock wait whose retries ran out, a row changed since the
 transaction's snapshot, a serialization failure), which the client may send
-again, else 500. To give a duplicate key or another database refusal its own
-answer, throw an `AppError` (a `ConflictError`) with the driver's error as its
-`cause`: an `AppError` keeps its answer whatever it wraps.
+again; 409 `kernel.database.duplicateValue` ("Another record already holds
+this value.") for a duplicate key, of a unique index or the primary key
+(PostgreSQL's `23505`, MySQL's and MariaDB's `ER_DUP_ENTRY`, SQLite's
+`SQLITE_CONSTRAINT_UNIQUE` and `SQLITE_CONSTRAINT_PRIMARYKEY`); else 500. To
+give a duplicate key or another database refusal an answer of its own, such as
+one naming the field, throw an `AppError` (a `ConflictError`) with the driver's
+error as its `cause`: an `AppError` keeps its answer whatever it wraps.
 
 ```js
 const allocate = (input, options) => repository.withTransaction(options, async (txOptions) => {
@@ -2215,9 +2219,8 @@ such a value refuses to register, naming it. A declaration that adds or drops
 `indexed` on a stored field is refused at registration (rule
 `indexed_change`): copy the field into a new indexed one with `migrateField`.
 json-rest-api's guide, "AnyAPI unique fields" in its schema and migrations
-chapter, holds the rest. A table resource's unique index is unchanged: a clash
-there is a database error answered as a 500 unless the feature catches it and
-throws a `ConflictError`.
+chapter, holds the rest. A table resource's unique index answers a clash with
+the 409 `kernel.database.duplicateValue` a duplicate key gets.
 
 `jskit check` also fails:
 

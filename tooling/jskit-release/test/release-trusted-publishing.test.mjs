@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { before } from "node:test";
+import test from "node:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -17,8 +17,9 @@ const REPOSITORY_URL = `git+https://github.com/${REPOSITORY}.git`;
 const OIDC = {
   NPM_TOKEN: "", NODE_AUTH_TOKEN: "", GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: REPOSITORY, ACTIONS_ID_TOKEN_REQUEST_TOKEN: "request-token"
 };
-// The fixture's template is made before the first test, outside its time limit.
-before(() => publicationTemplate("jskit"));
+// The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
+// to the first test).
+await publicationTemplate("jskit");
 
 const EXCHANGE_SERVER = fileURLToPath(new URL("./support/oidc-exchange-server.mjs", import.meta.url));
 
@@ -204,13 +205,16 @@ test("publish --trusted-publishing uploads the catalog under latest only once np
   assert.deepEqual(registry["#tags"]["@jskit-ai/jskit-catalog"], { latest: "1.0.1" });
 });
 
-// Its own timeout, about its sibling's above (two whole publish runs, a token one then a trusted one): 10.0 s and 11.9 s
-// on a Vibe64 test machine (v64tests-1, 12 CPUs, 17 Dec 2026), past jskit test's 10 s.
-test("publish --trusted-publishing refuses, naming the command, a catalog a token publish left under next", { timeout: 20_000 }, async t => {
+test("publish --trusted-publishing refuses, naming the command, a catalog a token publish left under next", async t => {
   const f = await trustedFixture(t, { catalog: true });
-  // A maintainer's token publish whose wait for npm failed: the catalog is up under next, latest still on 1.0.0.
-  const local = f.run(["publish"], { JSKIT_RELEASE_RETRY_DELAY_MS: "0", JSKIT_RELEASE_SERVE_ATTEMPTS: "1", RELEASE_TEST_HIDE_VERSION: "1.0.1" });
-  assert.equal(local.status, 1);
+  // What a maintainer's token publish leaves when its wait for npm failed (release-publication.test.mjs proves it): the
+  // release up, the catalog under next and latest still on 1.0.0. Written into the registry directly: running that
+  // publish here took 2.2 s of the test's 7.7 s, and up to 11.9 s in all on a busy test machine.
+  await f.publishedAll();
+  const registryFile = path.join(f.directory, "registry.json");
+  const registry = JSON.parse(await readFile(registryFile, "utf8"));
+  registry["#tags"]["@jskit-ai/jskit-catalog"] = { latest: "1.0.0", next: "1.0.1" };
+  await writeFile(registryFile, JSON.stringify(registry));
   const calls = (await f.calls()).length;
   const result = f.run(["publish", "--trusted-publishing"], { ...OIDC, JSKIT_RELEASE_RETRY_DELAY_MS: "0" });
   assert.equal(result.status, 1);
