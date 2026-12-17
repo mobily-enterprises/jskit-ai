@@ -334,7 +334,10 @@ test("a preparation's restores fill their tables on as many connections as they 
   } finally {
     await unlock();
   }
-  assert.match((await prepared).summary, /: stored snapshot, restore \d+ms of 30 table\(s\)$/u);
+  // The first preparation's four copies are left as a killed run leaves them: the second drops them and makes them
+  // again (8 tables each, the ledger's two included), and restores the designated database's six changed tables.
+  assert.match((await prepared).summary,
+    /: stored snapshot, restore \d+ms of 38 table\(s\); dropped 4 test database copy\(ies\) of \S+_fill$/u);
 });
 
 test("a test file's restore fills on its share of eight connections by the run's files at once, so they never fill on more together", {
