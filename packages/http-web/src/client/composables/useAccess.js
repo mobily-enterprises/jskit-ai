@@ -24,7 +24,9 @@ function asPermissionList(value) {
 
 /**
  * Permissions come only from the web placement context, which the shell fills
- * from its bootstrap. Until that context carries a `permissions` key, access is
+ * from its bootstrap. Until that context carries a `permissions` key, and while
+ * it says `permissionsPending: true` (the permissions it holds are another
+ * page's: a workspace page whose bootstrap has not answered yet), access is
  * awaiting placement permissions and reports them as unavailable.
  * @param {import("../types.js").AccessOptions} [options]
  */
@@ -41,7 +43,7 @@ function useAccess({
   const queryEnabled = computed(() => resolveEnabledRef(enabled) && accessRequired);
   const hasPlacementPermissions = computed(() => {
     const source = placementContext.value;
-    if (!source || typeof source !== "object") {
+    if (!source || typeof source !== "object" || source.permissionsPending === true) {
       return false;
     }
     return Object.hasOwn(source, "permissions");

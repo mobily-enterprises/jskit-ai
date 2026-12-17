@@ -54,6 +54,16 @@ test("useAccess awaits placement permissions until the context carries them", as
   assert.equal(access.permissionsUnavailableError.value, "Permissions are unavailable in placement context.");
 });
 
+// A workspace page whose bootstrap has not answered while the context holds another page's permissions: the context
+// says permissionsPending, and the permissions it holds are not the page's yet (issue #517).
+test("useAccess awaits placement permissions while the context says they are pending, whatever it holds", async () => {
+  const access = await renderAccess({ permissions: ["workspace.settings.view"], permissionsPending: true });
+
+  assert.deepEqual(access.permissions.value, []);
+  assert.equal(access.awaitingPlacementPermissions.value, true);
+  assert.equal(access.permissionsUnavailableError.value, "Permissions are unavailable in placement context.");
+});
+
 test("useAccess reports nothing when disabled", async () => {
   const access = await renderAccess({}, { enabled: false });
 

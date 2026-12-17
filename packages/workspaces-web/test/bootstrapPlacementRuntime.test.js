@@ -678,11 +678,14 @@ test("bootstrap placement runtime forgets a workspace's resolved status once the
   const workspaces = [{ id: "1", slug: "acme", name: "Workspace" }];
 
   await runtime.initialize();
+  // Opening the workspace, the context carries no permissions yet: that already reads as awaiting them.
+  assert.equal(Boolean(placementRuntime.getContext().permissionsPending), false);
   await runtime.applyBootstrapPayload({
     request: createBootstrapRequest("/w/acme/dashboard", "acme"),
     payload: { session, workspaces, permissions: ["workspace.settings.view"] }
   });
   assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), WORKSPACE_BOOTSTRAP_STATUS_RESOLVED);
+  assert.equal(Boolean(placementRuntime.getContext().permissionsPending), false);
 
   router.currentRoute.value.path = "/account/preferences";
   router.currentRoute.value.fullPath = "/account/preferences";
@@ -700,6 +703,8 @@ test("bootstrap placement runtime forgets a workspace's resolved status once the
   assert.deepEqual(waiting.permissions, []);
   assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), "");
   assert.equal(waiting.workspaceBootstrapStatuses?.acme, undefined);
+  // The permissions it holds are the account page's, so the context says they are pending: useAccess awaits acme's.
+  assert.equal(Boolean(placementRuntime.getContext().permissionsPending), true);
 
   await runtime.applyBootstrapPayload({
     request: createBootstrapRequest("/w/acme/dashboard", "acme"),
@@ -708,6 +713,34 @@ test("bootstrap placement runtime forgets a workspace's resolved status once the
   const answered = placementRuntime.getContext();
   assert.equal(runtime.getWorkspaceBootstrapStatus("acme"), WORKSPACE_BOOTSTRAP_STATUS_RESOLVED);
   assert.deepEqual(answered.permissions, ["workspace.settings.view"]);
+  assert.equal(Boolean(placementRuntime.getContext().permissionsPending), false);
+});
+
+test("bootstrap placement runtime stops waiting for a workspace's permissions once its bootstrap fails", async () => {
+  const placementRuntime = createPlacementRuntimeStub();
+  const router = createRouterStub("/w/acme/dashboard");
+  const runtime = createTestRuntime({ placementRuntime, router });
+  const session = { authenticated: true, userId: "1" };
+  const workspaces = [{ id: "1", slug: "acme", name: "Workspace" }, { id: "2", slug: "zen", name: "Zen" }];
+
+  await runtime.initialize();
+  await runtime.applyBootstrapPayload({
+    request: createBootstrapRequest("/w/acme/dashboard", "acme"),
+    payload: { session, workspaces, permissions: ["workspace.settings.view"] }
+  });
+  // A move to another workspace: the context holds acme's permissions, not zen's.
+  router.currentRoute.value.path = "/w/zen/dashboard";
+  router.currentRoute.value.fullPath = "/w/zen/dashboard";
+  router.emitAfterEach();
+  await flushTasks();
+  assert.equal(Boolean(placementRuntime.getContext().permissionsPending), true);
+
+  await runtime.handleBootstrapError({
+    request: createBootstrapRequest("/w/zen/dashboard", "zen"),
+    error: createErrorWithStatus(500, "Unavailable.")
+  });
+  // An answer that never brings zen's permissions ends the wait, so nothing waits forever.
+  assert.equal(Boolean(placementRuntime.getContext().permissionsPending), false);
 });
 
 // The person taps another page of the workspace before its bootstrap answer arrives. Before, the answer was dropped

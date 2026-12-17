@@ -114,6 +114,7 @@ function createBootstrapPlacementRuntime({
       } catch {}
     }
     routeGuards.enforceWorkspaceRouteForStatusUpdate(payload);
+    syncPermissionsPending();
   }
 
   // "resolved" says a workspace's permissions are in the context. Once the context holds another workspace or none (an
@@ -135,6 +136,26 @@ function createBootstrapPlacementRuntime({
         { source }
       );
     }
+  }
+
+  // The context says `permissionsPending: true` while the route is a workspace's whose bootstrap has not answered and
+  // the context holds another page's permissions (an account page's, another workspace's): useAccess then awaits the
+  // workspace's own instead of reading those (issue #517). Opening a workspace, the context has no permissions yet,
+  // which already reads as awaiting them. Any answer for the workspace, a refusal or an error included, sets its status
+  // and so ends the wait.
+  let permissionsPending = false;
+  function syncPermissionsPending() {
+    const routeWorkspaceSlug = normalizeLowerText(resolveRouteState(placementRuntime, router).workspaceSlug);
+    const context = placementRuntime.getContext() || {};
+    const pending = Boolean(routeWorkspaceSlug) &&
+      Object.hasOwn(context, "permissions") &&
+      normalizeLowerText(context.workspace?.slug) !== routeWorkspaceSlug &&
+      !getWorkspaceBootstrapStatus(routeWorkspaceSlug);
+    if (pending === permissionsPending) {
+      return;
+    }
+    permissionsPending = pending;
+    placementRuntime.setContext({ permissionsPending: pending }, { source: "workspaces-web.bootstrap-placement" });
   }
 
   function getWorkspaceBootstrapStatus(workspaceSlug = "") {
@@ -177,6 +198,7 @@ function createBootstrapPlacementRuntime({
         source
       }
     );
+    syncPermissionsPending();
     routeGuards.enforceSurfaceAccessForCurrentRoute();
   }
 
@@ -195,6 +217,7 @@ function createBootstrapPlacementRuntime({
         source
       }
     );
+    syncPermissionsPending();
     routeGuards.enforceSurfaceAccessForCurrentRoute();
     applyWorkspaceColorFromPlacementContext("clear");
   }
@@ -442,6 +465,7 @@ function createBootstrapPlacementRuntime({
       routeGuards.enforceSurfaceAccessForCurrentRoute();
       applyWorkspaceColorFromPlacementContext("route");
       enforceCurrentWorkspaceStatus();
+      syncPermissionsPending();
       const nextWorkspaceSlug = resolveRouteState(placementRuntime, router).workspaceSlug;
       if (nextWorkspaceSlug === lastRouteWorkspaceSlug) {
         return;

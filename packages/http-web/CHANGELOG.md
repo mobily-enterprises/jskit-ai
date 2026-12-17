@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `useAccess` also awaits placement permissions (`awaitingPlacementPermissions` true, `permissions` empty, `permissionsUnavailableError` set) while the placement context says `permissionsPending: true`: the permissions it holds are another page's. workspaces-web says so on a workspace page whose bootstrap has not answered while the context holds an account page's or another workspace's permissions, which `useAccess` read as that workspace's (#517).
 - `signedUrls(paths, { ttl })` signs many server paths in one request per 100 (`POST /api/session/links`) and answers a `Map` of each path's link.
 - `useUnsavedEdits` registers its form with `@jskit-ai/kernel/client`'s `registerUnsavedEdits` while its scope lives, so `pageHasUnsavedEdits()` is true while any form on the page holds unsaved edits.
 - The CRUD delete dialog's text sits 16dp under its headline, as a Material 3 dialog's does: it sat 48px under, the card text's own top padding and the paragraph's top margin (the browser's 1em, which Vuetify 4 does not reset) added to the headline's 16dp. The delete dialog's baselines (`tooling/material-baselines/http-web/crud-delete-dialog-*`) are accepted again for the shorter card, and `crudScreensMaterialBaselines.browser.test.js` measures the gap (#504).
