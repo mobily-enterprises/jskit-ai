@@ -18,7 +18,7 @@
   "dependencies": {
     "@jskit-ai/resource-core": "0.1.249",
     "@jskit-ai/resource-crud-core": "0.1.252",
-    "json-rest-api": "3.5.0"
+    "json-rest-api": "3.6.0"
   },
   "description": "The resource runtime: features own their tables through it and read and write them with scoped handles on json-rest-api.",
   "repository": {
@@ -59,7 +59,7 @@
           },
           {
             "subpath": "./server/anyapi",
-            "summary": "json-rest-api's AnyAPI storage for tables an application defines while it runs, which no table resource describes: AnyapiRegistry, JsonRestApi, RestApiAnyapiKnexPlugin, RestApiPlugin, RowPolicyPlugin and ensureAnyApiSchema, the json-rest-api copy's own objects that the runtime's handles run on, so the application's AnyAPI writes join a handle's transaction (txOptions.trx) and the application declares no json-rest-api of its own."
+            "summary": "json-rest-api's AnyAPI storage for tables an application defines while it runs, which no table resource describes: AnyapiRegistry, JsonRestApi, RestApiAnyapiKnexPlugin, RestApiPlugin, RowPolicyPlugin, ensureAnyApiSchema and moveAnyApiFieldSlot, the json-rest-api copy's own objects that the runtime's handles run on, so the application's AnyAPI writes join a handle's transaction (txOptions.trx) and the application declares no json-rest-api of its own."
           },
           {
             "subpath": "./server/types",

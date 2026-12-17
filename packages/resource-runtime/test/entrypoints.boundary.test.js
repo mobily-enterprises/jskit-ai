@@ -52,7 +52,8 @@ const ANYAPI_EXPORTS = Object.freeze([
   "RestApiAnyapiKnexPlugin",
   "RestApiPlugin",
   "RowPolicyPlugin",
-  "ensureAnyApiSchema"
+  "ensureAnyApiSchema",
+  "moveAnyApiFieldSlot"
 ]);
 
 test("./server/anyapi exports json-rest-api's own AnyAPI objects, those and no others", async () => {

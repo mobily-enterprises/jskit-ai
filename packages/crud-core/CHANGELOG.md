@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Depends on json-rest-api 3.6.0 exactly (from 3.5.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).
 - Depends on json-rest-api 3.5.0 exactly (from 3.4.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).
 - Depends on json-rest-api 3.4.0 exactly (from 3.3.5), the version resource-runtime takes: it adds `distinctValues`, which resource-runtime's handles expose (details in `@jskit-ai/resource-runtime`'s changelog). No crud-core code changes.
 - Tests prove a CRUD list's `like` search answers the same rows whatever their case through the generated list action (`crud.<namespace>.list` with `{ q, limit }`) and its HTTP list (`filter[q]`), with `%` and `_` matched as written, on a column made case-sensitive as PostgreSQL's is: `test/listSearchCase.test.js` on the run's database and `test/listSearchCase.postgres.test.js` on PostgreSQL. The fix is `@jskit-ai/resource-runtime`'s (its changelog); no crud-core code changes.

@@ -2190,7 +2190,7 @@ Tables the application's people define while it runs, which no table resource
 describes, can live in json-rest-api's AnyAPI storage, built in such an
 infrastructure module from `@jskit-ai/resource-runtime/server/anyapi`:
 `AnyapiRegistry`, `JsonRestApi`, `RestApiAnyapiKnexPlugin`, `RestApiPlugin`,
-`RowPolicyPlugin` and `ensureAnyApiSchema`, the very objects of the
+`RowPolicyPlugin`, `ensureAnyApiSchema` and `moveAnyApiFieldSlot`, the very objects of the
 json-rest-api copy the runtime's handles run on. Import them from there and
 declare no json-rest-api in the application: json-rest-api knows the
 transactions `api.transaction` opened by identity, so an AnyAPI write given a
@@ -2215,9 +2215,19 @@ number and 5 date). A `unique: true` declared before, which stored nothing, is
 enforced from the next start, and a resource whose live records already share
 such a value refuses to register, naming it. A declaration that adds or drops
 `indexed` on a stored field is refused at registration (rule
-`indexed_change`): copy the field into a new indexed one with `migrateField`.
-json-rest-api's guide, "AnyAPI unique fields" in its schema and migrations
-chapter, holds the rest. A table resource's unique index answers a clash with
+`indexed_change`): move it first, from a migration, with
+`moveAnyApiFieldSlot(knex, { tenant, resource, field, indexed })`, which
+copies its values into a free slot of the other kind in one transaction (a
+`belongsTo` field is refused: its slot is always indexed; a string field that
+holds another record's id moves like any other). The database then refuses
+writes to the old slot (`any_moved_slots`), so a server still holding the old
+definition fails such a write with an error starting `AnyAPI slot moved`
+rather than losing it. JSKIT never runs `ensureAnyApiSchema` itself, and a
+migration runs once: an application whose earlier migration ran it adds a new
+migration that runs it again whenever json-rest-api's AnyAPI schema changes,
+so its existing tables gain what the new version needs (`any_moved_slots` and
+the updated trigger since json-rest-api 3.6.0). json-rest-api's guide, its
+schema and migrations chapter, holds the rest. A table resource's unique index answers a clash with
 the 409 `kernel.database.duplicateValue` a duplicate key gets.
 
 `jskit check` also fails:

@@ -8,5 +8,6 @@ export {
   RestApiAnyapiKnexPlugin,
   RestApiPlugin,
   RowPolicyPlugin,
-  ensureAnyApiSchema
+  ensureAnyApiSchema,
+  moveAnyApiFieldSlot
 } from "json-rest-api";

@@ -22,6 +22,7 @@ Exports
 - `RestApiPlugin`
 - `RowPolicyPlugin`
 - `ensureAnyApiSchema`
+- `moveAnyApiFieldSlot`
 
 ### `src/server/changeHorizon.js`
 Exports
