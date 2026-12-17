@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Depends on json-rest-api 3.7.0 exactly (from 3.6.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).
 - Depends on json-rest-api 3.6.0 exactly (from 3.5.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).
 - Depends on json-rest-api 3.5.0 exactly (from 3.4.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).
 - Depends on json-rest-api 3.4.0 exactly (from 3.3.5), the version resource-runtime takes: it adds `distinctValues`, which resource-runtime's handles expose (details in `@jskit-ai/resource-runtime`'s changelog). No crud-core code changes.

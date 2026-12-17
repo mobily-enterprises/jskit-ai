@@ -2214,16 +2214,14 @@ such a value refuses to register, naming it. A declaration that adds or drops
 `indexed` on a stored field is refused at registration (rule
 `indexed_change`): move it first, from a migration, with
 `moveAnyApiFieldSlot(knex, { tenant, resource, field, indexed })`, which
-copies its values into a free slot of the other kind in one transaction (a
-`belongsTo` field is refused: its slot is always indexed; a string field that
-holds another record's id moves like any other). The database then refuses
-writes to the old slot (`any_moved_slots`), so a server still holding the old
-definition fails such a write with an error starting `AnyAPI slot moved`
-rather than losing it. JSKIT never runs `ensureAnyApiSchema` itself, and a
-migration runs once: an application whose earlier migration ran it adds a new
-migration that runs it again whenever json-rest-api's AnyAPI schema changes,
-so its existing tables gain what the new version needs (`any_moved_slots` and
-the updated trigger since json-rest-api 3.6.0). json-rest-api's guide, its
+moves its values into a free slot of the other kind in one transaction and
+empties the old one (a relationship field is refused: its slot is always
+indexed). Stop every server that writes the resource first: one whose cached
+definition predates the move still writes the old slot, and what it writes
+there is lost. JSKIT never runs `ensureAnyApiSchema` itself, and a migration
+runs once: an application whose earlier migration ran it adds a new migration
+that runs it again whenever json-rest-api's AnyAPI schema changes, so its
+existing tables gain what the new version needs. json-rest-api's guide, its
 schema and migrations chapter, holds the rest. A table resource's unique index answers a clash with
 the 409 `kernel.database.duplicateValue` a duplicate key gets.
 
