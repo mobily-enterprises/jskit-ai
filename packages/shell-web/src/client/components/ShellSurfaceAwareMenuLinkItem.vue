@@ -6,7 +6,7 @@ import {
 import ShellNavigationItem from "./ShellNavigationItem.vue";
 
 const props = defineProps(shellNavigationLinkProps);
-const { resolvedLabel, resolvedTarget, resolvedIcon } = useShellNavigationLink(props);
+const { resolvedBadge, resolvedLabel, resolvedTarget, resolvedIcon } = useShellNavigationLink(props);
 </script>
 
 <template>
@@ -16,6 +16,7 @@ const { resolvedLabel, resolvedTarget, resolvedIcon } = useShellNavigationLink(p
     :href="resolvedTarget.href"
     :same-origin="resolvedTarget.sameOrigin"
     :icon="resolvedIcon"
+    :badge="resolvedBadge"
     :disabled="props.disabled"
     :exact="props.exact"
   />

@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { useWebPlacementContext } from "../placement/index.js";
 import { resolveMenuLinkIcon } from "../lib/menuIcons.js";
 import { resolveMenuLinkHref } from "../support/menuLinkTarget.js";
+import { resolveNavigationBadge } from "../support/navigationBadge.js";
 import ShellNavigationItem from "./ShellNavigationItem.vue";
 import { useJskitText } from "../i18n.js";
 
@@ -25,6 +26,13 @@ const props = defineProps({
     type: String,
     default: ""
   },
+  // A count on the destination, Material 3's badge: { contextKey, label?, color? }. The placement context holds the
+  // count under contextKey and the app keeps it up to date; label words it for assistive technology ("12 urgent"), as
+  // `label` does; color is a theme colour role, error by default. Nothing shows at 0 or while the count is unknown.
+  badge: {
+    type: Object,
+    default: null
+  },
   disabled: {
     type: Boolean,
     default: false
@@ -36,8 +44,11 @@ const props = defineProps({
 });
 
 const { context: placementContext } = useWebPlacementContext();
-const { text } = useJskitText();
+const { t, text } = useJskitText();
 const resolvedLabel = computed(() => text(props.label));
+const resolvedBadge = computed(() =>
+  resolveNavigationBadge({ badge: props.badge, context: placementContext.value, label: resolvedLabel.value, t, text })
+);
 
 const resolvedTarget = computed(() => resolveMenuLinkHref(placementContext.value, props.to));
 
@@ -58,6 +69,7 @@ const resolvedIcon = computed(() =>
     :href="resolvedTarget.href"
     :same-origin="resolvedTarget.sameOrigin"
     :icon="resolvedIcon"
+    :badge="resolvedBadge"
     :disabled="props.disabled"
     :exact="props.exact"
   />

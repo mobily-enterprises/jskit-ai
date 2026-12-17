@@ -682,6 +682,10 @@ Local functions
 - `isRelativeMenuLinkTarget(target = "")`
 - `surfaceRequiresWorkspaceFromPlacementContext(contextValue = null, surfaceId = "")`
 
+### `src/client/support/navigationBadge.js`
+Exports
+- `resolveNavigationBadge({ badge, context, label, t, text })`
+
 ### `src/client/support/navigationLinkKeyboard.js`
 Exports
 - `activateShellNavigationLinkOnSpace(event)`

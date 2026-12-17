@@ -37,6 +37,12 @@ const props = defineProps({
     type: String,
     default: ""
   },
+  // The destination's count as resolveNavigationBadge resolves it ({ content, color, name }), or null for none: the rail
+  // draws it on the icon, the drawer as a trailing count, and its name is the link's accessible name.
+  badge: {
+    type: Object,
+    default: null
+  },
   disabled: {
     type: Boolean,
     default: false
@@ -82,11 +88,21 @@ const scope = rootScopeAttributes(getCurrentInstance());
       :active="active"
       :disabled="props.disabled"
       :ripple="false"
+      :aria-label="props.badge?.name"
       v-bind="{ ...scope, ...$attrs }"
       @keydown.space="activateShellNavigationLinkOnSpace"
     >
       <span class="shell-menu-link-item__indicator">
-        <v-icon v-if="displayIcon" :icon="displayIcon" />
+        <v-badge
+          v-if="displayIcon && props.badge"
+          class="shell-navigation-badge"
+          :content="props.badge.content"
+          :color="props.badge.color"
+          aria-hidden="true"
+        >
+          <v-icon :icon="displayIcon" />
+        </v-badge>
+        <v-icon v-else-if="displayIcon" :icon="displayIcon" />
       </span>
       <span class="shell-menu-link-item__rail-label">{{ props.label }}</span>
     </v-list-item>
@@ -99,9 +115,14 @@ const scope = rootScopeAttributes(getCurrentInstance());
       :prepend-icon="displayIcon || undefined"
       :active="active"
       :disabled="props.disabled"
+      :aria-label="props.badge?.name"
       v-bind="{ ...scope, ...$attrs }"
       @keydown.space="activateShellNavigationLinkOnSpace"
-    />
+    >
+      <template v-if="props.badge" #append>
+        <span class="shell-navigation-badge-text" aria-hidden="true">{{ props.badge.content }}</span>
+      </template>
+    </v-list-item>
   </component>
 </template>
 
@@ -161,13 +182,14 @@ const scope = rootScopeAttributes(getCurrentInstance());
   display: flex;
   height: 32px;
   justify-content: center;
-  overflow: hidden;
   position: relative;
   width: 56px;
 }
 
+/* The state layer takes the pill's shape itself, so the pill clips nothing: a badge stands past its top edge. */
 .shell-menu-link-item__indicator::before {
   background: currentColor;
+  border-radius: inherit;
   content: "";
   inset: 0;
   opacity: 0;
@@ -212,5 +234,13 @@ const scope = rootScopeAttributes(getCurrentInstance());
 
 .shell-menu-link-item--rail.v-list-item--active .shell-menu-link-item__rail-label {
   color: rgb(var(--v-theme-on-surface));
+}
+
+/* Material 3's navigation drawer badge label: label-large text after the destination's label. */
+.shell-navigation-badge-text {
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0.00625rem;
+  line-height: 1.25rem;
 }
 </style>

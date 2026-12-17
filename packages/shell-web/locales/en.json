@@ -55,6 +55,11 @@
         "stagingDescription": "Staging: email and text messages reach only the staging test addresses, other messages are logged and payments use the sandbox.",
         "stagingRealPeople": "Staging · real people",
         "stagingRealPeopleDescription": "Staging that real people use: email and text messages reach the people they are for, other messages are logged and payments use the sandbox."
+      },
+      "navigation": {
+        "badgeCount": "{label}, {count}",
+        "badgeName": "{label}, {count} {wording}",
+        "badgeOverflow": "{maximum}+"
       }
     }
   }

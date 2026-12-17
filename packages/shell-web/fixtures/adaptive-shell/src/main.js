@@ -268,6 +268,15 @@ if (barLabel === "short" || barLabel === "long") {
   });
 }
 
+// `?badge=12` gives Contacts a count of urgent contacts, read from the placement context's fixtureUrgentContacts, which
+// window.__shellFixtureSetContext changes while the page is open.
+const badgeCount = new URLSearchParams(window.location.search).get("badge");
+if (badgeCount !== null) {
+  Object.assign(placements.find(({ id }) => id === "fixture.home.contacts").props, {
+    badge: { contextKey: "fixtureUrgentContacts", label: "urgent" }
+  });
+}
+
 // `?topRight=3` gives the top app bar three items of its own, as an app's tools, status and avatar; the status draws a
 // surface of its own on the page too. `?topRight=6` gives it an app's six: its assistant, notifications, invites, admin
 // cog, live updates and avatar.
@@ -496,6 +505,10 @@ app.use(pinia);
 app.use(router);
 app.use(vuetify);
 app.provide(SHELL_WEB_PLACEMENT_RUNTIME_KEY, placementRuntime);
+if (badgeCount !== null) {
+  placementRuntime.setContext({ fixtureUrgentContacts: Number(badgeCount) });
+}
+window.__shellFixtureSetContext = (value) => placementRuntime.setContext(value);
 app.provide(SHELL_NAVIGATION_RUNTIME_KEY, navigationRuntime);
 const errorStore = createErrorPresentationStore();
 const errorRuntime = createErrorRuntime({

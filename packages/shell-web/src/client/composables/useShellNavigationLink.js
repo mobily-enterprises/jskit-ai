@@ -6,6 +6,7 @@ import {
 } from "../placement/index.js";
 import { resolveMenuLinkIcon } from "../lib/menuIcons.js";
 import { resolveMenuLinkHref, resolveMenuLinkTarget } from "../support/menuLinkTarget.js";
+import { resolveNavigationBadge } from "../support/navigationBadge.js";
 import { useJskitText } from "../i18n.js";
 
 const shellNavigationLinkProps = Object.freeze({
@@ -40,6 +41,13 @@ const shellNavigationLinkProps = Object.freeze({
     type: String,
     default: "/"
   },
+  // A count on the destination, Material 3's badge: { contextKey, label?, color? }. The placement context holds the
+  // count under contextKey and the app keeps it up to date; label words it for assistive technology ("12 urgent"), as
+  // `label` does; color is a theme colour role, error by default. Nothing shows at 0 or while the count is unknown.
+  badge: {
+    type: Object,
+    default: null
+  },
   disabled: {
     type: Boolean,
     default: false
@@ -57,7 +65,7 @@ const shellNavigationLinkProps = Object.freeze({
 function useShellNavigationLink(props) {
   const route = useRoute();
   const { context: placementContext } = useWebPlacementContext();
-  const { text } = useJskitText();
+  const { t, text } = useJskitText();
   const resolvedLabel = computed(() => text(props.label));
   const resolvedShortLabel = computed(() => text(props.shortLabel) || resolvedLabel.value);
 
@@ -86,7 +94,16 @@ function useShellNavigationLink(props) {
     })
   );
 
+  const resolvedBadge = computed(() =>
+    resolveNavigationBadge({ badge: props.badge, context: placementContext.value, label: resolvedLabel.value, t, text })
+  );
+  const resolvedShortBadge = computed(() =>
+    resolveNavigationBadge({ badge: props.badge, context: placementContext.value, label: resolvedShortLabel.value, t, text })
+  );
+
   return {
+    resolvedBadge,
+    resolvedShortBadge,
     resolvedLabel,
     resolvedShortLabel,
     resolvedTarget,

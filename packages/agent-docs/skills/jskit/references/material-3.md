@@ -336,6 +336,17 @@ dialog, chip or FAB.
   `expectWholeNavigationBarLabels`
   (`@jskit-ai/shell-web/test/adaptiveShellSmoke`) fail on any bar label that is
   cut or ends in an ellipsis, naming it.
+- **Navigation counts:** a destination that carries a count (unread or urgent
+  items) gives its link placement a `badge`, never a separate top-bar button:
+  `props: { label: "Inbox", to: "/inbox", badge: { contextKey:
+  "inboxUrgentCount", label: "urgent", color: "error" } }`. The app keeps the
+  count in the placement context under `contextKey` (`mergeContext`) and the
+  destination follows it while the page is open: a badge on the icon in the
+  navigation bar and the rail, shown as "99+" past 99, and a trailing count in
+  the drawer. A count that is 0, or not a whole number yet (loading), shows
+  nothing. `label` words the count for assistive technology ("Inbox, 12
+  urgent"), as plain text, a message key or `{ key, fallback }`; `color` is a
+  colour role, `error` by default.
 
 ## Colour
 

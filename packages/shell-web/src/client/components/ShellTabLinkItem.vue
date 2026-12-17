@@ -26,7 +26,7 @@ const props = defineProps(shellNavigationLinkProps);
 const presentation = inject(SHELL_NAVIGATION_PRESENTATION_KEY, NO_SHELL_NAVIGATION_PRESENTATION);
 const inNavigationBar = computed(() => presentation.value === "bar");
 const { t } = useJskitText();
-const { resolvedShortLabel, resolvedTarget, resolvedIcon } = useShellNavigationLink(props);
+const { resolvedShortBadge, resolvedShortLabel, resolvedTarget, resolvedIcon } = useShellNavigationLink(props);
 /** @type {{ aliases?: Record<string, unknown> }} */
 const iconOptions = inject(VUETIFY_ICONS_KEY, NO_VUETIFY_ICONS);
 const link = useLink({ to: computed(() => (resolvedTarget.value.sameOrigin && resolvedTarget.value.href) || "/") });
@@ -50,11 +50,21 @@ const displayIcon = computed(() =>
     :disabled="props.disabled"
     :exact="props.exact"
     :ripple="false"
+    :aria-label="resolvedShortBadge?.name"
     variant="text"
     min-width="0"
     stacked
   >
-    <v-icon v-if="displayIcon" :icon="displayIcon" />
+    <v-badge
+      v-if="displayIcon && resolvedShortBadge"
+      class="shell-navigation-badge"
+      :content="resolvedShortBadge.content"
+      :color="resolvedShortBadge.color"
+      aria-hidden="true"
+    >
+      <v-icon :icon="displayIcon" />
+    </v-badge>
+    <v-icon v-else-if="displayIcon" :icon="displayIcon" />
     <span class="tab-link-item__label">{{ resolvedShortLabel || t("jskit.shell.layout.tab") }}</span>
   </v-btn>
 </template>
@@ -78,5 +88,12 @@ const displayIcon = computed(() =>
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Material 3 puts a destination's badge on the 24dp icon, its start 4dp past the icon's centre. material.css makes the
+   bar's icon its 64dp pill, and Vuetify anchors the badge to the end of what it wraps (inline), so it stood past the
+   pill's end, cut off by the destination's slot (68dp on a phone). */
+.tab-link-item :deep(.shell-navigation-badge .v-badge__badge) {
+  left: calc(50% + 4px) !important;
 }
 </style>
