@@ -10,6 +10,6 @@
   },
   "dependencies": {
     "@jskit-ai/database-runtime": "0.1.321",
-    "@jskit-ai/database-runtime-mysql": "0.1.319"
+    "@jskit-ai/database-runtime-mysql": "0.1.320"
   }
 }

@@ -3,13 +3,41 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { retireNativeConversation } from "../src/server/conversation/nativeHistoryExport.js";
+import { createNativeHistoryExport, retireNativeConversation } from "../src/server/conversation/nativeHistoryExport.js";
 import { listClaudeConversationStorage, retireClaudeConversationHistory } from "../src/server/conversation/claudeHistory.js";
 import { createConversationRuntime } from "../src/server/conversation/runtime.js";
 import { createClaudeConversationOwner } from "../src/server/conversation/claudeTurn.js";
 
 const binding = { engineId: "codex", conversationId: "parent", workdir: "/saved/source" };
 const proof = async () => ({ preserved: true, exclusive: true });
+
+// A conversation large enough to fill a workspace's disk is the one a host retires to free it: Vibe64 holds the person's
+// next message at 2 GB and retires the conversation then, and an export that stopped at 2 GiB ("Native export exceeded
+// its byte limit; history was not retired.") kept it on the disk for good. Nine records of 256 MiB each, one string
+// reused, make a history past 2 GiB without writing it anywhere: it is exported, preserved, exported again to verify
+// its revision, and removed.
+// Its own timeout: the two exports' work is over 4.6 GB serialized and hashed, 23.3 s on a Vibe64 test machine
+// (v64tests-1, 18 Dec 2026) against jskit test's 10 s.
+test("native retirement exports, verifies and removes a history over 2 GiB", { timeout: 60_000 }, async () => {
+  const text = "a".repeat(256 * 1024 ** 2);
+  let rows = [{ conversationId: "parent" }];
+  const exportConversation = async (_id, onRecord) => {
+    const output = createNativeHistoryExport(onRecord);
+    for (let index = 0; index < 9; index++) await output.emit({ type: "item", index, text });
+    return output.complete();
+  };
+  let preserved = 0;
+  const retired = await retireNativeConversation({ binding, exportConversation, inspect: async () => rows,
+    remove: async () => { rows = []; },
+    beforeDelete: async (inventory) => {
+      const result = await inventory.exportConversation("parent", async () => { preserved++; });
+      assert.ok(result.bytes > 2 * 1024 ** 3, `${result.bytes} bytes`);
+      assert.equal(result.recordCount, 9);
+      return proof();
+    } });
+  assert.equal(preserved, 9);
+  assert.deepEqual(retired, { ok: true, alreadyAbsent: false, conversationIds: ["parent"] });
+});
 
 test("native retirement requires every complete export and rechecks exact content even when metadata is unchanged", async () => {
   let revision = "a".repeat(64);

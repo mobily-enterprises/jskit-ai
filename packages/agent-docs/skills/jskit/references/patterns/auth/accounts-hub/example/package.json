@@ -3,7 +3,7 @@
   "type": "module",
   "dependencies": {
     "@jskit-ai/database-runtime": "0.1.321",
-    "@jskit-ai/database-runtime-mysql": "0.1.319",
-    "@jskit-ai/oidc-issuer-core": "0.1.102"
+    "@jskit-ai/database-runtime-mysql": "0.1.320",
+    "@jskit-ai/oidc-issuer-core": "0.1.103"
   }
 }

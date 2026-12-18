@@ -91,10 +91,9 @@ async function exportOpenCodeNativeHistory(storageClient, controlClient, id, onR
   const messageIds = new Set();
   const cursors = new Set();
   let before = "";
-  let pages = 0;
+  // A conversation of any length exports, one message a page; a repeated cursor stops it.
   while (true) {
     signal.throwIfAborted();
-    if (++pages > 20_000) throw new Error("OpenCode native export exceeded its page limit; history was not retired.");
     const response = await storageClient.readConversationStoragePage(id, { before, signal });
     if (!Array.isArray(response?.data) || response.data.length > 1 ||
         (response.nextCursor !== null && (typeof response.nextCursor !== "string" || !response.nextCursor || response.nextCursor.length > 8192)) ||

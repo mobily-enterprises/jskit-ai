@@ -797,7 +797,7 @@ Local functions
 
 ### `src/server/conversation/codexNativeHistoryExport.js`
 Exports
-- `exportCodexNativeHistory(client, threadId, onRecord, { signal, maxPages = 20_000, maxBytes = 2 * 1024 ** 3, errorPrefix = "" } = {})`
+- `exportCodexNativeHistory(client, threadId, onRecord, { signal, maxPages = Number.POSITIVE_INFINITY, maxBytes = Number.POSITIVE_INFINITY, errorPrefix = "" } = {})`
 Local functions
 - `threadHistoryMetadata(thread)`
 
@@ -1525,7 +1525,7 @@ Local functions
 Exports
 - `readStoppedNativeDatabase(databasePath, read, { signal } = {})`
 - `canonicalNativeHistoryJson(value)`
-- `createNativeHistoryExport(onRecord, { signal, maxBytes = 2 * 1024 ** 3 } = {})`
+- `createNativeHistoryExport(onRecord, { signal, maxBytes = Number.POSITIVE_INFINITY } = {})`
 - `retireNativeConversation({ binding, inspect, remove, beforeDelete, readConversation, exportConversation })`
 
 ### `src/server/conversation/nativeOutputCursor.js`

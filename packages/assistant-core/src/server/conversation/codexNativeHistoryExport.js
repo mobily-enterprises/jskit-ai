@@ -16,9 +16,11 @@ function threadHistoryMetadata(thread) {
 }
 
 // The caller owns a bounded, read-only connection. This exports API-visible
-// content, not an importable database or a native-resume snapshot.
+// content, not an importable database or a native-resume snapshot. A history of
+// any length exports (a repeated cursor still stops it); `maxPages` and
+// `maxBytes` bound it only where a caller asks.
 export async function exportCodexNativeHistory(client, threadId, onRecord, {
-  signal, maxPages = 20_000, maxBytes = 2 * 1024 ** 3, errorPrefix = ""
+  signal, maxPages = Number.POSITIVE_INFINITY, maxBytes = Number.POSITIVE_INFINITY, errorPrefix = ""
 } = {}) {
   if (!threadId || typeof onRecord !== "function") throw new TypeError("Native export requires a thread and record callback.");
   const output = createNativeHistoryExport(onRecord, { signal, maxBytes });

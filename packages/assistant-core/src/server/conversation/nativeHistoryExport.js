@@ -103,9 +103,12 @@ export function canonicalNativeHistoryJson(value) {
     ? Object.fromEntries(Object.keys(entry).sort().map((key) => [key, entry[key]])) : entry);
 }
 
-// Providers own record projection; this small sink owns the common byte bound,
-// callback backpressure and exact content revision used before retirement.
-export function createNativeHistoryExport(onRecord, { signal, maxBytes = 2 * 1024 ** 3 } = {}) {
+// Providers own record projection; this small sink owns callback backpressure and
+// the exact content revision used before retirement. It holds one record at a
+// time, so a history of any size exports: a host retires the largest
+// conversations to free their disk, and a 2 GiB default bound kept them there.
+// `maxBytes` bounds an export only where a caller asks for one.
+export function createNativeHistoryExport(onRecord, { signal, maxBytes = Number.POSITIVE_INFINITY } = {}) {
   // readable-check: allow method-probe - input validation: the provider passes the callback each exported record goes to
   if (typeof onRecord !== "function") throw new TypeError("Native export requires a record callback.");
   const digest = createHash("sha256");
@@ -114,8 +117,9 @@ export function createNativeHistoryExport(onRecord, { signal, maxBytes = 2 * 102
 
   async function emit(record) {
     signal?.throwIfAborted();
-    const serialized = `${canonicalNativeHistoryJson(record)}\n`;
-    bytes += Buffer.byteLength(serialized);
+    // Encoded once: its length is the bytes, and the digest reads the same bytes.
+    const serialized = Buffer.from(`${canonicalNativeHistoryJson(record)}\n`);
+    bytes += serialized.length;
     if (bytes > maxBytes) throw new Error("Native export exceeded its byte limit; history was not retired.");
     digest.update(serialized);
     recordCount++;

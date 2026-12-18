@@ -4407,7 +4407,12 @@ contract requires `{ preserved: true, exclusive: true }` after exporting every
 inspected conversation. It rechecks exact export revisions and inventory before
 removal, then verifies absence. A failed proof, changed history or unconfirmed
 deletion remains an error; application retention and archive publication stay
-outside this operation.
+outside this operation. An export hands the host one record at a time and
+holds none, so a conversation of any size exports and retires: the largest are
+the ones a host retires to free its disk. `createNativeHistoryExport(onRecord,
+{ maxBytes })` and Codex's `maxPages` bound an export only where a caller passes
+them; a native history that repeats a page cursor is refused. The Claude and
+OpenCode exports each stop after 300 seconds.
 
 `retireCodexConversationHistory(provider, binding, { toolHomeSource, beforeDelete,
 signal, errorPrefix })` from `/server/codex-provider` composes that sequence for
