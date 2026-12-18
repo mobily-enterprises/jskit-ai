@@ -64,13 +64,12 @@ export function createClaudePromptDelivery({
         return { ok: true, delivered: true, duplicate: true, thread: { id: entry.id }, turn: snapshot(entry) };
       }
     }
-    // Whether this input steers the running turn: the same test as the refusal of a settings change while work runs
-    // (providers/claude.js), so an input that test would refuse never goes to preparation. A bound host judges by its
-    // native turn, whose activity entry.turn does not always follow.
-    const steersRunningTurn = !command && isTurnActive(entry) && Boolean(entry.process);
+    // How the process is prepared: a running turn's process is kept as it is (the same test as the refusal of a
+    // settings change while work runs, providers/claude.js), so an input that test would refuse never goes to
+    // preparation. Whether the input then steers is decided below, against the process that receives it.
     let native;
     try {
-      if (steersRunningTurn) {
+      if (!command && isTurnActive(entry) && entry.process) {
         // Steering keeps the active instruction installation, just like command
         // steering, in Main and in every other conversation: guidance changed
         // by the running work (a repair editing the project's Genesis files)
@@ -88,7 +87,10 @@ export function createClaudePromptDelivery({
     }
     deliveryTiming?.("process-ready");
     if (command && !command.steering) command.signal.throwIfAborted();
-    const steering = command ? command.steering === true : steersRunningTurn;
+    // Steer or new turn, decided once and against the process that receives this input: it steers only the turn that
+    // runs on that very process. An account change (bindAccount) stops a running turn's process and preparation starts
+    // another, whose idle turn this input begins.
+    const steering = command ? command.steering === true : entry.process === native && isTurnActive(entry);
     if (input.signal?.aborted) {
       throw Object.assign(createError("The goal command was stopped before delivery.", { code: "conversation_claude_command_stopped" }), { delivery: "not-sent" });
     }

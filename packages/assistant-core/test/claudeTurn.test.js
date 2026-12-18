@@ -1512,7 +1512,7 @@ async function publishedClaudeFixture(t, { publication = true, providerId = "ant
     preparation: {
       context: async () => context,
       entry: () => ({ options: { mainId: conversationId }, check() {} }),
-      check() {}, account: () => ({ identity: behavior.account, providerId }),
+      check() {}, account: () => ({ identity: behavior.account, providerId, allowAccountChange: behavior.allowAccountChange === true }),
       async configuration() {
         await behavior.configure?.();
         const model = providerId === "deepseek" ? "deepseek-flash" : "sonnet";
@@ -1897,6 +1897,25 @@ test("a bound Claude host steers a message while its native turn runs, whatever 
   const stopped = await f.owner.interrupt(f.entry);
   assert.equal(stopped.interrupted, true);
   assert.equal(f.entry.nativeTurn.read().active, false);
+});
+
+// A person who switches Claude account while a turn runs, then sends: the account's change stops that turn's process
+// (bindAccount) and a fresh one starts. The message is a new turn on it, decided against the process that receives it,
+// never a steer to the turn that process stop ended ("This Claude turn cannot accept steering now.").
+test("a bound Claude message after an account change while a turn ran starts a new turn on the new process", async t => {
+  const f = await publishedClaudeFixture(t, { releaseExecution: async () => {} });
+  await f.owner.startTurn(f.entry, { message: "Build the plan", messageId: "plan", persistent: true });
+  const previous = f.entry.process;
+  assert.equal(f.entry.nativeTurn.turnActive(), true);
+  f.behavior.account = "account-b";
+  f.behavior.allowAccountChange = true;
+  const sent = await f.owner.startTurn(f.entry, { message: "Carry on with the new account", messageId: "after-switch", steer: true });
+  assert.equal(sent.ok, true);
+  assert.notEqual(f.entry.process, previous, "the account change replaced the process");
+  assert.equal(f.processes.length, 2);
+  assert.equal(f.entry.turn.id, f.entry.nativeTurn.read().turnId, "a new turn on the new process");
+  assert.equal(f.entry.nativeTurn.turnActive(), true);
+  assert.equal(f.behavior.nativeInputs.at(-1), "Carry on with the new account");
 });
 
 // The guard: "is a Claude turn running" has one answer, the native turn's turnActive(). Code that decides from the
