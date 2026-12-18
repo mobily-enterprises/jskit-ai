@@ -11,6 +11,18 @@ export const useShellLayoutStore = defineStore("jskit.shell-web.layout", () => {
   const supportingContentOpen = ref(false);
   const supportingContentTitle = ref("");
 
+  /**
+   * The app's default for wider windows (ShellLayout's `drawerDefaultOpen`), which applies while the person has stored
+   * no choice of their own; the drawer opens as it says.
+   * @param {boolean} open
+   * @param {{ storage?: Pick<Storage, "getItem"> | null }} [options]
+   */
+  function useAppDrawerDefault(open, options = {}) {
+    const resolved = readDrawerDefaultOpenPreference({ ...options, fallback: open !== false });
+    drawerDefaultOpen.value = resolved;
+    drawerOpen.value = resolved;
+  }
+
   function setDrawerDefaultOpen(open) {
     const normalized = Boolean(open);
     drawerDefaultOpen.value = normalized;
@@ -45,6 +57,7 @@ export const useShellLayoutStore = defineStore("jskit.shell-web.layout", () => {
     supportingContentOpen,
     supportingContentTitle,
     setDrawerDefaultOpen,
+    useAppDrawerDefault,
     setDrawerOpen,
     toggleDrawer,
     openSupportingContent,

@@ -47,6 +47,9 @@ const navigationItemSpacing = computed(() => Number(route.query.navigationItemSp
 const drawerWidth = computed(() =>
   (route.query.drawerWidth === "material" ? "material" : Number(route.query.drawerWidth) || undefined)
 );
+// ?drawerDefault=rail starts wider windows on the rail, as an app that wants the page's full width does: read from the
+// address the page opened at, as an app's constant is there before ShellLayout reads it.
+const drawerDefaultOpen = new URLSearchParams(window.location.search).get("drawerDefault") !== "rail";
 // ?identity=<name> puts an identity at the top of the drawer, as a workspace switcher does.
 const identity = computed(() => String(route.query.identity || ""));
 
@@ -71,6 +74,7 @@ watchEffect(function applyFixtureTheme() {
       :rail-width="railWidth"
       :navigation-item-spacing="navigationItemSpacing"
       :drawer-width="drawerWidth"
+      :drawer-default-open="drawerDefaultOpen"
     >
       <template v-if="identity" #top-left>
         <v-btn variant="text" class="fixture-identity text-none" prepend-icon="$work">{{ identity }}</v-btn>

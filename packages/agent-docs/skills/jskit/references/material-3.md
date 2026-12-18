@@ -327,11 +327,17 @@ dialog, chip or FAB.
   `outline-variant` bottom border. `ShellTabLinkItem` is the navigation bar's
   destination; placed in a page it draws a section tab. material.css draws an
   app's own `v-bottom-navigation` the same way, keeping its colour props.
-- **Navigation bar labels:** a phone's bar gives each destination about 68px
-  (390px, five destinations), so its label is short. A destination whose
+- **Navigation bar and rail labels:** a phone's bar gives each destination about 68px
+  (390px, five destinations), and the rail about 80px, so their labels are short. A destination whose
   `label` runs wider (such as "Metal servers") gives its placement a
-  `shortLabel` for the bar ("Servers"); menus, the rail and the drawer keep
-  `label`. A bar label wider than its slot ends in an ellipsis, never cut at
+  `shortLabel` for the bar and the rail ("Servers"), which keep the full `label` as the
+  destination's accessible name and, on the rail, its tooltip; menus and the drawer show
+  `label`.
+- **Rail first:** wider windows open the standard drawer until the person
+  chooses otherwise in the shell's settings. A work-focused app that wants the
+  page's full width passes `ShellLayout`'s `:drawer-default-open="false"`, so
+  they open on the navigation rail with the drawer one click away; the
+  person's own choice still wins. A bar label wider than its slot ends in an ellipsis, never cut at
   both ends, but that is a fallback: `runAdaptiveShellSmoke` and
   `expectWholeNavigationBarLabels`
   (`@jskit-ai/shell-web/test/adaptiveShellSmoke`) fail on any bar label that is

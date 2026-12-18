@@ -46,6 +46,7 @@ const props = defineProps({
 const { context: placementContext } = useWebPlacementContext();
 const { t, text } = useJskitText();
 const resolvedLabel = computed(() => text(props.label));
+const resolvedShortLabel = computed(() => text(props.shortLabel) || resolvedLabel.value);
 const resolvedBadge = computed(() =>
   resolveNavigationBadge({ badge: props.badge, context: placementContext.value, label: resolvedLabel.value, t, text })
 );
@@ -66,6 +67,7 @@ const resolvedIcon = computed(() =>
   <ShellNavigationItem
     v-if="resolvedTarget.href"
     :label="resolvedLabel"
+    :short-label="resolvedShortLabel"
     :href="resolvedTarget.href"
     :same-origin="resolvedTarget.sameOrigin"
     :icon="resolvedIcon"

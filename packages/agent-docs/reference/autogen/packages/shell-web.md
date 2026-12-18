@@ -181,7 +181,7 @@ Local functions
 ### `src/client/composables/shellLayoutDrawerPreference.js`
 Exports
 - `SHELL_LAYOUT_DRAWER_DEFAULT_OPEN_STORAGE_KEY`
-- `readDrawerDefaultOpenPreference({ storage = pageStorage() } = {})`
+- `readDrawerDefaultOpenPreference({ storage = pageStorage(), fallback = true } = {})`
 - `writeDrawerDefaultOpenPreference(open, { storage = pageStorage() } = {})`
 
 ### `src/client/composables/useShellAppBar.js`

@@ -3,12 +3,15 @@ import { pageStorage } from "../browser.js";
 const SHELL_LAYOUT_DRAWER_DEFAULT_OPEN_STORAGE_KEY = "jskit.shell-web.drawer-default-open";
 
 /**
+ * The person's stored choice of whether wider windows open the drawer, else `fallback` (the app's default, open unless
+ * it says otherwise).
  * @param {object} [options]
  * @param {Pick<Storage, "getItem"> | null} [options.storage] Null outside a browser.
+ * @param {boolean} [options.fallback]
  */
-function readDrawerDefaultOpenPreference({ storage = pageStorage() } = {}) {
+function readDrawerDefaultOpenPreference({ storage = pageStorage(), fallback = true } = {}) {
   if (!storage) {
-    return true;
+    return fallback;
   }
 
   try {
@@ -20,10 +23,10 @@ function readDrawerDefaultOpenPreference({ storage = pageStorage() } = {}) {
       return true;
     }
   } catch {
-    return true;
+    return fallback;
   }
 
-  return true;
+  return fallback;
 }
 
 /**

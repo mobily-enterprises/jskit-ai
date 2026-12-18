@@ -260,6 +260,12 @@ const placements = [
 
 // `?barLabel=short` names Suppliers "Supplier directory", too wide for a phone's navigation bar, with "Suppliers" as its
 // label there; `?barLabel=long` gives it the long label alone.
+// `?railLabel=short` names Contacts "Customer contact directory", too long for the rail, with "Contacts" its short label.
+if (new URLSearchParams(window.location.search).get("railLabel") === "short") {
+  Object.assign(placements.find(({ id }) => id === "fixture.home.contacts").props, {
+    label: "Customer contact directory", shortLabel: "Contacts"
+  });
+}
 const barLabel = new URLSearchParams(window.location.search).get("barLabel");
 if (barLabel === "short" || barLabel === "long") {
   Object.assign(placements.find(({ id }) => id === "fixture.home.suppliers").props, {
@@ -529,7 +535,9 @@ app.provide(SHELL_WEB_REFRESH_RUNTIME_KEY, {
     await fetch("/api/bootstrap?reason=pull-to-refresh");
   }
 });
-useShellLayoutStore(pinia).setDrawerDefaultOpen(true);
+// The open drawer as the person's stored choice, but with `?drawerDefault=rail`: there the person has chosen nothing, so the
+// app's own default applies (App.vue).
+if (new URLSearchParams(window.location.search).get("drawerDefault") !== "rail") useShellLayoutStore(pinia).setDrawerDefaultOpen(true);
 // Opens the layout's supporting content (the side panel beside a medium or wider page) with `title`, as a page does.
 // Navigates as a link would.
 window.__shellFixtureNavigate = (to) => router.push(to);

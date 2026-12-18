@@ -6,6 +6,7 @@ import { useShellDrawer } from "../composables/useShellDrawer.js";
 import { useShellInertBehindDialog } from "../composables/useShellInertBehindDialog.js";
 import { useShellOutletPlacements } from "../composables/useShellOutletPlacements.js";
 import { useShellLayoutState } from "../composables/useShellLayoutState.js";
+import { useShellLayoutStore } from "../stores/useShellLayoutStore.js";
 import { useShellSettled } from "../composables/useShellSettled.js";
 import { useShellTopRightOverflow } from "../composables/useShellTopRightOverflow.js";
 import {
@@ -64,12 +65,19 @@ const props = defineProps({
     type: Number,
     default: DEFAULT_SHELL_RAIL_WIDTH
   },
+  // Whether wider windows start with the drawer open (true) or on the rail (false), until the person chooses in the
+  // shell's settings: an app that wants the page's full width says false.
+  drawerDefaultOpen: {
+    type: Boolean,
+    default: true
+  },
   navigationItemSpacing: {
     type: Number,
     default: DEFAULT_SHELL_NAVIGATION_ITEM_SPACING
   }
 });
 
+useShellLayoutStore().useAppDrawerDefault(props.drawerDefaultOpen);
 const layoutState = useShellLayoutState(props);
 const {
   drawerOpen,

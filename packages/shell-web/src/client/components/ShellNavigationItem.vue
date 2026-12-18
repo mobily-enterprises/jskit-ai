@@ -25,6 +25,12 @@ const props = defineProps({
     type: String,
     default: ""
   },
+  // The rail's label where the full one is too long for it, as the navigation bar's; the full label stays the link's
+  // accessible name and tooltip.
+  shortLabel: {
+    type: String,
+    default: ""
+  },
   href: {
     type: String,
     default: ""
@@ -63,6 +69,7 @@ const active = computed(() =>
 );
 const displayIcon = computed(() => (active.value ? filledIconAlias(props.icon, iconOptions.aliases) : props.icon));
 const rail = computed(() => presentation.value === "rail");
+const railLabel = computed(() => props.shortLabel || props.label);
 /** @type {object | null} */
 const list = inject(VUETIFY_LIST_KEY, NO_VUETIFY_LIST);
 // Vuetify gives an item in a list the role "link" when it links somewhere, and "listitem" when it doesn't.
@@ -88,7 +95,7 @@ const scope = rootScopeAttributes(getCurrentInstance());
       :active="active"
       :disabled="props.disabled"
       :ripple="false"
-      :aria-label="props.badge?.name"
+      :aria-label="props.badge?.name || (railLabel !== props.label ? props.label : undefined)"
       v-bind="{ ...scope, ...$attrs }"
       @keydown.space="activateShellNavigationLinkOnSpace"
     >
@@ -104,7 +111,8 @@ const scope = rootScopeAttributes(getCurrentInstance());
         </v-badge>
         <v-icon v-else-if="displayIcon" :icon="displayIcon" />
       </span>
-      <span class="shell-menu-link-item__rail-label">{{ props.label }}</span>
+      <!-- The full label is its tooltip where the rail shows a short one (v-list-item's own title is its content). -->
+      <span class="shell-menu-link-item__rail-label" :title="railLabel !== props.label ? props.label : undefined">{{ railLabel }}</span>
     </v-list-item>
     <v-list-item
       v-else

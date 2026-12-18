@@ -84,3 +84,22 @@ test("shell layout store keeps supporting content closed until explicitly opened
   store.closeSupportingContent();
   assert.equal(store.supportingContentOpen, false);
 });
+
+// Issue #519: an app can start with the rail (the drawer closed) on wider windows; the person's own stored choice, which
+// the settings toggle writes, still wins.
+test("shell layout store opens with the app's drawer default until the person chooses, whose choice wins", () => {
+  const store = useShellLayoutStore(createPinia());
+  store.useAppDrawerDefault(false, { storage: createStorage() });
+  assert.equal(store.drawerDefaultOpen, false);
+  assert.equal(store.drawerOpen, false);
+
+  const chose = useShellLayoutStore(createPinia());
+  chose.useAppDrawerDefault(false, { storage: createStorage({ [SHELL_LAYOUT_DRAWER_DEFAULT_OPEN_STORAGE_KEY]: "true" }) });
+  assert.equal(chose.drawerDefaultOpen, true);
+  assert.equal(chose.drawerOpen, true);
+
+  // Unchanged without one: the drawer starts open.
+  const plain = useShellLayoutStore(createPinia());
+  plain.useAppDrawerDefault(true, { storage: createStorage() });
+  assert.equal(plain.drawerOpen, true);
+});
