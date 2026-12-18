@@ -34,7 +34,8 @@ export function createClaudePromptDelivery({
   readHistory,
   bindAccount,
   ensureProcess,
-  snapshot
+  snapshot,
+  isTurnActive
 }) {
   async function send(entry, ...args) {
     entry.sending = (entry.sending || 0) + 1;
@@ -63,9 +64,13 @@ export function createClaudePromptDelivery({
         return { ok: true, delivered: true, duplicate: true, thread: { id: entry.id }, turn: snapshot(entry) };
       }
     }
+    // Whether this input steers the running turn: the same test as the refusal of a settings change while work runs
+    // (providers/claude.js), so an input that test would refuse never goes to preparation. A bound host judges by its
+    // native turn, whose activity entry.turn does not always follow.
+    const steersRunningTurn = !command && isTurnActive(entry) && Boolean(entry.process);
     let native;
     try {
-      if (!command && entry.turn?.active && entry.process) {
+      if (steersRunningTurn) {
         // Steering keeps the active instruction installation, just like command
         // steering, in Main and in every other conversation: guidance changed
         // by the running work (a repair editing the project's Genesis files)
@@ -83,7 +88,7 @@ export function createClaudePromptDelivery({
     }
     deliveryTiming?.("process-ready");
     if (command && !command.steering) command.signal.throwIfAborted();
-    const steering = command ? command.steering === true : Boolean(entry.turn?.active);
+    const steering = command ? command.steering === true : steersRunningTurn;
     if (input.signal?.aborted) {
       throw Object.assign(createError("The goal command was stopped before delivery.", { code: "conversation_claude_command_stopped" }), { delivery: "not-sent" });
     }

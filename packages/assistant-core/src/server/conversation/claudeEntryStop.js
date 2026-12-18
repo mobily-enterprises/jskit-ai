@@ -22,7 +22,7 @@ export function setClaudeTurnState(entry, state, message = "") {
  * is thrown after `settled`.
  */
 export async function recordClaudeEntryInterrupted({ entry, onEvent, updateState, readResult, resolveCompletion }, reason = "", settled = () => {}, { completed = false } = {}) {
-  if (entry.turn?.active) {
+  if (entry.nativeTurn.turnActive()) {
     try { await (completed ? updateState("completed") : updateState("interrupted", reason)); }
     catch (error) {
       // The native turn has ended (its process stopped, or Claude ended it) even
@@ -88,7 +88,7 @@ export async function stopClaudeEntryProcess(turn, reason = "", { preparing = fa
       if (active) entry.completion?.resolve({ status: "interrupted", error: reason || "Work stopped." });
       return;
     }
-    if (entry.turn?.active && process.ownerClosing()) {
+    if (entry.nativeTurn.turnActive() && process.ownerClosing()) {
       // At shutdown the turn's end belongs to the next server, as after a
       // crash: its saved record keeps the execution and the active turn, so
       // that server's recovery proves this exit, interrupts the turn and runs
@@ -102,7 +102,7 @@ export async function stopClaudeEntryProcess(turn, reason = "", { preparing = fa
     // like one it stopped. Once the exit is proven, Claude's history decides:
     // its last answer for the turn completes it, through the host's completed
     // checkpoint. A history that is unreadable or lacks that answer interrupts it.
-    const completed = left && Boolean(entry.turn?.active) && await process.answeredInHistory().catch(() => false) === true;
+    const completed = left && entry.nativeTurn.turnActive() && await process.answeredInHistory().catch(() => false) === true;
     await recordClaudeEntryInterrupted(turn, reason, () => {
       if (entry.startupCleanup === startup) entry.startupCleanup = null;
     }, { completed });

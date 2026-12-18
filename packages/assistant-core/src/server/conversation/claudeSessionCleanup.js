@@ -210,7 +210,7 @@ export function createClaudeSessionCleanup({
 
   async function recover(restoredEntries) {
     for (const entry of restoredEntries) {
-      if (!entry.process && !hasPendingClaudeStartup(entry) && (entry.executionId || entry.turn?.active)) await entry.nativeTurn.stopProcess(disconnectedMessage);
+      if (!entry.process && !hasPendingClaudeStartup(entry) && (entry.executionId || entry.nativeTurn.turnActive())) await entry.nativeTurn.stopProcess(disconnectedMessage);
     }
   }
 

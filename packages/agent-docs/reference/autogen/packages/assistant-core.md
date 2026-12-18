@@ -459,7 +459,7 @@ Exports
 Local functions
 - `steeringRefusal(message, { messageCode, finished })`
 - `unsentDelivery(error)`
-- `claudeTurnResult(entry, current)`
+- `claudeTurnResult(entry, current, active)`
 - `claudeProviderChange(frame)`
 - `continuesClaudeTurn(frame)`
 - `liveClaudeBlock(messages, messageId, frame, role)`
@@ -500,7 +500,7 @@ Exports
 
 ### `src/server/conversation/claudePromptDelivery.js`
 Exports
-- `createClaudePromptDelivery({ store, preparation, createError, onEvent, readHistory, bindAccount, ensureProcess, snapshot })`
+- `createClaudePromptDelivery({ store, preparation, createError, onEvent, readHistory, bindAccount, ensureProcess, snapshot, isTurnActive })`
 Local functions
 - `rememberPromptProcess(entry, uuid)`
 

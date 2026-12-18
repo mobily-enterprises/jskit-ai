@@ -38,11 +38,16 @@ function unsentDelivery(error) {
   });
 }
 
-// The entry's turn result, with the text and messages the native view holds.
-function claudeTurnResult(entry, current) {
+// turnActive() (in createClaudeConversationTurn) says whether the entry's turn runs: the one answer every decision of
+// the Claude owner takes (steer or prepare, Stop, a new turn, the terminal, cleanup, the turn's status). A bound host
+// (one with releaseExecution) is told by its native turn, whose activity its entry.turn record does not always follow;
+// another host keeps its own record.
+
+// The entry's turn result, with the text and messages the native view holds; `active` is turnActive()'s.
+function claudeTurnResult(entry, current, active) {
   const failed = entry.turn?.state === "failed";
   let status = "completed";
-  if (entry.turn?.active) status = "inProgress";
+  if (active) status = "inProgress";
   else if (failed) status = "failed";
   else if (entry.turn?.state === "interrupted") status = "interrupted";
   return { ok: !failed, conversationId: entry.id, threadId: entry.id,
@@ -213,6 +218,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     return structuredClone(finalAssistantResult);
   }
 
+  const turnActive = () => (bound ? active : Boolean(entry?.turn?.active));
   function read() {
     return { turnId, active, text: result, phase, status: active ? "inProgress" : outcome?.status || "ready",
       error: outcome?.error || "", messages: structuredClone([...messages.values()]),
@@ -220,7 +226,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   }
 
   function readResult() {
-    return claudeTurnResult(entry, read());
+    return claudeTurnResult(entry, read(), turnActive());
   }
 
   function resolveCompletion(result, completion = entry.completion, command = entry.command) {
@@ -293,7 +299,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     } else if (event.type === "settled") {
       const state = event.status === "interrupted" ? "interrupted" : event.status === "failed" ? "failed" : "completed";
       if (bound) setClaudeTurnState(entry, state, event.error);
-      else if (entry.turn?.active && process.ownerClosing()) {
+      else if (turnActive() && process.ownerClosing()) {
         // A turn that ends on its own once shutdown has begun is left to the
         // next server like one the shutdown stops: its saved record keeps the
         // execution and the active turn, so that server's recovery interrupts
@@ -698,7 +704,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     interrupt,
     readFinalAssistantResult,
     invalidateFinalAssistantResult,
-    ...(entry ? { readResult, updateState, stopProcess } : {}),
+    ...(entry ? { readResult, updateState, stopProcess, turnActive } : {}),
     ...(instructions ? {
       prepare: instructions.prepare,
       whenIdle: instructions.whenIdle,

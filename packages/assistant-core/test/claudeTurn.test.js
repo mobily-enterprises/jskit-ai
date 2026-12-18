@@ -1272,6 +1272,7 @@ function renewalFixture() {
   const state = { id: "exact-native-conversation", lastMessageId: "", turn: null, process: null };
   const conversation = {
     state,
+    turnActive: () => Boolean(state.turn?.active),
     async readHistory() { events.push("history"); return history; },
     async send(value, options) {
       events.push(["send", value, options]);
@@ -1348,7 +1349,7 @@ test("a refusal hands the caller's createError its message and its own code", as
   await assert.rejects(runClaudeRenewalTurn(f.conversation, { ...f.input, requireFreshHistory: true }, { createError }),
     { message: /unrelated messages/, code: "conversation_claude_renewal_unrelated_history", builtByCaller: true });
   const state = { process: {}, turn: { active: true }, completion: Promise.withResolvers() };
-  await assert.rejects(waitForClaudeConversationTurn({ state, async interrupt() {} }, {}, { defaultTimeoutMs: 5, createError }),
+  await assert.rejects(waitForClaudeConversationTurn({ state, turnActive: () => true, async interrupt() {} }, {}, { defaultTimeoutMs: 5, createError }),
     { message: /within the time limit/, code: "conversation_claude_turn_timeout", builtByCaller: true });
 });
 
@@ -1386,7 +1387,7 @@ test("wait cleans up a restored execution before reading saved output and keeps 
   const events = [];
   const state = { executionId: "owned-process", process: null, turn: { active: false } };
   const saved = { text: "Saved output", status: "completed" };
-  const conversation = { state,
+  const conversation = { state, turnActive: () => false,
     async stop(reason) { events.push(["stop", reason]); },
     async read(input) { events.push(["read", input]); return saved; },
     async interrupt() { events.push("interrupt"); }
@@ -1408,7 +1409,7 @@ test("wait cleans up a restored execution before reading saved output and keeps 
 test("wait interrupts on its bounded timeout or caller abort without replacing the conversation completion", async () => {
   let interrupts = 0;
   const state = { process: {}, turn: { active: true }, completion: Promise.withResolvers() };
-  const conversation = { state, async interrupt() { interrupts++; } };
+  const conversation = { state, turnActive: () => true, async interrupt() { interrupts++; } };
   await assert.rejects(waitForClaudeConversationTurn(conversation, { timeoutMs: 10_000 }, { maximumTimeoutMs: 5 }), /within the time limit/);
   assert.equal(interrupts, 1);
   const controller = new AbortController();
@@ -1868,6 +1869,52 @@ for (const main of [true, false]) test(`Claude steering keeps the running instru
   await entry.process.options.onEvent({ session_id: entry.id, type: "result", subtype: "success", result: "Done" });
   await f.owner.startTurn(entry, { message: "Next request", messageId: "next" });
   assert.equal(f.processes.length, 2, "the next idle admission installs the changed guidance");
+});
+
+// A bound host (one with releaseExecution) judges activity by its native turn, and refuses a settings change while it
+// runs (providers/claude.js). On 18 Dec 2026 a host's entry.turn read inactive while that native turn still ran, so a
+// person's message and a host steer went to preparation instead of steering and were refused: "Stop the current Claude
+// turn before changing its settings." (conversation_claude_settings_change_while_working). Steering decides with the
+// same predicate as the refusal.
+test("a bound Claude host steers a message while its native turn runs, whatever entry.turn says", async t => {
+  const f = await publishedClaudeFixture(t, { releaseExecution: async () => {} });
+  await f.owner.startTurn(f.entry, { message: "Build the plan", messageId: "plan", persistent: true });
+  const running = f.entry.process;
+  assert.equal(f.entry.nativeTurn.read().active, true);
+  f.entry.turn.active = false; // entry.turn no longer tracks the native turn
+  f.behavior.systemPrompt = "Guidance changed by the running work.";
+  const steered = await f.owner.startTurn(f.entry, { message: "Also check the docs", messageId: "steer", steer: true });
+  assert.equal(steered.ok, true);
+  assert.equal(f.entry.process, running, "the steer reached the running process");
+  assert.equal(f.behavior.nativeInputs.at(-1), "Also check the docs");
+  assert.equal(f.processes.length, 1);
+  // A new turn (no steer) while it runs is told it still works, never sent to preparation.
+  await assert.rejects(f.owner.startTurn(f.entry, { message: "Another request", messageId: "another" }),
+    { code: "conversation_claude_still_working" });
+  // And a person's Stop reaches it, where it answered "not interrupted" and left it running; the host sees it running.
+  f.entry.turn.active = false;
+  assert.equal(f.owner.snapshot(f.entry).active, true);
+  const stopped = await f.owner.interrupt(f.entry);
+  assert.equal(stopped.interrupted, true);
+  assert.equal(f.entry.nativeTurn.read().active, false);
+});
+
+// The guard: "is a Claude turn running" has one answer, the native turn's turnActive(). Code that decides from the
+// entry's own turn record (entry.turn.active) reopens the class of defect above, where two copies of one fact drift.
+test("the Claude owner decides whether a turn runs only through turnActive()", async () => {
+  const { readdir, readFile } = await import("node:fs/promises");
+  const directory = new URL("../src/server/conversation/", import.meta.url);
+  const files = [...(await readdir(directory)).filter((name) => /^claude.*\.js$/u.test(name)).map((name) => new URL(name, directory)),
+    new URL("providers/claude.js", directory), new URL("providers/claudeDriver.js", directory)];
+  const reads = [];
+  for (const file of files) {
+    const lines = (await readFile(file, "utf8")).split("\n");
+    lines.forEach((line, index) => {
+      if (/\bturn\??\.active\b/u.test(line) && !/^\s*(\/\/|\*)/u.test(line) && !/const turnActive = /u.test(line)) reads.push(`${file.pathname.split("/").slice(-2).join("/")}:${index + 1}`);
+    });
+  }
+  assert.deepEqual(reads, [],
+    "Decide whether a Claude turn runs with entry.nativeTurn.turnActive(), never entry.turn.active");
 });
 
 test("an explicit Claude settings change while work runs is refused with its own code", async t => {
@@ -3503,7 +3550,7 @@ for (const observation of ["read", "ensureReady", "recover", "wait"]) test(`Clau
     assert.ok(f.entry.executionId);
     assert.equal(f.entry.process, null);
     if (observation === "recover") await f.owner.recover([f.entry]);
-    else if (observation === "wait") await waitForClaudeConversationTurn({ state: f.entry,
+    else if (observation === "wait") await waitForClaudeConversationTurn({ state: f.entry, turnActive: () => f.entry.nativeTurn.turnActive(),
       stop: reason => f.entry.nativeTurn.stopProcess(reason), read: () => f.owner.read(f.entry) });
     else await f.owner[observation](f.entry);
     assert.equal(stops, 0, "A live startup's retained cleanup handle is not an orphaned execution");

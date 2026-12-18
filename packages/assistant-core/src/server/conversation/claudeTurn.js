@@ -47,14 +47,17 @@ function runsNativeWork(entry) {
   return Boolean(entry.sending || entry.process || entry.command || entry.stopPending || hasPendingClaudeStartup(entry));
 }
 
-/** Waits for the conversation's turn through its completion and cleanup owner. */
+/**
+ * Waits for the conversation's turn through its completion and cleanup owner. `conversation.turnActive()` says whether
+ * its turn runs (the owner's one answer, the native turn's turnActive()); the helper never reads `state.turn.active`.
+ */
 export async function waitForClaudeConversationTurn(conversation, input = {}, {
   signal, defaultTimeoutMs = 180_000, maximumTimeoutMs = Infinity, createError = claudeTurnFailure,
   interruptedMessage = "Claude was interrupted when the application disconnected."
 } = {}) {
   const entry = conversation.state;
   if (entry.executionId && !entry.process && !hasPendingClaudeStartup(entry)) await conversation.stop(interruptedMessage);
-  if (!entry.turn?.active) return conversation.read(input);
+  if (!conversation.turnActive()) return conversation.read(input);
   const timeoutMs = Math.min(
     Number(input.timeoutMs) > 0 ? Number(input.timeoutMs) : defaultTimeoutMs,
     maximumTimeoutMs
@@ -81,7 +84,7 @@ export async function waitForClaudeConversationTurn(conversation, input = {}, {
   }
 }
 
-/** Runs one renewal turn: its native receipt, completion and cleanup. */
+/** Runs one renewal turn: its native receipt, completion and cleanup; `conversation.turnActive()` as in the wait. */
 export async function runClaudeRenewalTurn(conversation, {
   clientMessageId, prompt, outputSchema, expectedThreadId, forbiddenThreadId,
   requireFreshHistory = false, timeoutMs = 180_000
@@ -103,11 +106,11 @@ export async function runClaudeRenewalTurn(conversation, {
   let result;
   try {
     if (accepted) {
-      if (entry.turn?.id === uuid && entry.turn.active && entry.process) {
+      if (entry.turn?.id === uuid && conversation.turnActive() && entry.process) {
         result = await conversation.wait({ conversationId: entry.id, timeoutMs });
         if (result.status !== "completed") throw createError(result.error || "Claude did not complete the renewal turn.", { code: failedCode });
       } else {
-        if (entry.turn?.id !== uuid || entry.turn.state !== "completed" || entry.turn.active) {
+        if (entry.turn?.id !== uuid || entry.turn.state !== "completed" || conversation.turnActive()) {
           throw createError("The accepted Claude renewal turn has no confirmed completion; it will not be submitted again.", { code: unreadableCode });
         }
         result = { text: history.messages.filter((message) => message.userId === uuid && message.role === "assistant").map((message) => message.text).join("\n"),
@@ -115,7 +118,7 @@ export async function runClaudeRenewalTurn(conversation, {
         if (!result.text) throw createError("The accepted Claude renewal turn has no readable result; it will not be submitted again.", { code: unreadableCode });
       }
     } else {
-      if (entry.turn?.active && entry.process) {
+      if (conversation.turnActive() && entry.process) {
         throw createError("Stop the current turn before renewing this conversation.", { code: "conversation_claude_renewal_turn_active" });
       }
       await conversation.send({ message: prompt, messageId: clientMessageId, outputSchema }, { renewal: true });
@@ -213,7 +216,7 @@ export function createClaudeConversationOwner({
   // runtime binding: the native turn owns activity and execution release.
   // Otherwise the host retains entries and their original checkpoint order.
   const bound = Boolean(store.releaseExecution);
-  const isTurnActive = entry => bound ? entry.nativeTurn.read().active : Boolean(entry.turn?.active);
+  const isTurnActive = entry => entry.nativeTurn.turnActive();
   // What cleanup must stop: running work, or custody (an execution or an
   // active turn) that only a verified stop retires. An idle entry has nothing
   // to stop, and stopping it would only rewrite its saved record.
@@ -221,7 +224,8 @@ export function createClaudeConversationOwner({
   const cleanup = createClaudeSessionCleanup({ entries, store, configRoot, acquire, savedState, holdsNativeWork, disconnectedMessage });
   const processStart = createClaudeProcessStart({ store, process, createError, onEvent, bound, readHistory,
     isClosing: cleanup.isClosing, applicationCall, currentApplicationCommand });
-  const delivery = createClaudePromptDelivery({ store, preparation, createError, onEvent, readHistory, bindAccount, ensureProcess, snapshot });
+  const delivery = createClaudePromptDelivery({ store, preparation, createError, onEvent, readHistory, bindAccount, ensureProcess, snapshot,
+    isTurnActive });
   const commands = createClaudeCommandRun({ bound, preparation, send: delivery.send, interrupt });
 
   /**
@@ -235,10 +239,13 @@ export function createClaudeConversationOwner({
       processes: () => entries.values(), isClosing: () => cleanup.closing, createProcess });
   }
 
+  // The turn as the host and the person see it; its `active` is the owner's one answer (turnActive()).
   function snapshot(entry) {
-    return entry?.turn ? { ...entry.turn, threadId: entry.id,
-      ...(entry.turn.active && entry.observationError ? { status: "observation_lost", error: entry.observationError } : {}),
-      phase: entry.turn.active && !entry.observationError ? normalizeNullableText(entry.turn.phase) : "" } : null;
+    if (!entry?.turn) return null;
+    const active = isTurnActive(entry);
+    return { ...entry.turn, active, threadId: entry.id,
+      ...(active && entry.observationError ? { status: "observation_lost", error: entry.observationError } : {}),
+      phase: active && !entry.observationError ? normalizeNullableText(entry.turn.phase) : "" };
   }
 
   function currentApplicationCommand(entry, command, owner = command?.nativeOwner) {
@@ -249,7 +256,7 @@ export function createClaudeConversationOwner({
       !entry.disposed && !entry.stopping && !entry.stopPending && !entry.goalToolStop && !entry.observationError &&
       entry.process === owner.process && entry.executionId === owner.executionId &&
       entry.accountIdentity === owner.accountIdentity && entry.id === owner.threadId &&
-      entry.turn?.id === owner.turnId && entry.turn.active && native.turnId === owner.turnId && native.active);
+      entry.turn?.id === owner.turnId && isTurnActive(entry) && native.turnId === owner.turnId && native.active);
   }
 
   function readRetainedTurn(contextKey, conversationId, state) {
@@ -432,7 +439,7 @@ export function createClaudeConversationOwner({
   }
 
   async function stopForTerminal(entry, application) {
-    if (entry.turn?.active) throw createError("Stop the current turn before opening the Claude Code terminal.", { code: "conversation_claude_terminal_turn_active" });
+    if (isTurnActive(entry)) throw createError("Stop the current turn before opening the Claude Code terminal.", { code: "conversation_claude_terminal_turn_active" });
     if (cleanup.isClosing(entry.context.key) || application?.sessionClosing) {
       throw createError("This session is closing.", { code: "conversation_claude_session_closing" });
     }
@@ -455,7 +462,7 @@ export function createClaudeConversationOwner({
   // automatic compaction. It is not an AI turn and adds no chat message.
   async function compactContext(entry, input = {}) {
     input.signal?.throwIfAborted();
-    if (entry.turn?.active || entry.nativeTurn.read().active) {
+    if (isTurnActive(entry) || entry.nativeTurn.read().active) {
       throw new AppError(409, "Claude is still working. Wait for it to finish before freeing its context.", {
         code: "assistant_claude_compact_while_working", messageCode: "assistant.claude.compactWhileWorking" });
     }
@@ -468,7 +475,7 @@ export function createClaudeConversationOwner({
 
   async function startTurn(entry, input = {}) {
     entry.persistent ||= input.persistent === true;
-    if (entry.turn?.active && entry.process && input.steer !== true) {
+    if (isTurnActive(entry) && entry.process && input.steer !== true) {
       throw createError("This conversation is still working.", { code: "conversation_claude_still_working" });
     }
     await delivery.send(entry, input);
@@ -480,7 +487,7 @@ export function createClaudeConversationOwner({
   // still ends with its process (keepProcess: false).
   // `stop`: the shared stop (conversationStop) the stopped turn says, with who and when.
   async function interrupt(entry, { keepProcess = true, stop = null } = {}) {
-    if (!entry.turn?.active) return { ok: true, interrupted: false, turn: snapshot(entry) };
+    if (!isTurnActive(entry)) return { ok: true, interrupted: false, turn: snapshot(entry) };
     if (stop) entry.stop = stop;
     await entry.nativeTurn.cancel(entry.process?.client, () => entry.nativeTurn.stopProcess(stop?.message),
       { timeoutMs: interruptTimeoutMs, keepProcess, reason: stop?.message || "" });
@@ -538,7 +545,7 @@ export function createClaudeConversationOwner({
 
   function hasActiveConversation(binding) {
     return [...entries.values()].some((entry) => entry.id === binding.conversationId &&
-      (entry.turn?.active || entry.process || entry.executionId));
+      (isTurnActive(entry) || entry.process || entry.executionId));
   }
 
   function retireConversationHistory(prepared) {
@@ -556,7 +563,7 @@ export function createClaudeConversationOwner({
   }
 
   async function wait(entry, input, { context, acquire }) {
-    return waitForClaudeConversationTurn({ state: entry,
+    return waitForClaudeConversationTurn({ state: entry, turnActive: () => isTurnActive(entry),
       stop: reason => entry.nativeTurn.stopProcess(reason),
       read: async current => read(await acquire(context, current.conversationId || current.threadId), current),
       interrupt: () => interrupt(entry, { keepProcess: false })
@@ -642,7 +649,7 @@ export function createClaudeConversationOwner({
   }
 
   function renewal(entry, input, options, { context, acquire }) {
-    return runClaudeRenewalTurn({ state: entry, readHistory: () => readHistory(entry),
+    return runClaudeRenewalTurn({ state: entry, turnActive: () => isTurnActive(entry), readHistory: () => readHistory(entry),
       send: (message, sendOptions) => delivery.send(entry, message, sendOptions),
       wait: async current => wait(await acquire(context, current.conversationId || current.threadId), current, { context, acquire }),
       stop: reason => entry.nativeTurn.stopProcess(reason)
