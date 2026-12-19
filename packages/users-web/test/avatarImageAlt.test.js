@@ -5,7 +5,7 @@ import test from "node:test";
 // An avatar's picture is decorative: a name is beside it, or it previews the person's own picture. It has an empty alt
 // and is skipped, rather than read as an unnamed image (axe "image-alt"). The pattern's copy is what apps start from.
 const FILES = [
-  "../src/client/components/AccountSettingsClientElement.vue",
+  "../src/client/components/AccountSettingsHeader.vue",
   "../src/client/components/ProfileClientElement.vue",
   "../patterns/account-settings/example/src/components/account/settings/AccountSettingsProfileSection.vue"
 ];
