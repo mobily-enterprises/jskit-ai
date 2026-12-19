@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/agent-runtime",
-  "version": "0.1.93",
+  "version": "0.1.94",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -10,7 +10,7 @@
     "./server/types": "./src/server/types.js"
   },
   "dependencies": {
-    "@jskit-ai/agent": "0.1.12",
+    "@jskit-ai/agent": "0.1.13",
     "@jskit-ai/resource-core": "0.1.249",
     "zod": "^4.6.7"
   },

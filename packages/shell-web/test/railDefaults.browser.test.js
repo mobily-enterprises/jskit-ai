@@ -24,14 +24,28 @@ test("an app's drawerDefaultOpen false starts an expanded window on the rail, an
 });
 
 // The rail is what a person reads once it is the default: a destination's shortLabel there, whole, and its full label
-// for assistive technology and as a tooltip; the drawer keeps the full label.
+// for assistive technology and, issue #520, as a Material tooltip on the whole item (icon included), on hover and on
+// keyboard focus, with no native title beside it; the drawer keeps the full label.
 test("the rail shows a destination's shortLabel, with its full label as its name and tooltip", options, async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto("/home?railLabel=short");
   const rail = page.getByTestId("jskit-shell-rail");
   const contacts = rail.getByRole("link", { name: "Customer contact directory", exact: true });
+  const tooltip = page.getByRole("tooltip", { name: "Customer contact directory" });
   await expect(contacts.locator(".shell-menu-link-item__rail-label")).toHaveText("Contacts");
-  await expect(contacts.locator(".shell-menu-link-item__rail-label")).toHaveAttribute("title", "Customer contact directory");
+  expect(await contacts.evaluate((item) => [item, ...item.querySelectorAll("*")].some((node) => node.hasAttribute("title"))))
+    .toBe(false);
+  await contacts.locator(".v-icon").hover();
+  await expect(tooltip).toBeVisible();
+  await page.mouse.move(600, 900);
+  await expect(tooltip).toBeHidden();
+  await contacts.focus();
+  await expect(tooltip).toBeVisible();
+  await contacts.blur();
+  await expect(tooltip).toBeHidden();
+  // A destination whose label is whole in the rail has no tooltip.
+  await rail.getByRole("link", { name: "Suppliers", exact: true }).hover();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.getByTestId("jskit-shell-drawer").getByRole("link", { name: "Customer contact directory", exact: true }))
     .toContainText("Customer contact directory");

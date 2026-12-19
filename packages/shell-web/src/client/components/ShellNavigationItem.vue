@@ -26,7 +26,7 @@ const props = defineProps({
     default: ""
   },
   // The rail's label where the full one is too long for it, as the navigation bar's; the full label stays the link's
-  // accessible name and tooltip.
+  // accessible name and is the whole rail item's tooltip.
   shortLabel: {
     type: String,
     default: ""
@@ -111,8 +111,10 @@ const scope = rootScopeAttributes(getCurrentInstance());
         </v-badge>
         <v-icon v-else-if="displayIcon" :icon="displayIcon" />
       </span>
-      <!-- The full label is its tooltip where the rail shows a short one (v-list-item's own title is its content). -->
-      <span class="shell-menu-link-item__rail-label" :title="railLabel !== props.label ? props.label : undefined">{{ railLabel }}</span>
+      <span class="shell-menu-link-item__rail-label">{{ railLabel }}</span>
+      <!-- Where the rail shows a short label, the whole item (icon included) shows the full one as a tooltip, on hover and
+           keyboard focus. -->
+      <v-tooltip v-if="railLabel !== props.label" activator="parent" location="end" :text="props.label" />
     </v-list-item>
     <v-list-item
       v-else
