@@ -185,6 +185,16 @@ own header value. A directive's
 sources replace JSKIT's for that directive; framing is set only through
 `frameAncestors`. An invalid value stops the server from starting.
 
+Two headers are off until the application sets them. `permissionsPolicy`, a
+header value such as `'camera=(self), geolocation=(), payment=(self "https://js.stripe.com")'`,
+is sent as `Permissions-Policy` on every response, in every environment.
+`frameOptions`, `"DENY"` or `"SAMEORIGIN"`, is sent as `X-Frame-Options` for
+browsers that predate `frame-ancestors`, in staging and production only, as
+the framing rule is, so an editor's preview can still frame the application
+in development. Keep it consistent with `frameAncestors`: `"SAMEORIGIN"`
+matches the default `'self'`, and an application that lets another site frame
+it leaves `frameOptions` unset.
+
 A server whose installed packages' providers were collected when it was built,
 such as a single-file release bundle with no `node_modules` to read, starts
 `createStaticInstalledRuntime` from `@jskit-ai/kernel/server/platform` in place

@@ -998,6 +998,7 @@ Local functions
 - `resolveFrameAncestors(value)`
 - `resolveDirectives(value)`
 - `toPolicyText(directives)`
+- `resolveFrameOptions(value)`
 - `resolveContentSecurityPolicyHeaders(settings)`
 - `resolveSecurityHeaders({ config, env })`
 - `resolveApiCacheControl({ config })`

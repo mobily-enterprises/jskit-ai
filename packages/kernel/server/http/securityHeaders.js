@@ -14,6 +14,8 @@ const DEFAULT_STRICT_TRANSPORT_SECURITY = "max-age=31536000";
 // older caches and for scanners that ask for all three (OWASP ZAP rule 10015).
 const DEFAULT_API_CACHE_CONTROL = "no-store, no-cache, must-revalidate";
 const CONTENT_SECURITY_POLICY_MODES = Object.freeze(["report-only", "enforce", "off"]);
+// X-Frame-Options' two values every browser takes; ALLOW-FROM was never widely supported (frameAncestors does that).
+const FRAME_OPTIONS = Object.freeze(["DENY", "SAMEORIGIN"]);
 
 /**
  * The content policy JSKIT's client runs under: its own scripts (and WebAssembly), Vuetify's and
@@ -116,6 +118,20 @@ function toPolicyText(directives) {
 }
 
 /**
+ * The X-Frame-Options value, for browsers that predate frame-ancestors: none unless the application sets one.
+ * @param {unknown} value
+ */
+function resolveFrameOptions(value) {
+  if (value === undefined || value === false) {
+    return "";
+  }
+  if (!FRAME_OPTIONS.includes(/** @type {string} */ (value))) {
+    throw new TypeError('config.securityHeaders.frameOptions must be "DENY" or "SAMEORIGIN", or false.');
+  }
+  return /** @type {string} */ (value);
+}
+
+/**
  * The staging and production Content-Security-Policy headers: frame-ancestors is always enforced (browsers
  * ignore it in a report-only policy), and the content policy is reported, enforced or left out.
  * @param {Record<string, unknown>} settings The application's `securityHeaders` config.
@@ -141,9 +157,10 @@ function resolveContentSecurityPolicyHeaders(settings) {
 
 /**
  * The security headers every response gets, from the application's `config.securityHeaders`.
- * nosniff and Referrer-Policy are always sent. Staging and production (APP_ENV) add HSTS and the
- * Content-Security-Policy with frame-ancestors; development and test leave them out, so an editor's
- * preview can frame the application and inject its bridge.
+ * nosniff and Referrer-Policy are always sent, and Permissions-Policy when `permissionsPolicy` is set. Staging and
+ * production (APP_ENV) add HSTS, the Content-Security-Policy with frame-ancestors and, when `frameOptions` is set,
+ * X-Frame-Options; development and test leave them out, so an editor's preview can frame the application and inject
+ * its bridge.
  * @param {object} options
  * @param {RuntimeConfig} options.config
  * @param {RuntimeEnv} options.env
@@ -162,6 +179,11 @@ function resolveSecurityHeaders({ config, env }) {
   if (referrerPolicy) {
     headers.push(["referrer-policy", referrerPolicy]);
   }
+  const permissionsPolicy = resolveHeaderText(settings.permissionsPolicy, "", "permissionsPolicy");
+  if (permissionsPolicy) {
+    headers.push(["permissions-policy", permissionsPolicy]);
+  }
+  const frameOptions = resolveFrameOptions(settings.frameOptions);
   if (isStagingOrProduction(env)) {
     const strictTransportSecurity = resolveHeaderText(
       settings.strictTransportSecurity,
@@ -172,6 +194,9 @@ function resolveSecurityHeaders({ config, env }) {
       headers.push(["strict-transport-security", strictTransportSecurity]);
     }
     headers.push(...resolveContentSecurityPolicyHeaders(settings));
+    if (frameOptions) {
+      headers.push(["x-frame-options", frameOptions]);
+    }
   }
   return Object.freeze(headers.map((header) => Object.freeze(header)));
 }

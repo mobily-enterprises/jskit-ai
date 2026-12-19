@@ -173,6 +173,34 @@ test("config.securityHeaders can leave out the content policy, framing and nosni
   assert.equal(response.headers["strict-transport-security"], "max-age=31536000");
 });
 
+test("config.securityHeaders.permissionsPolicy is sent on every response in every environment, and only when set", async (context) => {
+  const permissionsPolicy = 'camera=(self), geolocation=(), payment=(self "https://js.stripe.com")';
+  for (const env of [{ APP_ENV: "development" }, PRODUCTION]) {
+    const app = await createAppServer(context, { env, config: { securityHeaders: { permissionsPolicy } } });
+    for (const url of ROUTES) {
+      const response = await app.inject({ method: "GET", url });
+      assert.equal(response.headers["permissions-policy"], permissionsPolicy, `${env.APP_ENV} ${url}`);
+    }
+    const unset = await createAppServer(context, { env });
+    assert.equal((await unset.inject({ method: "GET", url: "/page" })).headers["permissions-policy"], undefined, env.APP_ENV);
+  }
+});
+
+// X-Frame-Options, for browsers that predate frame-ancestors, goes with the CSP's framing rule: staging and production
+// only, so an editor's preview can still frame the application in development.
+test("config.securityHeaders.frameOptions is sent in staging and production only, and only when set", async (context) => {
+  for (const frameOptions of ["DENY", "SAMEORIGIN"]) {
+    const production = await createAppServer(context, { env: PRODUCTION, config: { securityHeaders: { frameOptions } } });
+    for (const url of ROUTES) {
+      assert.equal((await production.inject({ method: "GET", url })).headers["x-frame-options"], frameOptions, url);
+    }
+    const development = await createAppServer(context, { env: { APP_ENV: "development" }, config: { securityHeaders: { frameOptions } } });
+    assert.equal((await development.inject({ method: "GET", url: "/page" })).headers["x-frame-options"], undefined);
+  }
+  const unset = await createAppServer(context, { env: PRODUCTION });
+  assert.equal((await unset.inject({ method: "GET", url: "/page" })).headers["x-frame-options"], undefined);
+});
+
 test("an invalid config.securityHeaders stops the server from starting", async (context) => {
   for (const [securityHeaders, message] of [
     ["strict", /config\.securityHeaders must be an object/u],
@@ -180,7 +208,11 @@ test("an invalid config.securityHeaders stops the server from starting", async (
     [{ frameAncestors: ["'self'; script-src *"] }, /frameAncestors must be a non-empty list/u],
     [{ contentSecurityPolicy: { mode: "strict" } }, /mode must be one of: report-only, enforce, off/u],
     [{ contentSecurityPolicy: { directives: { "frame-ancestors": ["*"] } } }, /use frameAncestors for framing/u],
-    [{ referrerPolicy: "no-referrer\r\nx-injected: 1" }, /referrerPolicy must be a header value or false/u]
+    [{ referrerPolicy: "no-referrer\r\nx-injected: 1" }, /referrerPolicy must be a header value or false/u],
+    [{ permissionsPolicy: "camera=()\r\nx-injected: 1" }, /permissionsPolicy must be a header value or false/u],
+    [{ permissionsPolicy: 42 }, /permissionsPolicy must be a header value or false/u],
+    [{ frameOptions: "ALLOWALL" }, /frameOptions must be "DENY" or "SAMEORIGIN"/u],
+    [{ frameOptions: "ALLOW-FROM https://editor.example.com" }, /frameOptions must be "DENY" or "SAMEORIGIN"/u]
   ]) {
     await assert.rejects(createAppServer(context, { env: PRODUCTION, config: { securityHeaders } }), { message });
   }
