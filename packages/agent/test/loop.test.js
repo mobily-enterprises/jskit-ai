@@ -39,6 +39,23 @@ test("an omitted callback option takes its named default", async () => {
   await assert.rejects(loop({ model: failing(), throwIf: () => true }), { message: "The model is down." });
 });
 
+// A model call that fails before any step finished leaves nothing to account for: a summing-up given only the request
+// said the request back as if it were a finding ("My check for your birthday plans didn't actually run…"). So no model
+// is asked; the reply is the plain line.
+test("a turn cut off before any step finished ends with the plain line, without asking the model to sum up", async () => {
+  let calls = 0;
+  const model = new MockLanguageModelV4({
+    doGenerate: async () => {
+      calls++;
+      if (calls === 1) throw new Error("The model is down.");
+      return { content: [{ type: "text", text: "I didn't get anywhere: your Hello wasn't answered." }], finishReason: { unified: "stop", raw: "stop" }, usage: USAGE, warnings: [] };
+    }
+  });
+  const stopped = await loop({ model });
+  assert.equal(stopped.text, "I stopped before finishing, because something went wrong on my side. Ask me to carry on and I'll pick it up from where things are.");
+  assert.equal(calls, 1, "no summing-up call");
+});
+
 // A prompt cache reuses only an unchanged start, and the state note changes every turn (it
 // carries the time): ahead of the history it would leave the whole history uncached. Replayed
 // as the model read and wrote it (the note in its place, the reasoning, the model's own argument
@@ -82,17 +99,21 @@ test("the next turn's request begins, byte for byte, with the previous turn's la
   assert.equal(next.messages.at(-1).content, note("10:10"), "The new note is the last message");
 });
 
+// A step finished (a look), then the model failed: the account sums up from the person's request and that step.
 test("the account of a reply that stopped early reads the person's request, not the state note", async () => {
   let calls = 0;
   const model = new MockLanguageModelV4({
     doGenerate: async () => {
-      if (++calls === 1) throw new Error("The model is down.");
-      return { content: [{ type: "text", text: "I couldn't reach the model." }], finishReason: { unified: "stop", raw: "stop" }, usage: USAGE, warnings: [] };
+      calls++;
+      if (calls === 1) return { content: [{ type: "tool-call", toolCallId: "c1", toolName: "look", input: "{}" }],
+        finishReason: { unified: "tool-calls", raw: "tool_calls" }, usage: USAGE, warnings: [] };
+      if (calls === 2) throw new Error("The model is down.");
+      return { content: [{ type: "text", text: "I looked, then couldn't reach the model." }], finishReason: { unified: "stop", raw: "stop" }, usage: USAGE, warnings: [] };
     }
   });
-  const stopped = await loop({ model, state: "Current state, from the system:\n- The time: 10:00 UTC." });
-  assert.equal(stopped.account, "I couldn't reach the model.");
-  assert.match(model.doGenerateCalls[1].prompt.at(-1).content[0].text, /^The request: Hello\n/u);
+  const stopped = await loop({ model, tools: lookTool([]), state: "Current state, from the system:\n- The time: 10:00 UTC." });
+  assert.equal(stopped.account, "I looked, then couldn't reach the model.");
+  assert.match(model.doGenerateCalls[2].prompt.at(-1).content[0].text, /^The request: Hello\n/u);
 });
 
 // A model that asks for `perStep(step)` tool calls in each step it is offered tools, and answers

@@ -228,7 +228,9 @@ function stepLog(steps) {
 
 async function sumUp({ model, name, conversation, steps, reason, carriesOn, clean }) {
   const asked = [...conversation].reverse().find((message) => message.role === "user");
-  try {
+  // With no step finished there is nothing to account for: given only the request, the model said it back as if it
+  // were a finding. The plain line below says what happened.
+  if (steps.length > 0) try {
     const text = clean(await generateOnce({
       model,
       system: [

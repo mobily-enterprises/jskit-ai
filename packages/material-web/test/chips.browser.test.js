@@ -63,3 +63,32 @@ test("a chip's label longer than its chip ends in an ellipsis inside it; a short
     assert.deepEqual(where(ours[index]), where(theirs), `${testId} is drawn as with Vuetify's own chip content`);
   }
 });
+
+// How many checks a chip shows: Vuetify's filter check (.v-chip__filter), material.css's own (its ::before, or its
+// leading icon masked as one), each counted where it is drawn.
+function checksShown(locator) {
+  return locator.evaluate((chip) => {
+    const drawn = (element, pseudo) => {
+      const style = getComputedStyle(element, pseudo);
+      return style.display !== "none" && style.visibility !== "hidden" && (pseudo ? style.content !== "none" && style.content !== "normal" : true) &&
+        parseFloat(style.width) > 0;
+    };
+    const filter = chip.querySelector(":scope > .v-chip__filter");
+    const maskedIcon = chip.querySelector(":scope > .v-chip__prepend > .v-icon");
+    return (filter && drawn(filter) ? 1 : 0) + (drawn(chip, "::before") ? 1 : 0) +
+      (maskedIcon && getComputedStyle(maskedIcon).maskImage.startsWith("url(") ? 1 : 0);
+  });
+}
+
+// A selected filter chip shows one check. In a chip group JSKIT's options turn on Vuetify's filter check, and
+// material.css drew its own beside it, so every selected chip showed two (mercbot-online, 18 Dec 2026). A chip toggled
+// with aria-pressed outside a group shows material.css's one.
+test("a selected filter chip shows one check, in a chip group and toggled on its own", options, async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("filter-group").waitFor();
+  const counts = {};
+  for (const testId of ["filter-selected", "filter-selected-icon", "filter-unselected", "pressed-chip"]) {
+    counts[testId] = await checksShown(page.getByTestId(testId));
+  }
+  assert.deepEqual(counts, { "filter-selected": 1, "filter-selected-icon": 1, "filter-unselected": 0, "pressed-chip": 1 });
+});
