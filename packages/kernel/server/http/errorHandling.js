@@ -4,7 +4,7 @@ import { errorFieldErrors } from "../../shared/validators/schemaPayloadValidatio
 import { resolveValidationIssueCode } from "../../shared/validators/validationIssueCodes.js";
 import { JSON_API_CONTENT_TYPE } from "./lib/routeTransport.js";
 import { resolveRouteLabel } from "./lib/routeSupport.js";
-import { hideDatabaseError, isAppError, resolveApiErrorStatus } from "../runtime/errors.js";
+import { hideDatabaseError, isAppError, loggableError, resolveApiErrorStatus } from "../runtime/errors.js";
 
 /** @typedef {import("../types.js").RuntimeFastify} RuntimeFastify */
 
@@ -214,12 +214,12 @@ function registerApiErrorHandler(app) {
   app.setErrorHandler(/** @param {any} thrown Whatever the route threw. */ (thrown, request, reply) => {
     const refusal = findRefusal(thrown);
     /**
-     * @type {any} A refusal is answered as itself, thrown or wrapped; a database error by its stand-in, its message,
-     * statement and values logged only.
+     * @type {any} A refusal is answered as itself, thrown or wrapped; a database error by its stand-in, its codes and
+     * code locations logged (loggableError), never its statement or values.
      */
     const error = refusal ?? hideDatabaseError(thrown);
     if (!refusal && error !== thrown) {
-      app.log.error({ err: thrown, statusCode: error.status }, "Database error");
+      app.log.error({ err: loggableError(thrown), statusCode: error.status }, "Database error");
     }
     const normalizedErrorCode = String(error?.code || "").trim();
     // A wrapper reports the outcome of the transaction the refusal failed, after its rollback.
@@ -256,7 +256,7 @@ function registerApiErrorHandler(app) {
       if (error.status === 501 && error === refusal) {
         app.log.info({ code: error.code, statusCode: 501 }, "AppError 501: not offered");
       } else if (error.status >= 500 && error === refusal) {
-        app.log.error({ err: thrown }, "AppError 5xx");
+        app.log.error({ err: loggableError(thrown) }, "AppError 5xx");
       }
       const appErrorCode = normalizedErrorCode || "app_error";
       const exposeDetails = shouldExposeAppErrorDetails(appErrorCode);
@@ -293,12 +293,12 @@ function registerApiErrorHandler(app) {
 
     if (statusCode >= 500 && error?.serialization) {
       // Fastify marks a response its serializer refused, such as one that breaks its response schema.
-      app.log.error({ err: error, route: resolveRouteLabel({ method: request?.method, path: request?.routeOptions?.url }) },
+      app.log.error({ err: loggableError(error), route: resolveRouteLabel({ method: request?.method, path: request?.routeOptions?.url }) },
         "Response serialization failed");
     } else if (statusCode >= 500) {
-      app.log.error({ err: error }, "Unhandled error");
+      app.log.error({ err: loggableError(error) }, "Unhandled error");
     } else {
-      app.log.info({ err: error, statusCode }, "Request rejected");
+      app.log.info({ err: loggableError(error), statusCode }, "Request rejected");
     }
 
     const hidden = statusCode >= 500;

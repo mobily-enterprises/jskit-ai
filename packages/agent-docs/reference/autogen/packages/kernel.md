@@ -1123,6 +1123,7 @@ Exports
 ### `server/runtime/errors.js`
 Exports
 - `isAppError(error)`
+- `loggableError(error)`
 - `hideDatabaseError(error)`
 - `resolveApiErrorStatus(error)`
 - `isDomainError(error)`
@@ -1135,6 +1136,8 @@ Exports
 Local functions
 - `isDriverError(error)`
 - `findDatabaseError(error)`
+- `scrubLoggedText(text)`
+- `stackFrames(error)`
 
 ### `server/runtime/EventProvider.js`
 Exports

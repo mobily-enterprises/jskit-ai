@@ -95,6 +95,64 @@ function findDatabaseError(error) {
   return null;
 }
 
+// A database error's facts that name no value: its codes, and the constraint, table and column it is about.
+const DATABASE_FACTS = Object.freeze(["code", "errno", "sqlState", "severity", "routine", "constraint", "table", "column", "schema"]);
+// What a log line never keeps of an error's message: email addresses, bearer tokens and long tokens (keys, session
+// and reset tokens), as ASVS 6.5.1 asks of a log.
+const LOGGED_BEARER = /\bBearer\s+[^\s'"]+/giu;
+const LOGGED_EMAIL = /[^\s@'"()<>,;]+@[^\s@'"()<>,;]+\.[^\s@'"()<>,;]+/gu;
+const LOGGED_TOKEN = /[A-Za-z0-9+/_=-]{32,}/gu;
+const LOGGED_CAUSES = 5;
+
+function scrubLoggedText(text) {
+  return String(text).replace(LOGGED_BEARER, "Bearer [removed]").replace(LOGGED_EMAIL, "[removed]").replace(LOGGED_TOKEN, "[removed]");
+}
+
+// The stack's code locations, without its first line, which repeats the message.
+function stackFrames(error) {
+  return String(error.stack || "").split("\n").filter((line) => /^\s+at /u.test(line)).join("\n");
+}
+
+/**
+ * An error as a log line may hold it: its type, code, message and code locations, and its causes the same way. A
+ * database error, and every error wrapping one (json-rest-api's RestApiWriteError copies its message), is logged by
+ * its facts and code locations only, never a message: the driver's message, Knex's statement before it and the
+ * detail carry the row's values (a duplicate key's email address). Any other message has its email addresses,
+ * bearer tokens and long tokens replaced with [removed].
+ * @param {any} error
+ * @returns {Record<string, unknown> | undefined}
+ */
+export function loggableError(error) {
+  const valuesHidden = Boolean(findDatabaseError(error));
+  const seen = new Set();
+  const describe = (current, depth) => {
+    if (!current || typeof current !== "object" || seen.has(current) || depth > LOGGED_CAUSES) {
+      return undefined;
+    }
+    seen.add(current);
+    const logged = { type: String(current.name || "Error") };
+    if (isDriverError(current)) {
+      logged.database = Object.fromEntries(DATABASE_FACTS
+        .filter((fact) => current[fact] !== undefined && current[fact] !== null && current[fact] !== "")
+        .map((fact) => [fact, current[fact]]));
+    } else {
+      if (current.code !== undefined) {
+        logged.code = current.code;
+      }
+      if (!valuesHidden) {
+        logged.message = scrubLoggedText(current.message ?? "");
+      }
+    }
+    logged.stack = stackFrames(current);
+    const cause = describe(current.cause, depth + 1);
+    if (cause) {
+      logged.cause = cause;
+    }
+    return logged;
+  };
+  return describe(error, 0);
+}
+
 /**
  * What a client may be told of an error. A database error, thrown as it is or as the cause of a wrapper that copies
  * its message and code (json-rest-api's RestApiWriteError), carries the statement, its values and the driver's codes,

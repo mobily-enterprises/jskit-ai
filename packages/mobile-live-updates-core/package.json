@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/mobile-live-updates-core",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -82,15 +82,15 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.251",
+    "@jskit-ai/resource-core": "0.1.252",
     "json-rest-schema": "^1.0.20"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.323",
-    "@jskit-ai/http-runtime": "0.2.64",
-    "@jskit-ai/kernel": "0.2.60",
-    "@jskit-ai/mobile-capacitor": "0.2.103",
-    "@jskit-ai/resource-runtime": "0.2.94",
-    "@jskit-ai/storage-runtime": "0.1.306"
+    "@jskit-ai/database-runtime": "0.1.324",
+    "@jskit-ai/http-runtime": "0.2.65",
+    "@jskit-ai/kernel": "0.2.61",
+    "@jskit-ai/mobile-capacitor": "0.2.104",
+    "@jskit-ai/resource-runtime": "0.2.95",
+    "@jskit-ai/storage-runtime": "0.1.307"
   }
 }

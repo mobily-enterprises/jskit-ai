@@ -353,6 +353,19 @@ function writeErrorAround(cause) {
 
 const CONCURRENT = "Another request changed the same data at the same time. Try again.";
 
+// The log lines as a log writer serializes them, an Error's own message and stack included.
+function loggedText(logged) {
+  return JSON.stringify(logged, (key, value) => value instanceof Error ? { ...value, message: value.message, stack: value.stack } : value);
+}
+
+// A database error's values, and credentials in any error's message, never reach the server log (ASVS 6.5.1).
+function assertNoValueLogged(logged) {
+  const text = loggedText(logged);
+  for (const value of ["secret-value", "ada@example.com", "s3cr3t-bearer", "Key (email)"]) {
+    assert.equal(text.includes(value), false, `${value} reached the log: ${text}`);
+  }
+}
+
 function assertNoDatabaseDetail(payload) {
   const text = JSON.stringify(payload);
   for (const detail of ["secret-value", "UPDATE", "pets", "ER_", "1020", "1062", "23505", "SQLITE", "HY000", "Key (email)"]) {
@@ -373,7 +386,11 @@ test("a database error reaches a client only as a generic answer, and its detail
     assert.equal(reply.statusCode, 409);
     assert.deepEqual(reply.payload, expected);
     assertNoDatabaseDetail(reply.payload);
-    assert.deepEqual(fastify.logged, [{ level: "error", fields: { err: thrown, statusCode: 409 }, message: "Database error" }]);
+    assert.equal(fastify.logged.length, 1);
+    assert.equal(fastify.logged[0].message, "Database error");
+    assert.equal(fastify.logged[0].fields.statusCode, 409);
+    assert.equal(fastify.logged[0].fields.err.database.code, "ER_CHECKREAD");
+    assertNoValueLogged(fastify.logged);
   }
 });
 
@@ -408,9 +425,46 @@ test("a database's refusal for a concurrent transaction or a duplicate key answe
       assert.equal(reply.statusCode, status, cause.code);
       assert.equal(reply.payload.code, code, cause.code);
       assertNoDatabaseDetail(reply.payload);
-      assert.equal(fastify.logged[0].fields.err, thrown);
+      assertNoValueLogged(fastify.logged);
     }
   }
+});
+
+test("a database error is logged by its codes, constraint and code locations, never its statement, values or message", () => {
+  const thrown = Object.assign(new Error(`insert into "users" ("email") values ('ada@example.com') - duplicate key value violates unique constraint "users_email_key"`), {
+    code: "23505",
+    severity: "ERROR",
+    routine: "_bt_check_unique",
+    constraint: "users_email_key",
+    table: "users",
+    detail: "Key (email)=(ada@example.com) already exists.",
+    bindings: ["ada@example.com"]
+  });
+  for (const error of [thrown, writeErrorAround(thrown)]) {
+    const fastify = createFastifyStub();
+    registerApiErrorHandler(fastify);
+    fastify.errorHandler(error, {}, createReplyStub());
+    assert.equal(fastify.logged[0].message, "Database error");
+    const logged = fastify.logged[0].fields.err;
+    const database = logged.database || logged.cause.database;
+    assert.deepEqual(database, { code: "23505", severity: "ERROR", routine: "_bt_check_unique", constraint: "users_email_key", table: "users" });
+    assert.match(logged.stack, /^\s+at /u, "the stack keeps its code locations");
+    assertNoValueLogged(fastify.logged);
+  }
+});
+
+test("an unhandled error is logged with its message scrubbed of email addresses, bearer tokens and long tokens", () => {
+  const fastify = createFastifyStub();
+  registerApiErrorHandler(fastify);
+  const token = "abcdefABCDEF0123456789abcdefABCDEF0123";
+  const error = new Error(`Calendar refused ada@example.com with Bearer s3cr3t-bearer and key ${token}`);
+  fastify.errorHandler(error, {}, createReplyStub());
+  assert.equal(fastify.logged[0].message, "Unhandled error");
+  const logged = fastify.logged[0].fields.err;
+  assert.equal(logged.message, "Calendar refused [removed] with Bearer [removed] and key [removed]");
+  assert.match(logged.stack, /^\s+at /u);
+  assertNoValueLogged(fastify.logged);
+  assert.equal(loggedText(fastify.logged).includes(token), false);
 });
 
 test("an AppError keeps its own answer whatever database error it wraps", () => {
@@ -517,7 +571,13 @@ test("a wrapped refusal keeps a refusal's limits: a permission denial's details 
   fastify.errorHandler(unavailable, {}, unavailableReply);
   assert.equal(unavailableReply.statusCode, 503);
   assert.deepEqual(unavailableReply.payload.details, { nextStep: "confirm-email" });
-  assert.deepEqual(fastify.logged, [{ level: "error", fields: { err: unavailable }, message: "AppError 5xx" }]);
+  // Logged whole: the wrapper, with the refusal it wraps as its cause.
+  assert.equal(fastify.logged.length, 1);
+  assert.equal(fastify.logged[0].message, "AppError 5xx");
+  const logged = fastify.logged[0].fields.err;
+  assert.equal(logged.type, "RestApiWriteError");
+  assert.equal(logged.message, "This step needs the email confirmed first.");
+  assert.equal(logged.cause.code, "orders.step.refused");
 });
 
 test("a wrapper with no refusal in its cause chain answers as before, without its cause's details", () => {

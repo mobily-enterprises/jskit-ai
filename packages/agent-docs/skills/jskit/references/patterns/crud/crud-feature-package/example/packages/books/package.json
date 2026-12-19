@@ -9,9 +9,9 @@
     "./shared": "./src/shared/index.js"
   },
   "dependencies": {
-    "@jskit-ai/crud-core": "0.2.105",
-    "@jskit-ai/resource-core": "0.1.251",
-    "@jskit-ai/resource-crud-core": "0.1.254"
+    "@jskit-ai/crud-core": "0.2.106",
+    "@jskit-ai/resource-core": "0.1.252",
+    "@jskit-ai/resource-crud-core": "0.1.255"
   },
   "jskit": {
     "kind": "runtime",

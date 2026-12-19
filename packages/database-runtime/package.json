@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/database-runtime",
-  "version": "0.1.323",
+  "version": "0.1.324",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -117,6 +117,6 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/kernel": "0.2.60"
+    "@jskit-ai/kernel": "0.2.61"
   }
 }
