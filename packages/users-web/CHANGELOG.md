@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- On expanded and large windows, account settings lead with their way out in the top app bar, as on phones: the open form's close (X), or Up on a section without a form, which leaves the settings for the page they were opened from. The only way out there was a small Done action at the bar's far end, with nothing at its start. Beside the list the section rows now switch the section in place, as tabs do (each replaces the address), so the close, Up and the browser's Back leave the settings in one step, whichever sections were opened. Done shows only where Up can't go back (no parent, or a returnTo on another origin). `accountSettings.browser.test.js` opens the settings from a page, moves between sections and leaves by the bar and by Back.
+
 - The account settings' profile section (the `users/account-settings` pattern) and `ProfileClientElement` offer replacing and removing the profile picture only when the settings' `profile.avatar.mode` is `"upload"`, the app's `users.avatars` (an absent mode is `"upload"`, as before); without a picture or Gravatar they show the person's initials.
 - The Security section says "Your email address isn't confirmed." with **Send a confirmation link** when the account's address is unconfirmed (`emailConfirmed: false`), and shows the link itself in development.
 - A Security section, `users.web.account.security`, changes the password from the account settings: the current password, the new one twice, field refusals beside their fields, other sessions signed out (said only when the provider did). The app places it at `account-settings:sections` with `value: "security"` and `usesSharedRuntime: true`; it explains instead when the account has no password or password sign-in is off.

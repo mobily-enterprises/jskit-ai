@@ -1,6 +1,6 @@
 import { createApp, h, reactive, ref, shallowReactive } from "vue";
 import { createPinia } from "pinia";
-import { createRouter, createWebHistory, RouterView } from "vue-router";
+import { createRouter, createWebHistory, RouterLink, RouterView } from "vue-router";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import "vuetify/styles";
 import "@jskit-ai/material-web/client/material.css";
@@ -141,7 +141,14 @@ const ProfileElementPage = {
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: "/home", component: { render: () => h("p", { "data-testid": "home" }, "Home") }, meta: { jskit: { surface: "home" } } },
+    // Home links to the settings, as an app's account menu does, so a test can open them from a page.
+    {
+      path: "/home",
+      component: {
+        render: () => h("div", [h("p", { "data-testid": "home" }, "Home"), h(RouterLink, { to: "/account" }, () => "Open account settings")])
+      },
+      meta: { jskit: { surface: "home" } }
+    },
     {
       path: "/account",
       component: RouterView,

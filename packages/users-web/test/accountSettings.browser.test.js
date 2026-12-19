@@ -139,14 +139,14 @@ test("the profile section loads, saves, shows a refused field and removes the av
     }
   });
   const { page } = api;
-  // A section open beside the list: the list, its parent, is in view, so there is no Up, and Done returns to returnTo.
+  // A section open beside the list: the bar's close leads out of the settings, so there is no Done beside it.
   await page.goto("/account/profile?returnTo=/home");
   const name = page.getByLabel("Display name");
   await expect(name).toHaveValue("Ada");
   await expect(page.getByTestId("account-email")).toContainText("ada@example.com");
   await expect(page.getByRole("textbox", { name: "Email" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Done" })).toHaveAttribute("href", "/home");
-  await expect(page.getByTestId("jskit-shell-back")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Done" })).toHaveCount(0);
+  await expect(page.getByTestId("jskit-shell-back")).toHaveAttribute("data-action", "close");
   // The app bar's title is the page's one h1.
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Account settings");
 
@@ -168,17 +168,18 @@ test("the profile section loads, saves, shows a refused field and removes the av
   await expect(page.getByRole("button", { name: "Remove avatar" })).toHaveCount(0);
   await expect.poll(() => lastReport(page)).toBe("Avatar removed.");
 
-  // Done with the refused name still unsaved asks first; discarding it leaves.
-  await page.getByRole("link", { name: "Done" }).click();
+  // The close with the refused name still unsaved asks first; discarding it leaves. Opened from a pasted link, with
+  // nothing to return to, it leaves for the section's parent, the list.
+  await page.getByTestId("jskit-shell-back").click();
   await discardQuestion(page).getByRole("button", { name: "Discard" }).click();
-  await expect(page.getByTestId("home")).toBeVisible();
+  await page.waitForURL((url) => url.pathname === "/account");
 
   // On a wide window the list's own page shows the first section beside the list, as that section's page does, and
-  // its bar is the same: no Up, and Done returns to returnTo.
+  // its bar is the same: the close, and no Done.
   await page.goto("/account?returnTo=/home");
   await expect(page.getByLabel("Display name")).toHaveValue("Ada");
-  await expect(page.getByTestId("jskit-shell-back")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Done" })).toHaveAttribute("href", "/home");
+  await expect(page.getByTestId("jskit-shell-back")).toHaveAttribute("data-action", "close");
+  await expect(page.getByRole("link", { name: "Done" })).toHaveCount(0);
   await finish(api);
 });
 
@@ -225,6 +226,42 @@ test("settings read again keep an unsaved display name, take the rest, and say w
 // Material 3's list-detail layout: a phone shows the section list or one section, and the bar's leading button (a
 // form section's close, X) returns from the section to the list and Up from the list to home; a wide window shows the
 // list beside the open section, with no way back to the list in the bar.
+// Material 3's top app bar leads with the way out at every width. Beside the list the sections are one screen whose
+// rows switch in place, as tabs do, so the bar's close (or Up, on a section without a form) leaves the settings for the
+// page they were opened from in one step, and so does the browser's Back.
+test("on a wide window the bar leads out of the settings in one step, whichever sections were opened", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
+  const { page } = api;
+  const close = page.getByTestId("jskit-shell-back");
+  const open = async () => {
+    await page.goto("/home");
+    await page.getByRole("link", { name: "Open account settings" }).click();
+    await page.waitForURL((url) => url.pathname === "/account");
+    await page.getByRole("link", { name: "Preferences" }).click();
+    await page.waitForURL("**/account/preferences");
+    await page.getByRole("link", { name: "Notifications" }).click();
+    await page.waitForURL("**/account/notifications");
+  };
+  await open();
+  await expect(close).toHaveAttribute("data-action", "close");
+  await expect(page.getByRole("link", { name: "Done" })).toHaveCount(0);
+  await close.click();
+  await expect(page.getByTestId("home")).toBeVisible();
+
+  await open();
+  await page.goBack();
+  await expect(page.getByTestId("home")).toBeVisible();
+
+  // Sign-in methods has no form: the bar leads with Up, which leaves the same way.
+  await page.getByRole("link", { name: "Open account settings" }).click();
+  await page.getByRole("link", { name: "Sign-in methods" }).click();
+  await page.waitForURL("**/account/sign-in-methods");
+  await expect(close).toHaveAttribute("data-action", "up");
+  await close.click();
+  await expect(page.getByTestId("home")).toBeVisible();
+  await finish(api);
+});
+
 test("a phone shows the section list and one section at a time, and the bar returns to the list", options, async ({ browser, vite }) => {
   const api = await openApp({ browser, vite }, { viewport: { width: 390, height: 844 } });
   const { page } = api;
@@ -265,7 +302,8 @@ test("a phone shows the section list and one section at a time, and the bar retu
   await wide.page.waitForURL("**/account/preferences");
   await expect(wide.page.getByRole("link", { name: "Profile" })).toBeVisible();
   await expect(barSave(wide.page, "Save preferences")).toBeVisible();
-  await expect(wide.page.getByTestId("jskit-shell-back")).toHaveCount(0);
+  // The bar leads out of the settings, not back to the list beside it (the wide-window test follows where it goes).
+  await expect(wide.page.getByTestId("jskit-shell-back")).toHaveAttribute("data-action", "close");
   await finish(wide);
 });
 

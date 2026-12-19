@@ -17,9 +17,9 @@ const runtime = useAccountSettingsRuntime();
 const route = useRoute();
 const paths = usePaths();
 const sections = useAccountSettingsSections();
-// The app bar's Up arrow, on a page that declares a parent, is the way out; a Done action beside it would be a second
-// back control. Done shows only where Up can't take the person back: a page without a parent, an open section beside
-// the list on a wide window (the list is the parent, already in view), or a returnTo on another of the app's origins.
+// The app bar's leading Up arrow (or a form's close, X) is the way out at every width; a Done action beside it would be
+// a second back control. Done shows only where Up can't take the person back: a page without a parent, or a returnTo on
+// another of the app's origins.
 const { canGoUp } = useShellNavigation();
 const doneTarget = computed(() => runtime.backNavigationTarget.value);
 const showsDone = computed(() => !canGoUp.value || !doneTarget.value.sameOrigin);
@@ -55,9 +55,10 @@ useShellPageTitle(() =>
   !twoPane.value && shownSection.value ? text(shownSection.value.title) : t("jskit.users.accountSettings.title")
 );
 
-// The detail pane is open on a section's page, and on a wide window on the list's own page too, where the first section
-// shows beside the list: both draw the same bar, with no Up to the list beside them (Done is the way out).
-const detailOpen = computed(() => Boolean(openSection.value || (twoPane.value && shownSection.value)));
+// On compact and medium windows a section's page is the list's detail, under Up to the list. Beside the list the
+// settings are one screen whose rows switch the section in place, as tabs do (each replaces the address), so no parent
+// pane is in view: the bar's Up or close leaves the settings for where they were opened from, in one step.
+const detailOpen = computed(() => !twoPane.value && Boolean(openSection.value));
 
 function isShown(section) {
   return shownSection.value?.value === section.value;
@@ -169,6 +170,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
                   class="settings-section-list__item"
                   :class="{ 'settings-section-list__item--two-line': section.summary }"
                   :to="sectionTarget(section.value)"
+                  :replace="twoPane"
                   :active="isShown(section)"
                   :aria-labelledby="`settings-section-${section.value}-title`"
                   :aria-describedby="section.summary ? `settings-section-${section.value}-summary` : undefined"

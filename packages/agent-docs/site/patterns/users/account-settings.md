@@ -58,8 +58,13 @@ is the list, the surface's `"/"`. A phone or medium window shows the list or one
 section, and the bar returns from the section to the list (a form's close, a
 section that is no form its Up arrow); an expanded or large
 window shows the list beside the open section, or beside the first section on
-the list's own page, and both draw the same bar, with Done as the way out. A link to a section is its path, `/account/invites`, with
-`returnTo` in the query for Done.
+the list's own page, and both draw the same bar. Beside the list the settings
+are one screen: its rows switch the section in place, as tabs do (each replaces
+the address), so the bar leads with the way out at every width, the open
+form's close (X) or, on a section without a form, Up, which leaves the settings
+in one step for the page they were opened from, as the browser's Back does. A
+link to a section is its path, `/account/invites`, with `returnTo` in the query
+for Done, which shows only where Up can't go back.
 
 The section list is headed by the account as saved (`runtime.account.saved`,
 while the profile form holds what the person types): its avatar in
@@ -134,9 +139,9 @@ provider offers provider linking (`providerLinking` in its capabilities).
 - The account surface renders in its own layout, `src/pages/account.vue`
   (`ShellLayout` around `<RouterView />`, `meta.jskit.surface: "account"`), so
   the settings page's title and Up arrow are in the top app bar. Up (a form's
-  close) is the page's only way out; `AccountSettingsClientElement` adds a Done
-  action only where Up can't go back (no parent, a wide window, where a section
-  shows beside the list, or a returnTo on another origin).
+  close) is the page's only way out, at every width; `AccountSettingsClientElement`
+  adds a Done action only where Up can't go back (no parent, or a returnTo on
+  another origin).
   With no navigation items, the surface shows no navigation bar, rail or drawer.
 - Each section has its own address, `/account/<section>`, served by
   `src/pages/account/[section].vue` with parent `"/"`; nothing selects a
