@@ -214,6 +214,9 @@ function resolveApiCacheControl({ config }) {
 /**
  * Adds the security headers `config.securityHeaders` describes to every response the server
  * sends, and its API Cache-Control to every answer under /api, leaving any a route set itself.
+ * The security headers go on the raw response as each request arrives, so a reply a route takes over
+ * (`reply.hijack()` and `reply.raw.writeHead()`, as a server-sent event stream does), for which no hook after the
+ * handler runs, carries them too; a header the route sets itself, through Fastify or in its own writeHead, wins.
  * Register it before any plugin, so every plugin's routes inherit it; `createInstalledRuntime` does.
  * @param {RuntimeFastify} fastify
  * @param {{ config: RuntimeConfig, env: RuntimeEnv }} settings
@@ -221,25 +224,25 @@ function resolveApiCacheControl({ config }) {
 function registerSecurityHeaders(fastify, { config, env }) {
   const headers = resolveSecurityHeaders({ config, env });
   const apiCacheControl = resolveApiCacheControl({ config });
-  if (headers.length < 1 && !apiCacheControl) {
-    return;
-  }
-  fastify.addHook("onSend", async (request, reply, payload) => {
-    for (const [name, value] of headers) {
-      if (!reply.hasHeader(name) && !reply.raw.hasHeader(name)) {
-        reply.header(name, value);
+  if (headers.length > 0) {
+    fastify.addHook("onRequest", async (request, reply) => {
+      for (const [name, value] of headers) {
+        reply.raw.setHeader(name, value);
       }
-    }
-    if (
-      apiCacheControl &&
-      !reply.hasHeader("cache-control") &&
-      !reply.raw.hasHeader("cache-control") &&
-      matchesPathPrefix(toRequestPathname(request.url), API_BASE_PATH)
-    ) {
-      reply.header("cache-control", apiCacheControl);
-    }
-    return payload;
-  });
+    });
+  }
+  if (apiCacheControl) {
+    fastify.addHook("onSend", async (request, reply, payload) => {
+      if (
+        !reply.hasHeader("cache-control") &&
+        !reply.raw.hasHeader("cache-control") &&
+        matchesPathPrefix(toRequestPathname(request.url), API_BASE_PATH)
+      ) {
+        reply.header("cache-control", apiCacheControl);
+      }
+      return payload;
+    });
+  }
 }
 
 export { registerSecurityHeaders };

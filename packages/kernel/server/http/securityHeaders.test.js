@@ -62,6 +62,13 @@ async function createAppServer(context, { config = {}, env = {} } = {}) {
   app.get("/api/broken", async () => {
     throw new Error("Broken.");
   });
+  // A server-sent event stream: the route takes the reply over and writes its own head, so no hook after the
+  // handler runs for it.
+  app.get("/events", async (request, reply) => {
+    reply.hijack();
+    reply.raw.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    reply.raw.end("data: hello\n\n");
+  });
   app.setNotFoundHandler(async (request, reply) => reply.code(404).type("text/html; charset=utf-8").send("<p>Shell</p>"));
   return app;
 }
@@ -199,6 +206,22 @@ test("config.securityHeaders.frameOptions is sent in staging and production only
   }
   const unset = await createAppServer(context, { env: PRODUCTION });
   assert.equal((await unset.inject({ method: "GET", url: "/page" })).headers["x-frame-options"], undefined);
+});
+
+test("a reply a route takes over, such as a server-sent event stream, carries the security headers too", async (context) => {
+  const permissionsPolicy = "camera=(), geolocation=()";
+  const app = await createAppServer(context, { env: PRODUCTION, config: { securityHeaders: { permissionsPolicy, frameOptions: "DENY" } } });
+  const response = await app.inject({ method: "GET", url: "/events" });
+  assert.equal(response.headers["content-type"], "text/event-stream");
+  assert.equal(response.headers["cache-control"], "no-cache", "the stream's own header wins");
+  assert.equal(response.headers["strict-transport-security"], "max-age=31536000");
+  assert.equal(response.headers["x-content-type-options"], "nosniff");
+  assert.equal(response.headers["referrer-policy"], "strict-origin-when-cross-origin");
+  assert.equal(response.headers["content-security-policy"], "frame-ancestors 'self'");
+  assert.equal(response.headers["content-security-policy-report-only"], REPORTED_POLICY);
+  assert.equal(response.headers["permissions-policy"], permissionsPolicy);
+  assert.equal(response.headers["x-frame-options"], "DENY");
+  assert.equal(response.body, "data: hello\n\n");
 });
 
 test("an invalid config.securityHeaders stops the server from starting", async (context) => {
