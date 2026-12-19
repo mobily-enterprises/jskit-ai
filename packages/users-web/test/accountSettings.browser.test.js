@@ -168,11 +168,11 @@ test("the profile section loads, saves, shows a refused field and removes the av
   await expect(page.getByRole("button", { name: "Remove avatar" })).toHaveCount(0);
   await expect.poll(() => lastReport(page)).toBe("Avatar removed.");
 
-  // The close with the refused name still unsaved asks first; discarding it leaves. Opened from a pasted link, with
-  // nothing to return to, it leaves for the section's parent, the list.
+  // The close with the refused name still unsaved asks first; discarding it leaves the settings. Opened from a pasted
+  // link, with no page before it, it leaves for the link's returnTo.
   await page.getByTestId("jskit-shell-back").click();
   await discardQuestion(page).getByRole("button", { name: "Discard" }).click();
-  await page.waitForURL((url) => url.pathname === "/account");
+  await expect(page.getByTestId("home")).toBeVisible();
 
   // On a wide window the list's own page shows the first section beside the list, as that section's page does, and
   // its bar is the same: the close, and no Done.
@@ -227,8 +227,8 @@ test("settings read again keep an unsaved display name, take the rest, and say w
 // form section's close, X) returns from the section to the list and Up from the list to home; a wide window shows the
 // list beside the open section, with no way back to the list in the bar.
 // Material 3's top app bar leads with the way out at every width. Beside the list the sections are one screen whose
-// rows switch in place, as tabs do, so the bar's close (or Up, on a section without a form) leaves the settings for the
-// page they were opened from in one step, and so does the browser's Back.
+// rows switch in place, as tabs do, so the screen's close leaves the settings for the page they were opened from in one
+// step, whichever section is open, and so does the browser's Back.
 test("on a wide window the bar leads out of the settings in one step, whichever sections were opened", options, async ({ browser, vite }) => {
   const api = await openApp({ browser, vite });
   const { page } = api;
@@ -243,7 +243,9 @@ test("on a wide window the bar leads out of the settings in one step, whichever 
     await page.waitForURL("**/account/notifications");
   };
   await open();
+  // The settings' own close, not the open form's Cancel: it closes the whole screen.
   await expect(close).toHaveAttribute("data-action", "close");
+  await expect(close).toHaveAccessibleName("Close");
   await expect(page.getByRole("link", { name: "Done" })).toHaveCount(0);
   await close.click();
   await expect(page.getByTestId("home")).toBeVisible();
@@ -252,13 +254,59 @@ test("on a wide window the bar leads out of the settings in one step, whichever 
   await page.goBack();
   await expect(page.getByTestId("home")).toBeVisible();
 
-  // Sign-in methods has no form: the bar leads with Up, which leaves the same way.
+  // Sign-in methods has no form: the same close leaves the same way.
   await page.getByRole("link", { name: "Open account settings" }).click();
   await page.getByRole("link", { name: "Sign-in methods" }).click();
   await page.waitForURL("**/account/sign-in-methods");
-  await expect(close).toHaveAttribute("data-action", "up");
+  await expect(close).toHaveAccessibleName("Close");
   await close.click();
   await expect(page.getByTestId("home")).toBeVisible();
+
+  // A pasted link, with no page before it, closes in one step too: to its returnTo, else to the app's start.
+  await page.goto("/account/preferences?returnTo=/home");
+  await close.click();
+  await expect(page.getByTestId("home")).toBeVisible();
+  await finish(api);
+});
+
+// An app's own look reaches the settings through its Vuetify defaults, as it does Vuetify's components: each named
+// part takes its props from `defaults.<Name>`, with Material 3's look when the app sets none (the tests above).
+test("an app's Vuetify defaults set the look of the settings' named parts", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
+  const { page } = api;
+  await page.goto("/account/preferences?appDefaults=compact");
+  const account = page.getByTestId("account-settings-account");
+  await expect(page.getByLabel("Theme")).toBeVisible();
+  const look = await page.evaluate(() => {
+    const box = (element) => element.getBoundingClientRect();
+    const active = document.querySelector(".settings-section-list__item.v-list-item--active");
+    return {
+      avatar: Math.round(box(document.querySelector(".settings-account .v-avatar")).height),
+      name: document.querySelector(".settings-account__name").className,
+      email: document.querySelector(".settings-account__email").className,
+      list: document.querySelector(".settings-section-list").className.includes("v-list--density-compact"),
+      rowHeight: Math.round(box(active).height),
+      rowRadius: window.getComputedStyle(active).borderTopLeftRadius,
+      rowTiles: document.querySelectorAll(".settings-section-list__item .v-avatar").length,
+      heading: document.querySelector(".settings-section-heading__title").className,
+      headingTiles: document.querySelectorAll(".settings-section-heading .v-avatar").length
+    };
+  });
+  assert.deepEqual(look, {
+    avatar: 32,
+    name: "settings-account__name text-body-large",
+    email: "settings-account__email text-body-small on-surface-variant",
+    list: true,
+    rowHeight: 80,
+    rowRadius: "0px",
+    rowTiles: 4,
+    heading: "settings-section-heading__title text-body-large",
+    headingTiles: 1
+  });
+  await expect(account).toContainText("Ada");
+
+  await page.goto("/profile-element?appDefaults=compact");
+  await expect(page.getByTestId("profile-client-element")).toHaveClass(/profile-client-element--surface-plain/u);
   await finish(api);
 });
 
@@ -489,13 +537,12 @@ test("notifications save, and sign-in methods link through the provider and unli
 
 // Material 3 type and layout: the section list's labels and the buttons are label-large (14px/500), a switch sits
 // after its label at the row's end, and each field has the form's full width, so a long email shows whole.
-// Each section in the list is its title after a tonal icon tile, the placement's icon or users-web's for its own
-// sections, on every window: the list beside the open section on wide windows and the list alone on a phone. The open
-// section's row carries Material 3's active indicator, a secondary-container pill as tall as the row with its label in
+// Each section in the list is its title after its icon, the placement's icon or users-web's for its own sections, on
+// every window: the list beside the open section on wide windows and the list alone on a phone. The open section's row
+// carries Material 3's active indicator, a secondary-container pill as tall as the row with its icon and label in
 // on-secondary-container, and no other row has one; its label is bold too, so the pill's colour is not its only mark.
-// Every other row's tile is primary-container with its icon in on-primary-container; the open section's tile is filled
-// primary with its icon in on-primary, so it stands out of its pill (the next test measures how far).
-test("the section list heads each section with its icon on a tonal tile, at every width", options, async ({ browser, vite }) => {
+// Every other row's icon is on-surface-variant (the next test measures how far the open one stands out of its pill).
+test("the section list leads each section with its icon, at every width", options, async ({ browser, vite }) => {
   const symbolPath = (alias) => materialSymbols[alias].slice("svg:".length);
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     const at = `${viewport.width}px`;
@@ -506,7 +553,7 @@ test("the section list heads each section with its icon on a tonal tile, at ever
     await page.evaluate(() => window.accountFixture.placeSection());
     await expect(page.getByRole("link", { name: "Extra" }), at).toBeVisible();
     const tiles = await page.locator(".settings-section-list__item").evaluateAll((items) => items.map((item) => {
-      const tile = item.querySelector(".v-list-item__prepend .v-avatar");
+      const icon = item.querySelector(".v-list-item__prepend .v-icon");
       // A role as the item's theme draws it (these settings choose the dark theme), read from a new element each time:
       // recolouring one element would read its colour transition's start.
       const role = (name) => {
@@ -531,11 +578,11 @@ test("the section list heads each section with its icon on a tonal tile, at ever
         title: title.textContent.trim(),
         summary: item.querySelector(".v-list-item-subtitle")?.textContent.trim() || "",
         chevron: item.querySelectorAll(".v-list-item__append .v-icon").length,
-        icon: tile?.querySelector(".v-icon path")?.getAttribute("d") || "",
-        // The roles the tile and its icon are drawn in, of the two each may take.
-        tile: ["primary", "primary-container"].find((name) => tile && getComputedStyle(tile).backgroundColor === role(name)) || "",
-        iconColor: ["on-primary", "on-primary-container"]
-          .find((name) => tile && getComputedStyle(tile.querySelector(".v-icon")).color === role(name)) || "",
+        icon: icon?.querySelector("path")?.getAttribute("d") || "",
+        // No tile: the icon alone, in the role of the two it may take.
+        tiles: item.querySelectorAll(".v-avatar").length,
+        iconColor: ["on-secondary-container", "on-surface-variant"]
+          .find((name) => icon && getComputedStyle(icon).color === role(name)) || "",
         weight: getComputedStyle(title).fontWeight,
         indicator,
         active
@@ -556,24 +603,25 @@ test("the section list heads each section with its icon on a tonal tile, at ever
         summary,
         chevron,
         icon: symbolPath(alias),
-        tile: active ? "primary" : "primary-container",
-        iconColor: active ? "on-primary" : "on-primary-container",
+        tiles: 0,
+        iconColor: active ? "on-secondary-container" : "on-surface-variant",
         weight: active ? "700" : "400",
         indicator: active ? "secondary-container pill, on-secondary-container label" : "none",
         active
       };
     }), at);
-    // Material 3's list item: the title in body-large, the summary under it in body-medium, a two-line row 72dp tall.
+    // Material 3's list item: the title in body-large, the summary under it in body-medium; a row 56dp tall, 64dp with
+    // its summary.
     const rows = await page.locator(".settings-section-list__item").evaluateAll((items) => items.map((item) => {
       const subtitle = item.querySelector(".v-list-item-subtitle");
       return {
         title: getComputedStyle(item.querySelector(".v-list-item-title")).fontSize,
         summary: subtitle ? getComputedStyle(subtitle).fontSize : "",
-        tall: Math.round(item.getBoundingClientRect().height) >= (subtitle ? 72 : 56)
+        height: Math.round(item.getBoundingClientRect().height)
       };
     }));
-    assert.deepEqual(rows, tiles.map((tile) => ({ title: "16px", summary: tile.summary ? "14px" : "", tall: true })), at);
-    // The tile and the summary are the item's decoration and description: each link's name is its title alone.
+    assert.deepEqual(rows, tiles.map((tile) => ({ title: "16px", summary: tile.summary ? "14px" : "", height: tile.summary ? 64 : 56 })), at);
+    // The icon and the summary are the item's decoration and description: each link's name is its title alone.
     const signInMethods = page.getByRole("link", { name: "Sign-in methods", exact: true });
     await expect(signInMethods, at).toBeVisible();
     await expect(signInMethods, at).toHaveAccessibleDescription("Password and linked accounts");
@@ -581,11 +629,9 @@ test("the section list heads each section with its icon on a tonal tile, at ever
   }
 });
 
-// primary-container and secondary-container share a tone (90 in light, 30 in dark), so a tile in one on the other shows
-// only where a seed's hues happen to differ. The open section's tile is primary (tone 40, 80 in dark) on its row's
-// secondary-container pill: at least 3:1 against the pill, as a graphic object needs, and its icon, on-primary, at
-// least 3:1 against the tile, for material-web's default seed and another, in light and dark.
-test("the open section's tile stands out of its row's active indicator for any seed, in light and dark", options, async ({ browser, vite }) => {
+// The open section's icon is on-secondary-container on its row's secondary-container pill: at least 3:1 against it, as
+// a graphic object needs, for material-web's default seed and another, in light and dark.
+test("the open section's icon stands out of its row's active indicator for any seed, in light and dark", options, async ({ browser, vite }) => {
   for (const seed of ["", "#006A6A"]) {
     for (const theme of ["light", "dark"]) {
       const at = `${seed || "default seed"}, ${theme}`;
@@ -618,28 +664,22 @@ test("the open section's tile stands out of its row's active indicator for any s
           const [light, dark] = [luminance(one), luminance(two)].sort((a, b) => b - a);
           return (light + 0.05) / (dark + 0.05);
         };
-        const tile = item.querySelector(".v-list-item__prepend .v-avatar");
         const pill = getComputedStyle(item).backgroundColor;
-        const fill = getComputedStyle(tile).backgroundColor;
-        const icon = getComputedStyle(tile.querySelector(".v-icon")).color;
-        const tileOnPill = contrast(fill, pill);
-        const iconOnTile = contrast(icon, fill);
+        const icon = getComputedStyle(item.querySelector(".v-list-item__prepend .v-icon")).color;
+        const iconOnPill = contrast(icon, pill);
         return {
           pill: pill === role("secondary-container"),
-          tile: fill === role("primary"),
-          icon: icon === role("on-primary"),
-          tileStandsOut: tileOnPill >= 3,
-          iconStandsOut: iconOnTile >= 3,
-          // The ratios themselves, which a failure shows.
-          ratios: `tile ${tileOnPill.toFixed(2)}:1 on its pill, icon ${iconOnTile.toFixed(2)}:1 on its tile`
+          icon: icon === role("on-secondary-container"),
+          // WCAG's 3:1 for a meaningful graphic.
+          iconStandsOut: iconOnPill >= 3,
+          // The ratio itself, which a failure shows.
+          ratios: `icon ${iconOnPill.toFixed(2)}:1 on its pill`
         };
       });
-      // Read until the scheme has settled (a tile's colour moves with the theme), then judge.
+      // Read until the scheme has settled (a colour moves with the theme), then judge.
       await expect.poll(measure, { message: at }).toMatchObject({
         pill: true,
-        tile: true,
         icon: true,
-        tileStandsOut: true,
         iconStandsOut: true
       });
       await diagnostic(`${at}: ${(await measure()).ratios}`);
@@ -670,7 +710,7 @@ test("the section list is headed by the account, and the profile section's avata
         return color;
       };
       const list = document.querySelector(".settings-section-list").getBoundingClientRect();
-      const tile = document.querySelector(".settings-section-list__item .v-list-item__prepend .v-avatar").getBoundingClientRect();
+      const icon = document.querySelector(".settings-section-list__item .v-list-item__prepend .v-icon").getBoundingClientRect();
       const rowTitle = document.querySelector(".settings-section-list__item .v-list-item-title").getBoundingClientRect();
       const avatar = element.querySelector(".v-avatar").getBoundingClientRect();
       return {
@@ -678,22 +718,22 @@ test("the section list is headed by the account, and the profile section's avata
         initials: element.querySelector(".v-avatar").textContent.trim(),
         above: element.getBoundingClientRect().bottom <= list.top + 1,
         nameSize: getComputedStyle(element.querySelector(".settings-account__name")).fontSize,
-        // The avatar is a tile's size, and the name and email start where the rows' titles do.
+        // The rows' icons sit under the avatar's centre, and the name and email start where the rows' titles do.
         avatarSize: Math.round(avatar.width),
-        lined: Math.round(avatar.left) === Math.round(tile.left),
+        lined: Math.round(avatar.left + avatar.width / 2) === Math.round(icon.left + icon.width / 2),
         textLined: Math.round(element.querySelector(".settings-account__name").getBoundingClientRect().left) === Math.round(rowTitle.left),
-        tileLeft: Math.round(tile.left)
+        avatarLeft: Math.round(avatar.left)
       };
     });
     assert.deepEqual(header, {
       avatar: true,
       initials: "A",
       above: true,
-      nameSize: "24px",
+      nameSize: "16px",
       avatarSize: 40,
       lined: true,
       textLined: true,
-      tileLeft: viewport.width < 600 ? 16 : header.tileLeft
+      avatarLeft: viewport.width < 600 ? 16 : header.avatarLeft
     }, at);
     await expect(page.getByText("Global profile, preferences, notifications, and account controls."), at).toHaveCount(0);
     await finish(api);
@@ -708,7 +748,7 @@ test("the section list is headed by the account, and the profile section's avata
     const detail = page.locator(".settings-section-detail");
     // One pane (a phone or a tablet): the bar's title says where the person is, "Profile", with Up to the list, and
     // the section adds no heading of its own. Beside the list, the bar says "Account settings" and the open section is
-    // headed by its tile and title.
+    // headed by its icon and title.
     const twoPane = viewport.width >= 840;
     await expect(page.getByRole("heading", { level: 1 }), at).toHaveText(twoPane ? "Account settings" : "Profile");
     await expect(detail.getByRole("heading", { level: 2, name: "Profile" }), at).toHaveCount(twoPane ? 1 : 0);
@@ -733,7 +773,7 @@ test("the section list is headed by the account, and the profile section's avata
       const accountAvatar = document.querySelector("[data-testid='account-settings-account'] .v-avatar")?.getBoundingClientRect();
       const listLeft = document.querySelector(".settings-section-list")?.getBoundingClientRect().left;
       return {
-        headingTile: heading ? getComputedStyle(heading.querySelector(".v-avatar")).backgroundColor === role("primary-container") : null,
+        headingIcon: heading ? heading.querySelectorAll(".v-icon").length === 1 && !heading.querySelector(".v-avatar") : null,
         avatar:
           getComputedStyle(section.querySelector(".account-settings-section .v-avatar")).backgroundColor === role("primary-container"),
         avatarButton: Boolean(avatarButton) && getComputedStyle(avatarButton).backgroundColor === role("secondary-container"),
@@ -752,7 +792,9 @@ test("the section list is headed by the account, and the profile section's avata
         // open section's top lines up with the account's, its right margin is the list's left one, and its form keeps a
         // readable width.
         start: twoPane ? null : Math.round(fieldBox.left),
-        topsLined: heading && accountAvatar ? Math.round(heading.querySelector(".v-avatar").getBoundingClientRect().top) === Math.round(accountAvatar.top) : null,
+        topsLined: heading && accountAvatar
+          ? Math.round(heading.getBoundingClientRect().top) === Math.round(document.querySelector("[data-testid='account-settings-account']").getBoundingClientRect().top)
+          : null,
         margins: heading ? Math.round(window.innerWidth - section.getBoundingClientRect().right) === Math.round(listLeft) : null,
         formWidth: heading ? Math.round(fieldBox.width) <= 600 : null
       };
@@ -760,7 +802,7 @@ test("the section list is headed by the account, and the profile section's avata
     assert.ok(profile.fieldGap >= 0 && profile.fieldGap <= 8, `${at}: only the message line under Display name: ${profile.fieldGap}px`);
     delete profile.fieldGap;
     assert.deepEqual(profile, {
-      headingTile: twoPane ? true : null,
+      headingIcon: twoPane ? true : null,
       avatar: true,
       avatarButton: true,
       displayName: symbolPath("person"),
@@ -940,7 +982,8 @@ test("ProfileClientElement presents its options, calls its actions and reports e
     "profile-client-element profile-client-element--layout-comfortable profile-client-element--surface-carded profile-client-element--density-comfortable profile-client-element--tone-neutral"
   );
   await expect(page.getByRole("heading", { name: "Profile" })).toBeVisible();
-  await expect(page.getByText("Preview size: 64 px")).toBeVisible();
+  // The avatar shows at the saved size with no developer note of it under it.
+  await expect(page.getByText(/Preview size/u)).toHaveCount(0);
   await expect(page.getByText("AD", { exact: true })).toBeVisible();
   await expect(page.getByTestId("form-after")).toHaveText("ada@example.com");
 

@@ -36,13 +36,13 @@ function resolveLanguageOptions(appConfig = getClientAppConfig()) {
   return options.length > 0 ? options : translateOptions(LOCALE_OPTIONS);
 }
 
-// With configured languages, a saved locale the list does not offer (the server
-// default "en", or a language the app no longer configures) stays selectable under
-// its language name. JSKIT's default list stays exactly as it is.
+// A saved locale the list does not offer (the server default "en", or a language the
+// app no longer configures) stays selectable under its language name, so the field
+// never shows a bare code.
 function resolveLocaleOptions(savedLocale = "", appConfig = getClientAppConfig()) {
   const options = resolveLanguageOptions(appConfig);
   const saved = normalizeLocaleCode(savedLocale);
-  if (!saved || !configuredLanguageOptions(appConfig).length || options.some((option) => option.value === saved)) {
+  if (!saved || options.some((option) => option.value === saved)) {
     return options;
   }
   return [...options, { title: languageName(saved), value: saved }];

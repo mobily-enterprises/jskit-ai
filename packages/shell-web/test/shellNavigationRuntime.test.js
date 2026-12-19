@@ -76,6 +76,25 @@ test("a page title claim gives the previous claim's title back when it is releas
   assert.equal(runtime.pageTitleSource.value, null, "with no claim left, the route's title shows");
 });
 
+// A list beside its detail shown as one screen (ShellListDetail's in-place) closes as a whole: its close stays the bar's
+// while the detail's own form, mounted after it, claims a close too, and the form's comes back once it is released.
+test("a screen's close outranks a form's close claimed inside it, whatever their order", () => {
+  const runtime = createShellNavigationRuntime({ router: createRouter({ history: createMemoryHistory(), routes }) });
+  const screen = { label: () => "Close", close: () => {}, screen: true };
+  const form = { label: () => "Cancel", close: () => {} };
+  const releaseScreen = runtime.setPageClose(screen);
+  const releaseForm = runtime.setPageClose(form);
+  assert.equal(runtime.pageClose.value, screen);
+  const nextForm = { label: () => "Cancel", close: () => {} };
+  releaseForm();
+  const releaseNext = runtime.setPageClose(nextForm);
+  assert.equal(runtime.pageClose.value, screen, "a section switched in place keeps the screen's close");
+  releaseScreen();
+  assert.equal(runtime.pageClose.value, nextForm, "a phone's single pane gives the form its close back");
+  releaseNext();
+  assert.equal(runtime.pageClose.value, null);
+});
+
 test("a page close claim turns the Up arrow into the page's close until it is released", async () => {
   const runtime = createShellNavigationRuntime({ router: createRouter({ history: createMemoryHistory(), routes }) });
   const closes = [];

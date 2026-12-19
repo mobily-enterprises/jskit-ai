@@ -6,10 +6,16 @@ import { useShellNavigationRuntime } from "../navigation/useShellNavigation.js";
 // Material 3's list-detail layout. Expanded and large windows show the list pane beside the detail pane, so the
 // detail page needs no Up arrow to reach the list, and with nothing open the detail pane shows the page's own landing
 // child (a placeholder) if it has one. Compact and medium windows show one pane at a time, the detail (with its arrow
-// back to the list) while one is open. The detail page declares the list page as its parent.
+// back to the list) while one is open. The detail page declares the list page as its parent. With `in-place`, the list's
+// rows switch the detail in place beside it (they replace the address, as tabs do), so the two panes are one screen:
+// the list is not a parent in view, and the bar keeps its Up (or the screen's close) out of the screen.
 const props = defineProps({
   // Whether a detail page is open, such as `route.name !== "settings"`.
   detailOpen: {
+    type: Boolean,
+    default: false
+  },
+  inPlace: {
     type: Boolean,
     default: false
   }
@@ -26,7 +32,7 @@ function releasePane() {
 }
 
 watch(
-  () => twoPane.value && props.detailOpen,
+  () => twoPane.value && props.detailOpen && !props.inPlace,
   (parentVisible) => {
     if (parentVisible && !releaseParentPane) {
       releaseParentPane = runtime.showParentPane();

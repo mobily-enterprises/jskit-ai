@@ -53,8 +53,10 @@ test("a saved locale missing from the configured languages stays selectable unde
   assert.deepEqual(options, [{ title: "Italiano", value: "it-IT" }, { title: "English", value: "en" }]);
 });
 
-test("without configured languages the default list stays as it was, whatever is saved", () => {
-  assert.equal(resolveLocaleOptions("en", {}).length, 4);
+// The server's default "en" is in neither list: the field shows its language's name, never the bare code.
+test("without configured languages a saved locale the default list lacks stays selectable under its name", () => {
+  assert.deepEqual(resolveLocaleOptions("en", {}).at(-1), { title: "English", value: "en" });
+  assert.equal(resolveLocaleOptions("en-GB", {}).length, 4, "a saved locale the list offers adds nothing");
 });
 
 test("preference option labels follow the app's vue-i18n locale", () => {

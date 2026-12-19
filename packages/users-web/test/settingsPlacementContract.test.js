@@ -94,7 +94,7 @@ test("package-owned account settings host is placement-backed rather than scaffo
   // line of copy above it.
   assert.match(source, /<ShellPageActions v-if="showsDone">/u);
   assert.match(source, /const showsDone = computed\(\(\) => !canGoUp\.value \|\| !doneTarget\.value\.sameOrigin\);/u);
-  assert.match(source, /data-testid="account-settings-account"/);
+  assert.match(source, /<AccountSettingsHeader\b/u);
   assert.doesNotMatch(source, /settings-panel__intro/);
   assert.match(source, /useShellPageTitle/);
   assert.doesNotMatch(source, /<h1/u);

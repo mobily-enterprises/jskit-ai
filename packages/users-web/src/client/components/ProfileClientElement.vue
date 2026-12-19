@@ -16,18 +16,14 @@
         <slot name="form-before" :state="state" :actions="actions" />
 
         <v-form @submit.prevent="onSubmitProfile" novalidate>
-          <v-row class="mb-2">
-            <v-col cols="12" md="4" class="d-flex flex-column align-center justify-center">
-              <v-avatar :size="state.preferencesForm.avatarSize" color="surface-variant" rounded="circle" class="mb-3">
-                <v-img v-if="state.profileAvatar.effectiveUrl" alt="" :src="state.profileAvatar.effectiveUrl" cover />
-                <span v-else class="text-title-large">{{ state.profileInitials }}</span>
-              </v-avatar>
-              <div class="text-body-small on-surface-variant">
-                {{ copyText.previewSizePrefix }} {{ state.preferencesForm.avatarSize }} {{ copyText.previewSizeSuffix }}
-              </div>
-            </v-col>
-            <v-col v-if="uploadsAvatar" cols="12" md="8">
-              <div class="d-flex flex-wrap ga-2 mb-2">
+          <!-- The avatar with its actions beside it, on one line, the fields under them. -->
+          <div class="profile-client-avatar mb-4">
+            <v-avatar :size="state.preferencesForm.avatarSize" color="surface-variant" rounded="circle">
+              <v-img v-if="state.profileAvatar.effectiveUrl" alt="" :src="state.profileAvatar.effectiveUrl" cover />
+              <span v-else class="text-title-large">{{ state.profileInitials }}</span>
+            </v-avatar>
+            <div v-if="uploadsAvatar" class="profile-client-avatar__actions">
+              <div class="d-flex flex-wrap align-center ga-2">
                 <v-btn variant="tonal" color="secondary" :data-testid="uiTestIds.avatarReplaceButton" @click="onAvatarReplace">
                   {{ copyText.replaceAvatar }}
                 </v-btn>
@@ -43,11 +39,11 @@
                 </v-btn>
                 <slot name="avatar-actions-extra" :state="state" :actions="actions" />
               </div>
-              <div v-if="state.selectedAvatarFileName" class="text-body-small on-surface-variant mb-2">
+              <div v-if="state.selectedAvatarFileName" class="text-body-small on-surface-variant mt-2">
                 {{ copyText.selectedFilePrefix }} {{ state.selectedAvatarFileName }}
               </div>
-            </v-col>
-          </v-row>
+            </div>
+          </div>
 
           <v-row>
             <v-col cols="12">
@@ -92,6 +88,7 @@
 </template>
 
 <script setup>
+import { useDefaults } from "vuetify";
 import { computed } from "vue";
 import { createComponentInteractionEmitter } from "@jskit-ai/kernel/client";
 import {
@@ -106,7 +103,11 @@ import { useJskitText } from "../i18n.js";
 
 const { t } = useJskitText();
 
-const props = defineProps({
+// Its props take the app's Vuetify defaults (`ProfileClientElement`), as Vuetify's own components do: an app that draws
+// its forms flat sets `variant: { surface: "plain" }` there.
+defineOptions({ name: "ProfileClientElement" });
+
+const definedProps = defineProps({
   state: {
     type: /** @type {import("vue").PropType<import("../types.js").ProfileElementState>} */ (Object),
     required: true
@@ -133,10 +134,12 @@ const props = defineProps({
   }
 });
 
+const props = useDefaults(definedProps);
+
 const emit = defineEmits(["action:started", "action:succeeded", "action:failed", "interaction", "profile:submit", "avatar:replace", "avatar:remove"]);
 
-const state = props.state;
-const actions = props.actions;
+const state = definedProps.state;
+const actions = definedProps.actions;
 const {
   emitInteraction,
   invokeAction
@@ -190,6 +193,22 @@ async function onAvatarRemove() {
 .profile-client-element--surface-plain .profile-client-panel {
   box-shadow: none;
   border-width: 0;
+}
+
+/* Flat on the surface, the form starts at its container's edge, as the guide's forms do. */
+.profile-client-element--surface-plain .profile-client-panel__header,
+.profile-client-element--surface-plain .profile-client-panel__body {
+  padding-inline: 0;
+}
+
+.profile-client-avatar {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.profile-client-avatar__actions {
+  min-width: 0;
 }
 
 .profile-client-element--density-compact :deep(.v-field__input) {

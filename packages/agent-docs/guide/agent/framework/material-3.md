@@ -129,7 +129,11 @@ Exactly this, and nothing more:
    and `finish()` for Cancel (back to where the form was opened, else its
    parent); `useShellPageClose({ label, close })`
    (`@jskit-ai/shell-web/client/composables/useShellPageClose`) makes the
-   arrow its Cancel, never an X beside it. A page whose
+   arrow its Cancel, never an X beside it. The latest close claimed is the
+   bar's, except one claimed with `screen: true`, which closes a whole screen
+   (list-detail panes shown as one, `ShellListDetail`'s `in-place`, whose rows
+   switch the detail in place as tabs do) and stays the bar's over a form's
+   close inside it. A page whose
    record turns out deleted or forbidden calls `pageUnavailable()`. JSKIT's
    CRUD screens already do all three.
 5. **A full page load goes through the shell too:** `reloadAppPage(path)`

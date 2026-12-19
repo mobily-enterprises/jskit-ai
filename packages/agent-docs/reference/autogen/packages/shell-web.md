@@ -232,7 +232,7 @@ Local functions
 
 ### `src/client/composables/useShellPageClose.js`
 Exports
-- `useShellPageClose({ label, close })`
+- `useShellPageClose({ label, close, screen = false })`
 
 ### `src/client/composables/useShellPageTitle.js`
 Exports
@@ -432,7 +432,7 @@ Exports
 Local functions
 - `normalizeTrail(value)`
 - `cssAttributeValue(value)`
-- `createClaimStack()`
+- `createClaimStack(outranks = () => false)`
 
 ### `src/client/navigation/usePaths.js`
 Exports

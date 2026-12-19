@@ -9,10 +9,12 @@ import { useShellNavigationRuntime } from "../navigation/useShellNavigation.js";
  * @param {object} options
  * @param {import("vue").MaybeRefOrGetter<string>} options.label A message key or plain text.
  * @param {() => unknown} options.close
+ * @param {boolean} [options.screen] It closes the whole screen (list-detail panes shown as one, ShellListDetail's
+ *   `in-place`), so a form's close claimed inside it does not take its place.
  */
-function useShellPageClose({ label, close }) {
+function useShellPageClose({ label, close, screen = false }) {
   const runtime = useShellNavigationRuntime();
-  const release = runtime.setPageClose({ label: () => String(toValue(label) || ""), close });
+  const release = runtime.setPageClose({ label: () => String(toValue(label) || ""), close, screen });
   onScopeDispose(release);
 }
 

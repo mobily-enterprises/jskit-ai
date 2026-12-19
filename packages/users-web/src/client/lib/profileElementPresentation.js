@@ -6,8 +6,6 @@ import {
 // Default copy, by copy prop key; the copy prop overrides it.
 const DEFAULT_COPY_KEYS = Object.freeze({
   title: "jskit.users.accountSettings.profile.title",
-  previewSizePrefix: "jskit.users.accountSettings.profile.previewSizePrefix",
-  previewSizeSuffix: "jskit.users.accountSettings.profile.previewSizeSuffix",
   replaceAvatar: "jskit.users.accountSettings.profile.replaceAvatar",
   removeAvatar: "jskit.users.accountSettings.profile.removeAvatar",
   selectedFilePrefix: "jskit.users.accountSettings.profile.selectedFilePrefix",

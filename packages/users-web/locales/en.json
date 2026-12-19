@@ -16,8 +16,6 @@
         },
         "profile": {
           "title": "Profile",
-          "previewSizePrefix": "Preview size:",
-          "previewSizeSuffix": "px",
           "replaceAvatar": "Replace avatar",
           "removeAvatar": "Remove avatar",
           "selectedFilePrefix": "Selected file:",

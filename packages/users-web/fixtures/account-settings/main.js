@@ -184,6 +184,21 @@ app.use(VueQueryPlugin, { queryClient: new QueryClient({ defaultOptions: { queri
 // The app's seed colour, as an app's theme names it; `?seed=` on the first address gives another, so a test can see
 // the colour schemes any seed generates. Without one, material-web's default seed.
 const seed = new URLSearchParams(window.location.search).get("seed");
-app.use(createVuetify({ components, directives, ...createMaterialVuetifyOptions(seed ? { seed } : {}) }));
+const material = createMaterialVuetifyOptions(seed ? { seed } : {});
+// `?appDefaults=compact` sets an app's own look for the settings' named parts in its Vuetify defaults, as an app's theme
+// file does, each value other than JSKIT's own: a smaller avatar and type, compact square rows with icons on tiles, and
+// the profile form flat on the surface wherever it is.
+const APP_DEFAULTS = {
+  AccountSettingsHeader: { avatarSize: 32, nameClass: "text-body-large", emailClass: "text-body-small" },
+  AccountSettingsList: { density: "compact" },
+  AccountSettingsListItem: { radius: 0, minHeight: 80, iconTile: true },
+  AccountSettingsForm: { headingClass: "text-body-large", iconTile: true },
+  ProfileClientElement: { variant: { surface: "plain" } }
+};
+const appDefaults = new URLSearchParams(window.location.search).get("appDefaults") === "compact" ? APP_DEFAULTS : {};
+if (Object.keys(appDefaults).length) {
+  delete profileProps.variant;
+}
+app.use(createVuetify({ components, directives, ...material, defaults: { ...material.defaults, ...appDefaults } }));
 await router.isReady();
 app.mount("#app");

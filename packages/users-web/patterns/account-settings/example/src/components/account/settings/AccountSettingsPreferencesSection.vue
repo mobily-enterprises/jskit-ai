@@ -58,7 +58,7 @@ const conflictItems = computed(() =>
       </ShellPageActions>
       <v-form id="account-settings-preferences-form" @submit.prevent="preferences.submit" novalidate>
         <v-row>
-          <v-col cols="12" md="4">
+          <v-col cols="12" sm="6">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
             <v-select
               v-model="preferences.form.theme"
@@ -72,7 +72,7 @@ const conflictItems = computed(() =>
             />
           </v-col>
 
-          <v-col cols="12" md="4">
+          <v-col cols="12" sm="6">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
             <v-select
               v-model="preferences.form.locale"
@@ -86,7 +86,7 @@ const conflictItems = computed(() =>
             />
           </v-col>
 
-          <v-col cols="12" md="4">
+          <v-col cols="12" sm="6">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
             <v-select
               v-model="preferences.form.timeZone"
@@ -98,7 +98,7 @@ const conflictItems = computed(() =>
             />
           </v-col>
 
-          <v-col cols="12" md="4">
+          <v-col cols="12" sm="6">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
             <v-select
               v-model="preferences.form.dateFormat"
@@ -112,7 +112,7 @@ const conflictItems = computed(() =>
             />
           </v-col>
 
-          <v-col cols="12" md="4">
+          <v-col cols="12" sm="6">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
             <v-select
               v-model="preferences.form.numberFormat"
@@ -126,7 +126,7 @@ const conflictItems = computed(() =>
             />
           </v-col>
 
-          <v-col cols="12" md="4">
+          <v-col cols="12" sm="6">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
             <v-select
               v-model="preferences.form.currencyCode"
@@ -138,7 +138,7 @@ const conflictItems = computed(() =>
             />
           </v-col>
 
-          <v-col cols="12" md="4">
+          <v-col cols="12" sm="6">
             <!-- readable-check: allow selection-field - data: the account settings runtime holds these as fixed lists, so nothing loads -->
             <v-select
               v-model.number="preferences.form.avatarSize"

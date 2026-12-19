@@ -83,18 +83,20 @@ function cssAttributeValue(value) {
  * @typedef {object} ShellPageClose
  * @property {() => string} label The close's label, a message key or plain text.
  * @property {() => unknown} close What choosing it does, such as a form's Cancel.
+ * @property {boolean} [screen] It closes the whole screen, such as list-detail panes shown as one screen
+ *   (ShellListDetail's `in-place`): a form's close claimed inside it does not take its place.
  */
 
 /**
  * Claims of one kind, the latest on top: `top` is the latest claim's value, and releasing a claim shows the one below
- * it again.
+ * it again. Given `outranks`, the latest claim it is true of is on top of every claim it is false of.
  * @template T
  * @returns {{ top: import("vue").ComputedRef<T | null>, claim: (value: T) => () => void }}
  */
-function createClaimStack() {
+function createClaimStack(outranks = () => false) {
   const claims = shallowRef([]);
   return {
-    top: computed(() => claims.value.at(-1)?.value ?? null),
+    top: computed(() => (claims.value.findLast((entry) => outranks(entry.value)) ?? claims.value.at(-1))?.value ?? null),
     claim(value) {
       const entry = { value };
       claims.value = [...claims.value, entry];
@@ -119,7 +121,7 @@ function createShellNavigationRuntime({ router }) {
   const trail = shallowRef([]);
   const titleClaims = createClaimStack();
   const pageTitleSource = titleClaims.top;
-  const closeClaims = createClaimStack();
+  const closeClaims = createClaimStack((close) => close.screen === true);
   const pageClose = closeClaims.top;
   const visibleParentPanes = shallowRef(0);
   const removeHooks = [];

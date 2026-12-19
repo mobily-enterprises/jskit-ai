@@ -146,7 +146,9 @@ to the parent, so:
   A settings page is a list-detail page (`ShellListDetail`): on wide windows the
   list stays beside the open section, and on narrow ones the list is the
   landing page. Its `index.vue`, if it keeps one, is the empty detail
-  placeholder;
+  placeholder. Where its rows switch the section in place on wide windows
+  (they replace the address, as tabs do), `in-place` makes the two panes one
+  screen, so the bar keeps its way out of the settings;
 - move a scroll behaviour the app sets through its own `createRouter` wrapper
   into `createShellRouter`'s `scrollBehavior` option, calling
   `shellScrollBehavior` for what it leaves to the shell: a wrapper that

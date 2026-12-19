@@ -60,22 +60,25 @@ section, and the bar returns from the section to the list (a form's close, a
 section that is no form its Up arrow); an expanded or large
 window shows the list beside the open section, or beside the first section on
 the list's own page, and both draw the same bar. Beside the list the settings
-are one screen: its rows switch the section in place, as tabs do (each replaces
-the address), so the bar leads with the way out at every width, the open
-form's close (X) or, on a section without a form, Up, which leaves the settings
-in one step for the page they were opened from, as the browser's Back does. A
-link to a section is its path, `/account/invites`, with `returnTo` in the query
-for Done, which shows only where Up can't go back.
+are one screen (`ShellListDetail`'s `in-place`): its rows switch the section in
+place, as tabs do (each replaces the address), and the bar leads with the
+screen's close (X, "Close"), over the open form's Cancel. It leaves the
+settings in one step for the page they were opened from, as the browser's Back
+does; opened from a pasted link, with no page before them, for the link's
+`returnTo`, else the app's start. A link to a section is its path,
+`/account/invites`, with `returnTo` in the query; Done shows only where Up
+can't go back.
 
 The section list is headed by the account as saved (`runtime.account.saved`,
-while the profile form holds what the person types): its avatar in
-`primary-container`, a tile's size, with the account control's initials (one
-letter for a one-word name), its name in a headline role and its email, the avatar lined up with the
-list's tiles and the name with their titles and, on a phone, with the page's
-margin. Each entry of the list is a Material 3 list item headed by its icon on a
-tonal tile: its title in body-large, with a line under it in body-medium saying
-what the section holds (the link's description; its name is the title), 72dp
-tall. A section's placement names them in
+while the profile form holds what the person types): its 40px avatar in
+`primary-container` with the account control's initials (one letter for a
+one-word name), its name in title-medium and its email in body-medium. Each
+entry of the list is a Material 3 list item led by its icon in
+`on-surface-variant`: its title in body-large, with a line under it in
+body-medium saying what the section holds (the link's description; its name is
+the title), 56dp tall, 64dp with that line. Each icon sits centred under the
+account's avatar and each title starts where its name does, and on a phone
+the rows start at the page's margin. A section's placement names them in
 `props.icon`, an icon alias such as `"$mail"`, and `props.summary`, plain text,
 a message key or `{ key, fallback }`, beside `value` and `title`; the four
 example sections have users-web's (`$person`, `$tune`, `$notifications`, `$key`,
@@ -83,16 +86,34 @@ and a summary each), and a section that names none has the settings icon and
 its title alone. Where the list is alone (compact and medium windows) each entry
 ends in a chevron, as it opens a page. The open section's row carries Material
 3's active indicator, a `secondary-container` pill as tall as the row with its
-label bold and in `on-secondary-container`, and its tile is filled `primary`
-with its icon in `on-primary`: `primary-container`, which every other row's
-tile keeps, shares the pill's tone and would vanish into it for some seeds,
-while `primary` stands out of it at least 3:1 for any. Beside the
-list, the open section is headed by its tile and its title (an `h2`; the app
-bar's title, "Account settings", is the page's `h1`), its tile lined up with
-the account's, and its form keeps a readable width, at most 600px. A section
-open alone (compact and medium windows) adds no heading: the app bar's title is
-the section's, under Up to the list. A section's content starts at the page's
-margin, with no side padding of its own.
+icon and bold label in `on-secondary-container`, at least 3:1 against the pill
+for any seed. Beside the list, the open section is headed by its icon and its
+title in title-medium (an `h2`; the app bar's title, "Account settings", is the
+page's `h1`), level with the account's row, and its form keeps a readable
+width, at most 600px, drawn flat on the surface: inside it
+`ProfileClientElement` defaults to its plain surface. A section open alone
+(compact and medium windows) adds no heading: the app bar's title is the
+section's, under Up to the list. A section's content starts at the page's
+margin, with no side padding of its own. The example Preferences section sets
+its fields two to a row from small windows up, so each label shows whole.
+
+The settings' look is the app's to set, through its Vuetify defaults, as it
+sets Vuetify's own components (`createVuetify({ defaults })`, after
+`createMaterialVuetifyOptions()`'s): no CSS aimed at JSKIT's markup. Each named
+part takes its props from `defaults.<Name>`, and a part's sub-defaults (such as
+`AccountSettingsList: { VListItem: { ... } }`) reach the Vuetify components
+inside it:
+
+| Part | Props, with JSKIT's defaults |
+| --- | --- |
+| `AccountSettingsHeader` | `avatarSize` (40), `nameClass` (`"text-title-medium"`), `emailClass` (`"text-body-medium"`) |
+| `AccountSettingsList` | `density` (`"default"`) |
+| `AccountSettingsListItem` | `radius`, the active indicator's corners as a CSS length or a number of pixels (`"9999px"`); `minHeight` (none: 56dp, 64dp with a summary); `density`; `iconTile` (false: true sets the icon on a tonal tile, `primary` on the open row) |
+| `AccountSettingsForm` | `headingClass` (`"text-title-medium"`), `iconTile` (false), `flat` (true: `ProfileClientElement` inside draws on the plain surface) |
+| `ProfileClientElement` | its props, such as `variant: { surface: "plain" }` |
+
+For example, compact square rows and a smaller name:
+`defaults: { ...material.defaults, AccountSettingsHeader: { nameClass: "text-body-large" }, AccountSettingsList: { density: "compact" }, AccountSettingsListItem: { radius: 0 } }`.
 
 A section's form is an edit form, as the guide's forms are. Its Save is the app
 bar's primary action: `<ShellPageActions>` holds a

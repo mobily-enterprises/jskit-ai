@@ -46,11 +46,28 @@ Exports
 Exports
 - None
 Local functions
+- `closeSettings()`
 - `isShown(section)`
 - `sectionTarget(value)`
 - `answerLeaving(discard)`
 - `askBeforeLeaving()`
 - `warnBeforeUnload(event)`
+
+### `src/client/components/AccountSettingsForm.vue`
+Exports
+- None
+
+### `src/client/components/AccountSettingsHeader.vue`
+Exports
+- None
+
+### `src/client/components/AccountSettingsList.vue`
+Exports
+- None
+
+### `src/client/components/AccountSettingsListItem.vue`
+Exports
+- None
 
 ### `src/client/components/ProfileClientElement.vue`
 Exports

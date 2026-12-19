@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, shallowRef, useId } from "vue";
+import { computed, onBeforeUnmount, onMounted, shallowRef, useId, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from "vue-router";
 import ShellListDetail from "@jskit-ai/shell-web/client/components/ShellListDetail";
 import ShellPageAction from "@jskit-ai/shell-web/client/components/ShellPageAction";
@@ -7,8 +7,12 @@ import ShellPageActions from "@jskit-ai/shell-web/client/components/ShellPageAct
 import { useShellPageTitle } from "@jskit-ai/shell-web/client/composables/useShellPageTitle";
 import { useShellWindowSizeClass } from "@jskit-ai/shell-web/client/composables/useShellWindowSizeClass";
 import { usePaths } from "@jskit-ai/shell-web/client/navigation/usePaths";
-import { useShellNavigation } from "@jskit-ai/shell-web/client/navigation/useShellNavigation";
+import { useShellNavigation, useShellNavigationRuntime } from "@jskit-ai/shell-web/client/navigation/useShellNavigation";
 import { useAccountSettingsRuntime } from "../composables/useAccountSettingsRuntime.js";
+import AccountSettingsForm from "./AccountSettingsForm.vue";
+import AccountSettingsHeader from "./AccountSettingsHeader.vue";
+import AccountSettingsList from "./AccountSettingsList.vue";
+import AccountSettingsListItem from "./AccountSettingsListItem.vue";
 import { useAccountSettingsSections } from "../account-settings/sections.js";
 import { useJskitText } from "../i18n.js";
 
@@ -17,10 +21,12 @@ const runtime = useAccountSettingsRuntime();
 const route = useRoute();
 const paths = usePaths();
 const sections = useAccountSettingsSections();
-// The app bar's leading Up arrow (or a form's close, X) is the way out at every width; a Done action beside it would be
-// a second back control. Done shows only where Up can't take the person back: a page without a parent, or a returnTo on
+// The app bar's leading Up arrow (or a close, X) is the way out at every width; a Done action beside it would be a
+// second back control. Done shows only where Up can't take the person back: a page without a parent, or a returnTo on
 // another of the app's origins.
-const { canGoUp } = useShellNavigation();
+const navigation = useShellNavigation();
+const navigationRuntime = useShellNavigationRuntime();
+const { canGoUp } = navigation;
 const doneTarget = computed(() => runtime.backNavigationTarget.value);
 const showsDone = computed(() => !canGoUp.value || !doneTarget.value.sameOrigin);
 const sectionValues = computed(() => Object.freeze(sections.value.map((section) => section.value)));
@@ -56,9 +62,28 @@ useShellPageTitle(() =>
 );
 
 // On compact and medium windows a section's page is the list's detail, under Up to the list. Beside the list the
-// settings are one screen whose rows switch the section in place, as tabs do (each replaces the address), so no parent
-// pane is in view: the bar's Up or close leaves the settings for where they were opened from, in one step.
-const detailOpen = computed(() => !twoPane.value && Boolean(openSection.value));
+// settings are one screen whose rows switch the section in place, as tabs do (each replaces the address).
+const detailOpen = computed(() => Boolean(openSection.value));
+
+// That screen closes as a whole: the bar's close (X), over the open form's Cancel, leaves the settings in one step for
+// the page they were opened from, or with none before them (a pasted link) for returnTo, else the app's start.
+function closeSettings() {
+  const opened = navigationRuntime.trail.value.length > 0;
+  return navigation.finish(opened || !doneTarget.value.sameOrigin ? "" : doneTarget.value.href);
+}
+
+let releaseScreenClose = null;
+watch(
+  twoPane,
+  (screen) => {
+    releaseScreenClose?.();
+    releaseScreenClose = screen
+      ? navigationRuntime.setPageClose({ label: () => "jskit.shell.actions.close", close: closeSettings, screen: true })
+      : null;
+  },
+  { immediate: true }
+);
+onBeforeUnmount(() => releaseScreenClose?.());
 
 function isShown(section) {
   return shownSection.value?.value === section.value;
@@ -149,74 +174,42 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
         </template>
         <template v-else>
           <v-progress-linear v-if="runtime.refreshingSettings.value" indeterminate class="mb-4" />
-          <ShellListDetail :detail-open="detailOpen">
+          <ShellListDetail :detail-open="detailOpen" in-place>
             <template #list>
-              <!-- Whose account this is: its avatar in a container colour, its name and its email. -->
-              <div class="settings-account" data-testid="account-settings-account">
-                <v-avatar color="primary-container" size="40">
-                  <v-img v-if="runtime.profile.avatar.effectiveUrl" alt="" :src="runtime.profile.avatar.effectiveUrl" cover />
-                  <span v-else class="text-title-medium">{{ runtime.account.initials.value }}</span>
-                </v-avatar>
-                <div class="settings-account__names">
-                  <p class="settings-account__name text-headline-small">{{ runtime.account.saved.displayName }}</p>
-                  <p class="settings-account__email text-body-medium on-surface-variant">{{ runtime.account.saved.email }}</p>
-                </div>
-              </div>
-              <v-list nav class="settings-section-list">
-                <!-- A row's name is its section's title; its summary, the line under it, is the row's description. -->
-                <v-list-item
+              <AccountSettingsHeader
+                :name="runtime.account.saved.displayName"
+                :email="runtime.account.saved.email"
+                :avatar-url="runtime.profile.avatar.effectiveUrl"
+                :initials="runtime.account.initials.value"
+              />
+              <AccountSettingsList>
+                <AccountSettingsListItem
                   v-for="section in sections"
                   :key="section.value"
-                  class="settings-section-list__item"
-                  :class="{ 'settings-section-list__item--two-line': section.summary }"
+                  :value="section.value"
+                  :title="text(section.title)"
+                  :summary="section.summary ? text(section.summary) : ''"
+                  :icon="section.icon"
                   :to="sectionTarget(section.value)"
                   :replace="twoPane"
                   :active="isShown(section)"
-                  :aria-labelledby="`settings-section-${section.value}-title`"
-                  :aria-describedby="section.summary ? `settings-section-${section.value}-summary` : undefined"
-                >
-                  <!-- Each section is headed by its tonal icon tile, as Material 3's finished screen heads a section. The
-                       open section's tile is filled primary on its row's secondary-container pill: primary-container
-                       shares the pill's tone and would vanish into it for some seeds, primary stands out for any. -->
-                  <template #prepend>
-                    <v-avatar :color="isShown(section) ? 'primary' : 'primary-container'" rounded="lg" size="40">
-                      <v-icon
-                        :icon="section.icon"
-                        :color="isShown(section) ? 'on-primary' : 'on-primary-container'"
-                        size="24"
-                      />
-                    </v-avatar>
-                  </template>
-                  <template #title>
-                    <span :id="`settings-section-${section.value}-title`">{{ text(section.title) }}</span>
-                  </template>
-                  <template v-if="section.summary" #subtitle>
-                    <span :id="`settings-section-${section.value}-summary`">{{ text(section.summary) }}</span>
-                  </template>
-                  <!-- A row that opens its section's page ends in a chevron; beside the open section it selects in place. -->
-                  <template v-if="!twoPane" #append>
-                    <v-icon icon="$chevronRight" color="on-surface-variant" />
-                  </template>
-                </v-list-item>
-              </v-list>
+                  :chevron="!twoPane"
+                />
+              </AccountSettingsList>
             </template>
             <template #detail>
-              <div v-if="shownSection" :key="shownSection.value" class="settings-section-detail">
-                <!-- Beside the list, the open section is headed by its tile and its title, as its row in the list is.
-                     Alone, the app bar's title names it. -->
-                <div v-if="twoPane" class="settings-section-heading" data-testid="account-settings-section-heading">
-                  <v-avatar color="primary-container" rounded="lg" size="40">
-                    <v-icon :icon="shownSection.icon" color="on-primary-container" size="24" />
-                  </v-avatar>
-                  <h2 class="settings-section-heading__title text-title-large">{{ text(shownSection.title) }}</h2>
-                </div>
-                <div class="settings-section-detail__body">
-                  <component
-                    :is="shownSection.component"
-                    v-bind="shownSection.usesSharedRuntime ? { ...shownSection.props, runtime } : shownSection.props"
-                  />
-                </div>
-              </div>
+              <AccountSettingsForm
+                v-if="shownSection"
+                :key="shownSection.value"
+                :title="text(shownSection.title)"
+                :icon="shownSection.icon"
+                :heading="twoPane"
+              >
+                <component
+                  :is="shownSection.component"
+                  v-bind="shownSection.usesSharedRuntime ? { ...shownSection.props, runtime } : shownSection.props"
+                />
+              </AccountSettingsForm>
             </template>
           </ShellListDetail>
         </template>
@@ -278,102 +271,15 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
   padding: 0;
 }
 
-.settings-section-list.v-list {
-  padding-inline: 0;
-}
-
-/* Alone, a row starts at the page's margin; beside the open section, its pill leaves room around the tile. */
-.settings-section-list .settings-section-list__item {
-  --settings-item-inset: 0px;
-  padding-inline: var(--settings-item-inset);
-}
-
+/* Beside the open section, a row's pill and the account row leave room around their icons. */
 .settings-view--two-pane .settings-section-list .settings-section-list__item,
 .settings-view--two-pane .settings-account {
   --settings-item-inset: 12px;
 }
 
-/* Beside the list, the open section's heading is the account row's height at its top, so the two panes' tiles line
-   up; it starts at the pane's edge, as the section's fields do. */
-.settings-section-heading {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  box-sizing: content-box;
-  min-height: 56px;
-  padding: 8px 0 0;
-}
-
 /* A form beside the list keeps a readable width. */
-.settings-view--two-pane .settings-section-detail__body {
+.settings-view--two-pane :deep(.settings-section-detail__body) {
   max-width: 600px;
-}
-
-.settings-section-heading__title {
-  margin: 0;
-}
-
-/* The selected section's row carries Material 3's active indicator, a pill in secondary-container behind its primary
-   tile and its label in on-secondary-container, as the shell's navigation draws it; its hover and pressed state layers
-   take the same pill. */
-.settings-section-list__item {
-  --v-activated-opacity: 0;
-  border-radius: 9999px;
-  min-height: 56px;
-  color: rgb(var(--v-theme-on-surface-variant));
-}
-
-/* Material 3's two-line list item is 72dp. */
-.settings-section-list__item--two-line {
-  min-height: 72px;
-}
-
-.settings-section-list__item.v-list-item--active {
-  background: rgb(var(--v-theme-secondary-container));
-  color: rgb(var(--v-theme-on-secondary-container));
-}
-
-/* The open section's label is bold as well as on its pill, so the pill's colour is not its only mark. */
-.settings-section-list__item.v-list-item--active :deep(.v-list-item-title) {
-  font-weight: 700;
-}
-
-/* The account, above the list: its avatar lined up with the items' tiles and its name with their titles, in a row the
-   open section's heading matches beside it. */
-.settings-account {
-  --settings-item-inset: 0px;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  box-sizing: content-box;
-  min-height: 56px;
-  padding: 8px var(--settings-item-inset) 16px;
-}
-
-.settings-account__names {
-  min-width: 0;
-}
-
-.settings-account__name,
-.settings-account__email {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Material 3's list item: its title in body-large and its summary in body-medium, not Vuetify's 13px nav list type. */
-.settings-section-list__item :deep(.v-list-item-title) {
-  font-size: 1rem;
-  font-weight: 400;
-  letter-spacing: 0.03125rem;
-  line-height: 1.5rem;
-}
-
-.settings-section-list__item :deep(.v-list-item-subtitle) {
-  font-size: 0.875rem;
-  letter-spacing: 0.015625rem;
-  line-height: 1.25rem;
 }
 
 .settings-panel__state {
