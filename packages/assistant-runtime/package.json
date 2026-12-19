@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-runtime",
-  "version": "0.2.183",
+  "version": "0.2.184",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -15,16 +15,16 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/assistant-core": "0.2.162",
+    "@jskit-ai/assistant-core": "0.2.163",
     "@jskit-ai/resource-core": "0.1.251",
     "json-rest-schema": "^1.0.20"
   },
   "peerDependencies": {
-    "@jskit-ai/http-runtime": "0.2.63",
-    "@jskit-ai/http-web": "0.2.123",
+    "@jskit-ai/http-runtime": "0.2.64",
+    "@jskit-ai/http-web": "0.2.124",
     "@jskit-ai/kernel": "0.2.60",
-    "@jskit-ai/realtime": "0.2.114",
-    "@jskit-ai/shell-web": "0.2.101",
+    "@jskit-ai/realtime": "0.2.115",
+    "@jskit-ai/shell-web": "0.2.102",
     "@tanstack/vue-query": "^5.90.5",
     "vue": "^3.5.13",
     "vuetify": "^4.0.0",

@@ -607,6 +607,22 @@ test("JSON:API transport errors render their English from the http-runtime catal
   }
 });
 
+// A route declared with no requestType takes no body, such as account security's logout-others: a body sent to it is the
+// client's mistake, answered 400 with its catalogued message, never a 500 counted as the server's failure.
+test("a body sent to a JSON:API route that takes none is refused as the client's mistake", async () => {
+  const english = (await import("../locales/en.json", { with: { type: "json" } })).default;
+  const { catalogMessage, formatMessage, messageKeyForCode } = await import("../../kernel/shared/i18n/index.js");
+  const transport = createJsonApiResourceRouteTransport({ responseType: "sessions" });
+  for (const payload of [{}, { data: { type: "sessions", attributes: {} } }]) {
+    assert.throws(() => transport.request.body(payload), (error) => {
+      assert.equal(error.status ?? error.statusCode, 400);
+      assert.equal(error.code, "jsonapi_request_body_unexpected");
+      assert.equal(formatMessage(catalogMessage(english, messageKeyForCode(error.code)), error.params), error.message);
+      return true;
+    });
+  }
+});
+
 test("buildJsonApiResourceQueryTransportSchema and route transport map list query params to JSON:API", () => {
   const schema = buildJsonApiResourceQueryTransportSchema({
     query: CONTACT_LIST_QUERY_SCHEMA,

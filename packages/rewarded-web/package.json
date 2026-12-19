@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/rewarded-web",
-  "version": "0.2.147",
+  "version": "0.2.148",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -65,12 +65,12 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/rewarded-core": "0.2.123"
+    "@jskit-ai/rewarded-core": "0.2.124"
   },
   "peerDependencies": {
-    "@jskit-ai/http-runtime": "0.2.63",
+    "@jskit-ai/http-runtime": "0.2.64",
     "@jskit-ai/kernel": "0.2.60",
-    "@jskit-ai/shell-web": "0.2.101",
+    "@jskit-ai/shell-web": "0.2.102",
     "vue": "^3.5.13"
   }
 }

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A body sent to a JSON:API route declared without `requestType` (one that takes no body, such as users-core's `POST /api/settings/security/logout-others`) is refused as the client's mistake: 400, `jsonapi_request_body_unexpected`, "This request takes no body.". It answered 500 (`jsonapi_request_type_missing`), logged as a server failure with a failure reference, which a security scanner sending `{}` reports as an error-handling finding. Every JSON:API route without `requestType` answers the same way. `jsonApiRouteTransport.test.js` sends such a route `{}` and a resource document.
+
 - **Security.** Inside a Capacitor app the app's token and `x-jskit-client: app` header go only to the app's own server: a server path, or an address on the app credentials' `serverOrigin` (auth-web sets `config.mobile.apiBaseUrl`'s). A request to another site through an HTTP client, `appFetch` or `appRequestHeaders` carried the person's bearer token there. **Behaviour change:** `appRequestHeaders(url)` takes the address the request goes to, and refuses without it.
 - `appRequestHeaders()` and `refreshAppCredentials()` (`@jskit-ai/http-runtime/client`) let a request the page sends itself, such as an `XMLHttpRequest` upload that reports its progress, sign in inside an app: the app's headers and token (none on the web), and one token refresh after a 401. The headers carry the sign-in token: send them only to the app's own server.
 - `appFetch(url, init)` (`@jskit-ai/http-runtime/client`): the page's fetch for code that reads the response itself. On the web it is `fetch`; inside an app the request carries the app's headers and token and no cookie, and a 401 refreshes the tokens once and tries again, as an HTTP client's request does.

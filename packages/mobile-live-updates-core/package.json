@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/mobile-live-updates-core",
-  "version": "0.1.35",
+  "version": "0.1.36",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -87,9 +87,9 @@
   },
   "peerDependencies": {
     "@jskit-ai/database-runtime": "0.1.323",
-    "@jskit-ai/http-runtime": "0.2.63",
+    "@jskit-ai/http-runtime": "0.2.64",
     "@jskit-ai/kernel": "0.2.60",
-    "@jskit-ai/mobile-capacitor": "0.2.102",
+    "@jskit-ai/mobile-capacitor": "0.2.103",
     "@jskit-ai/resource-runtime": "0.2.94",
     "@jskit-ai/storage-runtime": "0.1.306"
   }

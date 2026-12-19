@@ -8,6 +8,7 @@
     },
     "errors": {
       "jsonapi_request_body_invalid": "JSON:API request body must contain a resource document.",
+      "jsonapi_request_body_unexpected": "This request takes no body.",
       "jsonapi_request_type_mismatch": "JSON:API resource type must be {type}."
     }
   }

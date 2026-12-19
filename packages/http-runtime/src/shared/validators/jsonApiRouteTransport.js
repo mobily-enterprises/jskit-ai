@@ -422,8 +422,9 @@ function buildRouteTransport({
     contentType: JSON_API_CONTENT_TYPE,
     request: Object.freeze({
       body(payload) {
+        // A route declared without requestType takes no body: one sent to it is the client's mistake.
         if (!normalizedRequestType) {
-          throw buildJsonApiTransportError(500, "JSON:API request transport requires requestType for body parsing.", "jsonapi_request_type_missing");
+          throw buildJsonApiTransportError(400, "This request takes no body.", "jsonapi_request_body_unexpected");
         }
 
         const document = normalizeJsonApiDocument(payload);
