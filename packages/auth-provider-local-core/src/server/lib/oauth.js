@@ -10,6 +10,11 @@ const APPLE_SCOPE = "name email";
 // Personal Microsoft accounts sign in through this tenant; their address is the account itself.
 const MICROSOFT_CONSUMER_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
+// The providers that show their account chooser when asked (`prompt=select_account`): without it, a browser signed in to
+// one of their accounts goes straight in as that account, so a person with a home and a work account can't pick. Apple
+// and GitHub take no such parameter.
+const ACCOUNT_CHOOSER_PROVIDERS = new Set(["google", "microsoft"]);
+
 // Google and Microsoft speak OpenID Connect (discovery from `issuer`); GitHub
 // speaks plain OAuth 2.0 and its API names the person.
 const OAUTH_PROVIDER_DEFINITIONS = Object.freeze([
@@ -225,6 +230,7 @@ function createOAuthClients({ logger }) {
       ...(provider.id === "apple" ? { response_mode: "form_post" } : {}),
       state,
       ...(provider.issuer ? { nonce } : {}),
+      ...(ACCOUNT_CHOOSER_PROVIDERS.has(provider.id) ? { prompt: "select_account" } : {}),
       code_challenge: await client.calculatePKCECodeChallenge(codeVerifier),
       code_challenge_method: "S256"
     }).href;

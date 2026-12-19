@@ -1,10 +1,18 @@
 import http from "node:http";
 import { once } from "node:events";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import Provider from "oidc-provider";
+import Provider, { interactionPolicy } from "oidc-provider";
 
 const REGISTRATION_TOKEN = "test-registration-token-0123456789abcdef";
 const ACCOUNT = Object.freeze({ sub: "usr_test_ada", email: "ada@example.test", name: "Ada Lovelace" });
+
+// Google's and Microsoft's prompts: `select_account` (their account chooser) is accepted, as they accept it; the fixed
+// test account is the one chosen, so it asks for nothing more than the base login and consent.
+function issuerPolicy() {
+  const policy = interactionPolicy.base();
+  policy.add(new interactionPolicy.Prompt({ name: "select_account", requestable: true }));
+  return policy;
+}
 
 /**
  * A local OpenID Connect issuer (plain oidc-provider) that signs a fixed test
@@ -45,7 +53,7 @@ async function startMockIssuer({ blocked = false, account = ACCOUNT, staticClien
       backchannelLogout: { enabled: true },
       rpInitiatedLogout: { enabled: true }
     },
-    interactions: { url: (_ctx, interaction) => `/interaction/${interaction.uid}` }
+    interactions: { policy: issuerPolicy(), url: (_ctx, interaction) => `/interaction/${interaction.uid}` }
   });
   const callback = provider.callback();
 
@@ -55,7 +63,8 @@ async function startMockIssuer({ blocked = false, account = ACCOUNT, staticClien
     const grant = new provider.Grant({ accountId: account.sub, clientId: details.params.client_id });
     grant.addOIDCScope(String(details.params.scope || "openid"));
     const grantId = await grant.save();
-    await provider.interactionFinished(req, res, { login: { accountId: account.sub }, consent: { grantId } }, {
+    // The account chooser, when asked for, picks the test account too.
+    await provider.interactionFinished(req, res, { login: { accountId: account.sub }, consent: { grantId }, select_account: {} }, {
       mergeWithLastSubmission: false
     });
   }

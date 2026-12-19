@@ -114,6 +114,8 @@ test("a first Google sign-in creates the user like register, provisions it, and 
   assert.equal(new URL(started.url).searchParams.get("code_challenge_method"), "S256");
   assert.ok(new URL(started.url).searchParams.get("nonce"));
   assert.equal(new URL(started.url).searchParams.get("redirect_uri"), `${APP_URL}/auth/login`);
+  // Google shows its account chooser every time, so a browser signed in to several accounts (or one) picks.
+  assert.equal(new URL(started.url).searchParams.get("prompt"), "select_account");
 
   const result = await service.oauthComplete(input, request);
   assert.equal(result.actor.email, issuer.account.email);
@@ -354,7 +356,8 @@ test("Microsoft accepts personal accounts and work accounts on a verified domain
         profileProjector: noAppProfiles
       });
       tamperIdToken(st, issuer, claims);
-      const { input, request } = await approveAtProvider(service, { provider: "microsoft" });
+      const { started, input, request } = await approveAtProvider(service, { provider: "microsoft" });
+      assert.equal(new URL(started.url).searchParams.get("prompt"), "select_account");
       if (outcome === true) {
         const result = await service.oauthComplete(input, request);
         assert.equal(result.actor.email, claims.email);
@@ -374,6 +377,8 @@ test("GitHub signs in with the primary verified address and refuses an unverifie
   const { started, input, request } = await approveAtProvider(service, { provider: "github" });
   assert.equal(new URL(started.url).searchParams.get("scope"), "read:user user:email");
   assert.equal(new URL(started.url).searchParams.get("nonce"), null);
+  // GitHub takes no prompt parameter.
+  assert.equal(new URL(started.url).searchParams.get("prompt"), null);
   const result = await service.oauthComplete(input, request);
   assert.equal(result.actor.email, "ada@example.test");
   assert.equal(result.actor.displayName, "Ada Lovelace");
