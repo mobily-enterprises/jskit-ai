@@ -1329,7 +1329,7 @@ Exports
 
 ### `src/server/conversation/conversationEvents.js`
 Exports
-- `createConversationEvents({ authorize, isClosed, storage, streams, completedEnvelope })`
+- `createConversationEvents({ authorize, isClosed, storage, streams, completedEnvelope, logger = silentLogger })`
 - `serial(entry, callback)`
 - `type ConversationEntry`
 - `type ConversationEvents`

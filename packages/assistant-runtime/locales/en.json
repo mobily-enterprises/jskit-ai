@@ -67,7 +67,8 @@
         },
         "subscription": {
           "idRequired": "A conversation subscription id is required.",
-          "failed": "Conversation subscription failed."
+          "failed": "Conversation subscription failed.",
+          "ended": "This chat is no longer available to you."
         },
         "history": {
           "refreshFailed": "Older conversation history could not be refreshed. Reload chat to try again.",

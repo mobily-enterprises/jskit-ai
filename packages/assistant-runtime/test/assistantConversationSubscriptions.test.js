@@ -48,6 +48,8 @@ async function fixture(t, { diagnostics = false, onSetup } = {}) {
   const notify = () => changes.emit("change");
   const sessions = new Map([["owner-session", { id: "42" }], ["other-session", { id: "43" }]]);
   const revoked = new Set();
+  // Conversations whose subscriber checks throw, as reads do while a database is unreachable.
+  const failing = new Set();
   const ids = Array.from({ length: 5 }, (_, index) => `chat:${index + 1}`);
   const fetches = [];
   const runtimeEvents = [];
@@ -58,8 +60,10 @@ async function fixture(t, { diagnostics = false, onSetup } = {}) {
   const context = { actor: { id: "42" }, surface: "home", channel: "internal" };
   const runtime = createConversationRuntime({
     storage: createFileConversationStorage({ directory }),
-    authorize: ({ context: current, conversationId, operation }) => current.actor?.id === "42" &&
-      ids.includes(conversationId) && (operation !== "subscribe" || !revoked.has(conversationId)),
+    authorize: ({ context: current, conversationId, operation }) => {
+      if (operation === "subscribe" && failing.has(conversationId)) throw new Error("Database read timed out.");
+      return current.actor?.id === "42" && ids.includes(conversationId) && (operation !== "subscribe" || !revoked.has(conversationId));
+    },
     connections: { async resolve() {
       return { providerId: "test", model: "test-model", sdkPackage: "@ai-sdk/openai-compatible",
         apiKey: "test", baseURL: "http://test.invalid/v1" };
@@ -212,7 +216,7 @@ async function fixture(t, { diagnostics = false, onSetup } = {}) {
     cleanups.push(barrier.resolve);
     return barrier;
   }
-  return { ids, connect, view, changes, sessions, revoked, fetches, conversations, runtimeEvents,
+  return { ids, connect, view, changes, sessions, revoked, failing, fetches, conversations, runtimeEvents,
     realtime, transport, serverSockets, published, events, stopSubscriptions, authRequests, subscriptionTimings,
     holdNextRead, active: () => active, snapshotReads: () => snapshotReads };
 }
@@ -869,6 +873,33 @@ test("subscription identity and surface checks reject forged bodies and honor co
   assert.equal(otherEvents.length, 0);
 });
 
+// Production: a tab missed every chat message for eight hours while its socket stayed connected, because one failed
+// per-event check removed its subscription without a word. Now the check's failure ends the subscription out loud, and
+// the page subscribes again and goes on receiving the reply.
+test("a subscriber check that fails mid-reply ends the subscription, and the page subscribes again and receives the reply", { timeout: 20_000 }, async t => {
+  const f = await fixture(t);
+  const owner = await f.connect();
+  const view = f.view(owner, f.ids[2]);
+  await until(f.changes, () => view.states.length === 1);
+  await f.conversations.get(f.ids[2]).send({ messageId: "during-failure", text: "Answer me" });
+  await until(f.changes, () => f.fetches.length === 1);
+  f.fetches[0].text("Before the outage.");
+  await until(f.changes, () => view.received.some(event => event.type === "message"));
+  // The database becomes unreachable. A second on, the next streamed part checks its subscriber again, and that check
+  // throws: the subscription ends, out loud.
+  f.failing.add(f.ids[2]);
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 1000 });
+  f.fetches[0].text(" After the outage.");
+  f.fetches[0].finish();
+  await f.conversations.get(f.ids[2]).wait();
+  t.mock.timers.reset();
+  // The outage passes; the page, which subscribed again (and retried while it lasted), reads the finished reply.
+  f.failing.delete(f.ids[2]);
+  await until(f.changes, () => view.states.at(-1)?.conversationLog?.some(turn =>
+    turn.messages?.some(message => message.text?.includes("After the outage."))));
+  assert.deepEqual(view.errors.filter(error => error.statusCode === 403), []);
+});
+
 test("removing the integration releases every observer and callback while the shared socket stays available", { timeout: 20_000 }, async t => {
   const f = await fixture(t);
   const socket = await f.connect();
@@ -1144,6 +1175,45 @@ test("a retried resubscribe keeps the loaded history its caller preserved", t =>
   t.mock.timers.tick(1_000);
   requests[2](null, { ok: true, streamEpoch: "second", state });
   assert.deepEqual(publications, [{ initial: true, canonical: true }, { initial: false, canonical: false }]);
+  subscription();
+});
+
+// The server ends a subscription whose per-event check failed, and says so with a last `subscription-ended` event. The
+// page repairs itself: it subscribes again on the same socket and reads the chat, keeping its loaded history; a refusal
+// (401 or 403) is shown, never retried.
+test("a subscription the server ends subscribes again by itself; one it ends as a refusal shows the error", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const socket = new EventEmitter();
+  socket.connected = true;
+  const requests = [], publications = [], errors = [], unsubscribed = [];
+  socket.timeout = () => ({ emit(name, input, acknowledge) { requests.push({ input, acknowledge }); } });
+  const emit = socket.emit.bind(socket);
+  socket.emit = (name, ...args) => {
+    if (name === ASSISTANT_CONVERSATION_UNSUBSCRIBE) unsubscribed.push(args[0]);
+    return emit(name, ...args);
+  };
+  const subscription = subscribeAssistantConversation({ socket, conversationId: "chat", targetSurfaceId: "home", hostSurfaceId: "home",
+    read() {}, onState: (state, options) => publications.push(options), onError: error => errors.push(error) });
+  const state = { id: "chat", conversationLog: [], streaming: { revision: 0, messages: [] } };
+  const { subscriptionId } = requests[0].input;
+  requests[0].acknowledge(null, { ok: true, streamEpoch: "first", state });
+  const ended = (streamEpoch, status, code) => emit(ASSISTANT_CONVERSATION_EVENT, { subscriptionId, conversationId: "chat",
+    streamEpoch, streamRevision: 1, event: { conversationId: "chat", type: "subscription-ended", code, status } });
+
+  ended("first", 500, "assistant_subscription_check_failed");
+  assert.equal(requests.length, 2, "the ended subscription subscribes again at once");
+  assert.deepEqual(requests[1].input, requests[0].input);
+  requests[1].acknowledge(null, { ok: true, streamEpoch: "second", state });
+  assert.deepEqual(publications, [{ initial: true, canonical: true }, { initial: false, canonical: false }],
+    "the repaired chat keeps its loaded history");
+  assert.equal(errors.length, 0);
+
+  ended("second", 403, "conversation_forbidden");
+  t.mock.timers.tick(60_000);
+  assert.equal(requests.length, 2, "a refusal never subscribes again");
+  assert.equal(errors.at(-1).statusCode, 403);
+  assert.equal(errors.at(-1).code, "conversation_forbidden");
+  assert.deepEqual(unsubscribed.at(-1), { subscriptionId });
   subscription();
 });
 

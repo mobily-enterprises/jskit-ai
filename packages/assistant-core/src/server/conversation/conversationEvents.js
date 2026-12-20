@@ -1,3 +1,6 @@
+import { resolveActor } from "@jskit-ai/kernel/server/actions/actionContributorHelpers";
+import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
+import { loggableError, resolveApiErrorStatus } from "@jskit-ai/kernel/server/runtime/errors";
 import { isCompletedEnvelopeTurn } from "./transcript.js";
 import { failure } from "./conversationRefusals.js";
 import { submittedMessage } from "./conversationReads.js";
@@ -27,8 +30,9 @@ function serial(entry, callback) {
  * @param {import("../types.js").ReentrantConversationStorage | null} dependencies.storage
  * @param {import("../types.js").ConversationStreams} dependencies.streams
  * @param {boolean} dependencies.completedEnvelope
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeLogger} [dependencies.logger]
  */
-function createConversationEvents({ authorize, isClosed, storage, streams, completedEnvelope }) {
+function createConversationEvents({ authorize, isClosed, storage, streams, completedEnvelope, logger = silentLogger }) {
   // Each entry's last saved turn whose completed-envelope marker was read. A turn's marker is written with its authored
   // message and never changes, so the hundreds of deltas of one reply read it once, not once each.
   const envelopeMarks = new WeakMap();
@@ -93,6 +97,27 @@ function createConversationEvents({ authorize, isClosed, storage, streams, compl
   }
 
   /**
+   * A subscription whose check failed ends, never silently: the server logs who, which conversation and why, and the
+   * subscriber hears a last event, `subscription-ended` with the refusal's code and status (403 when the identity may
+   * no longer see the conversation, 500 for a check that failed), so its page subscribes again or shows the refusal.
+   * @param {ConversationEntry} entry
+   * @param {{ context: object, listener: (event: object) => unknown }} subscription
+   * @param {any} error
+   */
+  function endSubscription(entry, subscription, error) {
+    entry.listeners.delete(subscription);
+    const status = resolveApiErrorStatus(error);
+    const code = status < 500 && error?.code ? String(error.code) : "assistant_subscription_check_failed";
+    try {
+      logger.warn({ event: "assistant.conversation.subscription.ended", conversationId: entry.id,
+        actorId: resolveActor(subscription.context)?.id ?? null, code, status, err: loggableError(error) },
+      "A conversation subscription ended: its subscriber's check failed.");
+    } catch { /* Logging never changes delivery. */ }
+    try { Promise.resolve(subscription.listener({ conversationId: entry.id, type: "subscription-ended", code, status })).catch(() => {}); }
+    catch { /* A failed observer does not own the conversation. */ }
+  }
+
+  /**
    * @param {ConversationEntry} entry
    * @param {object} event
    * @param {() => boolean} [isCurrent] Whether the event still belongs to the current turn.
@@ -129,7 +154,10 @@ function createConversationEvents({ authorize, isClosed, storage, streams, compl
     const streamed = payload.type === "message" && payload.status === "inProgress";
     await Promise.all([...entry.listeners].map(async subscription => {
       try { await admitSubscriber(entry, subscription, streamed); }
-      catch { entry.listeners.delete(subscription); return; }
+      catch (error) {
+        endSubscription(entry, subscription, error);
+        return;
+      }
       if (isCurrent && !isCurrent()) return;
       // Presentation failures cannot interrupt persistence or provider work.
       try { Promise.resolve(subscription.listener(structuredClone({ conversationId: entry.id, ...payload }))).catch(() => {}); }

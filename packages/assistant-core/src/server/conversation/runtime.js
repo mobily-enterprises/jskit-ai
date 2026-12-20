@@ -113,7 +113,7 @@ export function createConversationRuntime({ engine: defaultEngine = "api", defau
     if (closed) throw failure("This conversation runtime is closed.", "conversation_runtime_closed", 409, { messageCode: "assistant.conversation.runtimeClosed" });
   }
 
-  const events = createConversationEvents({ authorize, isClosed, storage, streams, completedEnvelope });
+  const events = createConversationEvents({ authorize, isClosed, storage, streams, completedEnvelope, logger });
   const reads = createConversationReads({ storage, transcript, streams, turnLeases, attachmentsOffered: suppliedAttachments !== undefined, completedEnvelope });
   const relay = createConversationTurnRelay({ leases: turnLeases, events, storage, heartbeatMs: leaseTiming.heartbeatMs, logger });
   const entries = createConversationEntries({ storage, transcript, streams, providers, events, turnLeases, catalog, defaultEngine, defaultIntegrationId,

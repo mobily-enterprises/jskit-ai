@@ -173,7 +173,9 @@ test("a subscriber whose access is revoked stops hearing a streamed reply within
   });
   assert.equal(result.conversationLog[0].assistant.text, "w0 w1 w2 after revocation", "The turn itself continues");
   assert.ok(heardAtRevocation > 3);
-  assert.deepEqual(heard.slice(heardAtRevocation), [], "Nothing reaches the subscriber once its authorization is a second old");
+  // Once its authorization is a second old, none of the reply reaches it: only the notice that its subscription ended,
+  // as a refusal, which carries no conversation content.
+  assert.deepEqual(heard.slice(heardAtRevocation), [{ conversationId: "one", type: "subscription-ended", code: "conversation_forbidden", status: 403 }]);
 });
 
 test("saved history and current instructions use the existing authorized model connection", async t => {

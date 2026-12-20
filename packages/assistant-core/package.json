@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-core",
-  "version": "0.2.164",
+  "version": "0.2.165",
   "type": "module",
   "scripts": {
     "test": "jskit test"

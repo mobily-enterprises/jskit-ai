@@ -297,6 +297,13 @@ function registerConversationSubscriptions({ realtime, events, actions, config =
             flush();
             publish(event, revision);
           }
+          // The conversation ended this subscription (its check of the subscriber failed): once its page has been
+          // told, nothing more comes for it. A resubscription under the same id is a new subscription, left alone.
+          if (event.type === "subscription-ended") {
+            subscription.queue = subscription.queue.then(() => {
+              if (subscriptions.get(subscriptionId) === subscription) release(subscriptionId, "ended");
+            });
+          }
         }
         const state = await request.executeAction({
           actionId: subscribeActionId, channel: "internal", surface: routeState.hostSurfaceId,

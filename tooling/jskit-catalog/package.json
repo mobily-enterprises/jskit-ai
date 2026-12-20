@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/jskit-catalog",
-  "version": "0.2.223",
+  "version": "0.2.224",
   "description": "Published metadata catalog for JSKIT package metadata.",
   "repository": {
     "type": "git",

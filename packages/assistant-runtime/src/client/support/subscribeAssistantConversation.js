@@ -229,6 +229,10 @@ function subscribeAssistantConversation({
     if (payload.streamEpoch !== epoch || !Number.isSafeInteger(payload.streamRevision) || payload.streamRevision <= revision) return;
     revision = payload.streamRevision;
     const { event, notify } = receivedEvent(payload);
+    if (event.type === "subscription-ended") {
+      ended(event);
+      return;
+    }
     if (event.type === "stream-resync") {
       // The whole stream again after a missed part: presentation only, not a conversation event.
       if (state && receiveStreaming(event.streaming)) publishState();
@@ -282,6 +286,24 @@ function subscribeAssistantConversation({
     if (changedPresentation) publishState();
     // Events are notifications. Transcript presentation comes from onState.turns.
     if (notify) onEvent(event);
+  }
+  /**
+   * The server ended this subscription because its check of the subscriber failed (`subscription-ended`). A refusal
+   * (401 or 403: this identity may no longer see the chat) is shown and never retried; any other end subscribes again
+   * on the same socket and reads the chat, keeping its loaded history, as a reconnect does.
+   * @param {{ code?: string, status?: number }} event
+   */
+  function ended(event) {
+    const status = Number(event.status);
+    if (status !== 401 && status !== 403) {
+      subscribe({ preserveHistory: true });
+      return;
+    }
+    disconnected();
+    if (socket.connected) socket.emit(ASSISTANT_CONVERSATION_UNSUBSCRIBE, { subscriptionId });
+    onError(Object.assign(new Error("This chat is no longer available to you."), {
+      code: event.code, statusCode: status, messageCode: "assistant.runtime.subscription.ended", messageParams: {}
+    }));
   }
   function receive(payload) {
     if (disposed || !listening || payload?.subscriptionId !== subscriptionId || payload.conversationId !== conversationId) return;
