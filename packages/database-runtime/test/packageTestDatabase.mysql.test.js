@@ -9,22 +9,18 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import knexFactory from "knex";
 import { createKnexMigrationConfig } from "../src/server/knexMigrationConfig.js";
-import { RUN_SETTINGS_FILE, createPackageTestKnex, testDatabaseRun } from "../src/server/testDatabases.js";
-import { ownTestDatabase } from "./support/ownTestDatabase.js";
+import { RUN_SETTINGS_FILE, createPackageTestKnex, requireTestDatabase, testDatabaseRun } from "../src/server/testDatabases.js";
 import { secondRunWaitsForTheFirst } from "./support/runLock.js";
 
 // createPackageTestKnex() on MariaDB and MySQL for a database user granted only its test database and that database's
 // copies, each by name with every _ escaped, as a managed host may grant them: a package test claims one of the 26 lettered
-// copies, never a name of its own. Each test claims the copies of a database of its own named after TEST_DB_NAME, a
-// lettered copy of it the test claims (support/ownTestDatabase.js), so it never meets another file's. The run's DB_USER
-// makes the users: it needs CREATE USER, and all privileges with GRANT OPTION on the databases named after TEST_DB_NAME
-// (`<TEST_DB_NAME>\_%`.*). A `jskit test --databases` run for a user granted only some numbered copies runs
+// copies, never a name of its own. Each test claims the copies of a database of its own named after TEST_DB_NAME, so
+// it never meets another file's. The run's DB_USER makes the users: it needs CREATE USER, and GRANT OPTION on the
+// databases named after TEST_DB_NAME. A `jskit test --databases` run for a user granted only some numbered copies runs
 // as many files at once as it may make databases, and says which copy it may not create.
 
 const LETTERS = [..."abcdefghijklmnopqrstuvwxyz"];
 const NUMBERED = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-// The snapshot database and the numbered copies a test's run makes: 16 files at once at most.
-const MADE = Array.from({ length: 16 }, (_, index) => String(index));
 
 function serverConnection(overrides = {}) {
   return { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER,
@@ -58,29 +54,26 @@ async function heldSession(context, connection = serverConnection()) {
 }
 
 /**
- * A database user granted only a database of the test's own named after TEST_DB_NAME, `base` (a lettered copy of
- * TEST_DB_NAME the test claims, support/ownTestDatabase.js), and its copies with the given suffixes, and the
- * environment its package tests run with on `base`. After the test the user is dropped, with `base`'s snapshot `_0`
- * and every numbered and lettered copy of it a test makes, before the claimed `base` itself.
+ * A database user granted only `base` and its copies with the given suffixes, and the environment its package tests
+ * run with on `base`; after the test the user is dropped, with every lettered copy of `base`.
  * @param {import("node:test").TestContext} context
+ * @param {string} base
  * @param {string[]} suffixes
- * @returns {Promise<{ base: string, environment: Record<string, string | undefined> }>}
  */
-async function userGrantedOnly(context, suffixes) {
+async function userGrantedOnly(context, base, suffixes) {
   const admin = knexFactory({ client: "mysql2", connection: serverConnection(), pool: { min: 0, max: 1 } });
+  const [[{ who }]] = await admin.raw("SELECT CURRENT_USER() AS who");
+  const host = who.slice(who.lastIndexOf("@") + 1);
   const user = `jskit_claim_${randomBytes(4).toString("hex")}`;
   const password = randomBytes(12).toString("hex");
-  let host;
-  const base = await ownTestDatabase(context, async (name) => {
+  context.after(async () => {
     try {
-      if (host) await admin.raw("DROP USER IF EXISTS ?@?", [user, host]);
-      for (const suffix of name ? [...MADE, ...LETTERS] : []) await admin.raw("DROP DATABASE IF EXISTS ??", [`${name}_${suffix}`]);
+      await admin.raw("DROP USER IF EXISTS ?@?", [user, host]);
+      for (const letter of LETTERS) await admin.raw("DROP DATABASE IF EXISTS ??", [`${base}_${letter}`]);
     } finally {
       await admin.destroy();
     }
   });
-  const [[{ who }]] = await admin.raw("SELECT CURRENT_USER() AS who");
-  host = who.slice(who.lastIndexOf("@") + 1);
   try {
     await admin.raw("CREATE USER ?@? IDENTIFIED BY ?", [user, host, password]);
     for (const database of [base, ...suffixes.map((suffix) => `${base}_${suffix}`)]) {
@@ -90,8 +83,8 @@ async function userGrantedOnly(context, suffixes) {
     throw new Error("These tests need DB_USER to make a database user and grant it databases named after TEST_DB_NAME: " +
       "CREATE USER, and GRANT OPTION on `<TEST_DB_NAME>\\_%`.*.", { cause: error });
   }
-  return { base, environment: { ...process.env, DB_CLIENT: "mysql2", DATABASE_URL: "", DB_USER: user, DB_PASSWORD: password,
-    DB_NAME: base, TEST_DB_NAME: base, JSKIT_DESIGNATED_TEST_DB_NAME: "" } };
+  return { ...process.env, DB_CLIENT: "mysql2", DATABASE_URL: "", DB_USER: user, DB_PASSWORD: password, DB_NAME: base,
+    TEST_DB_NAME: base, JSKIT_DESIGNATED_TEST_DB_NAME: "" };
 }
 
 async function databaseOf(db) {
@@ -109,7 +102,8 @@ async function exists(session, database) {
 }
 
 test("package tests at once each claim a lettered copy no other session holds, recreated empty, dropped and given up after the test", async (context) => {
-  const { base, environment } = await userGrantedOnly(context, [...NUMBERED, ...LETTERS]);
+  const base = `${requireTestDatabase(process.env)}_c1`;
+  const environment = await userGrantedOnly(context, base, [...NUMBERED, ...LETTERS]);
   const holder = await heldSession(context);
   // An interrupted test left a table in the first copy, and another tree's test holds the second.
   await holder.raw("CREATE DATABASE ?? CHARACTER SET utf8mb4", [`${base}_a`]);
@@ -137,7 +131,8 @@ test("package tests at once each claim a lettered copy no other session holds, r
 });
 
 test("in a file jskit test --databases gave a numbered copy, a package test claims the run's designated database's lettered copies", async (context) => {
-  const { base, environment } = await userGrantedOnly(context, [...NUMBERED, ...LETTERS]);
+  const base = `${requireTestDatabase(process.env)}_c2`;
+  const environment = await userGrantedOnly(context, base, [...NUMBERED, ...LETTERS]);
   await context.test("a package test in the file", async (t) => {
     const db = await createPackageTestKnex(t, { environment: { ...environment, DB_NAME: `${base}_3`, TEST_DB_NAME: `${base}_3`,
       JSKIT_DESIGNATED_TEST_DB_NAME: base } });
@@ -146,8 +141,9 @@ test("in a file jskit test --databases gave a numbered copy, a package test clai
 });
 
 test("a database user not granted the lettered copies is refused before any is made, told the 26 names and their grant", async (context) => {
+  const base = `${requireTestDatabase(process.env)}_c3`;
   // A host that grants only the numbered copies, which a jskit test --databases run needs.
-  const { base, environment } = await userGrantedOnly(context, NUMBERED);
+  const environment = await userGrantedOnly(context, base, NUMBERED);
   await assert.rejects(createPackageTestKnex(context, { environment }), { message: `DB_USER may not create ${base}_a. ${grantHint(base)}` });
   const holder = await heldSession(context);
   assert.deepEqual(await holder.rows("SELECT SCHEMA_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME LIKE ?",
@@ -156,7 +152,8 @@ test("a database user not granted the lettered copies is refused before any is m
 });
 
 test("with every lettered copy held, a claim waits for one to come free, and refuses past its time, told the 26 names and their grant", async (context) => {
-  const { base, environment } = await userGrantedOnly(context, [...NUMBERED, ...LETTERS]);
+  const base = `${requireTestDatabase(process.env)}_c4`;
+  const environment = await userGrantedOnly(context, base, [...NUMBERED, ...LETTERS]);
   const holder = await heldSession(context);
   for (const letter of LETTERS) assert.equal(Number((await holder.rows("SELECT GET_LOCK(?, 0) AS held", [`${base}_${letter}`]))[0].held), 1);
   await context.test("a claim waits for the copy another test gives up", async (t) => {
@@ -174,7 +171,8 @@ test("with every lettered copy held, a claim waits for one to come free, and ref
 });
 
 test("a database user granted only some lettered copies waits for those, and past its time is told the 26 names and their grant", async (context) => {
-  const { base, environment } = await userGrantedOnly(context, [...NUMBERED, "a", "b", "c"]);
+  const base = `${requireTestDatabase(process.env)}_c5`;
+  const environment = await userGrantedOnly(context, base, [...NUMBERED, "a", "b", "c"]);
   const holder = await heldSession(context);
   for (const letter of ["a", "b", "c"]) await holder.raw("SELECT GET_LOCK(?, 0)", [`${base}_${letter}`]);
   const { claimLetteredCopy } = await import("../src/server/mysqlPackageTestDatabase.js");
@@ -195,7 +193,8 @@ setInterval(() => {}, 60000);
 `;
 
 test("a test whose process dies gives its copy up with its session, and the next claim gets it back empty", async (context) => {
-  const { base, environment } = await userGrantedOnly(context, [...NUMBERED, ...LETTERS]);
+  const base = `${requireTestDatabase(process.env)}_c6`;
+  const environment = await userGrantedOnly(context, base, [...NUMBERED, ...LETTERS]);
   const childEnvironment = { ...environment };
   delete childEnvironment.NODE_TEST_CONTEXT;
   const moduleUrl = new URL("../src/server/testDatabases.js", import.meta.url).href;
@@ -224,10 +223,19 @@ test("a test whose process dies gives its copy up with its session, and the next
 });
 
 test("a jskit test --databases run whose database user may create only some numbered copies runs that many files at once, and names the copy it may not create", async (context) => {
-  const { base, environment: granted } = await userGrantedOnly(context, ["0", "1"]);
+  const base = `${requireTestDatabase(process.env)}_c7`;
+  const granted = await userGrantedOnly(context, base, ["0", "1"]);
   const environment = { ...granted, DB_NAME: `${base}_application` };
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-granted-"));
-  context.after(() => rm(appRoot, { recursive: true, force: true }));
+  const admin = knexFactory({ client: "mysql2", connection: serverConnection(), pool: { min: 0, max: 1 } });
+  context.after(async () => {
+    try {
+      for (const database of [base, `${base}_0`, `${base}_1`, `${base}_2`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+      await rm(appRoot, { recursive: true, force: true });
+    }
+  });
   await mkdir(path.join(appRoot, "migrations"));
   await writeFile(path.join(appRoot, "migrations", "20200101000000_notes.cjs"),
     "exports.up = (knex) => knex.schema.createTable(\"notes\", (table) => table.increments());\nexports.down = () => {};\n");
@@ -245,10 +253,19 @@ test("a jskit test --databases run whose database user may create only some numb
 });
 
 test("a jskit test --databases run whose database user may not create TEST_DB_NAME_0, the snapshot database, runs one file at a time and names the grant", async (context) => {
-  const { base, environment: granted } = await userGrantedOnly(context, ["1"]);
+  const base = `${requireTestDatabase(process.env)}_c9`;
+  const granted = await userGrantedOnly(context, base, ["1"]);
   const environment = { ...granted, DB_NAME: `${base}_application` };
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-no-snapshot-"));
-  context.after(() => rm(appRoot, { recursive: true, force: true }));
+  const admin = knexFactory({ client: "mysql2", connection: serverConnection(), pool: { min: 0, max: 1 } });
+  context.after(async () => {
+    try {
+      for (const database of [base, `${base}_0`, `${base}_1`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+      await rm(appRoot, { recursive: true, force: true });
+    }
+  });
   await mkdir(path.join(appRoot, "migrations"));
   await writeFile(path.join(appRoot, "migrations", "20200101000000_notes.cjs"),
     "exports.up = (knex) => knex.schema.createTable(\"notes\", (table) => table.increments());\nexports.down = () => {};\n");
@@ -263,11 +280,20 @@ test("a jskit test --databases run whose database user may not create TEST_DB_NA
 // JSKIT does): a run of N files at once needs TEST_DB_NAME, its snapshot database _0 and its copies _1 to _(N-1), and its
 // package tests the lettered copies, each granted by name, with no grant on a prefix.
 test("a jskit test --databases run of 16 files at once on MySQL or MariaDB needs exactly TEST_DB_NAME, its snapshot database _0, its copies _1 to _15 and the lettered copies, each granted by name", async (context) => {
-  const { base, environment: granted } = await userGrantedOnly(context, MADE.concat(LETTERS));
-  const numbered = MADE.slice(1).map((suffix) => `${base}_${suffix}`);
+  const base = `${requireTestDatabase(process.env)}_c8`;
+  const numbered = Array.from({ length: 15 }, (_, index) => `${base}_${index + 1}`);
+  const granted = await userGrantedOnly(context, base, ["0", ...numbered.map((name) => name.slice(base.length + 1)), ...LETTERS]);
   const environment = { ...granted, DB_NAME: `${base}_application` };
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-sixteen-"));
-  context.after(() => rm(appRoot, { recursive: true, force: true }));
+  const admin = knexFactory({ client: "mysql2", connection: serverConnection(), pool: { min: 0, max: 1 } });
+  context.after(async () => {
+    try {
+      for (const database of [base, `${base}_0`, ...numbered]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+      await rm(appRoot, { recursive: true, force: true });
+    }
+  });
   await mkdir(path.join(appRoot, "migrations"));
   await writeFile(path.join(appRoot, "migrations", "20200101000000_notes.cjs"),
     "exports.up = (knex) => knex.schema.createTable(\"notes\", (table) => table.increments());\nexports.down = () => {};\n");
@@ -289,7 +315,16 @@ test("a jskit test --databases run of 16 files at once on MySQL or MariaDB needs
 
 // Two sessions of one project on one server share its test databases (support/runLock.js).
 test("a second jskit test --databases run on the same test databases, in another process, waits for the first, then refuses, naming its session", async (context) => {
-  const { base, environment: granted } = await userGrantedOnly(context, ["0"]);
+  const base = `${requireTestDatabase(process.env)}_c10`;
+  const granted = await userGrantedOnly(context, base, ["0"]);
+  const admin = knexFactory({ client: "mysql2", connection: serverConnection(), pool: { min: 0, max: 1 } });
+  context.after(async () => {
+    try {
+      for (const database of [base, `${base}_0`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+    }
+  });
   await secondRunWaitsForTheFirst(context, { client: "mysql2", environment: { ...granted, DB_NAME: `${base}_application` },
     holder: /database connection \d+ from \S+, holding them for \d+s/u });
 });

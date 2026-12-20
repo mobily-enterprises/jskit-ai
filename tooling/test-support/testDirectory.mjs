@@ -20,10 +20,18 @@ const TEST_DIRECTORY_ROOT = memoryRoot();
 
 /**
  * A new private directory for one test, in memory where the system offers one. The test removes it. Never for a file
- * the test executes: /dev/shm is often mounted noexec (a test host's container); make that under os.tmpdir().
+ * the test executes: /dev/shm is often mounted noexec (a test host's container); use makeExecutableTestDirectory.
  */
 function makeTestDirectory(prefix) {
   return mkdtemp(path.join(TEST_DIRECTORY_ROOT, prefix));
 }
 
-export { TEST_DIRECTORY_ROOT, makeTestDirectory };
+/**
+ * A new private directory for one test that holds a file the test executes (a fixture command), in the system's
+ * temporary directory, where files may run: a container often mounts /dev/shm noexec. The test removes it.
+ */
+function makeExecutableTestDirectory(prefix) {
+  return mkdtemp(path.join(tmpdir(), prefix));
+}
+
+export { TEST_DIRECTORY_ROOT, makeExecutableTestDirectory, makeTestDirectory };

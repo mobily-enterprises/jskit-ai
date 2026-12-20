@@ -14,7 +14,6 @@ import {
   proveMigrationHistory,
   restoreTestDatabase
 } from "@jskit-ai/database-runtime/server/testDatabases";
-import { ownTestDatabase } from "../../database-runtime/test/support/ownTestDatabase.js";
 
 // The full-history migration proof on MySQL and MariaDB. Test runs restore TEST_DB_NAME and its copies from a stored
 // snapshot and never replay the migrations, so this is the one check that every migration still builds the schema
@@ -74,22 +73,21 @@ export default createKnexMigrationConfig({ client: "mysql2", environment: proces
 `;
 
 /**
- * An application in a directory of its own with `migrations`, whose TEST_DB_NAME is a database of the test's own named
- * after TEST_DB_NAME (support/ownTestDatabase.js), dropped after the test with its snapshot, and the directory with it.
- * `suffix` names the directory.
+ * An application in a directory of its own with `migrations`, whose TEST_DB_NAME is named after `suffix` and is dropped
+ * after the test, with the directory.
  * @param {import("node:test").TestContext} context
  * @param {string} suffix
  * @param {Record<string, string>} migrations
  */
 async function application(context, suffix, migrations) {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), `jskit-migration-history-${suffix}-`));
+  const name = `${process.env.TEST_DB_NAME}_${suffix}`;
   const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER,
     password: process.env.DB_PASSWORD };
   const admin = knex({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  // Its snapshot goes before the claimed copy itself.
-  const name = await ownTestDatabase(context, async (own) => {
+  context.after(async () => {
     try {
-      if (own) await admin.raw("DROP DATABASE IF EXISTS ??", [`${own}_0`]);
+      for (const database of [name, `${name}_0`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     } finally {
       await admin.destroy();
       await rm(appRoot, { recursive: true, force: true });

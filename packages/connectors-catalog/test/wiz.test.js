@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { writeFile, readFile, rm, access, mkdir, mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { writeFile, readFile, rm, access, mkdir } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { validateIntegrationConfiguration, parseIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { createWizScanner } from "../src/server/wiz.js";
 import { wizDefinition } from "../src/shared/wiz.js";
+import { makeExecutableTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
 const context = { applicationId: "project-one", subjectId: "workspace-one" };
 const args = { context, integrationId: "security" };
@@ -16,9 +16,9 @@ const configuration = () => ({ schemaVersion: 1, registrations: {
   authentication: { method: "oauth2", registrationRef: "wiz" }, settings: {} } } });
 
 async function fixture(t, patch = {}) {
-  // The fixture CLI is executed, so it lives in the system's temporary directory: makeTestDirectory's /dev/shm is often
-  // mounted noexec (a test host's container), where spawning it fails with "The Wiz CLI could not be started."
-  const root = await mkdtemp(path.join(tmpdir(), "wiz-fixture-"));
+  // The fixture CLI is executed: makeTestDirectory's /dev/shm is often mounted noexec (a test host's container), where
+  // spawning it fails with "The Wiz CLI could not be started."
+  const root = await makeExecutableTestDirectory("wiz-fixture-");
   t.after(() => rm(root, { recursive: true, force: true }));
   const source = path.join(root, "source with spaces;$literal"); await mkdir(source);
   const executable = path.join(root, "fixture-cli");

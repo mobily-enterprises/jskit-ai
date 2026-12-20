@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-runtime",
-  "version": "0.2.195",
+  "version": "0.2.196",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -15,21 +15,21 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/assistant-core": "0.2.170",
+    "@jskit-ai/assistant-core": "0.2.171",
     "@jskit-ai/resource-core": "0.1.252",
     "json-rest-schema": "^1.0.20"
   },
   "peerDependencies": {
     "@jskit-ai/http-runtime": "0.2.65",
-    "@jskit-ai/http-web": "0.2.128",
+    "@jskit-ai/http-web": "0.2.129",
     "@jskit-ai/kernel": "0.2.61",
-    "@jskit-ai/realtime": "0.2.119",
+    "@jskit-ai/realtime": "0.2.120",
     "@jskit-ai/shell-web": "0.2.103",
     "@tanstack/vue-query": "^5.90.5",
     "vue": "^3.5.13",
     "vuetify": "^4.0.0",
-    "@jskit-ai/database-runtime": "0.1.327",
-    "@jskit-ai/resource-runtime": "0.2.98"
+    "@jskit-ai/database-runtime": "0.1.328",
+    "@jskit-ai/resource-runtime": "0.2.99"
   },
   "description": "Capability-based assistant runtime with per-surface chat, transcripts, settings, and action tools.",
   "repository": {
@@ -158,6 +158,6 @@
   },
   "devDependencies": {
     "@jskit-ai/material-web": "0.1.24",
-    "@jskit-ai/resource-runtime": "0.2.98"
+    "@jskit-ai/resource-runtime": "0.2.99"
   }
 }
