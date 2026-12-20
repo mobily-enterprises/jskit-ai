@@ -485,7 +485,7 @@ test("a person signing up types the emailed code on one plain screen and is sign
     "POST /api/register": WAITING,
     "POST /api/register/confirmation/status": PENDING,
     "POST /api/register/confirm": (body) => {
-      if (body.code !== "482913") return wrongCode();
+      if (body.code !== "7KQ2M9XD") return wrongCode();
       api.session = SAM_SIGNED_IN;
       return { json: { ok: true, email: "sam@example.com", username: "Sam", message: "Your email is confirmed." } };
     }
@@ -495,15 +495,15 @@ test("a person signing up types the emailed code on one plain screen and is sign
   await expect(page.getByText("We sent a code and a link to sam@example.com.")).toBeVisible();
   // One field, one main button, two quiet ways out: no password, no pasted link, no competing Sign in.
   await expect(page.locator(".auth-card input:visible")).toHaveCount(1);
-  await expect(page.getByLabel("Code from the email", { exact: true })).toHaveAttribute("inputmode", "numeric");
+  await expect(page.getByLabel("Code from the email", { exact: true })).toHaveAttribute("inputmode", "text");
   await expect(page.getByLabel("Code from the email", { exact: true })).toHaveAttribute("autocomplete", "one-time-code");
   const buttons = await page.locator(".auth-card .v-btn:visible").allInnerTexts();
   assert.deepEqual(buttons.map((text) => text.trim()), ["Confirm", "Send a new code", "Use a different email"]);
-  // The sixth digit confirms, spaces and all.
-  await page.getByLabel("Code from the email", { exact: true }).fill("482 913");
+  // The eighth character confirms, in any case, spaces and all.
+  await page.getByLabel("Code from the email", { exact: true }).fill("7kq2 m9xd");
   await waitForHome(page);
   assert.deepEqual(bodiesOf(api, "POST /api/register/confirm"), [
-    { email: "sam@example.com", pendingRegistration: "handle-1", code: "482913" }
+    { email: "sam@example.com", pendingRegistration: "handle-1", code: "7KQ2M9XD" }
   ]);
   await finish(api);
 });
@@ -524,13 +524,13 @@ test("a wrong code is refused in plain words, and the fifth says the code expire
   const { page } = api;
   await registerSam(page);
   const code = page.getByLabel("Code from the email", { exact: true });
-  await code.fill("111111");
+  await code.fill("11111111");
   await expect(page.getByText("That code isn't right. Check the email and try again.")).toBeVisible();
-  for (const [index, typed] of ["222222", "333333", "444444"].entries()) {
+  for (const [index, typed] of ["22222222", "33333333", "44444444"].entries()) {
     await code.fill(typed);
     await expect.poll(() => tries).toBe(index + 2);
   }
-  await code.fill("555555");
+  await code.fill("55555555");
   await expect(page.getByText("That code has expired.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Send a new code" }).click();
   await expect(page.getByText("We sent a new code to sam@example.com.")).toBeVisible();

@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { confirmationCodeHash } from "../src/server/lib/registrationReferences.js";
 import { sha256Base64url } from "../src/server/lib/tokens.js";
 
+// A confirmation code: eight characters of Crockford's base32, the digits and the capitals without I, L, O and U.
+const CODE_FORMAT = /^[0-9A-HJKMNP-TV-Z]{8}$/u;
+
 const PASSWORD = "correct horse battery staple";
 const codeWrong = {
   status: 400,
@@ -34,7 +37,7 @@ function linkToken(confirmationUrl) {
   return new URL(confirmationUrl).searchParams.get("confirmation_token");
 }
 
-/** The words of stored text, each run of letters, digits, `-` and `_`, so a stored 6-digit code would be one. */
+/** The words of stored text, each run of letters, digits, `-` and `_`, so a stored confirmation code would be one. */
 function storedWords(stored) {
   return new Set(String(stored).split(/[^A-Za-z0-9_-]+/u));
 }
@@ -62,7 +65,7 @@ function fromAddress(ip) {
 }
 
 /**
- * Confirming a registration with the 6-digit code its email carries, against any backend, in development: run with
+ * Confirming a registration with the 8-character code its email carries, against any backend, in development: run with
  * Date mocked through `t.mock.timers`, and a service given `recorder.sender` as its confirmation sender.
  * `storedRegistrations` answers what the backend keeps of waiting registrations, as text.
  * @param {import("node:test").TestContext} t
@@ -75,11 +78,11 @@ async function exerciseConfirmationCode(t, service, recorder, storedRegistration
   const registered = await service.register({ email, password: PASSWORD, displayName: "Ada" });
   const { pendingRegistration } = registered;
 
-  // The email carries the link and a 6-digit code; development's answer shows both, and the browser that registered
+  // The email carries the link and an 8-character code of letters and digits; development's answer shows both, and the browser that registered
   // gets a handle of its registration that is not the email.
   const delivery = recorder.last(email);
   assert.deepEqual(Object.keys(delivery).sort(), ["code", "confirmationUrl", "email"]);
-  assert.match(delivery.code, /^\d{6}$/u);
+  assert.match(delivery.code, CODE_FORMAT);
   assert.equal(registered.confirmationCode, delivery.code);
   assert.equal(registered.confirmationUrl, delivery.confirmationUrl);
   assert.equal(typeof pendingRegistration, "string");
@@ -113,13 +116,14 @@ async function exerciseConfirmationCode(t, service, recorder, storedRegistration
   });
 
   // A wrong code is refused plainly, and the code needs the handle of the registration it was sent for.
-  const wrongCode = delivery.code === "000000" ? "111111" : "000000";
+  const wrongCode = delivery.code === "00000000" ? "11111111" : "00000000";
   await assert.rejects(service.confirmRegistration({ email, pendingRegistration, code: wrongCode }), codeWrong);
   await assert.rejects(service.confirmRegistration({ email, pendingRegistration: "not-a-handle", code: delivery.code }), codeExpired);
 
-  // The right code, typed with a space as an application may show it ("482 913"), creates the account and signs in.
-  const spaced = `${delivery.code.slice(0, 3)} ${delivery.code.slice(3)}`;
-  const confirmed = await service.confirmRegistration({ email, pendingRegistration, code: spaced });
+  // The right code, typed in lower case with a dash and a space as an application may show it ("7kq2- m9xd"), creates
+  // the account and signs in.
+  const typed = `${delivery.code.slice(0, 4)}- ${delivery.code.slice(4)}`.toLowerCase();
+  const confirmed = await service.confirmRegistration({ email, pendingRegistration, code: typed });
   assert.ok(confirmed.session.access_token);
   assert.equal(confirmed.actor.email, email);
   assert.equal((await service.login({ email, password: PASSWORD })).actor.email, email);
@@ -138,7 +142,7 @@ async function exerciseConfirmationCode(t, service, recorder, storedRegistration
   const bob = "bob@example.com";
   const bobRegistered = await service.register({ email: bob, password: PASSWORD });
   const bobCode = recorder.last(bob).code;
-  const bobWrong = bobCode === "000000" ? "111111" : "000000";
+  const bobWrong = bobCode === "00000000" ? "11111111" : "00000000";
   for (let attempt = 1; attempt <= 4; attempt += 1) {
     await assert.rejects(service.confirmRegistration({ email: bob, pendingRegistration: bobRegistered.pendingRegistration, code: bobWrong }), codeWrong);
   }

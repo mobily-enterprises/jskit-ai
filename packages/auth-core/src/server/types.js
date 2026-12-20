@@ -189,7 +189,7 @@
  * @property {(input: object) => Promise<object>} resendRegisterConfirmation
  * @property {(input: { token: string, password: string } | { email: string, pendingRegistration: string, code: string }, request?: object | null) => Promise<object>} confirmRegistration
  *   Creates the account a registration waited to create until its email was confirmed, and signs the person in: from
- *   its link's code (`token`) and the password it registered with, or from the 6-digit code its email carries (`code`,
+ *   its link's code (`token`) and the password it registered with, or from the 8-character code its email carries (`code`,
  *   spaces ignored) with its email and the pending-registration handle the register answer gave the browser that
  *   registered (`pendingRegistration`).
  * @property {(input: { email: string, pendingRegistration: string }) => Promise<{ ok: true, status: "pending" | "confirmed" | "expired" }>} getRegistrationStatus

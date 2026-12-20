@@ -1,8 +1,10 @@
+import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { createLocalAuthService, createLocalFileBackend } from "../src/server/lib/index.js";
+import { newConfirmationCode } from "../src/server/lib/registrationReferences.js";
 import { localServiceOptions } from "../test-support/localService.js";
 import {
   exerciseConfirmationCode,
@@ -19,7 +21,7 @@ async function startService(t, recorder = recordingConfirmationSender()) {
   return { service, storeDir, recorder };
 }
 
-test("a registration confirms with the 6-digit code its email carries, from the browser that registered it (file backend)", async (t) => {
+test("a registration confirms with the 8-character code its email carries, from the browser that registered it (file backend)", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-06T10:00:00.000Z") });
   const { service, storeDir, recorder } = await startService(t);
   await exerciseConfirmationCode(t, service, recorder, () =>
@@ -29,4 +31,12 @@ test("a registration confirms with the 6-digit code its email carries, from the 
 test("code guesses from one network address are limited, whatever registration they are for (file backend)", async (t) => {
   const { service } = await startService(t);
   await exerciseConfirmationCodeAddressLimit(service);
+});
+
+test("each confirmation code is eight characters drawn from the whole alphabet", () => {
+  const codes = Array.from({ length: 500 }, () => newConfirmationCode());
+  for (const code of codes) assert.match(code, /^[0-9A-HJKMNP-TV-Z]{8}$/u);
+  // 4,000 draws: every one of the 32 characters turns up, and the codes differ.
+  assert.equal(new Set(codes.join("")).size, 32);
+  assert.ok(new Set(codes).size > 490);
 });

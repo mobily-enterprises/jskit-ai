@@ -67,7 +67,7 @@ test("local auth errors carry codes whose English is the thrown message", async 
   await assert.rejects(() => confirming.confirmRegistration({ token, password: "wrong password" }),
     (error) => assertCoded(error, "auth.local.register.confirmationPasswordInvalid"));
   const { pendingRegistration, confirmationCode } = waiting;
-  const wrongCode = confirmationCode === "000000" ? "111111" : "000000";
+  const wrongCode = confirmationCode === "00000000" ? "11111111" : "00000000";
   for (let attempt = 1; attempt <= 4; attempt += 1) {
     await assert.rejects(() => confirming.confirmRegistration({ email: "ada@example.com", pendingRegistration, code: wrongCode }),
       (error) => assertCoded(error, "auth.local.register.confirmationCodeWrong"));

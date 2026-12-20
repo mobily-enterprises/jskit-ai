@@ -47,7 +47,7 @@
           "stagingCopy": "This is a test copy: the email went to the test inbox, not to {email}.",
           "logged": "This server sends no email: look in the app's server log.",
           "devCode": "Development: the code is {code}.",
-          "codeIncomplete": "Enter the 6-digit code from the email.",
+          "codeIncomplete": "Enter the 8-character code from the email.",
           "codeExpired": "That code has expired.",
           "confirmed": "Your email is confirmed.",
           "checking": "Confirming your email…",

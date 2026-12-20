@@ -98,7 +98,7 @@ function confirmationPasswordInvalidError() {
 /**
  * Registration with email confirmation: registering keeps the account waiting,
  * with no account, profile or session, until the email is confirmed, which creates the account and signs the person
- * in. The email carries a link and a 6-digit code, both stored only as hashes, and both expire with the registration
+ * in. The email carries a link and an 8-character code (letters and digits), both stored only as hashes, and both expire with the registration
  * after a day; asking for a new link replaces both, and registering the email again replaces the waiting registration
  * whole, so a waiting registration never keeps the email from its owner.
  *

@@ -52,7 +52,7 @@ function useLoginView({ fallbackReturnTo = "" } = {}) {
   onMounted(actions.initializeOnMounted);
   useSessionRecheckOnShow(actions.recheckOnShow);
   useRegistrationStatusPoll(actions.checkRegistrationStatus, state.watchesRegistration);
-  // The code's sixth digit, or a whole link pasted, confirms at once.
+  // The code's eighth character, or a whole link pasted, confirms at once.
   watch(state.confirmationCode, actions.confirmTypedCode);
 
   return {

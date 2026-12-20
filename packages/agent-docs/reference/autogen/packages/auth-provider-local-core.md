@@ -262,7 +262,7 @@ Exports
 - `readConfirmationLinkToken(token, secret)`
 - `readPendingRegistration(handle, email, secret)`
 - `sameSecret(left, right)`
-- `typedConfirmationCode(code)`
+- `typedConfirmationCode`
 Local functions
 - `referenceMac(secret, purpose, parts)`
 - `readIssuedAtMs(text)`

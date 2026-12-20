@@ -121,7 +121,7 @@
 
 /**
  * A registration waiting for its email to be confirmed: the account it will
- * create, the hashes of its confirmation link's code, of its 6-digit
+ * create, the hashes of its confirmation link's code, of its 8-character
  * confirmation code and of the pending-registration handle its browser was
  * given, the code's wrong guesses, and when the link and code expire. Times are
  * ISO strings. A registration saved before codes has "" for both hashes, so it
@@ -271,9 +271,11 @@
  * The `auth.local.confirmation-sender` capability: sends a new registration's
  * email confirmation link to the address it registered, as APP_ENV says, like
  * `AuthLocalRecoverySender`. A registration's email also carries `code`, its
- * 6-digit confirmation code as six digits with no space ("482913"), which the
- * browser that registered can type instead of opening the link; the email may
- * show it grouped, as "482 913", since a typed code's spaces are ignored. A
+ * confirmation code: eight capitals and digits of Crockford's base32 with no
+ * space ("7KQ2M9XD"), which the browser that registered can type instead of
+ * opening the link; the email may show it grouped, as "7KQ2-M9XD", since a
+ * typed code's case, spaces and dashes are ignored (and O reads as 0, I and L
+ * as 1). A
  * signed-in account's address confirmation (requestAddressConfirmation) has a
  * link only, and no `code`.
  * @typedef {(delivery: { email: string, originalEmail?: string, confirmationUrl: string, code?: string }) => Promise<void>} AuthLocalConfirmationSender

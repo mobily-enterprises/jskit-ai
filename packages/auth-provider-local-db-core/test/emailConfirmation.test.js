@@ -32,7 +32,7 @@ test("registering an email before or after its owner never gives its account som
   await exerciseRegistrationTakeover(service);
 });
 
-test("a registration confirms with the 6-digit code its email carries, from the browser that registered it (database backend)", async (t) => {
+test("a registration confirms with the 8-character code its email carries, from the browser that registered it (database backend)", async (t) => {
   const { knex, backend } = await openSqliteLocalAuth(t);
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-06T10:00:00.000Z") });
   const recorder = recordingConfirmationSender();

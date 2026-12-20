@@ -509,15 +509,18 @@ expired.
 
 ### Confirming with a code
 
-The email also carries a 6-digit code, which the browser that registered can
-type instead of opening the link. Registering answers `pendingRegistration`, an
+The email also carries an 8-character code of letters and digits (Crockford's
+base32: `0`-`9` and `A`-`Z` without `I`, `L`, `O` and `U`, each drawn from the
+system's random source), which the browser that registered can type instead
+of opening the link. Registering answers `pendingRegistration`, an
 opaque handle of the waiting registration for that browser alone: random,
 keyed to the email under `AUTH_LOCAL_SESSION_SECRET`, never containing it, and
 kept only as a hash. The browser keeps it with the email it registered and
 confirms with `POST /api/register/confirm` and
 `{ email, pendingRegistration, code }`; the handle proves the registration as
-the password does for a link, so no password is sent. Spaces in the code are
-ignored. The code is generated per registration from the system's random
+the password does for a link, so no password is sent. Typing the code is
+forgiving: case, spaces and dashes are ignored, and `O` reads as `0`, `I` and
+`L` as `1`. The code is generated per registration from the system's random
 source, kept only as a hash, compared in constant time and expires with the
 registration; asking for a new link sends a new code too and kills the old
 one, and the handle stays. The refusals:
@@ -555,8 +558,9 @@ address:
 
 The link is emailed by the optional `auth.local.confirmation-sender`
 capability, an async function accepting `{ email, confirmationUrl, code }`,
-built like the recovery sender below; `code` is the 6-digit code as six digits
-with no space (`"482913"`), which the email may show grouped, as "482 913". A
+built like the recovery sender below; `code` is the 8-character code in
+capitals with no space (`"7KQ2M9XD"`), which the email may show grouped, as
+"7KQ2-M9XD". A
 signed-in account's address confirmation goes through the same sender with no
 `code`. JSKIT renders no email of its own: the sender writes it. With a sender,
 `APP_PUBLIC_URL` is required and the link and code are never returned or
@@ -677,9 +681,9 @@ next step per screen:
 
 - **Waiting.** After registering, "Check your email" says "We sent a code and
   a link to {email}." (the address just typed, unmasked). It shows one field,
-  "Code from the email" (`inputmode="numeric"`,
-  `autocomplete="one-time-code"`; spaces and dashes are ignored, and the sixth
-  digit or Enter confirms), one Confirm button, and two text buttons, "Send a
+  "Code from the email" (`inputmode="text"`, `autocapitalize="characters"`,
+  `autocomplete="one-time-code"`; case, spaces and dashes are ignored, and the
+  eighth character or Enter confirms), one Confirm button, and two text buttons, "Send a
   new code" and "Use a different email". The code is confirmed with the
   `pendingRegistration` handle, which the tab keeps with the email in its
   session storage, so a reload keeps waiting; the password is never stored.

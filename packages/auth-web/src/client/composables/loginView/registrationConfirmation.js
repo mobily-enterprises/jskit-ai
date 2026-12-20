@@ -1,4 +1,5 @@
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
+import { typedConfirmationCode } from "@jskit-ai/auth-core/shared/confirmationCode";
 import { replacePage } from "../../browser.js";
 import { useJskitText } from "../../i18n.js";
 import { CONFIRMATION_STEP, LOGIN_MODE, REGISTER_MODE } from "./constants.js";
@@ -14,12 +15,6 @@ const LINK_USED = "auth.local.register.confirmationUsed";
 const LINK_EXPIRED = "auth.local.register.confirmationExpired";
 const PASSWORD_WRONG = "auth.local.register.confirmationPasswordInvalid";
 
-// The emailed code: six digits, typed with or without spaces and dashes.
-const CODE_PATTERN = /^\d{6}$/u;
-
-function typedCode(input) {
-  return String(input || "").replace(/[\s-]/gu, "");
-}
 
 function sameAddress(left, right) {
   const address = normalizeEmailAddress(left);
@@ -178,8 +173,8 @@ function createRegistrationConfirmation({
       else step(CONFIRMATION_STEP.PASSWORD);
       return;
     }
-    const code = typedCode(state.confirmationCode.value);
-    if (!CODE_PATTERN.test(code)) {
+    const code = typedConfirmationCode(state.confirmationCode.value);
+    if (!code) {
       state.confirmationFieldError.value = t("jskit.auth.login.confirmEmail.codeIncomplete");
       return;
     }
@@ -191,12 +186,12 @@ function createRegistrationConfirmation({
   }
 
   /**
-   * The code field changed: its sixth digit, or a whole link pasted, confirms at once.
+   * The code field changed: its eighth character, or a whole link pasted, confirms at once.
    * @param {string} input
    */
   async function confirmTypedCode(input) {
     state.confirmationFieldError.value = "";
-    if (CODE_PATTERN.test(typedCode(input)) || confirmationTokenFromInput(input)) {
+    if (typedConfirmationCode(input) || confirmationTokenFromInput(input)) {
       await confirmRegistration();
     }
   }

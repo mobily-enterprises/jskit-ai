@@ -163,15 +163,15 @@ test("the waiting screen asks only for the emailed code, which signs the new acc
   // A reload keeps waiting: the tab keeps the address and the handle, never the password.
   assert.deepEqual(JSON.parse(page.storage.getItem(PENDING_KEY)), { email: "sam@example.com", pendingRegistration: "handle-1" });
 
-  // Typing the code: spaces and dashes are ignored, and the sixth digit sends it.
-  page.state.confirmationCode.value = "482 9";
+  // Typing the code: case, spaces and dashes are ignored, and the eighth character sends it.
+  page.state.confirmationCode.value = "7kq2 m";
   await page.actions.confirmTypedCode(page.state.confirmationCode.value);
   assert.equal(page.server.requests.filter(({ key }) => key === "POST /api/register/confirm").length, 0);
-  page.state.confirmationCode.value = "482-913";
+  page.state.confirmationCode.value = "7kq2-m9xd";
   await page.actions.confirmTypedCode(page.state.confirmationCode.value);
   assert.deepEqual(page.server.requests.at(-1), {
     key: "POST /api/register/confirm",
-    body: { email: "sam@example.com", pendingRegistration: "handle-1", code: "482913" }
+    body: { email: "sam@example.com", pendingRegistration: "handle-1", code: "7KQ2M9XD" }
   });
   assert.deepEqual(page.server.destinations, ["/home"]);
   assert.equal(page.storage.getItem(PENDING_KEY), null);
@@ -211,11 +211,11 @@ test("a wrong code is refused in plain words, and the fifth leaves the code expi
     }
   });
   await register(page);
-  page.state.confirmationCode.value = "111111";
+  page.state.confirmationCode.value = "11111111";
   await page.actions.confirmRegistration();
   assert.deepEqual(page.state.confirmationFieldError.value, "That code isn't right. Check the email and try again.");
   assert.equal(page.state.confirmationStep.value, "code");
-  for (const code of ["222222", "333333", "444444", "555555"]) {
+  for (const code of ["22222222", "33333333", "44444444", "55555555"]) {
     page.state.confirmationCode.value = code;
     await page.actions.confirmRegistration();
   }

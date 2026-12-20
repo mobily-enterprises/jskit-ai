@@ -609,6 +609,12 @@ Exports
 - `authSessionLinksCommand`
 - `authSessionTicketCommand`
 
+### `src/shared/confirmationCode.js`
+Exports
+- `CONFIRMATION_CODE_ALPHABET`
+- `CONFIRMATION_CODE_LENGTH`
+- `typedConfirmationCode(input)`
+
 ### `src/shared/index.js`
 Exports
 - `createApi`

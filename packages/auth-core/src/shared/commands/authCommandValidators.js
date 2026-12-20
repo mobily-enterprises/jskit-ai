@@ -163,14 +163,15 @@ const okMessageOutputValidator = deepFreeze({
 // sign-in screen can show it.
 const confirmationUrlFieldDefinition = deepFreeze({ type: "string", required: false, minLength: 1, maxLength: 4096 });
 
-// In development, when no email is sent, the 6-digit confirmation code the email would carry.
-const confirmationCodeOutputFieldDefinition = deepFreeze({ type: "string", required: false, minLength: 6, maxLength: 6 });
+// In development, when no email is sent, the confirmation code the email would carry (confirmationCode.js: eight
+// letters and digits).
+const confirmationCodeOutputFieldDefinition = deepFreeze({ type: "string", required: false, minLength: 8, maxLength: 8 });
 
 // The handle of a registration waiting for its email, which the register answer gives the browser that registered:
 // opaque, never the email. It is sent back with a confirmation code and to read the registration's status.
 const pendingRegistrationFieldDefinition = deepFreeze({ type: "string", minLength: 1, maxLength: 256 });
 
-// A typed confirmation code: six digits, which may be spaced as an application shows them ("482 913").
+// A typed confirmation code: eight letters and digits, in any case, which may be spaced or dashed ("7KQ2-M9XD").
 const confirmationCodeFieldDefinition = deepFreeze({ type: "string", minLength: 1, maxLength: 16 });
 
 const registerOutputValidator = deepFreeze({

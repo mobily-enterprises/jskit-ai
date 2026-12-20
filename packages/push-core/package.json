@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-core",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -108,6 +108,6 @@
     "@jskit-ai/http-runtime": "0.2.65",
     "@jskit-ai/kernel": "0.2.61",
     "@jskit-ai/resource-runtime": "0.2.98",
-    "@jskit-ai/users-core": "0.2.128"
+    "@jskit-ai/users-core": "0.2.129"
   }
 }

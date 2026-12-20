@@ -66,14 +66,16 @@
               data-testid="auth-confirmation-checking"
             />
 
-            <!-- The code from the email: typed or pasted, its sixth digit confirms. -->
+            <!-- The code from the email: typed or pasted, its eighth character confirms. Letters and digits, so no numeric
+                 keyboard; capitals, as the email shows it. -->
             <v-text-field
               v-if="confirmationStep === 'code'"
               v-model="confirmationCode"
               data-testid="auth-confirmation-code"
               :label="t('jskit.auth.login.field.confirmationCode')"
               variant="outlined"
-              inputmode="numeric"
+              inputmode="text"
+              autocapitalize="characters"
               autocomplete="one-time-code"
               spellcheck="false"
               :prepend-inner-icon="icons.confirmationCode || undefined"

@@ -172,7 +172,7 @@ test("registration confirmation by code: the register answer carries the browser
         email: input.email,
         pendingRegistration: "handle-1",
         confirmationUrl: "http://localhost:5173/auth/login?confirmation_token=dev-token",
-        confirmationCode: "482913"
+        confirmationCode: "7KQ2M9XD"
       };
     },
     async confirmRegistration(input, request) {
@@ -204,7 +204,7 @@ test("registration confirmation by code: the register answer carries the browser
     messageCode: "auth.register.confirmEmail",
     messageParams: {},
     confirmationUrl: "http://localhost:5173/auth/login?confirmation_token=dev-token",
-    confirmationCode: "482913"
+    confirmationCode: "7KQ2M9XD"
   });
 
   const confirmReply = createReplyStub();

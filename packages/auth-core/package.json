@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-core",
-  "version": "0.2.74",
+  "version": "0.2.75",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -53,6 +53,7 @@
     "./shared/oauthProviders": "./src/shared/oauthProviders.js",
     "./shared/oauthCallbackParams": "./src/shared/oauthCallbackParams.js",
     "./shared/inputNormalization": "./src/shared/inputNormalization.js",
+    "./shared/confirmationCode": "./src/shared/confirmationCode.js",
     "./shared/inviteTokens": "./src/shared/inviteTokens.js",
     "./shared/commands": "./src/shared/commands/index.js",
     "./shared/commands/authRegisterCommand": "./src/shared/commands/authRegisterCommand.js",

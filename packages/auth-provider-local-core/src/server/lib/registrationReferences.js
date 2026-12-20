@@ -1,10 +1,10 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { CONFIRMATION_CODE_ALPHABET, CONFIRMATION_CODE_LENGTH, typedConfirmationCode } from "@jskit-ai/auth-core/shared/confirmationCode";
 import { nowSeconds, randomToken, sha256Base64url } from "./tokens.js";
 
 // What each keyed reference proves, so a link's MAC never passes as a handle's.
 const LINK_PURPOSE = "jskit.auth.local.confirmation-link";
 const PENDING_REGISTRATION_PURPOSE = "jskit.auth.local.pending-registration";
-const CODE_DIGITS = 6;
 
 
 function referenceMac(secret, purpose, parts) {
@@ -92,19 +92,10 @@ function readPendingRegistration(handle, email, secret) {
   return issuedAtMs && sameSecret(mac, referenceMac(secret, PENDING_REGISTRATION_PURPOSE, [nonce, issuedAt, email])) ? issuedAtMs : 0;
 }
 
-/** A new 6-digit confirmation code, from the system's random source, leading zeros kept. */
+/** A new confirmation code: eight characters of its alphabet, each drawn from the system's random source. */
 function newConfirmationCode() {
-  return String(randomInt(0, 10 ** CODE_DIGITS)).padStart(CODE_DIGITS, "0");
-}
-
-/**
- * The 6 digits of a typed confirmation code, its spaces removed (an application may show "482 913"); "" when it is
- * not 6 digits.
- * @param {unknown} code
- */
-function typedConfirmationCode(code) {
-  const digits = String(code ?? "").replace(/\s+/gu, "");
-  return new RegExp(`^\\d{${CODE_DIGITS}}$`, "u").test(digits) ? digits : "";
+  return Array.from({ length: CONFIRMATION_CODE_LENGTH },
+    () => CONFIRMATION_CODE_ALPHABET[randomInt(CONFIRMATION_CODE_ALPHABET.length)]).join("");
 }
 
 /**

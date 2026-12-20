@@ -155,7 +155,7 @@ test("auth command body validators lowercase email inputs", () => {
   }
 });
 
-test("registration takes the first account's setup code, and confirmation takes a link's code or a 6-digit code", () => {
+test("registration takes the first account's setup code, and confirmation takes a link's code or an 8-character code", () => {
   const registered = authRegisterCommand.operation.body.schema.create({
     email: "owner@example.com",
     password: "correct horse battery staple",
@@ -169,8 +169,8 @@ test("registration takes the first account's setup code, and confirmation takes 
   ]);
   // Which fields a shape needs is the confirm action's checkInput (authActions.test.js); the schema takes either.
   assert.deepEqual(
-    confirmBody.create({ email: "Ada@Example.com", pendingRegistration: "handle", code: "482 913" }).validatedObject,
-    { email: "ada@example.com", pendingRegistration: "handle", code: "482 913" }
+    confirmBody.create({ email: "Ada@Example.com", pendingRegistration: "handle", code: "7kq2-m9xd" }).validatedObject,
+    { email: "ada@example.com", pendingRegistration: "handle", code: "7kq2-m9xd" }
   );
   assert.deepEqual(Object.keys(confirmBody.create({ code: "1".repeat(17) }).errors), ["code"]);
 

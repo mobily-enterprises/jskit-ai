@@ -72,7 +72,6 @@ Exports
 Exports
 - `createRegistrationConfirmation({ state, request, refreshSession, completeLogin, registerAgain, signOut, postToOtherTabs, setErrorMessage })`
 Local functions
-- `typedCode(input)`
 - `sameAddress(left, right)`
 
 ### `src/client/composables/loginView/rememberedAccountStorage.js`
