@@ -348,18 +348,25 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
     let retry = delivery.find(messageId);
     if (retry?.status === "failed" && retry.payload.goalRequest) return goal.changeGoal(retry.payload.goalRequest.action, {}, { messageId });
     if (!canSubmit.value) return false;
-    if (turnEnded.value && uncertainMessages().length && !retry) {
-      const words = text(payload.message);
-      const settling = uncertainMessages().filter(message => text(message.payload?.message) === words).map(message => message.id);
+    // Once no turn runs, Send settles unconfirmed messages first, for new words or a retry of one (a steer's words).
+    if (turnEnded.value && uncertainMessages().length && (!retry || retry.status === "uncertain")) {
+      const words = text((retry?.payload || payload).message);
+      const settling = retry ? [retry.id]
+        : uncertainMessages().filter(message => text(message.payload?.message) === words).map(message => message.id);
       unknownReceipt.value = "";
       const states = await settleUncertain({ uncertain: uncertainMessages, inspect: inspectDelivery,
         unconfirmed: () => snapshot.value?.status === "unconfirmed" }, words);
       if (!states) unknownReceipt.value = t("jskit.assistant.runtime.delivery.stillUnknown");
       // The check may have changed what Send may do (a refusal, Stop or retirement while it ran).
       if (!states || !canSubmit.value) return false;
-      // The same words as a message just settled, as its receipt says: delivered is not sent twice, unsent is sent as itself.
+      // Send answers only what the server reported: delivered is not sent twice, unsent is sent as itself, and a cancelled
+      // retry's words return to the composer, to send as a new message.
       const settledAs = state => settling.find(id => states.get(id) === state);
       if (settledAs("accepted")) return { ok: true, delivered: true, duplicate: true, messageId: settledAs("accepted") };
+      if (retry && settledAs("cancelled")) {
+        draft.value = draftWithRestoredMessage(submittedDrafts.get(retry.id) ?? text(retry.payload.message), draft.value);
+        return { ok: false, status: "cancelled", messageId: retry.id, error: t("jskit.assistant.runtime.delivery.cancelled") };
+      }
       const same = delivery.find(settledAs("not-sent"));
       if (same?.status === "failed") {
         messageId = same.id;

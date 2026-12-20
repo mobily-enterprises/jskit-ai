@@ -115,3 +115,108 @@ test("a dispatched draft message stays saved as unconfirmed when its conversatio
   assert.deepEqual(reopened.runtime.delivery.state.messages.map(message => [message.text, message.status]),
     [["Sent words", "uncertain"]]);
 });
+
+// forking-lift: a steer whose receipt was lost puts its words back in the draft as a retry of that steer. Once its turn
+// has ended, Send settles the steer from its receipt and answers only what the server reported, for the retry and for
+// the same words typed again: delivered is not sent again, not sent is sent once as itself, cancelled stays cancelled
+// (the retry's words return to the composer, to send once as a new message), and unknown or a state the runtime does
+// not know, or a receipt naming another message, holds Send with the reason a host shows.
+async function steerLeftUncertain(t, receipt) {
+  let status = "working";
+  const sent = [];
+  const inspected = [];
+  const state = () => ({ id: "chat:1", status, capabilities: { steering: true, attachments: true }, conversationLog: [] });
+  const scope = effectScope();
+  t.after(() => scope.stop());
+  const runtime = scope.run(() => createConversationRuntime({
+    identity: { conversationId: "chat:1", targetSurfaceId: "home", hostSurfaceId: "home", workspaceSlug: "", actorKey: "42" },
+    api: {
+      async readConversation() { return state(); },
+      async sendConversationMessage(_id, input) {
+        sent.push(input);
+        // The first, the steer, loses its receipt; a later send is answered.
+        if (sent.length === 1) throw new Error("Connection closed before the receipt arrived.");
+        return { status: "accepted", messageId: input.messageId, turnId: input.messageId };
+      },
+      async inspectConversationDelivery(_id, messageId) {
+        inspected.push(messageId);
+        // "accepted-elsewhere" is a receipt for another message: it says nothing about this one.
+        if (receipt === "accepted-elsewhere") return { status: "accepted", messageId: "another-message" };
+        return { status: receipt, messageId, ...(receipt === "not-sent" ? { error: "This message was not sent." } : {}) };
+      }
+    },
+    socket: answeringSocket(state),
+    actorKey: "42",
+    placement: { subscribe: () => () => {}, getContext: () => ({}) },
+    readers: new Map([[Symbol("view"), { active: true }]]),
+    retain: () => ({}),
+    queueWhileSending: undefined,
+    deferWhileWorking: false,
+    admitWhileWorking: false,
+    draftStorage: { storage: memoryStorage(), key: "chat:1:draft" },
+    application: null,
+    goalReadEnabled: false
+  }));
+  await until(() => runtime.available.value && runtime.steerable.value, "the working turn never accepted steering");
+  runtime.draft.value = "Steer these words";
+  assert.notEqual(await runtime.submitDraft({ message: "Steer these words" }), true);
+  const steerId = sent[0].messageId;
+  assert.equal(runtime.delivery.find(steerId)?.status, "uncertain");
+  assert.equal(runtime.draftRetry.value?.messageId, steerId, "the steer's words came back as its retry");
+  assert.equal(runtime.draft.value, "Steer these words");
+
+  // The turn ends with the steer unconfirmed.
+  status = "unconfirmed";
+  await runtime.reload();
+  await until(() => runtime.snapshot.value.status === "unconfirmed", "the turn never ended");
+  return { runtime, sent, inspected, steerId };
+}
+
+for (const receipt of ["accepted", "not-sent", "cancelled", "unknown", "superseded", "accepted-elsewhere"]) {
+  test(`a steer's draft retry after its turn ended settles from its receipt: ${receipt}`, async t => {
+    const { runtime, sent, inspected, steerId } = await steerLeftUncertain(t, receipt);
+    const result = await runtime.submitDraft({ message: "Steer these words" });
+    assert.deepEqual(inspected, [steerId], "Send checked the steer's receipt first");
+    if (receipt === "accepted") {
+      assert.equal(result.delivered, true);
+      assert.equal(sent.length, 1, "never sent twice");
+      assert.equal(runtime.draftRetry.value, null);
+    } else if (receipt === "not-sent") {
+      assert.equal(sent.length, 2);
+      assert.equal(sent[1].messageId, steerId, "sent once, as itself");
+    } else if (receipt === "cancelled") {
+      assert.deepEqual([result.ok, result.status, result.delivered], [false, "cancelled", undefined], "never reported delivered");
+      assert.equal(sent.length, 1);
+      assert.equal(runtime.delivery.find(steerId), null, "shown as cancelled, as the bubble's Cancel leaves it");
+      assert.equal(runtime.draft.value, "Steer these words", "its words are back in the composer");
+      assert.equal(runtime.draftRetry.value, null, "no longer a retry of the cancelled steer");
+      // Send sends those words once, as a new message.
+      assert.equal((await runtime.submitDraft({ message: runtime.draft.value })).status, "accepted");
+      assert.equal(sent.length, 2);
+      assert.notEqual(sent[1].messageId, steerId);
+      assert.equal(sent[1].text, "Steer these words");
+      assert.equal(runtime.draft.value, "");
+    } else {
+      assert.equal(result, false, "never treated as delivered");
+      assert.equal(sent.length, 1);
+      assert.equal(runtime.delivery.find(steerId)?.status, "uncertain");
+      assert.equal(runtime.submitBlockedReason.value, "Delivery is still unknown. Retry to check again.");
+    }
+  });
+}
+
+for (const receipt of ["cancelled", "superseded"]) {
+  test(`the steer's words typed again after its turn ended settle from its receipt: ${receipt}`, async t => {
+    const { runtime, sent, steerId } = await steerLeftUncertain(t, receipt);
+    const result = await runtime.send({ message: "Steer these words" });
+    if (receipt === "cancelled") {
+      assert.equal(result.status, "accepted", "the typed words are a new message, sent once");
+      assert.equal(sent.length, 2);
+      assert.notEqual(sent[1].messageId, steerId);
+    } else {
+      assert.equal(result, false, "never treated as delivered");
+      assert.equal(sent.length, 1);
+      assert.equal(runtime.submitBlockedReason.value, "Delivery is still unknown. Retry to check again.");
+    }
+  });
+}
