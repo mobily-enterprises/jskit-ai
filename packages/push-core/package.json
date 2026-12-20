@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-core",
-  "version": "0.1.43",
+  "version": "0.1.44",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -104,10 +104,10 @@
     "web-push": "4.0.0"
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.324",
+    "@jskit-ai/database-runtime": "0.1.325",
     "@jskit-ai/http-runtime": "0.2.65",
     "@jskit-ai/kernel": "0.2.61",
-    "@jskit-ai/resource-runtime": "0.2.95",
-    "@jskit-ai/users-core": "0.2.125"
+    "@jskit-ai/resource-runtime": "0.2.96",
+    "@jskit-ai/users-core": "0.2.126"
   }
 }

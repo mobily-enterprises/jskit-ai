@@ -102,8 +102,9 @@ environment's. The option is not called `--env-file` because Node reads an
   `PORT` in the settings, so the server, the check and the host agree.
 - The database comes from the app's own settings: `DATABASE_URL`, or
   `DB_CLIENT`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD`
-  (each of these wins over the same part of the URL), as the
-  [database layer](database-layer.md) guide says. Set
+  (each of these wins over the same part of the URL), and its TLS settings
+  (`sslmode` and `sslrootcert`, or `DB_SSLMODE` and `DB_SSLROOTCERT`), as the
+  [database layer](database-layer.md#encrypted-connections-tls) guide says. Set
   `DB_CLIENT` (`pg` or `mysql2`) when the app's own server code picks a
   default for it. `/api/health` answers 200 only while the database answers,
   so a host's check of a new build needs a database too.

@@ -38,6 +38,56 @@ DB_USER=exampleapp
 DB_PASSWORD=secret
 ```
 
+`DATABASE_URL` looks like `postgresql://user:password@host:5432/name` or
+`mysql://user:password@host:3306/name` (`mariadb://` too). Where both are set,
+each of `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` wins over
+the same part of the URL, without a warning.
+
+### Encrypted connections (TLS)
+
+A database outside the app's own machine needs TLS. Name the TLS mode in the
+URL's parameters, or with `DB_SSLMODE` and `DB_SSLROOTCERT` for a connection
+set with `DB_*` values:
+
+```dotenv
+DATABASE_URL=postgresql://exampleapp:secret@db.example.com:5432/exampleapp?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem
+# or
+DB_SSLMODE=verify-full
+DB_SSLROOTCERT=/etc/ssl/db-ca.pem
+```
+
+The modes have libpq's meanings, for every engine:
+
+| Mode | The connection |
+| --- | --- |
+| `disable` | without TLS |
+| `require` | encrypted, the server's certificate unchecked; with a CA file, as `verify-ca` (as libpq does) |
+| `verify-ca` | encrypted, the certificate signed by the CA |
+| `verify-full` | as `verify-ca`, and the certificate names the host the app connects to |
+
+`sslrootcert` (or `DB_SSLROOTCERT`) names the file of a private CA. Without
+one, the certificate is checked against Node's CA store, which
+`NODE_EXTRA_CA_CERTS` adds to. MySQL and MariaDB URLs may use those engines'
+own spelling instead, `ssl-mode` (`DISABLED`, `REQUIRED`, `VERIFY_CA`,
+`VERIFY_IDENTITY`) and `ssl-ca`. libpq's `allow` and `prefer`, and MySQL's
+`PREFERRED`, fall back to a connection without TLS, so JSKIT refuses them.
+
+JSKIT reads no other URL parameter. A server whose `DATABASE_URL` has any other
+parameter, a parameter given twice, an unknown mode, a CA file it can't read,
+or a CA file without a mode (or with `disable`), refuses to start, naming it.
+
+The settings never quietly override each other:
+
+- The URL's TLS settings and `DB_SSLMODE` or `DB_SSLROOTCERT` may both be set
+  only when they agree. Two that differ stop the start, naming both.
+- For PostgreSQL, node-postgres reads `PGSSLMODE` itself, but only when
+  neither the URL nor `DB_SSLMODE` names a mode. Its `require` checks the
+  certificate in full against Node's CA store, unlike libpq's. A `PGSSLMODE`
+  that differs from the mode JSKIT was given stops the start. JSKIT reads no
+  other `PG*` TLS variable. MySQL's driver reads no environment variable.
+- With no TLS setting anywhere, PostgreSQL follows `PGSSLMODE` (unset: no
+  TLS), and MySQL and MariaDB connect without TLS.
+
 Each server keeps a pool of `DB_POOL_MIN` to `DB_POOL_MAX` connections, by
 default 2 to 10 (the minimum never more than the maximum), for its runtime and
 its migrations alike. An app that runs several servers on one database sizes

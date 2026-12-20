@@ -219,6 +219,11 @@ Exports
 - `resolveKnexPool(client, env = {})`
 Local functions
 - `toPositiveInteger(value, fallback)`
+- `tlsMode(value, setting)`
+- `urlTlsSettings(parameters, protocol, context)`
+- `agreedSetting(setting, sources)`
+- `resolveTlsSettings(source, parsedUrl, client)`
+- `driverTlsOption(tls, client)`
 - `setPostgresSessionToUtc(connection, done)`
 - `poolSetting(env, name, fallback, least)`
 - `resolvePoolSize(env)`

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import {
   parseDatabaseUrl,
@@ -139,4 +140,73 @@ test("each server's pool keeps DB_POOL_MIN to DB_POOL_MAX connections, by defaul
   assert.throws(() => resolveKnexPool("mysql2", { DB_POOL_MAX: "0" }), /DB_POOL_MAX must be a whole number of connections, 1 or more/u);
   assert.throws(() => resolveKnexPool("mysql2", { DB_POOL_MIN: "2.5" }), /DB_POOL_MIN must be a whole number of connections, 0 or more/u);
   assert.throws(() => resolveKnexPool("mysql2", { DB_POOL_MIN: "8", DB_POOL_MAX: "4" }), /DB_POOL_MIN \(8\) is more than DB_POOL_MAX \(4\)/u);
+});
+
+// DATABASE_URL's TLS parameters, DB_SSLMODE and DB_SSLROOTCERT become the driver's TLS option (databaseTls.*.test.js
+// connects with them to a database that accepts TLS only); every parameter JSKIT does not read, and every value or
+// pair of settings it can't follow, stops the start, named, instead of being dropped.
+const CA_FILE = fileURLToPath(new URL("./support/tls/ca.pem", import.meta.url));
+const CA_TEXT = (await import("node:fs")).readFileSync(CA_FILE, "utf8");
+
+function sslOf(env, client) {
+  return resolveKnexConnectionFromEnvironment({ PGSSLMODE: "", ...env }, { client }).ssl;
+}
+
+test("the database URL's TLS settings become the driver's TLS option, with libpq's meanings", () => {
+  const pg = "postgresql://user:pass@db.example:5432/app";
+  assert.equal(sslOf({ DATABASE_URL: pg }, "pg"), undefined, "no TLS setting leaves node-postgres to PGSSLMODE");
+  assert.equal(sslOf({ DATABASE_URL: `${pg}?sslmode=disable` }, "pg"), false);
+  assert.deepEqual(sslOf({ DATABASE_URL: `${pg}?sslmode=require` }, "pg"), { rejectUnauthorized: false });
+  const verifyCa = sslOf({ DATABASE_URL: `${pg}?sslmode=verify-ca&sslrootcert=${CA_FILE}` }, "pg");
+  assert.deepEqual([verifyCa.ca, verifyCa.rejectUnauthorized, verifyCa.checkServerIdentity()], [CA_TEXT, true, undefined],
+    "verify-ca checks the CA, not the host name");
+  assert.deepEqual(sslOf({ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=${CA_FILE}` }, "pg"), { ca: CA_TEXT, rejectUnauthorized: true });
+  assert.deepEqual(sslOf({ DATABASE_URL: `${pg}?sslmode=verify-full` }, "pg"), { rejectUnauthorized: true },
+    "without a CA file, Node's CA store checks the certificate");
+  assert.equal(typeof sslOf({ DATABASE_URL: `${pg}?sslmode=require&sslrootcert=${CA_FILE}` }, "pg").checkServerIdentity, "function",
+    "require with a CA file checks the CA, as libpq does");
+
+  const mysql = "mysql://user:pass@db.example:3306/app";
+  assert.equal(sslOf({ DATABASE_URL: mysql }, "mysql2"), undefined);
+  assert.deepEqual(sslOf({ DATABASE_URL: `${mysql}?sslmode=verify-full&sslrootcert=${CA_FILE}` }, "mysql2"),
+    { ca: CA_TEXT, rejectUnauthorized: true, verifyIdentity: true });
+  assert.deepEqual(sslOf({ DATABASE_URL: `mariadb://user:pass@db.example/app?ssl-mode=verify_ca&ssl-ca=${CA_FILE}` }, "mysql2"),
+    { ca: CA_TEXT, rejectUnauthorized: true, verifyIdentity: false }, "MySQL's own spelling, its values in any case");
+  assert.deepEqual(sslOf({ DATABASE_URL: `${mysql}?ssl-mode=REQUIRED` }, "mysql2"), { rejectUnauthorized: false });
+  assert.equal(sslOf({ DATABASE_URL: `${mysql}?ssl-mode=DISABLED` }, "mysql2"), false);
+
+  // DB_SSLMODE and DB_SSLROOTCERT, for a connection set with DB_* variables, or agreeing with the URL.
+  assert.deepEqual(sslOf({ DB_HOST: "db.example", DB_NAME: "app", DB_USER: "user", DB_SSLMODE: "verify-full", DB_SSLROOTCERT: CA_FILE }, "mysql2"),
+    { ca: CA_TEXT, rejectUnauthorized: true, verifyIdentity: true });
+  assert.deepEqual(sslOf({ DATABASE_URL: `${pg}?sslmode=require`, DB_SSLMODE: "require" }, "pg"), { rejectUnauthorized: false });
+  assert.deepEqual(sslOf({ DATABASE_URL: `${pg}?sslmode=require`, PGSSLMODE: "require" }, "pg"), { rejectUnauthorized: false },
+    "a PGSSLMODE that agrees is no conflict");
+});
+
+test("a database setting JSKIT can't follow stops the start, named, instead of being dropped", () => {
+  const pg = "postgresql://user:pass@db.example:5432/app";
+  const mysql = "mysql://user:pass@db.example:3306/app";
+  for (const [env, client, refusal] of [
+    [{ DATABASE_URL: `${pg}?application_name=app` }, "pg",
+      /DATABASE_URL has the parameter "application_name", which JSKIT does not read\. It reads only sslmode, sslrootcert;/u],
+    [{ DATABASE_URL: `${pg}?ssl-mode=REQUIRED` }, "pg", /has the parameter "ssl-mode", which JSKIT does not read/u],
+    [{ DATABASE_URL: `${mysql}?charset=utf8mb4` }, "mysql2", /It reads only sslmode, sslrootcert, ssl-mode, ssl-ca;/u],
+    [{ DATABASE_URL: `${pg}?sslmode=prefer` }, "pg", /DATABASE_URL's sslmode is "prefer"; it must be one of disable, require, verify-ca, verify-full\./u],
+    [{ DATABASE_URL: `${pg}?sslmode=Require` }, "pg", /sslmode is "Require"/u],
+    [{ DATABASE_URL: `${mysql}?ssl-mode=PREFERRED` }, "mysql2", /ssl-mode is "PREFERRED"; it must be one of DISABLED, REQUIRED, VERIFY_CA, VERIFY_IDENTITY\./u],
+    [{ DATABASE_URL: `${pg}?sslmode=require&sslmode=disable` }, "pg", /gives the parameter "sslmode" more than once/u],
+    [{ DATABASE_URL: `${mysql}?sslmode=require&ssl-mode=REQUIRED` }, "mysql2", /gives both sslmode and ssl-mode, two names for one setting/u],
+    [{ DATABASE_URL: `${pg}?sslmode=require`, DB_SSLMODE: "verify-full" }, "pg",
+      /The database TLS mode is named twice, differently: DATABASE_URL's TLS mode is "require" and DB_SSLMODE is "verify-full"\./u],
+    [{ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=/a.pem`, DB_SSLROOTCERT: "/b.pem" }, "pg", /TLS CA file is named twice, differently/u],
+    [{ DATABASE_URL: `${pg}?sslmode=verify-full`, PGSSLMODE: "disable" }, "pg", /The database TLS mode is "verify-full", but PGSSLMODE is "disable"/u],
+    [{ DB_HOST: "h", DB_NAME: "app", DB_USER: "user", DB_SSLMODE: "on" }, "pg", /DB_SSLMODE is "on"; it must be one of/u],
+    [{ DATABASE_URL: `${pg}?sslrootcert=${CA_FILE}` }, "pg", /a TLS CA file \(sslrootcert or DB_SSLROOTCERT\) is named, but no TLS mode/iu],
+    [{ DATABASE_URL: `${pg}?sslmode=disable&sslrootcert=${CA_FILE}` }, "pg", /TLS mode is disable, but a TLS CA file/u],
+    [{ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=/no/such/ca.pem` }, "pg", /The database TLS CA file "\/no\/such\/ca\.pem" can't be read/u]
+  ]) {
+    assert.throws(() => resolveKnexConnectionFromEnvironment({ PGSSLMODE: "", ...env }, { client }), refusal, JSON.stringify(env));
+  }
+  assert.throws(() => resolveDatabaseClientFromEnvironment({ DATABASE_URL: `${pg}?connect_timeout=5` }),
+    /has the parameter "connect_timeout"/u, "every reader of DATABASE_URL refuses it");
 });

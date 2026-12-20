@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/rewarded-core",
-  "version": "0.2.125",
+  "version": "0.2.126",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -130,18 +130,18 @@
     }
   },
   "dependencies": {
-    "@jskit-ai/crud-core": "0.2.106",
+    "@jskit-ai/crud-core": "0.2.107",
     "@jskit-ai/resource-core": "0.1.252",
     "@jskit-ai/resource-crud-core": "0.1.255",
-    "@jskit-ai/users-core": "0.2.125",
-    "@jskit-ai/workspaces-core": "0.2.125",
+    "@jskit-ai/users-core": "0.2.126",
+    "@jskit-ai/workspaces-core": "0.2.126",
     "json-rest-schema": "^1.0.20"
   },
   "peerDependencies": {
     "@jskit-ai/auth-core": "0.2.74",
-    "@jskit-ai/database-runtime": "0.1.324",
+    "@jskit-ai/database-runtime": "0.1.325",
     "@jskit-ai/http-runtime": "0.2.65",
     "@jskit-ai/kernel": "0.2.61",
-    "@jskit-ai/resource-runtime": "0.2.95"
+    "@jskit-ai/resource-runtime": "0.2.96"
   }
 }
