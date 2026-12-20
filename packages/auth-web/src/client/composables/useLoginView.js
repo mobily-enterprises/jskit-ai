@@ -99,6 +99,7 @@ function useLoginView({ fallbackReturnTo = "" } = {}) {
     rememberedAccountMaskedEmail: state.rememberedAccountMaskedEmail,
     rememberedAccountSwitchLabel: state.rememberedAccountSwitchLabel,
     switchAccount: state.switchAccount,
+    forgetRememberedAccount: state.forgetRememberedAccount,
     email: state.email,
     emailErrorMessages: validation.emailErrorMessages,
     emailTouched: state.emailTouched,

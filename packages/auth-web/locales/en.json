@@ -79,8 +79,9 @@
           "fallbackName": "your account",
           "defaultName": "User",
           "switch": "Use another account",
-          "rememberDevice": "Remember this account on this device",
-          "rememberDeviceHint": "Shows your account here next time. It doesn't keep you signed in."
+          "forget": "Forget",
+          "rememberDevice": "Remember me on this device",
+          "rememberDeviceHint": "Shows your account here next time you sign in. It doesn't keep you signed in."
         },
         "oauth": {
           "register": "Continue with {provider}",

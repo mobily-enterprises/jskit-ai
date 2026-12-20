@@ -1397,8 +1397,8 @@ tab and its submit. A way back to sign-in is named "Sign in", with the sign-in
 icon (`$login`), beside the question it answers, and every text button's label is in `primary`. Buttons
 are Material 3's 40dp and fields its 56dp outlined fields; on a phone the card's
 content and the brand row keep the 16px compact margin. The remember checkbox
-says what it keeps: "Shows your account here next time. It doesn't keep you
-signed in." Each screen's title starts at the same place in its card. `DefaultLoginView` and
+says what it keeps: "Shows your account here next time you sign in. It doesn't
+keep you signed in." Each screen's title starts at the same place in its card. `DefaultLoginView` and
 `DefaultResetPasswordView` take `fieldIcons`, naming the fields whose icon the
 app changes (`email`, `password`, `confirmPassword`, `otpCode`,
 `confirmationCode`, `setupCode`) as an icon alias, or `""` for none; the others
@@ -1433,6 +1433,19 @@ A sign-in link may name the address to sign in with (`/auth/login?email=...`,
 as an invitation's link names the invited one). That address fills the form
 even where the browser remembers another account, which is not offered on that
 visit and stays remembered for the next.
+
+The account is remembered on the device only by choice: "Remember me on this
+device" (`rememberAccountOnDevice`) is off until the person ticks it, wherever
+a sign-in or registration is offered, before the provider buttons. A sign-in
+with it ticked keeps the email and display name, never a token, in
+`localStorage` under `auth.rememberedAccount` with `chosen: true`; a provider
+sign-in keeps the choice made before leaving for the provider. A record without
+`chosen` (kept by earlier releases, which ticked the box by default) is not
+offered and is removed. The remembered account's card offers "Use another
+account", which hides it for this visit and keeps it, and "Forget"
+(`forgetRememberedAccount()`, `data-testid="auth-remembered-forget"`), which
+removes it. Signing in as the remembered account with the box clear forgets it
+too; signing in as someone else leaves it.
 
 A provider sign-in returns to the one fixed `/auth/login` address, with
 neither the page asked for nor the invitation. `DefaultLoginView` therefore

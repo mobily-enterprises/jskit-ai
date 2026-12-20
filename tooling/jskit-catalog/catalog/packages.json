@@ -6,34 +6,34 @@
   "release": {
     "packages": {
       "@jskit-ai/agent": "0.1.13",
-      "@jskit-ai/agent-docs": "0.1.480",
+      "@jskit-ai/agent-docs": "0.1.481",
       "@jskit-ai/agent-runtime": "0.1.100",
       "@jskit-ai/architecture-inspector": "0.1.60",
       "@jskit-ai/assistant-core": "0.2.170",
-      "@jskit-ai/assistant-runtime": "0.2.194",
-      "@jskit-ai/assistant-voice": "0.2.194",
-      "@jskit-ai/assistant-voice-sherpa": "0.1.241",
+      "@jskit-ai/assistant-runtime": "0.2.195",
+      "@jskit-ai/assistant-voice": "0.2.195",
+      "@jskit-ai/assistant-voice-sherpa": "0.1.242",
       "@jskit-ai/auth-core": "0.2.75",
       "@jskit-ai/auth-pass": "0.1.35",
       "@jskit-ai/auth-provider-local-core": "0.2.88",
       "@jskit-ai/auth-provider-local-db-core": "0.1.265",
-      "@jskit-ai/auth-provider-oidc-core": "0.2.140",
+      "@jskit-ai/auth-provider-oidc-core": "0.2.141",
       "@jskit-ai/auth-provider-supabase-core": "0.2.79",
-      "@jskit-ai/auth-web": "0.2.120",
+      "@jskit-ai/auth-web": "0.2.121",
       "@jskit-ai/config-eslint": "0.1.261",
       "@jskit-ai/connector-google-calendar": "0.2.106",
       "@jskit-ai/connectors-catalog": "0.2.110",
       "@jskit-ai/connectors-core": "0.2.105",
       "@jskit-ai/connectors-web": "0.2.105",
       "@jskit-ai/console-core": "0.2.129",
-      "@jskit-ai/console-web": "0.1.378",
+      "@jskit-ai/console-web": "0.1.379",
       "@jskit-ai/crud-core": "0.2.109",
       "@jskit-ai/database-runtime": "0.1.327",
       "@jskit-ai/database-runtime-mysql": "0.1.326",
       "@jskit-ai/database-runtime-postgres": "0.1.324",
       "@jskit-ai/http-runtime": "0.2.65",
       "@jskit-ai/http-web": "0.2.128",
-      "@jskit-ai/jskit-catalog": "0.2.232",
+      "@jskit-ai/jskit-catalog": "0.2.233",
       "@jskit-ai/kernel": "0.2.61",
       "@jskit-ai/material-web": "0.1.24",
       "@jskit-ai/mobile-capacitor": "0.2.104",
@@ -42,7 +42,7 @@
       "@jskit-ai/payments-core": "0.2.90",
       "@jskit-ai/payments-web": "0.2.62",
       "@jskit-ai/push-core": "0.1.47",
-      "@jskit-ai/push-web": "0.1.58",
+      "@jskit-ai/push-web": "0.1.59",
       "@jskit-ai/realtime": "0.2.119",
       "@jskit-ai/release": "0.1.29",
       "@jskit-ai/resource-core": "0.1.252",
@@ -57,9 +57,9 @@
       "@jskit-ai/uploads-image-web": "0.2.64",
       "@jskit-ai/uploads-runtime": "0.2.61",
       "@jskit-ai/users-core": "0.2.129",
-      "@jskit-ai/users-web": "0.2.170",
+      "@jskit-ai/users-web": "0.2.171",
       "@jskit-ai/workspaces-core": "0.2.129",
-      "@jskit-ai/workspaces-web": "0.2.170"
+      "@jskit-ai/workspaces-web": "0.2.171"
     },
     "singletonPackages": [
       "@jskit-ai/assistant-runtime",
@@ -374,7 +374,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-runtime",
-      "version": "0.2.194",
+      "version": "0.2.195",
       "description": "Capability-based assistant runtime with per-surface chat, transcripts, settings, and action tools.",
       "jskit": {
         "kind": "runtime",
@@ -506,7 +506,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice",
-      "version": "0.2.194",
+      "version": "0.2.195",
       "description": "Duplex voice conversations with application-owned targets and authorization, and the speech service engine with its client.",
       "jskit": {
         "kind": "runtime",
@@ -565,7 +565,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice-sherpa",
-      "version": "0.1.241",
+      "version": "0.1.242",
       "description": "Optional native Sherpa speech engine and explicit model preparation for assistant voice.",
       "jskit": {
         "kind": "runtime",
@@ -603,7 +603,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/assistant-voice": "0.2.194",
+          "@jskit-ai/assistant-voice": "0.2.195",
           "sherpa-onnx-node": "1.13.6"
         }
       }
@@ -907,7 +907,7 @@
     },
     {
       "packageId": "@jskit-ai/auth-provider-oidc-core",
-      "version": "0.2.140",
+      "version": "0.2.141",
       "description": "Sign in through any OpenID Connect issuer: self-registration or a static client, app-owned sessions, and back-channel logout.",
       "jskit": {
         "kind": "runtime",
@@ -1047,7 +1047,7 @@
     },
     {
       "packageId": "@jskit-ai/auth-web",
-      "version": "0.2.120",
+      "version": "0.2.121",
       "description": "Auth web module: Fastify auth routes plus web login/sign-out scaffolds.",
       "jskit": {
         "kind": "runtime",
@@ -1653,7 +1653,7 @@
     },
     {
       "packageId": "@jskit-ai/console-web",
-      "version": "0.1.378",
+      "version": "0.1.379",
       "description": "Authenticated console surface scaffold and surface policy wiring.",
       "jskit": {
         "kind": "runtime",
@@ -1750,7 +1750,7 @@
           "@jskit-ai/console-core": "0.2.129"
         },
         "peerDependencies": {
-          "@jskit-ai/auth-web": "0.2.120",
+          "@jskit-ai/auth-web": "0.2.121",
           "@jskit-ai/shell-web": "0.2.103"
         }
       }
@@ -2663,7 +2663,7 @@
     },
     {
       "packageId": "@jskit-ai/push-web",
-      "version": "0.1.58",
+      "version": "0.1.59",
       "description": "Notifications on the client: registers this browser or phone with push-core, shows the notification settings, and opens a tapped notification's page.",
       "jskit": {
         "kind": "runtime",
@@ -2728,7 +2728,7 @@
         },
         "peerDependencies": {
           "@capacitor/push-notifications": "^9.0.2",
-          "@jskit-ai/auth-web": "0.2.120",
+          "@jskit-ai/auth-web": "0.2.121",
           "@jskit-ai/http-web": "0.2.128",
           "@jskit-ai/kernel": "0.2.61",
           "@jskit-ai/shell-web": "0.2.103",
@@ -4156,7 +4156,7 @@
     },
     {
       "packageId": "@jskit-ai/users-web",
-      "version": "0.2.170",
+      "version": "0.2.171",
       "description": "Users web module with account, profile, and user-specific shell UI.",
       "jskit": {
         "kind": "runtime",
@@ -4365,7 +4365,7 @@
           "@jskit-ai/users-core": "0.2.129"
         },
         "peerDependencies": {
-          "@jskit-ai/auth-web": "0.2.120",
+          "@jskit-ai/auth-web": "0.2.121",
           "@jskit-ai/http-runtime": "0.2.65",
           "@jskit-ai/http-web": "0.2.128",
           "@jskit-ai/kernel": "0.2.61",
@@ -4588,7 +4588,7 @@
     },
     {
       "packageId": "@jskit-ai/workspaces-web",
-      "version": "0.2.170",
+      "version": "0.2.171",
       "description": "Workspace web module: workspace selector, tools widget, workspace surfaces, members UI, and settings hosts.",
       "jskit": {
         "kind": "runtime",
@@ -4840,11 +4840,11 @@
           "@jskit-ai/workspaces-core": "0.2.129"
         },
         "peerDependencies": {
-          "@jskit-ai/auth-web": "0.2.120",
+          "@jskit-ai/auth-web": "0.2.121",
           "@jskit-ai/http-web": "0.2.128",
           "@jskit-ai/kernel": "0.2.61",
           "@jskit-ai/shell-web": "0.2.103",
-          "@jskit-ai/users-web": "0.2.170",
+          "@jskit-ai/users-web": "0.2.171",
           "@tanstack/vue-query": "^5.90.5",
           "vue": "^3.5.13",
           "vue-router": "^5.0.4",
@@ -4876,7 +4876,7 @@
         "@jskit-ai/shell-web"
       ],
       "packageId": "@jskit-ai/assistant-runtime",
-      "packageVersion": "0.2.194",
+      "packageVersion": "0.2.195",
       "documentPath": "patterns/assistant-surface/PATTERN.md",
       "examplePath": "patterns/assistant-surface/example",
       "files": [
@@ -4969,7 +4969,7 @@
         "@jskit-ai/shell-web"
       ],
       "packageId": "@jskit-ai/auth-web",
-      "packageVersion": "0.2.120",
+      "packageVersion": "0.2.121",
       "documentPath": "patterns/auth-surface/PATTERN.md",
       "examplePath": "patterns/auth-surface/example",
       "files": [
@@ -5010,7 +5010,7 @@
         "@jskit-ai/auth-web"
       ],
       "packageId": "@jskit-ai/auth-provider-oidc-core",
-      "packageVersion": "0.2.140",
+      "packageVersion": "0.2.141",
       "documentPath": "patterns/oidc-sign-in/PATTERN.md",
       "examplePath": "patterns/oidc-sign-in/example",
       "files": [
@@ -5039,7 +5039,7 @@
         "@jskit-ai/kernel"
       ],
       "packageId": "@jskit-ai/auth-web",
-      "packageVersion": "0.2.120",
+      "packageVersion": "0.2.121",
       "documentPath": "patterns/own-design-sign-in/PATTERN.md",
       "examplePath": "patterns/own-design-sign-in/example",
       "files": [
@@ -5511,7 +5511,7 @@
         "@jskit-ai/shell-web"
       ],
       "packageId": "@jskit-ai/console-web",
-      "packageVersion": "0.1.378",
+      "packageVersion": "0.1.379",
       "documentPath": "patterns/console-surface/PATTERN.md",
       "examplePath": "patterns/console-surface/example",
       "files": [
@@ -6065,7 +6065,7 @@
         "@jskit-ai/users-web"
       ],
       "packageId": "@jskit-ai/users-web",
-      "packageVersion": "0.2.170",
+      "packageVersion": "0.2.171",
       "documentPath": "patterns/account-settings/PATTERN.md",
       "examplePath": "patterns/account-settings/example",
       "files": [
@@ -6164,7 +6164,7 @@
         "@jskit-ai/workspaces-web"
       ],
       "packageId": "@jskit-ai/workspaces-web",
-      "packageVersion": "0.2.170",
+      "packageVersion": "0.2.171",
       "documentPath": "patterns/workspace-surfaces/PATTERN.md",
       "examplePath": "patterns/workspace-surfaces/example",
       "files": [

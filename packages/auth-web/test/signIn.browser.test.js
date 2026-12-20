@@ -122,7 +122,7 @@ async function signIn(page, email, password) {
   await page.getByTestId("auth-submit").click();
 }
 
-test("password sign-in opens the requested page, remembers the account, and sign-out brings it back", options, async ({ openApp }) => {
+test("password sign-in opens the requested page, remembers the account only when asked, and sign-out brings it back", options, async ({ openApp }) => {
   const api = await openApp({
     routes: {
       "POST /api/login": () => {
@@ -145,6 +145,10 @@ test("password sign-in opens the requested page, remembers the account, and sign
   await expect(page.locator(".v-messages__message").first()).toBeVisible();
   await expect(page.getByTestId("auth-submit")).toBeDisabled();
 
+  // "Remember me on this device" is off until the person ticks it.
+  const remember = page.getByRole("checkbox", { name: "Remember me on this device" });
+  await expect(remember).not.toBeChecked();
+  await remember.check();
   await signIn(page, "Ada@Example.com", "correct horse");
   await waitForHome(page);
   await expect(page.getByTestId("home")).toHaveText("Signed in: true");
@@ -158,7 +162,8 @@ test("password sign-in opens the requested page, remembers the account, and sign
       email: "ada@example.com",
       displayName: "Ada Lovelace",
       maskedEmail: "a***@example.com",
-      lastUsedAt: await page.evaluate(() => JSON.parse(localStorage.getItem("auth.rememberedAccount")).lastUsedAt)
+      lastUsedAt: await page.evaluate(() => JSON.parse(localStorage.getItem("auth.rememberedAccount")).lastUsedAt),
+      chosen: true
     }
   );
   await expect(page.getByRole("button", { name: /Ada Lovelace/u })).toBeVisible();
@@ -184,10 +189,22 @@ test("password sign-in opens the requested page, remembers the account, and sign
   await page.goto("/auth/login?returnTo=/home&email=ada%40example.com");
   await expect(page.getByText("Welcome back, Ada Lovelace")).toBeVisible();
 
+  // "Use another account" hides the card for this visit; the account stays remembered, and comes back next visit.
   await page.getByRole("button", { name: "Use another account" }).click();
   await expect(page.getByLabel("Email")).toHaveValue("");
   await expect(page.getByTestId("auth-mode-register")).toBeVisible();
+  assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem("auth.rememberedAccount"))).email, "ada@example.com");
+  await page.goto("/auth/login?returnTo=/home");
+  await expect(page.getByText("Welcome back, Ada Lovelace")).toBeVisible();
+
+  // Forget: this device no longer remembers the account, and its card goes.
+  await page.getByTestId("auth-remembered-forget").click();
+  await expect(page.getByText("Welcome back, Ada Lovelace")).toHaveCount(0);
+  await expect(page.getByLabel("Email")).toHaveValue("");
+  await expect(page.getByRole("checkbox", { name: "Remember me on this device" })).not.toBeChecked();
   assert.equal(await page.evaluate(() => localStorage.getItem("auth.rememberedAccount")), null);
+  await page.goto("/auth/login?returnTo=/home");
+  await expect(page.getByText("Welcome back, Ada Lovelace")).toHaveCount(0);
   await finish(api);
 });
 
@@ -1535,7 +1552,7 @@ test("sign in and create account put their submit right after the fields, then t
   // The remember choice names what it keeps, the account the next visit welcomes back, and no control but the Email
   // field has "Email" in its name: an app's browser test finds that field with Playwright's inexact
   // getByLabel("Email"), as shell-web's environment banner leaves it to the field alone.
-  await expect(page.getByRole("checkbox", { name: "Remember this account on this device" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Remember me on this device" })).toBeVisible();
   for (const path of ["/auth/login", "/auth/login?mode=register", "/auth/login?mode=forgot"]) {
     await page.goto(path);
     await expect(page.getByLabel("Email"), path).toHaveCount(1);
@@ -1590,8 +1607,8 @@ test("the auth screens' buttons are 40dp and fields 56dp, the remember choice ex
   }
 
   await page.goto("/auth/login");
-  const remember = page.getByRole("checkbox", { name: "Remember this account on this device" });
-  await expect(remember).toHaveAccessibleDescription("Shows your account here next time. It doesn't keep you signed in.");
+  const remember = page.getByRole("checkbox", { name: "Remember me on this device" });
+  await expect(remember).toHaveAccessibleDescription("Shows your account here next time you sign in. It doesn't keep you signed in.");
   // Its hint starts where its label does, as a checkbox's supporting text does, close under it, and Sign in keeps a
 // group's distance from it.
   const target = await remember.evaluate((input) => {

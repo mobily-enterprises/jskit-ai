@@ -25,6 +25,7 @@ import { pageLocation } from "../../browser.js";
 import { useJskitText } from "../../i18n.js";
 import {
   createRememberedAccountHint,
+  readRememberedAccountHint,
   writeRememberedAccountHint,
   clearRememberedAccountHint
 } from "./rememberedAccountStorage.js";
@@ -82,7 +83,8 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
   const confirmPasswordTouched = ref(false);
   const otpCodeTouched = ref(false);
   const submitAttempted = ref(false);
-  const rememberAccountOnDevice = ref(true);
+  // "Remember me on this device": off unless the person ticks it, or an account they chose to remember is shown.
+  const rememberAccountOnDevice = ref(false);
   const rememberedAccount = ref(null);
   const useRememberedAccount = ref(false);
   const authCapabilities = ref(normalizeAuthCapabilities());
@@ -302,7 +304,11 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
       return;
     }
 
-    clearRememberedAccountHint();
+    // Signing in without the box ticked stores nothing, and forgets this account if it was the one remembered; an
+    // account another person chose to remember here stays.
+    if (rememberedHint && readRememberedAccountHint()?.email === rememberedHint.email) {
+      clearRememberedAccountHint();
+    }
     clearRememberedAccountState();
   }
 
@@ -325,7 +331,19 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     }
   }
 
+  // "Use another account": the remembered account's card is hidden for this visit; the account stays remembered.
   function switchAccount() {
+    clearRememberedAccountState();
+    rememberAccountOnDevice.value = false;
+    mode.value = LOGIN_MODE;
+    email.value = "";
+    resetCredentialFields();
+    clearTransientMessages();
+    resetTransientValidationState();
+  }
+
+  // "Forget": this device no longer remembers the account, and its card goes.
+  function forgetRememberedAccount() {
     clearRememberedAccountHint();
     clearRememberedAccountState();
     rememberAccountOnDevice.value = false;
@@ -475,6 +493,7 @@ export function useLoginViewState({ placementContext, fallbackReturnTo = "", sig
     clearTransientMessages,
     switchMode,
     switchAccount,
+    forgetRememberedAccount,
     enterEmailConfirmationPendingState
   };
 }

@@ -49,6 +49,12 @@ function readRememberedAccountHint() {
       return null;
     }
     const parsed = JSON.parse(rawValue);
+    // Only an account the person chose to remember ("Remember me on this device") is offered: a record without
+    // `chosen` was kept by an earlier release, ticked by default, and is removed.
+    if (parsed?.chosen !== true) {
+      storage.removeItem("auth.rememberedAccount");
+      return null;
+    }
     return createRememberedAccountHint(parsed);
   } catch {
     return null;
@@ -68,7 +74,8 @@ function writeRememberedAccountHint(hint) {
         email: hint.email,
         displayName: hint.displayName,
         maskedEmail: hint.maskedEmail,
-        lastUsedAt: hint.lastUsedAt
+        lastUsedAt: hint.lastUsedAt,
+        chosen: true
       })
     );
   } catch {

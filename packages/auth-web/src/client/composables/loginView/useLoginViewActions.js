@@ -175,7 +175,7 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
     completeLogin,
     registerAgain: () => submitRegister({
       normalizedEmail: state.resolveNormalizedEmail(),
-      shouldRememberAccount: state.rememberAccountOnDevice.value !== false
+      shouldRememberAccount: state.rememberAccountOnDevice.value === true
     }),
     signOut,
     postToOtherTabs,
@@ -339,7 +339,8 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
         email: callbackResult.oauthResult?.email || state.email.value,
         displayName:
           callbackResult.oauthResult?.username || callbackResult.oauthResult?.email || state.email.value,
-        shouldRemember: state.rememberAccountOnDevice.value !== false
+        // The box as it was ticked before leaving for the provider: the page the provider sends back starts afresh.
+        shouldRemember: started?.remember === true
       });
 
       // A sign-in window opened by a framed app hands back and closes; if the
@@ -375,7 +376,7 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
 
     try {
       const normalizedEmail = state.resolveNormalizedEmail();
-      const shouldRememberAccount = state.rememberAccountOnDevice.value !== false;
+      const shouldRememberAccount = state.rememberAccountOnDevice.value === true;
 
       if (state.isRegister.value) {
         await submitRegister({ normalizedEmail, shouldRememberAccount });
@@ -493,7 +494,8 @@ export function useLoginViewActions({ state, validation, queryClient, errorRunti
     const params = new URLSearchParams(queryPayload);
     const oauthStartPath = buildAuthOauthStartPath(provider);
     state.oauthRetryProvider.value = "";
-    rememberOAuthStart({ provider, returnTo: queryPayload.returnTo, invitationToken });
+    rememberOAuthStart({ provider, returnTo: queryPayload.returnTo, invitationToken,
+      remember: state.rememberAccountOnDevice.value === true });
     try {
       await oauthLaunchClient.open({
         url: `${oauthStartPath}?${params.toString()}`

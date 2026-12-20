@@ -59,7 +59,7 @@ Exports
 - `OAUTH_START_KEY`
 - `forgetOAuthStart()`
 - `readOAuthStart()`
-- `rememberOAuthStart({ provider, returnTo, invitationToken = "" })`
+- `rememberOAuthStart({ provider, returnTo, invitationToken = "", remember = false })`
 
 ### `src/client/composables/loginView/pendingRegistrationStorage.js`
 Exports

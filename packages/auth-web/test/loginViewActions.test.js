@@ -46,7 +46,7 @@ function createMinimalLoginViewState(requestedReturnTo = "/") {
     confirmationCode: { value: "" },
     setupCode: { value: "" },
     invitationToken: { value: "" },
-    rememberAccountOnDevice: { value: true },
+    rememberAccountOnDevice: { value: false },
     oauthProviders: { value: [] },
     oauthDefaultProvider: { value: "google" },
     isRegister: { value: false },
@@ -466,7 +466,7 @@ test("a provider sign-in cancelled at the provider comes back to the page and in
   const started = `${buildAuthOauthStartPath("google")}?returnTo=%2Finvite%3Ftoken%3Dabc&invitationToken=inv-1`;
   assert.deepEqual(launch.opened, [started], "the start names the invitation, which the server keeps to the end");
   assert.deepEqual(JSON.parse(storage.values.get("jskit.auth-web.oauth-start")),
-    { provider: "google", returnTo: "/invite?token=abc", invitationToken: "inv-1" });
+    { provider: "google", returnTo: "/invite?token=abc", invitationToken: "inv-1", remember: false });
 
   // The provider sends the person back to the one fixed address with neither, here after Cancel.
   globalThis.window.location.href = "https://example.com/auth/login?error=access_denied&error_description=Sign-in%20was%20cancelled.&state=s1";
@@ -557,7 +557,7 @@ test("a provider sign-in that does not complete in 20 seconds stops, says so, an
 });
 
 test("an address the sign-in link names wins over a remembered account with another address, which stays remembered", async (t) => {
-  const remembered = { email: "wrong@example.com", displayName: "Wrong", maskedEmail: "w***@example.com", lastUsedAt: "2026-11-20T10:00:00.000Z" };
+  const remembered = { email: "wrong@example.com", displayName: "Wrong", maskedEmail: "w***@example.com", lastUsedAt: "2026-11-20T10:00:00.000Z", chosen: true };
   const localStorage = memorySessionStorage({ "auth.rememberedAccount": JSON.stringify(remembered) });
   openPage(t, "https://example.com/auth/login", memorySessionStorage());
   globalThis.window.localStorage = localStorage;
@@ -616,3 +616,36 @@ test("the code field takes a whole confirmation link pasted there, and nothing e
   assert.equal(confirmationTokenFromInput(" 482 913 "), "");
   assert.equal(confirmationTokenFromInput("http://localhost:5173/auth/login"), "");
 });
+
+// The page a provider sends the person back to starts afresh, with the box clear: whether to remember the account is
+// what they ticked before leaving, kept with the sign-in it started.
+for (const ticked of [true, false]) {
+  test(`a provider sign-in remembers the account ${ticked ? "when" : "only when"} the box was ticked before leaving${ticked ? "" : ": here it was not"}`, async (t) => {
+    const storage = memorySessionStorage();
+    openPage(t, "https://example.com/auth/login", storage);
+    const launch = launchRecorder();
+    const starting = createMinimalLoginViewState("/home");
+    starting.rememberAccountOnDevice.value = ticked;
+    await useLoginViewActions({ state: starting, validation: {}, queryClient: {}, errorRuntime: { report() {} }, oauthLaunchClient: launch.client })
+      .startOAuthSignIn("google");
+    assert.equal(JSON.parse(storage.values.get("jskit.auth-web.oauth-start")).remember, ticked);
+
+    globalThis.window.location.href = "https://example.com/auth/login?code=code-1&state=state-1&oauthProvider=google";
+    let signedIn = false;
+    t.mock.method(globalThis, "fetch", async (url) => {
+      if (url === "/api/oauth/complete") {
+        signedIn = true;
+        return createJsonResponse({ ok: true, provider: "google", email: "ada@example.com", username: "Ada" });
+      }
+      return createJsonResponse({ authenticated: signedIn, csrfToken: "csrf-a", ...(signedIn ? { email: "ada@example.com", username: "Ada" } : {}) });
+    });
+    const returned = createMinimalLoginViewState("/home");
+    const preferences = [];
+    returned.applyRememberedAccountPreference = (preference) => preferences.push(preference);
+    await useLoginViewActions({ state: returned, validation: {}, queryClient: { fetchQuery: ({ queryFn }) => queryFn() },
+      errorRuntime: { report() {} }, oauthLaunchClient: launch.client }).initializeOnMounted();
+
+    assert.equal(returned.rememberAccountOnDevice.value, false, "the returned page's box starts clear");
+    assert.deepEqual(preferences.map(({ email, shouldRemember }) => [email, shouldRemember]), [["ada@example.com", ticked]]);
+  });
+}

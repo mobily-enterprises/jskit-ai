@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/console-web",
-  "version": "0.1.378",
+  "version": "0.1.379",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -105,7 +105,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-web": "0.2.120",
+    "@jskit-ai/auth-web": "0.2.121",
     "@jskit-ai/shell-web": "0.2.103"
   }
 }

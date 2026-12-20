@@ -105,7 +105,7 @@ function createRegistrationConfirmation({
     state.applyRememberedAccountPreference({
       email: answer?.email || state.pendingEmailConfirmationAddress.value,
       displayName: answer?.username || answer?.email || state.pendingEmailConfirmationAddress.value,
-      shouldRemember: state.rememberAccountOnDevice.value !== false
+      shouldRemember: state.rememberAccountOnDevice.value === true
     });
     await completeLogin();
   }

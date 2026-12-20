@@ -179,9 +179,14 @@
                 </p>
                 <p class="remembered-email" :class="text.caption">{{ rememberedAccountMaskedEmail }}</p>
               </div>
-              <UiButton emphasis="low" class="text-none" @click="switchAccount">
-                {{ rememberedAccountSwitchLabel }}
-              </UiButton>
+              <div class="d-flex flex-wrap justify-end ga-1">
+                <UiButton emphasis="low" class="text-none" @click="switchAccount">
+                  {{ rememberedAccountSwitchLabel }}
+                </UiButton>
+                <UiButton emphasis="low" class="text-none" data-testid="auth-remembered-forget" @click="forgetRememberedAccount">
+                  {{ t("jskit.auth.login.rememberedAccount.forget") }}
+                </UiButton>
+              </div>
             </div>
 
             <div
@@ -268,7 +273,7 @@
             </div>
 
             <v-checkbox
-              v-if="(isLogin && canUsePasswordLogin) || isOtp"
+              v-if="isLogin || isOtp || isRegister"
               v-model="rememberAccountOnDevice"
               :label="t('jskit.auth.login.rememberedAccount.rememberDevice')"
               :hint="t('jskit.auth.login.rememberedAccount.rememberDeviceHint')"
@@ -466,6 +471,7 @@ const {
   rememberedAccountMaskedEmail,
   rememberedAccountSwitchLabel,
   switchAccount,
+  forgetRememberedAccount,
   email,
   emailTouched,
   password,

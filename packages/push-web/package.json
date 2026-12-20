@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/push-web",
-  "version": "0.1.58",
+  "version": "0.1.59",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -80,7 +80,7 @@
   },
   "peerDependencies": {
     "@capacitor/push-notifications": "^9.0.2",
-    "@jskit-ai/auth-web": "0.2.120",
+    "@jskit-ai/auth-web": "0.2.121",
     "@jskit-ai/http-web": "0.2.128",
     "@jskit-ai/kernel": "0.2.61",
     "@jskit-ai/shell-web": "0.2.103",

@@ -138,3 +138,60 @@ test("a confirmation link's page says what it needs in one sentence, whatever th
   signIn.applyCapabilities(capabilities("log"));
   assert.equal(signIn.emailDeliveryNotice.value, "");
 });
+
+// "Remember me on this device" is the person's choice: off by default, kept as `chosen`, and undone only by Forget or
+// by signing in as that account with the box clear.
+function rememberingStateAt(t, stored = null) {
+  const values = new Map(stored ? [["auth.rememberedAccount", JSON.stringify(stored)]] : []);
+  const localStorage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: (key) => values.delete(key) };
+  const state = stateAt(t, "");
+  globalThis.window.localStorage = localStorage;
+  return { state, stored: () => JSON.parse(values.get("auth.rememberedAccount") ?? "null") };
+}
+const ADA = { email: "ada@example.com", displayName: "Ada", maskedEmail: "a***@example.com", lastUsedAt: "2026-12-01T10:00:00.000Z", chosen: true };
+
+test("the remember box is off by default, and a sign-in with it ticked remembers the account as chosen", async (t) => {
+  const { state, stored } = rememberingStateAt(t);
+  assert.equal(state.rememberAccountOnDevice.value, false);
+  state.applyRememberedAccountPreference({ email: "Ada@Example.com", displayName: "Ada", shouldRemember: false });
+  assert.equal(stored(), null, "a sign-in without the tick stores nothing");
+  state.applyRememberedAccountPreference({ email: "Ada@Example.com", displayName: "Ada", shouldRemember: true });
+  assert.deepEqual({ ...stored(), lastUsedAt: "" }, { email: "ada@example.com", displayName: "Ada", maskedEmail: "a***@example.com", lastUsedAt: "", chosen: true });
+});
+
+test("a remembered account kept without `chosen`, as earlier releases kept every one, is not offered and is removed", async (t) => {
+  const { readRememberedAccountHint } = await import("../src/client/composables/loginView/rememberedAccountStorage.js");
+  const { stored } = rememberingStateAt(t, { ...ADA, chosen: undefined });
+  assert.equal(readRememberedAccountHint(), null);
+  assert.equal(stored(), null);
+  rememberingStateAt(t, ADA);
+  assert.equal(readRememberedAccountHint()?.email, "ada@example.com");
+});
+
+test("Use another account hides the remembered account for this visit and keeps it; Forget removes it and its card", async (t) => {
+  const { readRememberedAccountHint } = await import("../src/client/composables/loginView/rememberedAccountStorage.js");
+  const { state, stored } = rememberingStateAt(t, ADA);
+  state.applyRememberedAccountHint(readRememberedAccountHint());
+  assert.equal(state.showRememberedAccount.value, true);
+  assert.equal(state.rememberAccountOnDevice.value, true, "an account the person chose to remember keeps the box ticked");
+
+  state.switchAccount();
+  assert.equal(state.showRememberedAccount.value, false);
+  assert.equal(state.email.value, "");
+  assert.equal(state.rememberAccountOnDevice.value, false);
+  assert.equal(stored()?.email, "ada@example.com", "it stays remembered");
+  // Someone else signing in here with the box clear leaves Ada remembered; Ada signing in with it clear forgets her.
+  state.applyRememberedAccountPreference({ email: "grace@example.com", displayName: "Grace", shouldRemember: false });
+  assert.equal(stored()?.email, "ada@example.com");
+  state.applyRememberedAccountPreference({ email: "ada@example.com", displayName: "Ada", shouldRemember: false });
+  assert.equal(stored(), null);
+
+  const again = rememberingStateAt(t, ADA);
+  again.state.applyRememberedAccountHint(readRememberedAccountHint());
+  again.state.password.value = "typed";
+  again.state.forgetRememberedAccount();
+  assert.equal(again.stored(), null);
+  assert.equal(again.state.showRememberedAccount.value, false);
+  assert.equal(again.state.rememberAccountOnDevice.value, false);
+  assert.deepEqual([again.state.email.value, again.state.password.value], ["", ""]);
+});
