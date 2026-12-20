@@ -192,8 +192,10 @@ function firstAccountRaceCases(open, { database = false, skip = false, oneWriter
       assert.deepEqual(users.map((user) => user.email), emails, label);
       assert.equal(users.filter((user) => Boolean(user.first_account)).length, 1, label);
       assert.equal((await knex("auth_local_identities").select()).length, 2, label);
-      // Both read no account before either wrote, so both tried to be the first; one transaction, run again, was not.
-      if (!oneWriter) assert.equal(made.filter((call) => call === "users.createFirst").length, 2, label);
+      // Both read no account before either wrote, so both tried to be the first. A deadlock victim's transaction runs
+      // again, and when it runs before the winner commits it reads no account yet and tries to be the first once more,
+      // so a busy server may count three; exactly one first account (above) is the guarantee.
+      if (!oneWriter) assert.ok(made.filter((call) => call === "users.createFirst").length >= 2, label);
     }
   });
 

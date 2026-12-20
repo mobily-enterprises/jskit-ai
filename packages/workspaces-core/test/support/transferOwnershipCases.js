@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { after, describe } from "node:test";
 import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
@@ -71,58 +71,66 @@ function refusedWith(status, code) {
 }
 
 /**
- * Registers workspaces.transferOwnership's tests on the empty database `open(t)` answers.
- * @param {(t: import("node:test").TestContext) => Promise<import("knex").Knex>} open
+ * Registers workspaces.transferOwnership's tests on the empty database `open(t)` answers, opened and migrated while the
+ * file loads, so each test's time limit covers its own work: the migrations, about 3 s on an idle MariaDB, and the ten
+ * tests in one test's limit ran it out when files ran at once. Await it at the file's top level.
+ * @param {(t: { after(cleanup: () => unknown): unknown }) => Promise<import("knex").Knex>} open
  * @param {{ dialect: "sqlite" | "postgres" | "mysql", database?: boolean, skip?: string | false }} options
  */
-function transferOwnershipCases(open, { dialect, database = true, skip = false }) {
+async function transferOwnershipCases(open, { dialect, database = true, skip = false }) {
   const native = dialect !== "sqlite";
+  const title = `workspaces.transferOwnership (${dialect})`;
+  if (skip) {
+    test(title, { skip }, () => {});
+    return;
+  }
 
-  test(`workspaces.transferOwnership (${dialect})`, { skip }, async (t) => {
-    if (database) requireTestDatabase(process.env);
-    const knex = await open(t);
-    if (!native) await knex.raw("PRAGMA foreign_keys = ON");
-    for (const migration of WORKSPACES_TEST_MIGRATIONS) await migration.up(knex);
-    const started = await startTestFeatures({
-      knex,
-      logger: silentLogger,
-      features: [UsersExtensionsProvider, UsersIdentityProvider],
-      requires: { profiles: "users.profiles" }
-    });
-    t.after(started.stop);
-    const { profiles } = started.capabilities;
-    const resources = await started.resources.own("workspaces.core", WORKSPACES_TABLES);
-    const { workspaces, memberships } = createWorkspaceRecords(resources);
-    const invites = createInvitesRepository({ workspaceInvites: resources.workspaceInvites, workspaces });
-    const settings = createSettingsRepository({
-      workspaceSettings: resources.workspaceSettings, defaultInvitesEnabled: true, defaultInvitesRequireSameEmail: false, defaultColorSettings: {}
-    });
-    const transfer = (input, options) => workspaces.transferOwnership(input, options);
+  if (database) requireTestDatabase(process.env);
+  // The file's database: its teardown runs after the file's last test.
+  const knex = await open({ after });
+  if (!native) await knex.raw("PRAGMA foreign_keys = ON");
+  for (const migration of WORKSPACES_TEST_MIGRATIONS) await migration.up(knex);
+  const started = await startTestFeatures({
+    knex,
+    logger: silentLogger,
+    features: [UsersExtensionsProvider, UsersIdentityProvider],
+    requires: { profiles: "users.profiles" }
+  });
+  after(started.stop);
+  const { profiles } = started.capabilities;
+  const resources = await started.resources.own("workspaces.core", WORKSPACES_TABLES);
+  const { workspaces, memberships } = createWorkspaceRecords(resources);
+  const invites = createInvitesRepository({ workspaceInvites: resources.workspaceInvites, workspaces });
+  const settings = createSettingsRepository({
+    workspaceSettings: resources.workspaceSettings, defaultInvitesEnabled: true, defaultInvitesRequireSameEmail: false, defaultColorSettings: {}
+  });
+  const transfer = (input, options) => workspaces.transferOwnership(input, options);
 
-    let sequence = 0;
-    const person = (name) => profiles.upsert({
-      authProvider: "local", authProviderUserSid: `transfer-${name}`, email: `${name}@example.test`, displayName: name
-    });
-    // A workspace owned by `owner`, with its owner membership unless `ownerMembership` is false, and `members` active.
-    async function team(owner, members = [], { ownerMembership = true, isPersonal = false } = {}) {
-      sequence += 1;
-      const workspace = await workspaces.insert({ slug: `team-${sequence}`, name: `Team ${sequence}`, ownerUserId: owner.id, isPersonal });
-      if (ownerMembership) await memberships.ensureOwnerMembership(workspace.id, owner.id);
-      for (const member of members) await memberships.addMember({ workspaceId: workspace.id, userId: member.id });
-      return workspace;
-    }
-    // The workspace's row and its memberships' rows as stored.
-    const stored = async (workspaceId) => JSON.stringify({
-      workspace: await knex("workspaces").where({ id: workspaceId }).first(),
-      memberships: await knex("workspace_memberships").where({ workspace_id: workspaceId }).orderBy("id")
-    });
-    // Each membership's [user, role, status], by user id.
-    const rolesOf = async (workspaceId) => (await knex("workspace_memberships").where({ workspace_id: workspaceId }).orderBy("user_id"))
-      .map((row) => [String(row.user_id), row.role_sid, row.status]);
-    const byUser = (rows) => [...rows].sort(([left], [right]) => Number(left) - Number(right));
-    const ownerRows = async (workspaceId) => knex("workspace_memberships").where({ workspace_id: workspaceId, role_sid: "owner" });
+  let sequence = 0;
+  const person = (name) => profiles.upsert({
+    authProvider: "local", authProviderUserSid: `transfer-${name}`, email: `${name}@example.test`, displayName: name
+  });
+  // A workspace owned by `owner`, with its owner membership unless `ownerMembership` is false, and `members` active.
+  async function team(owner, members = [], { ownerMembership = true, isPersonal = false } = {}) {
+    sequence += 1;
+    const workspace = await workspaces.insert({ slug: `team-${sequence}`, name: `Team ${sequence}`, ownerUserId: owner.id, isPersonal });
+    if (ownerMembership) await memberships.ensureOwnerMembership(workspace.id, owner.id);
+    for (const member of members) await memberships.addMember({ workspaceId: workspace.id, userId: member.id });
+    return workspace;
+  }
+  // The workspace's row and its memberships' rows as stored.
+  const stored = async (workspaceId) => JSON.stringify({
+    workspace: await knex("workspaces").where({ id: workspaceId }).first(),
+    memberships: await knex("workspace_memberships").where({ workspace_id: workspaceId }).orderBy("id")
+  });
+  // Each membership's [user, role, status], by user id.
+  const rolesOf = async (workspaceId) => (await knex("workspace_memberships").where({ workspace_id: workspaceId }).orderBy("user_id"))
+    .map((row) => [String(row.user_id), row.role_sid, row.status]);
+  const byUser = (rows) => [...rows].sort(([left], [right]) => Number(left) - Number(right));
+  const ownerRows = async (workspaceId) => knex("workspace_memberships").where({ workspace_id: workspaceId, role_sid: "owner" });
 
-    await t.test("a transfer makes the member the owner and the previous owner an active admin, and moves updatedAt", async () => {
+  describe(title, () => {
+    test("a transfer makes the member the owner and the previous owner an active admin, and moves updatedAt", async () => {
       const ada = await person("ada-1");
       const grace = await person("grace-1");
       const workspace = await team(ada, [grace]);
@@ -139,7 +147,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.deepEqual((await memberships.listActiveByWorkspaceId(workspace.id)).map(({ userId }) => userId).sort(), [ada.id, grace.id].sort());
     });
 
-    await t.test("the previous owner takes previousOwnerRoleSid, and is made an active member when they had no active membership", async () => {
+    test("the previous owner takes previousOwnerRoleSid, and is made an active member when they had no active membership", async () => {
       const ada = await person("ada-2");
       const grace = await person("grace-2");
       const named = await team(ada, [grace]);
@@ -156,7 +164,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.deepEqual(await rolesOf(removed.id), byUser([[ada.id, "admin", "active"], [grace.id, "owner", "active"]]));
     });
 
-    await t.test("no active member, a missing workspace and a deleted one are refused, and nothing changes", async () => {
+    test("no active member, a missing workspace and a deleted one are refused, and nothing changes", async () => {
       const ada = await person("ada-3");
       const workspace = await team(ada);
       const stranger = await person("stranger-3");
@@ -189,7 +197,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.deepEqual(await counts(), countsBefore);
     });
 
-    await t.test("the owner as toUserId writes nothing and answers changed: false", async () => {
+    test("the owner as toUserId writes nothing and answers changed: false", async () => {
       const ada = await person("ada-4");
       const workspace = await team(ada, [await person("grace-4")]);
       const before = await stored(workspace.id);
@@ -199,7 +207,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.equal(await stored(workspace.id), before);
     });
 
-    await t.test("a personal workspace stops being personal: the new owner keeps their own, the previous owner is provisioned a new one", async () => {
+    test("a personal workspace stops being personal: the new owner keeps their own, the previous owner is provisioned a new one", async () => {
       const directory = createDirectoryService({
         tenancyProfile: resolveTenancyProfile({ tenancyMode: "personal" }),
         roleCatalog: createWorkspaceRoleCatalog(),
@@ -232,7 +240,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       );
     });
 
-    await t.test("in the caller's transaction it sees the caller's work and rolls back with it", async () => {
+    test("in the caller's transaction it sees the caller's work and rolls back with it", async () => {
       const ada = await person("ada-6");
       const grace = await person("grace-6");
       const workspace = await team(ada, [grace], { isPersonal: true });
@@ -247,7 +255,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.equal(await stored(workspace.id), before);
     });
 
-    await t.test("in a caller's transaction that read the workspace first, it moves it on from the owner last committed", { skip: native ? false : "SQLite runs one transaction at a time" }, async () => {
+    test("in a caller's transaction that read the workspace first, it moves it on from the owner last committed", { skip: native ? false : "SQLite runs one transaction at a time" }, async () => {
       const ada = await person("ada-7");
       const grace = await person("grace-7");
       const hal = await person("hal-7");
@@ -262,7 +270,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.deepEqual(await rolesOf(workspace.id), byUser([[ada.id, "admin", "active"], [grace.id, "admin", "active"], [hal.id, "owner", "active"]]));
     });
 
-    await t.test("two transfers of one workspace at once end with one owner and one owner membership", async () => {
+    test("two transfers of one workspace at once end with one owner and one owner membership", async () => {
       const ada = await person("ada-8");
       const grace = await person("grace-8");
       const hal = await person("hal-8");
@@ -307,7 +315,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.deepEqual(await rolesOf(workspace.id), byUser([[ada.id, "admin", "active"], [grace.id, "admin", "active"], [hal.id, "owner", "active"]]));
     });
 
-    await t.test("ids that are no record ids and a previousOwnerRoleSid that is no role but the owner's are a TypeError before any statement", async () => {
+    test("ids that are no record ids and a previousOwnerRoleSid that is no role but the owner's are a TypeError before any statement", async () => {
       const ada = await person("ada-9");
       const grace = await person("grace-9");
       const workspace = await team(ada, [grace]);
@@ -329,7 +337,7 @@ function transferOwnershipCases(open, { dialect, database = true, skip = false }
       assert.equal((await workspaces.findById(workspace.id)).ownerUserId, ada.id);
     });
 
-    await t.test("a transfer's statements do not grow with the workspace's members", async (st) => {
+    test("a transfer's statements do not grow with the workspace's members", async (st) => {
       const owner = await person("owner-10");
       await knex.batchInsert("users", Array.from({ length: 200 }, (_, index) => ({
         auth_provider: "local",

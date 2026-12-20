@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import knexFactory from "knex";
-import { prepareTestDatabases, requireTestDatabase, restoreTestDatabase } from "../src/server/testDatabases.js";
+import { prepareTestDatabases, requireDisposableDatabase, restoreTestDatabase } from "../src/server/testDatabases.js";
+import { ownTestDatabase, requireRoomForOwnTestDatabase } from "./support/ownTestDatabase.js";
 
-// Restores of a MySQL or MariaDB test database: each test restores databases of its own named after TEST_DB_NAME, on
-// DB_HOST, DB_PORT, DB_USER and DB_PASSWORD.
+// Restores of a MySQL or MariaDB test database: each test restores databases of its own named after TEST_DB_NAME, a
+// lettered copy of it the test claims (support/ownTestDatabase.js) and that copy's snapshot and copy, on DB_HOST,
+// DB_PORT, DB_USER and DB_PASSWORD. The database user needs all privileges on `<TEST_DB_NAME>\_%`.*.
 //
 // Restores of one database at once, as two `jskit test --databases` runs of one tree make, or a run and a file, or a
 // restore whose process died while the server still ran its statement: each ends, one after the other, and leaves the
@@ -46,21 +47,22 @@ function serverConnection() {
  * `pool`, the restores' connections are made with it (a pool's afterCreate sees each one).
  */
 async function preparedCopy(context, { migration = MIGRATION, pool } = {}) {
-  const base = `${requireTestDatabase(process.env)}_r${randomBytes(2).toString("hex")}`;
-  const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-restores-"));
+  const admin = knexFactory({ client: "mysql2", connection: { ...serverConnection(), multipleStatements: true }, pool: { min: 0, max: 1 } });
+  let appRoot;
+  // Its snapshot and copy go before the claimed copy itself.
+  const base = await ownTestDatabase(context, async (name) => {
+    try {
+      for (const database of name ? [`${name}_0`, `${name}_1`] : []) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+    } finally {
+      await admin.destroy();
+      if (appRoot) await rm(appRoot, { recursive: true, force: true });
+    }
+  });
+  appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-restores-"));
   await mkdir(path.join(appRoot, "migrations"));
   await writeFile(path.join(appRoot, "migrations", "20261101000000_restored.cjs"), migration);
   const knexConfig = { client: "mysql2", connection: serverConnection(),
     migrations: { directory: path.join(appRoot, "migrations"), tableName: "knex_migrations" }, ...(pool ? { pool } : {}) };
-  const admin = knexFactory({ client: "mysql2", connection: { ...serverConnection(), multipleStatements: true }, pool: { min: 0, max: 1 } });
-  context.after(async () => {
-    try {
-      for (const database of [base, `${base}_0`, `${base}_1`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
-    } finally {
-      await admin.destroy();
-      await rm(appRoot, { recursive: true, force: true });
-    }
-  });
   const { databases, snapshot } = await prepareTestDatabases({ knexConfig, environment: { APP_ENV: "test", TEST_DB_NAME: base },
     count: 2, appRoot });
   return { knexConfig, admin, copy: databases[1], snapshot };
@@ -79,6 +81,23 @@ async function write(admin, copy) {
     UPDATE template_versions SET body = 'changed' WHERE id = 1;
     SET FOREIGN_KEY_CHECKS = 1`, [copy]);
 }
+
+test("a test's own database is a lettered copy of TEST_DB_NAME it claims, a test database name for any TEST_DB_NAME of up to 46 characters; a longer one is refused, naming the limit", async (context) => {
+  const name = await ownTestDatabase(context, async () => {});
+  const testDatabase = process.env.TEST_DB_NAME.trim();
+  assert.match(name, new RegExp(`^${testDatabase}_[a-z]$`, "u"));
+  assert.equal(requireDisposableDatabase({ APP_ENV: "test", TEST_DB_NAME: name }, "TEST_DB_NAME", 16), name);
+  // Whatever TEST_DB_NAME's length: a test database name is at most 48 characters, and a lettered copy adds 2.
+  const longest = `${"t".repeat(44)}_x`;
+  assert.equal(requireRoomForOwnTestDatabase({ TEST_DB_NAME: longest }), longest);
+  assert.equal(requireDisposableDatabase({ APP_ENV: "test", TEST_DB_NAME: `${longest}_z` }, "TEST_DB_NAME", 16), `${longest}_z`);
+  assert.throws(() => requireRoomForOwnTestDatabase({ TEST_DB_NAME: `${longest}7` }), {
+    message: `This test prepares a test database of its own, a lettered copy of ${longest}7 (${longest}7_a), and a test ` +
+      `database name is at most 48 characters: TEST_DB_NAME must be at most 46 characters for it, and ${longest}7 is 47.`
+  });
+  // A file of a `jskit test --databases` run claims the run's designated database's copies, as a package data test does.
+  assert.equal(requireRoomForOwnTestDatabase({ TEST_DB_NAME: `${longest}_15`, JSKIT_DESIGNATED_TEST_DB_NAME: longest }), longest);
+});
 
 test("four restores of one test database at once each end, one after the other, and leave it the snapshot", { timeout: 120_000 }, async (context) => {
   const { knexConfig, admin, copy, snapshot } = await preparedCopy(context);

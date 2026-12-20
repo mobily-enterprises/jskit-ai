@@ -11,6 +11,7 @@ import {
   resetTestDatabase,
   testDatabaseRun
 } from "@jskit-ai/database-runtime/server/testDatabases";
+import { ownTestDatabase } from "../../database-runtime/test/support/ownTestDatabase.js";
 
 // A file of a `jskit test --databases` run that needs more than its own TEST_DB_NAME copy (two tenants, a second
 // server) claims more databases holding the run's snapshot, each its own, dropped in the test's teardown.
@@ -23,31 +24,35 @@ exports.down = () => {};
 `;
 
 /**
- * A run of `jskit test --databases` for an application in a directory of its own, whose TEST_DB_NAME is named after
- * `suffix`, and the environment one of its files gets; the run ends after the test, and the directory goes with it.
+ * A run of `jskit test --databases` for an application in a directory of its own, whose TEST_DB_NAME is a database of
+ * the test's own named after TEST_DB_NAME (support/ownTestDatabase.js), and the environment one of its files gets; the
+ * run ends after the test, and the directory goes with it. `suffix` names the directory.
  * @param {import("node:test").TestContext} context
  * @param {string} suffix
  */
 async function runFile(context, suffix) {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), `jskit-test-database-copy-${suffix}-`));
-  const name = `${process.env.TEST_DB_NAME}_${suffix}`;
   const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER,
     password: process.env.DB_PASSWORD };
   const admin = knex({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
-  await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
-  await writeFile(path.join(appRoot, "migrations", "20200101000000_books.cjs"), BOOKS);
-  const environment = { ...process.env, DB_NAME: `${name}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
-  const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
-  const run = await testDatabaseRun({ knexConfig, environment, count: 2, appRoot });
-  context.after(async () => {
+  let run;
+  // The run's copies and snapshot go before the claimed copy itself.
+  const name = await ownTestDatabase(context, async (own) => {
     try {
-      await run.cleanup();
-      for (const database of [name, `${name}_0`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
+      await run?.cleanup();
+      if (own) await admin.raw("DROP DATABASE IF EXISTS ??", [`${own}_0`]);
     } finally {
       await admin.destroy();
       await rm(appRoot, { recursive: true, force: true });
     }
   });
+  await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
+  await writeFile(path.join(appRoot, "migrations", "20200101000000_books.cjs"), BOOKS);
+  const environment = { ...process.env, DB_NAME: `${name}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
+  const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
+  run = await testDatabaseRun({ knexConfig, environment, count: 2, appRoot });
+  // A run the database user may not prepare runs its files one at a time, with no settings for a file to copy from.
+  assert.deepEqual([run.concurrency, run.shortfall], [2, ""], run.summary);
   // What the run's preload gives the file holding the numbered copy: it as DB_NAME and TEST_DB_NAME, the run's
   // designated database, and the run's settings.
   const file = `${name}_1`;

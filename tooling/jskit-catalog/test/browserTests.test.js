@@ -10,6 +10,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build as viteBuild } from "vite";
+import { createKnexMigrationConfig } from "../../../packages/database-runtime/src/server/knexMigrationConfig.js";
 import { createJskitClientBootstrapPlugin } from "../../../packages/kernel/client/vite/clientBootstrapPlugin.js";
 import { buildFrontend } from "../scripts/browser-test-build.mjs";
 import { SETTINGS_VARIABLE, browserTestConfig, browserTestServerPeakBytes, browserTestWorkers } from "../scripts/browser-tests.mjs";
@@ -1141,12 +1142,13 @@ test("a managed run gives each Playwright worker its own server's database, so a
       const host = { PLAYWRIGHT_BASE_URL: targets[0].baseURL, PLAYWRIGHT_WORKER_TARGETS: JSON.stringify(targets),
         DB_CLIENT: "mysql2", DB_HOST: "127.0.0.1", DB_USER: "app", DB_PASSWORD: "", DB_NAME: "app_development" };
 
-      // Without the port it started the servers on, a worker cannot know its server's database: it opens none.
-      const unknown = await managedSuite(root, host);
-      assert.equal(unknown.code, 1, unknown.output);
-      assert.match(unknown.output, /DB_NAME names app_development, which is not one of the test databases this Playwright worker was given \(none\)/u);
-      assert.match(unknown.output, /PLAYWRIGHT_PORT/u);
-      await assert.rejects(readdir(path.join(root, "rows")), { code: "ENOENT" }, "nothing was written");
+      // Without the port it started the servers on, a worker cannot know its server's database: it opens none. Checked
+      // on the environment Playwright's worker gets from the config, as the run below proves a real worker takes it.
+      const unknown = { ...host, TEST_PARALLEL_INDEX: "1" };
+      browserTestConfig({ environment: unknown, cwd: root });
+      assert.equal(unknown.DB_NAME, "app_development");
+      assert.throws(() => createKnexMigrationConfig({ client: "mysql2", environment: unknown }),
+        /DB_NAME names app_development, which is not one of the test databases this Playwright worker was given \(none\).*PLAYWRIGHT_PORT/u);
 
       const known = await managedSuite(root, { ...host, PLAYWRIGHT_PORT: String(port) });
       assert.equal(known.code, 0, known.output);

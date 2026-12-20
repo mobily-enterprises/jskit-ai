@@ -18,7 +18,10 @@ function memoryRoot() {
 
 const TEST_DIRECTORY_ROOT = memoryRoot();
 
-/** A new private directory for one test, in memory where the system offers one. The test removes it. */
+/**
+ * A new private directory for one test, in memory where the system offers one. The test removes it. Never for a file
+ * the test executes: /dev/shm is often mounted noexec (a test host's container); make that under os.tmpdir().
+ */
 function makeTestDirectory(prefix) {
   return mkdtemp(path.join(TEST_DIRECTORY_ROOT, prefix));
 }

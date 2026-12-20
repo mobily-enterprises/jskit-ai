@@ -160,7 +160,14 @@ class SlowestTests {
     const stopped = result.status === "interrupted" || result.status === "timedout";
     if (stopped) this.nothing = result.status === "timedout" ? "it was stopped at its global timeout" : "it was interrupted";
     else if (times.length < 1) this.nothing = "no test ran";
-    if (times.length < 1) return undefined;
+    const stoppedLine = stopped
+      ? `[test-time] The run was ${result.status === "timedout" ? "stopped at its global timeout" : "interrupted"}, so it recorded no time.`
+      : null;
+    // Stopped before any test ended (the global timeout can pass while the workers start): it still says so.
+    if (times.length < 1) {
+      if (stoppedLine) this.output.write(`${stoppedLine}\n`);
+      return undefined;
+    }
     const slowest = [...times].sort((left, right) => right.ms - left.ms).slice(0, SLOWEST_REPORTED);
     const lines = [`[test-time] Slowest ${slowest.length} of ${times.length} tests, time / budget:`];
     for (const { file, line, title, ms, budget, status } of slowest) {
@@ -174,7 +181,7 @@ class SlowestTests {
     if (overruns.length > 0) {
       lines.push(`[test-time] ${overruns.length} test(s) went past their time budget:`, ...overruns.map((entry) => `[test-time]   ${overrunMessage(entry)}`));
     }
-    if (stopped) lines.push(`[test-time] The run was ${result.status === "timedout" ? "stopped at its global timeout" : "interrupted"}, so it recorded no time.`);
+    if (stoppedLine) lines.push(stoppedLine);
     this.output.write(`${lines.join("\n")}\n`);
     if (stopped) return undefined;
     // This run's tests replace their own earlier times; the others' stay. They are written as the run ends (onExit),

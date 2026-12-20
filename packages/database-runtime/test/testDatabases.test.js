@@ -41,6 +41,9 @@ test("a test database and its copies are never the application's database, stagi
   for (const [overrides, variable, count, message] of [
     [{ TEST_DB_NAME: "" }, "TEST_DB_NAME", 1, /must name a disposable test database/u],
     [{ TEST_DB_NAME: "catalogue-test" }, "TEST_DB_NAME", 1, /must name a disposable test database/u],
+    // A name too long says how long it is: a test's own database named after TEST_DB_NAME may be the one refused.
+    [{ TEST_DB_NAME: `${"c".repeat(46)}_r1` }, "TEST_DB_NAME", 1,
+      new RegExp(`^TEST_DB_NAME, ${"c".repeat(46)}_r1, is 49 characters: it must name a disposable test database: letters, digits and _, at most 48 characters\\.$`, "u")],
     [{ TEST_DB_NAME: "Catalogue" }, "TEST_DB_NAME", 1, /DB_NAME, DATABASE_URL, STAGING_DB_NAME and PRODUCTION_DB_NAME \(catalogue\)/u],
     [{ DB_NAME: "", DATABASE_URL: "mysql://u:p@db/catalogue_test" }, "TEST_DB_NAME", 1, /DATABASE_URL/u],
     [{ PRODUCTION_DB_NAME: "catalogue_test_2" }, "TEST_DB_NAME", 3, /PRODUCTION_DB_NAME \(catalogue_test_2\)/u],

@@ -4,8 +4,12 @@ import test from "node:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+import { publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { createPublicationInspection, planPublication, snapshotFiles } from "../src/npm-publication.mjs";
+
+// The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
+// to the first test).
+await Promise.all([publicationTemplate("jskit"), publicationTemplate("file-linked")]);
 
 test("publication skips a matching dependency and publishes only the absent consumer tarball", async t => {
   const f = await publicationFixture(t, "jskit");

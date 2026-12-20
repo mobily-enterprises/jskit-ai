@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -160,6 +160,9 @@ async function makePublicationTemplate(publisher, directory) {
   git("config", "user.email", "release-test@example.invalid");
   git("config", "user.name", "Release test");
   git("config", "commit.gpgsign", "false");
+  // The checkout runs the hooks a test writes into .git/hooks, whatever core.hooksPath a machine's git configuration
+  // sets. The path is relative (Git runs a repository's hooks from its top level), so each copy's names its own hooks.
+  git("config", "core.hooksPath", ".git/hooks");
   git("add", ".");
   git("commit", "-m", "Release fixture");
   execFileSync("git", ["init", "--bare", "--initial-branch=main", path.join(directory, "origin.git")], { stdio: "pipe" });
@@ -281,6 +284,56 @@ if(args[0]==='view'){
 `, { mode: 0o755 });
 }
 
+// What npm packs for a package depends only on its directory's files (names, modes, contents, link targets) and the
+// repository root's ignore files: a digest of them names a pack.
+async function packKey(record, repo) {
+  const hash = createHash("sha256");
+  async function walk(directory, relative) {
+    for (const entry of (await readdir(directory, { withFileTypes: true })).sort((left, right) => left.name < right.name ? -1 : 1)) {
+      const file = path.join(directory, entry.name);
+      const name = relative ? `${relative}/${entry.name}` : entry.name;
+      const info = await lstat(file);
+      hash.update(`${name}\0${info.mode}\0`);
+      if (entry.isDirectory()) await walk(file, name);
+      else if (entry.isSymbolicLink()) hash.update(await readlink(file));
+      else hash.update(await readFile(file));
+      hash.update("\0");
+    }
+  }
+  await walk(record.dir, "");
+  for (const name of [".gitignore", ".npmignore"]) {
+    if (existsSync(path.join(repo, name))) hash.update(`${name}\0`).update(await readFile(path.join(repo, name)));
+  }
+  return hash.digest("hex");
+}
+
+// The tarballs npm packed for the fixtures' packages in this process, by packKey, each with the files npm packed into
+// it: a test's baseline is mostly the template's packages as they are, so npm packs each state once per file, not once
+// per test. npm gives the same bytes for the same files (it fixes every entry's time), so the copy a test gets is the
+// tarball a new pack would make. They are removed when the process exits.
+const packs = new Map();
+let packsDirectory;
+
+// Packs `records`, those not packed before in this process by one npm process, and returns each one's cached
+// { file, files }; a caller copies the file, never changes it.
+async function packRecords(records, repo) {
+  const keys = await Promise.all(records.map(record => packKey(record, repo)));
+  const pending = records.filter((record, index) => !packs.has(keys[index]));
+  if (pending.length) {
+    if (!packsDirectory) {
+      packsDirectory = await mkdtemp(path.join(tmpdir(), "npm-publication-packs-"));
+      process.once("exit", () => rmSync(packsDirectory, { recursive: true, force: true }));
+    }
+    const destination = await mkdtemp(path.join(packsDirectory, "pack-"));
+    const packed = JSON.parse(execFileSync(realNpm, ["pack", "--json", "--pack-destination", destination, "--workspaces=false",
+      ...pending.map(record => record.dir)], { cwd: pending[0].dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: npmEnv }));
+    for (const [index, record] of pending.entries()) {
+      packs.set(keys[records.indexOf(record)], { file: path.join(destination, packed[index].filename), files: packed[index].files.map(entry => entry.path) });
+    }
+  }
+  return keys.map(key => packs.get(key));
+}
+
 // The template a publisher's fixtures copy, made once per test process. A file awaits it as it loads, so making it
 // (seconds: JSKIT's generators run on it) falls outside every test's time limit.
 function publicationTemplate(publisher = "file-linked") {
@@ -300,8 +353,6 @@ async function publicationFixture(t, publisher = "file-linked") {
   }
   const syncLockfile = () => syncLockfileOf(repo, packages);
   const git = (...args) => execFileSync("git", args, { cwd: repo, stdio: "pipe" });
-  // The checkout runs the hooks a test writes into .git/hooks, whatever core.hooksPath a machine's git configuration sets.
-  git("config", "core.hooksPath", path.join(repo, ".git", "hooks"));
   const log = path.join(directory, "calls.jsonl");
   const registryFile = path.join(directory, "registry.json");
   const registry = {};
@@ -350,27 +401,24 @@ async function publicationFixture(t, publisher = "file-linked") {
         if (content !== undefined) await writeFile(source, content);
         manifest = JSON.parse(originalManifest);
         if (version) { manifest.version = version; await writeFile(manifestPath, JSON.stringify(manifest) + "\n"); }
-        const packed = JSON.parse(execFileSync(realNpm, ["pack", "--json", "--pack-destination", directory, "--workspaces=false"], { cwd: record.dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: npmEnv }))[0];
-        if (mtime !== undefined) await create({ cwd: record.dir, file, prefix: "package", gzip: { level: 9 }, portable: true, mtime: new Date(mtime) }, packed.files.map(entry => entry.path));
-        else await copyFile(path.join(directory, packed.filename), file);
-        await rm(path.join(directory, packed.filename));
+        const [packed] = await packRecords([record], repo);
+        if (mtime !== undefined) await create({ cwd: record.dir, file, prefix: "package", gzip: { level: 9 }, portable: true, mtime: new Date(mtime) }, packed.files);
+        else await copyFile(packed.file, file);
       } finally { await writeFile(source, original); await writeFile(manifestPath, originalManifest); }
       return register(record, manifest.version, file, integrity);
     },
-    // Publishes every package's current files as its current version, all packed by one npm process.
-    // With `mtime`, each archive holds the files npm packed for it with that modification time, as published(index,
-    // { mtime }) makes one.
+    // Publishes every package's current files as its current version, those not packed before in this process packed
+    // by one npm process. With `mtime`, each archive holds the files npm packed for it with that modification time, as
+    // published(index, { mtime }) makes one.
     async publishedAll({ mtime } = {}) {
-      const packed = JSON.parse(execFileSync(realNpm, ["pack", "--json", "--pack-destination", directory, "--workspaces=false",
-        ...packages.map(record => record.dir)], { cwd: packages[0].dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: npmEnv }));
+      const packed = await packRecords(packages, repo);
       for (const [index, record] of packages.entries()) {
         const { version } = JSON.parse(await readFile(path.join(record.dir, "package.json"), "utf8"));
         const file = path.join(directory, `published-${index}-${version}.tgz`);
         if (mtime !== undefined) {
           await create({ cwd: record.dir, file, prefix: "package", gzip: { level: 9 }, portable: true, mtime: new Date(mtime) },
-            packed[index].files.map(entry => entry.path));
-        } else await copyFile(path.join(directory, packed[index].filename), file);
-        await rm(path.join(directory, packed[index].filename));
+            packed[index].files);
+        } else await copyFile(packed[index].file, file);
         await register(record, version, file);
       }
     },

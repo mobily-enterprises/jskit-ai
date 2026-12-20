@@ -2,8 +2,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@jskit-ai/database-runtime": "0.1.326",
-    "@jskit-ai/database-runtime-mysql": "0.1.325",
-    "@jskit-ai/oidc-issuer-core": "0.1.109"
+    "@jskit-ai/database-runtime": "0.1.327",
+    "@jskit-ai/database-runtime-mysql": "0.1.326",
+    "@jskit-ai/oidc-issuer-core": "0.1.110"
   }
 }

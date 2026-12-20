@@ -49,6 +49,7 @@ Local functions
 
 ### `src/npm-publication.mjs`
 Exports
+- `REGISTRY_CONCURRENCY`
 - `assertGitModes(tarball, spec)`
 - `createPublicationInspection({ directory, registry, configPath = "", env = process.env, gitModes = false })`
 - `fileState(file)`

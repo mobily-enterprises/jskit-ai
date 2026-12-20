@@ -124,7 +124,9 @@ function requireDisposableDatabase(environment, variable, count = 1, { connected
   }
   const name = String(environment[variable] || "").trim();
   if (!DISPOSABLE_NAME.test(name)) {
-    throw new Error(`${variable} must name a disposable test database: letters, digits and _, at most 48 characters.`);
+    // A name too long says how long it is: the one refused may be a test's own, named after TEST_DB_NAME.
+    const length = /^[A-Za-z0-9_]+$/u.test(name) ? `, ${name}, is ${name.length} characters: it` : "";
+    throw new Error(`${variable}${length} must name a disposable test database: letters, digits and _, at most 48 characters.`);
   }
   const application = [
     connectedDatabaseName(environment),

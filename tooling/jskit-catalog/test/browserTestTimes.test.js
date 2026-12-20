@@ -210,6 +210,22 @@ test("a run stopped at its global timeout records nothing, and record says that,
   assert.doesNotMatch(refused.output, /--reporter/u);
 });
 
+test("a run stopped at its global timeout before any test ended (its workers still starting) says so too, and records nothing", async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-stopped-"));
+  try {
+    await writeProject(cwd, { [TIMES_FILE]: { tests: [] } });
+    let printed = "";
+    const reporter = new SlowestTests({ cwd, output: { write: (text) => { printed += text; } } });
+    assert.equal(reporter.onEnd({ status: "timedout" }), undefined);
+    await reporter.onExit();
+    assert.equal(printed, "[test-time] The run was stopped at its global timeout, so it recorded no time.\n");
+    const { lastRun } = JSON.parse(await readFile(path.join(cwd, TIMES_FILE), "utf8"));
+    assert.equal(lastRun.recordedNothing, "it was stopped at its global timeout");
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test("a run from another working folder takes the config folder's budgets, its timeout too", async () => {
   const elsewhere = await run([path.join(PLAYWRIGHT, "cli.js"), "test", "-c", path.join(root, "playwright.config.mjs"), "timeout\\.spec"],
     { cwd: path.join(root, "tests"), more: { SHOW_TIMEOUT: "1" } });

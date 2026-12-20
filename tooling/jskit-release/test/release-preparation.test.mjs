@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fixtureVersions, publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+import { fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
+
+// The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
+// to the first test).
+await publicationTemplate("jskit");
 
 test("selective preparation is a no-op for matching packages and excluded development changes", async t => {
   const f = await publicationFixture(t, "jskit");

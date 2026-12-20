@@ -26,7 +26,7 @@ import {
   updatePatternPackageJsonContents,
   validateReleaseState
 } from "./manifests.mjs";
-import { assertGitModes, createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles } from "./npm-publication.mjs";
+import { REGISTRY_CONCURRENCY, assertGitModes, createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles } from "./npm-publication.mjs";
 
 // The release target is the working directory (or --cwd). Its publishable
 // packages are every non-private package among the root, its workspaces and
@@ -714,20 +714,33 @@ async function committedTarballs(repoRoot, records, { entries, staged }) {
   return tarballs;
 }
 
-// Uploads each entry once every entry it requires is up, several at a time, level by level: as in one-at-a-time
-// dependency order, npm never serves a package before a version it requires.
+// Uploads each entry once every entry it requires is up, several at a time: as in one-at-a-time dependency order, npm
+// never serves a package before a version it requires. An entry starts as soon as the last entry it requires is up
+// (entries are in dependency order, and start in it), not once every upload of an earlier level ended. After a failure
+// no further entry starts; the in-flight ones finish and the failure of the earliest entry is thrown.
 async function uploadInDependencyOrder(entries, recordsByName, upload) {
   const names = new Set(entries.map(entry => entry.name));
-  const levels = new Map();
-  for (const entry of entries) {
-    const required = [...recordsByName.get(entry.name).localDependencies].filter(name => names.has(name));
-    levels.set(entry.name, Math.max(-1, ...required.map(name => levels.get(name))) + 1);
+  const required = new Map(entries.map(entry =>
+    [entry.name, [...recordsByName.get(entry.name).localDependencies].filter(name => names.has(name))]));
+  const up = new Set();
+  const waiting = [...entries];
+  const running = new Set();
+  const failures = [];
+  for (;;) {
+    while (!failures.length && running.size < REGISTRY_CONCURRENCY) {
+      const index = waiting.findIndex(entry => required.get(entry.name).every(name => up.has(name)));
+      if (index < 0) break;
+      const [entry] = waiting.splice(index, 1);
+      const uploading = upload(entry).then(() => { up.add(entry.name); },
+        error => { failures.push({ index: entries.indexOf(entry), error }); })
+        .finally(() => running.delete(uploading));
+      running.add(uploading);
+    }
+    if (!running.size) break;
+    await Promise.race(running);
   }
-  for (let level = 0; level < entries.length; level++) {
-    const ready = entries.filter(entry => levels.get(entry.name) === level);
-    if (!ready.length) break;
-    await inParallel(ready, upload);
-  }
+  if (failures.length) throw failures.sort((left, right) => left.index - right.index)[0].error;
+  if (waiting.length) throw new Error(`No upload order puts every package after the packages it requires: ${waiting.map(entry => entry.name).join(", ")}.`);
 }
 
 // `carried` (from a publish's preparation) supplies tarballs already packed; publish still rechecks every exact

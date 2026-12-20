@@ -3,7 +3,11 @@ import test from "node:test";
 import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { list } from "tar";
-import { publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+import { publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+
+// The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
+// to the first test).
+await publicationTemplate("jskit");
 
 // A checkout a Vibe64 session made (umask 0007): its files 640, its executables 750, its folders 750.
 async function underUmask0007(directory) {

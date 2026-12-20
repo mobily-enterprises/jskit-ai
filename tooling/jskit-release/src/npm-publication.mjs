@@ -109,7 +109,8 @@ async function runPackCommand(record, env) {
   return path.resolve(record.dir, tarball);
 }
 
-// Registry reads (lookups and downloads) run this many at a time; npm processes beyond it only queue at the registry.
+// Registry reads (lookups and downloads) and uploads run this many at a time; npm processes beyond it only queue at the
+// registry.
 const REGISTRY_CONCURRENCY = 8;
 
 // Runs `work` on each item, at most `limit` at a time, and returns the results in the items' order. After a failure no
@@ -196,6 +197,9 @@ function createPublicationInspection({ directory, registry, configPath = "", env
   const registryArgs = ["--registry", registry, "--workspaces=false", "--cache", path.join(directory, "npm-cache"), "--offline=false"];
   if (configPath) registryArgs.push("--userconfig", configPath);
   const metadata = new Map();
+  // The packages whose version history (versions()) npm answered with E404: it has no version of them, so version()
+  // answers for each without asking again (npm reads an exact version from that same package document).
+  const absent = new Set();
   const published = new Map();
   const candidates = new Map();
   const stats = { packed: 0, lookups: 0, downloaded: 0, packReused: 0, metadataReused: 0, downloadReused: 0, packMs: 0, lookupMs: 0, downloadMs: 0 };
@@ -203,6 +207,7 @@ function createPublicationInspection({ directory, registry, configPath = "", env
   async function version(record, selectedVersion = record.packageJson.version) {
     const spec = `${record.name}@${selectedVersion}`;
     if (metadata.has(spec)) { stats.metadataReused++; return metadata.get(spec); }
+    if (absent.has(record.name)) { stats.metadataReused++; return null; }
     stats.lookups++;
     const started = performance.now();
     let value = await npmJson(["view", spec, "--json", "--prefer-online", ...registryArgs], {
@@ -224,6 +229,7 @@ function createPublicationInspection({ directory, registry, configPath = "", env
       cwd: record.dir, env, allowMissing: true
     });
     stats.lookupMs += performance.now() - started;
+    if (value === null) absent.add(record.name);
     const result = value === null ? [] : value.versions;
     if (!Array.isArray(result) || result.some(item => typeof item !== "string" || !/^\d+\.\d+\.\d+(?:[-+].+)?$/u.test(item))) {
       throw new Error(`${record.name}: registry returned invalid version history.`);
@@ -366,4 +372,4 @@ async function planPublication(records, options) {
   return plan;
 }
 
-export { assertGitModes, createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles };
+export { REGISTRY_CONCURRENCY, assertGitModes, createPublicationInspection, fileState, inParallel, npmEnvironment, planPublication, snapshotFiles };

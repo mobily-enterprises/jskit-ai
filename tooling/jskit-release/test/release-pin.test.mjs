@@ -6,9 +6,13 @@ import os from "node:os";
 import path from "node:path";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { copyFixtureTemplate, fixtureTemplate, publicationFixture } from "./support/npm-publication-fixture.mjs";
+import { copyFixtureTemplate, fixtureTemplate, publicationFixture, publicationTemplate } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
 import { discoverManifests, discoverReleasePackages, validateReleaseState } from "../src/release.mjs";
+
+// The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
+// to the first test).
+await Promise.all([publicationTemplate("jskit"), publicationTemplate("file-linked")]);
 
 test("a root package and its file: dependency release together in dependency order", async t => {
   const f = await publicationFixture(t, "file-linked");

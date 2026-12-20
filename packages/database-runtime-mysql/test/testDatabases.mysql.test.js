@@ -28,6 +28,7 @@ import {
   testDatabaseRun
 } from "@jskit-ai/database-runtime/server/testDatabases";
 import { MysqlDatabaseDriverProvider } from "../src/server/providers/MysqlDatabaseDriverProvider.js";
+import { ownTestDatabase } from "../../database-runtime/test/support/ownTestDatabase.js";
 
 const BOOKS = `exports.up = async (knex) => {
   await knex.schema.createTable("books", (table) => { table.increments("id"); table.string("title"); table.date("published_on"); });
@@ -45,7 +46,9 @@ test("each test database is copied on the server from one snapshot database, TES
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
   await writeFile(path.join(appRoot, "migrations", "20200101000000_books.cjs"), BOOKS);
-  const name = `${process.env.TEST_DB_NAME}_copies`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   // The application's database is one this test never creates; only `name` and its copies are touched.
   const environment = { ...process.env, DB_NAME: `${process.env.TEST_DB_NAME}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
   const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
@@ -53,11 +56,11 @@ test("each test database is copied on the server from one snapshot database, TES
   const admin = knex({ client: "mysql2", connection: server });
   const names = [name, `${name}_1`, `${name}_2`];
   const on = (database) => knex({ client: "mysql2", connection: { ...server, database } });
-  context.after(async () => {
+  teardown = async () => {
     for (const database of [...names, `${name}_0`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   const seed = (transaction) => transaction("books").insert({ id: 2, title: "Seeded" });
 
   const first = await prepareTestDatabases({ knexConfig, environment, count: 3, seed, appRoot });
@@ -152,18 +155,20 @@ test("a restore replaces only the tables that differ from the snapshot: rows, a 
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-partial-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
   await writeFile(path.join(appRoot, "migrations", "20200101000000_books.cjs"), BOOKS);
-  const name = `${process.env.TEST_DB_NAME}_partial`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   const environment = { ...process.env, DB_NAME: `${process.env.TEST_DB_NAME}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
   const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
   const server = { ...knexConfig.connection, database: undefined };
   const admin = knex({ client: "mysql2", connection: server });
   const db = knex({ client: "mysql2", connection: { ...server, database: name } });
-  context.after(async () => {
+  teardown = async () => {
     await db.destroy();
     await admin.raw("DROP DATABASE IF EXISTS ??", [name]);
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   const { snapshot } = await prepareTestDatabases({ knexConfig, environment, appRoot });
   const restore = () => restoreTestDatabase(knexConfig, name, snapshot);
 
@@ -220,16 +225,18 @@ test("a copy, a restore and a seed leave the planner the statistics of the rows 
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-statistics-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
   await writeFile(path.join(appRoot, "migrations", "20200101000000_parts.cjs"), PARTS);
-  const name = `${process.env.TEST_DB_NAME}_statistics`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   const environment = { ...process.env, DB_NAME: `${process.env.TEST_DB_NAME}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
   const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
   const server = { ...knexConfig.connection, database: undefined };
   const admin = knex({ client: "mysql2", connection: server });
-  context.after(async () => {
+  teardown = async () => {
     for (const database of [name, `${name}_1`, `${name}_0`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   // What the planner reads of each table: its index's distinct values (CARDINALITY), which InnoDB keeps from its last
   // sample of the table, so a table created and then filled reads as empty until it is sampled again.
   const distinct = async (database) => Object.fromEntries((await admin.raw("SELECT TABLE_NAME AS name, CARDINALITY AS " +
@@ -277,18 +284,20 @@ async function sixTables(context, suffix) {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), `jskit-test-databases-mysql-${suffix}-`));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
   await writeFile(path.join(appRoot, "migrations", "20200101000000_six.cjs"), SIX_TABLES);
-  const name = `${process.env.TEST_DB_NAME}_${suffix}`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   const environment = { ...process.env, DB_NAME: `${process.env.TEST_DB_NAME}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
   const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
   const server = { ...knexConfig.connection, database: undefined };
   const admin = knex({ client: "mysql2", connection: server });
   const left = async () => admin("information_schema.schemata").where("schema_name", "like", `${name.replaceAll("_", "\\_")}%`)
     .pluck("schema_name");
-  context.after(async () => {
+  teardown = async () => {
     for (const database of new Set([name, `${name}_0`, ...await left()])) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   for (const database of [name, `${name}_0`, ...await left()]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
   const lock = async () => {
     const holder = await mysql.createConnection(server);
@@ -372,7 +381,9 @@ test("a jskit test --databases run on MySQL or MariaDB drops its copies when it 
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-run-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
   await writeFile(path.join(appRoot, "migrations", "20200101000000_books.cjs"), BOOKS);
-  const name = `${process.env.TEST_DB_NAME}_run`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   const environment = { ...process.env, DB_NAME: `${process.env.TEST_DB_NAME}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
   const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
   const server = { ...knexConfig.connection, database: undefined };
@@ -381,13 +392,13 @@ test("a jskit test --databases run on MySQL or MariaDB drops its copies when it 
   // Every database the runs left under this name, whatever it is called.
   const left = async () => (await admin("information_schema.schemata")
     .where("schema_name", "like", `${name.replaceAll("_", "\\_")}%`).pluck("schema_name")).sort();
-  context.after(async () => {
+  teardown = async () => {
     for (const database of new Set([...kept, `${name}_1`, `${name}_2`, ...await left()])) {
       await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     }
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   for (const database of [...kept, `${name}_1`, `${name}_2`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
 
   // The first run makes each database's four tables: books, reviews and the migration ledger's two.
@@ -436,16 +447,18 @@ test("an application whose migrations start from a baseline schema builds its sn
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
   await writeFile(path.join(appRoot, "migrations", "20200101000000_shelf_colour.cjs"), SHELF_COLOUR);
   await writeFile(path.join(appRoot, "baseline.sql"), "CREATE TABLE `shelves` (`id` INT PRIMARY KEY, `label` VARCHAR(40))");
-  const name = `${process.env.TEST_DB_NAME}_baseline`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   const environment = { ...process.env, DB_NAME: `${process.env.TEST_DB_NAME}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
   const knexConfig = createKnexMigrationConfig({ client: "mysql2", environment, appRoot });
   const server = { ...knexConfig.connection, database: undefined };
   const admin = knex({ client: "mysql2", connection: server });
-  context.after(async () => {
+  teardown = async () => {
     for (const database of [name, `${name}_0`, `${name}_1`]) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   // The baseline and the reference rows every test database starts with, then the migrations.
   const schema = {
     files: ["baseline.sql"],
@@ -540,25 +553,28 @@ test("${name}", async () => {
 
 /**
  * A fixture application on this test's database server, with the books migration and the given test files, and the
- * environment `jskit test` runs it with: `concurrency` files at a time, on databases named after `suffix`, which are
- * dropped after the test.
+ * environment `jskit test` runs it with: `concurrency` files at a time, on a database of the test's own named after
+ * TEST_DB_NAME (support/ownTestDatabase.js) and its copies, which are dropped after the test. `suffix` names the
+ * directory and the fixture.
  * @param {import("node:test").TestContext} context
  * @param {string} suffix
  * @param {{ tests: Record<string, string>, concurrency: number }} options
  */
 async function fixtureApplication(context, suffix, { tests, concurrency }) {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), `jskit-test-databases-${suffix}-`));
-  const name = `${process.env.TEST_DB_NAME}_${suffix}`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER,
     password: process.env.DB_PASSWORD };
   const admin = knex({ client: "mysql2", connection: server });
-  context.after(async () => {
+  teardown = async () => {
     for (const database of [name, `${name}_0`, `${name}_1`, `${name}_a`, `${name}_b`]) {
       await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     }
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
   await mkdir(path.join(appRoot, "test"), { recursive: true });
   await writeFile(path.join(appRoot, "migrations", "20200101000000_books.cjs"), BOOKS);
@@ -801,18 +817,20 @@ test("a browser run's launcher, stopped by SIGTERM, stops its servers and drops 
   skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-browser-"));
-  const name = `${process.env.TEST_DB_NAME}_browser`;
+  // A database of the test's own named after TEST_DB_NAME; what the test made beside it goes first, in `teardown`.
+  let teardown = async () => {};
+  const name = await ownTestDatabase(context, () => teardown());
   const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER,
     password: process.env.DB_PASSWORD };
   const admin = knex({ client: "mysql2", connection: server });
   const candidates = [name, `${name}_0`, `${name}_1`, `${name}_2`];
   let launcher;
-  context.after(async () => {
+  teardown = async () => {
     if (launcher?.exitCode === null) launcher.kill("SIGKILL");
     for (const database of candidates) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
     await admin.destroy();
     await rm(appRoot, { recursive: true, force: true });
-  });
+  };
   const present = async () => (await admin("information_schema.schemata").whereIn("schema_name", candidates).pluck("schema_name")).sort();
   for (const database of candidates) await admin.raw("DROP DATABASE IF EXISTS ??", [database]);
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });

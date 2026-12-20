@@ -3,7 +3,11 @@ import test from "node:test";
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { publicationFixture, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+import { publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+
+// The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
+// to the first test).
+await publicationTemplate("jskit");
 
 // A checkout on its own branch whose only way onto main is another tool's commit (an editor's save, say): the fixture's
 // packages published as 1.0.0, then a change to the first one committed on the branch `work`. With `prepared`, the

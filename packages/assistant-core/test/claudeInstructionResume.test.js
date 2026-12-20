@@ -70,9 +70,12 @@ test("native Claude replaces a recorded system prompt on resume and retains ordi
   if (!claude) return;
   const { root, env, requests } = claude;
   async function turn(id, instructions, text, resume) {
-    const { stdout } = await execute("claude", ["--bare", "--print", "--output-format", "json", "--model", "fixture-model",
+    const running = execute("claude", ["--bare", "--print", "--output-format", "json", "--model", "fixture-model",
       "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
       resume ? "--resume" : "--session-id", id, ...instructions, "--", text], { cwd: root, env, timeout: 25_000 });
+    // The request is in its arguments: an open stdin would keep Claude waiting 3 s for more input before it starts.
+    running.child.stdin.end();
+    const { stdout } = await running;
     const result = JSON.parse(stdout);
     assert.equal(result.is_error, false);
     assert.equal(result.session_id, id);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -77,18 +77,16 @@ test("JSKIT documentation publishes complete pattern pages and self-contained in
   );
 });
 
+// npm's own pack decides what ships. A package with no dependencies installs as its archive's package/ folder unpacked
+// into node_modules, so the test unpacks it there rather than paying for a second npm process; the packed manifest's
+// dependencies, which are what an install would add beside it, name no other JSKIT package.
 test("a clean install of the packed agent-docs package has no dangling indexed paths", async (t) => {
   const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-agent-docs-package-"));
   const packRoot = path.join(temporaryRoot, "pack");
-  const fixtureRoot = path.join(temporaryRoot, "fixture");
+  const installedRoot = path.join(temporaryRoot, "fixture/node_modules/@jskit-ai/agent-docs");
   t.after(() => rm(temporaryRoot, { recursive: true, force: true }));
   await mkdir(packRoot, { recursive: true });
-  await mkdir(fixtureRoot, { recursive: true });
-  await writeFile(
-    path.join(fixtureRoot, "package.json"),
-    `${JSON.stringify({ name: "agent-docs-clean-install", private: true }, null, 2)}\n`,
-    "utf8"
-  );
+  await mkdir(installedRoot, { recursive: true });
 
   const packed = await execFileAsync("npm", [
     "pack",
@@ -97,25 +95,15 @@ test("a clean install of the packed agent-docs package has no dangling indexed p
     packRoot,
   ], { cwd: packageRoot });
   const [{ filename }] = JSON.parse(packed.stdout);
-  await execFileAsync("npm", [
-    "install",
-    "--ignore-scripts",
-    "--no-audit",
-    "--no-fund",
-    "--package-lock=false",
-    path.join(packRoot, filename),
-  ], {
-    cwd: fixtureRoot,
-    env: {
-      ...process.env,
-      npm_config_cache: path.join(temporaryRoot, "npm-cache"),
-    },
-  });
+  await execFileAsync("tar", ["-xzf", path.join(packRoot, filename), "-C", installedRoot, "--strip-components=1", "package/"]);
 
-  const installedRoot = path.join(fixtureRoot, "node_modules/@jskit-ai/agent-docs");
+  const manifest = JSON.parse(await readFile(path.join(installedRoot, "package.json"), "utf8"));
+  assert.equal(manifest.name, "@jskit-ai/agent-docs");
   assert.deepEqual(
-    (await readdir(path.join(fixtureRoot, "node_modules/@jskit-ai"))).sort(),
-    ["agent-docs"]
+    ["dependencies", "optionalDependencies", "peerDependencies"]
+      .flatMap((field) => Object.keys(manifest[field] ?? {}))
+      .filter((name) => name.startsWith("@jskit-ai/")),
+    []
   );
   await assertIndexedTargetsExist(path.join(installedRoot, "reference/autogen/PATTERN_INDEX.md"));
   await assertIndexedTargetsExist(path.join(installedRoot, "skills/jskit/references/pattern-index.md"));
