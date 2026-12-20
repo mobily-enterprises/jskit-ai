@@ -541,8 +541,18 @@ test("lost Claude steering acknowledgement is recovered without another native s
   const f = await fixture(t, { limits: lostAcknowledgement });
   await f.conversation.send({ messageId: "before", text: "wait" });
   const input = { messageId: "lost-steering", text: "lost", steer: true };
-  await assert.rejects(f.conversation.send(input), /not acknowledged/);
-  assert.equal((await f.conversation.wait()).status, "unconfirmed");
+  // Claude has the steer but never acknowledges it. Its window passing marks only that message: the running turn
+  // goes on (20 Dec: one uncertain steer stopped the turn, its tools and its process).
+  let settled = false;
+  const steering = f.conversation.send(input);
+  steering.then(() => { settled = true; }, () => { settled = true; });
+  await new Promise(resolve => setTimeout(resolve, lostAcknowledgement.admissionTimeoutMs * 3));
+  assert.equal(settled, false);
+  assert.equal((await f.conversation.read()).status, "working");
+  // The person's Stop ends the turn; the steer is retired uncertain, and recovery finds Claude had it.
+  assert.deepEqual(await f.conversation.cancel(), { stopped: true });
+  await assert.rejects(steering);
+  await f.conversation.wait();
   assert.equal((await f.conversation.inspectDelivery({ messageId: input.messageId })).status, "accepted");
   assert.equal((await f.conversation.send(input)).duplicate, true);
   assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 2);

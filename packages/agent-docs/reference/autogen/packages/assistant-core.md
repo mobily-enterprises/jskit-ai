@@ -371,6 +371,12 @@ Exports
 Local functions
 - `boundedResponseSchema(outputSchema, descriptors)`
 
+### `src/server/conversation/claudeAdmissionWindows.js`
+Exports
+- `createClaudeAdmissionWindows({ admissions, inFlight, waitingSteers, publish })`
+Local functions
+- `uncertainDelivery()`
+
 ### `src/server/conversation/claudeAssistantRoles.js`
 Exports
 - `createClaudeAssistantRoles({ roles, pending, started, messages, publishMessage })`
@@ -384,12 +390,13 @@ Local functions
 ### `src/server/conversation/claudeClient.js`
 Exports
 - `CLAUDE_JSON_MAX_FRAME_BYTES`
-- `createClaudeJsonClient({ stream, onEvent = ignoreClaudeFrame, onControlRequest, onFailure = ignoreClaudeFailure, timeoutMs = 30_000 })`
+- `createClaudeJsonClient({ stream, onEvent = ignoreClaudeFrame, onFrameRead = ignoreFrameRead, onControlRequest, onFailure = ignoreClaudeFailure, timeoutMs = 30_000 })`
 - `readClaudeJsonFrames`
 Local functions
 - `claudeProtocolError(message, { code = "assistant_claude_protocol_error", params, messageCode } = {})`
 - `ignoreClaudeFrame()`
 - `ignoreClaudeFailure()`
+- `ignoreFrameRead()`
 - `reportNoProgress()`
 - `ignoreResponse()`
 
@@ -480,7 +487,7 @@ Exports
 - `claudePlanUsage(value)`
 - `claudeCatalogueModels(initialization)`
 - `createClaudeAccountQueries({ createProcess, accountIdentity, configRoot, processes = noOwnedProcesses, isClosing = neverClosing })`
-- `createClaudeCodeProcess({ command = "claude", execution = createLocalConversationExecution(), env, workdir, onEvent, onControlRequest, onFailure = ignoreProcessFailure, onStarted = ignoreProcessStart, executionLimits, signal, commandWrapper, initializationTimeoutMs = 30_000, onInitializationProgress, maximumToolResultBytes, ...options })`
+- `createClaudeCodeProcess({ command = "claude", execution = createLocalConversationExecution(), env, workdir, onEvent, onFrameRead, onControlRequest, onFailure = ignoreProcessFailure, onStarted = ignoreProcessStart, executionLimits, signal, commandWrapper, initializationTimeoutMs = 30_000, onInitializationProgress, maximumToolResultBytes, ...options })`
 - `type ClaudeCodeProcess`
 Local functions
 - `ignoreProcessStart()`

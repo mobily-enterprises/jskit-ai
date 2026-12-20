@@ -121,6 +121,34 @@ test("Claude control replies bypass slow event persistence while events remain o
   }
 });
 
+// An acknowledgement is Claude's, whenever the host gets round to storing it: each frame is reported as it is read
+// (onFrameRead), while its processing (onEvent) still waits its turn behind slower store writes.
+test("Claude frames are reported as they are read, ahead of slow event processing", async () => {
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const read = [];
+  const observed = [];
+  const stream = fakeStream(() => {});
+  const client = createClaudeJsonClient({ stream, onFrameRead: frame => read.push(frame.number), onEvent: async frame => {
+    if (frame.number === 1) { entered.resolve(); await release.promise; }
+    observed.push(frame.number);
+  } });
+  try {
+    stream.push('{"type":"event","number":1}\n{"type":"command_lifecycle","number":2}\n');
+    await entered.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(read, [1, 2], "Both frames are reported though the first is still being processed");
+    assert.deepEqual(observed, []);
+    release.resolve();
+    stream.push(null);
+    await client.completion;
+    assert.deepEqual(observed, [1, 2]);
+  } finally {
+    release.resolve();
+    client.close();
+  }
+});
+
 // A person's Stop waits for the turn that was under way where Claude wrote its
 // interrupt's receipt, so the receipt is read at its place among the frames.
 // Claude reads no field on the interrupt about background tasks: initialize

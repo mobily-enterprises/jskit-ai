@@ -68,6 +68,9 @@ async function ignoreClaudeFrame() {}
 /** A Claude connection whose owner keeps no record of its failure. */
 async function ignoreClaudeFailure() {}
 
+/** A Claude connection whose owner does not need frames as they are read. */
+function ignoreFrameRead() {}
+
 /** A control request whose caller follows none of its stages. */
 function reportNoProgress() {}
 
@@ -79,6 +82,9 @@ function ignoreResponse() {}
  * @param {object} options
  * @param {import("node:stream").Duplex} options.stream
  * @param {(frame: Record<string, any>) => Promise<unknown>} [options.onEvent]
+ * @param {(frame: Record<string, any>) => void} [options.onFrameRead] Each event frame as it is read, before onEvent,
+ *   which runs in order behind earlier frames' processing: what Claude said, and when, whatever the host's backlog
+ *   (an acknowledgement is Claude's when it arrives, not when it is stored).
  * @param {(request: Record<string, any>, context: { signal: AbortSignal }) => Promise<unknown>} [options.onControlRequest]
  * @param {(error: Error) => Promise<unknown>} [options.onFailure]
  * @param {number} [options.timeoutMs]
@@ -86,6 +92,7 @@ function ignoreResponse() {}
 function createClaudeJsonClient({
   stream,
   onEvent = ignoreClaudeFrame,
+  onFrameRead = ignoreFrameRead,
   onControlRequest,
   onFailure = ignoreClaudeFailure,
   timeoutMs = 30_000
@@ -215,6 +222,8 @@ function createClaudeJsonClient({
           if (frame.type === "system" && frame.subtype === "init") {
             supportsSendNow = frame.capabilities?.includes("interrupt_send_now_v1") === true;
           }
+          try { onFrameRead(frame); }
+          catch { /* Noticing a frame never changes the stream; onEvent still processes it. */ }
           const bytes = Buffer.byteLength(JSON.stringify(frame));
           queuedEventBytes += bytes;
           if (queuedEventBytes > 2 * CLAUDE_JSON_MAX_FRAME_BYTES) {

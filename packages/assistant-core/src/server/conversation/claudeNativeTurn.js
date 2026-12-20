@@ -1,4 +1,5 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { createClaudeAdmissionWindows } from "./claudeAdmissionWindows.js";
 import { claudeMessageBlocks } from "./claudeHistory.js";
 import { createClaudeAssistantRoles } from "./claudeAssistantRoles.js";
 import { createClaudeBackgroundTasks } from "./claudeBackgroundTasks.js";
@@ -137,6 +138,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   // Steers written into a running loop that Claude has not begun reading. Claude
   // Code reads queued input only when the running tool call returns.
   const waitingSteers = new Set();
+  const windows = createClaudeAdmissionWindows({ admissions, inFlight, waitingSteers, publish: event => publish(event) });
   const compactionNotes = createClaudeCompactionNotes({ afterCompaction, logger, conversationId, client: () => process?.getProcess()?.client,
     holds, prepareSteering, send, inFlight, admissions });
   const assistantText = createClaudeAssistantRoles({ roles: assistantRoles, pending: pendingAssistantMessages, started: startedInputs, messages, publishMessage });
@@ -394,6 +396,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     }
     if (frame.type === "command_lifecycle" || frame.type === "user") {
       const uuid = frame.type === "user" ? frame.uuid : frame.command_uuid;
+      windows.reclaim(uuid);
       if (frame.type === "user" && !inFlight.has(uuid) && !admissions.has(uuid)) return;
       // Native notifications have their own lifecycle UUIDs, including work
       // folded into this input. They must not steal its receipt/result owner.
@@ -413,7 +416,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
         if (pending) {
           // Once acknowledged, storage owns the admission decision. Its write
           // must not race a native-ack timeout and a second submission.
-          clearTimeout(pending.timer);
+          windows.acknowledge(pending);
           let failure;
           try { await pending.accept(); }
           catch (error) { failure = error; }
@@ -550,6 +553,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     }
     if ((frame.type === "system" || frame.type === "result" || frame.type === "command_lifecycle" && frame.state === "completed") &&
         active && !cancelling && outcome && inFlight.size === 0 && tasks.count() === 0) {
+      windows.retireUncertain();
       active = false;
       phase = "";
       const candidate = publishedAssistant;
@@ -640,30 +644,26 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     inputOwner = entry ? { commandId: uuid, process: entry.process, executionId: entry.executionId,
       accountIdentity: entry.accountIdentity } : null;
     const receiptOwner = inputOwner;
-    const admitted = Promise.withResolvers();
-    void admitted.promise.catch(() => {});
     inFlight.add(uuid);
     if (steer) {
       waitingSteers.add(uuid);
       steeringClient = client;
     }
-    const timer = setTimeout(() => admitted.reject(Object.assign(
-      claudeTurnFailure("Claude has not acknowledged this prompt. Its delivery is uncertain.", { code: "assistant_claude_admission_unknown" }),
-      { delivery: "uncertain" }
-    )), timeoutMs);
-    admissions.set(uuid, { ...admitted, accept, timer, receiptOwner });
+    const pending = windows.register(uuid, { accept, receiptOwner });
     let unwritten = false;
     try {
       await Promise.all([client.send(message, { messageId: uuid, sessionId: conversationId })
-        .then(() => { if (steer) backgroundForegroundWork(); }, error => { unwritten = true; throw error; }), admitted.promise]);
+        .then(() => { if (steer) backgroundForegroundWork(); windows.open(uuid, pending, { steer, timeoutMs }); },
+          error => { unwritten = true; throw error; }), pending.promise]);
     } catch (error) {
       waitingSteers.delete(uuid);
       if (inputOwner === receiptOwner) invalidateFinalAssistantResult();
       throw unwritten && !error.delivery ? unsentDelivery(error) : error;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(pending.timer);
     }
   }
+
 
   async function prepareSteering() {
     if (!active || cancelling) {
@@ -715,6 +715,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     holds,
     reset,
     send,
+    notice: windows.notice,
     prepareSteering,
     stopBackgroundTask,
     cancel

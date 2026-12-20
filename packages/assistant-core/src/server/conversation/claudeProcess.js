@@ -544,6 +544,7 @@ export function createClaudeAccountQueries({
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} options.env
  * @param {string} [options.workdir]
  * @param {(frame: Record<string, any>) => Promise<unknown>} [options.onEvent]
+ * @param {(frame: Record<string, any>) => void} [options.onFrameRead] Each event frame as it is read (see createClaudeJsonClient).
  * @param {(request: Record<string, any>, context: { signal: AbortSignal }) => Promise<unknown>} [options.onControlRequest]
  * @param {(error: Error) => unknown} [options.onFailure]
  * @param {(executionId: string, stop: () => Promise<Record<string, any>>) => unknown} [options.onStarted]
@@ -556,7 +557,7 @@ export function createClaudeAccountQueries({
  */
 export async function createClaudeCodeProcess({
   command = "claude", execution = createLocalConversationExecution(), env,
-  workdir, onEvent, onControlRequest, onFailure = ignoreProcessFailure, onStarted = ignoreProcessStart, executionLimits, signal,
+  workdir, onEvent, onFrameRead, onControlRequest, onFailure = ignoreProcessFailure, onStarted = ignoreProcessStart, executionLimits, signal,
   commandWrapper, initializationTimeoutMs = 30_000, onInitializationProgress, maximumToolResultBytes, ...options
 }) {
   if (!env) throw new TypeError("createClaudeCodeProcess requires the application's environment, such as process.env.");
@@ -602,7 +603,7 @@ export async function createClaudeCodeProcess({
       }
       return onFailure(failure);
     };
-    client = createClaudeJsonClient({ stream, onEvent, onFailure: describeFailure,
+    client = createClaudeJsonClient({ stream, onEvent, onFrameRead, onFailure: describeFailure,
       onControlRequest(request, context) {
         if (request.subtype === "hook_callback" && commandWrapper && request.callback_id === "jskit-command-wrapper") {
           return nativeCommandHook(commandWrapper, request.input);

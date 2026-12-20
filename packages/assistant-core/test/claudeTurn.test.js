@@ -424,6 +424,84 @@ for (const lifecycle of [true, false]) test(`steering queues behind the running 
   assert.equal(interrupts, 0);
 });
 
+// Production, 20 Dec: a message sent while Claude worked was queued, read and answered by Claude Code, yet the host's
+// 30 s admission timer rejected it as uncertain on a busy machine; that ended the running turn and stopped its tools,
+// and nothing could continue the conversation. The window measures Claude, not the host: it starts once the prompt is
+// written, an acknowledgement counts as it arrives, and one uncertain steer never ends a running turn.
+async function steerWhileToolRuns({ timeoutMs, write = async () => {} }) {
+  const { turn, send, client } = fixture();
+  const first = claudeNativeMessageId("first");
+  const followUp = claudeNativeMessageId("follow-up");
+  client.send = async (_message, input) => {
+    if (input.messageId === first) return turn.receive({ type: "user", uuid: first });
+    return write(input);
+  };
+  await send();
+  await turn.receive({ type: "assistant", uuid: "tool-call", message: { id: "tool-api", stop_reason: "tool_use",
+    content: [{ type: "tool_use", id: "deploy", name: "Bash", input: { command: "eb deploy" } }] } });
+  await turn.prepareSteering();
+  let accepted = 0;
+  let outcome = "pending";
+  const steering = send("follow-up", { steer: true, timeoutMs, accept: async () => { accepted += 1; } })
+    .then(() => { outcome = "delivered"; }, error => { outcome = error; });
+  return { turn, followUp, steering, accepted: () => accepted, outcome: () => outcome };
+}
+
+test("a steer acknowledged after its window, while a tool runs, is delivered and never ends the turn", async () => {
+  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+  await delay(60);
+  assert.equal(f.outcome(), "pending", "An unanswered window marks the steer, it does not fail it");
+  assert.equal(f.turn.read().active, true, "The running turn and its tool go on");
+  assert.equal(f.turn.read().status, "inProgress");
+  // Claude had the message all along: it reads it when the tool returns.
+  await f.turn.receive({ type: "user", uuid: "tool-result", message: { content: [{ type: "tool_result", tool_use_id: "deploy", content: "Deployed" }] } });
+  await f.turn.receive({ type: "user", uuid: f.followUp });
+  await f.steering;
+  assert.equal(f.outcome(), "delivered");
+  assert.equal(f.accepted(), 1);
+  await f.turn.receive({ type: "assistant", uuid: "answer", message: { id: "answer-api", stop_reason: "end_turn",
+    content: [{ type: "text", text: "Deployed, and noted." }] } });
+  await f.turn.receive({ type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed, and noted." });
+  assert.deepEqual([f.turn.read().active, f.turn.read().status], [false, "completed"]);
+});
+
+test("a steer Claude never acknowledges stays uncertain on its own; the turn still finishes and settles", async () => {
+  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+  await delay(60);
+  assert.equal(f.outcome(), "pending");
+  await f.turn.receive({ type: "user", uuid: "tool-result", message: { content: [{ type: "tool_result", tool_use_id: "deploy", content: "Deployed" }] } });
+  await f.turn.receive({ type: "assistant", uuid: "answer", message: { id: "answer-api", stop_reason: "end_turn",
+    content: [{ type: "text", text: "Deployed." }] } });
+  await f.turn.receive({ type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed." });
+  await f.steering;
+  assert.deepEqual([f.turn.read().active, f.turn.read().status], [false, "completed"], "The turn completed, not interrupted");
+  assert.equal(f.outcome().code, "assistant_claude_admission_unknown");
+  assert.equal(f.outcome().delivery, "uncertain");
+  assert.equal(f.accepted(), 0);
+});
+
+test("the acknowledgement window starts once the prompt is written, so a slow write does not count", async () => {
+  let f;
+  f = await steerWhileToolRuns({ timeoutMs: 20, async write(input) {
+    await delay(60);
+    await f.turn.receive({ type: "command_lifecycle", command_uuid: input.messageId, state: "queued" });
+  } });
+  await f.steering;
+  assert.equal(f.outcome(), "delivered");
+});
+
+test("an acknowledgement counts as it arrives, even while its frame waits behind slower ones", async () => {
+  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+  const queued = { type: "command_lifecycle", command_uuid: f.followUp, state: "queued" };
+  // The client reads the frame at once; its processing waits behind earlier frames' store writes.
+  f.turn.notice(queued);
+  await delay(60);
+  assert.equal(f.outcome(), "pending");
+  await f.turn.receive(queued);
+  await f.steering;
+  assert.equal(f.outcome(), "delivered");
+});
+
 // One API message as Claude Code streams it: with --include-partial-messages its
 // text streams first, then one native frame per content block arrives before
 // that block's stop event, then the message's stop reason. Without partial

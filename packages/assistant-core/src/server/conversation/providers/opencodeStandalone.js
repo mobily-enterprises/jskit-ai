@@ -427,9 +427,12 @@ export async function openStandaloneOpenCodeConversation({
       const attempted = value?.failure ? value.failure.attempted : turn?.promptAttempted === true;
       if (attempted && !accepted && !(error.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 408)) {
         error.delivery = "uncertain";
-        turn?.abortController?.abort(error);
-        // Join the same owner's recovery before releasing its process target.
-        await facilities.runtime.monitors.get(binding.directory);
+        // An uncertain steer marks only itself; the running turn goes on (see openCodeSessionTurns).
+        if (!value?.failure?.steer) {
+          turn?.abortController?.abort(error);
+          // Join the same owner's recovery before releasing its process target.
+          await facilities.runtime.monitors.get(binding.directory);
+        }
       } else if (previousOwner) active.messageIds.set(id, previousOwner);
       else active.messageIds.delete(id);
       if (turn?.active && turn.observationError) error.cleanupFailed = true;

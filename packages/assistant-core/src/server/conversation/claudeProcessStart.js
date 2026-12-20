@@ -81,6 +81,8 @@ export function createClaudeProcessStart({
         }
         assertPreparing();
       },
+      // An acknowledgement counts when Claude sends it, not once the frames before it are stored.
+      onFrameRead: frame => entry.nativeTurn?.notice(frame),
       async onEvent(frame) {
         const pending = entry.goalToolStop;
         if (pending && pending.executionId === startedExecutionId && entry.process === pending.process &&
