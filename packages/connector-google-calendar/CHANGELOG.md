@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The calendar-cli pattern's script opens its database with the example's own `knexfile.js` configuration (`createKnexMigrationConfigFromApp`), so `DATABASE_URL`'s TLS settings are honoured and a setting JSKIT can't follow stops it, named. It handed the URL to mysql2, which ignored `sslmode` and `sslrootcert` with a warning and connected without TLS. `test/calendarCliPattern.test.js` runs it.
+
 - The calendar CLI pattern passes `appEnv: appEnvironment(process.env)` and its `.env.example` declares `APP_ENV=development`; writing an event is logged outside production (`APP_ENV`).
 - Creating, changing and cancelling an event are marked `sideEffect`, since they can invite or notify people: a test copy (`SIDE_EFFECTS` is not `live`) logs them instead of sending them.
 

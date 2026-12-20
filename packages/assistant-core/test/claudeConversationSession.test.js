@@ -322,6 +322,16 @@ async function fixture(t, options = {}) {
       let answer = { type: "assistant", uuid: frame.uuid + "-answer", message: { content: [{ type: "text", text: "Answer: " + text }] } };
       if (structuredResponse) answer.message.content[0].text = JSON.stringify(structuredResponse);
       if (text === "lost" || text === applicationEventBehavior?.lost) { record(answer); return; }
+      if (text === "unacknowledged") {
+        // Claude has the steer but never acknowledges it; once the test releases it, the running tool returns and the
+        // turn ends with its answer.
+        while (!existsSync(path.join(process.env.CLAUDE_CONFIG_DIR, "release-deploy"))) await new Promise(resolve => setTimeout(resolve, 5));
+        emit({ type: "user", uuid: "deploy-result", message: { content: [{ type: "tool_result", tool_use_id: "deploy", content: "Deployed" }] } });
+        const deployed = { type: "assistant", uuid: "deployed", message: { id: "deployed-api", stop_reason: "end_turn", content: [{ type: "text", text: "Deployed." }] } };
+        record(deployed); emit(deployed);
+        emit({ type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed." });
+        return;
+      }
       if (text.startsWith("/goal ")) {
         const condition = text.slice(6);
         record({ type: "attachment", timestamp: new Date().toISOString(),
@@ -346,6 +356,11 @@ async function fixture(t, options = {}) {
         record(use); emit(use);
       }
       if (text === "wait" || text === applicationEventBehavior?.wait) return;
+      if (text === "deploy") {
+        const use = { type: "assistant", uuid: frame.uuid + "-deploy", message: { id: frame.uuid + "-deploy", stop_reason: "tool_use",
+          content: [{ type: "tool_use", id: "deploy", name: "Bash", input: { command: "eb deploy" } }] } };
+        record(use); emit(use); return;
+      }
       if (text === "steering") {
         answer.message.content[0].text = "Initial progress";
         answer.message.id = frame.uuid + "-before";
@@ -541,8 +556,8 @@ test("lost Claude steering acknowledgement is recovered without another native s
   const f = await fixture(t, { limits: lostAcknowledgement });
   await f.conversation.send({ messageId: "before", text: "wait" });
   const input = { messageId: "lost-steering", text: "lost", steer: true };
-  // Claude has the steer but never acknowledges it. Its window passing marks only that message: the running turn
-  // goes on (20 Dec: one uncertain steer stopped the turn, its tools and its process).
+  // Claude has the steer but never acknowledges it. Its window passing marks only that message: the running turn, its
+  // tools and its process go on.
   let settled = false;
   const steering = f.conversation.send(input);
   steering.then(() => { settled = true; }, () => { settled = true; });
@@ -556,6 +571,27 @@ test("lost Claude steering acknowledgement is recovered without another native s
   assert.equal((await f.conversation.inspectDelivery({ messageId: input.messageId })).status, "accepted");
   assert.equal((await f.conversation.send(input)).duplicate, true);
   assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 2);
+});
+
+test("a steer Claude never acknowledges is reported uncertain while its turn completes normally on the same process", async t => {
+  const f = await fixture(t, { limits: lostAcknowledgement });
+  await f.conversation.send({ messageId: "deploy", text: "deploy" });
+  const input = { messageId: "unacknowledged", text: "unacknowledged", steer: true };
+  const steering = f.conversation.send(input);
+  steering.catch(() => {});
+  const read = async () => (await f.trace()).some(row => row.frame?.message?.content === input.text);
+  while (!await read()) await new Promise(resolve => setTimeout(resolve, 5));
+  // Claude has read the steer; its window passes while the tool runs, then the tool returns and the turn ends.
+  await new Promise(resolve => setTimeout(resolve, lostAcknowledgement.admissionTimeoutMs * 3));
+  await writeFile(path.join(f.directory, "claude", "release-deploy"), "");
+  await assert.rejects(steering, { delivery: "uncertain" });
+  const state = await f.conversation.wait();
+  assert.equal(state.conversationLog[0].metadata.runtime.status, "complete", state.error);
+  assert.equal(state.conversationLog[0].assistant.text, "Deployed.");
+  assert.equal(state.pendingRequest?.messageId, input.messageId, "Only the steer is uncertain");
+  await f.conversation.send({ messageId: "next", text: "Next" });
+  assert.equal((await f.conversation.wait()).conversationLog.at(-1).assistant.text, "Answer: Next");
+  assert.equal((await f.trace()).filter(row => row.args?.includes("--print")).length, 1, "Claude's process was never stopped");
 });
 
 test("native Send retries inspect the durable prompt receipt before duplicate handling or another dispatch", async t => {

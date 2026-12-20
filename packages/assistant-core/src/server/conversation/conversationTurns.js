@@ -36,7 +36,7 @@ const HISTORY_FILE_MESSAGES = 20;
  * @property {string} [nativeTurnId]
  * @property {Set<string>} nativeTurns The native turns this turn dispatched, or its native owner started after it.
  * @property {number | null} [dispatchedAfter] The storage revision before its first dispatch, when the storage keeps them.
- * @property {string} [steerError]
+ * @property {Map<string, string>} [steerErrors] Each steer whose delivery was left uncertain, by its message id, with its failure.
  */
 
 /** The checkpoint of a turn whose native owner keeps none: a bound or non-canonical one. */
@@ -308,7 +308,7 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
           request.admission.reject(reported);
           if (!request.accepted) active.requests.delete(request.input.messageId);
         }
-        if (error.delivery === "uncertain") active.steerError = error.message;
+        if (error.delivery === "uncertain") (active.steerErrors ||= new Map()).set(request.input.messageId, error.message);
       }
     };
 
@@ -487,7 +487,17 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       : problem?.status === "interrupted" ? "interrupted" : problem ? "failed" : initial.recovered?.status || "complete";
     const stop = !entry.executionFailure && (active.timedOut || status === "cancelled") ? stoppedBecause(active) : null;
     const stopped = stop?.stopped || null;
-    const error = entry.executionFailure?.message || (stop ? stop.error : problem?.message || active.steerError || initial.recovered?.error || "");
+    // An uncertain steer its engine recorded in the conversation after all (a late receipt, as Codex's) was delivered:
+    // it leaves no error on the turn. One whose record cannot be read stays uncertain.
+    let steerError = "";
+    if (!entry.executionFailure && !stop && !problem) {
+      for (const [messageId, message] of active.steerErrors || []) {
+        if (await reads.findSubmittedTurn(entry, messageId).catch(() => null)) continue;
+        steerError = message;
+        break;
+      }
+    }
+    const error = entry.executionFailure?.message || (stop ? stop.error : problem?.message || steerError || initial.recovered?.error || "");
     entry.saveProgress = async () => {
       if (entry.conversation) {
         if (applicationTools) await toolStorage.write(entry.id, async transaction => {

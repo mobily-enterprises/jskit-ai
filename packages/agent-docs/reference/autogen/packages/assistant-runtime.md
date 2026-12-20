@@ -69,6 +69,7 @@ Exports
 - `text(value)`
 Local functions
 - `draftAfterAcceptedSubmission(currentDraft, submittedDraft)`
+- `settleUncertain({ uncertain, inspect, unconfirmed }, words)`
 
 ### `src/client/composables/useAssistantConversation.js`
 Exports

@@ -1,6 +1,6 @@
 import { computed, effectScope, getCurrentInstance, getCurrentScope, inject, onScopeDispose, proxyRefs, ref, shallowRef, toValue, watch } from "vue";
 import { getClientAppConfig } from "@jskit-ai/kernel/client";
-import { retainAssistantConversation } from "@jskit-ai/assistant-core/client/conversation-delivery";
+import { draftWithRestoredMessage, retainAssistantConversation } from "@jskit-ai/assistant-core/client/conversation-delivery";
 import { createAssistantTextSubmission } from "@jskit-ai/assistant-core/client/conversation";
 import { assistantHttpClient, createAssistantApi } from "@jskit-ai/assistant-core/client";
 import { conversationTurnsFromMessages } from "@jskit-ai/assistant-core/shared/conversation";
@@ -424,6 +424,8 @@ function createConversationBinding({ conversationId, endpoint = "", surfaceId = 
       }
       onAccepted();
     }
+    const draftBefore = current.draft.value;
+    const clearsNow = !retry && clearDraft && !waitForAcceptance;
     if (!retry && clearDraft) {
       if (waitForAcceptance) {
         current.draftMessageId.value = messageId;
@@ -440,7 +442,7 @@ function createConversationBinding({ conversationId, endpoint = "", surfaceId = 
       if (!current.current.value || !isCurrent()) return false;
       if (receipt?.status === "not-sent" && receipt.messageId === messageId &&
           current.delivery.find(messageId)?.status === "failed") return dispatch();
-      if (receipt?.status !== "accepted") {
+      if (receipt?.status !== "accepted" || receipt.messageId !== messageId) {
         const error = current.error.value || t("jskit.assistant.runtime.delivery.notConfirmed");
         const pending = current.delivery.find(messageId);
         if (pending) pending.error = error;
@@ -449,7 +451,15 @@ function createConversationBinding({ conversationId, endpoint = "", surfaceId = 
       acknowledge();
       return { ...receipt, ok: true };
     });
-    return dispatch();
+    if (!clearsNow) return dispatch();
+    // A send stopped before anything was recorded (Send found an unconfirmed message's receipt still unknown) gives
+    // the composer its words back.
+    return Promise.resolve(dispatch()).then(result => {
+      if (result === false && current.current.value && isCurrent() && !current.delivery.find(messageId)) {
+        current.draft.value = draftWithRestoredMessage(draftBefore, current.draft.value);
+      }
+      return result;
+    });
   }
   // Stop's refusal goes to the shell's action feedback, as a refused command's does, where no read of the
   // conversation takes it away. A Stop that went through takes back the refusal an earlier one showed.

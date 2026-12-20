@@ -51,7 +51,9 @@ authenticated user and check membership/operation permissions there.
 The script imports `parseIntegrationConfiguration`, `createConnectionService`,
 `createEnvironmentReferenceResolver`, `createCredentialProtection`,
 `createKnexConnectionStore` and `googleCalendarProvider`. `knexfile.js` uses
-`createKnexMigrationConfigFromApp` with the selected MySQL dialect.
+`createKnexMigrationConfigFromApp` with the selected MySQL dialect, and the
+script opens its database with the same configuration, so `DATABASE_URL` (its
+TLS settings included) or the `DB_*` values are read as the runtime reads them.
 
 ## Example files
 
@@ -114,6 +116,6 @@ with a setter after construction, or keep a module-level registry.
 
 ## Packaged source
 
-- Owner: `@jskit-ai/connector-google-calendar@0.2.104`
+- Owner: `@jskit-ai/connector-google-calendar@0.2.105`
 - [Browse PATTERN.md](https://github.com/mobily-enterprises/jskit-ai/blob/main/packages/connector-google-calendar/patterns/calendar-cli/PATTERN.md)
 - [Browse the complete example tree](https://github.com/mobily-enterprises/jskit-ai/tree/main/packages/connector-google-calendar/patterns/calendar-cli/example)

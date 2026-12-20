@@ -567,8 +567,7 @@ test("lost OpenCode steering acknowledgement retains a recoverable receipt witho
   const f = await fixture(t, { limits: lostAdmission });
   await f.conversation.send({ messageId: "before", text: "wait" });
   const steering = { messageId: "lost-steering", text: "lost", steer: true };
-  // Only that message is uncertain: the running turn goes on, and nothing aborts it (20 Dec: one uncertain steer
-  // stopped a running turn and its tools).
+  // Only that message is uncertain: the running turn and its tools go on, and nothing aborts it.
   await assert.rejects(f.conversation.send(steering), { delivery: "uncertain" });
   assert.equal((await f.conversation.read()).status, "working");
   assert.equal((await f.trace()).some(row => row.url?.endsWith("/abort")), false);

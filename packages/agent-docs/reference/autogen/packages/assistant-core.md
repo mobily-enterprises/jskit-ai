@@ -373,9 +373,10 @@ Local functions
 
 ### `src/server/conversation/claudeAdmissionWindows.js`
 Exports
+- `acknowledgedPrompt(frame)`
 - `createClaudeAdmissionWindows({ admissions, inFlight, waitingSteers, publish })`
 Local functions
-- `uncertainDelivery()`
+- `uncertainDelivery(steer)`
 
 ### `src/server/conversation/claudeAssistantRoles.js`
 Exports

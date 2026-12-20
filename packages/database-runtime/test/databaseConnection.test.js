@@ -147,6 +147,8 @@ test("each server's pool keeps DB_POOL_MIN to DB_POOL_MAX connections, by defaul
 // pair of settings it can't follow, stops the start, named, instead of being dropped.
 const CA_FILE = fileURLToPath(new URL("./support/tls/ca.pem", import.meta.url));
 const CA_TEXT = (await import("node:fs")).readFileSync(CA_FILE, "utf8");
+// An empty file, as a mounted secret that was never filled leaves.
+const EMPTY_FILE = fileURLToPath(new URL("./support/tls/empty.pem", import.meta.url));
 
 function sslOf(env, client) {
   return resolveKnexConnectionFromEnvironment({ PGSSLMODE: "", ...env }, { client }).ssl;
@@ -160,9 +162,19 @@ test("the database URL's TLS settings become the driver's TLS option, with libpq
   const verifyCa = sslOf({ DATABASE_URL: `${pg}?sslmode=verify-ca&sslrootcert=${CA_FILE}` }, "pg");
   assert.deepEqual([verifyCa.ca, verifyCa.rejectUnauthorized, verifyCa.checkServerIdentity()], [CA_TEXT, true, undefined],
     "verify-ca checks the CA, not the host name");
-  assert.deepEqual(sslOf({ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=${CA_FILE}` }, "pg"), { ca: CA_TEXT, rejectUnauthorized: true });
-  assert.deepEqual(sslOf({ DATABASE_URL: `${pg}?sslmode=verify-full` }, "pg"), { rejectUnauthorized: true },
-    "without a CA file, Node's CA store checks the certificate");
+  const verifyFull = sslOf({ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=${CA_FILE}` }, "pg");
+  assert.deepEqual([verifyFull.ca, verifyFull.rejectUnauthorized], [CA_TEXT, true]);
+  const withoutCa = sslOf({ DATABASE_URL: `${pg}?sslmode=verify-full` }, "pg");
+  assert.deepEqual([withoutCa.ca, withoutCa.rejectUnauthorized], [undefined, true], "without a CA file, Node's CA store checks the certificate");
+
+  // verify-full checks the host the connection reaches: node-postgres alone checks an IP address host against
+  // "localhost", so Node's TLS is given the host (databaseTls.postgres.test.js connects so), as a plain value that a
+  // test run's settings file keeps.
+  const hostOf = (host, env = {}) => sslOf({ DATABASE_URL: `postgresql://user:pass@${host}:5432/app?sslmode=verify-full`, ...env }, "pg").host;
+  assert.equal(hostOf("10.1.2.3"), "10.1.2.3");
+  assert.equal(hostOf("db.example"), "db.example");
+  assert.equal(hostOf("db.url", { DB_HOST: "db.override" }), "db.override", "DB_HOST, the host reached, is the one checked");
+  assert.equal(JSON.parse(JSON.stringify(verifyFull)).host, "db.example");
   assert.equal(typeof sslOf({ DATABASE_URL: `${pg}?sslmode=require&sslrootcert=${CA_FILE}` }, "pg").checkServerIdentity, "function",
     "require with a CA file checks the CA, as libpq does");
 
@@ -203,10 +215,25 @@ test("a database setting JSKIT can't follow stops the start, named, instead of b
     [{ DB_HOST: "h", DB_NAME: "app", DB_USER: "user", DB_SSLMODE: "on" }, "pg", /DB_SSLMODE is "on"; it must be one of/u],
     [{ DATABASE_URL: `${pg}?sslrootcert=${CA_FILE}` }, "pg", /a TLS CA file \(sslrootcert or DB_SSLROOTCERT\) is named, but no TLS mode/iu],
     [{ DATABASE_URL: `${pg}?sslmode=disable&sslrootcert=${CA_FILE}` }, "pg", /TLS mode is disable, but a TLS CA file/u],
-    [{ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=/no/such/ca.pem` }, "pg", /The database TLS CA file "\/no\/such\/ca\.pem" can't be read/u]
+    [{ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=/no/such/ca.pem` }, "pg", /The database TLS CA file "\/no\/such\/ca\.pem" can't be read/u],
+    [{ DATABASE_URL: "mysql://user:pass@10.1.2.3:3306/app?sslmode=verify-full" }, "mysql2",
+      /verify-full can't check the certificate of a MySQL or MariaDB server reached by its IP address \(10\.1\.2\.3\)/u],
+    [{ DATABASE_URL: `${mysql}?ssl-mode=VERIFY_IDENTITY`, DB_HOST: "127.0.0.1" }, "mysql2", /reached by its IP address \(127\.0\.0\.1\)/u],
+    [{ DATABASE_URL: `${pg}?sslmode=require#verify` }, "pg", /DATABASE_URL has a fragment \(#\.\.\.\), which JSKIT does not read/u],
+    [{ DATABASE_URL: `${pg}?sslmode=require&sslrootcert=` }, "pg", /gives the parameter "sslrootcert" no value/u],
+    [{ DATABASE_URL: `${mysql}?ssl-ca=` }, "mysql2", /gives the parameter "ssl-ca" no value/u],
+    [{ PGSSLMODE: "allow", DB_HOST: "h", DB_NAME: "app", DB_USER: "user" }, "pg", /PGSSLMODE is "allow", which node-postgres does not read: it would connect without TLS/u],
+    [{ PGSSLMODE: "verify_full", DATABASE_URL: pg }, "pg", /PGSSLMODE is "verify_full", which node-postgres does not read/u],
+    [{ DATABASE_URL: `${pg}?sslmode=verify-full&sslrootcert=${EMPTY_FILE}` }, "pg", /holds no certificate/u]
   ]) {
     assert.throws(() => resolveKnexConnectionFromEnvironment({ PGSSLMODE: "", ...env }, { client }), refusal, JSON.stringify(env));
   }
+  // A password with an unencoded "?" puts part of it where a parameter name or value goes: the refusal never shows it.
+  for (const url of ["postgres://admin:12?hunter2@db/app", "postgres://admin:12?sslmode=hunter2@db/app"]) {
+    assert.throws(() => resolveKnexConnectionFromEnvironment({ PGSSLMODE: "", DATABASE_URL: url }, { client: "pg" }),
+      (error) => /JSKIT does not show/u.test(error.message) && !error.message.includes("hunter2"), url);
+  }
+  assert.deepEqual(sslOf({ DATABASE_URL: pg, PGSSLMODE: "prefer" }, "pg"), undefined, "a PGSSLMODE node-postgres reads is its own");
   assert.throws(() => resolveDatabaseClientFromEnvironment({ DATABASE_URL: `${pg}?connect_timeout=5` }),
     /has the parameter "connect_timeout"/u, "every reader of DATABASE_URL refuses it");
 });

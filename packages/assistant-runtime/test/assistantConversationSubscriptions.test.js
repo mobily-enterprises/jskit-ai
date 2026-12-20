@@ -893,11 +893,38 @@ test("a subscriber check that fails mid-reply ends the subscription, and the pag
   f.fetches[0].finish();
   await f.conversations.get(f.ids[2]).wait();
   t.mock.timers.reset();
-  // The outage passes; the page, which subscribed again (and retried while it lasted), reads the finished reply.
+  // While the outage lasts, the page's subscription again fails (500), and the page retries it.
+  await until(f.changes, () => view.errors.some(error => error.statusCode === 500));
+  // The outage passes; the retry reads the finished reply.
   f.failing.delete(f.ids[2]);
   await until(f.changes, () => view.states.at(-1)?.conversationLog?.some(turn =>
     turn.messages?.some(message => message.text?.includes("After the outage."))));
   assert.deepEqual(view.errors.filter(error => error.statusCode === 403), []);
+});
+
+// The socket owner releases a subscription once its end is sent, whether or not its page hears it: this client never
+// subscribes again, and nothing more is sent for that subscription.
+test("the socket owner releases a subscription the conversation ended, even when its client ignores the end", { timeout: 20_000 }, async t => {
+  const f = await fixture(t, { diagnostics: true });
+  const socket = await f.connect();
+  const id = f.ids[3];
+  const subscriptionId = "ignores-its-end";
+  const response = await requestSubscription(socket, { subscriptionId, conversationId: id, targetSurfaceId: "home", hostSurfaceId: "home" });
+  assert.equal(response.ok, true);
+  assert.equal(f.active(), 1);
+  const sentTo = () => f.published.filter(event => event.realtime?.payload?.subscriptionId === subscriptionId)
+    .map(event => event.realtime.payload.event.type);
+  f.failing.add(id);
+  await f.conversations.get(id).send({ messageId: "ends-its-subscription", text: "Answer me" });
+  await until(f.changes, () => f.subscriptionTimings.some(record => record.stage === "released"));
+  assert.deepEqual(f.subscriptionTimings.filter(record => record.stage === "released").map(record => record.reason), ["ended"]);
+  assert.equal(f.active(), 0, "the conversation observer is detached");
+  f.failing.delete(id);
+  await until(f.changes, () => f.fetches.length === 1);
+  f.fetches[0].text("Nobody hears this.");
+  f.fetches[0].finish();
+  await f.conversations.get(id).wait();
+  assert.deepEqual(sentTo(), ["subscription-ended"], "nothing follows the end");
 });
 
 test("removing the integration releases every observer and callback while the shared socket stays available", { timeout: 20_000 }, async t => {
@@ -1180,9 +1207,10 @@ test("a retried resubscribe keeps the loaded history its caller preserved", t =>
 
 // The server ends a subscription whose per-event check failed, and says so with a last `subscription-ended` event. The
 // page repairs itself: it subscribes again on the same socket and reads the chat, keeping its loaded history; a refusal
-// (401 or 403) is shown, never retried.
+// (401 or 403) is shown, never retried. Repairs back off: a check that fails on every event (a flapping database) must
+// not cost a subscription and a chat read per event.
 test("a subscription the server ends subscribes again by itself; one it ends as a refusal shows the error", t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const socket = new EventEmitter();
   socket.connected = true;
   const requests = [], publications = [], errors = [], unsubscribed = [];
@@ -1201,16 +1229,40 @@ test("a subscription the server ends subscribes again by itself; one it ends as 
     streamEpoch, streamRevision: 1, event: { conversationId: "chat", type: "subscription-ended", code, status } });
 
   ended("first", 500, "assistant_subscription_check_failed");
-  assert.equal(requests.length, 2, "the ended subscription subscribes again at once");
+  t.mock.timers.tick(999);
+  assert.equal(requests.length, 1, "the ended subscription waits a second before it subscribes again");
+  t.mock.timers.tick(1);
+  assert.equal(requests.length, 2);
   assert.deepEqual(requests[1].input, requests[0].input);
   requests[1].acknowledge(null, { ok: true, streamEpoch: "second", state });
   assert.deepEqual(publications, [{ initial: true, canonical: true }, { initial: false, canonical: false }],
     "the repaired chat keeps its loaded history");
   assert.equal(errors.length, 0);
 
-  ended("second", 403, "conversation_forbidden");
+  // Each end that follows within a minute waits twice as long, though the subscription between them succeeded.
+  ended("second", 500, "assistant_subscription_check_failed");
+  t.mock.timers.tick(1_999);
+  assert.equal(requests.length, 2, "a second end waits two seconds");
+  t.mock.timers.tick(1);
+  assert.equal(requests.length, 3);
+  requests[2].acknowledge(null, { ok: true, streamEpoch: "third", state });
+  ended("third", 500, "assistant_subscription_check_failed");
+  t.mock.timers.tick(3_999);
+  assert.equal(requests.length, 3, "a third end waits four seconds");
+  t.mock.timers.tick(1);
+  assert.equal(requests.length, 4);
+  requests[3].acknowledge(null, { ok: true, streamEpoch: "fourth", state });
+
+  // An end a minute after the one before it starts again at one second.
   t.mock.timers.tick(60_000);
-  assert.equal(requests.length, 2, "a refusal never subscribes again");
+  ended("fourth", 500, "assistant_subscription_check_failed");
+  t.mock.timers.tick(1_000);
+  assert.equal(requests.length, 5, "a subscription that lasted a minute repairs after a second again");
+  requests[4].acknowledge(null, { ok: true, streamEpoch: "fifth", state });
+
+  ended("fifth", 403, "conversation_forbidden");
+  t.mock.timers.tick(60_000);
+  assert.equal(requests.length, 5, "a refusal never subscribes again");
   assert.equal(errors.at(-1).statusCode, 403);
   assert.equal(errors.at(-1).code, "conversation_forbidden");
   assert.deepEqual(unsubscribed.at(-1), { subscriptionId });

@@ -81,7 +81,8 @@ async function main() {
   }
   const context = { applicationId: process.env.CONNECTOR_APPLICATION_ID, subjectId: process.env.CONNECTOR_SUBJECT_ID };
   const protection = createCredentialProtection({ keys: { current: Buffer.from(process.env.CONNECTOR_STORAGE_KEY, "base64") }, activeKeyId: "current" });
-  const knex = createKnex({ client: "mysql2", connection: process.env.DATABASE_URL });
+  // The app's own database settings (knexfile.js): DATABASE_URL, its TLS settings included, or DB_*, as the runtime reads them.
+  const knex = createKnex((await import("../knexfile.js")).default);
   try {
     const service = createConnectionService({
       configuration, providers: [googleCalendarProvider],

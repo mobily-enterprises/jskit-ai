@@ -52,7 +52,9 @@ authenticated user and check membership/operation permissions there.
 The script imports `parseIntegrationConfiguration`, `createConnectionService`,
 `createEnvironmentReferenceResolver`, `createCredentialProtection`,
 `createKnexConnectionStore` and `googleCalendarProvider`. `knexfile.js` uses
-`createKnexMigrationConfigFromApp` with the selected MySQL dialect.
+`createKnexMigrationConfigFromApp` with the selected MySQL dialect, and the
+script opens its database with the same configuration, so `DATABASE_URL` (its
+TLS settings included) or the `DB_*` values are read as the runtime reads them.
 
 ## Example files
 

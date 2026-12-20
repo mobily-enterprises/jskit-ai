@@ -55,6 +55,20 @@ the next phase; late observers are detached without affecting a replacement or
 stopping model work. Reload still performs fresh authorization, and reads already
 in flight remain unable to acknowledge into a replacement view.
 
+Each event re-checks its subscriber. A failed check ends the subscription once,
+logged, with a last `subscription-ended` event: a refusal (401 or 403) is shown
+and never retried, and any other end subscribes again with a backoff, keeping
+the loaded history.
+
+A message whose delivery is unconfirmed holds Send while a turn runs. Once none
+runs, Send settles it from its receipt, which counts only for the message it
+names: delivered is never sent twice, not sent is sent once as itself, and one
+still unknown stops only a send that repeats it (or any send while the server
+holds it unconfirmed), saying why while Send stays offered to check again. A
+steer whose acknowledgement window passes is only marked uncertain: its turn,
+tools and native process go on, a late acknowledgement delivers it, and it is
+retired as uncertain only when its turn settles without one.
+
 The existing native changeover owner can bound quoted history by UTF-8 JSON
 bytes, selecting all messages when a finite budget replaces its initial message
 window. Initial and returning catch-up drop complete oldest rows to fit without

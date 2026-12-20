@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeDatabaseClient } from "./databaseClient.js";
 
@@ -34,6 +35,9 @@ function parseDatabaseUrl(databaseUrl, { context = "DATABASE_URL", allowEmpty = 
   } catch {
     throw new Error(`${context} must be a valid absolute URL.`);
   }
+  if (parsed.hash) {
+    throw new Error(`${context} has a fragment (#...), which JSKIT does not read: remove it, or write a # in the password as %23.`);
+  }
 
   const databaseName = normalizeText(decodeURIComponent(String(parsed.pathname || "").replace(/^\/+/, "")));
   const user = normalizeText(decodeURIComponent(parsed.username || ""));
@@ -63,7 +67,18 @@ const MYSQL_TLS_MODES = Object.freeze({
   VERIFY_CA: "verify-ca",
   VERIFY_IDENTITY: "verify-full"
 });
+// The PGSSLMODE values node-postgres reads itself; any other (allow, or a misspelt mode) it takes for no TLS.
+const PG_SSL_MODES = Object.freeze(["disable", "prefer", "require", "verify-ca", "verify-full", "no-verify"]);
 const MYSQL_PROTOCOLS = new Set(["mysql:", "mysql2:", "mariadb:"]);
+
+/**
+ * A URL parameter's name or value as a refusal may show it: quoted when it is a plain word, and otherwise not shown,
+ * since in a URL whose password holds an unencoded "?" or "#" it is part of the password.
+ * @param {string} text
+ */
+function shown(text) {
+  return /^[\w.-]{1,64}$/u.test(text) ? `"${text}"` : "a text JSKIT does not show (it may hold part of the password: percent-encode the password)";
+}
 
 /**
  * A TLS mode one setting names, checked: one of TLS_MODES.
@@ -75,7 +90,7 @@ function tlsMode(value, setting) {
     return value;
   }
   throw new Error(
-    `${setting} is "${value}"; it must be one of ${TLS_MODES.join(", ")}. ` +
+    `${setting} is ${shown(value)}; it must be one of ${TLS_MODES.join(", ")}. ` +
       "(allow and prefer fall back to a connection without TLS, so JSKIT does not accept them.)"
   );
 }
@@ -96,12 +111,15 @@ function urlTlsSettings(parameters, protocol, context) {
   for (const [name, value] of parameters) {
     if (!accepted.includes(name)) {
       throw new Error(
-        `${context} has the parameter "${name}", which JSKIT does not read. It reads only ${accepted.join(", ")}; ` +
+        `${context} has the parameter ${shown(name)}, which JSKIT does not read. It reads only ${accepted.join(", ")}; ` +
           "set the connection's other settings with DB_* variables, or remove the parameter."
       );
     }
     if (given.has(name)) {
       throw new Error(`${context} gives the parameter "${name}" more than once; give it once.`);
+    }
+    if (!normalizeText(value)) {
+      throw new Error(`${context} gives the parameter "${name}" no value; give it one, or remove it.`);
     }
     given.set(name, normalizeText(value));
   }
@@ -116,7 +134,7 @@ function urlTlsSettings(parameters, protocol, context) {
     mode = MYSQL_TLS_MODES[value.toUpperCase()] || "";
     if (!mode) {
       throw new Error(
-        `${context}'s ssl-mode is "${value}"; it must be one of ${Object.keys(MYSQL_TLS_MODES).join(", ")}. ` +
+        `${context}'s ssl-mode is ${shown(value)}; it must be one of ${Object.keys(MYSQL_TLS_MODES).join(", ")}. ` +
           "(PREFERRED falls back to a connection without TLS, so JSKIT does not accept it.)"
       );
     }
@@ -162,6 +180,12 @@ function resolveTlsSettings(source, parsedUrl, client) {
     ["DB_SSLROOTCERT", normalizeText(source.DB_SSLROOTCERT)]
   ]);
   const driverMode = normalizeText(source.PGSSLMODE ?? process.env.PGSSLMODE);
+  if (client === "pg" && driverMode && !PG_SSL_MODES.includes(driverMode)) {
+    throw new Error(
+      `PGSSLMODE is ${shown(driverMode)}, which node-postgres does not read: it would connect without TLS. ` +
+        `node-postgres reads ${PG_SSL_MODES.join(", ")}; or name the mode in DATABASE_URL (sslmode) or DB_SSLMODE.`
+    );
+  }
   if (client === "pg" && mode && driverMode && driverMode !== mode) {
     throw new Error(
       `The database TLS mode is "${mode}", but PGSSLMODE is "${driverMode}". Set it in one place: ` +
@@ -183,10 +207,13 @@ function resolveTlsSettings(source, parsedUrl, client) {
 /**
  * The driver's TLS option for the connection's TLS settings: node-postgres's `ssl` and mysql2's `ssl`, both handed
  * to Node's TLS. Without a CA file the certificate is checked against Node's CA store (NODE_EXTRA_CA_CERTS adds to it).
+ * verify-full checks the certificate names `host`, the host the connection reaches. Both drivers leave Node to check
+ * an IP address host against "localhost": node-postgres is given the host, and mysql2, which takes none, refuses one.
  * @param {{ mode: string, ca: string }} tls
  * @param {string} client
+ * @param {string} host
  */
-function driverTlsOption(tls, client) {
+function driverTlsOption(tls, client, host) {
   if (client !== "pg" && client !== "mysql2") {
     throw new Error(`Database TLS settings apply to PostgreSQL, MySQL and MariaDB, not to the "${client || "unknown"}" client.`);
   }
@@ -196,6 +223,14 @@ function driverTlsOption(tls, client) {
   if (tls.mode === "require") {
     return { rejectUnauthorized: false };
   }
+  const checksHost = tls.mode === "verify-full";
+  if (checksHost && client === "mysql2" && isIP(host)) {
+    throw new Error(
+      `The database TLS mode verify-full can't check the certificate of a MySQL or MariaDB server reached by its IP ` +
+        `address (${host}): the mysql2 driver checks an address against "localhost". Connect by the host name the ` +
+        "certificate names, or use verify-ca."
+    );
+  }
   let ca;
   if (tls.ca) {
     try {
@@ -203,12 +238,21 @@ function driverTlsOption(tls, client) {
     } catch (error) {
       throw new Error(`The database TLS CA file "${tls.ca}" can't be read: ${error.message}`);
     }
+    // An empty file would leave Node's own CA store checking the certificate, not the CA named.
+    if (!ca.includes("-----BEGIN CERTIFICATE-----")) {
+      throw new Error(`The database TLS CA file "${tls.ca}" holds no certificate (PEM, "-----BEGIN CERTIFICATE-----").`);
+    }
   }
-  const checksHost = tls.mode === "verify-full";
+  // node-postgres hands its ssl option to Node's TLS, which checks the name `host` gives (a plain value, so the option
+  // keeps it written to a test run's settings file).
+  let hostCheck = { verifyIdentity: checksHost };
+  if (client === "pg") {
+    hostCheck = checksHost ? { host } : { checkServerIdentity: () => undefined };
+  }
   return {
     ...(ca ? { ca } : {}),
     rejectUnauthorized: true,
-    ...(client === "mysql2" ? { verifyIdentity: checksHost } : checksHost ? {} : { checkServerIdentity: () => undefined })
+    ...hostCheck
   };
 }
 
@@ -288,14 +332,12 @@ function resolveKnexConnectionFromEnvironment(
     : resolveDatabaseClientFromEnvironment(env, { allowEmpty: true });
   const source = env && typeof env === "object" ? env : {};
   const tls = resolveTlsSettings(source, parseDatabaseUrl(source.DATABASE_URL, { allowEmpty: true }), resolvedClient);
-  const connection = {
-    ...resolveDatabaseConnectionFromEnvironment(env, {
-      defaultHost,
-      defaultPort,
-      context
-    }),
-    ...(tls ? { ssl: driverTlsOption(tls, resolvedClient) } : {})
-  };
+  const reached = resolveDatabaseConnectionFromEnvironment(env, {
+    defaultHost,
+    defaultPort,
+    context
+  });
+  const connection = tls ? { ...reached, ssl: driverTlsOption(tls, resolvedClient, reached.host) } : reached;
 
   if (resolvedClient === "mysql2") {
     return {

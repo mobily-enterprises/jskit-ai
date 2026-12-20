@@ -97,24 +97,39 @@ function createConversationEvents({ authorize, isClosed, storage, streams, compl
   }
 
   /**
-   * A subscription whose check failed ends, never silently: the server logs who, which conversation and why, and the
-   * subscriber hears a last event, `subscription-ended` with the refusal's code and status (403 when the identity may
-   * no longer see the conversation, 500 for a check that failed), so its page subscribes again or shows the refusal.
+   * Hands one event to a subscriber. Presentation failures cannot interrupt persistence or provider work.
+   * @param {{ listener: (event: object) => unknown }} subscription
+   * @param {object} event
+   */
+  function hear(subscription, event) {
+    try { Promise.resolve(subscription.listener(event)).catch(() => {}); }
+    catch { /* A failed observer does not own the conversation. */ }
+  }
+
+  /**
+   * A subscription whose check failed ends, once and never silently: the server logs who, which conversation and why,
+   * and the subscriber hears a last event, `subscription-ended` with the refusal's code and status (403 when the
+   * identity may no longer see the conversation, 409 when the conversation closed, 500 for a check that failed), so its
+   * page subscribes again or shows the refusal. A conversation that closed (the runtime closing, or its entry retired)
+   * is a normal shutdown, logged as information; anything else is a warning.
    * @param {ConversationEntry} entry
-   * @param {{ context: object, listener: (event: object) => unknown }} subscription
+   * @param {{ context: object, listener: (event: object) => unknown, ended?: boolean }} subscription
    * @param {any} error
    */
   function endSubscription(entry, subscription, error) {
+    // Two events checked at once can both fail for one subscription; it ends once.
+    if (subscription.ended) return;
+    subscription.ended = true;
     entry.listeners.delete(subscription);
     const status = resolveApiErrorStatus(error);
     const code = status < 500 && error?.code ? String(error.code) : "assistant_subscription_check_failed";
+    const closed = code === "conversation_handle_closed";
     try {
-      logger.warn({ event: "assistant.conversation.subscription.ended", conversationId: entry.id,
+      logger[closed ? "info" : "warn"]({ event: "assistant.conversation.subscription.ended", conversationId: entry.id,
         actorId: resolveActor(subscription.context)?.id ?? null, code, status, err: loggableError(error) },
-      "A conversation subscription ended: its subscriber's check failed.");
+      closed ? "A conversation subscription ended: its conversation closed." : "A conversation subscription ended: its subscriber's check failed.");
     } catch { /* Logging never changes delivery. */ }
-    try { Promise.resolve(subscription.listener({ conversationId: entry.id, type: "subscription-ended", code, status })).catch(() => {}); }
-    catch { /* A failed observer does not own the conversation. */ }
+    hear(subscription, { conversationId: entry.id, type: "subscription-ended", code, status });
   }
 
   /**
@@ -159,9 +174,7 @@ function createConversationEvents({ authorize, isClosed, storage, streams, compl
         return;
       }
       if (isCurrent && !isCurrent()) return;
-      // Presentation failures cannot interrupt persistence or provider work.
-      try { Promise.resolve(subscription.listener(structuredClone({ conversationId: entry.id, ...payload }))).catch(() => {}); }
-      catch { /* A failed observer does not own the conversation. */ }
+      hear(subscription, structuredClone({ conversationId: entry.id, ...payload }));
     }));
   }
 

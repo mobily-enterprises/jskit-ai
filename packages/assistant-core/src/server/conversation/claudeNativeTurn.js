@@ -1,5 +1,5 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
-import { createClaudeAdmissionWindows } from "./claudeAdmissionWindows.js";
+import { acknowledgedPrompt, createClaudeAdmissionWindows } from "./claudeAdmissionWindows.js";
 import { claudeMessageBlocks } from "./claudeHistory.js";
 import { createClaudeAssistantRoles } from "./claudeAssistantRoles.js";
 import { createClaudeBackgroundTasks } from "./claudeBackgroundTasks.js";
@@ -138,7 +138,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
   // Steers written into a running loop that Claude has not begun reading. Claude
   // Code reads queued input only when the running tool call returns.
   const waitingSteers = new Set();
-  const windows = createClaudeAdmissionWindows({ admissions, inFlight, waitingSteers, publish: event => publish(event) });
+  const windows = createClaudeAdmissionWindows({ admissions, inFlight, waitingSteers, publish });
   const compactionNotes = createClaudeCompactionNotes({ afterCompaction, logger, conversationId, client: () => process?.getProcess()?.client,
     holds, prepareSteering, send, inFlight, admissions });
   const assistantText = createClaudeAssistantRoles({ roles: assistantRoles, pending: pendingAssistantMessages, started: startedInputs, messages, publishMessage });
@@ -396,7 +396,8 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     }
     if (frame.type === "command_lifecycle" || frame.type === "user") {
       const uuid = frame.type === "user" ? frame.uuid : frame.command_uuid;
-      windows.reclaim(uuid);
+      const acknowledges = Boolean(acknowledgedPrompt(frame)); // Only it settles an admission or reclaims a late steer.
+      if (acknowledges) windows.reclaim(uuid);
       if (frame.type === "user" && !inFlight.has(uuid) && !admissions.has(uuid)) return;
       // Native notifications have their own lifecycle UUIDs, including work
       // folded into this input. They must not steal its receipt/result owner.
@@ -411,7 +412,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
         inFlight.delete(uuid);
         startedInputs.delete(uuid);
       }
-      if (frame.state === "queued" || frame.type === "user") {
+      if (acknowledges) {
         const pending = admissions.get(uuid);
         if (pending) {
           // Once acknowledged, storage owns the admission decision. Its write
@@ -578,7 +579,7 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
     epoch++;
     stopped = !processLives;
     invalidateFinalAssistantResult();
-    for (const pending of admissions.values()) pending.reject(claudeTurnFailure(reason));
+    for (const pending of admissions.values()) pending.reject(pending.uncertain || claudeTurnFailure(reason));
     admissions.clear();
     inFlight.clear();
     startedInputs.clear();
@@ -663,7 +664,6 @@ export function createClaudeConversationTurn({ conversationId, onEvent, process,
       clearTimeout(pending.timer);
     }
   }
-
 
   async function prepareSteering() {
     if (!active || cancelling) {

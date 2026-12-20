@@ -16,8 +16,11 @@ test("the runtime's PostgreSQL connections follow DATABASE_URL's TLS settings ag
   skip: SKIP
 }, async (context) => {
   const { DB_HOST, DB_PORT, DB_USER, DB_PASSWORD } = process.env;
-  const proxy = await startTlsOnlyDatabaseProxy(context, "postgres", { host: DB_HOST, port: Number(DB_PORT) || 5432 });
-  const address = `${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD || "")}@127.0.0.1:${proxy.port}/${TEST_DB_NAME}`;
+  const target = { host: DB_HOST, port: Number(DB_PORT) || 5432 };
+  const credentials = `${encodeURIComponent(DB_USER)}:${encodeURIComponent(DB_PASSWORD || "")}`;
+  // Its certificate names localhost, the host the runtime reaches it by.
+  const proxy = await startTlsOnlyDatabaseProxy(context, "postgres", target);
+  const address = `${credentials}@localhost:${proxy.port}/${TEST_DB_NAME}`;
 
   /** One query on the runtime's own connection to the TLS-only database, with `env` as the whole environment. */
   async function query(env) {
@@ -48,4 +51,19 @@ test("the runtime's PostgreSQL connections follow DATABASE_URL's TLS settings ag
   await assert.rejects(query({ DATABASE_URL: `postgresql://${address}?sslmode=disable` }),
     /accepts only TLS connections/u, "the database refuses a connection without TLS");
   assert.equal(proxy.stats.refused, 1);
+
+  // verify-full checks the host the runtime reaches, an address included (node-postgres alone checks an address
+  // against "localhost"): the localhost certificate is refused at 127.0.0.1, and the 127.0.0.1 one taken there.
+  const byAddress = await startTlsOnlyDatabaseProxy(context, "postgres", target, { host: "127.0.0.1" });
+  await assert.rejects(query({
+    DATABASE_URL: `postgresql://${credentials}@127.0.0.1:${byAddress.port}/${TEST_DB_NAME}?sslmode=verify-full&sslrootcert=${TEST_CA}`
+  }), /does not match certificate's altnames/u, "a certificate for localhost does not pass for 127.0.0.1");
+  const atAddress = await startTlsOnlyDatabaseProxy(context, "postgres", target, { certificate: "loopback-ip", host: "127.0.0.1" });
+  const addressed = `${credentials}@127.0.0.1:${atAddress.port}/${TEST_DB_NAME}`;
+  assert.equal(await query({ DATABASE_URL: `postgresql://${addressed}?sslmode=verify-full&sslrootcert=${TEST_CA}` }), 1);
+  // And a certificate the CA signed for another host: verify-ca takes it, verify-full refuses it for localhost.
+  const elsewhere = `${credentials}@localhost:${atAddress.port}/${TEST_DB_NAME}`;
+  await assert.rejects(query({ DATABASE_URL: `postgresql://${elsewhere}?sslmode=verify-full&sslrootcert=${TEST_CA}` }),
+    /does not match certificate's altnames/u, "verify-full checks the host name");
+  assert.equal(await query({ DATABASE_URL: `postgresql://${elsewhere}?sslmode=verify-ca&sslrootcert=${TEST_CA}` }), 1);
 });

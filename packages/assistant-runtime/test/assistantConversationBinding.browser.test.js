@@ -1050,8 +1050,8 @@ for (const status of ["uncertain", "pending", "accepted", "failed", "unrecognise
     assert.equal(restored.id, saved.messages[0].id);
     assert.deepEqual(restored.payload, saved.messages[0].payload);
     assert.equal((await f.sent()).length, 1, "restoration never dispatches a saved request");
-    // The server is ready, so a different authored draft may proceed; only the
-    // restored uncertain words themselves stay blocked until inspection settles them.
+    // The server is ready, so a different authored draft may proceed; the restored
+    // uncertain words themselves are checked against their receipt first when sent.
     assert.equal(await f.page.evaluate(() => window.savedBinding.runtime.value.canSubmit.value), true);
     if (unconfirmed) {
       // Its own words may be submitted: Send checks the receipt first and never sends it twice (the forking-lift test).
@@ -1144,8 +1144,8 @@ for (const ordinaryFails of [false, true]) {
 
 // forking-lift: after the turn stopped, the composer was refilled with an unconfirmed steer's words and Send stayed grey
 // with no reason; only Cancel on the message freed it. Once no turn runs, Send settles an unconfirmed message from its
-// receipt first: delivered stays delivered and is never sent twice, not-sent is sent once, and unknown holds Send with a
-// reason the host can show.
+// receipt first: delivered stays delivered and is never sent twice, not-sent is sent once, and unknown stops the send
+// with a reason the host can show.
 test("after the turn ends, Send settles an unconfirmed message from its receipt, never sending it twice", options, async ({ browser, vite, after }) => {
   const f = await fixture({ browser, vite, after });
   const send = f.primary.getByRole("button", { name: "Send message", exact: true });
@@ -1191,13 +1191,15 @@ test("after the turn ends, Send settles an unconfirmed message from its receipt,
   await f.notify("chat:1");
   await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().snapshot.value.status)).toBe("ready");
 
-  // Still unknown: Send stays held, saying why.
+  // Still unknown: that send stops, saying why, and the composer keeps its words. Send stays offered, and each Send
+  // checks the receipt again (a held Send that nothing could free was this work's own dead end).
   await lose("Third words");
   await f.command("mode", { mode: "unadmitted" });
   await f.input.fill("Third words");
   await send.click();
   await expect.poll(async () => (await runtime()).reason).toBe("Delivery is still unknown. Retry to check again.");
-  assert.equal((await runtime()).canSubmit, false);
+  await expect(f.input).toHaveValue("Third words");
+  assert.equal((await runtime()).canSubmit, true);
   assert.equal((await f.sent()).length, 4);
 });
 
@@ -2783,6 +2785,13 @@ test("prepared binding preserves retry identity, newer composer input and inspec
   }));
   assert.equal(checked.status, "uncertain");
   assert.equal((await f.sent()).length, 1);
+  // A receipt counts only for the message it names: an accepted one for another message leaves this one unconfirmed.
+  await f.page.route("**/deliveries/*/inspect", route => route.fulfill({ json: { status: "accepted", messageId: "another-message" } }), { times: 1 });
+  const elsewhere = await f.page.evaluate(() => window.taskBinding.submitPrepared({ message: "Never replay." }, {
+    retryMessageId: "task-retry", prepare() { throw new Error("Inspection must not prepare or resend."); }
+  }));
+  assert.equal(elsewhere.status, "uncertain");
+  assert.equal(await f.page.evaluate(() => window.taskAccepted), 0);
   assert.equal(await f.page.evaluate(() => window.taskBinding.runtime.value.draft.value), "A newer question.");
   assert.deepEqual(await f.page.evaluate(() => window.taskClearedFiles), []);
   await f.command("confirm", { id: "chat:3" });

@@ -80,6 +80,24 @@ function resolveWorkingPolicy(snapshot, { deferWhileWorking, admitWhileWorking }
   return { deferWhileWorking: deferred, admitWhileWorking: admitted };
 }
 
+/**
+ * Settles each unconfirmed message from its receipt before a send, once no turn runs: delivered is kept, and not sent
+ * is marked failed (sent again only as itself). One still unknown stops the send when the server still holds it
+ * unconfirmed or the send repeats its words; a different message to a ready server goes ahead.
+ * @param {{ uncertain: () => any[], inspect: (messageId: string) => Promise<any>, unconfirmed: () => boolean }} conversation
+ * @param {string} words The words being sent.
+ * @returns {Promise<Map<string, string> | null>} Each settled message's receipt state, by its id, or null: the send stops.
+ */
+async function settleUncertain({ uncertain, inspect, unconfirmed }, words) {
+  const states = new Map();
+  for (const { id } of uncertain()) {
+    const receipt = await inspect(id);
+    if (receipt?.messageId === id) states.set(id, receipt.status);
+  }
+  const unknown = uncertain();
+  return !unknown.length || !unconfirmed() && !unknown.some(message => text(message.payload?.message) === words) ? states : null;
+}
+
 /** The subscription while the conversation is not listening: releasing or reloading it does nothing. */
 const NO_SUBSCRIPTION = Object.freeze(Object.assign(function releaseNothing() {}, { reload() {} }));
 
@@ -148,16 +166,18 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
   const workingPolicy = computed(() => resolveWorkingPolicy(snapshot.value, { deferWhileWorking, admitWhileWorking }));
   const queueing = computed(() => queueWhileSending !== false && (steerable.value || workingPolicy.value.deferWhileWorking || workingPolicy.value.admitWhileWorking));
   // No turn runs: the conversation is ready, or idle with a message whose delivery is unconfirmed. Send then settles that
-  // message from its receipt first (settleUncertain), so an unconfirmed message never holds Send without a reason.
-  const turnEnded = computed(() => ["ready", "unconfirmed"].includes(snapshot.value.status));
+  // message from its receipt first (settleUncertain).
+  const turnEnded = computed(() => ["ready", "unconfirmed"].includes(snapshot.value?.status));
   const uncertainMessages = () => delivery.state.messages.filter(message => message.status === "uncertain");
-  // Why Send is held for an unconfirmed message: a running turn's (it settles when the turn ends), or a receipt still unknown.
+  // An unconfirmed message holds Send while a turn runs; it is settled once the turn ends.
+  const waitingForTurn = computed(() => uncertainMessages().length > 0 && !turnEnded.value);
+  // A receipt Send found still unknown stops that send and says why; Send stays offered, and each Send checks again.
   const unknownReceipt = ref("");
   watch(() => uncertainMessages().length, count => { if (!count) unknownReceipt.value = ""; });
   const submitBlockedReason = computed(() => !uncertainMessages().length ? ""
-    : unknownReceipt.value || (turnEnded.value ? "" : t("jskit.assistant.runtime.delivery.waitingForTurn")));
+    : unknownReceipt.value || (waitingForTurn.value ? t("jskit.assistant.runtime.delivery.waitingForTurn") : ""));
   const canSubmit = computed(() => available.value && !stopping.value && (turnEnded.value || steerable.value || (workingPolicy.value.deferWhileWorking || workingPolicy.value.admitWhileWorking) && snapshot.value.status === "working") &&
-    (queueWhileSending !== false || !delivery.state.sending) && !submitBlockedReason.value);
+    (queueWhileSending !== false || !delivery.state.sending) && !waitingForTurn.value);
   const savedDraft = toValue(draftStorage);
   if (savedDraft && (typeof savedDraft.key !== "string" || !savedDraft.key ||
       // readable-check: allow method-probe - input validation: an application hands the binding its own draft storage
@@ -324,23 +344,6 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
     delivery.reset();
   });
 
-  /**
-   * Settles each unconfirmed message from its receipt before a send, once no turn runs: delivered is kept, and not
-   * sent is marked failed (sent again only as itself). One still unknown holds Send, with its reason, when the server
-   * still holds it unconfirmed or the send repeats its words; a different message to a ready server goes ahead.
-   * @param {string} words The words being sent.
-   * @returns {Promise<boolean>} Whether the send may go ahead.
-   */
-  async function settleUncertain(words) {
-    unknownReceipt.value = "";
-    for (const message of uncertainMessages()) await inspectDelivery(message.id);
-    const unknown = uncertainMessages();
-    if (!unknown.length || snapshot.value.status !== "unconfirmed" &&
-        !unknown.some(message => text(message.payload?.message) === words)) return true;
-    unknownReceipt.value = t("jskit.assistant.runtime.delivery.stillUnknown");
-    return false;
-  }
-
   async function send(payload, { messageId = crypto.randomUUID(), onAccepted } = {}) {
     let retry = delivery.find(messageId);
     if (retry?.status === "failed" && retry.payload.goalRequest) return goal.changeGoal(retry.payload.goalRequest.action, {}, { messageId });
@@ -348,10 +351,16 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
     if (turnEnded.value && uncertainMessages().length && !retry) {
       const words = text(payload.message);
       const settling = uncertainMessages().filter(message => text(message.payload?.message) === words).map(message => message.id);
-      if (!await settleUncertain(words)) return false;
-      // The same words as a message just settled: a delivered one is not sent twice, an unsent one is sent as itself.
-      const same = settling.map(id => delivery.find(id)).find(Boolean);
-      if (same?.status === "accepted") return { ok: true, delivered: true, duplicate: true, messageId: same.id };
+      unknownReceipt.value = "";
+      const states = await settleUncertain({ uncertain: uncertainMessages, inspect: inspectDelivery,
+        unconfirmed: () => snapshot.value?.status === "unconfirmed" }, words);
+      if (!states) unknownReceipt.value = t("jskit.assistant.runtime.delivery.stillUnknown");
+      // The check may have changed what Send may do (a refusal, Stop or retirement while it ran).
+      if (!states || !canSubmit.value) return false;
+      // The same words as a message just settled, as its receipt says: delivered is not sent twice, unsent is sent as itself.
+      const settledAs = state => settling.find(id => states.get(id) === state);
+      if (settledAs("accepted")) return { ok: true, delivered: true, duplicate: true, messageId: settledAs("accepted") };
+      const same = delivery.find(settledAs("not-sent"));
       if (same?.status === "failed") {
         messageId = same.id;
         retry = same;
@@ -618,9 +627,10 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
     try {
       const receipt = await api.inspectConversationDelivery(identity.conversationId, messageId, { signal: check.signal });
       if (!current.value || check.signal.aborted) return false;
-      if (receipt.status === "accepted") {
+      // Each receipt counts only for the message it names.
+      if (receipt.status === "accepted" && receipt.messageId === messageId) {
         delivery.accept(messageId);
-        if (receipt.messageId === messageId && message?.payload.goalRequest) goal.clearCommandError();
+        if (message?.payload.goalRequest) goal.clearCommandError();
       }
       // The server recorded this message as cancelled, perhaps from another tab.
       else if (receipt.status === "cancelled" && receipt.messageId === messageId) delivery.remove(messageId);

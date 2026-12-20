@@ -61,28 +61,41 @@ The modes have libpq's meanings, for every engine:
 | `disable` | without TLS |
 | `require` | encrypted, the server's certificate unchecked; with a CA file, as `verify-ca` (as libpq does) |
 | `verify-ca` | encrypted, the certificate signed by the CA |
-| `verify-full` | as `verify-ca`, and the certificate names the host the app connects to |
+| `verify-full` | as `verify-ca`, and the certificate names the host the app connects to (`DB_HOST` when set) |
 
-`sslrootcert` (or `DB_SSLROOTCERT`) names the file of a private CA. Without
-one, the certificate is checked against Node's CA store, which
-`NODE_EXTRA_CA_CERTS` adds to. MySQL and MariaDB URLs may use those engines'
+`verify-full` checks an IP address host against the addresses the certificate
+names. On MySQL and MariaDB it needs a host name: the mysql2 driver checks an
+IP address against "localhost", so JSKIT refuses `verify-full` with an IP
+address host there. Connect by the name the certificate names, or use
+`verify-ca`.
+
+`sslrootcert` (or `DB_SSLROOTCERT`) names the file of a private CA, in PEM
+(`-----BEGIN CERTIFICATE-----`). Without one, the certificate is checked
+against Node's CA store, which `NODE_EXTRA_CA_CERTS` adds to. MySQL and MariaDB URLs may use those engines'
 own spelling instead, `ssl-mode` (`DISABLED`, `REQUIRED`, `VERIFY_CA`,
 `VERIFY_IDENTITY`) and `ssl-ca`. libpq's `allow` and `prefer`, and MySQL's
 `PREFERRED`, fall back to a connection without TLS, so JSKIT refuses them.
 
 JSKIT reads no other URL parameter. A server whose `DATABASE_URL` has any other
-parameter, a parameter given twice, an unknown mode, a CA file it can't read,
-or a CA file without a mode (or with `disable`), refuses to start, naming it.
+parameter, a parameter given twice or with no value, a fragment (`#...`), an
+unknown mode, a CA file it can't read or that holds no certificate, or a CA
+file without a mode (or with `disable`), refuses to start, naming it. A
+refusal never shows a name or value that could be part of the password: write
+`?`, `#` and `@` in a password percent-encoded (`%3F`, `%23`, `%40`).
 
 The settings never quietly override each other:
 
 - The URL's TLS settings and `DB_SSLMODE` or `DB_SSLROOTCERT` may both be set
   only when they agree. Two that differ stop the start, naming both.
 - For PostgreSQL, node-postgres reads `PGSSLMODE` itself, but only when
-  neither the URL nor `DB_SSLMODE` names a mode. Its `require` checks the
-  certificate in full against Node's CA store, unlike libpq's. A `PGSSLMODE`
-  that differs from the mode JSKIT was given stops the start. JSKIT reads no
-  other `PG*` TLS variable. MySQL's driver reads no environment variable.
+  neither the URL nor `DB_SSLMODE` names a mode. Its `prefer`, `require`,
+  `verify-ca` and `verify-full` all check the certificate in full against
+  Node's CA store, unlike libpq's, and it checks an IP address host against
+  "localhost": name the mode in the URL or `DB_SSLMODE` for libpq's meanings.
+  A `PGSSLMODE` node-postgres does not read (such as `allow`, which it would
+  take for no TLS), or one that differs from the mode JSKIT was given, stops
+  the start. JSKIT reads no other `PG*` TLS variable. MySQL's driver reads no
+  environment variable.
 - With no TLS setting anywhere, PostgreSQL follows `PGSSLMODE` (unset: no
   TLS), and MySQL and MariaDB connect without TLS.
 

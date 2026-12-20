@@ -61,6 +61,9 @@ const SNAPSHOT_EVENTS = new Set(["accepted", "settled", "configuration", "phase"
 // retried only after the much longer cap.
 const SUBSCRIPTION_NOTICE_MS = 10_000;
 const SUBSCRIPTION_LOST_MS = 120_000;
+const RETRY_MAX_MS = 30_000;
+// An end this long after the one before it repairs after a second again.
+const ENDED_BACKOFF_RESET_MS = 60_000;
 
 /** A subscriber that leaves conversation events to its state listener. */
 function ignoreConversationEvent() {}
@@ -112,6 +115,10 @@ function subscribeAssistantConversation({
   // otherwise only the next connect would recover the chat.
   let retryTimer = null;
   let retryDelay = 1_000;
+  // Repairs after the server ends this subscription back off on their own: each repair's subscribe succeeds, which
+  // restarts retryDelay, while the check that ends it may fail again at the next event.
+  let endedDelay = 1_000;
+  let endedAt = -Infinity;
   let waitingTimer = null;
   const completed = new Map();
   const settledTurns = new Set();
@@ -290,19 +297,23 @@ function subscribeAssistantConversation({
   /**
    * The server ended this subscription because its check of the subscriber failed (`subscription-ended`). A refusal
    * (401 or 403: this identity may no longer see the chat) is shown and never retried; any other end subscribes again
-   * on the same socket and reads the chat, keeping its loaded history, as a reconnect does.
+   * on the same socket and reads the chat, keeping its loaded history, as a reconnect does. That repair waits a
+   * second, and each end within a minute of the one before it waits twice as long as the last, up to thirty seconds.
    * @param {{ code?: string, status?: number }} event
    */
   function ended(event) {
-    const status = Number(event.status);
-    if (status !== 401 && status !== 403) {
-      subscribe({ preserveHistory: true });
+    disconnected();
+    if (!isAccessDenied(event)) {
+      const now = Date.now();
+      if (now - endedAt >= ENDED_BACKOFF_RESET_MS) endedDelay = 1_000;
+      endedAt = now;
+      retryTimer = setTimeout(() => subscribe({ preserveHistory: true }), endedDelay);
+      endedDelay = Math.min(endedDelay * 2, RETRY_MAX_MS);
       return;
     }
-    disconnected();
     if (socket.connected) socket.emit(ASSISTANT_CONVERSATION_UNSUBSCRIBE, { subscriptionId });
     onError(Object.assign(new Error("This chat is no longer available to you."), {
-      code: event.code, statusCode: status, messageCode: "assistant.runtime.subscription.ended", messageParams: {}
+      code: event.code, statusCode: Number(event.status), messageCode: "assistant.runtime.subscription.ended", messageParams: {}
     }));
   }
   function receive(payload) {
@@ -343,7 +354,7 @@ function subscribeAssistantConversation({
         if (socket.connected) socket.emit(ASSISTANT_CONVERSATION_UNSUBSCRIBE, { subscriptionId });
         if (error || response?.status >= 500) {
           retryTimer = setTimeout(() => subscribe({ preserveHistory }), retryDelay);
-          retryDelay = Math.min(retryDelay * 2, 30_000);
+          retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
         }
         if (error) {
           onError(Object.assign(new Error("Chat updates could not reconnect. Retrying automatically; Reload chat to try now.", { cause: error }), {

@@ -424,12 +424,11 @@ for (const lifecycle of [true, false]) test(`steering queues behind the running 
   assert.equal(interrupts, 0);
 });
 
-// Production, 20 Dec: a message sent while Claude worked was queued, read and answered by Claude Code, yet the host's
-// 30 s admission timer rejected it as uncertain on a busy machine; that ended the running turn and stopped its tools,
-// and nothing could continue the conversation. The window measures Claude, not the host: it starts once the prompt is
-// written, an acknowledgement counts as it arrives, and one uncertain steer never ends a running turn.
+// A message sent while Claude works can be queued, read and answered by Claude Code after the host's admission window
+// on a busy machine. The window measures Claude, not the host: it starts once the prompt is written, an
+// acknowledgement counts as it arrives, and one uncertain steer never ends a running turn or stops its tools.
 async function steerWhileToolRuns({ timeoutMs, write = async () => {} }) {
-  const { turn, send, client } = fixture();
+  const { turn, send, client, events } = fixture();
   const first = claudeNativeMessageId("first");
   const followUp = claudeNativeMessageId("follow-up");
   client.send = async (_message, input) => {
@@ -444,8 +443,10 @@ async function steerWhileToolRuns({ timeoutMs, write = async () => {} }) {
   let outcome = "pending";
   const steering = send("follow-up", { steer: true, timeoutMs, accept: async () => { accepted += 1; } })
     .then(() => { outcome = "delivered"; }, error => { outcome = error; });
-  return { turn, followUp, steering, accepted: () => accepted, outcome: () => outcome };
+  return { turn, events, followUp, steering, accepted: () => accepted, outcome: () => outcome };
 }
+
+const steeringUncertain = events => events.filter(event => event.type === "diagnostic" && event.stage === "steering_uncertain").length;
 
 test("a steer acknowledged after its window, while a tool runs, is delivered and never ends the turn", async () => {
   const f = await steerWhileToolRuns({ timeoutMs: 20 });
@@ -497,9 +498,56 @@ test("an acknowledgement counts as it arrives, even while its frame waits behind
   f.turn.notice(queued);
   await delay(60);
   assert.equal(f.outcome(), "pending");
+  assert.equal(steeringUncertain(f.events), 0, "The window closed when the frame was read, not when it is processed");
   await f.turn.receive(queued);
   await f.steering;
   assert.equal(f.outcome(), "delivered");
+});
+
+// Frames are read (noticed) in stream order ahead of their processing. A late acknowledgement already read reclaims its
+// steer, so a settling frame read before it can neither retire the steer as uncertain nor settle the turn without it.
+test("a late acknowledgement already read keeps its steer from being retired by a settling frame processed before it", async () => {
+  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+  await delay(60);
+  const result = { type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed." };
+  const queued = { type: "command_lifecycle", command_uuid: f.followUp, state: "queued" };
+  f.turn.notice(result);
+  f.turn.notice(queued);
+  await f.turn.receive(result);
+  await delay(0);
+  assert.equal(f.outcome(), "pending", "Claude has the steer: it is not retired as uncertain");
+  assert.equal(f.turn.read().active, true, "The turn goes on to answer the steer");
+  await f.turn.receive(queued);
+  await f.steering;
+  assert.equal(f.outcome(), "delivered");
+  assert.equal(f.accepted(), 1);
+  f.turn.stop();
+});
+
+// Claude acknowledges a prompt by its queued lifecycle or its user echo, the frames that settle its admission. A started
+// or completed lifecycle alone neither closes its window nor reclaims it, so the prompt is never left waiting forever.
+test("a steer Claude reports only as started and completed is retired as uncertain as its turn settles", async () => {
+  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+  const started = { type: "command_lifecycle", command_uuid: f.followUp, state: "started" };
+  const completed = { ...started, state: "completed" };
+  f.turn.notice(started);
+  f.turn.notice(completed);
+  await delay(60);
+  await f.turn.receive(started);
+  await f.turn.receive(completed);
+  await f.turn.receive({ type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed." });
+  await delay(0);
+  assert.equal(f.outcome().delivery, "uncertain");
+  assert.deepEqual([f.turn.read().active, f.turn.read().status], [false, "completed"]);
+});
+
+test("Stop retires a steer already marked uncertain as uncertain, not as a plain turn failure", async () => {
+  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+  await delay(60);
+  f.turn.stop("Stopped.");
+  await f.steering;
+  assert.equal(f.outcome().code, "assistant_claude_admission_unknown");
+  assert.equal(f.outcome().delivery, "uncertain");
 });
 
 // One API message as Claude Code streams it: with --include-partial-messages its
@@ -1716,6 +1764,30 @@ async function publishedClaudeFixture(t, { publication = true, providerId = "ant
     get entry() { return entry; }, setBeforeState(callback) { beforeState = callback; },
     async reopen() { entry = await owner.open(context, { mainId: conversationId }); return entry; } };
 }
+
+// A retained host's steer goes through its own delivery (no command run): a steer Claude never acknowledges is retired as
+// uncertain once its turn completes, and that retirement leaves Claude's process and the completed turn alone.
+test("a retained host's steer Claude never acknowledges is reported uncertain without stopping its completed turn's process", async t => {
+  const deadlines = holdDeadlines(t, 30_000);
+  const f = await publishedClaudeFixture(t);
+  await f.send("request");
+  await f.frame({ type: "assistant", uuid: "tool-call", message: { id: "tool-api", stop_reason: "tool_use",
+    content: [{ type: "tool_use", id: "deploy", name: "Bash", input: { command: "eb deploy" } }] } });
+  let written = false;
+  f.entry.process.client.send = async () => { written = true; };
+  const uncertain = Promise.withResolvers();
+  f.behavior.event = (_entry, event) => { if (event.type === "diagnostic" && event.stage === "steering_uncertain") uncertain.resolve(); };
+  const steering = f.owner.send(f.entry, { message: "Also check the logs", messageId: "steer" });
+  steering.catch(() => {});
+  await deadlines.expire(uncertain.promise, () => written);
+  await f.frame({ type: "user", uuid: "tool-result", message: { content: [{ type: "tool_result", tool_use_id: "deploy", content: "Deployed" }] } });
+  await f.frame({ type: "assistant", uuid: "answer", message: { id: "answer-api", stop_reason: "end_turn", content: [{ type: "text", text: "Deployed." }] } });
+  await f.frame({ type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed." });
+  await assert.rejects(steering, { code: "assistant_claude_admission_unknown", delivery: "uncertain" });
+  assert.equal(f.processes[0].stops, 0, "Claude's process was never stopped");
+  assert.equal(f.entry.process, f.processes[0]);
+  assert.equal(f.entry.turn.state, "completed");
+});
 
 test("a prompt this server never wrote can still arrive only through an earlier server's Claude whose exit is unproven", async t => {
   const f = await publishedClaudeFixture(t);

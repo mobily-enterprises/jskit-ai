@@ -206,8 +206,9 @@ export function createClaudePromptDelivery({
       await entry.nativeTurn.send(command ? entry.process.client : native.client, command ? preparation.message(entry, input) : prompt,
         { messageId: uuid, accept, steer: steering, ...(command ? { timeoutMs: command.timeoutMs } : {}) });
     } catch (error) {
-      // Only this input's own turn is cleaned up; one that replaced it is not.
-      if (!command && entry.nativeTurn.holds(lease)) await entry.nativeTurn.stopProcess(error.message);
+      // Only this input's own turn is cleaned up; one that replaced it is not. A steer left uncertain (steerOnly) fails
+      // alone: its turn goes on, or has already ended, on the same process.
+      if (!command && !error.steerOnly && entry.nativeTurn.holds(lease)) await entry.nativeTurn.stopProcess(error.message);
       throw error;
     }
     return deliveryResult();

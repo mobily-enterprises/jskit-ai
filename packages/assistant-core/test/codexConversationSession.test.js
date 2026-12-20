@@ -1124,6 +1124,7 @@ test("a Codex steer acknowledged after its window is delivered when Codex's rece
   const state = await f.conversation.wait();
   assert.notEqual(state.status, "unconfirmed");
   assert.equal(state.pendingRequest, null, "The late receipt settled the steer");
+  assert.equal(state.error, "", "A delivered steer leaves no error on its turn");
   assert.ok(state.conversationLog.some(turn => turn.user?.text === "late-steer"), "The steer is in the conversation as delivered");
   assert.equal((await f.trace()).filter(row => row.method === "turn/steer").length, 1);
 });

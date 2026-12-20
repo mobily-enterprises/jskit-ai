@@ -5,14 +5,15 @@ import { createConversationEvents } from "../src/server/conversation/conversatio
 // A subscriber is authorized again for each event it hears. When that check fails, the subscription ends, and never
 // silently: the server logs why (the subscriber, the conversation, the cause) and the subscriber hears one
 // `subscription-ended` event saying so, so its page can subscribe again, or show a refusal.
-function setup(authorize) {
+function setup(authorize, { isClosed = () => false } = {}) {
   const logged = [];
   const logger = {
-    warn: (fields, message) => logged.push({ fields, message }),
-    info() {}, error() {}, debug() {}
+    warn: (fields, message) => logged.push({ level: "warn", fields, message }),
+    info: (fields, message) => logged.push({ level: "info", fields, message }),
+    error() {}, debug() {}
   };
   const events = createConversationEvents({
-    authorize, isClosed: () => false, storage: null, streams: { read: () => null }, completedEnvelope: false, logger
+    authorize, isClosed, storage: null, streams: { read: () => null }, completedEnvelope: false, logger
   });
   const entry = { id: "conv-1", listeners: new Set(), pending: Promise.resolve() };
   const heard = [];
@@ -42,4 +43,21 @@ test("a subscriber the check refuses hears its subscription end as a refusal", a
   assert.deepEqual(heard, [{ conversationId: "conv-1", type: "subscription-ended", code: "conversation_forbidden", status: 403 }]);
   assert.equal(logged[0].fields.status, 403);
   assert.equal(logged[0].fields.code, "conversation_forbidden");
+});
+
+test("two events whose checks fail together end the subscription once: one log line, one subscription-ended", async () => {
+  const { events, entry, heard, logged } = setup(async () => { throw new Error("connection reset by peer"); });
+  await Promise.all([events.emit(entry, { type: "phase", phase: "working" }), events.emit(entry, { type: "goal" })]);
+  assert.equal(heard.length, 1);
+  assert.equal(logged.length, 1);
+});
+
+// A runtime that is closing (or an entry it retired) answers every check with 409 `conversation_handle_closed`: a normal
+// shutdown, not a failed check, so its end is logged as information, never as a warning.
+test("a subscription ended because its conversation closed is logged as information, not as a failed check", async () => {
+  const { events, entry, heard, logged } = setup(async () => true, { isClosed: () => true });
+  await events.emit(entry, { type: "phase", phase: "working" });
+  assert.deepEqual(heard, [{ conversationId: "conv-1", type: "subscription-ended", code: "conversation_handle_closed", status: 409 }]);
+  assert.deepEqual(logged.map(({ level, fields }) => [level, fields.code]), [["info", "conversation_handle_closed"]]);
+  assert.doesNotMatch(logged[0].message, /check failed/u);
 });

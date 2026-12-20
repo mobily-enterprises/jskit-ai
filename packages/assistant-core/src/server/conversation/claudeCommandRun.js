@@ -98,7 +98,8 @@ export function createClaudeCommandRun({ bound, preparation, send, interrupt }) 
       try { await dispatch(control, { input, context, signal }, { acquire, entry, dispatch: nativeDispatch }); }
       catch (error) {
         if (nativeDispatch.attempted && !nativeDispatch.admitted && error.delivery !== "not-sent") error.delivery = "uncertain";
-        if (nativeDispatch.attempted) completion.reject(error);
+        // A steer left uncertain (steerOnly) fails alone; the turn it was for goes on, or has already completed.
+        if (nativeDispatch.attempted && !error.steerOnly) completion.reject(error);
         throw error;
       }
     };

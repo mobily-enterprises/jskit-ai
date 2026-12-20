@@ -226,11 +226,10 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
       });
     } catch (error) {
       const rejected = error?.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 408;
-      // A steer whose delivery is uncertain (attempted, never confirmed) marks only itself: the running turn keeps its
-      // input and goes on, unaborted, and the steer's own admission fails as uncertain.
-      const uncertainSteer = previousInputMessageId !== null && dispatchTurn?.promptAttempted === true && !rejected;
-      const retainPreviousInput = previousInputMessageId !== null &&
-        (dispatchTurn?.promptAttempted !== true || rejected || uncertainSteer);
+      // A failed steer marks only itself: the running turn keeps its previous input and goes on, unaborted. One whose
+      // delivery is uncertain (attempted, never confirmed) fails its own admission as uncertain.
+      const retainPreviousInput = previousInputMessageId !== null;
+      const uncertainSteer = retainPreviousInput && dispatchTurn?.promptAttempted === true && !rejected;
       if (retainPreviousInput) {
         if (dispatchTurn.admission === admission && dispatchTurn.inputMessageId === providerMessageId) {
           dispatchTurn.inputMessageId = previousInputMessageId;
@@ -239,8 +238,8 @@ export function createOpenCodeSessionTurns({ processes, monitors, turns, process
         if (uncertainSteer) admission.reject(error);
         else admission.resolve();
       } else {
-        // Attempted unknown admission must retain the new input and use the
-        // same observer's original Stop/error recovery, never roll back to A.
+        // A first input has no previous one to keep: its admission fails, and
+        // its turn's observer runs its original Stop/error recovery.
         admission?.reject(error);
         dispatchTurn?.abortController?.abort(error);
       }

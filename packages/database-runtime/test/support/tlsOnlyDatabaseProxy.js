@@ -5,19 +5,19 @@ import tls from "node:tls";
 import { fileURLToPath } from "node:url";
 
 // A database that accepts TLS connections only, for the TLS tests: a proxy in front of the run's real database server
-// that speaks the engine's own TLS negotiation with the client, under a certificate for localhost and 127.0.0.1 signed
-// by the test CA (tls/ca.pem; tls/other-ca.pem is a CA that signed nothing here), and refuses a client that starts
-// without TLS, as a server configured for TLS only does. Behind it the session goes to the real server unencrypted, on
+// that speaks the engine's own TLS negotiation with the client, under a certificate the test CA signed (tls/ca.pem;
+// tls/other-ca.pem is a CA that signed nothing here) that names one host: `localhost` the name localhost, `loopback-ip`
+// the address 127.0.0.1. It refuses a client that starts without TLS, as a server configured for TLS only does. Behind it the session goes to the real server unencrypted, on
 // the test's own loopback or database host. The certificates are test-only and expire in 2126; the CAs' keys were
 // discarded once they signed.
 
 const TLS_DIRECTORY = new URL("./tls/", import.meta.url);
 const TEST_CA = fileURLToPath(new URL("ca.pem", TLS_DIRECTORY));
 const OTHER_CA = fileURLToPath(new URL("other-ca.pem", TLS_DIRECTORY));
-const CREDENTIALS = Object.freeze({
-  cert: readFileSync(new URL("server.pem", TLS_DIRECTORY)),
-  key: readFileSync(new URL("server-key.pem", TLS_DIRECTORY))
-});
+const CERTIFICATES = Object.freeze(Object.fromEntries(["localhost", "loopback-ip"].map((name) => [name, Object.freeze({
+  cert: readFileSync(new URL(`${name}.pem`, TLS_DIRECTORY)),
+  key: readFileSync(new URL(`${name}-key.pem`, TLS_DIRECTORY))
+})])));
 
 const CLIENT_SSL = 0x800;
 const POSTGRES_SSL_REQUEST = 80877103;
@@ -64,7 +64,7 @@ function readMysqlPackets(socket, onPacket, onRaw) {
  * The client's side of a session as TLS, over the bytes the proxy hands it: a TLS server socket on a carrier the
  * proxy pushes the client's bytes into, writing back to the client.
  */
-function tlsToClient(client) {
+function tlsToClient(client, credentials) {
   const carrier = new Duplex({
     read() {},
     write(chunk, _encoding, done) {
@@ -76,7 +76,7 @@ function tlsToClient(client) {
     }
   });
   client.on("end", () => carrier.push(null));
-  const secure = new tls.TLSSocket(carrier, { isServer: true, ...CREDENTIALS });
+  const secure = new tls.TLSSocket(carrier, { isServer: true, ...credentials });
   return { carrier, secure };
 }
 
@@ -86,7 +86,7 @@ function tlsToClient(client) {
  * TLS: CLIENT_SSL cleared, and each packet's sequence id one less towards the server, one more back, until the server
  * answers OK or an error. A client whose answer to the greeting is not an SSLRequest is refused (ER 3159).
  */
-function mysqlSession(client, server, stats) {
+function mysqlSession(client, server, stats, credentials) {
   let secure = null;
   let carrier = null;
   let authenticating = false;
@@ -115,7 +115,7 @@ function mysqlSession(client, server, stats) {
       server.destroy();
       return "raw";
     }
-    ({ carrier, secure } = tlsToClient(client));
+    ({ carrier, secure } = tlsToClient(client, credentials));
     secure.on("error", () => {
       client.destroy();
       server.destroy();
@@ -144,7 +144,7 @@ function mysqlSession(client, server, stats) {
  * unencrypted from its startup message on; a GSSAPI encryption request is answered "N"; a client that starts without
  * TLS is refused with a FATAL error.
  */
-function postgresSession(client, server, stats) {
+function postgresSession(client, server, stats, credentials) {
   let carrier = null;
   let buffered = Buffer.alloc(0);
   client.on("data", (chunk) => {
@@ -163,7 +163,7 @@ function postgresSession(client, server, stats) {
         buffered = buffered.subarray(length);
         client.write("S");
         let secure;
-        ({ carrier, secure } = tlsToClient(client));
+        ({ carrier, secure } = tlsToClient(client, credentials));
         secure.on("error", () => {
           client.destroy();
           server.destroy();
@@ -196,9 +196,12 @@ function postgresSession(client, server, stats) {
  * @param {import("node:test").TestContext} context
  * @param {"mysql" | "postgres"} engine
  * @param {{ host: string, port: number }} target
+ * @param {{ certificate?: "localhost" | "loopback-ip", host?: string }} [options] The certificate it shows clients, and
+ *   the loopback name or address it listens on (localhost by default).
  * @returns {Promise<{ port: number, stats: { secure: number, refused: number } }>}
  */
-async function startTlsOnlyDatabaseProxy(context, engine, target) {
+async function startTlsOnlyDatabaseProxy(context, engine, target, { certificate = "localhost", host = "localhost" } = {}) {
+  const credentials = CERTIFICATES[certificate];
   const stats = { secure: 0, refused: 0 };
   const sockets = new Set();
   const proxy = net.createServer((client) => {
@@ -213,7 +216,7 @@ async function startTlsOnlyDatabaseProxy(context, engine, target) {
     }
     client.on("close", () => server.destroy());
     server.on("close", () => client.destroy());
-    (engine === "mysql" ? mysqlSession : postgresSession)(client, server, stats);
+    (engine === "mysql" ? mysqlSession : postgresSession)(client, server, stats, credentials);
   });
   context.after(() => new Promise((resolve) => {
     for (const socket of sockets) {
@@ -223,7 +226,7 @@ async function startTlsOnlyDatabaseProxy(context, engine, target) {
   }));
   await new Promise((resolve, reject) => {
     proxy.once("error", reject);
-    proxy.listen(0, "127.0.0.1", resolve);
+    proxy.listen(0, host, resolve);
   });
   return { port: proxy.address().port, stats };
 }
