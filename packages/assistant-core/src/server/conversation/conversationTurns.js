@@ -510,8 +510,14 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
         if (runtime.request?.messageId === messageId) await save();
         active.rejectionSaves.delete(messageId);
       }
+      // A message whose acknowledgement came after its window, and which its engine then recorded in the conversation
+      // (as Codex's late receipt does), was delivered: its request is no longer pending.
+      const { runtime: settling } = await storage.read(entry.id, transaction => transaction.readMetadata());
+      const delivered = settling.request?.attempted && settling.request.messageId !== initial.input.messageId &&
+        await reads.findSubmittedTurn(entry, settling.request.messageId) ? settling.request.messageId : null;
       await storage.write(entry.id, async transaction => {
         const metadata = await transaction.readMetadata();
+        if (delivered && metadata.runtime.request?.messageId === delivered) delete metadata.runtime.request;
         const written = [];
         for (const request of active.requests.values()) {
           // A native turn the run's own cleanup interrupted, after the run failed, ends as the run did: Codex's report of

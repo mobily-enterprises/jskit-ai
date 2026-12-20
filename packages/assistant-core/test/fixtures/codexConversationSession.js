@@ -291,6 +291,11 @@ export async function fixture(t, options = {}) {
         turn.items.push({ id: "steering-user", type: "userMessage", clientId: params.clientUserMessageId, content: params.input });
         save();
         if (text === "lost-steer") return;
+        if (text === "late-steer") {
+          // Codex has the steer but answers for it only after the host's window: its receipt and answer wait for the test.
+          while (!existsSync(file + ".release-late-steer") && ws.readyState === 1) await new Promise(resolve => setTimeout(resolve, 5));
+          if (ws.readyState !== 1) return;
+        }
         reply({ turnId: turn.id });
         if (turn.items.some(item => item.id === "before-steer")) emit("item/agentMessage/delta", { turnId: turn.id, itemId: "before-steer", delta: " late old text" });
         emit("item/completed", { turnId: turn.id, item: turn.items.at(-1) });

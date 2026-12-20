@@ -1110,6 +1110,24 @@ test("lost Codex steering acknowledgement keeps its own durable request without 
   assert.equal((await f.conversation.read()).conversationLog.length, 2);
 });
 
+// Rule shared by every engine: a late acknowledgement is a delivery, not a failure. Codex answers a steer only after
+// the host's window has passed; the running turn went on, and Codex's receipt, when it comes, settles the steer as
+// delivered without a retry or another native submission.
+test("a Codex steer acknowledged after its window is delivered when Codex's receipt arrives, without a resend", async t => {
+  const deadlines = holdDeadlines(t, lostAcknowledgement.admissionTimeoutMs);
+  const f = await fixture(t, { limits: lostAcknowledgement });
+  await f.conversation.send({ messageId: "before", text: "wait" });
+  const input = { messageId: "late-steering", text: "late-steer", steer: true };
+  await deadlines.expire(assert.rejects(f.conversation.send(input), /timed out/), () => nativeReceived(f, "turn/steer", input.messageId));
+  assert.equal((await f.conversation.read()).status, "working");
+  await writeFile(path.join(f.directory, "history.json.release-late-steer"), "");
+  const state = await f.conversation.wait();
+  assert.notEqual(state.status, "unconfirmed");
+  assert.equal(state.pendingRequest, null, "The late receipt settled the steer");
+  assert.ok(state.conversationLog.some(turn => turn.user?.text === "late-steer"), "The steer is in the conversation as delivered");
+  assert.equal((await f.trace()).filter(row => row.method === "turn/steer").length, 1);
+});
+
 for (const text of ["blocks", "blocks-without-phase"]) test(`Codex preserves speech identities across progress and ${text}`, async t => {
   const f = await fixture(t);
   const events = [];
