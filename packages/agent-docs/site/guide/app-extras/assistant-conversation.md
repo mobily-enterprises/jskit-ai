@@ -332,10 +332,15 @@ The transcript attaches an exact-ID delivery notice inside that user's message
 bubble, with compact red error text and a small **Retry** action. It does not
 render the notice above the message as an unrelated system status. Application
 system messages retain their existing presentation.
-When the server reports ready, a different authored message may proceed; the old
-uncertain ID and matching draft text cannot be resent. Active or unconfirmed
-server work still blocks this continuation. Unknown inspection displays its
-current result without retaining a stale HTTP error.
+Once no turn runs (the server reports ready, or unconfirmed), **Send** is
+offered and settles each uncertain message from its receipt first: an accepted
+one stays delivered and is never sent twice (a draft with its words sends
+nothing), a not-sent one is sent once under its own ID, and one still unknown
+holds **Send** when the server still holds it unconfirmed or the draft repeats
+its words. A different message to a ready server proceeds. A running turn holds
+**Send** while a message is uncertain. `runtime.submitBlockedReason` says why
+**Send** is held, for a host to show, and is empty otherwise. Unknown
+inspection displays its current result without retaining a stale HTTP error.
 The same inspection operation may return `{ status: "not-sent", messageId, error }`
 when a settled native request has explicit durable no-admission proof. Claude
 also proves it when its history lacks the attempted prompt and no send,

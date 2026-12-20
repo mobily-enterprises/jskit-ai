@@ -147,10 +147,17 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
   const steerable = computed(() => snapshot.value?.status === "working" && snapshot.value?.capabilities?.steering === true);
   const workingPolicy = computed(() => resolveWorkingPolicy(snapshot.value, { deferWhileWorking, admitWhileWorking }));
   const queueing = computed(() => queueWhileSending !== false && (steerable.value || workingPolicy.value.deferWhileWorking || workingPolicy.value.admitWhileWorking));
-  const canSubmit = computed(() => available.value && !stopping.value && (snapshot.value.status === "ready" || steerable.value || (workingPolicy.value.deferWhileWorking || workingPolicy.value.admitWhileWorking) && snapshot.value.status === "working") &&
-    (queueWhileSending !== false || !delivery.state.sending) &&
-    !delivery.state.messages.some(message => message.status === "uncertain" &&
-      (snapshot.value.status !== "ready" || !message.payload || text(message.payload.draft ?? message.payload.message) === text(draft))));
+  // No turn runs: the conversation is ready, or idle with a message whose delivery is unconfirmed. Send then settles that
+  // message from its receipt first (settleUncertain), so an unconfirmed message never holds Send without a reason.
+  const turnEnded = computed(() => ["ready", "unconfirmed"].includes(snapshot.value.status));
+  const uncertainMessages = () => delivery.state.messages.filter(message => message.status === "uncertain");
+  // Why Send is held for an unconfirmed message: a running turn's (it settles when the turn ends), or a receipt still unknown.
+  const unknownReceipt = ref("");
+  watch(() => uncertainMessages().length, count => { if (!count) unknownReceipt.value = ""; });
+  const submitBlockedReason = computed(() => !uncertainMessages().length ? ""
+    : unknownReceipt.value || (turnEnded.value ? "" : t("jskit.assistant.runtime.delivery.waitingForTurn")));
+  const canSubmit = computed(() => available.value && !stopping.value && (turnEnded.value || steerable.value || (workingPolicy.value.deferWhileWorking || workingPolicy.value.admitWhileWorking) && snapshot.value.status === "working") &&
+    (queueWhileSending !== false || !delivery.state.sending) && !submitBlockedReason.value);
   const savedDraft = toValue(draftStorage);
   if (savedDraft && (typeof savedDraft.key !== "string" || !savedDraft.key ||
       // readable-check: allow method-probe - input validation: an application hands the binding its own draft storage
@@ -317,10 +324,39 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
     delivery.reset();
   });
 
+  /**
+   * Settles each unconfirmed message from its receipt before a send, once no turn runs: delivered is kept, and not
+   * sent is marked failed (sent again only as itself). One still unknown holds Send, with its reason, when the server
+   * still holds it unconfirmed or the send repeats its words; a different message to a ready server goes ahead.
+   * @param {string} words The words being sent.
+   * @returns {Promise<boolean>} Whether the send may go ahead.
+   */
+  async function settleUncertain(words) {
+    unknownReceipt.value = "";
+    for (const message of uncertainMessages()) await inspectDelivery(message.id);
+    const unknown = uncertainMessages();
+    if (!unknown.length || snapshot.value.status !== "unconfirmed" &&
+        !unknown.some(message => text(message.payload?.message) === words)) return true;
+    unknownReceipt.value = t("jskit.assistant.runtime.delivery.stillUnknown");
+    return false;
+  }
+
   async function send(payload, { messageId = crypto.randomUUID(), onAccepted } = {}) {
-    const retry = delivery.find(messageId);
+    let retry = delivery.find(messageId);
     if (retry?.status === "failed" && retry.payload.goalRequest) return goal.changeGoal(retry.payload.goalRequest.action, {}, { messageId });
     if (!canSubmit.value) return false;
+    if (turnEnded.value && uncertainMessages().length && !retry) {
+      const words = text(payload.message);
+      const settling = uncertainMessages().filter(message => text(message.payload?.message) === words).map(message => message.id);
+      if (!await settleUncertain(words)) return false;
+      // The same words as a message just settled: a delivered one is not sent twice, an unsent one is sent as itself.
+      const same = settling.map(id => delivery.find(id)).find(Boolean);
+      if (same?.status === "accepted") return { ok: true, delivered: true, duplicate: true, messageId: same.id };
+      if (same?.status === "failed") {
+        messageId = same.id;
+        retry = same;
+      }
+    }
     if (retry && retry.status !== "failed") return false;
     if (delivery.state.messages.some(message => message.status === "uncertain" &&
         text(message.payload?.message) === text((retry?.payload || payload).message))) return false;
@@ -621,6 +657,7 @@ function createConversationRuntime({ identity, api, socket, actorKey, placement,
     editable,
     available,
     canSubmit,
+    submitBlockedReason,
     steerable,
     queueWhileSending: queueing,
     snapshot,

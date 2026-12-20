@@ -961,7 +961,8 @@ test("canonical receipts settle a held response and uncertain delivery stays ins
   const checkBox = await check.boundingBox();
   assert.ok(checkBox.width >= 48 && checkBox.height >= 48);
   await f.input.fill("Preserve the newer draft");
-  await expect(f.primary.getByRole("button", { name: "Send message", exact: true })).toBeDisabled();
+  // No turn runs, so Send is offered: it would check the unconfirmed message's receipt first (the forking-lift test).
+  await expect(f.primary.getByRole("button", { name: "Send message", exact: true })).toBeEnabled();
   await check.click();
   await expect(check).toBeEnabled();
   assert.equal((await f.sent()).length, 2);
@@ -1053,11 +1054,12 @@ for (const status of ["uncertain", "pending", "accepted", "failed", "unrecognise
     // restored uncertain words themselves stay blocked until inspection settles them.
     assert.equal(await f.page.evaluate(() => window.savedBinding.runtime.value.canSubmit.value), true);
     if (unconfirmed) {
+      // Its own words may be submitted: Send checks the receipt first and never sends it twice (the forking-lift test).
       assert.equal(await f.page.evaluate(() => {
         const runtime = window.savedBinding.runtime.value;
         runtime.draft.value = "Exact original saved words";
         return runtime.canSubmit.value;
-      }), false, "the uncertain request's own words cannot be sent again");
+      }), true);
       await f.page.evaluate(draft => { window.savedBinding.runtime.value.draft.value = draft; }, saved.draft);
       const check = f.primary.getByRole("button", { name: "Retry delivery check", exact: true });
       try { await expect(check).toBeEnabled(); }
@@ -1139,6 +1141,65 @@ for (const ordinaryFails of [false, true]) {
     await expect(f.primary.getByText("Keep exactly these words", { exact: true })).toHaveCount(1);
   });
 }
+
+// forking-lift: after the turn stopped, the composer was refilled with an unconfirmed steer's words and Send stayed grey
+// with no reason; only Cancel on the message freed it. Once no turn runs, Send settles an unconfirmed message from its
+// receipt first: delivered stays delivered and is never sent twice, not-sent is sent once, and unknown holds Send with a
+// reason the host can show.
+test("after the turn ends, Send settles an unconfirmed message from its receipt, never sending it twice", options, async ({ browser, vite, after }) => {
+  const f = await fixture({ browser, vite, after });
+  const send = f.primary.getByRole("button", { name: "Send message", exact: true });
+  const runtime = () => f.page.evaluate(() => {
+    const current = window.conversationFixture.current();
+    return { canSubmit: current.canSubmit.value, reason: current.submitBlockedReason.value };
+  });
+  const statusOf = id => f.page.evaluate(id => window.conversationFixture.current().delivery.find(id)?.status, id);
+  const lose = async words => {
+    await f.command("mode", { mode: "uncertain" });
+    const count = (await f.sent()).length;
+    await f.input.fill(words);
+    await f.input.press("Enter");
+    await expect.poll(async () => (await f.sent()).length).toBe(count + 1);
+    const lost = (await f.sent()).at(-1);
+    await expect.poll(() => statusOf(lost.input.messageId)).toBe("uncertain");
+    return lost;
+  };
+
+  // The server had it: Send with the same words settles it as delivered and sends nothing.
+  const delivered = await lose("Deploy it now");
+  await f.command("confirm", { id: "chat:1" });
+  await f.input.fill("Deploy it now");
+  await expect(send).toBeEnabled();
+  await send.click();
+  // Delivered: it leaves the unconfirmed messages for the conversation itself.
+  await expect.poll(() => statusOf(delivered.input.messageId)).toBe(undefined);
+  assert.equal((await f.sent()).length, 1, "Never sent twice");
+  // Its turn runs and ends.
+  await f.command("finish", { id: "chat:1" });
+  await f.notify("chat:1");
+  await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().snapshot.value.status)).toBe("ready");
+
+  // The server proves it was never sent: Send sends it once, as itself.
+  const unsent = await lose("Second words");
+  await f.command("mode", { mode: "not-sent" });
+  await f.input.fill("Second words");
+  await send.click();
+  await expect.poll(async () => (await f.sent()).length).toBe(3);
+  assert.equal((await f.sent())[2].input.messageId, unsent.input.messageId);
+  assert.equal((await f.sent())[2].input.text, "Second words");
+  await f.command("finish", { id: "chat:1" });
+  await f.notify("chat:1");
+  await expect.poll(() => f.page.evaluate(() => window.conversationFixture.current().snapshot.value.status)).toBe("ready");
+
+  // Still unknown: Send stays held, saying why.
+  await lose("Third words");
+  await f.command("mode", { mode: "unadmitted" });
+  await f.input.fill("Third words");
+  await send.click();
+  await expect.poll(async () => (await runtime()).reason).toBe("Delivery is still unknown. Retry to check again.");
+  assert.equal((await runtime()).canSubmit, false);
+  assert.equal((await f.sent()).length, 4);
+});
 
 test("a finished-turn error without a definite rejection status remains uncertain and never auto-resends", options, async ({ browser, vite, after }) => {
   const f = await fixture({ browser, vite, after });
@@ -3654,7 +3715,8 @@ test("unknown delivery reports its current result and allows different idle inpu
   await expect(f.primary.locator(".assistant-transcript__system")).toHaveCount(0);
   await expect(bubble.getByText("Request failed with status 503.", { exact: true })).toBeVisible();
   await f.input.fill("Original uncertain request");
-  await expect(send).toBeDisabled();
+  // Offered once no turn runs: Send would check the receipt first and never replay it (the forking-lift test).
+  await expect(send).toBeEnabled();
   await f.input.fill("A different message");
   await expect(send).toBeEnabled();
   await check.click();

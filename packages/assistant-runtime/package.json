@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/assistant-runtime",
-  "version": "0.2.188",
+  "version": "0.2.189",
   "type": "module",
   "scripts": {
     "test": "jskit test"

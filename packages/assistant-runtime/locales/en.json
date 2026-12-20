@@ -82,7 +82,8 @@
           "unconfirmedBeforeClose": "Delivery was not confirmed before this page closed. Check the conversation before retrying.",
           "stillUnknown": "Delivery is still unknown. Retry to check again.",
           "checkFailed": "Delivery could not be checked.",
-          "notConfirmed": "Message delivery is not confirmed."
+          "notConfirmed": "Message delivery is not confirmed.",
+          "waitingForTurn": "An earlier message's delivery is unconfirmed. It is checked when this turn ends."
         },
         "goal": {
           "budgetsUnsupported": "This conversation does not support goal token budgets.",
