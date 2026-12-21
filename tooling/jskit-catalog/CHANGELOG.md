@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `jskit test` (and `--list`) takes a named file only when it is one of its own test files: node's default files (`test.js`, `test-*.js`, `*.test.js`, `*_test.js`, `*-test.js`, or a file under a `test/` folder, less helpers under `support/`, `fixtures/` and `src/test/`), or a file under `tests/` named `*.integration.js`, `*.spec.js`, `*.specs.js` or `*.tests.js`. Before, it took any named file that existed unless it sat in an `e2e/` or `browser/` folder or imported Vitest or Playwright, so `--list` named a Vitest file using globals, a helper, even `package.json`, and a host that gives each file to the first Stack part whose `--list` names it ran a Vitest file under `node --test` ("TypeError: Cannot read properties of undefined (reading config)"). Naming only files that aren't its own is refused, naming them. `testBudget.test.js` covers it.
+
 - A browser run stopped at its global timeout before any test ended says so ("[test-time] The run was stopped at its global timeout, so it recorded no time."): the reporter returned before printing it whenever no test had ended, as when Playwright's own start used the whole timeout. `browserTestTimes.test.js` checks the reporter with no results.
 
 - A browser run's launcher (`browser-test-servers.mjs`) drops the copies of `BROWSER_TEST_DB_NAME` its prepare module made for its workers once its servers have stopped, within Playwright's 10 s grace (4 s for the servers, 5 s for the drops), and on a start that failed; `BROWSER_TEST_DB_NAME` and its snapshot stay for the next run. With `@jskit-ai/database-runtime` from this release, `jskit test --databases` drops the run's copies of `TEST_DB_NAME` at its end too.

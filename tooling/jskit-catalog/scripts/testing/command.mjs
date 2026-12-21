@@ -309,8 +309,18 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
   // So is another runner's test file, named or taken by a glob (12 Dec 2026: a plan check naming an app's Vitest and
   // Playwright files beside its Node tests ran them all with node --test, where each failed): a run takes only its own,
   // so its listing names only those and a host sends the rest to their runner. Naming only such files is refused.
-  const own = named.filter((file) => !otherRunnersFile(file, cwd));
+  // A named file is a run's own only when it is one of jskit test's test files (node's default files, or one named as a
+  // test under tests/, missedTestFiles()), never any file that exists: a Vitest file with globals, which imports nothing,
+  // or package.json (21 Dec 2026: a host gave such a file to jskit test because its listing named it).
+  const testFiles = new Set([...defaultTestFiles(cwd), ...findTestFiles([TEST_LIKE_PATTERN], cwd)]);
+  const notTests = named.filter((file) => !testFiles.has(file));
+  const own = named.filter((file) => testFiles.has(file) && !otherRunnersFile(file, cwd));
   if (named.length > 0 && own.length === 0) {
+    if (notTests.length === named.length) {
+      throw new Error(`jskit test: ${named.join(", ")} ${named.length === 1 ? "is not one of its test files" : "are not its test files"} `
+        + `(${DEFAULT_FILES}, or a file under tests/ named *.integration.js, *.spec.js, *.specs.js or *.tests.js): run `
+        + `${named.length === 1 ? "it" : "them"} with the runner that takes ${named.length === 1 ? "it" : "them"}.`);
+    }
     throw new Error(`jskit test: ${named.join(", ")} ${named.length === 1 ? "is another runner's test file" : "are another runner's test files"} `
       + "(in an e2e/ or browser/ folder, or importing Vitest or Playwright), which node --test doesn't run: run "
       + `${named.length === 1 ? "it" : "them"} with that runner.`);

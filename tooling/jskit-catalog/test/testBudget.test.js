@@ -420,6 +420,29 @@ test("jskit test leaves named Vitest and Playwright files to their runners, list
   });
 });
 
+// A Vitest file with globals imports nothing from vitest, and package.json is no test at all: a named file is jskit
+// test's only when it is one of its own test files (node's default files, or one named as a test under tests/), so a
+// host that asks each Stack part's --list gives a file only to the part that runs it.
+test("jskit test lists a named file only when it is one of its own test files, not a Vitest file with globals or package.json", async () => {
+  await withProject({
+    "package.json": "{}\n",
+    "tests/server/a.test.js": MARKS("a"),
+    "tests/server/d.integration.js": MARKS("d"),
+    "tests/client/applyNowText.vitest.js": "describe(\"apply now\", () => { it(\"reads\", () => expect(1).toBe(1)); });\n",
+    "tests/client/helper.js": "export const x = 1;\n"
+  }, async (root) => {
+    const named = ["package.json", "tests/client/applyNowText.vitest.js", "tests/client/helper.js", "tests/server/a.test.js",
+      "tests/server/d.integration.js"];
+    assert.deepEqual(planTestRuns(named, { cwd: root, concurrency: 2 }).paths, ["tests/server/a.test.js", "tests/server/d.integration.js"]);
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const listed = await execFileAsync(process.execPath, [CLI_PATH, "test", "--list", ...named], { cwd: root, env, timeout: 60_000 });
+    assert.equal(listed.stdout, "tests/server/a.test.js\ntests/server/d.integration.js\nTotal: 2 files\n");
+    assert.throws(() => planTestRuns(["tests/client/applyNowText.vitest.js", "package.json"], { cwd: root, concurrency: 2 }),
+      /^Error: jskit test: package\.json, tests\/client\/applyNowText\.vitest\.js are not its test files /u);
+  });
+});
+
 // An app's database setup whose installed runtime records that a run prepared its test databases.
 const RECORDING_DATABASES = {
   "knexfile.js": "export default {};\n",
