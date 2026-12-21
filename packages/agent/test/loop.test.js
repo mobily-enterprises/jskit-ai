@@ -195,3 +195,28 @@ test("maxToolCalls is a whole number of calls, 0 answering at once without tools
     await assert.rejects(loop({ model: answering("Hi."), maxToolCalls }), { name: "TypeError", message: /^runLoop: maxToolCalls must be/u });
   }
 });
+
+// A last step the output limit stopped while still thinking, before any words of its own, is unfinished, not an empty
+// answer: the reply says so and can carry on. One the limit stopped after it had written its answer is that answer.
+for (const written of ["", "Here is most of what I found"]) {
+  test(`a last step stopped by the output limit ${written ? "after writing its answer is that answer" : "before any words is unfinished, and resumable"}`, async () => {
+    let calls = 0;
+    const model = new MockLanguageModelV4({
+      doGenerate: async () => {
+        calls++;
+        if (calls === 1) return { content: [{ type: "reasoning", text: "Thinking about it at length…" }, ...(written ? [{ type: "text", text: written }] : [])],
+          finishReason: { unified: "length", raw: "length" }, usage: USAGE, warnings: [] };
+        return { content: [{ type: "text", text: "I thought about it at length and stopped before answering." }], finishReason: { unified: "stop", raw: "stop" }, usage: USAGE, warnings: [] };
+      }
+    });
+    const result = await loop({ model, maxSteps: 4 });
+    if (written) {
+      assert.equal(result.text, written);
+      assert.equal(result.unfinished, undefined);
+      assert.equal(result.account, undefined);
+    } else {
+      assert.equal(result.unfinished, "my thinking ran past the most I write in one go");
+      assert.equal(result.account, "I thought about it at length and stopped before answering.");
+    }
+  });
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A reply whose last step the output limit stopped while it was still thinking, before any words of its own (`finishReason: "length"` and no text), is `unfinished` ("my thinking ran past the most I write in one go") and resumable, so it ends with an account and can carry on by itself. Before, it read as an empty answer and was not resumable. A step the limit stopped after it had written its answer is still that answer. `test/loop.test.js` covers both.
+
 - A reply `runLoop` cut off before any step finished ends with the plain line ("I stopped before finishing, because …", or the pause line when it carries on) without asking the model to sum up. Given only the request and nothing done, the model said the request back as if it were a finding. With at least one finished step the summing-up is as before.
 
 - `withoutClosingWords` drops a reply's closing assistant message when it holds reasoning as well as words. Since 0.1.10 the transcript keeps reasoning, so a closing message read `[reasoning, text]` and was never dropped: a reply sent back for a second pass (after `unsupportedClaims` or `stoppedShort`) still read its first answer.
