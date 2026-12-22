@@ -26,7 +26,7 @@ async function writeServedPage(appRoot, buildId) {
 async function startServer({ appRoot, port = 0 }) {
   const http = createServer();
   const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider], inputs: {
-    "runtime.app-root": appRoot, "runtime.config": {}, "runtime.env": {},
+    "runtime.app-root": appRoot, "runtime.config": {}, "runtime.env": { APP_ENV: "test" },
     "runtime.fastify": { server: http }, "runtime.logger": logger
   } });
   await runtime.start();

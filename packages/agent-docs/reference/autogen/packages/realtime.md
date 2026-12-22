@@ -154,7 +154,7 @@ Local functions
 ### `src/server/runtime.js`
 Exports
 - `REALTIME_INFRASTRUCTURE_TABLES`
-- `createSocketIoServer({ httpServer = null, fastify = null, options = {}, ServerCtor = SocketIoServer } = {})`
+- `createSocketIoServer({ httpServer = null, fastify = null, options = {}, ServerCtor = SocketIoServer, securityHeaders = [] } = {})`
 - `closeSocketIoServer(io)`
 - `REDIS_URL_ENV_KEY`
 - `REDIS_NAMESPACE_ENV_KEY`
@@ -167,7 +167,7 @@ Local functions
 - `registerSocketIoUpgradeHandoff(fastify)`
 - `resolveHttpServer({ httpServer = null, fastify = null } = {})`
 - `closeConnectionsAtPreClose(fastify, io)`
-- `addEngineHeaders(io)`
+- `addEngineHeaders(io, securityHeaders)`
 - `refuseUntakenUpgrades(server, { socketIoListeners, socketIoPrefix, timeoutMs })`
 - `upgradeSocketState(socket)`
 - `upgradeTaken(socket, before)`

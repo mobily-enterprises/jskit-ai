@@ -245,4 +245,4 @@ function registerSecurityHeaders(fastify, { config, env }) {
   }
 }
 
-export { registerSecurityHeaders };
+export { registerSecurityHeaders, resolveSecurityHeaders };

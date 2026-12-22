@@ -1,3 +1,4 @@
+import { resolveSecurityHeaders } from "@jskit-ai/kernel/server/http";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { createProviderLogger } from "@jskit-ai/kernel/shared/support/providerLogger";
@@ -57,7 +58,7 @@ const RealtimeProvider = defineProvider({
    */
   setup({ appRoot, audienceScope, authService, config, database, env, events, fastify, logger }) {
     const realtime = createRealtimeCapability({
-      io: createSocketIoServer({ fastify }),
+      io: createSocketIoServer({ fastify, securityHeaders: resolveSecurityHeaders({ config, env }) }),
       logger: createProviderLogger(logger, { debugEnabled: debugEnabled(config, env) }),
       authService,
       events,

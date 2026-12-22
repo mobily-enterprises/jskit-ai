@@ -5,6 +5,6 @@ export { createCachedResponseSerializerFactory } from "./responseSerializerFacto
 export { createActionRouteScope } from "./lib/actionRouteScope.js";
 export { createProcessRateLimits } from "./processRateLimits.js";
 export { registerRedirectHosts } from "./redirectHosts.js";
-export { registerSecurityHeaders } from "./securityHeaders.js";
+export { registerSecurityHeaders, resolveSecurityHeaders } from "./securityHeaders.js";
 export { resolveTrustedProxies } from "./trustedProxies.js";
 export { createWebBuildResponses } from "./webBuild.js";

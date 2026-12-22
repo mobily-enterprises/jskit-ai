@@ -5,6 +5,7 @@ import { createServer, get } from "node:http";
 import { connect } from "node:net";
 import test from "node:test";
 import { io as connectSocketIo } from "socket.io-client";
+import { resolveSecurityHeaders } from "@jskit-ai/kernel/server/http";
 
 import {
   REDIS_URL_ENV_KEY,
@@ -304,6 +305,40 @@ test("a JSKIT realtime server takes WebSocket only: it refuses long-polling, wit
   client = connectSocketIo(origin, { transports: ["websocket"], reconnection: false });
   await once(client, "connect", { signal: AbortSignal.timeout(4_000) });
   assert.equal(client.io.engine.transport.name, "websocket");
+});
+
+// Engine.IO answers outside Fastify's hooks: in staging and production they get the application's security headers,
+// HSTS among them, as every other answer does (OWASP ZAP rule 10035 flagged the missing HSTS on a staging app).
+test("in production Engine.IO's answers carry the application's security headers, HSTS among them", { timeout: 5_000 }, async (t) => {
+  const server = createServer();
+  const securityHeaders = resolveSecurityHeaders({ config: { securityHeaders: { frameOptions: "DENY" } }, env: { APP_ENV: "production" } });
+  const realtime = createSocketIoServer({ httpServer: server, securityHeaders });
+  t.after(async () => {
+    await closeSocketIoServer(realtime);
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const polling = await fetch(`${origin}/socket.io/?EIO=4&transport=polling`);
+  assert.equal(polling.status, 400);
+  await polling.arrayBuffer();
+  const upgrade = await new Promise((resolve, reject) => {
+    const request = get(`${origin}/socket.io/?EIO=4&transport=websocket`, { headers: { Connection: "Upgrade",
+      Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": randomBytes(16).toString("base64") } });
+    request.on("error", reject);
+    request.on("response", (reply) => { reply.resume(); reject(new Error(`No upgrade: ${reply.statusCode}`)); });
+    request.on("upgrade", (reply, socket) => { socket.destroy(); resolve(reply); });
+  });
+  assert.equal(upgrade.statusCode, 101);
+  for (const [name, value] of securityHeaders) {
+    assert.equal(polling.headers.get(name), value, `the refusal carries ${name}`);
+    assert.equal(upgrade.headers[name], value, `the upgrade carries ${name}`);
+  }
+  assert.equal(polling.headers.get("strict-transport-security"), "max-age=31536000");
+  assert.equal(polling.headers.get("x-frame-options"), "DENY");
+  assert.equal(polling.headers.get("cache-control"), "no-store, no-cache, must-revalidate");
 });
 
 test("createSocketIoServer falls back to fastify.server", () => {

@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/connectors-core",
-  "version": "0.2.106",
+  "version": "0.2.107",
   "description": "Portable integration configuration and server-side account connection runtime.",
   "repository": {
     "type": "git",
@@ -20,7 +20,7 @@
     "./locales/en.json": "./locales/en.json"
   },
   "dependencies": {
-    "@jskit-ai/resource-core": "0.1.252",
+    "@jskit-ai/resource-core": "0.1.253",
     "jose": "^6.1.3",
     "json-rest-schema": "^1.0.20",
     "oauth4webapi": "3.8.8",
@@ -61,10 +61,10 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/database-runtime": "0.1.328",
-    "@jskit-ai/http-runtime": "0.2.65",
-    "@jskit-ai/kernel": "0.2.61",
-    "@jskit-ai/resource-runtime": "0.2.99"
+    "@jskit-ai/database-runtime": "0.1.329",
+    "@jskit-ai/http-runtime": "0.2.66",
+    "@jskit-ai/kernel": "0.2.62",
+    "@jskit-ai/resource-runtime": "0.2.100"
   },
   "peerDependenciesMeta": {
     "@jskit-ai/database-runtime": {

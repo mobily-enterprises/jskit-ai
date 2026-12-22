@@ -58,12 +58,15 @@ function resolveHttpServer({ httpServer = null, fastify = null } = {}) {
  *   transports (WebSocket only) are fixed. `destroyUpgradeTimeout`, 30 seconds unless given, is how long an upgrade
  *   that none of the application's 'upgrade' listeners has taken waits before realtime refuses it.
  * @param {typeof SocketIoServer} [options.ServerCtor]
+ * @param {ReadonlyArray<readonly [string, string]>} [options.securityHeaders] The security headers every other answer
+ *   gets (kernel resolveSecurityHeaders()), which Engine.IO's answers get too.
  */
 function createSocketIoServer({
   httpServer = null,
   fastify = null,
   options = {},
-  ServerCtor = SocketIoServer
+  ServerCtor = SocketIoServer,
+  securityHeaders = []
 } = {}) {
   // readable-check: allow method-probe - input validation: a caller may pass its own Socket.IO Server class
   if (typeof ServerCtor !== "function") {
@@ -92,7 +95,7 @@ function createSocketIoServer({
     socketIoPrefix: normalizedOptions.addTrailingSlash === false ? SOCKET_IO_PATH : `${SOCKET_IO_PATH}/`,
     timeoutMs: normalizedOptions.destroyUpgradeTimeout
   });
-  addEngineHeaders(io);
+  addEngineHeaders(io, securityHeaders);
   closeConnectionsAtPreClose(fastify, io);
   return io;
 }
@@ -115,17 +118,22 @@ function closeConnectionsAtPreClose(fastify, io) {
 /**
  * Engine.IO answers on the HTTP server itself, outside Fastify's hooks, so its answers miss the security headers every
  * other answer gets (kernel registerSecurityHeaders). Taking WebSocket only, it answers a request for anything else,
- * such as a long-polling handshake, with a 400 refusal. Each answer gets nosniff, so no browser reads it as another
- * type, and the Cache-Control the kernel gives API answers (OWASP ZAP rule 10015 asks for all three).
+ * such as a long-polling handshake, with a 400 refusal. Each answer gets the application's security headers (in staging
+ * and production HSTS among them; OWASP ZAP rule 10035), nosniff, so no browser reads it as another type, and the
+ * Cache-Control the kernel gives API answers (OWASP ZAP rule 10015 asks for all three).
  * @param {import("socket.io").Server} io
+ * @param {ReadonlyArray<readonly [string, string]>} securityHeaders
  */
-function addEngineHeaders(io) {
+function addEngineHeaders(io, securityHeaders) {
   if (!io?.engine) return;
   // Engine.IO's middlewares run first for every request, an upgrade included (whose 101 answer then carries them too),
   // before it checks the transport, and its refusals keep the headers set here.
   io.engine.use((_request, response, next) => {
-    response.setHeader("X-Content-Type-Options", "nosniff");
-    response.setHeader("Cache-Control", NO_STORE);
+    // Lowercase, as the kernel's list names them: an upgrade's 101 copies each name as set, so a header set under two
+    // spellings would go out twice.
+    for (const [name, value] of securityHeaders) response.setHeader(name, value);
+    response.setHeader("x-content-type-options", "nosniff");
+    response.setHeader("cache-control", NO_STORE);
     next();
   });
 }

@@ -1,12 +1,12 @@
 {
   "name": "@jskit-ai/console-web",
-  "version": "0.1.380",
+  "version": "0.1.381",
   "type": "module",
   "scripts": {
     "test": "jskit test"
   },
   "dependencies": {
-    "@jskit-ai/console-core": "0.2.130"
+    "@jskit-ai/console-core": "0.2.131"
   },
   "description": "Authenticated console surface scaffold and surface policy wiring.",
   "repository": {
@@ -105,7 +105,7 @@
     }
   },
   "peerDependencies": {
-    "@jskit-ai/auth-web": "0.2.121",
-    "@jskit-ai/shell-web": "0.2.103"
+    "@jskit-ai/auth-web": "0.2.122",
+    "@jskit-ai/shell-web": "0.2.104"
   }
 }

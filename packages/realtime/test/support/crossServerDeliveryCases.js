@@ -53,7 +53,7 @@ async function startServer(knex, sessions) {
     }
   };
   const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider, probe], inputs: {
-    "runtime.config": {}, "runtime.env": {}, "runtime.fastify": { server: http }, "runtime.logger": logger,
+    "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": { server: http }, "runtime.logger": logger,
     "auth.service": authService, "runtime.database": { knex }
   } });
   await runtime.start();

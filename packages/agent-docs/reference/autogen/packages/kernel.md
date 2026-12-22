@@ -866,6 +866,7 @@ Exports
 - `createProcessRateLimits`
 - `registerRedirectHosts`
 - `registerSecurityHeaders`
+- `resolveSecurityHeaders`
 - `resolveTrustedProxies`
 - `createWebBuildResponses`
 
@@ -989,6 +990,7 @@ Local functions
 ### `server/http/securityHeaders.js`
 Exports
 - `registerSecurityHeaders(fastify, { config, env })`
+- `resolveSecurityHeaders({ config, env })`
 - `type RuntimeConfig`
 - `type RuntimeEnv`
 - `type RuntimeFastify`
@@ -1000,7 +1002,6 @@ Local functions
 - `toPolicyText(directives)`
 - `resolveFrameOptions(value)`
 - `resolveContentSecurityPolicyHeaders(settings)`
-- `resolveSecurityHeaders({ config, env })`
 - `resolveApiCacheControl({ config })`
 
 ### `server/http/trustedProxies.js`

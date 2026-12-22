@@ -33,7 +33,7 @@ async function connectionRequestFixture(t, authService = null, audienceContribut
       return {};
     } });
   const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider, probe], inputs: {
-    "runtime.config": {}, "runtime.env": {}, "runtime.fastify": { server: http }, "runtime.logger": logger,
+    "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": { server: http }, "runtime.logger": logger,
     ...(authService ? { "auth.service": authService } : {})
   } });
   await runtime.start();
@@ -144,7 +144,7 @@ test("RealtimeProvider waits for authentication boot before accessing the auth s
   });
   const runtime = createCapabilityRuntime({
     inputs: {
-      "runtime.config": {}, "runtime.env": {},
+      "runtime.config": {}, "runtime.env": { APP_ENV: "test" },
       "runtime.fastify": { server: createServer() }, "runtime.logger": logger
     },
     providers: [EventProvider, RealtimeProvider, authProvider]
@@ -166,7 +166,7 @@ test("RealtimeProvider shutdown closes only Socket.IO and leaves the shared HTTP
     socket.write("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
   });
   const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider], inputs: {
-    "runtime.config": {}, "runtime.env": {}, "runtime.fastify": { server: http }, "runtime.logger": logger
+    "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": { server: http }, "runtime.logger": logger
   } });
   await runtime.start();
   http.listen(0, "127.0.0.1");
@@ -242,7 +242,7 @@ test("RealtimeProvider assembles an event-driven runtime capability", async () =
   const runtime = createCapabilityRuntime({
     inputs: {
       "runtime.config": {},
-      "runtime.env": {},
+      "runtime.env": { APP_ENV: "test" },
       "runtime.fastify": fastify,
       "runtime.logger": logger
     },
@@ -461,7 +461,7 @@ test("realtime refuses to boot when an action's events read their audience in a 
     const http = createServer();
     t.after(() => new Promise((resolve) => http.close(() => resolve())));
     const runtime = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider], inputs: {
-      "runtime.config": {}, "runtime.env": {}, "runtime.fastify": { server: http }, "runtime.logger": logger, ...inputs
+      "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": { server: http }, "runtime.logger": logger, ...inputs
     } });
     await runtime.start();
     await runtime.shutdown();
