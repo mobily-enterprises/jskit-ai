@@ -6,13 +6,13 @@
   "release": {
     "packages": {
       "@jskit-ai/agent": "0.1.14",
-      "@jskit-ai/agent-docs": "0.1.489",
+      "@jskit-ai/agent-docs": "0.1.490",
       "@jskit-ai/agent-runtime": "0.1.103",
       "@jskit-ai/architecture-inspector": "0.1.61",
       "@jskit-ai/assistant-core": "0.2.173",
-      "@jskit-ai/assistant-runtime": "0.2.202",
-      "@jskit-ai/assistant-voice": "0.2.202",
-      "@jskit-ai/assistant-voice-sherpa": "0.1.249",
+      "@jskit-ai/assistant-runtime": "0.2.203",
+      "@jskit-ai/assistant-voice": "0.2.203",
+      "@jskit-ai/assistant-voice-sherpa": "0.1.250",
       "@jskit-ai/auth-core": "0.2.77",
       "@jskit-ai/auth-pass": "0.1.36",
       "@jskit-ai/auth-provider-local-core": "0.2.90",
@@ -33,7 +33,7 @@
       "@jskit-ai/database-runtime-postgres": "0.1.326",
       "@jskit-ai/http-runtime": "0.2.66",
       "@jskit-ai/http-web": "0.2.131",
-      "@jskit-ai/jskit-catalog": "0.2.241",
+      "@jskit-ai/jskit-catalog": "0.2.242",
       "@jskit-ai/kernel": "0.2.62",
       "@jskit-ai/material-web": "0.1.24",
       "@jskit-ai/mobile-capacitor": "0.2.105",
@@ -52,8 +52,8 @@
       "@jskit-ai/rewarded-web": "0.2.156",
       "@jskit-ai/shell-web": "0.2.104",
       "@jskit-ai/storage-runtime": "0.1.308",
-      "@jskit-ai/store-purchases-core": "0.1.49",
-      "@jskit-ai/store-purchases-web": "0.1.60",
+      "@jskit-ai/store-purchases-core": "0.1.50",
+      "@jskit-ai/store-purchases-web": "0.1.61",
       "@jskit-ai/uploads-image-web": "0.2.65",
       "@jskit-ai/uploads-runtime": "0.2.62",
       "@jskit-ai/users-core": "0.2.132",
@@ -374,7 +374,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-runtime",
-      "version": "0.2.202",
+      "version": "0.2.203",
       "description": "Capability-based assistant runtime with per-surface chat, transcripts, settings, and action tools.",
       "jskit": {
         "kind": "runtime",
@@ -506,7 +506,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice",
-      "version": "0.2.202",
+      "version": "0.2.203",
       "description": "Duplex voice conversations with application-owned targets and authorization, and the speech service engine with its client.",
       "jskit": {
         "kind": "runtime",
@@ -565,7 +565,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice-sherpa",
-      "version": "0.1.249",
+      "version": "0.1.250",
       "description": "Optional native Sherpa speech engine and explicit model preparation for assistant voice.",
       "jskit": {
         "kind": "runtime",
@@ -603,7 +603,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/assistant-voice": "0.2.202",
+          "@jskit-ai/assistant-voice": "0.2.203",
           "sherpa-onnx-node": "1.13.6"
         }
       }
@@ -3637,7 +3637,7 @@
     },
     {
       "packageId": "@jskit-ai/store-purchases-core",
-      "version": "0.1.49",
+      "version": "0.1.50",
       "description": "App Store and Google Play purchases confirmed by JSKIT's own server, recorded in a money ledger and granted into payments-core, with refunds taken back and reports reconciled.",
       "jskit": {
         "kind": "runtime",
@@ -3733,7 +3733,7 @@
     },
     {
       "packageId": "@jskit-ai/store-purchases-web",
-      "version": "0.1.60",
+      "version": "0.1.61",
       "description": "App Store and Google Play purchases in the app: the store's own prices, buying with the server's intent, restoring, and every transaction confirmed by the server before it is finished.",
       "jskit": {
         "kind": "runtime",
@@ -3778,7 +3778,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/store-purchases-core": "0.1.49"
+          "@jskit-ai/store-purchases-core": "0.1.50"
         },
         "peerDependencies": {
           "@capgo/native-purchases": "^9.0.0",
@@ -4876,7 +4876,7 @@
         "@jskit-ai/shell-web"
       ],
       "packageId": "@jskit-ai/assistant-runtime",
-      "packageVersion": "0.2.202",
+      "packageVersion": "0.2.203",
       "documentPath": "patterns/assistant-surface/PATTERN.md",
       "examplePath": "patterns/assistant-surface/example",
       "files": [

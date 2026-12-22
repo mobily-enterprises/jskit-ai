@@ -20,7 +20,11 @@ test("an App Store transaction verified to the root and read again from Apple gr
 test("a forged signature is refused, and a transaction without this server's intent is recorded but grants nothing", async (t) => {
   const apple = createTestAppStore();
   const { storePurchases, balance, logger, knex } = await startStore(t, { stores: { apple: apple.store, google: null } });
-  await assert.rejects(storePurchases.confirmAppleTransaction({ signedTransaction: apple.forge({ transactionId: "9", bundleId: "com.example.app", signedDate: Date.now(), environment: "Sandbox" }) }));
+  await assert.rejects(storePurchases.confirmAppleTransaction({ signedTransaction: apple.forge({ transactionId: "9", bundleId: "com.example.app", signedDate: Date.now(), environment: "Sandbox" }) }),
+    { status: 400, code: "storePurchases.purchase.unverified" }, "a refusal naming the problem, not a server fault");
+  await assert.rejects(storePurchases.confirmAppleTransaction({ signedTransaction: "not-a-jws" }), { status: 400, code: "storePurchases.purchase.unverified" });
+  await assert.rejects(storePurchases.receiveAppleNotification({ signedPayload: apple.forge({ notificationType: "REFUND", notificationUUID: "forged", data: { bundleId: "com.example.app", environment: "Sandbox" }, signedDate: Date.now() }) }),
+    { status: 401, code: "storePurchases.notification.unverified" });
   const unknown = await storePurchases.confirmAppleTransaction({ signedTransaction: apple.issue({ transactionId: "3", appAccountToken: "00000000-0000-4000-8000-000000000000" }) });
   assert.equal(unknown.status, "unattributed");
   assert.equal(await balance("own-1"), 0);

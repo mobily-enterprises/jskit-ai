@@ -8,7 +8,8 @@
         "unknown": "This product is not for sale."
       },
       "purchase": {
-        "productionOnly": "Only production takes real store purchases."
+        "productionOnly": "Only production takes real store purchases.",
+        "unverified": "This App Store purchase could not be verified."
       },
       "store": {
         "unconfigured": "Purchases from this store are not configured on this server."

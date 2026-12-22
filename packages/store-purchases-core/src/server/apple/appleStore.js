@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { AppStoreServerAPIClient, Environment, SignedDataVerifier } from "@apple/app-store-server-library";
+import { AppStoreServerAPIClient, Environment, SignedDataVerifier, VerificationException, VerificationStatus } from "@apple/app-store-server-library";
+import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 
 // Apple Root CA - G3, from https://www.apple.com/certificateauthority/ (SHA-256 fingerprint
 // 63:34:3A:BF:B8:9A:6A:03:EB:B5:7E:9B:3F:5F:A7:BE:7C:4F:5C:75:6F:30:17:B3:A8:C4:88:C3:65:3E:91:79). Every signed
@@ -14,6 +15,31 @@ function peekPayload(jws) {
     return {};
   }
 }
+
+/**
+ * Verifies signed data a client or the internet presented, answering `refusal` (a 4xx) when it does not verify:
+ * anyone can post a forged transaction or notification, which was a 500 server fault before. A check that could not
+ * run (Apple's revocation service unreachable, RETRYABLE_VERIFICATION_FAILURE) stays the server's fault.
+ * @template T
+ * @param {() => Promise<T>} verify
+ * @param {() => AppError} refusal
+ * @returns {Promise<T>}
+ */
+async function verifyPresented(verify, refusal) {
+  try {
+    return await verify();
+  } catch (error) {
+    if (error instanceof VerificationException && error.status !== VerificationStatus.RETRYABLE_VERIFICATION_FAILURE) {
+      throw refusal();
+    }
+    throw error;
+  }
+}
+
+const purchaseUnverified = () =>
+  new AppError(400, "This App Store purchase could not be verified.", { code: "storePurchases.purchase.unverified" });
+const notificationUnverified = () =>
+  new AppError(401, "This notification could not be verified.", { code: "storePurchases.notification.unverified" });
 
 /**
  * A verified App Store transaction, as the ledger reads it.
@@ -74,7 +100,7 @@ function createAppleStore({ settings, rootCertificates = APPLE_ROOT_CERTIFICATES
   /** A transaction signed by the App Store, verified, then read again from the App Store Server API. */
   async function confirmTransaction(signedTransaction) {
     const environment = environmentOf(peekPayload(signedTransaction));
-    const presented = await verifierFor(environment).verifyAndDecodeTransaction(signedTransaction);
+    const presented = await verifyPresented(() => verifierFor(environment).verifyAndDecodeTransaction(signedTransaction), purchaseUnverified);
     const current = await clientFor(environment).getTransactionInfo(String(presented.transactionId));
     return purchaseOf(await verifierFor(environment).verifyAndDecodeTransaction(String(current.signedTransactionInfo || "")));
   }
@@ -85,7 +111,7 @@ function createAppleStore({ settings, rootCertificates = APPLE_ROOT_CERTIFICATES
    */
   async function readNotification(signedPayload) {
     const environment = environmentOf(peekPayload(signedPayload).data || {});
-    const notification = await verifierFor(environment).verifyAndDecodeNotification(signedPayload);
+    const notification = await verifyPresented(() => verifierFor(environment).verifyAndDecodeNotification(signedPayload), notificationUnverified);
     const data = notification.data || {};
     const transaction = data.signedTransactionInfo ? await verifierFor(environment).verifyAndDecodeTransaction(data.signedTransactionInfo) : null;
     const renewal = data.signedRenewalInfo ? await verifierFor(environment).verifyAndDecodeRenewalInfo(data.signedRenewalInfo) : null;

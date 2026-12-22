@@ -19,6 +19,9 @@ Exports
 - `createAppleStore({ settings, rootCertificates = APPLE_ROOT_CERTIFICATES, onlineChecks, apiClient })`
 Local functions
 - `peekPayload(jws)`
+- `verifyPresented(verify, refusal)`
+- `purchaseUnverified()`
+- `notificationUnverified()`
 - `purchaseOf(transaction)`
 
 ### `src/server/google/playStore.js`

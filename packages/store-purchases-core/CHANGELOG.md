@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Security.** A forged or malformed App Store transaction or notification is refused instead of failing as a server error. Apple's library's `VerificationException` escaped `confirmAppleTransaction` and `receiveAppleNotification`, so anyone posting a forged notification got `500 internal_server_error` and showed up as a server fault in logs and alerts. A presented transaction that does not verify is now `400` with `storePurchases.purchase.unverified`, and a notification `401` with `storePurchases.notification.unverified`, as Google's unverified notifications already were. A check that could not run (Apple's revocation service unreachable, `RETRYABLE_VERIFICATION_FAILURE`) and the App Store Server API's own answer stay server faults. `appleVerify.test.js` proves both refusals.
 - Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - `@jskit-ai/payments-core` is an optional peer: an app that provides `store-purchases.billing` with its own money no longer gets payments-core installed, nor its migrations and providers. An app that grants into payments-core installs it itself.
 - Its migrations declare `"after": ["@jskit-ai/users-core"]`: `store_purchases_intents` creates a key to `users` with its table, and ran before users-core created it on a new database (path order), which MySQL and PostgreSQL refuse.
