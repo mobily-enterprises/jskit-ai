@@ -960,6 +960,33 @@ mapping are then the application's: it records `pass.id` until
 pass it saw before, then `createPassError(PASS_TEXTS.passUnmapped)` for a
 subject it does not know.
 
+## A server's one-off session
+
+A server that must open the app's own pages as one person, with no request of
+theirs (a headless browser drawing the screen that person sees, say), asks
+local auth for a one-off session through the `auth.service` it receives:
+
+```js
+const session = await authService.oneOffSession({ userId, purpose: "screen-picture", ttlSeconds: 60 });
+try {
+  await page.setCookie(...session.cookies.map((cookie) => ({ ...cookie, url: origin })));
+  // open the page and read it
+} finally {
+  await session.end();
+}
+```
+
+It signs in an existing, enabled account for `ttlSeconds` (60 by default, at
+most 120) with its access-token cookie alone: no refresh token, so nothing
+renews it, and `end()` revokes it at once. Each `cookies` entry has `name`,
+`value`, `path`, `httpOnly`, `sameSite` (the app's `AUTH_COOKIE_SAME_SITE`),
+`secure` and `expires` (seconds since the epoch). A missing account is refused
+with 404 `auth.local.oneOff.userMissing`, a disabled one as a sign-in is; a
+`purpose` that isn't lowercase letters, digits and dashes, or a `ttlSeconds`
+outside 1 to 120, throws a `TypeError`. Each one is a sign-in event
+(`method: "one-off"`, with its `purpose`), a refused one too. No route reaches
+it, so a client can never ask for one.
+
 ## Application-owned recovery email
 
 Local auth owns recovery tokens, expiry and recovery-scoped sessions. The

@@ -1,7 +1,7 @@
 import { AUTH_TEXTS, createAuthError } from "@jskit-ai/auth-core/server/authTexts";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { hostOnlyCookieName } from "@jskit-ai/auth-core/server/utils";
-import { FRAME_SESSION_PURPOSE, buildSessionAuthPayload, isAuthenticatingSession } from "./authPayloads.js";
+import { FRAME_SESSION_PURPOSE, ONE_OFF_SESSION_PURPOSE, buildSessionAuthPayload, isAuthenticatingSession } from "./authPayloads.js";
 import { createId, isExpiredIso, isoFromNow, nowSeconds, randomToken, sha256Base64url, signToken, verifySignedToken } from "./tokens.js";
 import { resolveServiceKeyCall, serviceKeyRefusal } from "./serviceKeys.js";
 
@@ -683,6 +683,41 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
    * @param {{ method: string, email: string, userId?: string, reason?: string, provider?: string }} subject
    * @param {object | null} request
    */
+  /**
+   * A server's one-off session for an enabled user: a session of `ttlSeconds` and its access-token cookie alone, which
+   * expires with it. No refresh token is issued, so nothing renews it; ending it (endOneOffSession) revokes it at once.
+   * @param {{ id: string, email: string }} user
+   * @param {number} ttlSeconds
+   * @returns {Promise<{ sessionId: string, cookies: Array<{ name: string, value: string, path: string, httpOnly: boolean,
+   *   sameSite: string, secure: boolean, expires: number }> }>}
+   */
+  async function startOneOffSession(user, ttlSeconds) {
+    const session = await backend.withTransaction((tx) => tx.sessions.create({
+      id: createId("ses"),
+      userId: user.id,
+      // A hash of a token nobody holds: the session has no refresh token.
+      tokenHash: sha256Base64url(randomToken(36)),
+      purpose: ONE_OFF_SESSION_PURPOSE,
+      expiresAt: isoFromNow(ttlSeconds),
+      ip: "",
+      userAgent: "",
+      lastSeenAt: new Date().toISOString(),
+      signInIp: "",
+      signInUserAgent: ""
+    }));
+    const value = buildAccessToken({ user, session, secret: config.sessionSecret, ttlSeconds });
+    const { path, httpOnly, sameSite, secure } = cookieOptions(config, ttlSeconds);
+    return {
+      sessionId: session.id,
+      cookies: [{ name: ACCESS_TOKEN_COOKIE, value, path, httpOnly, sameSite, secure, expires: nowSeconds() + ttlSeconds }]
+    };
+  }
+
+  /** Revokes a one-off session: its cookie signs nothing in from the next request on. @param {string} sessionId */
+  async function endOneOffSession(sessionId) {
+    await backend.withTransaction((tx) => tx.sessions.revoke(sessionId));
+  }
+
   function recordSignInEvent(type, { email, userId = "", ...details }, request) {
     const event = { type, ...details, userId, email, ...requestClient(request), at: new Date().toISOString() };
     deliveries.send("the sign-in event", email, () => signInEvents(event));
@@ -703,6 +738,8 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
     refreshAppSession,
     revokeAppSession,
     startFrameSession,
+    startOneOffSession,
+    endOneOffSession,
     logout,
     signOutOtherSessions
   });

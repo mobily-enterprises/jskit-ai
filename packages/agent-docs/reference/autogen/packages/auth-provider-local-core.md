@@ -49,6 +49,7 @@ Local functions
 Exports
 - `DEV_AUTH_SESSION_PURPOSE`
 - `FRAME_SESSION_PURPOSE`
+- `ONE_OFF_SESSION_PURPOSE`
 - `PROVIDER_ID`
 - `buildAuthPayload({ user, session, profileProjector, profileOptions = {} })`
 - `buildAuthResult({ user, session, appProfile })`
@@ -221,6 +222,11 @@ Local functions
 ### `src/server/lib/oauthFlows.js`
 Exports
 - `createLocalOAuthFlows({ backend, config, firstAccountSetup, invitationContextResolver, logger, oauthProvidersById, profileProjector, securityStatus, sessions, identityKeySets = PUBLISHED_IDENTITY_KEYS })`
+
+### `src/server/lib/oneOffSession.js`
+Exports
+- `ONE_OFF_MAX_SECONDS`
+- `createLocalOneOffSessions({ backend, sessions })`
 
 ### `src/server/lib/passSignIn.js`
 Exports

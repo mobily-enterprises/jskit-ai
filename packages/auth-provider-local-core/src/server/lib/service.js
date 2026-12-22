@@ -10,6 +10,7 @@ import { confirmEveryRegistrationByLink, createLocalEmailConfirmation } from "./
 import { createFirstAccountSetup } from "./firstAccountSetup.js";
 import { PUBLISHED_IDENTITY_KEYS } from "./nativeSignIn.js";
 import { createLocalOAuthFlows } from "./oauthFlows.js";
+import { createLocalOneOffSessions } from "./oneOffSession.js";
 import { createLocalPassSignIn, noPassIdentities } from "./passSignIn.js";
 import { createLocalPasswordFlows } from "./passwordFlows.js";
 import { normalizePasswordStrategy } from "./passwords.js";
@@ -164,6 +165,7 @@ function createLocalAuthService({
   });
 
   const sessions = createLocalSessions({ appProfileProjection, backend, config, deliveries, profileProjector, signInEvents });
+  const oneOffSessions = createLocalOneOffSessions({ backend, sessions });
   const emailConfirmation = createLocalEmailConfirmation({
     backend,
     config,
@@ -310,6 +312,7 @@ function createLocalAuthService({
     inspectRegistrationConfirmation,
     login: accounts.login,
     signInWithPass: passSignIn.signInWithPass,
+    oneOffSession: oneOffSessions.oneOffSession,
     requestOtpLogin,
     verifyOtpLogin,
     writeOAuthStartCookies: oauthFlows.writeOAuthStartCookies,

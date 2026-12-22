@@ -259,6 +259,12 @@
  * @property {(reply: object) => void} [clearOAuthStartCookies]
  * @property {(input: { pass: string }, request?: object | null) => Promise<object>} [signInWithPass] Signs in the account a one-time signed pass
  *   names (`@jskit-ai/auth-pass/server`), once per pass; local auth has it, with AUTH_PASS_PUBLIC_KEY set.
+ * @property {(input: { userId: string, purpose: string, ttlSeconds?: number }) => Promise<{ cookies: Array<{ name: string,
+ *   value: string, path: string, httpOnly: boolean, sameSite: string, secure: boolean, expires: number }>, expiresAt: string,
+ *   end: () => Promise<void> }>} [oneOffSession] A server's own session for one existing, enabled account, for a page it
+ *   must open as that person with no request of theirs (a headless browser drawing their screen): an access-token cookie
+ *   alone, `ttlSeconds` (60 by default, at most 120) and never renewed, which `end()` revokes at once. No route reaches it;
+ *   each is a sign-in event (`method: "one-off"`, with its `purpose`). Local auth has it.
  * @property {(request: object, options?: { everywhere?: boolean }) => Promise<any>} [logoutEverywhere]
  * @property {() => object} [getSettingsProfileAuthInfo] What the account settings show about the provider's profile.
  * @property {() => object} [getOAuthProviderCatalog] The OAuth providers the sign-in screen offers.

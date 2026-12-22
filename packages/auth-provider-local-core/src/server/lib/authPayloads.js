@@ -15,8 +15,12 @@ function isDevAuthSession(session) {
 // A frame's own session, started by a signed link (startFrameSession): it signs the frame's requests in by its cookies.
 const FRAME_SESSION_PURPOSE = "frame";
 
+// A server's one-off session for one person (oneOffSession): its access token alone, for a minute or two, never refreshed.
+const ONE_OFF_SESSION_PURPOSE = "one-off";
+
 function isAuthenticatingSession(session) {
-  return isNormalSession(session) || isDevAuthSession(session) || session?.purpose === FRAME_SESSION_PURPOSE;
+  return isNormalSession(session) || isDevAuthSession(session) ||
+    [FRAME_SESSION_PURPOSE, ONE_OFF_SESSION_PURPOSE].includes(session?.purpose);
 }
 
 // An account's address is confirmed once it proved it (emailVerifiedAt): by its link, a confirmed email change, or at
@@ -130,6 +134,7 @@ async function buildSessionAuthPayload({ appProfileProjection, devAuth, profileP
 export {
   DEV_AUTH_SESSION_PURPOSE,
   FRAME_SESSION_PURPOSE,
+  ONE_OFF_SESSION_PURPOSE,
   PROVIDER_ID,
   buildAuthPayload,
   buildAuthResult,

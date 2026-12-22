@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/auth-provider-local-db-core",
-  "version": "0.1.267",
+  "version": "0.1.268",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -11,11 +11,11 @@
     "./server/types": "./src/server/types.js"
   },
   "dependencies": {
-    "@jskit-ai/auth-provider-local-core": "0.2.89",
+    "@jskit-ai/auth-provider-local-core": "0.2.90",
     "@jskit-ai/resource-core": "0.1.253"
   },
   "peerDependencies": {
-    "@jskit-ai/auth-core": "0.2.76",
+    "@jskit-ai/auth-core": "0.2.77",
     "@jskit-ai/database-runtime": "0.1.329",
     "@jskit-ai/kernel": "0.2.62",
     "@jskit-ai/resource-runtime": "0.2.100"
