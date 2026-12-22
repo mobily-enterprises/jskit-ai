@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/database-runtime-mysql",
-  "version": "0.1.327",
+  "version": "0.1.328",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -17,7 +17,7 @@
     "./shared/dialect": "./src/shared/dialect.js"
   },
   "dependencies": {
-    "mysql2": "^3.11.2"
+    "mysql2": "^3.27.0"
   },
   "jskit": {
     "kind": "runtime",

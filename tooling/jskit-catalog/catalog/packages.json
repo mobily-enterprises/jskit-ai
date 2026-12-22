@@ -6,13 +6,13 @@
   "release": {
     "packages": {
       "@jskit-ai/agent": "0.1.14",
-      "@jskit-ai/agent-docs": "0.1.485",
+      "@jskit-ai/agent-docs": "0.1.486",
       "@jskit-ai/agent-runtime": "0.1.102",
       "@jskit-ai/architecture-inspector": "0.1.60",
       "@jskit-ai/assistant-core": "0.2.172",
-      "@jskit-ai/assistant-runtime": "0.2.198",
-      "@jskit-ai/assistant-voice": "0.2.198",
-      "@jskit-ai/assistant-voice-sherpa": "0.1.245",
+      "@jskit-ai/assistant-runtime": "0.2.199",
+      "@jskit-ai/assistant-voice": "0.2.199",
+      "@jskit-ai/assistant-voice-sherpa": "0.1.246",
       "@jskit-ai/auth-core": "0.2.75",
       "@jskit-ai/auth-pass": "0.1.35",
       "@jskit-ai/auth-provider-local-core": "0.2.88",
@@ -21,7 +21,7 @@
       "@jskit-ai/auth-provider-supabase-core": "0.2.79",
       "@jskit-ai/auth-web": "0.2.121",
       "@jskit-ai/config-eslint": "0.1.261",
-      "@jskit-ai/connector-google-calendar": "0.2.107",
+      "@jskit-ai/connector-google-calendar": "0.2.108",
       "@jskit-ai/connectors-catalog": "0.2.111",
       "@jskit-ai/connectors-core": "0.2.106",
       "@jskit-ai/connectors-web": "0.2.106",
@@ -29,16 +29,16 @@
       "@jskit-ai/console-web": "0.1.380",
       "@jskit-ai/crud-core": "0.2.110",
       "@jskit-ai/database-runtime": "0.1.328",
-      "@jskit-ai/database-runtime-mysql": "0.1.327",
+      "@jskit-ai/database-runtime-mysql": "0.1.328",
       "@jskit-ai/database-runtime-postgres": "0.1.325",
       "@jskit-ai/http-runtime": "0.2.65",
       "@jskit-ai/http-web": "0.2.129",
-      "@jskit-ai/jskit-catalog": "0.2.237",
+      "@jskit-ai/jskit-catalog": "0.2.238",
       "@jskit-ai/kernel": "0.2.61",
       "@jskit-ai/material-web": "0.1.24",
       "@jskit-ai/mobile-capacitor": "0.2.104",
       "@jskit-ai/mobile-live-updates-core": "0.1.41",
-      "@jskit-ai/oidc-issuer-core": "0.1.112",
+      "@jskit-ai/oidc-issuer-core": "0.1.113",
       "@jskit-ai/payments-core": "0.2.91",
       "@jskit-ai/payments-web": "0.2.62",
       "@jskit-ai/push-core": "0.1.48",
@@ -374,7 +374,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-runtime",
-      "version": "0.2.198",
+      "version": "0.2.199",
       "description": "Capability-based assistant runtime with per-surface chat, transcripts, settings, and action tools.",
       "jskit": {
         "kind": "runtime",
@@ -506,7 +506,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice",
-      "version": "0.2.198",
+      "version": "0.2.199",
       "description": "Duplex voice conversations with application-owned targets and authorization, and the speech service engine with its client.",
       "jskit": {
         "kind": "runtime",
@@ -565,7 +565,7 @@
     },
     {
       "packageId": "@jskit-ai/assistant-voice-sherpa",
-      "version": "0.1.245",
+      "version": "0.1.246",
       "description": "Optional native Sherpa speech engine and explicit model preparation for assistant voice.",
       "jskit": {
         "kind": "runtime",
@@ -603,7 +603,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "@jskit-ai/assistant-voice": "0.2.198",
+          "@jskit-ai/assistant-voice": "0.2.199",
           "sherpa-onnx-node": "1.13.6"
         }
       }
@@ -1405,7 +1405,7 @@
     },
     {
       "packageId": "@jskit-ai/connector-google-calendar",
-      "version": "0.2.107",
+      "version": "0.2.108",
       "description": "Google Calendar account configuration and event operations for JSKIT connectors.",
       "jskit": {
         "kind": "runtime",
@@ -1896,7 +1896,7 @@
     },
     {
       "packageId": "@jskit-ai/database-runtime-mysql",
-      "version": "0.1.327",
+      "version": "0.1.328",
       "jskit": {
         "kind": "runtime",
         "capabilities": {
@@ -1939,7 +1939,7 @@
       },
       "packageJson": {
         "dependencies": {
-          "mysql2": "^3.11.2"
+          "mysql2": "^3.27.0"
         },
         "peerDependencies": {
           "@jskit-ai/database-runtime": "0.1.328",
@@ -2370,7 +2370,7 @@
     },
     {
       "packageId": "@jskit-ai/oidc-issuer-core",
-      "version": "0.1.112",
+      "version": "0.1.113",
       "description": "OpenID Connect accounts hub: one sign-in for all of an owner's apps, with approval of every production app.",
       "jskit": {
         "kind": "runtime",
@@ -4876,7 +4876,7 @@
         "@jskit-ai/shell-web"
       ],
       "packageId": "@jskit-ai/assistant-runtime",
-      "packageVersion": "0.2.198",
+      "packageVersion": "0.2.199",
       "documentPath": "patterns/assistant-surface/PATTERN.md",
       "examplePath": "patterns/assistant-surface/example",
       "files": [
@@ -4939,7 +4939,7 @@
         "@jskit-ai/oidc-issuer-core"
       ],
       "packageId": "@jskit-ai/oidc-issuer-core",
-      "packageVersion": "0.1.112",
+      "packageVersion": "0.1.113",
       "documentPath": "patterns/accounts-hub/PATTERN.md",
       "examplePath": "patterns/accounts-hub/example",
       "files": [
@@ -5246,7 +5246,7 @@
         "@jskit-ai/database-runtime-mysql"
       ],
       "packageId": "@jskit-ai/connector-google-calendar",
-      "packageVersion": "0.2.107",
+      "packageVersion": "0.2.108",
       "documentPath": "patterns/calendar-cli/PATTERN.md",
       "examplePath": "patterns/calendar-cli/example",
       "files": [
@@ -5635,7 +5635,7 @@
         "@jskit-ai/database-runtime-mysql"
       ],
       "packageId": "@jskit-ai/database-runtime-mysql",
-      "packageVersion": "0.1.327",
+      "packageVersion": "0.1.328",
       "documentPath": "patterns/mysql-application/PATTERN.md",
       "examplePath": "patterns/mysql-application/example",
       "files": [

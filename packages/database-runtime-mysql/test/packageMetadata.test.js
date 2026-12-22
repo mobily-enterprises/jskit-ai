@@ -13,7 +13,7 @@ test("database-runtime-mysql owns its driver while CI remains app-owned source",
     "utf8"
   );
 
-  assert.equal(packageJson.dependencies.mysql2, "^3.11.2");
+  assert.equal(packageJson.dependencies.mysql2, "^3.27.0");
   assert.equal(Object.hasOwn(packageJson.jskit, "options"), false);
   assert.equal(Object.hasOwn(packageJson.jskit, "mutations"), false);
   assert.equal(Object.hasOwn(packageJson.jskit, "ci"), false);
