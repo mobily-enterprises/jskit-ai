@@ -132,6 +132,14 @@ The rules it applies are in [Typed features](/guide/framework/typed-features),
 - A file that holds a resource of the whole machine says so on its first line,
   `// jskit-test: alone - <reason>`, and runs after the others; no other file
   does.
+- A group of Node test files that only its own script runs (tests that drive
+  real sandboxes, say) says so on each file's first line,
+  `// jskit-test: by-name - <reason>`. A `jskit test` run that names such a file,
+  or a glob that matches it, takes it whatever its name or folder; the default
+  run leaves it out and never reports it as a file it would miss. Any other
+  named file is `jskit test`'s only when node's default pattern, or a test name
+  under `tests/` (`*.integration.js`, `*.spec.js`, `*.specs.js`, `*.tests.js`),
+  matches it, so `jskit test --list` names only the files it runs.
 
 ## Each run takes the time its work needs
 

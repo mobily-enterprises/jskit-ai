@@ -80,11 +80,15 @@ const NAMED_TEST = /(?:^|\/)(?:test|test-[^/]*|[^/]*[._-]test)\.[cm]?[jt]s$/u;
 const MARKER = /^\s*\/\/\s*jskit-test:(.*)$/u;
 // jskit check's marker for the wait on the line after it (sources.mjs), wherever that is: not a file marker.
 const CHECK_MARKER = /^\s*fixed-wait\b/u;
-const MARKED = /^\s*(alone|network)\s+-\s+(\S.*)$/u;
+const MARKED = /^\s*(alone|network|by-name)\s+-\s+(\S.*)$/u;
 const MARKER_FORMS = Object.freeze({
   alone: "`// jskit-test: alone - <why this file cannot run beside others>`",
-  network: "`// jskit-test: network - <why this file must reach an outside service>`"
+  network: "`// jskit-test: network - <why this file must reach an outside service>`",
+  "by-name": "`// jskit-test: by-name - <why only a run that names this file runs it>`"
 });
+// A file marked by-name on its first line (after a shebang) is a test file a run takes only when it names it: never in
+// the default run, never reported as one it would miss, whatever its name (an app's group run by a script of its own).
+const BY_NAME = /^(?:#![^\n]*\n)?\s*\/\/\s*jskit-test:\s*by-name\s+-\s+\S/u;
 const SHARD = "--test-shard";
 // A run of only some of its files' tests, by name or `only`, says nothing about how long a whole file takes.
 const TEST_FILTER = /^--test-(?:name-pattern|skip-pattern|only)(?:=|$)/u;
@@ -168,10 +172,16 @@ function otherRunnersFile(file, cwd) {
   return !NAMED_TEST.test(file) && (OTHER_RUNNER_FOLDER.test(file) || OTHER_RUNNER_IMPORT.test(readFileSync(path.resolve(cwd, file), "utf8")));
 }
 
+/** Whether a file is marked by-name on its first line (BY_NAME). */
+function byNameFile(file, cwd) {
+  return BY_NAME.test(readFileSync(path.resolve(cwd, file), "utf8"));
+}
+
 /** The files named as Node tests that a run of node's default files would silently leave out. */
 function missedTestFiles(defaultFiles, cwd) {
   const found = new Set(defaultFiles);
-  return findTestFiles([TEST_LIKE_PATTERN], cwd).filter((file) => !found.has(file) && !otherRunnersFile(file, cwd));
+  return findTestFiles([TEST_LIKE_PATTERN], cwd)
+    .filter((file) => !found.has(file) && !otherRunnersFile(file, cwd) && !byNameFile(file, cwd));
 }
 
 /**
@@ -190,10 +200,11 @@ function readMarkedFiles(files, cwd) {
       const marker = MARKER.exec(line);
       if (!marker || CHECK_MARKER.test(marker[1])) return;
       const [, kind, reason] = MARKED.exec(marker[1]) || [];
-      const meant = /^\s*network\b/u.test(marker[1]) ? MARKER_FORMS.network : MARKER_FORMS.alone;
+      const meant = MARKER_FORMS[/^\s*(network|by-name)\b/u.exec(marker[1])?.[1] || "alone"];
       if (index !== top) problems.push(`${file}:${index + 1}: a jskit-test marker belongs on the file's first line.`);
       else if (!reason?.trim()) problems.push(`${file}:${index + 1}: write it as ${meant}.`);
-      else marked[kind].push({ file, reason: reason.trim() });
+      // A by-name file runs beside the others once named (planTestRuns() picks it).
+      else if (kind !== "by-name") marked[kind].push({ file, reason: reason.trim() });
     });
   }
   return { ...marked, problems };
@@ -309,23 +320,26 @@ function planTestRuns(args, { cwd = process.cwd(), concurrency = testConcurrency
   // So is another runner's test file, named or taken by a glob (12 Dec 2026: a plan check naming an app's Vitest and
   // Playwright files beside its Node tests ran them all with node --test, where each failed): a run takes only its own,
   // so its listing names only those and a host sends the rest to their runner. Naming only such files is refused.
-  // A named file is a run's own only when it is one of jskit test's test files (node's default files, or one named as a
-  // test under tests/, missedTestFiles()), never any file that exists: a Vitest file with globals, which imports nothing,
-  // or package.json (21 Dec 2026: a host gave such a file to jskit test because its listing named it).
+  // A named file is a run's own only when it is one of jskit test's test files (node's default files, one named as a
+  // test under tests/, missedTestFiles(), or one marked by-name), never any file that exists: a Vitest file with globals,
+  // which imports nothing, or package.json (21 Dec 2026: a host gave such a file to jskit test because its listing named
+  // it).
   const testFiles = new Set([...defaultTestFiles(cwd), ...findTestFiles([TEST_LIKE_PATTERN], cwd)]);
-  const notTests = named.filter((file) => !testFiles.has(file));
-  const own = named.filter((file) => testFiles.has(file) && !otherRunnersFile(file, cwd));
+  const isTestFile = (file) => testFiles.has(file) || byNameFile(file, cwd);
+  const notTests = named.filter((file) => !isTestFile(file));
+  const own = named.filter((file) => isTestFile(file) && !otherRunnersFile(file, cwd));
   if (named.length > 0 && own.length === 0) {
     if (notTests.length === named.length) {
       throw new Error(`jskit test: ${named.join(", ")} ${named.length === 1 ? "is not one of its test files" : "are not its test files"} `
-        + `(${DEFAULT_FILES}, or a file under tests/ named *.integration.js, *.spec.js, *.specs.js or *.tests.js): run `
-        + `${named.length === 1 ? "it" : "them"} with the runner that takes ${named.length === 1 ? "it" : "them"}.`);
+        + `(${DEFAULT_FILES}, a file under tests/ named *.integration.js, *.spec.js, *.specs.js or *.tests.js, or one whose `
+        + `first line is ${MARKER_FORMS["by-name"]}): run ${named.length === 1 ? "it" : "them"} with the runner that takes `
+        + `${named.length === 1 ? "it" : "them"}, or mark ${named.length === 1 ? "it" : "them"} by-name.`);
     }
     throw new Error(`jskit test: ${named.join(", ")} ${named.length === 1 ? "is another runner's test file" : "are another runner's test files"} `
       + "(in an e2e/ or browser/ folder, or importing Vitest or Playwright), which node --test doesn't run: run "
       + `${named.length === 1 ? "it" : "them"} with that runner.`);
   }
-  const files = split.candidates.length > 0 ? own : defaultTestFiles(cwd);
+  const files = split.candidates.length > 0 ? own : defaultTestFiles(cwd).filter((file) => !byNameFile(file, cwd));
   const missed = split.candidates.length > 0 ? [] : missedTestFiles(files, cwd);
   if (missed.length > 0) {
     throw new Error("jskit test: given no files, node --test runs only the files its default pattern matches " +

@@ -443,6 +443,29 @@ test("jskit test lists a named file only when it is one of its own test files, n
   });
 });
 
+// An app's group of Node tests that only a script of its own runs (Mercbot's toolbox files, which drive real sandboxes)
+// says so on its first line: a run that names it takes it, whatever its name or folder, and the default run neither
+// takes it nor reports it as missed.
+test("a file marked jskit-test: by-name runs and lists only when named, never in the default run, and is never reported missed", async () => {
+  const BY_NAME = "// jskit-test: by-name - drives the real sandboxes; only test:toolbox runs it\n";
+  await withProject({
+    "tests/server/a.test.js": MARKS("a"),
+    "tests/server/toolbox/apps.toolbox.js": BY_NAME,
+    "tests/server/toolbox/files.toolbox.tests.js": BY_NAME,
+    "test/sandbox.test.js": BY_NAME,
+    "tests/server/toolbox/unmarked.toolbox.js": "export {};\n"
+  }, async (root) => {
+    const named = ["tests/server/toolbox/apps.toolbox.js", "tests/server/toolbox/files.toolbox.tests.js", "test/sandbox.test.js"];
+    assert.deepEqual(planTestRuns(named, { cwd: root, concurrency: 2 }).paths, [...named].sort());
+    assert.deepEqual(planTestRuns(["tests/server/toolbox/*.js"], { cwd: root, concurrency: 2 }).paths,
+      ["tests/server/toolbox/apps.toolbox.js", "tests/server/toolbox/files.toolbox.tests.js"], "a glob takes the marked files, not an unmarked one");
+    assert.deepEqual(planTestRuns([], { cwd: root, concurrency: 2 }).paths, ["tests/server/a.test.js"],
+      "the default run leaves them out, and reports none as missed");
+    assert.throws(() => planTestRuns(["tests/server/toolbox/unmarked.toolbox.js"], { cwd: root, concurrency: 2 }),
+      /is not one of its test files .*or mark it by-name\.$/u);
+  });
+});
+
 // An app's database setup whose installed runtime records that a run prepared its test databases.
 const RECORDING_DATABASES = {
   "knexfile.js": "export default {};\n",
