@@ -219,18 +219,34 @@ and the 101 that opens a WebSocket, `X-Content-Type-Options: nosniff` and
 
 Socket.IO takes the WebSocket upgrades on `/socket.io/` and leaves every other
 upgrade to the application's own WebSocket routes, such as a terminal or a
-proxy, however long their access checks take. Node hands an upgrade's
-connection to the server's `upgrade` listeners without the HTTP server's error
-handling, so realtime gives every upgrade's connection an error listener before
-any other listener runs: a client that resets its connection ends that
-connection alone, never the server. Realtime refuses an upgrade that no listener
-takes with a `404 Not Found`, with the same two headers, and closes it: once the
-listeners have run when the application registers no `upgrade` listener of its
-own, or else when none of its listeners has taken the upgrade 30 seconds later.
-A listener takes an upgrade by answering, ending or reading its connection, or
-by listening to it, so a route that checks access first answers, or listens to
-the connection, within those 30 seconds. Socket.IO's `destroyUpgradeTimeout`
-option, given to `createSocketIoServer`, sets them.
+proxy. Node hands an upgrade's connection to the server's `upgrade` listeners
+without the HTTP server's error handling, so realtime gives every upgrade's
+connection an error listener before any other listener runs: a client that
+resets its connection ends that connection alone, never the server. Realtime
+refuses an upgrade that no listener takes with a `404 Not Found`, with the same
+two headers, and closes it as soon as the listeners have run, the bare
+`/socket.io` among them. A listener takes an upgrade by answering, ending or
+reading its connection, or by listening to it.
+
+An application with `upgrade` listeners of its own lists the paths they serve
+in the server config's `realtime.upgradePaths`, each a path starting with `/`
+that covers itself and what lies under it:
+
+```js
+// config/server.js
+config.realtime = { upgradePaths: ["/vnc", "/terminal"] };
+```
+
+An upgrade to one of those paths waits up to 30 seconds for its listener to
+take it, so a route that checks access before it touches the connection still
+gets it; every other path is refused at once, so a client cannot hold a
+connection open with an upgrade nobody serves. Socket.IO's
+`destroyUpgradeTimeout` option, given to `createSocketIoServer`, sets the 30
+seconds, and `createSocketIoServer({ upgradePaths })` takes the paths. A server
+that has `upgrade` listeners of the application's own and no `upgradePaths`
+fails as it starts listening, with an error naming the setting.
+`@fastify/websocket`'s listener needs no entry: it hands every upgrade to
+Fastify's routes at once, and Fastify answers a path no route serves with a 404.
 
 Inside a Capacitor app the socket carries no cookies, so `auth-web` signs each
 connection in with a ticket: the realtime client's `setHandshakeAuth(provide)`

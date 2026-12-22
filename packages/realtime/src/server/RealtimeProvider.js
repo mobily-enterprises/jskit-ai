@@ -58,7 +58,8 @@ const RealtimeProvider = defineProvider({
    */
   setup({ appRoot, audienceScope, authService, config, database, env, events, fastify, logger }) {
     const realtime = createRealtimeCapability({
-      io: createSocketIoServer({ fastify, securityHeaders: resolveSecurityHeaders({ config, env }) }),
+      io: createSocketIoServer({ fastify, securityHeaders: resolveSecurityHeaders({ config, env }),
+        upgradePaths: config.realtime?.upgradePaths ?? [] }),
       logger: createProviderLogger(logger, { debugEnabled: debugEnabled(config, env) }),
       authService,
       events,

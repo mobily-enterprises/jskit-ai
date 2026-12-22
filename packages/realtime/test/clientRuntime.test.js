@@ -270,7 +270,12 @@ test("reconnect now opens a fresh transport while Socket.IO waits out its backof
 async function recordingRealtimeServer(port, addresses) {
   const http = createServer();
   const io = createSocketIoServer({ httpServer: http });
-  for (const event of ["request", "upgrade"]) http.prependListener(event, (request) => addresses.push(request.url));
+  // Recorded as the server sends them, not by an 'upgrade' listener, which realtime would take for a route of the app's.
+  const emit = http.emit;
+  http.emit = function recordAddress(event, request, ...rest) {
+    if (event === "request" || event === "upgrade") addresses.push(request.url);
+    return emit.call(this, event, request, ...rest);
+  };
   http.listen(port, "127.0.0.1");
   await once(http, "listening");
   let closing = null;

@@ -4,6 +4,8 @@ import { once } from "node:events";
 import { createServer, get } from "node:http";
 import { connect } from "node:net";
 import test from "node:test";
+import fastifyWebSocket from "@fastify/websocket";
+import Fastify from "fastify";
 import { io as connectSocketIo } from "socket.io-client";
 import { resolveSecurityHeaders } from "@jskit-ai/kernel/server/http";
 
@@ -110,7 +112,7 @@ test("realtime leaves slow application upgrades and access denials to their rout
     }, 1_200);
     timers.add(timer);
   });
-  const realtime = createSocketIoServer({ httpServer: server });
+  const realtime = createSocketIoServer({ httpServer: server, upgradePaths: ["/allowed", "/denied"] });
   let client;
   t.after(async () => {
     client?.disconnect();
@@ -185,7 +187,7 @@ test("a client that resets its WebSocket upgrade to a path no route takes leaves
     socket.on("error", () => socket.destroy());
     socket.end(SWITCHING_PROTOCOLS);
   });
-  const realtime = createSocketIoServer({ httpServer: server });
+  const realtime = createSocketIoServer({ httpServer: server, upgradePaths: ["/terminal"] });
   // Node takes the HTTP server's error listener off an upgrade's socket, and an unhandled 'error' ends the process.
   const uncaught = Promise.withResolvers();
   process.on("uncaughtException", uncaught.resolve);
@@ -226,7 +228,7 @@ test("a WebSocket upgrade no listener takes is refused with a 404 at once, and i
     await close();
   });
   // Engine.IO takes `/socket.io/` and what lies under it only.
-  for (const pathname of ["/", "/api/health", "/socket.io-other"]) {
+  for (const pathname of ["/", "/api/health", "/socket.io", "/socket.io-other"]) {
     const answer = await sendUpgrade(port, pathname);
     assert.match(answer, /^HTTP\/1\.1 404 Not Found\r\n/u, pathname);
     assert.match(answer, /\r\nX-Content-Type-Options: nosniff\r\n/u, pathname);
@@ -236,13 +238,22 @@ test("a WebSocket upgrade no listener takes is refused with a 404 at once, and i
   await once(client, "connect", { signal: AbortSignal.timeout(4_000) });
 });
 
-test("application WebSocket routes keep the upgrades they take, however long they take to answer, and one none takes is refused after destroyUpgradeTimeout", { timeout: 5_000 }, async (t) => {
-  const destroyUpgradeTimeout = 100;
+test("application WebSocket routes keep the upgrades they take, however long they take to answer; one to a declared path none takes is refused after destroyUpgradeTimeout, any other at once", { timeout: 5_000 }, async (t) => {
+  const destroyUpgradeTimeout = 300;
   const server = createServer((_request, response) => response.end("ok"));
   const checks = new Set();
   server.on("upgrade", (request, socket) => {
     if (request.url === "/terminal") {
       socket.end(SWITCHING_PROTOCOLS);
+      return;
+    }
+    if (request.url.startsWith("/vnc/")) {
+      // A route that checks access before it touches the socket at all: only a declared path waits for it.
+      const check = setTimeout(() => {
+        checks.delete(check);
+        if (request.url === "/vnc/desk") socket.end(SWITCHING_PROTOCOLS);
+      }, destroyUpgradeTimeout / 3);
+      checks.add(check);
       return;
     }
     if (request.url !== "/screen") return;
@@ -255,7 +266,7 @@ test("application WebSocket routes keep the upgrades they take, however long the
     }, 3 * destroyUpgradeTimeout);
     checks.add(check);
   });
-  const realtime = createSocketIoServer({ httpServer: server, options: { destroyUpgradeTimeout } });
+  const realtime = createSocketIoServer({ httpServer: server, options: { destroyUpgradeTimeout }, upgradePaths: ["/vnc"] });
   const { port, close } = await listenOnLoopback(server, realtime);
   let client;
   t.after(async () => {
@@ -263,12 +274,53 @@ test("application WebSocket routes keep the upgrades they take, however long the
     for (const check of checks) clearTimeout(check);
     await close();
   });
-  const [terminal, screen, nobody] = await Promise.all(["/terminal", "/screen", "/"].map((pathname) => sendUpgrade(port, pathname)));
-  assert.match(terminal, /^HTTP\/1\.1 101 /u);
-  assert.match(screen, /^HTTP\/1\.1 101 /u, "a route still checking its access keeps the socket it took");
-  assert.match(nobody, /^HTTP\/1\.1 404 Not Found\r\n/u);
+  const timed = async (pathname) => {
+    const started = performance.now();
+    return { answer: await sendUpgrade(port, pathname), elapsed: performance.now() - started };
+  };
+  const [terminal, screen, desk, idle, ...nobody] = await Promise.all(
+    ["/terminal", "/screen", "/vnc/desk", "/vnc/idle", "/", "/socket.io", "/vnc-other"].map(timed));
+  assert.match(terminal.answer, /^HTTP\/1\.1 101 /u);
+  assert.match(screen.answer, /^HTTP\/1\.1 101 /u, "a route still checking its access keeps the socket it took");
+  assert.match(desk.answer, /^HTTP\/1\.1 101 /u, "a declared path waits for its route's check");
+  assert.match(idle.answer, /^HTTP\/1\.1 404 Not Found\r\n/u);
+  assert.ok(idle.elapsed >= destroyUpgradeTimeout, "a declared path none takes waits destroyUpgradeTimeout");
+  for (const [index, pathname] of ["/", "/socket.io", "/vnc-other"].entries()) {
+    assert.match(nobody[index].answer, /^HTTP\/1\.1 404 Not Found\r\n/u, pathname);
+    assert.ok(nobody[index].elapsed < destroyUpgradeTimeout, `${pathname} is refused at once, not held (${nobody[index].elapsed} ms)`);
+  }
   client = connectSocketIo(`http://127.0.0.1:${port}`, { transports: ["websocket"], reconnection: false });
   await once(client, "connect", { signal: AbortSignal.timeout(4_000) });
+});
+
+test("an application 'upgrade' listener without upgradePaths stops the server's start, naming the setting; @fastify/websocket's needs none", { timeout: 5_000 }, async (t) => {
+  const listener = () => {};
+  const listening = createServer();
+  listening.on("upgrade", listener);
+  listening.listen(0, "127.0.0.1");
+  await once(listening, "listening");
+  t.after(() => new Promise((resolve) => listening.close(resolve)));
+  assert.throws(() => createSocketIoServer({ httpServer: listening }), /config\.realtime\.upgradePaths/u);
+
+  const starting = createServer();
+  starting.on("upgrade", listener);
+  const realtime = createSocketIoServer({ httpServer: starting });
+  t.after(() => closeSocketIoServer(realtime));
+  // The test runner fails a test on any uncaught error, so the server's 'listening' event is sent by hand.
+  assert.throws(() => starting.emit("listening"), /config\.realtime\.upgradePaths/u, "it fails as the server starts listening");
+
+  const fastify = Fastify();
+  await fastify.register(fastifyWebSocket);
+  fastify.get("/voice", { websocket: true }, (socket) => socket.close());
+  const routed = createSocketIoServer({ fastify });
+  t.after(async () => {
+    await closeSocketIoServer(routed);
+    await fastify.close();
+  });
+  await fastify.listen({ port: 0, host: "127.0.0.1" });
+  const started = performance.now();
+  assert.match(await sendUpgrade(fastify.server.address().port, "/elsewhere"), /^HTTP\/1\.1 404 /u, "Fastify answers it");
+  assert.ok(performance.now() - started < 1_000);
 });
 
 test("a JSKIT realtime server takes WebSocket only: it refuses long-polling, with nosniff and no-store", { timeout: 5_000 }, async (t) => {

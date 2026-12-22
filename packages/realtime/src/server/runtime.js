@@ -12,8 +12,9 @@ const SOCKET_IO_TRANSPORTS = Object.freeze(["websocket"]);
 const REDIS_URL_ENV_KEY = "REALTIME_REDIS_URL";
 const REDIS_NAMESPACE_ENV_KEY = "REDIS_NAMESPACE";
 const NO_STORE = "no-store, no-cache, must-revalidate";
-// How long an upgrade that the application's own 'upgrade' listeners have not taken yet waits for one of them: longer
-// than an access check a WebSocket route runs before it answers. Engine.IO's default, one second, ended slower checks.
+// How long an upgrade to a path the application declared (upgradePaths) waits for its own 'upgrade' listener to take
+// it: longer than an access check such a listener runs before it touches the socket. Engine.IO's default, one second,
+// ended slower checks. An upgrade to any other path no listener took is refused at once, so it holds no connection.
 const UNTAKEN_UPGRADE_TIMEOUT_MS = 30_000;
 // What a listener that takes an upgrade's socket listens to on it: Node's `ws`, a proxy or a bridge written by hand.
 const UPGRADE_SOCKET_EVENTS = Object.freeze(["close", "data", "end", "error", "readable", "timeout"]);
@@ -56,7 +57,11 @@ function resolveHttpServer({ httpServer = null, fastify = null } = {}) {
  * @param {import("@jskit-ai/kernel/server/types").RuntimeFastify | null} [options.fastify]
  * @param {Partial<import("socket.io").ServerOptions>} [options.options] Socket.IO's options; its path (/socket.io) and
  *   transports (WebSocket only) are fixed. `destroyUpgradeTimeout`, 30 seconds unless given, is how long an upgrade
- *   that none of the application's 'upgrade' listeners has taken waits before realtime refuses it.
+ *   to a declared path (upgradePaths) that none of the application's 'upgrade' listeners has taken waits before
+ *   realtime refuses it.
+ * @param {string[]} [options.upgradePaths] The paths the application's own 'upgrade' listeners serve and may take a
+ *   while to take (each `/vnc` covers `/vnc` and what lies under `/vnc/`). An upgrade to any other path that no listener
+ *   took as the listeners ran is refused with a 404 at once.
  * @param {typeof SocketIoServer} [options.ServerCtor]
  * @param {ReadonlyArray<readonly [string, string]>} [options.securityHeaders] The security headers every other answer
  *   gets (kernel resolveSecurityHeaders()), which Engine.IO's answers get too.
@@ -66,7 +71,8 @@ function createSocketIoServer({
   fastify = null,
   options = {},
   ServerCtor = SocketIoServer,
-  securityHeaders = []
+  securityHeaders = [],
+  upgradePaths = []
 } = {}) {
   // readable-check: allow method-probe - input validation: a caller may pass its own Socket.IO Server class
   if (typeof ServerCtor !== "function") {
@@ -93,7 +99,8 @@ function createSocketIoServer({
     socketIoListeners: server.listeners("upgrade").filter((listener) => !listenersBefore.has(listener)),
     // Engine.IO takes every upgrade whose address starts so, and only those.
     socketIoPrefix: normalizedOptions.addTrailingSlash === false ? SOCKET_IO_PATH : `${SOCKET_IO_PATH}/`,
-    timeoutMs: normalizedOptions.destroyUpgradeTimeout
+    timeoutMs: normalizedOptions.destroyUpgradeTimeout,
+    upgradePaths: declaredUpgradePaths(upgradePaths)
   });
   addEngineHeaders(io, securityHeaders);
   closeConnectionsAtPreClose(fastify, io);
@@ -147,26 +154,34 @@ function addEngineHeaders(io, securityHeaders) {
  * class of Engine.IO's GHSA-v775-f652-7rv6, whose fix runs only with destroyUpgrade).
  *
  * Every upgrade's socket gets an error listener before any other listener runs, and one no listener takes is refused
- * with a 404 and closed: once the listeners have run when Socket.IO's is the only other one, or else `timeoutMs` later
- * if none of them has taken it by then, as a route may still be checking its access. A listener takes a socket by
- * answering, ending or reading it, or by listening to it; Socket.IO takes every upgrade on its path.
+ * with a 404 and closed: once the listeners have run, or, for a path the application declared (`upgradePaths`), as its
+ * listener may still be checking access, `timeoutMs` later if none of them has taken it by then. Waiting on every path
+ * let anyone hold a connection for `timeoutMs` with one upgrade (a DAST scan found it). Socket.IO's bare path
+ * (`/socket.io`, which it never takes) is refused at once. A listener takes a socket by answering, ending or reading it,
+ * or by listening to it; Socket.IO takes every upgrade under its path.
  * @param {import("node:http").Server} server
  * @param {object} options
  * @param {Function[]} options.socketIoListeners Socket.IO's own 'upgrade' listeners.
  * @param {string} options.socketIoPrefix The start of the addresses Socket.IO takes.
  * @param {number} options.timeoutMs
+ * @param {string[]} options.upgradePaths
  */
-function refuseUntakenUpgrades(server, { socketIoListeners, socketIoPrefix, timeoutMs }) {
+function refuseUntakenUpgrades(server, { socketIoListeners, socketIoPrefix, timeoutMs, upgradePaths }) {
   const ownListeners = new Set(socketIoListeners);
   const guardUpgrade = (request, socket) => {
     // A socket reports its error as it is destroyed: the listener keeps a reset from reaching the process.
     socket.on("error", () => socket.destroy());
     if (String(request.url || "").startsWith(socketIoPrefix)) return;
-    const routes = server.listeners("upgrade").filter((listener) => !ownListeners.has(listener));
+    const pathname = toRequestPathname(request.url);
+    if (pathname === SOCKET_IO_PATH) {
+      refuseUpgrade(socket);
+      return;
+    }
+    const declared = upgradePaths.some((path) => pathname === path || pathname.startsWith(`${path}/`));
     const before = upgradeSocketState(socket);
     setImmediate(() => {
       if (upgradeTaken(socket, before)) return;
-      if (routes.length === 0) {
+      if (!declared) {
         refuseUpgrade(socket);
         return;
       }
@@ -177,6 +192,39 @@ function refuseUntakenUpgrades(server, { socketIoListeners, socketIoPrefix, time
   };
   ownListeners.add(guardUpgrade);
   server.prependListener("upgrade", guardUpgrade);
+  // An application listener whose paths nobody declared would lose every upgrade it takes only after a check: the
+  // server fails to start instead, naming the setting.
+  const requireDeclaredPaths = () => {
+    const routes = server.listeners("upgrade").filter((listener) => !ownListeners.has(listener) && !isFastifyWebSocketListener(listener));
+    if (routes.length > 0 && upgradePaths.length === 0) {
+      throw new Error("The HTTP server has 'upgrade' listeners of the application's own, but no upgradePaths: list each " +
+        "path they serve in config.realtime.upgradePaths (createSocketIoServer's upgradePaths), such as [\"/vnc\"], " +
+        "or realtime refuses their upgrades that no listener took as the listeners ran.");
+    }
+  };
+  if (server.listening) requireDeclaredPaths();
+  else server.once("listening", requireDeclaredPaths);
+}
+
+/**
+ * @fastify/websocket's listener, which hands every upgrade to Fastify's routes at once: Fastify answers each, a 404
+ * included, so its paths need no declaring.
+ * @param {Function} listener
+ */
+function isFastifyWebSocketListener(listener) {
+  return listener.name === "onUpgrade" && String(listener).includes("fastify.routing(");
+}
+
+/**
+ * The application's declared upgrade paths, each a path of its own ("/vnc"), without a trailing slash.
+ * @param {unknown} paths
+ * @returns {string[]}
+ */
+function declaredUpgradePaths(paths) {
+  if (!Array.isArray(paths) || paths.some((path) => typeof path !== "string" || !/^\/[^?#\s]+$/u.test(path))) {
+    throw new TypeError("upgradePaths lists paths starting with /, such as \"/vnc\", of the application's own upgrade listeners.");
+  }
+  return paths.map((path) => path.replace(/\/+$/u, ""));
 }
 
 /** @param {import("node:net").Socket} socket */

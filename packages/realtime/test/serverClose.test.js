@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -40,4 +41,29 @@ test("a JSKIT app with realtime closes at once with a page's WebSocket open, and
   // A transport close, not a server disconnect, so the browser's own Socket.IO reconnection reaches the next server.
   assert.equal((await disconnected)[0], "transport close");
   assert.equal(installed.runtime.diagnostics().lifecycleState, "stopped", "every feature stopped");
+});
+
+test("an app's own upgrade route is declared in config.realtime.upgradePaths, and keeps the upgrades it takes after a check", async (t) => {
+  const appRoot = await mkdtemp(path.join(tmpdir(), "jskit-realtime-upgrade-paths-"));
+  t.after(() => rm(appRoot, { recursive: true, force: true }));
+  await writeFile(path.join(appRoot, "package.json"), JSON.stringify({ name: "fixture-app", private: true }));
+  const fastify = Fastify();
+  await createInstalledRuntime({ appRoot, config: { realtime: { upgradePaths: ["/vnc"] } }, env: { APP_ENV: "test" }, fastify,
+    logger: silentLogger, providers: [RealtimeProvider] });
+  // A route that answers only once its access check ends, without touching the connection before.
+  fastify.server.on("upgrade", (request, socket) => {
+    if (request.url !== "/vnc") return;
+    setTimeout(() => socket.end("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n"), 50);
+  });
+  await fastify.listen({ port: 0, host: "127.0.0.1" });
+  t.after(() => fastify.close());
+  const client = connect(fastify.server.address().port, "127.0.0.1");
+  client.setEncoding("utf8");
+  let answer = "";
+  client.on("data", (chunk) => { answer += chunk; });
+  await once(client, "connect");
+  client.write("GET /vnc HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n");
+  await once(client, "end");
+  client.destroy();
+  assert.match(answer, /^HTTP\/1\.1 101 /u);
 });

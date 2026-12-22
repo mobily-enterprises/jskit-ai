@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/workspaces-web",
-  "version": "0.2.174",
+  "version": "0.2.175",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -21,10 +21,10 @@
   },
   "peerDependencies": {
     "@jskit-ai/auth-web": "0.2.123",
-    "@jskit-ai/http-web": "0.2.130",
+    "@jskit-ai/http-web": "0.2.131",
     "@jskit-ai/kernel": "0.2.62",
     "@jskit-ai/shell-web": "0.2.104",
-    "@jskit-ai/users-web": "0.2.174",
+    "@jskit-ai/users-web": "0.2.175",
     "@tanstack/vue-query": "^5.90.5",
     "vue": "^3.5.13",
     "vue-router": "^5.0.4",
