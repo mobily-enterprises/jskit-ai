@@ -43,13 +43,28 @@ test("registering an email before or after its owner never gives its account som
   await exerciseRegistrationTakeover(service);
 });
 
-test("AUTH_LOCAL_EMAIL_CONFIRMATION=false registers and signs in at once, and confirming is unsupported", async (t) => {
-  const { service } = await startService(t, { env: { AUTH_LOCAL_EMAIL_CONFIRMATION: "false" } });
+test("AUTH_LOCAL_EMAIL_CONFIRMATION=false registers and signs in at once; an unknown link reads as expired, and one made while confirmation was on still confirms", async (t) => {
+  const { service: confirming, storeDir } = await startService(t);
+  const waiting = await confirming.register({ email: "bob@example.com", password: PASSWORD });
+  const waitingToken = new URL(waiting.confirmationUrl).searchParams.get("confirmation_token");
+
+  const { service } = await startService(t, { storeDir, env: { AUTH_LOCAL_EMAIL_CONFIRMATION: "false" } });
   const registered = await service.register({ email: "ada@example.com", password: PASSWORD });
   assert.equal(registered.requiresEmailConfirmation, false);
   assert.ok(registered.session);
   assert.equal(service.getCapabilities().features.emailConfirmationCode, false);
-  await assert.rejects(async () => service.confirmRegistration({ token: "any" }), { code: "AUTH_OPERATION_UNSUPPORTED" });
+  // A made-up link or handle is answered as with confirmation on, never 501.
+  assert.deepEqual(await service.inspectRegistrationConfirmation({ token: "made-up" }), { ok: true, status: "expired" });
+  await assert.rejects(async () => service.confirmRegistration({ token: "made-up", password: PASSWORD }),
+    { status: 400, code: "auth.local.register.confirmationExpired" });
+  assert.deepEqual(await service.getRegistrationStatus({ email: "bob@example.com", pendingRegistration: "made-up" }),
+    { ok: true, status: "expired" });
+  assert.deepEqual(await service.getRegistrationStatus({ email: "bob@example.com", pendingRegistration: waiting.pendingRegistration }),
+    { ok: true, status: "pending" });
+  // The registration made while confirmation was on still waits, and its link still confirms it.
+  assert.deepEqual(await service.inspectRegistrationConfirmation({ token: waitingToken }),
+    { ok: true, status: "pending", email: "bob@example.com" });
+  assert.equal((await service.confirmRegistration({ token: waitingToken, password: PASSWORD })).actor.email, "bob@example.com");
   await assert.rejects(async () => service.resendRegisterConfirmation({ email: "ada@example.com" }), {
     code: "AUTH_OPERATION_UNSUPPORTED"
   });

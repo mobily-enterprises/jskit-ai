@@ -260,24 +260,17 @@ function createLocalAuthService({
     return emailConfirmation.resend(input);
   }
 
+  // Whatever config.emailConfirmation says now: a registration made while it was on still waits to be confirmed, and an
+  // unknown link or handle reads as expired, as with confirmation on, never as an unsupported operation (501).
   function confirmRegistration(input, request = null) {
-    if (!config.emailConfirmation) {
-      return throwUnsupportedAuthOperation("confirmRegistration");
-    }
     return emailConfirmation.confirm(input, request);
   }
 
   function getRegistrationStatus(input) {
-    if (!config.emailConfirmation) {
-      return throwUnsupportedAuthOperation("getRegistrationStatus");
-    }
     return emailConfirmation.status(input);
   }
 
   function inspectRegistrationConfirmation(input) {
-    if (!config.emailConfirmation) {
-      return throwUnsupportedAuthOperation("inspectRegistrationConfirmation");
-    }
     return emailConfirmation.inspect(input);
   }
 
