@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A route may say `auth: "optional"`: open to anyone, like `"public"`, but a caller a valid session signs in is known (`request.user`, and the action's `context.actor`). A signed-out caller, or one whose session cannot be checked just then, is answered as on a public route, never refused with 401 or 503. `plugin.test.js` proves each.
 - `AuthService` documents the optional `oneOffSession` operation, which local auth provides.
 
 - `@jskit-ai/auth-core/shared/confirmationCode` holds the sign-up confirmation code's format: `CONFIRMATION_CODE_ALPHABET` (Crockford's base32), `CONFIRMATION_CODE_LENGTH` (8) and `typedConfirmationCode(input)`, which reads a typed code forgivingly (case, spaces and dashes ignored; `O` as `0`, `I` and `L` as `1`) and answers "" for anything else. The register answer's development `confirmationCode` is 8 characters.

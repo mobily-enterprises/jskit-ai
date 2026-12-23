@@ -38,6 +38,7 @@ function runtimeConfig() {
 
 test("WorkspacesFeature assembles workspace behavior and explicit integrations", async (t) => {
   const routes = [];
+  const routeAuth = new Map();
   const visibilityResolvers = [];
   const audienceContributors = [];
   const bootstrap = createBootstrapRuntime();
@@ -79,8 +80,9 @@ test("WorkspacesFeature assembles workspace behavior and explicit integrations",
       "runtime.env": { APP_ENV: "test" },
       "runtime.http": {
         router: {
-          register(method, path) {
+          register(method, path, options) {
             routes.push(`${method} ${path}`);
+            routeAuth.set(`${method} ${path}`, options?.auth);
           }
         },
         registerVisibilityResolver(resolver) {
@@ -118,6 +120,8 @@ test("WorkspacesFeature assembles workspace behavior and explicit integrations",
   assert.equal(typeof workspaces.services.members.sendInvite, "function");
   assert.equal(routes.includes("POST /api/workspaces"), true);
   assert.equal(routes.includes("GET /api/workspace/invitations/resolve"), true);
+  // Open to anyone, but its caller's session is read: the invited address is answered in full only to its own account.
+  assert.equal(routeAuth.get("GET /api/workspace/invitations/resolve"), "optional");
   assert.equal(actionCatalogue.listDefinitions().length, 16);
   assert.deepEqual(bootstrap.diagnostics().contributorIds, ["workspaces.bootstrap"]);
   assert.deepEqual(eventRuntime.diagnostics().listenerIds, ["workspaces.account-deletion-check"], "an owner of a shared workspace can't delete their account");

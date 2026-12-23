@@ -1,6 +1,6 @@
 {
   "name": "@jskit-ai/store-purchases-core",
-  "version": "0.1.51",
+  "version": "0.1.52",
   "type": "module",
   "scripts": {
     "test": "jskit test"
@@ -104,7 +104,7 @@
     "@jskit-ai/kernel": "0.2.63",
     "@jskit-ai/payments-core": "0.2.93",
     "@jskit-ai/resource-runtime": "0.2.101",
-    "@jskit-ai/users-core": "0.2.133"
+    "@jskit-ai/users-core": "0.2.134"
   },
   "peerDependenciesMeta": {
     "@jskit-ai/payments-core": {

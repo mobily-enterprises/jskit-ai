@@ -267,6 +267,10 @@ function authPolicyPlugin(deps = {}, options = {}) {
       const actorResolution = resolution.authenticated && resolution.credentials !== request.authCredentials
         ? { ...resolution, authenticated: false, actor: null, refusal: null }
         : resolution;
+      if (meta.authPolicy === AUTH_POLICIES.OPTIONAL && (actorResolution.transientFailure || !actorResolution.authenticated)) {
+        // An optional route answers whoever is not signed in, or not provably so, as a public route does.
+        return;
+      }
       if (actorResolution.transientFailure) {
         onPolicyDenied({
           reason: AUTH_POLICY_DENY_REASONS.AUTH_UPSTREAM_UNAVAILABLE,
@@ -337,7 +341,7 @@ function authPolicyPlugin(deps = {}, options = {}) {
           });
           throw createError(403, "Forbidden.", { code: "auth.policy.ownerMismatch" });
         }
-      } else if (meta.authPolicy !== AUTH_POLICIES.REQUIRED) {
+      } else if (meta.authPolicy !== AUTH_POLICIES.REQUIRED && meta.authPolicy !== AUTH_POLICIES.OPTIONAL) {
         onPolicyDenied({
           reason: AUTH_POLICY_DENY_REASONS.INVALID_AUTH_POLICY,
           statusCode: 500,

@@ -36,7 +36,9 @@ function registerWorkspacePendingInvitationsRoutes(router) {
     "GET",
     "/api/workspace/invitations/resolve",
     {
-      auth: "public",
+      // Open to anyone holding the token; the caller's session, when it has one, says whether the invited address is
+      // its own (workspacePendingInvitationsService.resolveInviteByToken).
+      auth: "optional",
       actionId: "workspace.invitation.resolve",
       meta: {
         tags: ["workspace"],

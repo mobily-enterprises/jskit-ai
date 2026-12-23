@@ -3,7 +3,10 @@ import { asObject } from "./objectUtils.js";
 const AUTH_POLICIES = Object.freeze({
   PUBLIC: "public",
   REQUIRED: "required",
-  OWN: "own"
+  OWN: "own",
+  // Open to anyone, like "public", but the caller a valid session signs in is known (request.user): a route that answers
+  // its own signed-in caller more than it answers anyone else.
+  OPTIONAL: "optional"
 });
 
 const CONTEXT_POLICIES = Object.freeze({

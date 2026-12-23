@@ -12,7 +12,7 @@
   "dependencies": {
     "@jskit-ai/crud-core": "0.2.112",
     "@jskit-ai/resource-crud-core": "0.1.257",
-    "@jskit-ai/users-core": "0.2.133"
+    "@jskit-ai/users-core": "0.2.134"
   },
   "jskit": {
     "kind": "runtime",

@@ -10,8 +10,8 @@
   "dependencies": {
     "@fastify/websocket": "^11.3.8",
     "@jskit-ai/assistant-core": "0.2.174",
-    "@jskit-ai/assistant-runtime": "0.2.205",
-    "@jskit-ai/assistant-voice": "0.2.205",
+    "@jskit-ai/assistant-runtime": "0.2.206",
+    "@jskit-ai/assistant-voice": "0.2.206",
     "@jskit-ai/connectors-catalog": "0.2.113",
     "@jskit-ai/http-runtime": "0.2.67",
     "@jskit-ai/kernel": "0.2.63",

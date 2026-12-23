@@ -453,6 +453,30 @@ test("a route that takes cookies is never signed in by a bearer answer, whatever
   assert.equal(bearerRoute.statusCode, 200, "the same answer signs in the route that takes it");
 });
 
+test("an optional route knows a caller its session signs in and answers everyone else as a public route does", async (t) => {
+  const app = Fastify();
+  t.after(() => app.close());
+  await authPolicyPlugin({
+    async resolveActor(request) {
+      const session = String(request.headers["x-session"] || "");
+      if (session === "down") return { authenticated: false, actor: null, transientFailure: true };
+      return session === "ada" ? { authenticated: true, actor: { id: "7", email: "ada@example.com" } } : { authenticated: false, actor: null };
+    },
+    hasPermission() {
+      return true;
+    }
+  }, { appEnv: "test" })(app);
+  app.get("/api/invite", { config: { authPolicy: "optional" } }, (request) => ({ user: request.user?.id ?? null }));
+
+  const read = async (session) => {
+    const response = await app.inject({ method: "GET", url: "/api/invite", headers: session ? { "x-session": session } : {} });
+    return [response.statusCode, response.json().user];
+  };
+  assert.deepEqual(await read("ada"), [200, "7"], "the signed-in caller is known");
+  assert.deepEqual(await read(""), [200, null], "a signed-out caller is answered, never refused");
+  assert.deepEqual(await read("down"), [200, null], "a session that cannot be checked reads as signed out, not 503");
+});
+
 test("a ticket signs one stream in with its issuer's cookies, and a signed link only through its session and path", async (t) => {
   const app = Fastify();
   t.after(() => app.close());

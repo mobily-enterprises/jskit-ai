@@ -17,7 +17,11 @@ a JSKIT app. The rules it applies are already in [Typed features](typed-features
   registered without `auth` answers anyone. List every `/api` route with its
   `auth` (`"required"`, or `"own"` with `ownerParam` naming the route parameter
   that must be the signed-in user's id) and its `permission`, and keep each
-  public route public on purpose.
+  public route public on purpose. `"optional"` is open to anyone like
+  `"public"`, but knows a caller whose session signs them in (`request.user`):
+  for a route that tells its own signed-in caller more than anyone else, such
+  as an invitation's full address to the account it was sent to. A signed-out
+  caller is answered as on a public route, never refused.
 - A workspace route registers under `/api/w/:workspaceSlug/...` with
   `contextPolicy: "required"`: the server resolves the workspace and the
   caller's membership from the slug and the session, and answers 404 before
