@@ -181,15 +181,20 @@ test("resolveInviteByToken returns safe public invite metadata without mutating 
     }
   });
 
-  const resolved = (await service.resolveInviteByToken(encodedToken)).value;
+  const resolved = (await service.resolveInviteByToken(encodedToken, { context: { actor: { id: "7", email: "INVITEE@example.com" } } })).value;
 
   assert.deepEqual(calls.resolveTokenHashCalls, [tokenHash]);
   assert.deepEqual(calls.declineCalls, []);
   assert.equal(resolved.id, "46");
   assert.equal(resolved.token, encodedToken);
   assert.equal(resolved.status, "pending");
-  assert.equal(resolved.email, "invitee@example.com");
+  assert.equal(resolved.email, "invitee@example.com", "the account signed in with the invited address reads it");
   assert.equal(resolved.maskedEmail, "in*****@example.com");
+  // Anyone else holding the token learns only the masked address.
+  for (const context of [undefined, { actor: { id: "8", email: "other@example.com" } }]) {
+    const seen = (await service.resolveInviteByToken(encodedToken, { context })).value;
+    assert.deepEqual([seen.email, seen.maskedEmail], ["", "in*****@example.com"], context ? "another account" : "signed out");
+  }
   assert.equal(resolved.roleSid, "admin");
   assert.deepEqual(resolved.workspace, {
     id: "8",

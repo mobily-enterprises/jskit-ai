@@ -13,6 +13,11 @@ test("the invitation page offers sign-in, Accept, Join as or the invited address
   assert.equal(signedIn("other@example.com", true), "invitedAddressOnly");
   assert.equal(signedIn("other@example.com", undefined), "invitedAddressOnly", "a server that does not say is strict");
   assert.equal(signedIn("", false), "accept", "an unknown address is the server's to refuse");
+  // The server leaves the invited address out for any other account, so a hidden one is another address.
+  const hidden = (requiresSameEmail) =>
+    inviteLandingChoice({ authenticated: true, authEmail: "other@example.com", inviteEmail: "", requiresSameEmail });
+  assert.equal(hidden(false), "joinAs");
+  assert.equal(hidden(true), "invitedAddressOnly");
 });
 
 test("joining as another address names it; accepting as the invited one sends what it always sent", () => {

@@ -1,6 +1,7 @@
 import { resolveInviteTokenHash } from "@jskit-ai/auth-core/server/inviteTokens";
 import { encodeInviteTokenHash } from "@jskit-ai/auth-core/shared/inviteTokens";
 import { returnJsonApiData } from "@jskit-ai/http-runtime/shared";
+import { resolveActor } from "@jskit-ai/kernel/server/actions/actionContributorHelpers";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { normalizeLowerText, normalizeRecordId, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 
@@ -273,8 +274,17 @@ function createService({
     );
   }
 
+  /**
+   * An invitation's public metadata, for whoever holds its token. The invited address in full only to a caller signed
+   * in with it, who knows it already; anyone else holding the token (a forwarded or leaked link) learns only
+   * `maskedEmail`, and an empty `email`.
+   * @param {string} token
+   * @param {{ context?: object }} [options]
+   */
   async function resolveInviteByToken(token, options = {}) {
-    return returnJsonApiData(await findInviteByToken(token, options));
+    const resolved = await findInviteByToken(token, options);
+    const actor = resolveActor(options.context);
+    return returnJsonApiData(sameEmail(resolved.email, actor?.email) ? resolved : { ...resolved, email: "" });
   }
 
   /**

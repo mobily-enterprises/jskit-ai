@@ -56,9 +56,10 @@ test("staging sends an email meant for someone else only to STAGING_EMAIL_TO, lo
   assert.deepEqual(delivery, { sent: true, to: "qa@example.com", originalTo: "ada@example.com", result: "message-1" });
   assert.equal(lines.length, 1);
   assert.equal(lines[0].message,
-    "Staging: the password reset email to ada@example.com was sent to qa@example.com (STAGING_EMAIL_TO) instead.");
+    "Staging: the password reset email to *@example.com was sent to *@example.com (STAGING_EMAIL_TO) instead.",
+    "staging's log names each address by its domain alone");
   assert.deepEqual(lines[0].details, {
-    appEnv: "staging", kind: "email", to: "qa@example.com", originalTo: "ada@example.com", link: "https://app.example/reset"
+    appEnv: "staging", kind: "email", to: "*@example.com", originalTo: "*@example.com", link: "https://app.example/reset"
   });
 });
 
@@ -67,13 +68,14 @@ test("staging without STAGING_EMAIL_TO logs the email and sends nothing; SMS fol
   assert.deepEqual(sent, []);
   assert.deepEqual(delivery, { sent: false });
   assert.equal(lines[0].message,
-    "Staging: the password reset email to ada@example.com was logged, not sent: STAGING_EMAIL_TO is not set.");
-  assert.deepEqual(lines[0].details, { appEnv: "staging", kind: "email", to: "ada@example.com", link: "https://app.example/reset" });
+    "Staging: the password reset email to *@example.com was logged, not sent: STAGING_EMAIL_TO is not set.");
+  assert.deepEqual(lines[0].details, { appEnv: "staging", kind: "email", to: "*@example.com", link: "https://app.example/reset" });
 
   const texts = [];
+  const smsLogger = recordingLogger();
   const sms = await deliverMessage({
     env: { ...STAGING, STAGING_EMAIL_TO: "qa@example.com", STAGING_SMS_TO: "+61400000000" },
-    logger: recordingLogger(),
+    logger: smsLogger,
     channel: "sms",
     to: "+61411111111",
     summary: "the sign-in code to +61411111111",
@@ -81,6 +83,8 @@ test("staging without STAGING_EMAIL_TO logs the email and sends nothing; SMS fol
   });
   assert.deepEqual(texts, [{ recipient: "+61400000000", originalTo: "+61411111111" }]);
   assert.equal(sms.to, "+61400000000");
+  assert.equal(smsLogger.lines[0].message, "Staging: the sign-in code to *11 was sent to +61400000000 (STAGING_SMS_TO) instead.");
+  assert.equal(smsLogger.lines[0].details.originalTo, "*11", "a phone number by its last two digits");
 });
 
 test("development and test log every email; production sends it to its recipient", async () => {
@@ -89,7 +93,8 @@ test("development and test log every email; production sends it to its recipient
     assert.deepEqual(sent, [], APP_ENV);
     assert.deepEqual(delivery, { sent: false });
     const label = APP_ENV === "test" ? "Test" : "Development";
-    assert.equal(lines[0].message, `${label}: the password reset email to ada@example.com was logged, not sent.`);
+    assert.equal(lines[0].message, `${label}: the password reset email to ada@example.com was logged, not sent.`,
+      "development and test name the address in full");
   }
   const { delivery, sent, lines } = await sendEmail({ APP_ENV: "production", NODE_ENV: "production", STAGING_EMAIL_TO: "qa@example.com" });
   assert.deepEqual(sent, [{ recipient: "ada@example.com", originalTo: "" }]);
@@ -108,10 +113,10 @@ test("a staging server real people use sends each email and SMS to the person it
     assert.deepEqual(sent, [{ recipient: "ada@example.com", originalTo: "" }], "to ada, never to a test address");
     assert.deepEqual(delivery, { sent: true, to: "ada@example.com", originalTo: "", result: "message-1" });
     assert.equal(lines.length, 1);
-    assert.equal(lines[0].message, "Staging: the password reset email to ada@example.com was sent to ada@example.com, " +
+    assert.equal(lines[0].message, "Staging: the password reset email to *@example.com was sent to *@example.com, " +
       "since real people use this staging (STAGING_REACHES_REAL_PEOPLE).");
     assert.deepEqual(lines[0].details, {
-      appEnv: "staging", kind: "email", to: "ada@example.com", stagingReachesRealPeople: true, link: "https://app.example/reset"
+      appEnv: "staging", kind: "email", to: "*@example.com", stagingReachesRealPeople: true, link: "https://app.example/reset"
     });
   }
   const texts = [];

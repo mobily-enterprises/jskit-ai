@@ -1638,8 +1638,8 @@ test("staging sends an installed sender's emails only to STAGING_EMAIL_TO, namin
     ["qa@example.test", "owner@example.com"]
   ], "every email goes to STAGING_EMAIL_TO, naming whom it was for");
   assert.deepEqual(logs.filter(({ details }) => details?.kind === "email").map(({ message }) => message), [
-    "Staging: the email confirmation email to tester@example.com was sent to qa@example.test (STAGING_EMAIL_TO) instead.",
-    "Staging: the password reset email to owner@example.com was sent to qa@example.test (STAGING_EMAIL_TO) instead."
+    "Staging: the email confirmation email to *@example.com was sent to *@example.test (STAGING_EMAIL_TO) instead.",
+    "Staging: the password reset email to *@example.com was sent to *@example.test (STAGING_EMAIL_TO) instead."
   ]);
   // The links reach the tester's inbox: they confirm the registration and reset the password.
   const confirmationToken = new URL(sent[0].confirmationUrl).searchParams.get("confirmation_token");
@@ -1678,9 +1678,9 @@ test("staging without STAGING_EMAIL_TO, development and test log the emails an i
       await app.runtime.shutdown();
       assert.deepEqual(sent, [], "nothing sent");
       const [{ details, message }] = logged();
-      assert.equal(details.to, "owner@example.com");
+      assert.equal(details.to, name === "staging" ? "*@example.com" : "owner@example.com");
       assert.equal(message, {
-        staging: "Staging: the password reset email to owner@example.com was logged, not sent: STAGING_EMAIL_TO is not set.",
+        staging: "Staging: the password reset email to *@example.com was logged, not sent: STAGING_EMAIL_TO is not set.",
         development: "Development: the password reset email to owner@example.com was logged, not sent.",
         test: "Test: the password reset email to owner@example.com was logged, not sent."
       }[name]);

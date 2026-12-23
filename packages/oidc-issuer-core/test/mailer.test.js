@@ -48,7 +48,7 @@ test("a staging hub sends an email for someone else only to STAGING_EMAIL_TO, sa
   assert.match(body.text, /^Staging: this email was for ada@example\.test\.\n\nOpen https/u);
   assert.equal(body.html, "<body><p>Staging: this email was for ada@example.test.</p><p>Hi</p></body>");
   assert.equal(logs[0].message,
-    "Staging: the accounts hub email \"Confirm your email\" to ada@example.test was sent to qa@example.test (STAGING_EMAIL_TO) instead.");
+    "Staging: the accounts hub email \"Confirm your email\" to *@example.test was sent to *@example.test (STAGING_EMAIL_TO) instead.");
 });
 
 test("a staging hub without STAGING_EMAIL_TO logs each email and sends nothing", async () => {

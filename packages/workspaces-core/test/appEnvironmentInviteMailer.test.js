@@ -62,7 +62,7 @@ test("staging sends an invitation for someone else only to STAGING_EMAIL_TO, say
     headers: { "X-Staging-Original-To": "guest@example.com" }
   });
   assert.equal(logs.at(-1).message,
-    "Staging: the workspace invitation email to guest@example.com was sent to qa@example.test (STAGING_EMAIL_TO) instead.");
+    "Staging: the workspace invitation email to *@example.com was sent to *@example.test (STAGING_EMAIL_TO) instead.");
 });
 
 test("staging without STAGING_EMAIL_TO logs each invitation, and production sends it to its address unmarked", async () => {

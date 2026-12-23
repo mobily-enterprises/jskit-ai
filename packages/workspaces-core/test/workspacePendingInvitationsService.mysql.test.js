@@ -127,11 +127,14 @@ test("the public token view answers an invite in each state without changing it"
   const resolved = await services.pending.resolveInviteByToken(` ${pending.token} `);
   assert.equal(resolved.kind, "data");
   const saved = await db.invites.findById(pending.id);
+  // Signed out, the invited address is masked; the account signed in with it reads it in full.
+  assert.equal((await services.pending.resolveInviteByToken(pending.token, { context: { actor: { id: "1", email: "gil@example.test" } } })).value.email,
+    "gil@example.test");
   assert.deepEqual(resolved.value, {
     id: pending.id,
     token: pending.token,
     status: "pending",
-    email: "gil@example.test",
+    email: "",
     maskedEmail: "gi*@example.test",
     roleSid: "admin",
     roleLabel: "Admin",

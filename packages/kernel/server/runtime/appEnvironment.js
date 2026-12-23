@@ -160,12 +160,36 @@ function logSideEffect(logger, environment, { kind, summary, details = {}, reaso
   );
 }
 
+const EMAIL_ADDRESS_PATTERN = /[^\s@<>"'(),;:]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/gu;
+
+/**
+ * A staging log's text or field with each person's email address reduced to its domain (`*@example.com`), and the
+ * SMS recipient `to` to its last two digits: staging's logs are read by more people than its mail is, and real
+ * people's addresses reached them.
+ * @param {unknown} value
+ * @param {string} to
+ */
+function maskRecipients(value, to) {
+  if (typeof value !== "string") {
+    return value;
+  }
+  const masked = value.replace(EMAIL_ADDRESS_PATTERN, "*@$1");
+  const phone = String(to || "");
+  return phone && !phone.includes("@") ? masked.split(phone).join(`*${phone.slice(-2)}`) : masked;
+}
+
+/** A staging log entry's fields, each masked (maskRecipients). */
+function maskedFields(fields, to) {
+  return Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, maskRecipients(value, to)]));
+}
+
 /**
  * Sends one email or SMS the way APP_ENV says. Production sends it to `to`. Staging sends it to STAGING_EMAIL_TO
  * (SMS: STAGING_SMS_TO) instead, with the original recipient in the log and in `send`'s `originalTo`, or logs it when
  * that variable is unset; a staging server that real people use (STAGING_REACHES_REAL_PEOPLE=true) sends it to `to`,
- * unmarked, and logs that it did. Development and test log it. Every email and SMS JSKIT sends goes through here, and
- * so should the application's own.
+ * unmarked, and logs that it did. Development and test log it. Staging's logs name each address by its domain alone
+ * (`*@example.com`) and a phone number by its last two digits, in the fields and in `summary`; development and test log
+ * them in full. Every email and SMS JSKIT sends goes through here, and so should the application's own.
  * @template T
  * @param {object} message
  * @param {RuntimeEnv} message.env
@@ -191,21 +215,27 @@ async function deliverMessage({ env, logger, channel, to, summary, details = {},
   if (environment === "staging" && stagingReachesRealPeople(env)) {
     const result = await send(to, { originalTo: "" });
     logger.info(
-      { appEnv: environment, kind: channel, to, stagingReachesRealPeople: true, ...details },
-      `Staging: ${summary} was sent to ${to}, since real people use this staging (${STAGING_REACHES_REAL_PEOPLE_KEY}).`
+      maskedFields({ appEnv: environment, kind: channel, to, stagingReachesRealPeople: true, ...details }, to),
+      maskRecipients(`Staging: ${summary} was sent to ${to}, since real people use this staging (${STAGING_REACHES_REAL_PEOPLE_KEY}).`, to)
     );
     return { sent: true, to, originalTo: "", result };
   }
   const address = environment === "staging" ? stagingAddress(env, channel) : "";
   if (!address) {
     const reason = environment === "staging" ? `${variable} is not set` : "";
-    logSideEffect(logger, environment, { kind: channel, summary, details: { to, ...details }, reason });
+    const staging = environment === "staging";
+    logSideEffect(logger, environment, {
+      kind: channel,
+      summary: staging ? maskRecipients(summary, to) : summary,
+      details: staging ? maskedFields({ to, ...details }, to) : { to, ...details },
+      reason
+    });
     return { sent: false };
   }
   const result = await send(address, { originalTo: to });
   logger.info(
-    { appEnv: environment, kind: channel, to: address, originalTo: to, ...details },
-    `Staging: ${summary} was sent to ${address} (${variable}) instead.`
+    maskedFields({ appEnv: environment, kind: channel, to: address, originalTo: to, ...details }, to),
+    maskRecipients(`Staging: ${summary} was sent to ${address} (${variable}) instead.`, to)
   );
   return { sent: true, to: address, originalTo: to, result };
 }
