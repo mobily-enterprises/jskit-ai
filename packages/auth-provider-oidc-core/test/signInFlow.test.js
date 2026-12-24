@@ -231,3 +231,123 @@ test("preview identity signs in as an existing oidc users row only", async (t) =
   assert.equal(signedIn.sessionPurpose, "dev-auth");
   assert.equal(rp.service.getCapabilities().features.devLoginAs, true);
 });
+
+test("a returnTo on another site falls back to the app's root, at the start and after the callback", async (t) => {
+  const issuer = await startMockIssuer();
+  const rp = await createRelyingParty({ issuer });
+  t.after(async () => {
+    await rp.close();
+    await issuer.close();
+  });
+  for (const returnTo of ["https://attacker.example/steal", "//attacker.example/steal", "javascript:alert(1)"]) {
+    const started = await rp.service.oauthStart({ provider: "oidc", returnTo }, requestAt());
+    assert.equal(started.returnTo, "/", returnTo);
+  }
+  const { started, input, request } = await signInAtIssuer(rp, { returnTo: "https://attacker.example/steal" });
+  assert.equal(started.returnTo, "/");
+  assert.equal((await rp.service.oauthComplete(input, request)).returnTo, "/");
+});
+
+test("an absolute returnTo on the app's own address is kept, as the other providers keep it", async (t) => {
+  const issuer = await startMockIssuer();
+  const rp = await createRelyingParty({ issuer });
+  t.after(async () => {
+    await rp.close();
+    await issuer.close();
+  });
+  const { started, input, request } = await signInAtIssuer(rp, { returnTo: `${APP_ORIGIN}/projects?tab=open` });
+  assert.equal(started.returnTo, `${APP_ORIGIN}/projects?tab=open`);
+  assert.equal((await rp.service.oauthComplete(input, request)).returnTo, `${APP_ORIGIN}/projects?tab=open`);
+});
+
+test("each sign-in refusal answers its own code and opens no session", async (t) => {
+  const issuer = await startMockIssuer();
+  const rp = await createRelyingParty({ issuer });
+  t.after(async () => {
+    await rp.close();
+    await issuer.close();
+  });
+  await assert.rejects(rp.service.oauthStart({ provider: "github" }, requestAt()), {
+    statusCode: 400,
+    message: "OAuth provider must be oidc.",
+    code: "auth.oidc.signIn.providerInvalid"
+  });
+  const { input, request } = await signInAtIssuer(rp);
+  await assert.rejects(rp.service.oauthComplete({ ...input, error: "access_denied" }, request), {
+    statusCode: 401,
+    message: "Sign-in was cancelled.",
+    code: "auth.oidc.signIn.cancelled"
+  });
+  await assert.rejects(rp.service.oauthComplete({ ...input, error: "server_error" }, request), {
+    statusCode: 401,
+    message: "Sign-in was not completed. Start again.",
+    code: "auth.oidc.signIn.incomplete"
+  });
+  await assert.rejects(rp.service.oauthComplete({ ...input, error_code: "access_denied" }, request), {
+    code: "auth.oidc.signIn.cancelled"
+  });
+  await assert.rejects(rp.service.oauthComplete({ ...input, code: "  " }, request), {
+    statusCode: 400,
+    message: "OAuth code is required.",
+    code: "auth.oidc.signIn.codeRequired"
+  });
+  assert.equal((await rp.knex("auth_oidc_sessions").count({ count: "*" }))[0].count, 0);
+  assert.equal((await rp.knex("users").count({ count: "*" }))[0].count, 0);
+});
+
+test("an issuer account with no email address is refused and opens no session", async (t) => {
+  const issuer = await startMockIssuer({ account: { sub: "usr_test_noemail", email: undefined, name: "No Email" } });
+  const rp = await createRelyingParty({ issuer });
+  t.after(async () => {
+    await rp.close();
+    await issuer.close();
+  });
+  const { input, request } = await signInAtIssuer(rp);
+  await assert.rejects(rp.service.oauthComplete(input, request), {
+    statusCode: 401,
+    message: "Your account provider did not share an email address.",
+    code: "auth.oidc.signIn.emailMissing"
+  });
+  assert.equal((await rp.knex("auth_oidc_sessions").count({ count: "*" }))[0].count, 0);
+  assert.equal((await rp.knex("users").count({ count: "*" }))[0].count, 0);
+});
+
+test("a sign-in deletes expired and revoked app sessions and keeps the active ones", async (t) => {
+  const issuer = await startMockIssuer();
+  let clock = Date.now();
+  const rp = await createRelyingParty({ issuer, now: () => clock });
+  t.after(async () => {
+    await rp.close();
+    await issuer.close();
+  });
+  const signIn = async () => {
+    const { input, request } = await signInAtIssuer(rp);
+    return (await rp.service.oauthComplete(input, request)).session;
+  };
+  const kept = await signIn();
+  const signedOut = await signIn();
+  await rp.service.logout(requestAt(APP_ORIGIN, { jskit_oidc_session: signedOut.token }));
+  // Written directly: the store's own createSession would purge it at once.
+  await rp.knex("auth_oidc_sessions").insert({
+    id: "oses_expired",
+    token_hash: "expired-token-hash",
+    issuer: issuer.issuer,
+    sub: issuer.account.sub,
+    email: issuer.account.email,
+    display_name: issuer.account.name,
+    purpose: "normal",
+    expires_at: new Date(clock - 1000),
+    created_at: new Date(clock - 2000),
+    updated_at: new Date(clock - 2000)
+  });
+  assert.equal((await rp.knex("auth_oidc_sessions").count({ count: "*" }))[0].count, 3);
+
+  clock += 1000;
+  const latest = await signIn();
+  assert.equal((await rp.knex("auth_oidc_sessions").count({ count: "*" }))[0].count, 2);
+  for (const session of [kept, latest]) {
+    const signedIn = await rp.service.authenticateRequest(requestAt(APP_ORIGIN, { jskit_oidc_session: session.token }));
+    assert.equal(signedIn.authenticated, true);
+  }
+  assert.equal(await rp.knex("auth_oidc_sessions").where({ id: "oses_expired" }).first(), undefined);
+});

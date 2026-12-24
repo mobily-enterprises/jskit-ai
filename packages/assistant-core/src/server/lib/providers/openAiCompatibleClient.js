@@ -68,7 +68,8 @@ function createOpenAiCompatibleClient({
       {
         model: normalizedModel,
         messages,
-        tools,
+        // As for a completion: the API refuses an empty tools array, so a stream without tools sends none.
+        ...(Array.isArray(tools) && tools.length > 0 ? { tools } : {}),
         temperature,
         stream: true
       },

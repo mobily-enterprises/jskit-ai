@@ -93,10 +93,12 @@ still have callers and tests.
 Audit application `AGENTS.md` files, ordinary documentation, npm scripts, CI,
 and package metadata as well as executable source. There is no supported
 `jskit doctor` command or general JSKIT source-authoring CLI. The supported
-`jskit update` and `jskit check` commands own only the installed package graph
-and the JSKIT block of `AGENTS.md`
+`jskit update`, `jskit add` and `jskit check` commands write only the installed
+package graph and the JSKIT block of `AGENTS.md`
 ([Agent instructions](/guide/framework/typed-features#agent-instructions));
-they do not author, regenerate, or certify application source. Replace stale
+`jskit check` also checks application source against the guide's rules
+([Test-run rules](/guide/framework/typed-features#test-run-rules) among
+them). None of them authors, regenerates or certifies application source. Replace stale
 doctor or authoring instructions with current-state checks owned by runtime
 startup, the client build, migration status and disposable rebuilds, the
 application's normal verification script, and Playwright.
@@ -300,7 +302,7 @@ export async function down(knex) {
 
 MySQL and MariaDB commit each statement on its own, so a run that fails
 part-way resumes as the [partial-failure
-rules](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/database-layer#directory-order-comes-before-filenames)
+rules](./database-layer.md#mysql-and-mariadb-failures-can-leave-partial-schema)
 say. Code that wrote by the old key now upserts on it, with the ownership
 column among the keys.
 
@@ -345,7 +347,7 @@ or application `migrations/constraints/`, which runs last. It uses
 `migrations/`, and filenames only order work within their own directory. A later
 timestamp in a package does not defer its foreign key until another package has
 created the parent table.
-Follow the [database ordering and partial-failure recovery rules](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/database-layer#directory-order-comes-before-filenames),
+Follow the [database ordering and partial-failure recovery rules](./database-layer.md#directory-order-comes-before-filenames),
 including independent checks for columns and constraints after MySQL or MariaDB
 DDL fails. Seeds are not migrations: run one explicit application-owned,
 idempotent seed after the complete graph has migrated.

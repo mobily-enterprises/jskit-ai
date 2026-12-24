@@ -172,7 +172,9 @@ function runInNoContext(_context, operation) {
  * @param {(input: { sessionId: string, runtime: any, session: object }) => Promise<any>} [options.acquireProvider]
  * @param {CodexProviderSessions} [options.providerSessions] Absent when the provider is acquired per call.
  * @param {{ message: string, code?: string, retryable?: boolean }} [options.serverClosingError]
- * @param {object} [options.helperThreads] The helper thread ledger options, when the application runs helpers.
+ * @param {object} [options.helperThreads] The helper thread ledger options, `{ ledgerOwner }` from
+ *   createCodexHelperThreadLedgerOwner. Required with `providerSessions`, whose shutdown, provider release, session and
+ *   project close and reconciliation retire and restore helper threads; absent only without them.
  * @param {number} [options.modelCatalogCacheMs]
  * @param {object} [options.conversationPreparation] Absent when the application starts no scoped conversations.
  * @param {string} [options.sessionIdRequiredError]
@@ -263,6 +265,11 @@ export function createCodexAppServerRunOwner({
   }
   if (!Number.isSafeInteger(failureDetailGraceMs) || failureDetailGraceMs < 0) {
     throw new TypeError("Invalid Codex failure detail grace.");
+  }
+  if (providerSessions && !helperThreads) {
+    throw new TypeError("A Codex run owner with providerSessions requires helperThreads: pass " +
+      "helperThreads: { ledgerOwner: createCodexHelperThreadLedgerOwner({ executionProfile }) }, whose ledger its " +
+      "shutdown, provider release, session close and reconciliation read.");
   }
   if (providerSessions && (serverClosingError || !providerSessions.managed)) {
     providerSessions = { ...providerSessions, managed: providerSessions.managed || new Map() };

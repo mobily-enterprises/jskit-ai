@@ -54,7 +54,7 @@ function useList({
   viewPermissions = [],
   readEnabled = true,
   placementSource = "http-web.list",
-  fallbackLoadError = t("jskit.http.list.loadFailed"),
+  fallbackLoadError = "jskit.http.list.loadFailed",
   initialPageParam,
   getNextPageParam,
   selectItems,

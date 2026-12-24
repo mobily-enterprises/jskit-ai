@@ -140,6 +140,21 @@ test("a direct tool set reads on with assistant_result_read, for the person the 
   assert.equal((await call("assistant_result_read", { resultId: part.resultId, offset: -1 })).error.code, "assistant_tool_result_read_invalid");
 });
 
+test("a kept result is read on only in the workspace whose action call produced it", async () => {
+  const catalog = createServiceToolCatalog(mailActions());
+  const alpha = { ...context, workspace: { slug: "alpha" } };
+  const beta = { ...context, workspace: { slug: "beta" } };
+  const call = (name, input, caller) =>
+    catalog.executeToolCall({ toolName: name, argumentsText: JSON.stringify(input), context: caller, toolSet: catalog.resolveToolSet(caller) });
+  const part = (await call("mail_threads_read", { threadId: "thread-9" }, alpha)).result.toolResultPart;
+  const read = await call("assistant_result_read", { resultId: part.resultId, offset: part.nextOffset }, alpha);
+  assert.equal(read.ok, true, "the same person reads on in the same workspace");
+  assert.deepEqual(await call("assistant_result_read", { resultId: part.resultId, offset: part.nextOffset }, beta),
+    { ok: false, error: { code: "assistant_tool_result_unknown", status: 404,
+      message: "This tool result is no longer kept. Call its tool again, asking for less if it was too long." } },
+    "the same person cannot read it from another workspace");
+});
+
 test("a discovery tool set keeps its three tools and reads on through its execute tool, an over-limit contract included", async () => {
   const catalog = createServiceToolCatalog(mailActions(), { maxDirectTools: 0 });
   const toolSet = catalog.resolveToolSet(context);
@@ -228,6 +243,27 @@ test("a cut ends between two items when one is near, else after a space in a lon
 
   const dense = { body: "🚢\"\\\n\ud800é漢".repeat(600) };
   assertWhole(await readAll(dense), JSON.stringify(dense), 2 * KIB);
+});
+
+test("reading a kept result to its end scans its JSON text a bounded number of times, not once more for every part", async () => {
+  const parts = createToolResultParts({ maxResultBytes: 16 * KIB });
+  const reader = { owner: "operator", isReadable: () => true, readOn: "read on" };
+  const result = { rows: Array.from({ length: 12_000 }, (_, index) => ({ id: index, note: `Row ${index}: "hold 3" clear, berth 7.` })) };
+  const whole = JSON.stringify(result);
+  // Every character the parts look at goes through charCodeAt; count those looks while the result is read to its end.
+  const charCodeAt = String.prototype.charCodeAt;
+  let looks = 0;
+  String.prototype.charCodeAt = function countedCharCodeAt(index) { looks += 1; return charCodeAt.call(this, index); };
+  let all;
+  try {
+    const first = parts.fit(result, { ...reader, source: null, keep: true }).toolResultPart;
+    all = await readEveryPart(first, async previous => parts.read({ resultId: first.resultId, offset: previous.nextOffset }, reader).toolResultPart);
+  } finally {
+    String.prototype.charCodeAt = charCodeAt;
+  }
+  assertWhole(all, whole, 16 * KIB);
+  assert.ok(all.length > 30, `the result is read in many parts (${all.length})`);
+  assert.ok(looks < 8 * whole.length, `${looks} looks for ${whole.length} characters`);
 });
 
 test("kept results go after their time or when newer ones need the room, oldest first", () => {

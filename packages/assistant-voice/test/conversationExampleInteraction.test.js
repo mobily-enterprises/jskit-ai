@@ -28,8 +28,9 @@ test("voice example streams five chats, stops one independently and reconnects w
     assert.equal(typeof receipt.turnId, "string");
     assert.ok(receipt.turnId.length > 0);
   }
-  // File-backed turn IDs are allocated inside each conversation, not globally.
-  assert.equal(new Set([...accepted].map(([id, receipt]) => JSON.stringify([id, receipt.turnId]))).size, 5);
+  // File-backed turn IDs are allocated inside each conversation, not globally:
+  // every conversation's first turn has the same ID.
+  assert.equal(new Set([...accepted.values()].map(receipt => receipt.turnId)).size, 1);
   await f.until(() => f.requests.length === 5, "five authorized API inferences");
   // Each request ends with the person's message, then the engine's state note.
   const inference = new Map(ids.map(id => [id, f.requests.find(request => request.body.messages.at(-2).content === inputs.get(id).text)]));

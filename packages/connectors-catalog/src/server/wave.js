@@ -319,6 +319,17 @@ const waveProvider = Object.freeze({
       return result;
     };
     const variables = options.body.variables;
+    // One query checks that every record a write names belongs to the selected business: alias r<n> reads target n.
+    const verifyOwners = async (name, targets, failure) => {
+      const owner = await request(address, { ...options, body: {
+        query: `query ${name}($businessId: ID!${targets.map((_, index) => `, $id${index}: ID!`).join("")}) { business(id: $businessId) { id ${
+          targets.map((target, index) => `r${index}: ${target.field}(id: $id${index}) { id business { id } }`).join(" ")} } }`,
+        variables: { businessId: variables.businessId, ...Object.fromEntries(targets.map((target, index) => [`id${index}`, target.id])) }
+      } });
+      const found = owner?.data?.business;
+      if (found?.id !== variables.businessId || targets.some((target, index) => found[`r${index}`]?.id !== target.id ||
+          found[`r${index}`].business?.id !== variables.businessId)) throw failure();
+    };
     const patchCustomer = options.body.query.startsWith("mutation ConnectorWaveCustomerPatch(");
     const documentMatch = /^mutation ConnectorWave(Invoice|Estimate)(Create|Patch|Approve|Send)\(/u.exec(options.body.query);
     const documentKind = documentMatch?.[1];
@@ -335,16 +346,8 @@ const waveProvider = Object.freeze({
         for (const tax of line.taxes || []) related.set(`salesTax:${tax.salesTaxId}`, { field: "salesTax", id: tax.salesTaxId });
       }
       if (related.size > 100) throw new ConnectorError("connector_input_invalid", "Use at most 100 distinct related records per transaction.", { statusCode: 422, messageCode: "connectors.wave.useMost100DistinctRelated" });
-      for (const target of related.values()) {
-        const owner = await request(address, { ...options, body: {
-          query: `query ConnectorWaveTransactionOwner($businessId: ID!, $id: ID!) { business(id: $businessId) { id record: ${target.field}(id: $id) { id business { id } } } }`,
-          variables: { businessId: variables.businessId, id: target.id }
-        } });
-        if (owner?.data?.business?.id !== variables.businessId || owner.data.business.record?.id !== target.id ||
-            owner.data.business.record.business?.id !== variables.businessId) {
-          throw new ConnectorError("connector_resource_not_found", "A transaction account, customer or tax is not available in the selected business. Check read access.", { statusCode: 404, messageCode: "connectors.wave.transactionAccountCustomerTaxNot" });
-        }
-      }
+      await verifyOwners("ConnectorWaveTransactionOwners", [...related.values()], () => new ConnectorError("connector_resource_not_found",
+        "A transaction account, customer or tax is not available in the selected business. Check read access.", { statusCode: 404, messageCode: "connectors.wave.transactionAccountCustomerTaxNot" }));
       options = { ...options, body: { ...options.body, variables: { input: { ...values, businessId: variables.businessId } } } };
     }
     const accountingMatch = /^mutation ConnectorWave(Account|SalesTax)(Create|Patch|Archive)\(/u.exec(options.body.query);
@@ -380,15 +383,9 @@ const waveProvider = Object.freeze({
         if (values[field]) related.push({ field: "account", id: values[field] });
       }
       for (const id of values.defaultSalesTaxIds || []) related.push({ field: "salesTax", id });
-      for (const target of related) {
-        const owner = await request(address, { ...options, body: {
-          query: `query ConnectorWaveProductRelated($businessId: ID!, $id: ID!) { business(id: $businessId) { id record: ${target.field}(id: $id) { id business { id } } } }`,
-          variables: { businessId: variables.businessId, id: target.id }
-        } });
-        if (owner?.data?.business?.id !== variables.businessId ||
-            owner.data.business.record?.id !== target.id || owner.data.business.record.business?.id !== variables.businessId) {
-          throw new ConnectorError("connector_resource_not_found", "This product, account or tax is not available in the selected business. Check read access.", { statusCode: 404, messageCode: "connectors.wave.productAccountTaxNotAvailable" });
-        }
+      if (related.length) {
+        await verifyOwners("ConnectorWaveProductRelated", related, () => new ConnectorError("connector_resource_not_found",
+          "This product, account or tax is not available in the selected business. Check read access.", { statusCode: 404, messageCode: "connectors.wave.productAccountTaxNotAvailable" }));
       }
       options = { ...options, body: { ...options.body, variables: { input: productAction === "Create" ? { ...values, businessId: variables.businessId } : values } } };
     }

@@ -33,7 +33,12 @@ and `defineCrudContract()` from `@jskit-ai/resource-crud-core`.
 
 users-core is the `users` table's one owner, so an administration feature does
 not own it: `defineCrudFeature({ crud: userCrud, ownerRepository: "users.profiles", ... })`
-serves the CRUD contract through users-core's repository. The workspace
+serves the CRUD contract through users-core's repository. The global
+variant lists every user, so it names each action's permission,
+`permissions: { list: "crud.users.list", view: "crud.users.view" }`: without
+them `defineCrudFeature` lets any signed-in person list and view every user's
+email. The application grants them to its administrators in the action
+context's `permissions`. The workspace
 variant also names `visibility: "workspace"`: its routes are a workspace's,
 so they resolve the caller's workspace and check its `crud.users.*`
 permissions. The `users` table is public, every user's, so the variant also

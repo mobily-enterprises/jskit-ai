@@ -269,7 +269,8 @@ function remember(input, colors) {
 
 /**
  * The colours of one theme input: the ones this page or process has, or an earlier start in this browser stored,
- * and otherwise computed once and stored for the next start. A changed seed or colour is another input.
+ * and otherwise computed once and stored for the next start, newest used first. A changed seed or colour is another
+ * input.
  * @param {string} input
  * @param {number} seedArgb
  * @param {Array<[string, number, boolean]>} appColors
@@ -287,7 +288,9 @@ function schemeColors(input, seedArgb, appColors) {
     appRoles.every((role) => HEX.test(light[role]) && HEX.test(dark[role])))?.[1];
   const colors = reused || computeSchemeColors(seedArgb, appColors);
   remember(input, colors);
-  if (storage && !reused) {
+  // Stored newest first, reused or computed: an input every start uses (the app's own theme) stays stored while
+  // others, such as a seed picker's previews, come and go.
+  if (storage && (!reused || stored[0][0] !== input)) {
     try {
       storage.setItem(STORAGE_ITEM, JSON.stringify({
         revision: THEMES_REVISION,

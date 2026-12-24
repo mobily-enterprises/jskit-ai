@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import { createLocalAuthService, createLocalFileBackend } from "../src/server/lib/index.js";
+import { sha256Base64url } from "../src/server/lib/tokens.js";
 import { localServiceOptions } from "../test-support/localService.js";
 import { sessionCookies } from "../test-support/oauthHarness.js";
 
@@ -41,6 +42,23 @@ const app = (accessToken) => ({ ip: "203.0.113.9", headers: { authorization: `Be
 test("a password account is deleted only with its password, after the application's own records, with its sessions", async (t) => {
   const { local, backend } = await service(t);
   const { session } = await local.register({ email: "ada@example.com", password: PASSWORD, displayName: "Ada" });
+  // Everything else that belongs to the account: a linked identity, a second factor, an open recovery link and a
+  // sign-in failure of its email.
+  const userId = (await local.authenticateRequest(browser(session))).actor.providerUserId;
+  await backend.withTransaction(async (tx) => {
+    await tx.identities.create({ userId, provider: "google", providerSubject: "g-ada", email: "ada@example.com" });
+    const now = new Date().toISOString();
+    await tx.secondFactors.save({ userId, secretSealed: "sealed", confirmedAt: now, lastUsedStep: 0, recoveryCodes: [], failures: 0, lastFailedAt: "", lockedUntil: "", createdAt: now, updatedAt: now });
+  });
+  const { recoveryUrl } = await local.requestPasswordReset({ email: "ada@example.com" });
+  const recoveryHash = sha256Base64url(new URL(recoveryUrl).searchParams.get("token"));
+  await assert.rejects(local.login({ email: "ada@example.com", password: "not the password" }, null), { status: 401 });
+  await backend.withRecords(async (tx) => {
+    assert.equal((await tx.identities.listForUser(userId)).length, 1);
+    assert.ok(await tx.secondFactors.find(userId));
+    assert.ok(await tx.recovery.findByTokenHash(recoveryHash));
+    assert.ok(await tx.signInFailures.find("ada@example.com"));
+  });
   const before = [];
   const beforeDelete = async (account) => before.push(account);
 
@@ -58,8 +76,14 @@ test("a password account is deleted only with its password, after the applicatio
   assert.equal(before.length, 1);
   assert.equal(before[0].email, "ada@example.com");
   assert.equal((await local.authenticateRequest(browser(session))).authenticated, false, "its sessions are gone");
+  await backend.withRecords(async (tx) => {
+    assert.equal(await tx.users.findById(userId), null);
+    assert.deepEqual(await tx.identities.listForUser(userId), [], "its identities are gone");
+    assert.equal(await tx.secondFactors.find(userId), null, "its second factor is gone");
+    assert.equal(await tx.recovery.findByTokenHash(recoveryHash), null, "its recovery links are gone");
+    assert.equal(await tx.signInFailures.find("ada@example.com"), null, "its email's sign-in failures are gone");
+  });
   await assert.rejects(local.login({ email: "ada@example.com", password: PASSWORD }, null), { status: 401 });
-  assert.equal(await backend.withRecords((tx) => tx.users.findById(before[0].userId)), null);
 });
 
 test("an Apple account needs a recent sign-in and a fresh Apple code, which revokes it at Apple before it goes", async (t) => {
@@ -96,19 +120,38 @@ test("an Apple account needs a recent sign-in and a fresh Apple code, which revo
 });
 
 test("an account without a password needs a sign-in from the last ten minutes", async (t) => {
-  const { local } = await service(t);
-  const { nonce } = await local.nativeSignInNonce();
-  const idToken = await signIdentity({ iss: "https://accounts.google.com", aud: "com.example.web", sub: "g-1", email: "grace@example.com", email_verified: true, nonce });
-  const signInRequest = { ip: "203.0.113.9", headers: {}, cookies: {}, authCredentials: "app" };
-  await assert.rejects(local.nativeSignIn({ provider: "google", idToken, nonce }, signInRequest), () => true);
-  // Google's sheet is not configured here; the recent sign-in rule is the same for every account without a password,
-  // which the Apple account above (signed in a moment ago) already passed. Here it fails once the sign-in is old.
-  const apple = await local.nativeSignInNonce();
-  const appleToken = await signIdentity({ iss: "https://appleid.apple.com", aud: "com.example.app", sub: "002.apple", email: "grace@privaterelay.appleid.com", email_verified: "true", nonce: apple.nonce });
-  const appleRequest = { ip: "203.0.113.9", headers: {}, cookies: {}, authCredentials: "app" };
-  const signedIn = await local.nativeSignIn({ provider: "apple", idToken: appleToken, nonce: apple.nonce }, appleRequest);
-  local.writeSessionCookies({ request: appleRequest, setCookie() {} }, signedIn.session);
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60 * 1000 });
-  await assert.rejects(local.deleteAccount(app(appleRequest.appSession.accessToken), { appleAuthorizationCode: "x" }), (error) =>
-    error.status === 403 || error.status === 401);
+  // A refused deletion never reaches Apple; a recent sign-in's revocation is answered here, never by Apple itself.
+  const calls = [];
+  const appleFetch = async (url) => {
+    calls.push(url);
+    return url.endsWith("/auth/token")
+      ? new Response(JSON.stringify({ refresh_token: "r-apple", access_token: "a-apple" }), { status: 200 })
+      : new Response("", { status: 200 });
+  };
+  const { local } = await service(t, { appleFetch });
+  async function appleSignIn(sub) {
+    const { nonce } = await local.nativeSignInNonce();
+    const idToken = await signIdentity({ iss: "https://appleid.apple.com", aud: "com.example.app", sub, email: `${sub}@privaterelay.appleid.com`, email_verified: "true", nonce });
+    const request = { ip: "203.0.113.9", headers: {}, cookies: {}, authCredentials: "app" };
+    const signedIn = await local.nativeSignIn({ provider: "apple", idToken, nonce }, request);
+    local.writeSessionCookies({ request, setCookie() {} }, signedIn.session);
+    return request.appSession.accessToken;
+  }
+  const old = await appleSignIn("002.apple");
+  const recent = await appleSignIn("003.apple");
+  const start = Date.now();
+
+  t.mock.timers.enable({ apis: ["Date"], now: start + 9 * 60 * 1000 });
+  assert.deepEqual(await local.deleteAccount(app(recent), { appleAuthorizationCode: "y" }), { ok: true, session: null });
+  assert.equal((await local.authenticateRequest(app(recent))).authenticated, false);
+  const reachedApple = calls.length;
+  assert.ok(reachedApple > 0, "a recent sign-in's deletion revokes it at Apple");
+
+  t.mock.timers.setTime(start + 11 * 60 * 1000);
+  await assert.rejects(local.deleteAccount(app(old), { appleAuthorizationCode: "x" }), {
+    status: 403,
+    code: "auth.local.account.recentSignInRequired"
+  });
+  assert.equal(calls.length, reachedApple, "a refused deletion never reaches Apple");
+  assert.equal((await local.authenticateRequest(app(old))).authenticated, true, "the refusal ends nothing");
 });

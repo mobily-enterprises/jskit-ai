@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createClaudeConversationTurn } from "../src/server/conversation/claudeNativeTurn.js";
 import { claudeNativeMessageId } from "../src/server/conversation/claudeHistory.js";
+import { createClaudeBackgroundTasks } from "../src/server/conversation/claudeBackgroundTasks.js";
 
 // A native turn whose process hands out Claude's control client, as the
 // retained owner's getProcess does; without control, the process is gone.
@@ -195,4 +196,19 @@ test("a stopped task while other tasks run keeps the background wait", async () 
   assert.deepEqual([turn.read().active, turn.read().phase, settled().length], [true, "background", 0]);
   await turn.receive(notified("b0build", "stopped"));
   assert.deepEqual(settled().map(event => [event.status, event.text]), [["completed", "Both running."]]);
+});
+
+test("a task that leaves Claude's list after many others closed still gives the turn's outcome back when its stop is notified", () => {
+  const tasks = createClaudeBackgroundTasks({ failure: message => new Error(message) });
+  const frame = (subtype, fields) => ({ type: "system", subtype, ...fields });
+  // The oldest task, then fifty that start and end on their own while it runs.
+  tasks.received(frame("task_started", { task_id: "oldest", task_type: "local_bash" }), null);
+  for (let index = 0; index < 50; index += 1) {
+    tasks.received(frame("task_started", { task_id: `task-${index}`, task_type: "local_bash" }), null);
+    tasks.received(frame("task_notification", { task_id: `task-${index}`, status: "completed" }), null);
+  }
+  // The oldest leaves Claude's list as the turn finishes: its outcome waits for its notification.
+  assert.equal(tasks.received(frame("background_tasks_changed", { tasks: [] }), "outcome"), null);
+  // It was stopped, so no model loop answers it and the outcome comes back.
+  assert.equal(tasks.received(frame("task_notification", { task_id: "oldest", status: "stopped" }), null), "outcome");
 });

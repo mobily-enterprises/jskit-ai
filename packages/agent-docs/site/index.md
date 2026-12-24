@@ -35,8 +35,13 @@ configuration, environment, migrations, tests, and deployment. An agent may
 copy a JSKIT example unchanged, modify it for the product, or write a smaller
 implementation using the same public APIs.
 
-JSKIT does not require a general CLI. Install packages with npm, inspect their
-metadata and patterns, write normal source, and run ordinary app-owned scripts.
+JSKIT's `jskit` command, from `@jskit-ai/jskit-catalog`, adds and updates
+JSKIT packages (`npx jskit add`, `npm run jskit:update`; see
+[Add a JSKIT package](/guide/app-setup/upgrading-jskit#add-a-jskit-package)),
+checks the application against the guide's rules (`jskit check`) and runs its
+tests (`jskit test`). It writes no application source: inspect the packages'
+metadata and patterns, write normal source, and run the application's own
+scripts. Packages outside JSKIT are installed with npm as usual.
 
 ## The design test
 

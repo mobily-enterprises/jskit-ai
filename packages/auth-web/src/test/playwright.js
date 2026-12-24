@@ -1,5 +1,6 @@
 import { DEV_AUTH_SECRET_HEADER } from "@jskit-ai/auth-core/server/devAuth";
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
+import { isLoopbackHostname } from "../server/loopbackHostname.js";
 
 function resolveLocalBaseUrl(value) {
   const baseUrl = String(value).trim().replace(/\/+$/u, "");
@@ -10,12 +11,7 @@ function resolveLocalBaseUrl(value) {
     throw new Error("loginAsExistingUser requires a valid local baseURL.");
   }
 
-  const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/gu, "");
-  const isLocal = hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    hostname.startsWith("127.") ||
-    hostname === "::1";
-  if (!isLocal) {
+  if (!isLoopbackHostname(url.hostname)) {
     throw new Error("loginAsExistingUser only sends the dev-auth secret to a local app URL.");
   }
 

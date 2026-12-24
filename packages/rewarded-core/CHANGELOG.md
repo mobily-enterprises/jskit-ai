@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `grantReward` enforces the rule's daily limit and cooldown when it grants, in its transaction: a grant that would pass either is refused with 409 `rewarded.session.dailyLimitReached` or `rewarded.session.cooldownActive` (with `details.cooldownUntil`), and the watch session stays `started`. They were checked only when `start` created a session, so several sessions started while the gate was blocked could each be granted, past `rules.daily_limit` and inside `cooldown_minutes`. Grants of different sessions at the same moment are not serialized against each other, so two concurrent grants can still both pass the last remaining slot.
+- `closeSession` locks the watch session's row in a transaction, as `grantReward` does, so a close that arrives with a grant waits for it and then answers `closed: false` (`already-rewarded`) instead of overwriting the rewarded session with `closed`. A grant of a watch that is rewarded answers with its receipt even when the session is marked closed, where it answered 409 `rewarded.session.closed`.
+- `dailyLimitRemaining` is the number of receipts the rule still allows today on an `already-unlocked` or `cooldown-active` gate too, where it reported the rule's whole `dailyLimit`. It costs one count of today's receipts when the rule has a daily limit.
 - A watch is rewarded once, however many grants of it arrive at the same moment, on one server or several: `grantReward` locks the watch session's row (`lock`) in its transaction, so a second grant waits for the first and answers with its receipt, as a repeated grant does. Two grants at once could each read the session before either rewarded it and write two receipts for one watch. `grantOnce.integration.test.js`, with its PostgreSQL twin `grantOnce.postgres.test.js`, grants one watch from two services on one database at once.
 - The Rewarded gate routes name the action they run (`actionId`), so the action's checks come before the route validates its query, path or body (#497).
 - A companion migration that Knex runs just before each table migration (`rewarded_*_initial-collation`; run `npm run db:migrate`): on MySQL and MariaDB it creates the table, where it does not exist yet, in the collation of the existing tables (`rewarded_provider_configs`, then `users`, then `auth_local_users`) rather than the database's default, and converts one recorded in another collation when no character can be lost. They change nothing where the tables match.
@@ -15,10 +18,12 @@
 - **Breaking (data-access redesign).** Each rewarded table is one table resource with a CRUD contract on it: `rewardedRuleTableResource`/`rewardedRuleCrud`, `rewardedProviderConfigTableResource`/`rewardedProviderConfigCrud`, `rewardedWatchSessionTableResource`/`rewardedWatchSessionCrud` and `rewardedUnlockReceiptTableResource`/`rewardedUnlockReceiptCrud`, exported from `./shared`, which replace `rewardedRuleResource`, `rewardedProviderConfigResource`, `rewardedWatchSessionResource` and `rewardedUnlockReceiptResource`. The HTTP routes, namespaces and fields are unchanged.
 - The rewarded resources' save, delete and validation feedback names catalog keys under `jskit.rewarded.feedback.*` instead of plain English; JSKIT's forms render them with `text()`, so the English shown is unchanged.
 
-### New message keys (5)
+### New message keys (7)
 
 <details><summary>Key list</summary>
 
+- `jskit.rewarded.session.cooldownActive`
+- `jskit.rewarded.session.dailyLimitReached`
 - `jskit.rewarded.feedback.fixInvalidValues`
 - `jskit.rewarded.feedback.recordSaved`
 - `jskit.rewarded.feedback.recordSaveFailed`

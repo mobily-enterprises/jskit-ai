@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDuplicateEntryError } from "@jskit-ai/database-runtime/shared/duplicateEntry";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { compareVersions, readBundleManifest, verifyBundleSignature, versionKey } from "@jskit-ai/mobile-capacitor/shared/bundleManifest";
 
@@ -146,28 +147,42 @@ function createLiveUpdates({ bundles, channels, storage, authorize, publicKey, s
     if (bytes.length !== checked.size || createHash("sha256").update(bytes).digest("hex") !== checked.sha256) {
       throw new AppError(400, "The zip is not the one the manifest describes.", { code: "mobileLiveUpdates.zipMismatch" });
     }
+    const versionTaken = () => new AppError(409, "This version is already published on this channel.", { code: "mobileLiveUpdates.versionTaken" });
     if (await findVersion(channel, checked.version)) {
-      throw new AppError(409, "This version is already published on this channel.", { code: "mobileLiveUpdates.versionTaken" });
+      throw versionTaken();
     }
     // The key names the zip's hash, so a racing publish of the same version never overwrites the zip a row points to.
     const storageKey = `mobile-bundles/${channel}/${checked.version}-${checked.sha256}.zip`;
     await storage.setItemRaw(storageKey, bytes);
-    const bundle = await bundles.create({
-      channel,
-      version: checked.version,
-      versionKey: versionKey(checked.version),
-      minNativeVersion: checked.minNativeVersion,
-      minNativeKey: versionKey(checked.minNativeVersion),
-      maxNativeVersion: checked.maxNativeVersion,
-      maxNativeKey: checked.maxNativeVersion ? versionKey(checked.maxNativeVersion) : NO_UPPER_BOUND,
-      sha256: checked.sha256,
-      size: checked.size,
-      nativeFingerprint: checked.nativeFingerprint,
-      manifest: JSON.stringify(checked),
-      signature,
-      storageKey,
-      status: ACTIVE
-    }, systemOptions);
+    let bundle;
+    try {
+      bundle = await bundles.create({
+        channel,
+        version: checked.version,
+        versionKey: versionKey(checked.version),
+        minNativeVersion: checked.minNativeVersion,
+        minNativeKey: versionKey(checked.minNativeVersion),
+        maxNativeVersion: checked.maxNativeVersion,
+        maxNativeKey: checked.maxNativeVersion ? versionKey(checked.maxNativeVersion) : NO_UPPER_BOUND,
+        sha256: checked.sha256,
+        size: checked.size,
+        nativeFingerprint: checked.nativeFingerprint,
+        manifest: JSON.stringify(checked),
+        signature,
+        storageKey,
+        status: ACTIVE
+      }, systemOptions);
+    } catch (error) {
+      if (!isDuplicateEntryError(error)) {
+        throw error;
+      }
+      // A racing publish of this version won: drop this zip unless the winner's row points to the same one.
+      const winner = await findVersion(channel, checked.version);
+      if (winner?.storageKey !== storageKey) {
+        await storage.removeItem(storageKey);
+      }
+      throw versionTaken();
+    }
     return Object.freeze({ id: String(bundle.id), channel, version: checked.version });
   }
 
@@ -179,11 +194,18 @@ function createLiveUpdates({ bundles, channels, storage, authorize, publicKey, s
     return bundle;
   }
 
-  /** A withdrawn bundle is never offered again, and devices running it move back on their next check. */
+  /**
+   * A withdrawn bundle is never offered again, and devices running it move back on their next check. Withdrawing the
+   * channel's pinned version also unpins it, so the channel offers its newest active bundle again.
+   */
   async function withdraw({ channel, version }, { context } = {}) {
     await requireOperator(context, "withdraw", channel);
     const bundle = await requireVersion(channel, version);
     await bundles.patch(bundle.id, { status: WITHDRAWN }, systemOptions);
+    const settings = await channelSettings(channel);
+    if (settings?.pinnedVersion === version) {
+      await channels.patch(settings.id, { pinnedVersion: "" }, systemOptions);
+    }
     return Object.freeze({ channel, version, status: WITHDRAWN });
   }
 

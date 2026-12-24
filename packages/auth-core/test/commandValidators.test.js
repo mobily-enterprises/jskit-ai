@@ -18,7 +18,6 @@ import { authPasswordRecoveryCompleteCommand } from "../src/shared/commands/auth
 import { authPasswordResetCommand } from "../src/shared/commands/authPasswordResetCommand.js";
 import { authLogoutCommand } from "../src/shared/commands/authLogoutCommand.js";
 import { authSessionReadCommand } from "../src/shared/commands/authSessionReadCommand.js";
-import { authDevLoginAsCommand } from "../src/shared/commands/authDevLoginAsCommand.js";
 import {
   authSecondFactorReadCommand,
   authSecondFactorRecoveryCodesReplaceCommand,
@@ -27,6 +26,9 @@ import {
   authSecondFactorSetupStartCommand,
   authSecondFactorVerifyCommand
 } from "../src/shared/commands/authSecondFactorCommands.js";
+import * as authCommands from "../src/shared/commands/index.js";
+import { sessionUnavailableOutputValidator } from "../src/shared/commands/authCommandValidators.js";
+import { AUTH_EMAIL_DELIVERIES, normalizeAuthCapabilities } from "../src/shared/authCapabilities.js";
 import { catalogMessage, formatMessage, mergeCatalogs, messageKeyForCode } from "@jskit-ai/kernel/shared/i18n";
 import kernelEnglish from "@jskit-ai/kernel/locales/en.json" with { type: "json" };
 import authEnglish from "../locales/en.json" with { type: "json" };
@@ -71,30 +73,9 @@ function* messageEntries(value, path) {
 
 test("every auth command message is coded and its English renders from the catalog", () => {
   const english = mergeCatalogs(kernelEnglish, authEnglish);
-  const commands = [
-    authRegisterCommand,
-    authRegisterConfirmationResendCommand,
-    authRegisterConfirmCommand,
-    authRegisterConfirmationStatusCommand,
-    authRegisterConfirmationInspectCommand,
-    authLoginPasswordCommand,
-    authLoginOtpRequestCommand,
-    authLoginOtpVerifyCommand,
-    authLoginOAuthStartCommand,
-    authLoginOAuthCompleteCommand,
-    authPasswordResetRequestCommand,
-    authPasswordRecoveryCompleteCommand,
-    authPasswordResetCommand,
-    authLogoutCommand,
-    authSessionReadCommand,
-    authDevLoginAsCommand,
-    authSecondFactorReadCommand,
-    authSecondFactorSetupStartCommand,
-    authSecondFactorSetupConfirmCommand,
-    authSecondFactorVerifyCommand,
-    authSecondFactorRecoveryCodesReplaceCommand,
-    authSecondFactorRemoveCommand
-  ];
+  // Every command the package exports, so a new one is checked without being listed here.
+  const commands = Object.values(authCommands).filter((value) => typeof value?.command === "string");
+  assert.ok(commands.length >= 32, `only ${commands.length} commands found`);
   const sources = commands.flatMap((command) => [
     [`${command.command}.messages`, command.operation.messages],
     ...(command.operation.body ? [[`${command.command}.body.messages`, command.operation.body.messages]] : [])
@@ -111,6 +92,29 @@ test("every auth command message is coded and its English renders from the catal
     }
   }
   assert.ok(checked > 60);
+});
+
+// A nested object's JSON schema is a reference into the root's definitions, possibly wrapped in allOf or anyOf.
+function objectSchemaAt(root, node) {
+  const branch = node.$ref ? node : node.allOf?.[0] || node.anyOf?.find((entry) => entry.type !== "null") || node;
+  if (typeof branch.$ref === "string") {
+    return objectSchemaAt(root, root.definitions[branch.$ref.replace("#/definitions/", "")]);
+  }
+  return branch === node ? node : objectSchemaAt(root, branch);
+}
+
+test("the session answer carries every capability feature normalizeAuthCapabilities produces", () => {
+  const featureKeys = Object.keys(normalizeAuthCapabilities().features).sort();
+  for (const [label, validator] of [
+    ["session", authSessionReadCommand.operation.response],
+    ["session unavailable", sessionUnavailableOutputValidator]
+  ]) {
+    const schema = resolveSchemaTransportSchemaDefinition(validator, { context: label, defaultMode: "replace" });
+    const capabilities = objectSchemaAt(schema, schema.properties.authCapabilities);
+    const features = objectSchemaAt(schema, capabilities.properties.features);
+    assert.deepEqual(Object.keys(features.properties).sort(), featureKeys, `${label} answer drops a feature`);
+    assert.deepEqual(objectSchemaAt(schema, features.properties.emailDelivery).enum, [...AUTH_EMAIL_DELIVERIES], label);
+  }
 });
 
 test("oauth complete command allows provider-less session-pair callbacks", () => {

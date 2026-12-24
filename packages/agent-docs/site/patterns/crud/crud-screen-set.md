@@ -11,7 +11,7 @@ description: "Build a routed CRUD user interface as thin application pages over 
 
 Use this pattern when a shared CRUD resource should have normal list, detail,
 create, edit, and delete routes. The shared JSKIT screens own responsive chrome,
-loading skeletons, load-error retry states, mutation feedback, route-aware data
+loading skeletons, load-error states (Retry where trying again can help), mutation feedback, route-aware data
 operations, and common extensions. Application pages supply product copy,
 fields, routes, and optional actions.
 
@@ -55,8 +55,11 @@ questionnaire.
   spinner. A selection field's `loading` (below) is its own thin progress line,
   not a spinner
   ([Components, state, and feedback](https://mobily-enterprises.github.io/jskit-ai/guide/framework/material-3#components-state-and-feedback)).
-- Resource-load errors stay inside the screen with retry. Command success and
-  failure use JSKIT's shared toast/snackbar feedback path.
+- Resource-load errors stay inside the screen. Retry shows when trying again
+  can help (a network failure, a timeout, a rate limit or a server error); a
+  refused load (401, 403, 404 or another 4xx) shows its refusal text without
+  Retry. Command success and failure use JSKIT's shared toast/snackbar feedback
+  path.
 - URLs are route templates or route objects resolved through the screen runtime.
 - Browser URL templates include the configured surface prefix; unlike API
   suffixes, `/new` and `/` are absolute browser paths. Use the complete route or
@@ -210,7 +213,8 @@ relation's `labelKey`, and what `fields.serviceId.output.includeFields` names.
 ## Verification
 
 - Mount each route with a representative resource response.
-- Verify skeleton, empty, success, local load-error, and retry states.
+- Verify skeleton, empty, success, local load-error, and retry states, and that
+  a refused load (403 or 404) shows its refusal text and no Retry.
 - Verify create, edit, validation failure, delete confirmation, and navigation.
 - Verify filters and actions when declared.
 - Delay lookup options and confirm a selection field never shows a stored id.

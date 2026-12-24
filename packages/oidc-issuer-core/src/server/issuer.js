@@ -20,6 +20,15 @@ function isHubPath(url) {
   return HUB_GLOBAL_PATHS.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
+/**
+ * Whether oidc-provider would read this path as its registration endpoint (`/oidc/reg` or `/oidc/reg/:clientId`): its
+ * router folds letter case and drops one trailing slash, where Fastify matches the hub's registration routes exactly.
+ */
+function isRegistrationPath(url) {
+  const pathname = String(url || "").split("?")[0].toLowerCase().replace(/\/+$/u, "");
+  return pathname === "/oidc/reg" || pathname.startsWith("/oidc/reg/");
+}
+
 function bearerToken(request) {
   const match = /^Bearer\s+(.+)$/iu.exec(String(request.headers.authorization || ""));
   return match ? match[1].trim() : "";
@@ -106,6 +115,21 @@ async function createOidcIssuer({
     hub.handleProtocolRequest(request.raw, reply.raw);
   }
 
+  /**
+   * Answers every other protocol request. A registration write reaches oidc-provider only through the hub's
+   * registration routes, which check it against the hub's policy: one spelled another way (another letter case, a
+   * trailing slash) that missed them is refused here rather than handed to oidc-provider unchecked.
+   */
+  function forwardProtocolRequest(request, reply) {
+    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && isRegistrationPath(request.url)) {
+      return reply.code(404).type("application/json").send({
+        error: "invalid_request",
+        error_description: "Registration requests use the exact /oidc/reg address."
+      });
+    }
+    return forwardToProvider(request, reply);
+  }
+
   async function register(request, reply) {
     if (!constantEquals(bearerToken(request), config.registrationToken)) {
       return reply.code(401).type("application/json").send({
@@ -160,7 +184,7 @@ async function createOidcIssuer({
     instance.addContentTypeParser("*", (_request, _payload, next) => next(null));
     const methods = ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"];
     instance.route({ method: methods, url: "/.well-known/openid-configuration", handler: forwardToProvider });
-    instance.route({ method: methods, url: "/oidc/*", handler: forwardToProvider });
+    instance.route({ method: methods, url: "/oidc/*", handler: forwardProtocolRequest });
     instance.register((registration, _registrationOptions, registered) => {
       registration.removeAllContentTypeParsers();
       registration.addContentTypeParser("*", { parseAs: "buffer", bodyLimit: BODY_LIMIT }, (_request, body, next) => next(null, body));
@@ -194,6 +218,7 @@ async function createOidcIssuer({
     if (timer) clearInterval(timer);
     timer = null;
     await Promise.all(followUps);
+    await hub.whenIdle();
   }
 
   return Object.freeze({

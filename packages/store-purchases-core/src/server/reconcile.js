@@ -116,34 +116,33 @@ function matchGoogle(orders, rows, reportName) {
 }
 
 /**
- * Apple: each product's report total against the ledger's purchases of that product in the period (attributed or not,
- * less refunds). Answers the ledger changes (every row of a product that matches) and the differences.
+ * Apple: each product's report total against the ledger's net units of that product in the period, as Apple's report
+ * counts them: purchases made in the period (attributed or not) less refunds made in it, whenever their purchase was.
+ * Answers the matched products, each with its proceeds per unit, and the differences.
  * @param {ReturnType<typeof parseAppleFinancial>} totals
- * @param {ReadonlyArray<Record<string, any>>} rows The period's ledger rows.
- * @param {string} reportName
+ * @param {ReadonlyArray<{ storeProductId: string, units: number }>} units The period's net units per store product.
  */
-function matchApple(totals, rows, reportName) {
-  const byProduct = new Map();
-  for (const row of rows) byProduct.set(row.storeProductId, [...(byProduct.get(row.storeProductId) || []), row]);
-  const changes = [];
+function matchApple(totals, units) {
+  if (!Array.isArray(units) || units.some((entry) => typeof entry?.storeProductId !== "string" || !Number.isInteger(entry.units))) {
+    throw new TypeError("matchApple(totals, units) takes the period's net units per store product, [{ storeProductId, units }], " +
+      "not the period's ledger rows: count them with the ledger's unitsInPeriod() and mark the matched products' rows reconciled.");
+  }
+  const byProduct = new Map(units.map((entry) => [entry.storeProductId, entry.units]));
+  const matched = [];
   const differences = [];
   for (const total of totals) {
-    const productRows = byProduct.get(total.productId) || [];
+    const ledgerUnits = byProduct.get(total.productId) ?? 0;
     byProduct.delete(total.productId);
-    const units = productRows.filter((row) => !row.refundState).length;
-    if (units !== total.units) {
-      differences.push({ kind: "units_mismatch", reference: total.productId, ledger: units, report: total.units });
+    if (ledgerUnits !== total.units) {
+      differences.push({ kind: "units_mismatch", reference: total.productId, ledger: ledgerUnits, report: total.units });
       continue;
     }
-    const share = units ? Math.round(total.proceedsMilli / units) : 0;
-    for (const row of productRows) {
-      changes.push({ id: row.id, reportProceedsMilli: row.refundState ? 0 : share, moneyStatus: "reconciled", reportName, reportPeriod: total.period, payoutPeriod: total.period });
-    }
+    matched.push({ productId: total.productId, share: ledgerUnits ? Math.round(total.proceedsMilli / ledgerUnits) : 0, period: total.period });
   }
-  for (const [productId, productRows] of byProduct) {
-    differences.push({ kind: "missing_in_report", reference: productId, ledger: productRows.length });
+  for (const [productId, ledgerUnits] of byProduct) {
+    if (ledgerUnits) differences.push({ kind: "missing_in_report", reference: productId, ledger: ledgerUnits });
   }
-  return { changes, differences };
+  return { matched, differences };
 }
 
 export { matchApple, matchGoogle, parseAppleFinancial, parseGoogleEarnings };

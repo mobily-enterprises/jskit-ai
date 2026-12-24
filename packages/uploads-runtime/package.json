@@ -82,7 +82,7 @@
           },
           {
             "subpath": "./client",
-            "summary": "Exports no client runtime API today (reserved client entrypoint)."
+            "summary": "Exports the phone native-source API (NO_NATIVE_SOURCE, configureNativeSource, createNativeSource, getNativeSource) and UploadsNativeSourceProvider, the client provider that configures the phone sources inside a phone app."
           },
           {
             "subpath": "./server/types",

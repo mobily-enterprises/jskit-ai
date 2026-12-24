@@ -1,6 +1,6 @@
 import { normalizeSingleSchemaDefinition } from "../../shared/validators/index.js";
 import { isRecord as isPlainObject, normalizePositiveInteger, normalizeText } from "../../shared/support/normalize.js";
-import { normalizePermissionList } from "../../shared/support/permissions.js";
+import { normalizePermissionList, uncheckedPermissionListMessage } from "../../shared/support/permissions.js";
 import { ARCHITECTURE_ID_PATTERN } from "../../shared/capabilities/defineProvider.js";
 import { isDeepFrozen } from "../http/lib/deepFrozen.js";
 
@@ -163,10 +163,20 @@ function normalizeActionPermission(permission, actionId) {
   if (!ACTION_PERMISSION_REQUIRE_SET.has(requireMode)) {
     throw new Error(`Action definition \"${actionId}\" permission.require must be one of: ${ACTION_PERMISSION_REQUIRE_MODES.join(", ")}.`);
   }
+  // A permission shape whose list nothing reads would let every signed-in caller run the action: refused here.
+  const permissions = normalizePermissionList(permission.permissions);
+  const uncheckedList = uncheckedPermissionListMessage(requireMode, permissions, {
+    listed: `Action definition "${actionId}" permission lists`,
+    requireKey: `Action definition "${actionId}" permission.require`,
+    listKey: "permission.permissions"
+  });
+  if (uncheckedList) {
+    throw new Error(uncheckedList);
+  }
 
   return Object.freeze({
     require: requireMode,
-    permissions: Object.freeze(normalizePermissionList(permission.permissions)),
+    permissions: Object.freeze(permissions),
     message: normalizeText(permission.message),
     code: normalizeText(permission.code)
   });

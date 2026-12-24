@@ -73,3 +73,23 @@ test("an invitation's response carries any delivery status its mailer answers, w
   assert.throws(() => created({ status: "" }), /Schema validation failed\./u);
   assert.throws(() => told(""), /Schema validation failed\./u);
 });
+
+// The invites table allows an invitation without an expiry, the lists treat one as never expiring, and the service
+// answers its expiresAt as null: the members panel's list and the assistant's answer show it instead of failing.
+test("an invitation without an expiry is a valid invite in the invites list and in the assistant's answer", () => {
+  const invite = { id: "88", email: "quinn@example.test", roleSid: "member", status: "pending", expiresAt: null, invitedByUserId: "9" };
+  const listed = validateSchemaPayload(workspaceMembersContract.operations.invitesList.output, {
+    workspace: { id: "7", slug: "acme", name: "Acme", ownerUserId: "9", avatarUrl: "" },
+    invites: [invite],
+    nextCursor: null,
+    roleCatalog: createWorkspaceRoleCatalog({})
+  }, { phase: "output" });
+  assert.equal(listed.invites[0].expiresAt, null);
+
+  const told = validateSchemaPayload(workspaceInviteAssistantOutput, {
+    createdInviteId: "88",
+    invites: [{ id: "88", email: "quinn@example.test", roleSid: "member", status: "pending", expiresAt: null }],
+    deliveryStatus: "sent"
+  }, { phase: "output" });
+  assert.equal(told.invites[0].expiresAt, null);
+});

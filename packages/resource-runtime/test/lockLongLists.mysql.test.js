@@ -4,14 +4,16 @@ import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResourc
 import { createTestResourceRuntime } from "../src/test/index.js";
 import { ownMysqlDatabase } from "./support/mysqlDatabase.js";
 
-// A lock of a thousand rows on MariaDB holds those rows alone. InnoDB holds every row a locking read examines until
-// the transaction ends, so each of the lock's reads names its rows through a key: the links a lock's include reads go
+// A lock of a thousand rows on MariaDB holds those rows alone. InnoDB holds every row a locking read examines until the
+// transaction ends, so each of the lock's reads names its rows through a key: the links a lock's include reads go
 // through the primary key (left to choose, the optimizer scans a table that the list names much of, and holds every
-// owner's rows), and a list filter of 1,000 values or more stays a list (MariaDB turns one that long into a join,
-// which reads a key's leading columns and holds every row they match, every revision of the listed records below).
-// MySQL 8.4 reads a list that names this large a share of a table through its whole primary key, and holds every row,
-// as json-rest-api's scoped-reads guide says. Workspace 1 and workspace 2 each have 1,200 records with revisions 1 to 4 and a current one (10 for
-// an even record, 11 for an odd one), and 1,200 tasks, each naming a stage of its own.
+// owner's rows), and a list filter of 1,000 values or more stays a list (MariaDB turns one that long into a join, which
+// reads a key's leading columns and holds every row they match, every revision of the listed records below). MySQL 8.4
+// reads a list that names this large a share of a table through its whole primary key, and holds every row, as
+// json-rest-api's scoped-reads guide says, so the lockWhere case below asserts MariaDB's holding set and skips, naming
+// why, on a MySQL server (CI's mysql2 runs use MariaDB 11.4). Workspace 1 and workspace 2 each have 1,200 records with
+// revisions 1 to 4 and a current one (10 for an even record, 11 for an odd one), and 1,200 tasks, each naming a stage
+// of its own.
 
 const RECORDS = 1200;
 const WORKSPACE = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "1" }) }) });
@@ -124,6 +126,11 @@ async function free(knex, tableName, id) {
 // lockWhere locks 1,000 rows at most.
 test("lockWhere of 1,000 and 1,200 records' current revisions, the records given as numbers, holds those revisions alone", async (t) => {
   const { knex, revisions, idOf } = await database(t, "da_ll_where");
+  const [[{ version }]] = await knex.raw("SELECT VERSION() AS version");
+  if (!/mariadb/iu.test(String(version))) {
+    t.skip(`MySQL ${version} reads a list this long through its whole primary key and holds every row; the holding set asserted here is MariaDB's`);
+    return;
+  }
   for (const { count, numbers, matched } of [{ count: 1000, numbers: [10, 11], matched: 1000 }, { count: 1200, numbers: [10], matched: 600 }]) {
     const recordIds = Array.from({ length: count }, (_, index) => index + 1);
     const revision = (record, number, workspace = 1) => idOf("revisions", { workspace_id: workspace, record_id: record, number });

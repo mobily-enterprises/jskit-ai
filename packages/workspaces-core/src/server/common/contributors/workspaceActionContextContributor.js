@@ -74,13 +74,25 @@ function createWorkspaceActionContextContributor({
       }
     };
 
+    const fillsMembership = !context?.membership;
+    const fillsPermissions = !Array.isArray(context?.permissions) || context.permissions.length < 1;
     if (!context?.workspace) {
       contribution.workspace = resolvedWorkspaceContext.workspace;
+    } else if ((fillsMembership || fillsPermissions) &&
+      String(context.workspace.id ?? "") !== String(resolvedWorkspaceContext.workspace?.id ?? "")) {
+      // The membership and permissions read here are the resolved workspace's: beside another workspace they would
+      // authorize work scoped to that one.
+      throw new TypeError(
+        `An action's context carries workspace ${String(context.workspace.id)} without its membership and permissions, ` +
+          `and its input names workspace ${String(resolvedWorkspaceContext.workspace?.id)} ` +
+          `(${String(payload.workspaceSlug)}): give the context that workspace's membership and permissions too ` +
+          "(workspaces.core's memberContext or roleContext), or none of the three."
+      );
     }
-    if (!context?.membership) {
+    if (fillsMembership) {
       contribution.membership = resolvedWorkspaceContext.membership;
     }
-    if (!Array.isArray(context?.permissions) || context.permissions.length < 1) {
+    if (fillsPermissions) {
       contribution.permissions = resolvedWorkspaceContext.permissions;
     }
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { createAccount, createBrowser } from "./support/browser.js";
-import { startHub } from "./support/hub.js";
+import { createRateLimiter } from "../src/server/rateLimits.js";
+import { createDatabase, startHub } from "./support/hub.js";
 
 const EMAIL = "ada@example.test";
 const PASSWORD = "correct horse battery staple";
@@ -35,6 +36,24 @@ test("14. sign-in is limited to 10 attempts a minute per address", async () => {
   assert.equal((await limited.json()).message, "Too many attempts. Wait a little and try again.");
   clock += 61 * 1000;
   assert.equal((await signIn(browser)).status, 200);
+});
+
+test("14. an IPv6 client counts by its /64 network, and an IPv4-mapped address as its IPv4 address", async () => {
+  const knex = await createDatabase();
+  try {
+    const limiter = createRateLimiter({ knex, now: () => new Date(clock) });
+    for (let host = 1; host <= 10; host += 1) {
+      assert.equal(await limiter.signIn(`2001:db8::${host.toString(16)}`), true, `attempt ${host}`);
+    }
+    assert.equal(await limiter.signIn("2001:db8::b"), false, "the 11th address of the same /64 is refused");
+    assert.equal(await limiter.signIn("2001:db8:0:1::1"), true, "another /64 counts apart");
+    for (let attempt = 1; attempt <= 10; attempt += 1) await limiter.signIn("203.0.113.7");
+    assert.equal(await limiter.signIn("::ffff:203.0.113.7"), false, "the IPv4-mapped address counts as its IPv4 address");
+    for (let attempt = 1; attempt <= 20; attempt += 1) await limiter.email(`person${attempt}@example.test`, `2001:db8:1::${attempt.toString(16)}`);
+    assert.equal(await limiter.email("person21@example.test", "2001:db8:1::ff"), false, "emails count by /64 too");
+  } finally {
+    await knex.destroy();
+  }
 });
 
 // Every test of one Playwright worker reaches its browser test server from the same address, 127.0.0.1, as a different

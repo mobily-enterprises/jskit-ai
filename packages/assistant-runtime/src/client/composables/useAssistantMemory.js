@@ -2,8 +2,9 @@ import { computed, ref, toValue } from "vue";
 import { getClientAppConfig } from "@jskit-ai/kernel/client";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { assistantHttpClient } from "@jskit-ai/assistant-core/client";
+import { useRealtimeEvent } from "@jskit-ai/realtime/client/composables/useRealtimeEvent";
 import { useSurfaceRouteContext } from "@jskit-ai/shell-web/client/navigation/useSurfaceRouteContext";
-import { ASSISTANT_MEMORY_MAX_CHARACTERS } from "../../shared/assistantMemory.js";
+import { ASSISTANT_MEMORY_CHANGED, ASSISTANT_MEMORY_MAX_CHARACTERS } from "../../shared/assistantMemory.js";
 import { resolveAssistantRuntimeRoute, resolveAssistantSurfaceConfig } from "../../shared/assistantSurfaces.js";
 import { useWorkspaceWebScopeSupport } from "../support/workspaceScopeSupport.js";
 import { useJskitText } from "../i18n.js";
@@ -15,13 +16,16 @@ const EMPTY_MEMORY = Object.freeze({ revision: 0, text: "", updatedAt: null, upd
  * The workspace's assistant memory as its dialog edits it: the note read, the person's draft, and its save against the
  * revision read. When someone else saved first, the save is refused and the draft is kept: `conflict` holds their
  * note, Save then replaces it, and `discard()` shows it instead. A refused save whose draft is already the saved note
- * (a save sent again after it was written) counts as saved.
+ * (a save sent again after it was written) counts as saved. While `open`, a notice that someone saved a newer revision
+ * (`assistant.memory.changed`) reads the note again: an untouched draft shows it, an edited one is kept as after a
+ * refused save. The memory belongs to a workspace: on a surface without one nothing is sent, and `error` says so.
  * @param {{
  *   surfaceId: import("vue").MaybeRefOrGetter<string>,
+ *   open?: import("vue").MaybeRefOrGetter<boolean>,
  *   request?: (url: string, options: object) => Promise<any>
- * }} options `request` is the assistant's HTTP client's.
+ * }} options `open` is whether the dialog is open; `request` is the assistant's HTTP client's.
  */
-function useAssistantMemory({ surfaceId, request = assistantHttpClient.request }) {
+function useAssistantMemory({ surfaceId, open = false, request = assistantHttpClient.request }) {
   const appConfig = getClientAppConfig();
   const routeContext = useSurfaceRouteContext();
   const workspaceScopeSupport = useWorkspaceWebScopeSupport();
@@ -52,8 +56,16 @@ function useAssistantMemory({ surfaceId, request = assistantHttpClient.request }
     });
   }
 
+  /** Whether the memory can be read here; when not, `error` says it needs a workspace. */
+  function requireAvailable() {
+    if (available.value) return true;
+    error.value = t("jskit.assistant.runtime.memory.needsWorkspace");
+    return false;
+  }
+
   /** Reads the note, and shows it in the draft. */
   async function load() {
+    if (!requireAvailable()) return;
     loading.value = true;
     error.value = "";
     try {
@@ -82,6 +94,7 @@ function useAssistantMemory({ surfaceId, request = assistantHttpClient.request }
 
   /** Saves the draft against the revision read; true once it is the saved note, false when it is not. */
   async function save() {
+    if (!requireAvailable()) return false;
     saving.value = true;
     error.value = "";
     try {
@@ -105,6 +118,31 @@ function useAssistantMemory({ surfaceId, request = assistantHttpClient.request }
     conflict.value = current;
     return false;
   }
+
+  /** Someone saved the note's revision `payload.revision`: a newer one than shown is read again, unless a read or save is under way. */
+  async function noticeChange(payload) {
+    const revision = Number(payload?.revision);
+    if (!Number.isInteger(revision) || revision <= memory.value.revision || loading.value || saving.value) return;
+    let current;
+    try {
+      current = await send("GET");
+    } catch {
+      return;
+    }
+    if (loading.value || saving.value || current.revision <= memory.value.revision) return;
+    if (changed.value || conflict.value) {
+      keepDraftOver(current);
+      return;
+    }
+    memory.value = current;
+    draft.value = current.text;
+  }
+
+  useRealtimeEvent({
+    event: ASSISTANT_MEMORY_CHANGED,
+    enabled: computed(() => available.value && Boolean(toValue(open))),
+    onEvent: ({ payload }) => noticeChange(payload)
+  });
 
   /** Drops the draft for the saved note. */
   function discard() {

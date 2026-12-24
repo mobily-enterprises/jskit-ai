@@ -152,26 +152,27 @@ test("an empty summary is an error; failures back off 1, then 2 minutes", { skip
   assert.deepEqual(await store.current(7), { summary: "", after: 0 }, "nothing was written");
 });
 
-// Likely a bug, pinned as it is: a conversation over compactAt whose compact is skipped (here one
-// long turn, so there is no turn boundary to cut at) is removed from the queue and queued again
-// at once by the same runOne() (with a wake notice), so the loop takes it up again straight away,
-// up to 20 times a tick, without ever summarising it.
-test("a queued conversation whose compact is skipped is queued again at once", { skip: OTHER_DATABASE }, async (context) => {
+// A conversation over compactAt whose compact is skipped (here one long turn, so there is no turn
+// boundary to cut at) leaves the queue and stays out of it, with no wake notice: queued again at
+// once, every server's loop took it up again straight away, up to 20 times a tick, forever. The
+// next reply's consider() queues it again.
+test("a queued conversation whose compact is skipped leaves the queue, and wakes nobody", { skip: OTHER_DATABASE }, async (context) => {
   requireTestDatabase(process.env);
   const { agent, say, history, queued } = await conversations(context);
   const summarized = [];
-  const store = createSummaries({ ...agent, history, limits, summarize: async (input) => (summarized.push(input), "NEVER") });
+  const published = [];
+  const notices = { publish: async (channel, key) => published.push(`${channel}:${key}`), subscribe: () => () => {} };
+  const store = createSummaries({ ...agent, history, notices, limits, summarize: async (input) => (summarized.push(input), "NEVER") });
   await say(8, "user", "One long turn. ".repeat(60));
   await say(8, "bot", "A long answer. ".repeat(60));
   assert.equal(await store.consider(8), true);
-  const before = await queued(8);
+  assert.deepEqual(published, ["agent-summaries:all"]);
   assert.deepEqual(await store.compact(8), { skipped: "nothing to summarise yet" });
   assert.equal(await store.runOne(), true);
-  const again = await queued(8);
-  assert.ok(again, "queued again");
-  assert.equal(again.attempts, 0);
-  assert.equal(again.last_error, null);
-  assert.ok(again.requested_at.getTime() >= before.requested_at.getTime(), "as a new request");
-  assert.equal(await store.runOne(), true, "and taken up again straight away");
-  assert.deepEqual(summarized, [], "without ever summarising");
+  assert.equal(await queued(8), undefined, "not queued again");
+  assert.deepEqual(published, ["agent-summaries:all"], "and no server woken for it");
+  assert.equal(await store.runOne(), false, "nothing left to take up");
+  assert.deepEqual(summarized, []);
+  assert.equal(await store.consider(8), true, "the next reply queues it again");
+  assert.ok(await queued(8));
 });

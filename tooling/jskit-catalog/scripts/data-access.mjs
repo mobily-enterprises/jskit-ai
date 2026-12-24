@@ -58,8 +58,8 @@ const RULE_EXPLANATIONS = Object.freeze({
 // The reviewed list of the app's infrastructure exceptions and feature system scopes, at the app's root.
 const BASELINE_FILE = "jskit-data-access.json";
 const DATA_ACCESS_RULES = Object.freeze(["no-direct-knex", "no-transaction-reader", "sql-literal", "no-hand-scope", "no-hand-context", "knex-reason"]);
-// An eslint-disable directive and the rules it names, before any "--" description.
-const LINT_DISABLE = /\/[/*]\s*eslint-disable(?:-next-line|-line)?(?![\w-])([^\n]*)/gu;
+// An eslint-disable directive at the start of a comment, and the rules it names, before any "--" description.
+const LINT_DISABLE = /^\/[/*]\s*eslint-disable(?:-next-line|-line)?(?![\w-])([^\n]*)/u;
 // An inline config comment's text, `eslint jskit/no-direct-knex: "off"`, and the rules it sets.
 const LINT_CONFIG = /^\s*eslint\s([\s\S]*)$/u;
 // The capabilities that hand a module power past the features owning the rows, with what each gives: one list. Requiring
@@ -339,17 +339,17 @@ function readInfrastructureExcuses(file, source) {
 
 const isDataAccessRule = (rule) => DATA_ACCESS_RULES.includes(rule.replace(/^jskit\//u, ""));
 
-// The block comments of a file, each { index, value }, read as blankJsComments reads comments: text in a string or a line
-// comment is no comment. ESLint reads inline config only from block comments.
-function blockComments(source) {
-  const comments = [];
+// The comments of a file, each { index, block, text } (text from its opening // or /* to its end, without the closing */),
+// read as blankJsComments reads comments: text in a string, or inside another comment, is no comment.
+function comments(source) {
+  const found = [];
   let index = 0;
   while (index < source.length) {
     const opening = source.slice(index, index + 2);
     if (opening === "//" || opening === "/*") {
       const end = source.indexOf(opening === "//" ? "\n" : "*/", index + 2);
       const stop = end < 0 ? source.length : end;
-      if (opening === "/*") comments.push({ index, value: source.slice(index + 2, stop) });
+      found.push({ index, block: opening === "/*", text: source.slice(index, stop) });
       index = opening === "/*" ? stop + 2 : stop;
     } else if ("\"'`".includes(source[index])) {
       const quote = source[index];
@@ -362,22 +362,27 @@ function blockComments(source) {
       index += 1;
     }
   }
-  return comments;
+  return found;
 }
 
 // Every eslint-disable in a file that turns off a data-access rule: one that names one, or one that names no rule and so
 // turns off every rule; and every inline config comment that sets a data-access rule, which can only weaken it.
 function readLintDisables(file, source, position) {
   const disables = [];
-  for (const match of source.matchAll(LINT_DISABLE)) {
+  const all = comments(source);
+  for (const comment of all) {
+    // ESLint reads a directive only at the start of a comment: one quoted in a string or in another comment disables nothing.
+    const match = LINT_DISABLE.exec(comment.text);
+    if (!match) continue;
     const named = match[1].replace(/\*\/.*$/u, "").split(/\s--\s|\s--$/u)[0].split(",").map((rule) => rule.trim()).filter(Boolean);
     const rules = named.filter(isDataAccessRule);
     if (named.length < 1 || rules.length > 0) {
-      disables.push({ file, line: position(match.index).line, kind: "disable", rules });
+      disables.push({ file, line: position(comment.index).line, kind: "disable", rules });
     }
   }
-  for (const comment of blockComments(source)) {
-    const settings = LINT_CONFIG.exec(comment.value)?.[1].split(/\s--\s/u)[0] || "";
+  // ESLint reads inline config only from block comments.
+  for (const comment of all.filter(({ block }) => block)) {
+    const settings = LINT_CONFIG.exec(comment.text.slice(2))?.[1].split(/\s--\s/u)[0] || "";
     const rules = [...settings.matchAll(/(?:^|[\s,{])["']?((?:jskit\/)?[a-z][\w-]*)["']?\s*:/gu)].map((rule) => rule[1]).filter(isDataAccessRule);
     if (rules.length > 0) {
       disables.push({ file, line: position(comment.index).line, kind: "config", rules });

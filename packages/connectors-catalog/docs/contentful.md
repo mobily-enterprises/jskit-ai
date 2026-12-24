@@ -56,10 +56,10 @@ native work. [Delivery API](https://www.contentful.com/developers/docs/reference
 |---|---|---|
 | `entries.list` | Pagination and fields above | Published entries, with optional linked content |
 | `entries.get` | `id`, optional `locale` | One published entry |
-| `assets.list` | `limit`, `skip`, optional `locale`, `order`, `query` | Published asset metadata |
+| `assets.list` | `limit` (1–1000, default 100), `skip`, optional `locale`, `order`, `query` | Published asset metadata |
 | `assets.get` | `id`, optional `locale` | One asset's fields and file URL |
-| `contentTypes.list` / `contentTypes.get` | Pagination / `id` | Content model fields |
-| `locales.list` | Pagination | Locale codes, default/fallback information |
+| `contentTypes.list` / `contentTypes.get` | `limit` (1–1000, default 100), `skip` / `id` | Content model fields |
+| `locales.list` | `limit` (1–1000, default 100), `skip` | Locale codes, default/fallback information |
 
 For a single article **with links**, use `entries.list` with `sys.id` and
 `include`; the individual-entry endpoint does not expand links. Contentful's
@@ -67,6 +67,9 @@ include default is 1, maximum 10. Match linked IDs/types against `items` and
 `includes`; unpublished/missing links can remain unresolved. Do not assume a
 missing link means the entire request failed, or that every returned reference
 has a corresponding asset. Preserve provider errors and handle absent content.
+A missing or unpublished entry, asset, content type or locale requested by ID is
+refused with `connector_resource_not_found` (HTTP status 404), not a retryable
+provider failure.
 [Link resolution](https://www.contentful.com/developers/docs/references/content-delivery-api/links/).
 
 ```js

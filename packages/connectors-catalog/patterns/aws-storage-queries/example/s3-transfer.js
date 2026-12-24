@@ -2,6 +2,8 @@
  * Application-owned composition: service.authorize must approve this exact key
  * for context. The same function works in a Node CLI or application backend.
  * Pass a bounded signal for both signing and the complete response-body read.
+ * An upload needs `write` in the S3 slot's scopes; the example integrations.json
+ * grants only `read`, so add `write` when the application supports uploads.
  * @param {object} request
  * @param {import("@jskit-ai/connectors-core/server/types").ConnectorsCore} request.service
  * @param {object} request.context

@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { COMMAND_LIMITS, commandTools, createCommands, gvisorExecutor, localExecutor } from "../src/server/index.js";
-import { DATABASE, agentOwner, testDatabase } from "./support/database.js";
+import { OTHER_DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // The app's runtime.storage as every server shares it (S3, or a folder every server mounts): the
 // raw reads and writes unstorage gives, on one map.
@@ -24,7 +24,7 @@ const executors = [["local", localExecutor(), false], ["gVisor", gvisor, gvisor.
 
 for (const [name, executor, unavailable] of executors) {
   // Its own timeout, about twice its longest (jskit test gives a test 10 s): 12.6 s in three green Verify runs (9 Dec 2026).
-  test(`commands run in the workspace (${name}): output cut and read whole, background, the server's environment kept out`, { skip: DATABASE || unavailable, timeout: 30_000 }, async (context) => {
+  test(`commands run in the workspace (${name}): output cut and read whole, background, the server's environment kept out`, { skip: OTHER_DATABASE || unavailable, timeout: 30_000 }, async (context) => {
     const knex = await testDatabase(context);
     const agent = await agentOwner(knex);
     const root = await mkdtemp(path.join(os.tmpdir(), "agent-commands-"));
@@ -73,7 +73,7 @@ for (const [name, executor, unavailable] of executors) {
   });
 }
 
-test("a running command whose server stopped is reported stopped", { skip: DATABASE }, async (context) => {
+test("a running command whose server stopped is reported stopped", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const commands = createCommands({ ...(await agentOwner(knex)), executor: localExecutor(), storage: sharedStorage() });
   const [row] = await knex("agent_commands").insert({ conversation_id: 1, script: "sleep 100", status: "running", server: "gone:1", heartbeat_at: knex.raw("now() - interval '5 minutes'") }).returning("id");
@@ -82,7 +82,7 @@ test("a running command whose server stopped is reported stopped", { skip: DATAB
   assert.match(checked.output, /server running it stopped/u);
 });
 
-test("a command run through one server is followed, and its whole output read, through another", { skip: DATABASE }, async (context) => {
+test("a command run through one server is followed, and its whole output read, through another", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const agent = await agentOwner(knex);
   const storage = sharedStorage();
@@ -113,4 +113,59 @@ test("a command run through one server is followed, and its whole output read, t
   const fromFile = await serverB.runCommand.execute({ why: "Reading the log", script: `tail -1 ${logPath}` });
   assert.equal(fromFile.status, "done", `a later command on B reads the path the model was given: ${fromFile.output}`);
   assert.match(fromFile.output, /^2000/u);
+});
+
+test("a cut output older than the newest recentOutputs commands is still brought to another server", { skip: OTHER_DATABASE }, async (context) => {
+  const knex = await testDatabase(context);
+  const agent = await agentOwner(knex);
+  const storage = sharedStorage();
+  const root = await mkdtemp(path.join(os.tmpdir(), "agent-commands-"));
+  const outputDir = path.join(await mkdtemp(path.join(os.tmpdir(), "agent-outputs-")), "agent-runs");
+  context.after(() => Promise.all([root, path.dirname(outputDir)].map((dir) => rm(dir, { recursive: true, force: true }))));
+  const limits = { ...COMMAND_LIMITS, outputHead: 100, outputTail: 100 };
+  const serverA = commandTools({ commands: createCommands({ ...agent, executor: localExecutor(), storage, outputDir, limits, server: "a:1" }), conversationId: 1, root });
+  const serverB = commandTools({ commands: createCommands({ ...agent, executor: localExecutor(), storage, outputDir, limits, server: "b:1" }), conversationId: 1, root });
+
+  const long = await serverA.runCommand.execute({ why: "Counting", script: "seq 1 2000" });
+  assert.equal(long.truncated, true);
+  const logPath = path.join(outputDir, "1", `${long.run}.log`);
+  await rm(outputDir, { recursive: true, force: true });
+  // Then many short commands, more than recentOutputs, none of them cut.
+  await knex("agent_commands").insert(Array.from({ length: limits.recentOutputs + 10 }, () => ({ conversation_id: 1, script: "true", status: "done", exit_code: 0, output: "", server: "a:1", ended_at: knex.fn.now() })));
+
+  const fromFile = await serverB.runCommand.execute({ why: "Reading the log", script: `tail -1 ${logPath}` });
+  assert.equal(fromFile.status, "done", `a later command on B reads the path the model was given: ${fromFile.output}`);
+  assert.match(fromFile.output, /^2000/u);
+});
+
+test("check_command on a running command says what its description promises: the output shows once it ends", { skip: OTHER_DATABASE }, async (context) => {
+  const knex = await testDatabase(context);
+  const commands = createCommands({ ...(await agentOwner(knex)), executor: localExecutor(), storage: sharedStorage() });
+  const tools = commandTools({ commands, conversationId: 1, root: os.tmpdir() });
+  assert.doesNotMatch(tools.checkCommand.description, /so far/u);
+  assert.match(tools.checkCommand.description, /once it ends/u);
+  const [row] = await knex("agent_commands").insert({ conversation_id: 1, script: "sleep 100", status: "running", server: "elsewhere:1" }).returning("id");
+  const checked = await tools.checkCommand.execute({ run: String(row.id) });
+  assert.equal(checked.status, "running");
+  assert.match(checked.note, /once it ends/u);
+  const read = await tools.readCommandOutput.execute({ run: String(row.id) });
+  assert.doesNotMatch(read.error, /so far/u);
+  assert.match(read.error, /once it ends/u);
+});
+
+test("a command whose sandbox fails to start ends failed, with the error in its output", { skip: OTHER_DATABASE }, async (context) => {
+  const knex = await testDatabase(context);
+  const outputDir = await mkdtemp(path.join(os.tmpdir(), "agent-outputs-"));
+  context.after(() => rm(outputDir, { recursive: true, force: true }));
+  const ended = [];
+  const executor = { available: () => true, spawn: async () => { throw new Error("runsc went missing"); } };
+  const commands = createCommands({ ...(await agentOwner(knex)), executor, storage: sharedStorage(), outputDir, onEnd: (row) => ended.push(row.id) });
+  const result = await commands.run({ conversationId: 1, cwd: os.tmpdir(), why: "Trying", script: "true" });
+  assert.equal(result.status, "failed");
+  assert.match(result.output, /runsc went missing/u);
+  const [row] = await knex("agent_commands").where({ conversation_id: 1 });
+  assert.equal(row.status, "failed");
+  assert.match(row.output, /runsc went missing/u);
+  assert.ok(row.ended_at, "it ended");
+  assert.deepEqual(ended.map(String), [String(row.id)], "onEnd hears it");
 });

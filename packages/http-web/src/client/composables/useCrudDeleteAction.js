@@ -5,9 +5,7 @@ import { resolveCrudJsonApiTransport } from "./crud/crudJsonApiTransportSupport.
 import { resolveCrudHttpClient } from "./crud/crudHttpClientSupport.js";
 import { toQueryErrorMessage } from "./support/errorMessageHelpers.js";
 import { useCommand } from "./useCommand.js";
-import { createTextError, useJskitText } from "../i18n.js";
-
-const { t } = useJskitText();
+import { createTextError } from "../i18n.js";
 
 function requireCrudDeleteOperation(resource = null) {
   const operation = resource?.operations?.delete;
@@ -36,8 +34,10 @@ function useCrudDeleteAction({
   resourceNamespace = "",
   apiUrlTemplate = "",
   access = "auto",
+  deletePermissions = [],
   client,
-  fallbackDeleteError = t("jskit.http.crud.delete.failed")
+  // A message key, rendered when shown so it follows a language switch.
+  fallbackDeleteError = "jskit.http.crud.delete.failed"
 }) {
   const deleteOperation = requireCrudDeleteOperation(resource);
   const namespace = normalizeText(resourceNamespace, {
@@ -73,12 +73,15 @@ function useCrudDeleteAction({
     error.value = toQueryErrorMessage(
       cause,
       fallbackDeleteError,
-      t("jskit.http.crud.delete.failed")
+      "jskit.http.crud.delete.failed"
     );
   }
 
   const command = useCommand({
     access,
+    // Delete shows only to a person holding one of these, as useCommand's runPermissions; the server still refuses
+    // everyone else.
+    runPermissions: deletePermissions,
     apiSuffix: deleteApiSuffix,
     writeMethod: deleteOperation.method,
     client: resolveCrudHttpClient(resource, { client }),

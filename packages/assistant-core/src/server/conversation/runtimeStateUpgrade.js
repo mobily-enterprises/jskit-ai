@@ -88,9 +88,13 @@ function inspectRequest(request, segment, version, warnings) {
 }
 
 /** Literal replacement state assembly shared by live and explicit offline callers. */
-export function createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, seenThrough, destination }) {
+// A new API segment's history starts after the turn last saved when it was made (`historyAfterTurnId`): the turns
+// before it reach the model only through the segment's briefing, so its turns never read them again.
+const historyStartOf = value => value.historyAfterTurnId ? { historyAfterTurnId: value.historyAfterTurnId } : {};
+
+export function createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, seenThrough, historyAfterTurnId, destination }) {
   return { request, engine, configuration, reason, segmentId,
-    continuity: continuity.text, continuityAttachments: continuity.attachments, seen, ...cursorOf({ seenThrough }),
+    continuity: continuity.text, continuityAttachments: continuity.attachments, seen, ...cursorOf({ seenThrough }), ...historyStartOf({ historyAfterTurnId }),
     ...(destination ? { binding: destination.binding || null, submission: destination.request } : {}) };
 }
 
@@ -101,9 +105,10 @@ export function releaseConversationRuntimeBinding(state, pending, request, engin
     successorId: pending.segmentId, replacement: request,
     ...(pending.preparedAt ? { preparedAt: pending.preparedAt } : {}) });
   delete state.seenThrough;
+  delete state.historyAfterTurnId;
   Object.assign(state, { engine, configuration: pending.configuration, binding: pending.binding,
     segmentId: pending.segmentId, continuity: pending.continuity, continuityAttachments: pending.continuityAttachments, seen: pending.seen,
-    ...cursorOf(pending) });
+    ...cursorOf(pending), ...historyStartOf(pending) });
   if (pending.submission) state.request = pending.submission;
   else delete state.request;
 }

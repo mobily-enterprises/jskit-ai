@@ -1,7 +1,9 @@
 import test from "node:test";
 import {
   proveConcurrentFailuresBothCount,
+  proveConcurrentFirstSettingsSavesBothAnswer,
   proveFifthFailureOnEitherServerForgetsTheDevice,
+  proveShorterPauseNeverShortensALongerOne,
   proveSlowDownPausesEveryServer
 } from "./support/sharedServerCases.js";
 
@@ -16,3 +18,7 @@ test("on PostgreSQL, two servers' failures to one device at once both count", { 
 test("on PostgreSQL, five failures in a row through either server forget the device", { skip: POSTGRES_ELSEWHERE }, proveFifthFailureOnEitherServerForgetsTheDevice);
 
 test("on PostgreSQL, a slow-down answer one server hears holds every server's sends", { skip: POSTGRES_ELSEWHERE }, proveSlowDownPausesEveryServer);
+
+test("on PostgreSQL, a shorter wait heard later never shortens a longer one another server wrote", { skip: POSTGRES_ELSEWHERE }, proveShorterPauseNeverShortensALongerOne);
+
+test("on PostgreSQL, a person's first settings saved through two servers at once both answer", { skip: POSTGRES_ELSEWHERE }, proveConcurrentFirstSettingsSavesBothAnswer);

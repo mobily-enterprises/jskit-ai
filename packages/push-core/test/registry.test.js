@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { deviceTokenHash } from "../src/server/deviceRegistry.js";
+import { createPushSettings } from "../src/server/pushSettings.js";
 import { expectFlatQueries } from "@jskit-ai/resource-runtime/test";
 import { as, startPush } from "./support/pushHarness.js";
 
@@ -68,7 +69,22 @@ test("forgetting and removing reach the caller's own devices only, and a person 
   for (let index = 0; index < 22; index += 1) await push.registerDevice({ kind: "fcm", token: `t${index}` }, as(3));
   const kept = (await push.readOverview(as(3))).devices;
   assert.equal(kept.length, 20);
-  assert.ok(!kept.some((device) => device.label === "t0"));
+  const keptHashes = kept.map((device) => device.tokenHash);
+  assert.ok(!keptHashes.includes(deviceTokenHash("fcm", "t0")), "the oldest device goes");
+  assert.ok(!keptHashes.includes(deviceTokenHash("fcm", "t1")), "then the next oldest");
+  assert.ok(keptHashes.includes(deviceTokenHash("fcm", "t21")), "the newest stays");
+});
+
+test("a device that moves to a person who already has 20 still leaves them 20, the moved one kept", async (t) => {
+  const { push } = await startPush(t);
+  await push.registerDevice({ kind: "fcm", token: "shared-phone" }, as(2));
+  for (let index = 0; index < 20; index += 1) await push.registerDevice({ kind: "fcm", token: `t${index}` }, as(1));
+  await push.registerDevice({ kind: "fcm", token: "shared-phone" }, as(1));
+  const kept = (await push.readOverview(as(1))).devices.map((device) => device.tokenHash);
+  assert.equal(kept.length, 20);
+  assert.ok(kept.includes(deviceTokenHash("fcm", "shared-phone")), "the moved device is kept");
+  assert.ok(!kept.includes(deviceTokenHash("fcm", "t0")), "the oldest device goes");
+  assert.equal((await push.readOverview(as(2))).devices.length, 0);
 });
 
 test("settings save once per person, check quiet hours and time zone, and default to everything on", async (t) => {
@@ -87,6 +103,51 @@ test("settings save once per person, check quiet hours and time zone, and defaul
     details: { fieldErrors: { quietFrom: "Choose when quiet hours start." }, fieldErrorCodes: { quietFrom: { code: "push.settings.quietFromRequired", params: {} } } }
   });
   await assert.rejects(push.updateSettings({ kindsOff: [], showText: true, timeZone: "Mars/Olympus" }, as(1)), { code: "push.settings.timeZoneInvalid" });
+});
+
+test("turned-off kinds longer together than the column holds are refused on the field, never a failed write", async (t) => {
+  const { push } = await startPush(t);
+  const kindsOff = Array.from({ length: 50 }, (_, index) => `k${String(index).padStart(2, "0")}${"x".repeat(37)}`);
+  await assert.rejects(push.updateSettings({ kindsOff, showText: true }, as(1)), {
+    statusCode: 400,
+    code: "push.settings.kindsOffTooLong",
+    details: {
+      fieldErrors: { kindsOff: "Too many notification kinds are turned off to save. Turn some back on." },
+      fieldErrorCodes: { kindsOff: { code: "push.settings.kindsOffTooLong", params: {} } }
+    }
+  });
+  const saved = await push.updateSettings({ kindsOff: kindsOff.slice(0, 48), showText: true }, as(1));
+  assert.equal(saved.kindsOff.length, 48, "48 kinds of 40 characters fit");
+});
+
+test("a first settings save whose insert loses to another server's runs again and patches the winner's row", async () => {
+  // PostgreSQL's answer to the losing insert: its own transaction rolled back on the unique key.
+  const lostRace = Object.assign(new Error("duplicate key"), {
+    transactionOutcome: "rolledBack",
+    cause: Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" })
+  });
+  let stored = null;
+  const patched = [];
+  const settings = createPushSettings({
+    pushSettings: {
+      withTransaction: (_options, work) => work({ trx: {} }),
+      async lockWhere() {
+        return stored ? [stored] : [];
+      },
+      async create() {
+        stored = { id: 7, kindsOff: "digest", showText: false };
+        throw lostRace;
+      },
+      async patch(id, row) {
+        patched.push(id);
+        return { id, ...row };
+      }
+    }
+  });
+  const saved = await settings.saveMine({ kindsOff: ["mention"], showText: true, quietFrom: null, quietTo: null, timeZone: null }, {});
+  assert.deepEqual(patched, [7], "the second run patches the row the other save inserted");
+  assert.deepEqual(saved.kindsOff, ["mention"]);
+  assert.equal(saved.showText, true);
 });
 
 test("a deleted account's devices and settings go with it, in the same statements from 2 devices to 20", async (t) => {

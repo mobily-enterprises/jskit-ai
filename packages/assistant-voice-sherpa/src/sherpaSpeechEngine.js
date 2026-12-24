@@ -18,15 +18,15 @@ import {
 const require = createRequire(import.meta.url);
 const PACKAGE_VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 const MAXIMUM_WORKERS = 64;
+const MAXIMUM_THREADS = 8;
+const MAXIMUM_ACTIVE_PATHS = 64;
 
-function positiveThreadCount(value, fallback = 1) {
-  const count = Number.parseInt(String(value || ""), 10);
-  return Number.isInteger(count) && count > 0 && count <= 8 ? count : fallback;
-}
-
-function positiveActivePathCount(value, fallback = 16) {
-  const count = Number.parseInt(String(value || ""), 10);
-  return Number.isInteger(count) && count > 0 && count <= 64 ? count : fallback;
+// A count outside its limits is refused, never replaced by the default.
+function boundedCount(value, name, maximum) {
+  if (!Number.isSafeInteger(value) || value < 1 || value > maximum) {
+    throw new TypeError(`${name} must be a whole number from 1 to ${maximum}.`);
+  }
+  return value;
 }
 
 /** One worker per CPU the process may use, which a host can override. */
@@ -35,10 +35,7 @@ function defaultWorkerCount() {
 }
 
 function workerCount(value, name) {
-  if (!Number.isSafeInteger(value) || value < 1 || value > MAXIMUM_WORKERS) {
-    throw new TypeError(`${name} must be a whole number from 1 to ${MAXIMUM_WORKERS}.`);
-  }
-  return value;
+  return boundedCount(value, name, MAXIMUM_WORKERS);
 }
 
 function installedVersion(packageName) {
@@ -94,11 +91,11 @@ async function closeAll(resources) {
  *   added to JSKIT's and the configuration's `recognitionVocabulary`; a host's wins on a clash.
  * @param {number} [options.recognitionWorkers] Recognition processes; default one per CPU.
  * @param {number} [options.synthesisWorkers] Synthesis processes; default one per CPU.
- * @param {number} [options.recognizerActivePaths]
- * @param {number} [options.recognizerThreads]
+ * @param {number} [options.recognizerActivePaths] The recognizer's beam search paths, 1 to 64; default 16.
+ * @param {number} [options.recognizerThreads] Native threads of each recognizer, 1 to 8; default 1.
  * @param {typeof createRecognitionProcess} [options.createRecognizer]
  * @param {typeof createSynthesisProcess} [options.createSynthesizer]
- * @param {number} [options.synthesizerThreads]
+ * @param {number} [options.synthesizerThreads] Native threads of each synthesizer, 1 to 8; default 1.
  */
 async function createSherpaSpeechEngine({
   modelsRoot = "",
@@ -116,6 +113,9 @@ async function createSherpaSpeechEngine({
   if (!configuration || typeof configuration !== "object" || Array.isArray(configuration)) throw new TypeError("Speech configuration must be an object.");
   workerCount(recognitionWorkers, "Recognition workers");
   workerCount(synthesisWorkers, "Synthesis workers");
+  boundedCount(recognizerThreads, "Recognizer threads", MAXIMUM_THREADS);
+  boundedCount(synthesizerThreads, "Synthesizer threads", MAXIMUM_THREADS);
+  boundedCount(recognizerActivePaths, "Recognizer active paths", MAXIMUM_ACTIVE_PATHS);
   const configuredVocabulary = configuration.recognitionVocabulary ?? {};
   if (!configuredVocabulary || typeof configuredVocabulary !== "object" || Array.isArray(configuredVocabulary) ||
       Object.entries(configuredVocabulary).some(([phrase, spelling]) => !phrase.trim() || typeof spelling !== "string" || !spelling.trim())) {
@@ -158,12 +158,12 @@ async function createSherpaSpeechEngine({
     },
     hotwordsFile: path.join(root, "stt", "hotwords.txt"),
     hotwordsScore: 1.5,
-    maxActivePaths: positiveActivePathCount(recognizerActivePaths),
+    maxActivePaths: recognizerActivePaths,
     modelConfig: {
       bpeVocab: path.join(root, "stt", "bpe.vocab"),
       debug: 0,
       modelingUnit: "bpe",
-      numThreads: positiveThreadCount(recognizerThreads),
+      numThreads: recognizerThreads,
       provider: "cpu",
       tokens: path.join(root, "stt", "tokens.txt"),
       transducer: {
@@ -176,7 +176,7 @@ async function createSherpaSpeechEngine({
   const defaultSynthesizer = configuration.synthesizer || {
     maxNumSentences: 1,
     model: {
-      numThreads: positiveThreadCount(synthesizerThreads),
+      numThreads: synthesizerThreads,
       provider: "cpu",
       vits: {
         dataDir: path.join(root, "tts", "espeak-ng-data"),
@@ -485,7 +485,5 @@ async function createSherpaSpeechEngine({
 
 export {
   createSherpaSpeechEngine,
-  defaultWorkerCount,
-  positiveActivePathCount,
-  positiveThreadCount
+  defaultWorkerCount
 };

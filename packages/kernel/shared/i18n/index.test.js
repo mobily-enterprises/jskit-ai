@@ -36,6 +36,13 @@ test("formatMessage renders named, literal and plural parts like vue-i18n", () =
   }
 });
 
+test("formatMessage picks the other choice for a count that is not a whole number", () => {
+  assert.equal(formatMessage("none | one | {count} many", { count: 1.5 }), "1.5 many");
+  assert.equal(formatMessage("none | one | {count} many", { count: 0.5 }), "0.5 many");
+  assert.equal(formatMessage("none | one | {count} many", { count: -1 }), "one");
+  assert.equal(formatMessage("{count} hour | {count} hours", { count: 1.5 }), "1.5 hours");
+});
+
 test("messageKeyForCode maps dotted codes to their namespace and older codes to jskit.errors", () => {
   assert.equal(messageKeyForCode("auth.login.invalidCredentials"), "jskit.auth.login.invalidCredentials");
   assert.equal(messageKeyForCode("ACTION_PERMISSION_DENIED"), "jskit.errors.ACTION_PERMISSION_DENIED");

@@ -248,9 +248,10 @@ function transformCrudAssistantResult(operation, result, {
   lookupContainerKey = ""
 } = {}) {
   if (operation === "delete") {
+    // A delete answers the deleted id, and null when the record was missing or out of the caller's scope.
     return {
       id: String(input.recordId || ""),
-      deleted: true
+      deleted: result !== null
     };
   }
 

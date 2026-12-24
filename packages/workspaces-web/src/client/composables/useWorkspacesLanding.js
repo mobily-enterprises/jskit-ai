@@ -143,6 +143,7 @@ function useWorkspacesLanding() {
   const bootstrapLoadError = computed(() => String(bootstrapView.loadError || "").trim());
   const canCreateWorkspace = computed(() => bootstrapModel.workspaceAllowSelfCreate === true);
   const isCreatingWorkspace = computed(() => Boolean(createWorkspaceCommand.isRunning));
+  const isRespondingToAnyInvite = computed(() => Boolean(inviteAction.value.token));
 
   function reportFeedback({
     message,
@@ -234,8 +235,10 @@ function useWorkspacesLanding() {
     }
   }
 
+  // One invitation answer is sent at a time: another made meanwhile sends nothing, reports nothing and leaves the
+  // first answer's progress showing.
   async function respondToInvite(invite, decision) {
-    if (!workspaceInvitesEnabled.value) {
+    if (isRespondingToAnyInvite.value || !workspaceInvitesEnabled.value) {
       return;
     }
 
@@ -366,6 +369,7 @@ function useWorkspacesLanding() {
   return {
     selectingWorkspaceSlug,
     inviteAction,
+    isRespondingToAnyInvite,
     createWorkspaceModel,
     workspaceItems,
     pendingInvites,

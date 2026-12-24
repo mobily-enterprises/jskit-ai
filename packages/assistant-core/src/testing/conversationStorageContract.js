@@ -103,6 +103,11 @@ export async function verifyConversationStorageContract(storage, { runtime = fal
   await transcript.writeConversationAssistantMessage(scope, { messageId: "answer-a", text: "Initial answer" });
   await transcript.upsertConversationAssistantMessage(scope, { turnId: first.turnId, text: "Partial answer" });
   await transcript.upsertConversationAssistantMessage(scope, { turnId: first.turnId, text: "Final answer" });
+  const idsBeforeUnknown = await storage.read(scope, transaction => transaction.listTurnIds());
+  await assert.rejects(transcript.upsertConversationAssistantMessage(scope, { turnId: "999999", text: "Answer to no request" }),
+    /does not exist/, "Final replacement must reject a turn that does not exist.");
+  assert.deepEqual(await storage.read(scope, transaction => transaction.listTurnIds()), idsBeforeUnknown,
+    "A refused final replacement must not create a turn.");
   await transcript.writeConversationUserMessage(scope, { messageId: "request-b", text: "Second question" });
   const latest = await transcript.readConversationLogPage(scope, { limit: 1 });
   assert.equal(latest.conversationLog[0].user.text, "Second question");

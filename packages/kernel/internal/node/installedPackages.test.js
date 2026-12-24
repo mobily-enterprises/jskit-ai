@@ -146,6 +146,31 @@ test("discoverInstalledPackages excludes development-only packages from runtime 
   assert.deepEqual(packages.map((entry) => entry.packageId), ["@example/runtime"]);
 });
 
+test("discoverInstalledPackages refuses a manifest it cannot parse, naming it, and skips a package that is not installed", async (context) => {
+  const appRoot = await mkdtemp(path.join(tmpdir(), "jskit-installed-package-malformed-"));
+  context.after(() => rm(appRoot, { recursive: true, force: true }));
+  const runtimeRoot = path.join(appRoot, "node_modules", "@example", "runtime");
+  await mkdir(runtimeRoot, { recursive: true });
+  const appManifest = path.join(appRoot, "package.json");
+  await writeFile(appManifest, JSON.stringify({ dependencies: { "@example/runtime": "1.0.0", "@example/absent": "1.0.0" } }));
+  const runtimeManifest = path.join(runtimeRoot, "package.json");
+  await writeFile(runtimeManifest, "{ \"name\": ");
+
+  await assert.rejects(discoverInstalledPackages({ appRoot }), (error) => {
+    assert.equal(error.message.startsWith(`Cannot read ${runtimeManifest}: `), true, error.message);
+    return true;
+  });
+
+  await writeFile(runtimeManifest, JSON.stringify({ name: "@example/runtime", version: "1.0.0", jskit: { kind: "runtime" } }));
+  assert.deepEqual((await discoverInstalledPackages({ appRoot })).map((entry) => entry.packageId), ["@example/runtime"]);
+
+  await writeFile(appManifest, "{ \"dependencies\": ");
+  await assert.rejects(discoverInstalledPackages({ appRoot }), (error) => {
+    assert.equal(error.message.startsWith(`Cannot read ${appManifest}: `), true, error.message);
+    return true;
+  });
+});
+
 test("discoverInstalledPackages walks npm alias dependencies but rejects aliased JSKIT packages", async (context) => {
   const appRoot = await mkdtemp(path.join(tmpdir(), "jskit-installed-package-alias-"));
   context.after(() => rm(appRoot, { recursive: true, force: true }));

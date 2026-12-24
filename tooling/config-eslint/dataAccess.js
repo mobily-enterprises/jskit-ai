@@ -11,7 +11,7 @@ const SOURCE_FILES = "**/*.{js,mjs,cjs}";
 // linting it costs nothing; skipping src/ by folder, and every seed*.js anywhere, let server code escape every rule.
 const ROOT = "{,packages/*/,tooling/*/}";
 const NOT_DATA_ACCESS_SOURCE = Object.freeze([
-  `${ROOT}src/client/**`,
+  "{packages/*/,tooling/*/}src/client/**",
   `${ROOT}{test,tests,__tests__,e2e,test-support,src/test}/**`,
   "**/*.{test,spec,vitest}.*",
   `${ROOT}migrations/**`,

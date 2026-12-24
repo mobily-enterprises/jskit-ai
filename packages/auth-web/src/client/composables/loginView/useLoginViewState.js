@@ -1,12 +1,9 @@
 import { computed, ref } from "vue";
 import { normalizeAuthCapabilities } from "@jskit-ai/auth-core/shared/authCapabilities";
 import { AUTH_EMAIL_REGEX } from "@jskit-ai/auth-core/shared/authConstraints";
-import {
-  readPlacementSurfaceConfig,
-  resolveAllowedOriginsFromPlacementContext,
-  resolveSurfaceRootPathFromPlacementContext
-} from "@jskit-ai/shell-web/client/placement";
+import { resolveAllowedOriginsFromPlacementContext } from "@jskit-ai/shell-web/client/placement";
 import { normalizeAuthReturnToPath } from "../../lib/returnToPath.js";
+import { landingPath } from "../../lib/landingPath.js";
 import {
   LOGIN_MODE,
   REGISTER_MODE,
@@ -40,20 +37,6 @@ function resolveInitialMode() {
     return mode;
   }
   return LOGIN_MODE;
-}
-
-/**
- * Where a sign-in lands without a usable returnTo (none, or one refused as foreign or as a sign-in loop, as after a
- * sign-out): the app's `fallbackReturnTo`, else the root of its default surface (`config.surfaceDefaultId`), its own
- * screens even where its web root `/` is a website; `/` when it places no surface, or when that root names a parameter.
- * @param {Record<string, any> | null} placementContext
- * @param {string} fallbackReturnTo
- */
-function landingPath(placementContext, fallbackReturnTo) {
-  const named = String(fallbackReturnTo || "").trim();
-  if (named) return named;
-  const root = resolveSurfaceRootPathFromPlacementContext(placementContext, readPlacementSurfaceConfig(placementContext).defaultSurfaceId);
-  return root.includes("/:") ? "/" : root;
 }
 
 /**

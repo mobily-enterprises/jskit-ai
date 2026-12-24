@@ -38,6 +38,11 @@ async function createApp(t, env = {}) {
     request.appSession = request.authCredentials === "app" ? { accessToken: "a", refreshToken: "r", expiresIn: 900 } : null;
     return { ok: true };
   });
+  // A route that hands over tokens whatever the request: only an app's answer may carry them.
+  app.get("/api/always-tokens", { config: { authPolicy: "public" } }, (request) => {
+    request.appSession = { accessToken: "a", refreshToken: "r", expiresIn: 900 };
+    return { ok: true };
+  });
   return app;
 }
 
@@ -82,6 +87,9 @@ test("an app's sign-in gets its tokens in the answer's body; a browser's does no
   const app = await createApp(t);
   const fromApp = await app.inject({ method: "POST", url: "/api/login", headers: { origin: IOS, "x-jskit-client": "app" }, payload: {} });
   assert.deepEqual(fromApp.json(), { ok: true, appSession: { accessToken: "a", refreshToken: "r", expiresIn: 900 } });
+  const fromBrowser = await app.inject({ method: "GET", url: "/api/always-tokens", cookies: { session: "browser" } });
+  assert.equal(fromBrowser.statusCode, 200);
+  assert.deepEqual(fromBrowser.json(), { ok: true }, "a cookie request's answer never carries an app's tokens");
 });
 
 test("CORS answers an app origin's preflight and requests, and nobody else's", async (t) => {

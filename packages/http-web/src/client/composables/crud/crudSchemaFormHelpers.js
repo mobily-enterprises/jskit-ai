@@ -289,10 +289,10 @@ function buildCrudFormPayload(fields = [], model = {}) {
         continue;
       }
 
+      // A fraction in an integer field is sent as typed, as non-numeric text is, so the input schema refuses it
+      // instead of a truncated value being saved.
       const parsedNumber = Number(normalizedValue);
-      payload[fieldKey] = Number.isFinite(parsedNumber)
-        ? (fieldType === "integer" ? Math.trunc(parsedNumber) : parsedNumber)
-        : rawValue;
+      payload[fieldKey] = Number.isFinite(parsedNumber) ? parsedNumber : rawValue;
       continue;
     }
 

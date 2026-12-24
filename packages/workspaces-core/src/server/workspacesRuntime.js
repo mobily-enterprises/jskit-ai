@@ -198,6 +198,7 @@ function createWorkspacesRuntime({
       userProfiles
     }),
     workspaceInvitesRepository,
+    workspaceSettingsRepository,
     inviteExpiresInMs: requirePositiveInteger(
       config?.workspaceMembers?.defaults?.inviteExpiresInMs,
       "runtime.config.workspaceMembers.defaults.inviteExpiresInMs"

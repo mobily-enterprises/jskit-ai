@@ -30,10 +30,10 @@ function memoryStorage() {
 /**
  * A bundle ready to publish: its zip (as base64), its manifest and the key's signature.
  * @param {ReturnType<typeof bundleKey>} key
- * @param {{ version: string, minNativeVersion?: string, maxNativeVersion?: string, channel?: string }} bundle
+ * @param {{ version: string, minNativeVersion?: string, maxNativeVersion?: string, channel?: string, content?: string }} bundle
  */
-function signedBundle(key, { version, minNativeVersion = "1.0", maxNativeVersion = "", channel = "production" }) {
-  const zip = Buffer.from(`zip of ${version}`);
+function signedBundle(key, { version, minNativeVersion = "1.0", maxNativeVersion = "", channel = "production", content = `zip of ${version}` }) {
+  const zip = Buffer.from(content);
   const manifest = {
     version,
     sha256: createHash("sha256").update(zip).digest("hex"),
@@ -64,7 +64,7 @@ async function startLiveUpdates(t, { authorize = (actor) => actor?.id === "ops" 
     requires: { liveUpdates: "mobile-live-updates.core" },
     inputs: {
       "runtime.env": { MOBILE_BUNDLE_PUBLIC_KEY: key.publicKey },
-      "runtime.http": { router: { register: (method, path, options) => routes.push({ method, path, options }) } },
+      "runtime.http": { router: { register: (method, path, options, handler) => routes.push({ method, path, options, handler }) } },
       "runtime.storage": storage,
       ...(authorize ? { "mobile-live-updates.authorize": authorize } : {})
     }

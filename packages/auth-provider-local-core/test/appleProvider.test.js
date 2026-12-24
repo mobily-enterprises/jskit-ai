@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
-import { createLocalAuthService, createLocalFileBackend } from "../src/server/lib/index.js";
+import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
+import { createLocalAuthRegisterHookDecorator, createLocalAuthService, createLocalFileBackend } from "../src/server/lib/index.js";
 import { resolveOAuthProviders } from "../src/server/lib/oauth.js";
 import { localServiceOptions } from "../test-support/localService.js";
 
@@ -53,6 +54,26 @@ test("an app signs in from the phone's Apple sheet with a nonce the server issue
   await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce: browserNonce }, { headers: {}, cookies: {} }), { status: 400 }, "only an app's request");
   const { nonce: other } = await local.nativeSignInNonce();
   await assert.rejects(local.nativeSignIn({ provider: "apple", idToken, nonce: other }, appRequest()), { status: 401 }, "the token must carry this nonce");
+});
+
+test("a first sign-in from the phone's sheet runs the register hook once, as register does; a later one does not", async (t) => {
+  const registered = [];
+  const local = createLocalAuthRegisterHookDecorator({
+    logger: silentLogger,
+    hook: { blocking: true, handle: (payload) => registered.push(payload.actor.email) }
+  }).decorateAuthService(await service(t));
+  const signIn = async () => {
+    const { nonce } = await local.nativeSignInNonce();
+    const idToken = await sign({ iss: "https://accounts.google.com", aud: "google-app-id", sub: "g-1", email: "grace@example.com", email_verified: true, nonce });
+    return local.nativeSignIn({ provider: "google", idToken, nonce }, appRequest());
+  };
+
+  const first = await signIn();
+  assert.equal(first.registered, true);
+  assert.deepEqual(registered, ["grace@example.com"]);
+  const second = await signIn();
+  assert.equal(second.registered, false);
+  assert.deepEqual(registered, ["grace@example.com"], "signing in again registers nobody");
 });
 
 test("Apple's notification ends the account's sessions when consent is revoked, and unlinks Apple when the Apple account is deleted", async (t) => {

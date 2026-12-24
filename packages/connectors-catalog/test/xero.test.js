@@ -4,7 +4,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { createConnectionService } from "../../connectors-core/src/server/index.js";
 import { createFileConnectionStore, createCredentialProtection } from "../../connectors-core/src/server/fileStorage.js";
-import { validateIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
+import { parseIntegrationConfiguration, validateIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
 import { xeroProvider } from "../src/server/xero.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
@@ -254,12 +254,12 @@ test("Xero interruption and timeout stop before the accounting call and keep the
   const f = await fixture(t); await f.connect(); f.state.stall = true;
   const service = createConnectionService({ appEnv: "test", ...f.options, providers: [{ ...xeroProvider, requestTimeoutMs: 35 }] });
   const count = f.requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "contacts.list", input: { tenantId } }));
+  await assert.rejects(service.invoke({ ...input, operation: "contacts.list", input: { tenantId } }), { code: "connector_provider_timeout" });
   assert.equal(f.requests.length, count + 1); assert.equal(f.requests.at(-1).url.pathname, "/connections");
   const controller = new AbortController();
   const pending = f.service.invoke({ ...input, operation: "contacts.list", input: { tenantId }, signal: controller.signal });
   const timer = setTimeout(() => controller.abort(), 35);
-  await assert.rejects(pending); clearTimeout(timer);
+  await assert.rejects(pending, { code: "connector_cancelled" }); clearTimeout(timer);
   assert.equal(f.requests.length, count + 2); assert.equal((await f.service.status(input)).status, "connected");
 });
 
@@ -497,7 +497,7 @@ test("Xero aged, executive, bank and trial reports use individual scopes and exp
   }
   const limited = await fixture(t); await limited.connect();
   const count = limited.requests.length;
-  await assert.rejects(limited.service.invoke({ ...input, operation: "reports.trialBalance", input: { tenantId, date: "2026-08-31" } }));
+  await assert.rejects(limited.service.invoke({ ...input, operation: "reports.trialBalance", input: { tenantId, date: "2026-08-31" } }), { code: "connector_scope_missing" });
   assert.equal(limited.requests.length, count);
 });
 
@@ -698,6 +698,18 @@ test("Xero attachments use parent-bound file paths, binary bodies and checked or
   f.state.binaryResponse = Buffer.alloc(0);
   await assert.rejects(service.invoke(download), { code: "connector_response_invalid" });
   f.state.accountingStatus = 401;
-  await assert.rejects(service.invoke(download));
+  await assert.rejects(service.invoke(download), { code: "connector_reconnect_required" });
   assert.equal((await service.status(input)).status, "reconnect-required");
+});
+
+test("Xero guide's own-registration example validates, and a raw secret or posted client secret is refused", async () => {
+  const guide = await readFile(new URL("../docs/xero.md", import.meta.url), "utf8");
+  const config = JSON.parse([...guide.matchAll(/```json\n([\s\S]*?)\n```/gu)][0][1]);
+  const parse = (value) => parseIntegrationConfiguration(JSON.stringify(value), { providers: [xeroProvider] });
+  assert.deepEqual(parse(config), config);
+  assert.equal(config.integrations.xero.provider, "xero");
+  for (const [key, value] of [["clientSecretRef", "private-secret"], ["tokenEndpointAuthMethod", "client_secret_post"]]) {
+    const invalid = structuredClone(config); invalid.registrations.xero[key] = value;
+    assert.throws(() => parse(invalid), (error) => Boolean(error.fieldErrors[`registrations.xero.${key}`]), key);
+  }
 });

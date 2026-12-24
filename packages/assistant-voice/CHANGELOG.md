@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Security.** `registerVoiceProxyRoute`'s `authorize` admits only when it returns nothing (or `true`). It still refuses by throwing or returning `false`, and now any other result (`{ ok: false }`, `{ ok: true }`, `null`, `0`) also refuses with `voice_auth_required` and close code 1008, before any connection to the speech service, and logs an error naming the rule. Before, only the literal `false` refused, so a host returning `{ ok: false }` opened the speech connection. Upgrading: an `authorize` that returns a result object to admit must return nothing instead.
+- A reply longer than twice the speech limit (8,000 characters by default) that is cut inside a fenced code block says the code is on screen instead of reading the block's code aloud: `speechTextFromAssistant` closes a fence its cut leaves open before replacing code blocks.
+- The final flush of streamed speech that ends inside an unclosed code block keeps the prose between earlier, closed blocks: `takeStreamingSpeech(text, true)` replaces only from the open (last) fence, not from the first fence.
 - Its tests take `@fastify/websocket` ^11.3.8 (a development dependency). The range admitted 11.3.2, whose `injectWS` test helper sends `sec-websocket-version` as the number 13, which `ws` 8.23 refuses with 400, so a WebSocket test answered 400 instead of upgrading.
 - **Security.** Requires `ws` ^8.23.0, the first release past GHSA-37g9-w4hg-h9qr (published 1 December 2026: a peer that sends many pings makes `ws` before 8.23.0 queue unbounded automatic pongs and exhaust the process's memory). The range admitted 8.20 and later, so an app could keep a vulnerable `ws` in its lock; installing this version moves it.
 - The conversation example's voice Stop rejects with a refused Stop's error, which voice shows, now that `@jskit-ai/assistant-runtime`'s `runtime.cancel()` resolves `{ ok: false, error }` for a refusal.

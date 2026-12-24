@@ -48,7 +48,8 @@
         "methods": {
           "lastEnabled": "At least one sign-in method must remain enabled.",
           "enabledNotBoolean": "Enabled must be a boolean.",
-          "passwordNotSet": "Set a password before enabling password sign-in."
+          "passwordNotSet": "Set a password before enabling password sign-in.",
+          "reauthenticationRequired": "Sign in again, then turn off password sign-in."
         },
         "link": {
           "alreadyLinked": "This sign-in method is already linked.",

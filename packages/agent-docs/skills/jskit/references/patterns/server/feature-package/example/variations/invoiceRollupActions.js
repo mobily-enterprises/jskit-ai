@@ -1,4 +1,5 @@
-import { emptyInputValidator } from "@jskit-ai/kernel/server/actions/actionContributorHelpers";
+import { deepFreeze } from "@jskit-ai/kernel/shared/support/deepFreeze";
+import { createSchema } from "json-rest-schema";
 
 const ACTION_READ_MONTHLY_TOTALS = "invoices.rollup.monthly-totals.read";
 
@@ -10,13 +11,20 @@ const ROLLUP_QUERY = Object.freeze({
   surfaces: ["admin"]
 });
 
+/** Which page of monthly totals to read, from 1. */
+const monthlyTotalsInputValidator = deepFreeze({
+  schema: createSchema({
+    page: { type: "integer", required: true, min: 1 }
+  })
+});
+
 /** @param {{ invoiceRollup: import("./types.js").InvoiceRollup }} dependencies */
 function createInvoiceRollupActions({ invoiceRollup }) {
   return Object.freeze([
     Object.freeze({
       ...ROLLUP_QUERY,
       id: ACTION_READ_MONTHLY_TOTALS,
-      input: emptyInputValidator,
+      input: monthlyTotalsInputValidator,
       output: null,
       execute: (input, context) => invoiceRollup.totalsByMonth(input, { context })
     })

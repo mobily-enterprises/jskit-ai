@@ -20,6 +20,8 @@ const page = (nodes = [], currentPage = 1, totalPages = 1, totalCount = nodes.le
 const business = { id: businessId, name: "Fixture business", isPersonal: false };
 const customer = { id: "Q3VzdG9tZXI6b25l", name: "Customer", email: null };
 const invoice = { id: "SW52b2ljZTpvbmU=", invoiceNumber: "001", invoiceDate: "2026-09-09", status: "DRAFT", currency: { code: "USD" } };
+// One ownership answer for every related record of a write: aliases r0, r1, ... in the order the write names them.
+const owners = (...ids) => ({ data: { business: { id: businessId, ...Object.fromEntries(ids.map((id, index) => [`r${index}`, { id, business: { id: businessId } }])) } } });
 
 async function fixture(t, requestedScopes = scopes) {
   const directory = await makeTestDirectory("wave-connector-");
@@ -317,7 +319,7 @@ test("Wave creates a customer in the explicitly selected business without replay
   await assert.rejects(service.invoke({ ...input, operation: "customers.create", input: { input: details } }), { code: "connector_response_invalid" });
   state.status = 503;
   count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "customers.create", input: { input: details } }));
+  await assert.rejects(service.invoke({ ...input, operation: "customers.create", input: { input: details } }), { code: "connector_provider_failed" });
   assert.equal(requests.length, count + 1);
 });
 
@@ -526,17 +528,20 @@ test("Wave estimates reject incomplete accounting values and cross-business resu
 test("Wave product writes verify related records and preserve explicit decimal prices", async t => {
   const { service, state, requests, connect } = await fixture(t, [...scopes, "product:*", "account:read", "sales_tax:read"]);
   await connect();
-  const owner = id => ({ data: { business: { id: businessId, record: { id, business: { id: businessId } } } } });
   const record = { id: "product-one", name: "Grooming", unitPrice: "125.12345", business: { id: businessId } };
   const outcome = action => ({ data: { [`product${action}`]: { didSucceed: true, inputErrors: [], product: record } } });
   const details = { name: record.name, unitPrice: record.unitPrice, incomeAccountId: "income-one", defaultSalesTaxIds: ["tax-one"] };
-  state.responses = [owner("income-one"), owner("tax-one"), outcome("Create")];
+  state.responses = [owners("income-one", "tax-one"), outcome("Create")];
+  let count = requests.length;
   const created = await service.invoke({ ...input, operation: "products.create", input: { businessId, input: details } });
   assert.equal(created.data.productCreate.product.unitPrice, record.unitPrice);
-  assert.match(JSON.parse(requests.at(-3).init.body).query, /record: account/);
-  assert.match(JSON.parse(requests.at(-2).init.body).query, /record: salesTax/);
+  assert.equal(requests.length, count + 2, "one ownership query, then the write");
+  const ownership = JSON.parse(requests.at(-2).init.body);
+  assert.match(ownership.query, /r0: account\(id: \$id0\)/);
+  assert.match(ownership.query, /r1: salesTax\(id: \$id1\)/);
+  assert.deepEqual(ownership.variables, { businessId, id0: "income-one", id1: "tax-one" });
   assert.deepEqual(JSON.parse(requests.at(-1).init.body).variables, { input: { ...details, businessId } });
-  state.responses = [owner(record.id), outcome("Patch")];
+  state.responses = [owners(record.id), outcome("Patch")];
   await service.invoke({ ...input, operation: "products.update", input: { businessId, input: { id: record.id, defaultSalesTaxIds: [] } } });
   assert.deepEqual(JSON.parse(requests.at(-1).init.body).variables, { input: { id: record.id, defaultSalesTaxIds: [] } });
   for (const bad of [{ ...details, unitPrice: 125 }, { ...details, unitPrice: "1.123456" }, { ...details, defaultSalesTaxIds: ["tax-one", "tax-one"] }]) {
@@ -544,15 +549,15 @@ test("Wave product writes verify related records and preserve explicit decimal p
     await assert.rejects(service.invoke({ ...input, operation: "products.create", input: { businessId, input: bad } }), { code: "connector_input_invalid" });
     assert.equal(requests.length, count);
   }
-  state.responses = [{ data: { business: { id: businessId, record: { id: "income-one", business: { id: "other" } } } } }];
-  let count = requests.length;
+  state.responses = [{ data: { business: { id: businessId, r0: { id: "income-one", business: { id: "other" } }, r1: { id: "tax-one", business: { id: businessId } } } } }];
+  count = requests.length;
   await assert.rejects(service.invoke({ ...input, operation: "products.create", input: { businessId, input: details } }), { code: "connector_resource_not_found" });
   assert.equal(requests.length, count + 1);
-  state.responses = [owner(record.id), { data: { productPatch: { didSucceed: false, inputErrors: [{ code: "INVALID", path: ["name"] }], product: null } } }];
+  state.responses = [owners(record.id), { data: { productPatch: { didSucceed: false, inputErrors: [{ code: "INVALID", path: ["name"] }], product: null } } }];
   count = requests.length;
   await assert.rejects(service.invoke({ ...input, operation: "products.update", input: { businessId, input: { id: record.id, name: "New" } } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, count + 2);
-  state.responses = [owner(record.id), { data: { productPatch: { didSucceed: true, inputErrors: [], product: { ...record, id: "different-product" } } } }];
+  state.responses = [owners(record.id), { data: { productPatch: { didSucceed: true, inputErrors: [], product: { ...record, id: "different-product" } } } }];
   await assert.rejects(service.invoke({ ...input, operation: "products.update", input: { businessId, input: { id: record.id, name: "New" } } }), { code: "connector_response_invalid" });
 });
 
@@ -602,12 +607,11 @@ test("Wave accounting writes preserve account revisions and dated decimal tax ra
 test("Wave records deliberate money transactions with related ownership checks and no write replay", async t => {
   const { service, state, requests, connect } = await fixture(t, [...scopes, "transaction:write", "account:read", "sales_tax:read"]);
   await connect();
-  const owner = id => ({ data: { business: { id: businessId, record: { id, business: { id: businessId } } } } });
   const details = { externalId: "receipt-2026-001", date: "2026-09-13", description: "Grooming sale",
     anchor: { accountId: "bank", amount: "110.00", direction: "DEPOSIT" },
     lineItems: [{ accountId: "sales", amount: "100.00", balance: "INCREASE", customerId: customer.id,
       taxes: [{ salesTaxId: "gst", amount: "10.00" }] }] };
-  const related = () => [owner("bank"), owner("sales"), owner(customer.id), owner("gst")];
+  const related = () => [owners("bank", "sales", customer.id, "gst")];
   const accepted = { data: { moneyTransactionCreate: { didSucceed: true, inputErrors: [], transaction: { id: "transaction-one" } } } };
   state.responses = [...related(), accepted];
   const created = await service.invoke({ ...input, operation: "transactions.create", input: { businessId, input: details } });
@@ -622,15 +626,36 @@ test("Wave records deliberate money transactions with related ownership checks a
     await assert.rejects(service.invoke({ ...input, operation: "transactions.create", input: { businessId, input: bad } }), { code: "connector_input_invalid" });
     assert.equal(requests.length, count);
   }
-  state.responses = [{ data: { business: { id: businessId, record: { id: "bank", business: { id: "other" } } } } }];
+  state.responses = [{ data: { business: { ...owners("bank", "sales", customer.id, "gst").data.business, r0: { id: "bank", business: { id: "other" } } } } }];
   let count = requests.length;
   await assert.rejects(service.invoke({ ...input, operation: "transactions.create", input: { businessId, input: details } }), { code: "connector_resource_not_found" });
   assert.equal(requests.length, count + 1);
   state.responses = [...related(), { data: { moneyTransactionCreate: { didSucceed: false, inputErrors: [{ code: "UNBALANCED", path: ["lineItems"] }], transaction: null } } }];
   count = requests.length;
   await assert.rejects(service.invoke({ ...input, operation: "transactions.create", input: { businessId, input: details } }), { code: "connector_input_invalid" });
-  assert.equal(requests.length, count + 5);
+  assert.equal(requests.length, count + 2);
   assert.equal(requests.slice(count).filter(r => JSON.parse(r.init.body).query.startsWith("mutation ")).length, 1);
+});
+
+test("Wave checks a transaction's 100 related records in one ownership query, and one foreign record stops the write", async t => {
+  const { service, state, requests, connect } = await fixture(t, [...scopes, "transaction:write", "account:read", "sales_tax:read"]);
+  await connect();
+  const lineItems = Array.from({ length: 99 }, (_, index) => ({ accountId: `account-${index}`, amount: "1.00", balance: "INCREASE" }));
+  const details = { externalId: "receipt-2026-100", date: "2026-09-13", description: "Many lines",
+    anchor: { accountId: "bank", amount: "99.00", direction: "DEPOSIT" }, lineItems };
+  const ids = ["bank", ...lineItems.map(line => line.accountId)];
+  const accepted = { data: { moneyTransactionCreate: { didSucceed: true, inputErrors: [], transaction: { id: "transaction-many" } } } };
+  state.responses = [owners(...ids), accepted];
+  let count = requests.length;
+  await service.invoke({ ...input, operation: "transactions.create", input: { businessId, input: details } });
+  assert.equal(requests.length, count + 2, "one ownership query, then the write");
+  const ownership = JSON.parse(requests.at(-2).init.body);
+  assert.equal(Object.keys(ownership.variables).length, 101);
+  assert.equal(ownership.variables.id99, "account-98");
+  state.responses = [{ data: { business: { ...owners(...ids).data.business, r57: { id: "account-56", business: { id: "other" } } } } }];
+  count = requests.length;
+  await assert.rejects(service.invoke({ ...input, operation: "transactions.create", input: { businessId, input: details } }), { code: "connector_resource_not_found" });
+  assert.equal(requests.length, count + 1);
 });
 
 

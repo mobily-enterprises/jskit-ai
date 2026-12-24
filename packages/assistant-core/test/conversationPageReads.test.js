@@ -87,7 +87,7 @@ async function walk(transcript, query) {
 for (const turnCount of [40, 12_000]) {
   test(`a page read copies only the turns it returns, at ${turnCount} turns`, async () => {
     const { counted, transcript } = countedStorage(chatRecord(turnCount));
-    for (const mode of pageModes.slice(0, 3)) {
+    for (const mode of pageModes) {
       let beforeTurnId = "";
       for (const position of ["newest", "next"]) {
         counted.reads = 0;
@@ -195,5 +195,23 @@ test("an empty chat, and one whose turns are all internal, read as empty pages f
           count: 0, hasMoreBefore: false, limit: 20, newestTurnId: "", nextBeforeTurnId: "", oldestTurnId: "", totalTurnCount: 0 } });
       }
     }
+  }
+});
+
+test("a turns page leaves out a turn without messages before it cuts the page, so the page is full and the total counts only shown turns", async () => {
+  const at = minute => new Date(Date.UTC(2026, 0, 1, 0, minute)).toISOString();
+  const record = { metadata: {}, turns: new Map([
+    ["000001", { messages: [{ role: "user", text: "First", messageId: "u1", at: at(1) }, { role: "assistant", text: "One", messageId: "a1", at: at(2) }] }],
+    ["000002", { messages: [{ role: "user", text: "Second", messageId: "u2", at: at(3) }, { role: "assistant", text: "Two", messageId: "a2", at: at(4) }] }],
+    ["000003", { messages: [] }],
+    ["000004", { messages: [{ role: "user", text: "Fourth", messageId: "u4", at: at(5) }] }]
+  ]) };
+  for (const hideFacts of [false, true]) {
+    const { transcript } = countedStorage(record, { hideFacts });
+    const page = await transcript.readConversationLogPage("chat", { limit: 2 });
+    assert.deepEqual(page.conversationLog.map(turn => turn.turnId), ["000002", "000004"], `hideFacts: ${hideFacts}`);
+    assert.equal(page.pagination.totalTurnCount, 3);
+    assert.equal(page.pagination.nextBeforeTurnId, "000002");
+    assert.equal(page.pagination.hasMoreBefore, true);
   }
 });

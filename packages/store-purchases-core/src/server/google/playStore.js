@@ -141,7 +141,8 @@ function createPlayStore({ settings, fetchImpl, now, verifyPushToken }) {
 
   /**
    * A real-time developer notification pushed by Pub/Sub: its signed token checked for Google and the audience, then
-   * its message read. Answers null for a push whose token does not check.
+   * its message read. Answers null for a push whose token does not check, and `malformed: true` for a verified push
+   * whose data is not JSON.
    * @param {string} authorization The push's Authorization header.
    * @param {{ message?: { data?: string, messageId?: string } }} body
    */
@@ -152,9 +153,16 @@ function createPlayStore({ settings, fetchImpl, now, verifyPushToken }) {
     } catch {
       return null;
     }
-    const message = JSON.parse(Buffer.from(String(body?.message?.data || ""), "base64").toString("utf8") || "{}");
-    if (message.packageName !== settings.packageName) return null;
-    return Object.freeze({ id: String(body.message.messageId || ""), message });
+    const id = String(body?.message?.messageId || "");
+    let message;
+    try {
+      message = JSON.parse(Buffer.from(String(body?.message?.data || ""), "base64").toString("utf8") || "{}");
+    } catch {
+      // Verified, but not a notification: answered, so Pub/Sub stops redelivering it.
+      return Object.freeze({ id, message: {}, malformed: true });
+    }
+    if (message?.packageName !== settings.packageName) return null;
+    return Object.freeze({ id, message });
   }
 
   return Object.freeze({ readProductPurchase, readSubscription, acknowledge, readNotification });

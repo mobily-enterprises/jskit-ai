@@ -10,7 +10,7 @@ import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
  * @param {import("./codexRuntimeLifecycle.js").CodexRunOwner} dependencies.runOwner
  * @param {import("./codexProviderOwner.js").CodexProviderSessions | null} dependencies.providerSessions
  * @param {Map<string, Promise<unknown>> | undefined} dependencies.sessionClosures
- * @param {import("./codexRuntimeLifecycle.js").CodexHelperThreadLifecycle | null} dependencies.helperLifecycle
+ * @param {import("./codexRuntimeLifecycle.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {ReturnType<typeof import("./codexRunJournal.js").createCodexRunJournal>} dependencies.journal
  * @param {object} dependencies.conversations
  * @param {import("./codexRuntimeLifecycle.js").CodexDebugLog} dependencies.debugLog

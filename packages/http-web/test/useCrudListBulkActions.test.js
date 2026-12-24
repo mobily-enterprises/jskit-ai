@@ -63,3 +63,35 @@ test("defineCrudListBulkActions skips malformed and duplicate actions", async ()
     ]
   );
 });
+
+// A bulk action with confirmLabel runs over every selected record only after the person confirms it.
+test("useCrudListBulkActions holds an action with confirmLabel until it is confirmed", async () => {
+  const { useCrudListBulkActions } = await import("@jskit-ai/http-web/client/composables/useCrudListBulkActions");
+  const calls = [];
+  const runtime = useCrudListBulkActions([
+    {
+      key: "remove",
+      label: "Remove",
+      confirmLabel: "Remove all",
+      run(context) {
+        calls.push(context.selectedIds);
+      }
+    }
+  ], {
+    resolveRecordId: (record) => record.id
+  });
+  runtime.setRecordSelected({ id: "10" }, 0, true);
+
+  assert.equal(await runtime.execute("remove"), null);
+  assert.deepEqual(calls, []);
+  assert.equal(runtime.pendingConfirmation.value?.confirmLabel, "Remove all");
+
+  runtime.cancelPending();
+  assert.equal(runtime.pendingConfirmation.value, null);
+  assert.deepEqual(calls, []);
+
+  await runtime.execute("remove");
+  await runtime.confirmPending();
+  assert.deepEqual(calls, [["10"]]);
+  assert.equal(runtime.pendingConfirmation.value, null);
+});

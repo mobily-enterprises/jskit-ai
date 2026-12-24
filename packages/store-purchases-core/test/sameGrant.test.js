@@ -29,3 +29,15 @@ test("a store subscription grants its plan's features and renewal credits until 
   assert.deepEqual(await features("own-1"), []);
   assert.equal(published.at(-1).type, "storePurchases.expired");
 });
+
+test("an expiry whose renewal was never recorded still ends the subscription it belongs to", async (t) => {
+  const apple = createTestAppStore();
+  const { storePurchases, features } = await startStore(t, { stores: { apple: apple.store, google: null } });
+  const intent = await storePurchases.createIntent({ productId: "pro-monthly", subjectId: "own-1" }, as(1));
+  const subscription = { originalTransactionId: "40", productId: "com.example.pro.monthly", type: "Auto-Renewable Subscription", appAccountToken: intent.appAccountToken };
+  await storePurchases.confirmAppleTransaction({ signedTransaction: apple.issue({ ...subscription, transactionId: "40", expiresDate: Date.now() + 86_400_000 }) });
+  assert.deepEqual(await features("own-1"), ["export"]);
+  const expired = apple.notify("EXPIRED", { ...subscription, transactionId: "41", expiresDate: Date.now() - 60_000 });
+  assert.equal((await storePurchases.receiveAppleNotification({ signedPayload: expired })).status, "expired");
+  assert.deepEqual(await features("own-1"), []);
+});

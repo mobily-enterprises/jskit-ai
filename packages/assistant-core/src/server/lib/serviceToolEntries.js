@@ -13,11 +13,11 @@ const AUTOMATION_CHANNEL = "automation";
 // What an unsaved tool's description adds for the model.
 const UNSAVED_TOOL_NOTE = "Private: its call and result are kept only for this reply, so call it again when a later message needs them.";
 
-function normalizeAssistantExtension(value) {
+function normalizeAssistantExtension(value, actionId = "") {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   // readable-check: allow method-probe - input validation: an action's assistant extension may bring its own result transform
   if (source.transformResult != null && typeof source.transformResult !== "function") {
-    throw new TypeError("extensions.assistant.transformResult must be a function when provided.");
+    throw new TypeError(`Action "${actionId || "<unknown>"}" sets extensions.assistant.transformResult, which must be a function when provided.`);
   }
 
   return Object.freeze({
@@ -50,7 +50,7 @@ function normalizeAssistantActionExtension(action = {}) {
   const extensions = source.extensions && typeof source.extensions === "object" && !Array.isArray(source.extensions)
     ? source.extensions
     : {};
-  return normalizeAssistantExtension(extensions.assistant);
+  return normalizeAssistantExtension(extensions.assistant, actionId);
 }
 
 function normalizeBarredEntry(value) {
@@ -200,12 +200,8 @@ function resolveActionBackedToolEntries(actions, { includeActionsWithoutOutput =
     const longText = normalizeLongTextDeclarations(actionId, action.extensions?.assistant?.longText,
       (readActionId) => readActionIds.has(normalizeText(readActionId).toLowerCase()));
 
-    let assistantExtension = null;
-    try {
-      assistantExtension = normalizeAssistantActionExtension(action);
-    } catch {
-      continue;
-    }
+    // A wrong transformResult or a legacy assistantTool field stops the catalogue too, for the same reason.
+    const assistantExtension = normalizeAssistantActionExtension(action);
 
     if (assistantExtension.exclude) {
       continue;

@@ -220,3 +220,26 @@ for (const written of ["", "Here is most of what I found"]) {
     }
   });
 }
+
+// A model call that waits until it is aborted, as a provider does on a slow step.
+const waiting = () => new MockLanguageModelV4({
+  doGenerate: ({ abortSignal }) => new Promise((_resolve, reject) => {
+    abortSignal.addEventListener("abort", () => reject(abortSignal.reason), { once: true });
+  })
+});
+
+// A reply that runs out of time is unfinished and carries on by itself; Stop ends the run at once.
+test("a reply past its deadline ends unfinished, with an account, and resumable", async () => {
+  const stopped = await loop({ model: waiting(), deadlineMs: 20, carriesOn: true });
+  assert.equal(stopped.unfinished, "it was taking too long");
+  assert.equal(stopped.account, "I paused because it was taking too long, and I'm carrying on from where things are by myself now.");
+  assert.equal(stopped.text, stopped.account);
+});
+
+test("aborting the given signal ends the run at once with the signal's reason, without an account", async () => {
+  const controller = new AbortController();
+  const reason = new Error("The person pressed Stop.");
+  const running = loop({ model: waiting(), signal: controller.signal, throwIf: () => false });
+  setTimeout(() => controller.abort(reason), 5);
+  await assert.rejects(running, (error) => error === reason);
+});

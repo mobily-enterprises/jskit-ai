@@ -38,7 +38,9 @@ in source or a questionnaire transcript.
   workspace settings surface, the console owner on a console-owner surface and
   `assistant.settings.update` on any other, unless
   `assistantServer.<surface>.settingsUpdatePermission` names the permission the
-  application's administrators hold. Reading them needs only a signed-in user.
+  application's administrators hold. Reading them needs a signed-in user, plus
+  `workspace.settings.view` or `workspace.settings.update` on a workspace
+  settings surface and the console owner on a console-owner surface.
 - Runtime and settings pages use the public assistant elements.
 - Environment values are supplied through the application's normal secret
   environment boundary.

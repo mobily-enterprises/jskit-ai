@@ -5,7 +5,7 @@ hand-written JavaScript applications. It has no hosted-editor, provider SDK,
 credential, file-discovery or HTTP dependency; its only JSKIT peer is
 `@jskit-ai/kernel`, for the client text helper. The application mounts them in
 its existing billing page or semantic placement. It does not register routes or
-change shell navigation automatically. This worktree package is not yet published.
+change shell navigation automatically.
 
 ## Component contract
 

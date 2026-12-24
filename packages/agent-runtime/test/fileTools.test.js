@@ -51,6 +51,9 @@ test("nothing outside the workspace can be read or written, links included", asy
   }
   assert.match((await tools.writeFile.execute({ path: "escape/new.txt", content: "x" })).error, /outside the workspace/u);
   assert.match((await tools.listFiles.execute({ path: ".." })).error, /outside the workspace/u);
+  for (const pattern of [`${path.relative(root, outside)}/*`, `${outside}/*`, "escape/*", "**/secret.txt"]) {
+    assert.deepEqual((await tools.findFiles.execute({ pattern })).files, [], `find_files lists nothing outside: ${pattern}`);
+  }
 });
 
 test("binary files aren't read as text", async (t) => {

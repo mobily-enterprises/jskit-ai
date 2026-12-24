@@ -89,13 +89,14 @@ function createSurfaceRegistry(options = {}) {
   const SURFACE_REGISTRY = Object.freeze(Object.fromEntries(normalizedEntries));
   const fallbackSurfaceId = normalizedEntries[0][0];
   const requestedDefaultSurfaceId = normalizeLowerText(options.defaultSurfaceId);
-  const DEFAULT_SURFACE_ID = SURFACE_REGISTRY[requestedDefaultSurfaceId]
+  const DEFAULT_SURFACE_ID = Object.hasOwn(SURFACE_REGISTRY, requestedDefaultSurfaceId)
     ? requestedDefaultSurfaceId
     : fallbackSurfaceId;
 
   function resolveRegisteredSurfaceId(value) {
     const normalized = normalizeLowerText(value);
-    if (SURFACE_REGISTRY[normalized]) {
+    // Own keys only: "constructor" or "__proto__" is no surface.
+    if (Object.hasOwn(SURFACE_REGISTRY, normalized)) {
       return normalized;
     }
 

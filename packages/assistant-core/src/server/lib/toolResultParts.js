@@ -91,6 +91,7 @@ function pieceAt(json, offset) {
  * Where the part of a JSON text from `start` ends: as far as `budget` bytes reach once it is written inside a JSON
  * string, at its last point between two items or members, else, when one value alone outruns half the part, after
  * the last space or line break inside a string, else after its last whole piece. A part always holds one piece.
+ * Returns the end and whether it is inside a string, so the next part starts there without scanning from the start.
  */
 function partEnd(json, start, inString, budget) {
   let index = start;
@@ -108,10 +109,11 @@ function partEnd(json, start, inString, budget) {
     else if (!inString && code === CODES.comma) between = index;
     else if (inString && (code === CODES.space || (width === 2 && json.charCodeAt(index - 1) === CODES.n))) space = index;
   }
-  if (index >= json.length) return json.length;
+  if (index >= json.length) return { end: json.length, inString };
   const half = start + (index - start) / 2;
-  if (between >= half) return between;
-  return space >= half ? space : index;
+  // A point between two items is outside every string; a space or line break the cut follows is inside one.
+  if (between >= half) return { end: between, inString: false };
+  return space >= half ? { end: space, inString: true } : { end: index, inString };
 }
 
 /** What a part says of itself: how much of the result it holds, how much is left out, and how to read on. */
@@ -177,7 +179,8 @@ function createToolResultParts({ maxResultBytes, now = () => Date.now() }) {
       drop(resultId);
     }
     const resultId = randomUUID();
-    kept.set(resultId, { json, owner, source, expiresAt: now() + KEPT_RESULT_MILLISECONDS });
+    // `cuts`: where each part handed out ends, and whether that end is inside a string; a reader reads on from one.
+    kept.set(resultId, { json, owner, source, cuts: new Map(), expiresAt: now() + KEPT_RESULT_MILLISECONDS });
     keptCharacters += json.length;
     return resultId;
   }
@@ -188,11 +191,15 @@ function createToolResultParts({ maxResultBytes, now = () => Date.now() }) {
    * note, nextOffset and the count left out). A limit too small for those fields still gives one piece per part.
    */
   function partFrom(json, offset, resultId, readOn) {
-    const { start, inString } = pieceAt(json, offset);
+    // A part handed out ended at `offset`, so its string state is known; any other offset is found by a scan.
+    const cuts = resultId ? kept.get(resultId)?.cuts : null;
+    const { start, inString } = cuts?.has(offset) ? { start: offset, inString: cuts.get(offset) } : pieceAt(json, offset);
     if (start >= json.length) return toolResultPart({ json, offset: json.length, end: json.length, resultId, readOn });
     const fields = Buffer.byteLength(JSON.stringify(toolResultPart({ json, offset: start, end: start, resultId, readOn })));
     const budget = maxResultBytes - fields - 4 * String(json.length).length;
-    return toolResultPart({ json, offset: start, end: partEnd(json, start, inString, budget), resultId, readOn });
+    const cut = partEnd(json, start, inString, budget);
+    cuts?.set(cut.end, cut.inString);
+    return toolResultPart({ json, offset: start, end: cut.end, resultId, readOn });
   }
 
   /**

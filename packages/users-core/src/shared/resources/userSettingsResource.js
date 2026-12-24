@@ -15,6 +15,9 @@ import {
 } from "./accountSettingsSchemas.js";
 
 const USER_PASSWORD_MIN_LENGTH = 8;
+// The avatar's size in pixels: a whole number, as its integer column stores it, and at most the largest Gravatar
+// serves.
+const AVATAR_SIZE_MAX = 2048;
 
 // Each field message: its English and the code a client renders it from in the user's language.
 const USER_SETTINGS_FIELD_MESSAGES = deepFreeze({
@@ -81,7 +84,7 @@ const userSettingsBodySchema = createSchema({
     uppercase: true,
     pattern: "^[A-Z]{3}$"
   },
-  avatarSize: { type: "number", required: true, min: 1 },
+  avatarSize: { type: "integer", required: true, min: 1, max: AVATAR_SIZE_MAX },
   productUpdates: {
     type: "boolean",
     required: true,
@@ -122,7 +125,7 @@ const userSettingsPreferencesSchema = createSchema({
     uppercase: true,
     pattern: "^[A-Z]{3}$"
   },
-  avatarSize: { type: "number", required: true, min: 1 }
+  avatarSize: { type: "integer", required: true, min: 1, max: AVATAR_SIZE_MAX }
 });
 
 const userSettingsNotificationsSchema = createSchema({
@@ -229,9 +232,12 @@ const passwordChangeBodySchema = createSchema({
   }
 });
 
+// The answer to a password change: its message, with the code a client shows it from in the user's language, and
+// whether the provider signed the person's other sessions out with the change.
 const passwordChangeOutputSchema = createSchema({
-  ok: { type: "boolean", required: true },
   message: { type: "string", required: true, minLength: 1 },
+  messageCode: { type: "string", required: false, minLength: 1 },
+  messageParams: { type: "object", required: false },
   otherSessionsSignedOut: { type: "boolean", required: false }
 });
 
@@ -348,8 +354,9 @@ const userSettingsTableResource = defineTableResource({
       setter: (value) => normalizeText(value).toUpperCase()
     },
     avatarSize: {
-      type: "number",
+      type: "integer",
       min: 1,
+      max: AVATAR_SIZE_MAX,
       defaultTo: DEFAULT_USER_SETTINGS.avatarSize,
       storage: { column: "avatar_size" },
       setter: (value) => normalizePositiveInteger(value)

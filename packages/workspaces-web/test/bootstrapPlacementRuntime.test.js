@@ -937,6 +937,47 @@ test("bootstrap placement runtime shows the Not found page at a workspace addres
   }
 });
 
+test("bootstrap placement runtime opens a workspace it refused once the person joins it in the same tab", async () => {
+  for (const status of [WORKSPACE_BOOTSTRAP_STATUS_NOT_FOUND, WORKSPACE_BOOTSTRAP_STATUS_FORBIDDEN]) {
+    const placementRuntime = createPlacementRuntimeStub();
+    const { router, navigations } = createWorkspaceShellRouter("/w/missing");
+    const bootstrapRuntime = createBootstrapRuntimeStub();
+    const runtime = createTestRuntime({ placementRuntime, router, bootstrapRuntime });
+    const session = { authenticated: true, userId: "1" };
+
+    await runtime.initialize();
+    await runtime.applyBootstrapPayload({
+      request: runtime.resolveBootstrapRequest(),
+      payload: refusalPayload("missing", status)
+    });
+    await router.push("/w/missing");
+    await router.isReady();
+    await settle();
+    assert.equal(isNotFoundRoute(router.currentRoute.value), true, status);
+
+    // The person accepts an invitation to the workspace on another page, and the workspaces page opens it.
+    await router.push("/home");
+    await router.push("/w/missing");
+    await settle();
+    assert.equal(isNotFoundRoute(router.currentRoute.value), true, `${status}: the refusal answers until the bootstrap does`);
+    await runtime.applyBootstrapPayload({
+      request: runtime.resolveBootstrapRequest(),
+      payload: {
+        session,
+        workspaces: [{ id: "1", slug: "acme", name: "Acme Workspace" }, { id: "2", slug: "missing", name: "Missing" }],
+        permissions: []
+      }
+    });
+    await settle();
+
+    assert.equal(runtime.getWorkspaceBootstrapStatus("missing"), WORKSPACE_BOOTSTRAP_STATUS_RESOLVED, status);
+    assert.equal(isNotFoundRoute(router.currentRoute.value), false, `${status}: the workspace opens`);
+    assert.equal(router.currentRoute.value.fullPath, "/w/missing", status);
+    assert.equal(navigations.at(-1), "/w/missing", status);
+    runtime.shutdown();
+  }
+});
+
 test("bootstrap placement runtime guard wrapper preserves delegated deny outcomes", async () => {
   const placementRuntime = createPlacementRuntimeStub();
   const router = createRouterStub("/w/acme/dashboard");

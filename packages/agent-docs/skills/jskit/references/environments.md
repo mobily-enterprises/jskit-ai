@@ -100,10 +100,14 @@ real at the other end.
 email goes there instead of to its recipient. The email's first line, in its
 text and HTML, says `Staging: this email was for ada@example.com.`, it carries
 an `X-Staging-Original-To` header, and the log says
-`Staging: the password reset email to ada@example.com was sent to
-qa@example.com (STAGING_EMAIL_TO) instead.` `STAGING_SMS_TO` is one phone
-number, and SMS goes there the same way. Unset, each is logged as development
-logs it, with what a tester needs, such as its link. Push notifications,
+`Staging: the password reset email to *@example.com was sent to
+*@example.com (STAGING_EMAIL_TO) instead.` `STAGING_SMS_TO` is one phone
+number, and SMS goes there the same way. Unset, each is logged with what a
+tester needs, such as its link. Staging's logs name every email address by its
+domain alone (`*@example.com`) and the SMS recipient by its last two digits
+(`*11`), in the message and in its fields, since more people read staging's
+logs than its mail; development and test log them in full (`deliverMessage`).
+Push notifications,
 webhooks and connector writes are always logged in staging, and live payments
 are refused there, as everywhere but production.
 
@@ -113,9 +117,10 @@ Sometimes real people already use a staging server, because the application
 has no production yet. Its host then sets `STAGING_REACHES_REAL_PEOPLE=true`
 beside `APP_ENV=staging`, and email and SMS go to the people they are for:
 `deliverMessage` sends each one to its recipient, unmarked (`originalTo` is
-empty, so `markStagingEmail` leaves it as it is), and logs `Staging: the
-password reset email to ada@example.com was sent to ada@example.com, since
-real people use this staging (STAGING_REACHES_REAL_PEOPLE).` Everything else
+empty, so `markStagingEmail` leaves it as it is), and logs, masked as above,
+`Staging: the password reset email to *@example.com was sent to
+*@example.com, since real people use this staging
+(STAGING_REACHES_REAL_PEOPLE).` Everything else
 stays as staging has it: `APP_ENV` is still `staging`, with its own settings
 and databases; `STAGING_EMAIL_TO` and `STAGING_SMS_TO` are not used (the
 startup line says so when they are set); push notifications, webhooks and

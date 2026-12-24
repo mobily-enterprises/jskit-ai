@@ -6,6 +6,12 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { attentionProvider } from "../src/server/attention.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
+// A refusal of the input naming exactly these fields, so each invalid case proves its own rule.
+const refusedFor = (fields, message) => error => {
+  assert.equal(error.code, "connector_input_invalid"); assert.deepEqual(Object.keys(error.fieldErrors), fields);
+  if (message) assert.equal(error.fieldErrors[fields[0]], message); return true;
+};
+
 test("Attention preserves full call content and supports explicit coaching and organization workflows", async t => {
   const directory = await makeTestDirectory("attention-repair-");
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -63,9 +69,10 @@ test("Attention preserves full call content and supports explicit coaching and o
     ["conversations.import", { mediaURL: "http://localhost/file", userID: "user-1" }],
     ["snippets.create", { user_uuid: "user-1", conversation_id: "call-1", internal: true, notify_views: false, video: { start_time: 20, end_time: 10 } }],
     ["scorecardResults.create", { ...scoring, items: [{ description: "Missing criterion" }] }],
-    ["users.create", { email: "sam@example.test", first_name: "Sam", last_name: "Test", roleUUID: "role-1", teams: [] }],
     ["teams.update", { id: "team-1" }]
   ]) await assert.rejects(invoke(operation, input));
+  await assert.rejects(invoke("users.create", { email: "sam@example.test", first_name: "Sam", last_name: "Test", roleUUID: "role-1", seat_type: "listener", teams: [] }),
+    refusedFor(["teams"], "Supply 1–100 teams."));
   state.deny = true; await assert.rejects(invoke("users.delete", { id: "user-1" })); state.deny = false;
   assert.equal(requests.length, before);
   state.response = { wrong: true }; await assert.rejects(invoke("conversations.get", { id: "call-1" }), { code: "connector_response_invalid" });

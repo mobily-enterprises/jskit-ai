@@ -154,10 +154,14 @@ function createOidcAuthService({ config, store, issuer, profileProjector, logger
 
   /**
    * The browser-facing origin this request arrived on: APP_PUBLIC_URL, else the
-   * forwarded host set by a proxy on this machine, else the Host header.
+   * forwarded host set by a proxy on this machine, else the Host header. In
+   * staging and production an app that registers itself needs APP_PUBLIC_URL:
+   * a client is registered at the issuer for every new origin, so an origin
+   * read from a request's Host would let anyone register one per address.
    */
   function requestOrigin(request) {
     if (config.appPublicOrigin) return config.appPublicOrigin;
+    if (config.isStagingOrProduction && config.registrationToken) throw publicUrlRequired();
     const headers = request?.headers || {};
     const trustedProxy = isLoopbackPeer(request);
     const host = (trustedProxy && firstHeader(headers["x-forwarded-host"])) || firstHeader(headers.host);
@@ -169,11 +173,15 @@ function createOidcAuthService({ config, store, issuer, profileProjector, logger
       throw new AppError(400, "This request has no usable address.", { code: "auth.oidc.request.noAddress" });
     }
     if (origin.protocol === "http:" && !isLoopbackHostname(origin.hostname) && config.isStagingOrProduction) {
-      throw new AppError(400, "Set APP_PUBLIC_URL so sign-in returns to this app's https address.", {
-        code: "auth.oidc.request.publicUrlRequired"
-      });
+      throw publicUrlRequired();
     }
     return origin.origin;
+  }
+
+  function publicUrlRequired() {
+    return new AppError(400, "Set APP_PUBLIC_URL so sign-in returns to this app's https address.", {
+      code: "auth.oidc.request.publicUrlRequired"
+    });
   }
 
   async function oauthStart(input, request) {
@@ -184,8 +192,9 @@ function createOidcAuthService({ config, store, issuer, profileProjector, logger
         params: { provider: AUTH_OIDC_PROVIDER_ID }
       });
     }
-    const returnTo = normalizeReturnToPath(input.returnTo, { fallback: "/" });
     const origin = requestOrigin(request);
+    // Only a path, or an address on this app's own origin, as the other providers accept.
+    const returnTo = normalizeReturnToPath(input.returnTo, { fallback: "/", allowedOrigins: [origin] });
     const configuration = await issuer.configurationForOrigin(origin, { appName: config.appName });
     const state = client.randomState();
     const nonce = client.randomNonce();

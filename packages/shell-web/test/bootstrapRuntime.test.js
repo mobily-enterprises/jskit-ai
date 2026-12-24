@@ -289,3 +289,31 @@ test("shell bootstrap runtime runs one refresh and lets every later caller share
   assert.deepEqual(await runtime.refresh("manual"), { url: "/api/bootstrap?step=second" });
   assert.equal(fetched.length, 3);
 });
+
+test("a bootstrap payload handler that cannot run is refused when it registers, not at bootstrap", () => {
+  const handlers = createBootstrapPayloadHandlerRegistry();
+  assert.throws(() => handlers.register({ handlerId: "test.no-apply" }), {
+    name: "TypeError",
+    message: /"test\.no-apply" needs an applyBootstrapPayload function/
+  });
+  assert.throws(
+    () => handlers.register({ handlerId: "test.bad-request", applyBootstrapPayload() {}, resolveBootstrapRequest: "path" }),
+    { name: "TypeError", message: /"test\.bad-request".*resolveBootstrapRequest must be a function/ }
+  );
+  assert.throws(
+    () => handlers.register({ handlerId: "test.bad-error", applyBootstrapPayload() {}, handleBootstrapError: {} }),
+    { name: "TypeError", message: /"test\.bad-error".*handleBootstrapError must be a function/ }
+  );
+  assert.deepEqual(handlers.list(), []);
+});
+
+test("an unnamed function handler is refused with what to pass instead, not reported as a duplicate", () => {
+  const handlers = createBootstrapPayloadHandlerRegistry();
+  assert.throws(() => handlers.register(() => {}), {
+    name: "TypeError",
+    message: /unnamed.*\{ handlerId, applyBootstrapPayload \}/
+  });
+  function applyNamedPayload() {}
+  handlers.register(applyNamedPayload);
+  assert.deepEqual(handlers.list().map((handler) => handler.handlerId), ["applyNamedPayload"]);
+});

@@ -53,7 +53,8 @@ export default [
 ## Formatter
 
 `formatterConfig(globs)` is the one formatter config of a JSKIT application, as
-errors, for the source files the globs select (tests are not formatted):
+errors, for the source files the globs select (tests, `*.test.*`, `*.spec.*`,
+`*.vitest.*` and `test` or `tests` folders, are not formatted):
 
 ```js
 // eslint.config.mjs
@@ -104,16 +105,18 @@ give the `readable-check: allow` comment and its reason prefixes.
 fail a build. `typedFeaturesConfig(globs)` makes them errors for the globs you
 list; an existing application adds each package as it converts it. The rules
 cover every module a capability value is built from, so list a package's
-shared modules too (`packages/billing/src/shared/**`). Test files and `test`,
-`tests`, `client`, `components` and `pages` directories are not checked.
+shared modules too (`packages/billing/src/shared/**`). Test files (`*.test.*`,
+`*.spec.*`, `*.vitest.*`) and `test`, `tests`, `client`, `components` and
+`pages` directories are not checked.
 
 ## Data access
 
 The resource is the only door to a table. `baseConfig` makes six rules
 errors in every JavaScript file but client code (every package's
 `src/client`), tests (`test`, `tests`, `__tests__`, `e2e`, `test-support`,
-`src/test` and `*.test.*`), migrations, seeds (a `seed` or `seeds` folder, or a
-`seed*` script in `scripts/`, `bin/` or the root) and build output, so server
+`src/test`, `*.test.*`, `*.spec.*` and `*.vitest.*`), migrations, seeds (a
+`seed` or `seeds` folder, or a `seed*` script in `scripts/`, `bin/` or the root)
+and build output, so server
 code is checked wherever it sits. Each of those folders counts only at the root
 of the app or of a package (`packages/*`, `tooling/*`): deeper, it is server
 code. An application's own `src/` is checked whole: server

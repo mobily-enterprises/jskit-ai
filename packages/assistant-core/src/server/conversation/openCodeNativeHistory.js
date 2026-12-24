@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import path from "node:path";
 import { createNativeHistoryExport, readStoppedNativeDatabase, retireNativeConversation } from "./nativeHistoryExport.js";
 import { normalizedMessageRows, openCodeAssistantMessageText } from "./openCodeClient.js";
+import { readOpenCodeMessagesUntil } from "./openCodeTurn.js";
 
 /** Inspect stopped native storage without starting OpenCode or changing its files. */
 async function readOpenCodeConversationDatabase({ databasePath, conversationId, onMessage, signal } = {}) {
@@ -129,7 +130,7 @@ async function exportOpenCodeNativeHistory(storageClient, controlClient, id, onR
 async function retireOpenCodeConversationHistory(storageClient, controlClient, binding, options = {}) {
   const inspect = () => inspectOpenCodeConversationFamily(storageClient, controlClient, binding, { signal: options.signal });
   return retireNativeConversation({ binding, inspect, beforeDelete: options.beforeDelete,
-    readConversation: async (id) => ({ info: await storageClient.readConversationStorage(id), messages: (await controlClient.messages(id)).data }),
+    readConversation: async (id) => ({ info: await storageClient.readConversationStorage(id), messages: (await readOpenCodeMessagesUntil(controlClient, id, () => false, { signal: options.signal })).data }),
     exportConversation: (id, onRecord) => exportOpenCodeNativeHistory(storageClient, controlClient, id, onRecord, { signal: options.signal }),
     remove: () => controlClient.deleteSession(binding.conversationId) });
 }

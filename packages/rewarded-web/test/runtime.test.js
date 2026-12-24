@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { launchGoogleRewardedAd } from "../patterns/google-rewarded/example/googlePublisherTag.js";
 import { createRewardedRuntime } from "../src/client/runtime/rewardedRuntime.js";
+import en from "../locales/en.json" with { type: "json" };
 
 function waitForAsyncTurn() {
   return new Promise((resolve) => {
@@ -550,7 +551,7 @@ test("google rewarded runtime exposes an error state when no rewarded slot is av
     await runtime.beginWatch();
 
     assert.equal(runtime.state.phase, "error");
-    assert.match(runtime.state.errorMessage, /rewarded ad/i);
+    assert.equal(runtime.state.errorMessage, en.jskit.rewarded.gate.adUnavailable);
 
     await runtime.dismissError();
     const result = await unlockPromise;

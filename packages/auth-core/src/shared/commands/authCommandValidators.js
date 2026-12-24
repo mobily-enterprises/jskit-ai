@@ -17,7 +17,7 @@ import {
   AUTH_REFRESH_TOKEN_MAX_LENGTH
 } from "../authConstraints.js";
 import { AUTH_METHOD_IDS, AUTH_METHOD_KINDS } from "../authMethods.js";
-import { AUTH_PASSWORD_RECOVERY_DELIVERIES } from "../authCapabilities.js";
+import { AUTH_EMAIL_DELIVERIES, AUTH_PASSWORD_RECOVERY_DELIVERIES } from "../authCapabilities.js";
 import { OAUTH_PROVIDER_ID_PATTERN } from "../oauthProviders.js";
 
 const oauthProviderFieldDefinition = deepFreeze({
@@ -362,6 +362,9 @@ const authCapabilitiesFeaturesOutputSchema = createSchema({
   emailConfirmation: { type: "boolean", required: true },
   emailConfirmationCode: { type: "boolean", required: true },
   firstAccountSetupCode: { type: "boolean", required: true },
+  emailChange: { type: "boolean", required: true },
+  addressConfirmation: { type: "boolean", required: true },
+  emailDelivery: { type: "string", required: true, enum: AUTH_EMAIL_DELIVERIES },
   profileUpdate: { type: "boolean", required: true },
   providerLinking: {
     type: "object",

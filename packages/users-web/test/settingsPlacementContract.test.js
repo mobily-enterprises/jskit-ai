@@ -90,9 +90,9 @@ test("package-owned account settings host is placement-backed rather than scaffo
   );
 
   assert.match(source, /useAccountSettingsSections/);
-  // The app bar carries the title, and Done only where Up can't go back; the list is headed by the account, with no
-  // line of copy above it.
-  assert.match(source, /<ShellPageActions v-if="showsDone">/u);
+  // The app bar carries the title, and Done only where Up can't go back. accountSettings.browser.test.js shows Done for
+  // a returnTo on another origin; no fixture page lacks a parent, so the source guards that half. The list is headed by
+  // the account, with no line of copy above it.
   assert.match(source, /const showsDone = computed\(\(\) => !canGoUp\.value \|\| !doneTarget\.value\.sameOrigin\);/u);
   assert.match(source, /<AccountSettingsHeader\b/u);
   assert.doesNotMatch(source, /settings-panel__intro/);

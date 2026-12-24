@@ -165,6 +165,9 @@ test("createCrudJsonApiRouteContracts builds default CRUD JSON:API contracts", a
   assert.equal(contracts.updateRouteContract.responses[200].transportSchema.type, "object");
   assert.ok(Object.hasOwn(contracts.viewRouteContract.responses[200].transportSchema.properties, "included"));
   assert.equal(Object.hasOwn(contracts.deleteRouteContract.responses, "204"), false);
+  // The delete route answers no content: its transport sends no body whatever the action returned.
+  assert.equal(contracts.deleteRouteContract.transport.response("7", { statusCode: 200 }), undefined);
+  assert.equal(contracts.deleteRouteContract.body, undefined);
   assert.equal(contracts.createRouteContract.body, resource.operations.create.body);
   assert.equal(contracts.updateRouteContract.body, resource.operations.patch.body);
   assert.deepEqual(
@@ -507,4 +510,15 @@ test("createCrudJsonApiRouteContracts falls back to recordId params when no rout
     Object.keys(contracts.recordRouteParamsValidator.schema.getFieldDefinitions()),
     ["recordId"]
   );
+});
+
+test("createCrudJsonApiRouteContracts builds only the contracts of the operations it is given", () => {
+  const resource = createCrudResource();
+  const contracts = createCrudJsonApiRouteContracts({ resource, operations: ["list", "view"] });
+
+  assert.equal(contracts.listRouteContract.transport.contentType, "application/vnd.api+json");
+  assert.equal(contracts.viewRouteContract.transport.contentType, "application/vnd.api+json");
+  assert.equal(contracts.createRouteContract, null);
+  assert.equal(contracts.updateRouteContract, null);
+  assert.equal(contracts.deleteRouteContract, null);
 });

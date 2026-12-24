@@ -8,7 +8,7 @@ const props = defineProps({
 });
 const open = defineModel({ type: Boolean, default: false });
 const { t, formatDateTime } = useJskitText();
-const memory = useAssistantMemory({ surfaceId: () => props.surfaceId });
+const memory = useAssistantMemory({ surfaceId: () => props.surfaceId, open });
 
 // Each opening reads the note as it is now.
 watch(open, value => {
@@ -64,7 +64,7 @@ async function save() {
         <v-btn variant="text" @click="open = false">{{ t("jskit.assistant.runtime.surface.close") }}</v-btn>
         <v-btn
           color="primary"
-          :disabled="memory.loading.value || memory.saving.value || memory.tooLong.value || (!memory.changed.value && !memory.conflict.value)"
+          :disabled="!memory.available.value || memory.loading.value || memory.saving.value || memory.tooLong.value || (!memory.changed.value && !memory.conflict.value)"
           @click="save"
         >
           {{ t(memory.saving.value ? "jskit.assistant.runtime.memory.saving" : "jskit.assistant.runtime.memory.save") }}

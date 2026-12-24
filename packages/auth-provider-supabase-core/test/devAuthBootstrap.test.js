@@ -290,3 +290,30 @@ test("dev auth bootstrap does not trust forwarded localhost headers", async () =
     /localhost/
   );
 });
+
+test("dev auth ends the session of an app user who was deleted after signing in", async () => {
+  let deleted = false;
+  const profile = createProfile();
+  const authService = createServiceFixture({
+    userProfilesRepository: {
+      async findById(userId) {
+        return !deleted && String(userId) === profile.id ? profile : null;
+      },
+      async findByEmail() {
+        return deleted ? null : profile;
+      }
+    }
+  });
+  const loginResult = await authService.devLoginAs({ userId: "7" }, createDevAuthExchangeRequest());
+  deleted = true;
+
+  for (const cookies of [
+    { sb_access_token: loginResult.session.access_token, sb_refresh_token: loginResult.session.refresh_token },
+    { sb_refresh_token: loginResult.session.refresh_token }
+  ]) {
+    const authResult = await authService.authenticateRequest(createLocalRequest({ cookies }));
+    assert.equal(authResult.authenticated, false, Object.keys(cookies).join(", "));
+    assert.equal(authResult.clearSession, true);
+    assert.equal(authResult.session, null, "no fresh dev tokens are issued for a deleted user");
+  }
+});

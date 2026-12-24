@@ -290,8 +290,12 @@ test("Cancel answers while earlier work holds the conversation queue and the que
     await entered.promise;
     sending = f.invoke("POST", "/messages", { body: { messageId: "queued", text: "Queued question" } });
     sending.catch(() => {});
-    // The send is authorized and waits in the queue behind the held inspection.
-    while (!f.access.authorized.includes("send")) await new Promise(resolve => setImmediate(resolve));
+    // The send is authorized and waits in the queue behind the held inspection; a send never authorized fails at once.
+    const authorizedBy = Date.now() + 2_000;
+    while (!f.access.authorized.includes("send")) {
+      if (Date.now() > authorizedBy) assert.fail("The queued send was never authorized");
+      await new Promise(resolve => setImmediate(resolve));
+    }
     await new Promise(resolve => setImmediate(resolve));
     cancelling = f.invoke("POST", "/deliveries/:messageId/cancel", { messageId: "queued" });
     const answer = await Promise.race([cancelling,

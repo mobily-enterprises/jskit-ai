@@ -27,6 +27,7 @@ function membersService(db) {
     inviteExpiresInMs: 86400000,
     roleCatalog: db.roleCatalog,
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: db.settings,
     inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
     workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
     workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail,

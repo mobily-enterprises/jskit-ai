@@ -43,7 +43,8 @@ Exports
 Local functions
 - `sleep(delayMs)`
 - `retriesTransientHttpFailure(error, method)`
-- `requestWithTransientRetry(executor, method, signal)`
+- `isTransportFailure(error)`
+- `requestWithTransientRetry(executor, method, signal, mayRetry = () => true)`
 
 ### `src/client/types.js`
 Exports
@@ -81,6 +82,7 @@ Local functions
 - `ignoreStreamEvent()`
 - `ignoreMalformedLine()`
 - `normalizeResolvedRequestUrl(value, fallback = "")`
+- `resolveRequestState(state)`
 - `isObjectBody(value)`
 - `isQueryValuePresent(value)`
 - `appendRequestQueryToUrl(url, query = null, transport = null)`
@@ -89,6 +91,8 @@ Local functions
 
 ### `src/shared/clientRuntime/errors.js`
 Exports
+- `TRANSPORT_DECODE_ERROR_CODE`
+- `buildDecodeError(cause)`
 - `buildHttpError(response, data = {})`
 - `buildNetworkError(cause)`
 - `isGenericHttpErrorMessage(error)`

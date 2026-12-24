@@ -12,8 +12,10 @@ description: "Write the sign-in screen and the second-factor prompt in an applic
 Use this pattern when an application has its own design system, not Material
 3, and its sign-in screens must look like the rest of it: its own markup, its
 own CSS, its own components. It builds on `auth/auth-surface`, which still
-supplies the auth surface, the pages, the app's brand and the managed-preview
-login; this pattern replaces the views those pages render.
+supplies the auth surface, the pages and the managed-preview login; this
+pattern replaces the views those pages render and the app's brand
+(`src/components/AppBrand.vue`), whose `auth/auth-surface` version is drawn
+with Vuetify's theme.
 
 ## Do not use when
 
@@ -95,7 +97,11 @@ CSS on `useLoginView()`, with every mode the Material view has; it replaces
 `auth/auth-surface`'s view wrapper of the same path.
 `example/src/components/ConfirmItsYouDialog.vue` is the second-factor prompt,
 a native `<dialog>` on `useSecondFactorProof()`, which a page shows for
-`useSecondFactorStepUp()`:
+`useSecondFactorStepUp()`.
+`example/src/components/AppBrand.vue` is the app's mark and name in the app's
+own tokens; it replaces `auth/auth-surface`'s `AppBrand.vue`, whose colours
+are Vuetify theme variables and whose type is Material classes. A page shows
+the prompt like this:
 
 ```vue
 <script setup>

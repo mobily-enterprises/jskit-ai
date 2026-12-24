@@ -40,8 +40,14 @@ one of:
 
 The agent reads the complete pattern, copies or adapts the useful files inside
 the existing repository, resolves real collisions, renames the concrete
-example, and installs one planned dependency closure. It never creates a
-temporary scaffold app or overwrites unrelated project files.
+example, and installs one planned dependency closure: the foundation's own
+pinned packages come from its copied `package.json`, further JSKIT packages
+are added with `npx jskit add <package>...`, which takes their versions from
+the installed catalog
+([Add a JSKIT package](/guide/app-setup/upgrading-jskit#add-a-jskit-package)),
+and packages outside JSKIT with npm. It never writes a JSKIT package's version
+by hand, creates a temporary scaffold app or overwrites unrelated project
+files.
 
 ## 4. Add product capabilities deliberately
 

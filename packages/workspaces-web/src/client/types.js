@@ -144,6 +144,8 @@
  * @property {boolean} isCreatingInvite
  * @property {boolean} isRevokingInvite
  * @property {boolean} isRemovingMember
+ * @property {boolean} isUpdatingMemberRole
+ * @property {string} updatingRoleMemberUserId The member whose role is being saved, or empty.
  * @property {boolean} isCopyingInviteLink
  * @property {string} createdInviteUrl
  * @property {string} createdInviteDeliveryStatus

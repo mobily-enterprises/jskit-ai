@@ -45,7 +45,7 @@ const AuthWebFeature = defineFeature({
    */
   async boot({ fastify }, { outputs }) {
     const { authWeb } = outputs;
-    await registerAppleRoutes(fastify, { service: authWeb.service });
+    await registerAppleRoutes(fastify, { service: authWeb.service, rateLimits: authWeb.rateLimits });
     if (authWeb.passSignIn) {
       await registerPassSignInRoutes(fastify, { service: authWeb.service, rateLimit: authWeb.rateLimits.passSignIn });
     }

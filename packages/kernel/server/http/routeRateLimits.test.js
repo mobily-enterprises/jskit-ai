@@ -56,7 +56,8 @@ test("a route's declared rateLimit refuses the requests over it with a coded 429
   assert.ok(retryAfter > 0 && retryAfter <= 60, `Retry-After ${refused.headers["retry-after"]}`);
   const payload = refused.json();
   assert.equal(payload.code, "kernel.http.rateLimited");
-  assert.equal(payload.params.count, retryAfter);
+  assert.deepEqual(payload.params, { count: retryAfter, unit: "second", retryAfterSeconds: retryAfter });
+  assert.equal(payload.messageCode, undefined);
   const template = catalogMessage(english, messageKeyForCode(payload.code));
   assert.equal(formatMessage(template, payload.params), payload.error);
 
@@ -64,6 +65,38 @@ test("a route's declared rateLimit refuses the requests over it with a coded 429
   for (let attempt = 0; attempt < 5; attempt += 1) {
     assert.equal((await app.inject({ method: "POST", url: "/api/unlimited" })).statusCode, 200);
   }
+});
+
+// A 24-hour window refused with "Try again in 86391 seconds.": a long wait is worded in minutes or hours, under
+// kernel.http.rateLimited still, with a messageCode for its own sentence and the seconds in params.retryAfterSeconds.
+test("a long wait is worded in minutes or hours, and its params give the unit and the seconds to wait", async (t) => {
+  const app = await startRoutes(t, (router) => {
+    router.post("/api/daily", { rateLimit: { max: 1, timeWindow: "24 hours" } }, async () => ({ ok: true }));
+    router.post("/api/hourly", { rateLimit: { max: 1, timeWindow: "10 minutes" } }, async () => ({ ok: true }));
+  });
+
+  const expectations = [
+    { url: "/api/daily", unit: "hour", count: 24, messageCode: "kernel.http.rateLimitedHours", error: "Too many requests. Try again in 24 hours." },
+    { url: "/api/hourly", unit: "minute", count: 10, messageCode: "kernel.http.rateLimitedMinutes", error: "Too many requests. Try again in 10 minutes." }
+  ];
+  for (const expected of expectations) {
+    assert.equal((await app.inject({ method: "POST", url: expected.url })).statusCode, 200);
+    const refused = await app.inject({ method: "POST", url: expected.url });
+    assert.equal(refused.statusCode, 429);
+    const retryAfter = Number(refused.headers["retry-after"]);
+    const payload = refused.json();
+    assert.equal(payload.code, "kernel.http.rateLimited");
+    assert.equal(payload.error, expected.error);
+    assert.deepEqual(payload.params, { count: expected.count, unit: expected.unit, retryAfterSeconds: retryAfter });
+    assert.equal(payload.messageCode, expected.messageCode);
+    assert.deepEqual(payload.messageParams, payload.params);
+    const template = catalogMessage(english, messageKeyForCode(payload.messageCode));
+    assert.equal(formatMessage(template, payload.messageParams), payload.error);
+  }
+  assert.equal(formatMessage(catalogMessage(english, "jskit.kernel.http.rateLimitedHours"), { count: 1 }),
+    "Too many requests. Try again in 1 hour.");
+  assert.equal(formatMessage(catalogMessage(english, "jskit.kernel.http.rateLimitedMinutes"), { count: 1 }),
+    "Too many requests. Try again in 1 minute.");
 });
 
 test("each client address has its own count", async (t) => {
@@ -74,6 +107,22 @@ test("each client address has its own count", async (t) => {
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.1" })).statusCode, 200);
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.1" })).statusCode, 429);
   assert.equal((await app.inject({ method: "POST", url: "/api/limited", remoteAddress: "10.0.0.2" })).statusCode, 200);
+});
+
+// An IPv6 client is given a whole /64 network and can send each request from another address in it, so a route's
+// limit counts the network; an IPv4 address, or one written IPv4-mapped, counts alone.
+test("an IPv6 client's count is its /64 network's, and an IPv4-mapped address counts as its IPv4 address", async (t) => {
+  const app = await startRoutes(t, (router) => {
+    router.post("/api/limited", { rateLimit: { max: 1, timeWindow: 60_000 } }, async () => ({ ok: true }));
+  });
+  const send = (remoteAddress) => app.inject({ method: "POST", url: "/api/limited", remoteAddress }).then((response) => response.statusCode);
+
+  assert.equal(await send("2001:db8::1"), 200);
+  assert.equal(await send("2001:db8::2"), 429);
+  assert.equal(await send("2001:DB8:0:0:ffff::9"), 429);
+  assert.equal(await send("2001:db8:0:1::1"), 200);
+  assert.equal(await send("10.0.0.7"), 200);
+  assert.equal(await send("::ffff:10.0.0.7"), 429);
 });
 
 // The limiter's own in-memory store answered every concurrent hit with one shared record, which the last hit had

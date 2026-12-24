@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createPublicKey, verify } from "node:crypto";
+import { createServer } from "node:http2";
 import test from "node:test";
-import { createApnsSender } from "../src/server/senders/apns.js";
+import { createApnsSender, createHttp2Transport } from "../src/server/senders/apns.js";
 import { createFcmSender } from "../src/server/senders/fcm.js";
 import { isPushServiceEndpoint } from "../src/server/senders/pushServiceEndpoint.js";
 import { createWebPushSender } from "../src/server/senders/webPush.js";
@@ -144,4 +145,73 @@ test("APNs updates a Live Activity through its push token with the liveactivity 
   assert.deepEqual([requests[0].headers["apns-push-type"], requests[0].headers["apns-topic"]], ["liveactivity", "com.example.app.push-type.liveactivity"]);
   assert.deepEqual(requests[0].body.aps, { timestamp: now() / 1000, event: "update", "content-state": { data: { eta: 3 } }, "stale-date": now() / 1000 + 60 });
   assert.equal(requests[1].body.aps["dismissal-date"], now() / 1000);
+});
+
+test("APNs's 503 holds back sends of both kinds for its wait, as a 429 does, never counting against the device", async () => {
+  const sender = createApnsSender({
+    credentials: { key: apnsKey, keyId: "KEY123", teamId: "TEAM456", topic: "com.example.app" },
+    now,
+    transport: {
+      async request() {
+        return { status: 503, headers: { "retry-after": "45" }, body: JSON.stringify({ reason: "ServiceUnavailable" }) };
+      },
+      close() {}
+    }
+  });
+  const notification = await sender.send({ token: "abc123", appId: null, environment: "production" }, { kind: "message", title: "Hi" });
+  const activity = await sender.sendLiveActivity({ token: "80f2", environment: "production" }, { event: "update", data: {} });
+  assert.deepEqual([notification, activity], [{ status: "throttled", retryAfterMs: 45_000 }, { status: "throttled", retryAfterMs: 45_000 }]);
+});
+
+// A send that never answers, raced against a deadline well past the sender's own time limit, so a missing limit fails
+// the test instead of hanging it.
+async function withinDeadline(sending) {
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve({ status: "no answer within 2 s" }), 2000);
+  });
+  try {
+    return await Promise.race([sending, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A fetch whose request never answers until its signal aborts it, as a stalled push service does.
+function stalledFetch(answerTokenRequests = false) {
+  return (url, init) => {
+    if (answerTokenRequests && url === serviceAccount.token_uri) return Promise.resolve(answer(200, { access_token: "token", expires_in: 3600 }));
+    return new Promise((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal.reason));
+    });
+  };
+}
+
+test("a web push or FCM send that gets no answer within the time limit fails, instead of waiting forever", async () => {
+  const webPush = createWebPushSender({ vapid, now, fetchImpl: stalledFetch(), timeoutMs: 50 });
+  const fcm = createFcmSender({ serviceAccount, now, fetchImpl: stalledFetch(true), timeoutMs: 50 });
+  assert.equal((await withinDeadline(webPush.send(SUBSCRIPTION, { kind: "message", title: "Hi" }))).status, "failed");
+  assert.equal((await withinDeadline(fcm.send({ token: "fcm-token" }, { kind: "message", title: "Hi" }))).status, "failed");
+});
+
+test("an APNs stream that gets no answer within the time limit is closed and the send fails", async (t) => {
+  const server = createServer();
+  const sessions = new Set();
+  server.on("session", (session) => sessions.add(session));
+  server.on("stream", () => {}); // Never answers.
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    for (const session of sessions) session.destroy();
+    server.close();
+  });
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const transport = createHttp2Transport({ timeoutMs: 50 });
+  t.after(() => transport.close());
+  const sender = createApnsSender({
+    credentials: { key: apnsKey, keyId: "KEY123", teamId: "TEAM456", topic: "com.example.app" },
+    now,
+    transport: { request: (_origin, headers, body) => transport.request(origin, headers, body), close() {} }
+  });
+  assert.equal((await withinDeadline(sender.send({ token: "abc123", appId: null, environment: "production" }, { kind: "message", title: "Hi" }))).status, "failed");
+  assert.equal((await withinDeadline(sender.sendLiveActivity({ token: "80f2", environment: "production" }, { event: "update", data: {} }))).status, "failed");
 });

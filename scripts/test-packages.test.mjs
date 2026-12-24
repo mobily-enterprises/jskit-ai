@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -86,4 +87,12 @@ test("named test files run in each group that takes them, and --list lists them 
   const refused = spawnSync(process.execPath, ["scripts/test-packages.mjs", "README.md"], { encoding: "utf8" });
   assert.equal(refused.status, 2);
   assert.match(refused.stderr, /no package's tests take README\.md/u);
+});
+
+test("the pool runs every scripts/*.test.mjs from the repository, and a run of named files takes them", () => {
+  const files = readdirSync("scripts").filter((name) => name.endsWith(".test.mjs")).map((name) => `scripts/${name}`).sort();
+  assert.ok(files.length >= 6);
+  const listed = spawnSync(process.execPath, ["scripts/test-packages.mjs", "--list", ...files], { encoding: "utf8" });
+  assert.equal(listed.status, 0, listed.stderr);
+  assert.equal(listed.stdout, `${files.join("\n")}\nTotal: ${files.length} files\n`);
 });

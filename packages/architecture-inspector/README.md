@@ -74,7 +74,8 @@ Each discovery supplies `id`, `adapter`, `surface`, `mode`, `registrations`,
   literals, local constants or template literals of them; a call of the
   kernel's `resolveScopedApiBasePath` with literal options stands for the path
   it returns. Anything else is reported as `CONTROLLER_UNRESOLVED`.
-  `--api-base-path /api` prefixes these paths.
+  `--api-base-path /api` prefixes these paths, except one built from
+  `resolveScopedApiBasePath`, which already carries the API base path.
 - Actual `CrudListScreen` / `CrudAddEditScreen` uses whose bound screen comes from
   the matching JSKIT composable can connect to exported `defineCrudFeature`
   controller declarations. The resource must resolve through indexed imports and
@@ -169,9 +170,12 @@ Each discovery supplies `id`, `adapter`, `surface`, `mode`, `registrations`,
   the command keeps `jskit-calls.json` there. An unchanged rerun reuses the
   whole result. Otherwise a file keeps its calls when its own and its directly
   imported sources are unchanged and every target still exists. Calls that
-  injection or argument flow resolve depend on other files' arguments, so they
-  are resolved again on every run; a file whose such calls now reach other
-  functions is resolved again, with every reused file whose calls reach it. Any change to a
+  injection, argument flow or receiver names resolve depend on other files
+  (their arguments, providers and function names), so they are resolved again
+  on every run: a call whose callee is a parameter or destructured name, and
+  a member call the checker cannot resolve. A file whose such calls now
+  resolve otherwise is resolved again, with every reused file whose calls
+  reach it. Any change to a
   manifest, lockfile, `tsconfig`/`jsconfig`, the inspector's own manifest or
   source (even without a version bump), packages, UI discovery, options or
   `stackHash` rebuilds everything. An absent, unusable or corrupt cache means a

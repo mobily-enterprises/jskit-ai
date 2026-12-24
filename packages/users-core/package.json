@@ -205,6 +205,11 @@
             "method": "POST",
             "path": "/api/settings/security/logout-others",
             "summary": "Sign out from other active sessions."
+          },
+          {
+            "method": "DELETE",
+            "path": "/api/account",
+            "summary": "Delete the signed-in person's own account and its data."
           }
         ]
       }

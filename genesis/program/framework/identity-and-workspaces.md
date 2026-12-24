@@ -1,7 +1,8 @@
 # Identity, users, and workspaces
 
-Provides authentication-neutral identity contracts plus local and Supabase
-providers, account profiles, authenticated web routes, and workspace tenancy.
+Provides authentication-neutral identity contracts plus local, Supabase and
+OpenID Connect providers, an OpenID Connect accounts hub, one-time sign-in
+passes, account profiles, authenticated web routes, and workspace tenancy.
 
 ## Sources
 
@@ -11,6 +12,11 @@ providers, account profiles, authenticated web routes, and workspace tenancy.
 - `packages/workspaces-core/src/server/WorkspacesFeature.js`
 - `packages/auth-web/src/server/managedPreviewIdentity.js`
 - `packages/auth-provider-local-core/src/server/lib/oauth.js`
+- `packages/auth-provider-oidc-core/src/server/providers/AuthOidcProvider.js`
+- `packages/auth-provider-oidc-core/src/server/lib/backchannelLogout.js`
+- `packages/oidc-issuer-core/src/server/providers/OidcIssuerProvider.js`
+- `packages/oidc-issuer-core/src/server/issuer.js`
+- `packages/auth-pass/src/server/passSignIn.js`
 
 ## Public contract
 
@@ -26,8 +32,14 @@ profile synchronization. An application that signs people in another way passes
 its own exchange, which returns the browser's cookies, in place of the
 development one.
 
-Local auth also signs people in through Google, Microsoft, and GitHub when the
-application sets that provider's client id and secret. The authorization-code
+Local auth also signs people in through Apple, Google, Microsoft, and GitHub.
+Google, Microsoft and GitHub are offered when the application sets that
+provider's `AUTH_<PROVIDER>_CLIENT_ID` and `AUTH_<PROVIDER>_CLIENT_SECRET`.
+Apple is offered, first, when `AUTH_APPLE_CLIENT_ID`, `AUTH_APPLE_TEAM_ID`,
+`AUTH_APPLE_KEY_ID` and `AUTH_APPLE_PRIVATE_KEY` (the team's .p8 key) are all
+set; its client secret is signed from that key rather than configured. A
+provider whose settings are only partly set stops startup with an error naming
+the settings that must be set together. The authorization-code
 flow uses PKCE, state, and nonce, with each attempt stored server-side, bound to
 the starting browser, used once, and expiring after ten minutes. ID tokens are
 verified against the provider's keys, and only a verified email signs in. A
@@ -52,3 +64,41 @@ password, or a sign-in within the last ten minutes, and a fresh second factor
 when enrolled; an Apple-linked account also authorizes with Apple again, whose
 grant is then revoked. Everything tied to the account goes with it, and other
 packages remove their rows on `account.deleting`.
+
+`@jskit-ai/auth-provider-oidc-core` signs people in through an OpenID Connect
+issuer instead of application passwords: an accounts hub or any issuer such as
+Google Workspace or Okta. The application keeps its own `users` rows and
+session; the issuer only proves who the person is. It is configured by
+`AUTH_OIDC_ISSUER` and either `AUTH_OIDC_REGISTRATION_TOKEN` (the application
+registers itself with an accounts hub) or `AUTH_OIDC_CLIENT_ID` and
+`AUTH_OIDC_CLIENT_SECRET`, with `AUTH_OIDC_SESSION_SECRET` (at least 32
+characters) and `APP_PUBLIC_URL` required in staging and production. Without
+`AUTH_OIDC_ISSUER` the application still starts and its login page explains
+what is missing. Inside a frame, sign-in opens a pop-up window. The issuer's
+signed back-channel `logout_token` ends the matching application sessions. Its
+tables are `auth_oidc_clients`, `auth_oidc_sessions` and
+`auth_oidc_logout_tokens`. `jskit-oidc-sign-in export-local-accounts` and
+`adopt-oidc` move existing local accounts to a hub, keeping ids and passwords,
+and run only when the application's owner asks.
+
+`@jskit-ai/oidc-issuer-core` is that accounts hub: an OpenID Connect issuer run
+as its own project, where people create one account (email and password, and
+optionally Google through the owner's own client) for all of an owner's
+applications, and the owner approves each production application. Applications
+register with `OIDC_HUB_REGISTRATION_TOKEN`; the hub also needs
+`OIDC_HUB_OWNER_EMAIL`, and in staging and production `OIDC_HUB_SECRET`,
+`APP_PUBLIC_URL` and its own sender. A missing or wrong setting stops the hub
+with one sentence naming it. `jskit-oidc-issuer keys rotate` rotates its
+signing keys and `jskit-oidc-issuer import-accounts` imports accounts (a dry run
+unless `--apply`). Its tables are `oidc_issuer_accounts`, `oidc_issuer_clients`,
+`oidc_issuer_email_tokens`, `oidc_issuer_models`, `oidc_issuer_rate_limits` and
+`oidc_issuer_signing_keys`.
+
+`@jskit-ai/auth-pass/server` signs and checks one-time sign-in passes: compact
+EdDSA (Ed25519) tokens naming one person, one application, one resource and
+their own id, lasting about a minute (at most five accepted). `signPass` is for
+the issuer and `verifyPass` for the application, which records each pass's id
+as used. `resolvePassSignInFromEnv` turns pass sign-in on with
+`AUTH_PASS_PUBLIC_KEY`, and then requires `AUTH_PASS_AUDIENCE` and
+`AUTH_PASS_RESOURCE`; local auth uses it to sign a pass's person in. The package
+installs no providers.

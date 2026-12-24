@@ -3,6 +3,12 @@
     "connectors": {
       "ai": {
         "access": {
+          "beta": {
+            "freeNoSetup": "Beta · Free · no account or key",
+            "freeWithConnection": "Beta · Free · connection required",
+            "paid": "Beta · Paid · connection required",
+            "unknown": "Beta · Pricing unknown · check provider"
+          },
           "freeNoSetup": "Free · no account or key",
           "freeWithConnection": "Free · connection required",
           "paid": "Paid · connection required",
@@ -23,6 +29,12 @@
             "hint": "Choose a provider and model. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback.",
             "label": "AI model",
             "selectedHint": {
+              "beta": {
+                "freeNoSetup": "{model}: Beta, may change or be withdrawn · Free · no account or key. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback.",
+                "freeWithConnection": "{model}: Beta, may change or be withdrawn · Free · connection required. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback.",
+                "paid": "{model}: Beta, may change or be withdrawn · Paid · connection required. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback.",
+                "unknown": "{model}: Beta, may change or be withdrawn · Pricing unknown · check provider. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback."
+              },
               "freeNoSetup": "{model}: Free · no account or key. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback.",
               "freeWithConnection": "{model}: Free · connection required. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback.",
               "paid": "{model}: Paid · connection required. Search by provider or model. Catalogue dated {date}; availability can change. No automatic paid fallback.",
@@ -30,7 +42,10 @@
             }
           }
         },
-        "individualAccountsRequireUserOwned": "Individual AI accounts require a user-owned reference, not a shared environment variable."
+        "individualAccountsRequireUserOwned": "Individual AI accounts require a user-owned reference, not a shared environment variable.",
+        "status": {
+          "beta": "Beta · may change or be withdrawn"
+        }
       },
       "airtable": {
         "description": "Discover bases, read and edit records, and manage tables and fields."
@@ -2647,6 +2662,7 @@
         "classCourseSessionDurationsBelong": "Class/course session durations belong to their sessions, not service availability constraints.",
         "classSupplySelectedEventidSlot": "For a class, supply only the selected eventId in slot.",
         "configureSiteIdFirst": "Configure the Wix Site ID first.",
+        "currentStateRefusesChange": "Wix refused this change in the record's current state, for example a slot that is no longer available or too little stock. Check it before trying again.",
         "depositRequiresAmountOnlinePayment": "A deposit requires its amount, online payment and no in-person payment.",
         "describeCustomPaymentUp50": "Describe the custom payment in up to 50 characters.",
         "description": "Use project-owned Wix account and site API access.",
@@ -2681,6 +2697,7 @@
         "provideProductNameVisibilityChange": "Provide a product name or visibility change.",
         "provideSelectedServiceSettingsInstead": "Provide the selected service settings instead of an empty object.",
         "provideServiceTypeNameUp": "Provide a service type and name of up to 400 characters.",
+        "recordChangedReload": "Wix has a newer version of this record. Reload it and decide again before changing it.",
         "returnedAvailabilityDifferentServiceTime": "Wix returned availability for a different service, time or time zone.",
         "returnedClassSlotDifferentService": "Wix returned a class slot for a different service.",
         "returnedDifferentBookingCheckOperation": "Wix returned a different booking. Check the operation outcome before retrying.",

@@ -77,3 +77,36 @@ test("an app whose screens are below the bundle floor is refused with 426 naming
     await fastify.close();
   }
 });
+
+test("below the bundle floor a phone still reaches the live-update routes that fetch its replacement; the native floor still refuses them", async () => {
+  const fastify = Fastify();
+  const reached = [];
+  const answer = (name) => async () => {
+    reached.push(name);
+    return { ok: true };
+  };
+  fastify.get("/api/mobile/bundles/current", answer("current"));
+  fastify.get("/api/mobile/bundles/:id/download", answer("download"));
+  fastify.post("/api/mobile/bundles/report", answer("report"));
+  fastify.post("/api/mobile/bundles/withdraw", answer("withdraw"));
+  fastify.get("/api/thing", answer("thing"));
+  MobileCapacitorServerProvider.setup({ env: { APP_MIN_VERSION_ANDROID: "3.0", APP_MIN_BUNDLE_VERSION: "3.0.0.5" }, fastify });
+  try {
+    const old = { "x-jskit-platform": "android", "x-jskit-app-version": "3.0", "x-jskit-bundle-version": "3.0.0.4" };
+    const current = await fastify.inject({ url: "/api/mobile/bundles/current?platform=android&bundleVersion=3.0.0.4", headers: old });
+    const download = await fastify.inject({ url: "/api/mobile/bundles/12/download", headers: old });
+    const report = await fastify.inject({ method: "POST", url: "/api/mobile/bundles/report", headers: old, payload: {} });
+    const withdraw = await fastify.inject({ method: "POST", url: "/api/mobile/bundles/withdraw", headers: old, payload: {} });
+    const thing = await fastify.inject({ url: "/api/thing", headers: old });
+    const nativeOld = await fastify.inject({ url: "/api/mobile/bundles/current", headers: { ...old, "x-jskit-app-version": "2.9" } });
+    assert.deepEqual(
+      [current.statusCode, download.statusCode, report.statusCode, withdraw.statusCode, thing.statusCode, nativeOld.statusCode],
+      [200, 200, 200, 426, 426, 426]
+    );
+    assert.equal(thing.headers["x-jskit-update-required"], "bundle");
+    assert.equal(current.headers["x-jskit-update-required"], undefined);
+    assert.deepEqual(reached, ["current", "download", "report"]);
+  } finally {
+    await fastify.close();
+  }
+});

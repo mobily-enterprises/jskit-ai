@@ -49,7 +49,7 @@ shows configuration/storage; substitute OAuth plus registrationRef for API-key a
 | values.append | Same fields; insertDataOption defaults INSERT_ROWS, optionally OVERWRITE. Google detects the logical table before appending. |
 | values.clear | spreadsheetId, range; clears values, preserving formatting/validation. |
 | values.batchUpdate | spreadsheetId, data [{range, values}], valueInputOption; writes several ranges. |
-| spreadsheets.batchUpdate | spreadsheetId, requests [{nativeOperation: {...}}]; sheet creation/deletion, formatting and other native updates. Google validates operation semantics. |
+| spreadsheets.batchUpdate | spreadsheetId, requests: 1–100 native Sheets request objects, one operation each, for example `[{ addSheet: { properties: { title: "Q3" } } }]`; sheet creation/deletion, formatting and other native updates. Google validates operation semantics. |
 
 ```js
 const sheet = await service.invoke({ ...connection, operation: "spreadsheets.create", input: { title: "Bookings" } });

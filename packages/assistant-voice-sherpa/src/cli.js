@@ -62,13 +62,19 @@ function requiredOption(options, key, environmentKey = "") {
   return value;
 }
 
-function positiveInteger(value, fallback) {
-  const integer = Number.parseInt(String(value || ""), 10);
-  return Number.isInteger(integer) && integer > 0 ? integer : fallback;
-}
-
 function setting(options, key, environmentKey) {
   return options[key] || process.env[environmentKey];
+}
+
+// An unset or empty count takes its default; a set one that is no whole number
+// of at least 1 is refused, naming its option, never replaced by the default.
+function countSetting(options, key, environmentKey, fallback) {
+  const value = setting(options, key, environmentKey);
+  if (!value) return fallback;
+  if (!/^[0-9]+$/u.test(value) || !(Number(value) >= 1)) {
+    throw new TypeError(`--${key} must be a whole number of at least 1, not "${value}".`);
+  }
+  return Number(value);
 }
 
 // A host's hotwords (one per line) or spellings ("spoken phrase => Written
@@ -92,7 +98,9 @@ function usage() {
     "  serve --models-root PATH --credentials-file PATH [--hotwords-file PATH] [--spellings-file PATH] [--config FILE]",
     "        [--host ADDRESS] [--port NUMBER] [--workers N] [--recognition-workers N] [--synthesis-workers N]",
     "        [--max-connections N] [--max-connections-per-client N] [--max-queued-speech N]",
+    "        [--stt-threads N] [--stt-active-paths N] [--tts-threads N]",
     `  prepare --models-root PATH [--pack ${PACK_NAMES.join("|")}] [--sources-file FILE] [--download-cache PATH]`,
+    "        [--retain-downloads 1] [--archive-seed-root PATH]",
     "  verify --models-root PATH"
   ].join("\n");
 }
@@ -154,30 +162,36 @@ async function runVoiceCli(argv = process.argv.slice(2), { createEngine = create
   const configFile = options.config || process.env.JSKIT_VOICE_CONFIG;
   const configuration = await readFile(configFile ? path.resolve(configFile) : path.join(modelsRoot, "speech.json"), "utf8")
     .then(JSON.parse).catch(error => { if (!configFile && error.code === "ENOENT") return {}; throw error; });
-  const workers = positiveInteger(setting(options, "workers", "JSKIT_VOICE_WORKERS"), defaultWorkerCount());
+  const workers = countSetting(options, "workers", "JSKIT_VOICE_WORKERS", defaultWorkerCount());
+  const counts = {
+    recognitionWorkers: countSetting(options, "recognition-workers", "JSKIT_VOICE_RECOGNITION_WORKERS", workers),
+    synthesisWorkers: countSetting(options, "synthesis-workers", "JSKIT_VOICE_SYNTHESIS_WORKERS", workers),
+    recognizerActivePaths: countSetting(options, "stt-active-paths", "JSKIT_VOICE_STT_ACTIVE_PATHS", 16),
+    recognizerThreads: countSetting(options, "stt-threads", "JSKIT_VOICE_STT_THREADS", 1),
+    synthesizerThreads: countSetting(options, "tts-threads", "JSKIT_VOICE_TTS_THREADS", 1)
+  };
+  // Unset limits size themselves from the engine's pools.
+  const limits = {
+    maximumConnections: countSetting(options, "max-connections", "JSKIT_VOICE_MAX_CONNECTIONS", undefined),
+    maximumConnectionsPerClient: countSetting(options, "max-connections-per-client", "JSKIT_VOICE_MAX_CONNECTIONS_PER_CLIENT", undefined),
+    maximumQueuedSpeech: countSetting(options, "max-queued-speech", "JSKIT_VOICE_MAX_QUEUED_SPEECH", undefined),
+    port: countSetting(options, "port", "JSKIT_VOICE_PORT", 3092)
+  };
   const engine = await createEngine({
     modelsRoot,
     configuration: { ...configuration, recognitionVocabulary: configuration.recognitionVocabulary ?? recognitionVocabulary },
     hotwords: await readRecognitionFile(setting(options, "hotwords-file", "JSKIT_VOICE_HOTWORDS_FILE"), parseRecognitionHotwords, []),
     spellings: await readRecognitionFile(setting(options, "spellings-file", "JSKIT_VOICE_SPELLINGS_FILE"), parseRecognitionSpellings, {}),
-    recognitionWorkers: positiveInteger(setting(options, "recognition-workers", "JSKIT_VOICE_RECOGNITION_WORKERS"), workers),
-    synthesisWorkers: positiveInteger(setting(options, "synthesis-workers", "JSKIT_VOICE_SYNTHESIS_WORKERS"), workers),
-    recognizerActivePaths: positiveInteger(setting(options, "stt-active-paths", "JSKIT_VOICE_STT_ACTIVE_PATHS"), 16),
-    recognizerThreads: positiveInteger(setting(options, "stt-threads", "JSKIT_VOICE_STT_THREADS"), 1),
-    synthesizerThreads: positiveInteger(setting(options, "tts-threads", "JSKIT_VOICE_TTS_THREADS"), 1)
+    ...counts
   });
   let daemon;
   let address;
   try {
-    // Unset limits size themselves from the engine's pools.
     daemon = createVoiceDaemon({
       credentialsFile,
       engine,
       host: String(setting(options, "host", "JSKIT_VOICE_HOST") || "127.0.0.1"),
-      maximumConnections: positiveInteger(setting(options, "max-connections", "JSKIT_VOICE_MAX_CONNECTIONS"), undefined),
-      maximumConnectionsPerClient: positiveInteger(setting(options, "max-connections-per-client", "JSKIT_VOICE_MAX_CONNECTIONS_PER_CLIENT"), undefined),
-      maximumQueuedSpeech: positiveInteger(setting(options, "max-queued-speech", "JSKIT_VOICE_MAX_QUEUED_SPEECH"), undefined),
-      port: positiveInteger(setting(options, "port", "JSKIT_VOICE_PORT"), 3092)
+      ...limits
     });
     address = await daemon.start();
   } catch (error) { await daemon?.close(); await engine.close(); throw error; }

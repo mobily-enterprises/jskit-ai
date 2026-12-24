@@ -38,7 +38,8 @@ const inviteSummaryOutputSchema = createSchema({
   email: { type: "string", required: true, minLength: 3, maxLength: 255 },
   roleSid: { type: "string", required: true, minLength: 1, maxLength: 64 },
   status: { type: "string", required: true, minLength: 1, maxLength: 64 },
-  expiresAt: { type: "string", required: true, minLength: 1 },
+  // null for an invitation without an expiry, which never expires.
+  expiresAt: { type: "string", required: false, nullable: true, minLength: 1 },
   // When the invited person declined it, on a declined invitation (the list's includeDeclined).
   declinedAt: { type: "string", required: false, minLength: 1 },
   invitedByUserId: { type: "string", required: false, nullable: true, minLength: 1, pattern: RECORD_ID_PATTERN }

@@ -134,7 +134,14 @@ function useAddEditCore({
     try {
       submitting.value = true;
       const queryKeySnapshot = queryKey.value;
-      const payload = await resource.save(savePayload);
+      let payload;
+      try {
+        payload = await resource.save(savePayload);
+      } catch (error) {
+        fieldBag.apply(toUiFieldErrors(error));
+        feedback.error(error, text(messages.saveError) || t("jskit.http.feedback.saveFailed"));
+        return;
+      }
 
       edits.mergeSaved(writeLoaded(payload), sent);
 
@@ -142,21 +149,25 @@ function useAddEditCore({
         queryClient.setQueryData(queryKeySnapshot, payload);
       }
 
+      // The record is written: a failure of what follows (cache refresh, navigation) must not read as a failed save,
+      // or the person saves again and, on a create form, makes a second record.
       // readable-check: allow method-probe - optional operation: a form with no onSaveSuccess reports the save in the same tick
       if (onSaveSuccess) {
-        await onSaveSuccess(payload, {
-          queryClient,
-          parsed: parsedInput,
-          rawPayload,
-          savePayload,
-          resource
-        });
+        try {
+          await onSaveSuccess(payload, {
+            queryClient,
+            parsed: parsedInput,
+            rawPayload,
+            savePayload,
+            resource
+          });
+        } catch {
+          feedback.warning(t("jskit.http.feedback.savedFollowUpFailed"));
+          return;
+        }
       }
 
       feedback.success(text(messages.saveSuccess) || t("jskit.http.feedback.saved"));
-    } catch (error) {
-      fieldBag.apply(toUiFieldErrors(error));
-      feedback.error(error, text(messages.saveError) || t("jskit.http.feedback.saveFailed"));
     } finally {
       submitting.value = false;
     }

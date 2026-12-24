@@ -3,7 +3,7 @@ const SOURCE_FILES = "**/*.{js,mjs}";
 const LONG_TEXT_PATTERN = "readable-check: allow|eslint-disable|@typedef|@type \\{|@param \\{|@property \\{|@returns \\{";
 const NOT_FORMATTED = Object.freeze([
   "**/{test,tests}/**",
-  "**/*.test.*"
+  "**/*.{test,spec,vitest}.*"
 ]);
 
 const FORMATTER_RULES = Object.freeze({

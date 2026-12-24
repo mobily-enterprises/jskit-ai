@@ -845,3 +845,38 @@ test("the app shell opens Google Play's in-app update, else the store page, and 
     ["launch", "market://details?id=com.example.app"]
   ]);
 });
+
+test("mobile capacitor runtime opens a tapped app shortcut's path, ignores one with none, and stops listening on dispose", async () => {
+  const pushed = [];
+  let tap = null;
+  let unsubscribed = 0;
+  const runtime = createMobileCapacitorRuntime({
+    router: {
+      currentRoute: { value: { fullPath: "/home" } },
+      async replace() {},
+      async push(target) {
+        pushed.push(target);
+      }
+    },
+    mobileConfig: { enabled: true, auth: { customScheme: "convict" } },
+    appShell: WEB_APP_SHELL,
+    adapter: createNoopCapacitorAppAdapter(),
+    appShortcuts: {
+      available: true,
+      async set() {},
+      onShortcut(handler) {
+        tap = handler;
+        return () => {
+          unsubscribed += 1;
+        };
+      }
+    }
+  });
+
+  await runtime.initialize();
+  tap({ id: "new", path: "/messages/new" });
+  tap({ id: "unknown", path: "" });
+  assert.deepEqual(pushed, ["/messages/new"]);
+  runtime.dispose();
+  assert.equal(unsubscribed, 1);
+});

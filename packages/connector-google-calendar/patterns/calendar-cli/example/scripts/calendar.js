@@ -76,7 +76,7 @@ async function main() {
   if (!["connect", "status", "calendars", "events", "disconnect"].includes(command)) {
     throw new Error("Use validate, connect, status, calendars, events or disconnect.");
   }
-  for (const name of ["DATABASE_URL", "CONNECTOR_STORAGE_KEY", "CONNECTOR_APPLICATION_ID", "CONNECTOR_SUBJECT_ID"]) {
+  for (const name of ["CONNECTOR_STORAGE_KEY", "CONNECTOR_APPLICATION_ID", "CONNECTOR_SUBJECT_ID"]) {
     if (!process.env[name]) throw new Error(`Set ${name} before using connections.`);
   }
   const context = { applicationId: process.env.CONNECTOR_APPLICATION_ID, subjectId: process.env.CONNECTOR_SUBJECT_ID };

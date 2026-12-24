@@ -272,3 +272,29 @@ test("default error policy decides only channel and severity", () => {
 
   assert.deepEqual(policy({ message: "Saved?", action: { label: "Retry" } }), { channel: "snackbar", severity: "warning" });
 });
+
+test("error runtime forgets a dedupe key once its window has passed, so the keys it keeps follow the live errors", (t) => {
+  let now = 1_000_000;
+  t.mock.method(Date, "now", () => now);
+  const calls = [];
+  const runtime = createErrorRuntime({
+    presenters: [createPresenter("module.presenter", { calls })],
+    moduleDefaultPresenterId: "module.presenter",
+    logger: silentLogger
+  });
+
+  for (let index = 0; index < 1000; index += 1) {
+    runtime.report({ message: "Load failed", channel: "snackbar", dedupeKey: `query.${index}`, dedupeWindowMs: 2000 });
+  }
+  assert.equal(runtime.getSnapshot().dedupeKeyCount, 1000);
+  assert.equal(
+    runtime.report({ message: "Load failed", channel: "snackbar", dedupeKey: "query.7", dedupeWindowMs: 2000 }).reason,
+    "dedupe",
+    "within its window a key still dedupes"
+  );
+
+  now += 2000;
+  runtime.report({ message: "Load failed", channel: "snackbar", dedupeKey: "query.next", dedupeWindowMs: 2000 });
+  assert.equal(runtime.getSnapshot().dedupeKeyCount, 1);
+  assert.equal(calls.length, 1001);
+});

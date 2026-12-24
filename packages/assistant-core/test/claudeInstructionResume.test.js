@@ -136,9 +136,11 @@ test("native Claude's next request after compacting its context, and its next pr
     assert.match(JSON.stringify(afterCompaction.messages), /This session is being continued from a previous conversation/);
     assert.doesNotMatch(JSON.stringify(afterCompaction.messages), /Quote the booking fee\./, "The compacted request is gone");
     assert.match(JSON.stringify(afterCompaction.system), /Application rule: always quote fees in euros\./);
-    // The next process start resumes the compacted session with the same arguments.
-    const { stdout } = await execute("claude", [...common, "--output-format", "json", "--resume", id, ...instructions,
+    // The next process start resumes the compacted session with the same arguments; its stdin ends as turn()'s does.
+    const resuming = execute("claude", [...common, "--output-format", "json", "--resume", id, ...instructions,
       "--", "And the late fee?"], { cwd: root, env, timeout: 25_000 });
+    resuming.child.stdin.end();
+    const { stdout } = await resuming;
     assert.equal(JSON.parse(stdout).is_error, false);
     assert.match(JSON.stringify(requests.at(-1).system), /Application rule: always quote fees in euros\./);
     assert.match(JSON.stringify(requests.at(-1).messages), /This session is being continued from a previous conversation/);

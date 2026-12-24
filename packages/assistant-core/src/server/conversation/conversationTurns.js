@@ -323,7 +323,9 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
       // Only the API engine sends the application transcript as history; after
       // a compaction, only the turns its summary doesn't cover.
       const summary = engine === "api" ? await reads.readSummary(entry, inSegment) : null;
-      const recordedHistory = engine === "api" ? await reads.readTranscript(entry, summary?.throughTurnId) : [];
+      // A segment a replacement started reads only the turns after it began (historyAfterTurnId), or after its summary.
+      const historyAfterTurnId = summary?.throughTurnId || metadata.runtime.historyAfterTurnId || "";
+      const recordedHistory = engine === "api" ? await reads.readTranscript(entry, historyAfterTurnId) : [];
       const activeHistory = recordedHistory.filter(turn => !turn.metadata?.runtime?.supersededBy);
       const history = activeHistory.filter(inSegment);
       prepareTools(initial);
@@ -443,9 +445,9 @@ function createConversationTurns({ storage, streams, events, entries, reads, del
               : [{ type: "text", text: `(Files attached to this message, no longer shown: ${message.attachments.map(file => file.fileName).join(", ")}.)` }];
           }
         }
-        // The versions saved before a summary still stand for the turns it covers. A storage that keeps
+        // The versions saved before a summary, or before the segment began, still stand for the turns this read skips. A storage that keeps
         // revisions records a revision instead (recordApiHistory).
-        const seen = () => summary ? { ...metadata.runtime.seen, ...conversationHistoryVersions(activeHistory) }
+        const seen = () => historyAfterTurnId ? { ...metadata.runtime.seen, ...conversationHistoryVersions(activeHistory) }
           : conversationHistoryVersions(activeHistory);
         const priorFiles = await readAttachments(metadata.runtime.continuityAttachments || []);
         // The application's note for this turn goes before the request, to the model alone: the saved

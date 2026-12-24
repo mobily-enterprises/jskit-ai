@@ -131,7 +131,7 @@ async function startShell({
         }
       });
       await runtime.start();
-      return { components, pinia, router, runtime, shell, vueApp };
+      return { components, fetchImplementation, pinia, router, runtime, shell, vueApp };
     })
   );
 }
@@ -186,10 +186,40 @@ test("shell refresh updates bootstrap state and active pull queries", async () =
     }
   });
 
-  const result = await fixture.shell.refresh.refresh("test");
+  const result = await withGlobal("fetch", fixture.fetchImplementation, () => fixture.shell.refresh.refresh("test"));
   assert.equal(result.bootstrapRefreshed, true);
   assert.equal(result.queriesRefetched, true);
   assert.equal(refetchCount, 1);
+  await fixture.runtime.shutdown();
+});
+
+test("a pull-to-refresh whose bootstrap read fails says so and offers Retry, never reporting success", async () => {
+  const fixture = await startShell({
+    bootstrapResponse: response({}, { ok: false, status: 500 })
+  });
+  const banners = () => fixture.shell.errorPresentationStore.getState().channels.banner;
+
+  const result = await withGlobal("fetch", fixture.fetchImplementation, () =>
+    fixture.shell.refresh.refresh("pull-to-refresh"));
+
+  assert.equal(result.bootstrapRefreshed, false);
+  assert.equal(result.queriesRefetched, true);
+  assert.equal(banners().length, 1);
+  assert.equal(banners()[0].message, "Unable to refresh. Check the connection and try again.");
+  assert.equal(banners()[0].action?.label, "Retry");
+  await fixture.runtime.shutdown();
+});
+
+test("a refresh answered 401 applies the signed-out state without a refresh-failed banner", async () => {
+  const fixture = await startShell({
+    bootstrapResponse: response({}, { ok: false, status: 401 })
+  });
+
+  const result = await withGlobal("fetch", fixture.fetchImplementation, () =>
+    fixture.shell.refresh.refresh("pull-to-refresh"));
+
+  assert.equal(result.bootstrapRefreshed, false);
+  assert.deepEqual(fixture.shell.errorPresentationStore.getState().channels.banner, []);
   await fixture.runtime.shutdown();
 });
 

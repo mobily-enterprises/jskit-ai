@@ -75,11 +75,7 @@ function useRealtimeEvent({
       socket
     });
 
-    if (matches(context) !== true) {
-      return;
-    }
-
-    Promise.resolve(onEvent(context)).catch((error) => {
+    const logFailure = (error) => {
       console.error(
         {
           event: eventName,
@@ -87,7 +83,21 @@ function useRealtimeEvent({
         },
         "Realtime event handler failed."
       );
-    });
+    };
+
+    // matches and onEvent run at once, as the event arrives, and a synchronous throw from either is logged like a
+    // rejection instead of escaping into the socket's emit, which would skip the socket's other listeners.
+    let result;
+    try {
+      if (matches(context) !== true) {
+        return;
+      }
+      result = onEvent(context);
+    } catch (error) {
+      logFailure(error);
+      return;
+    }
+    Promise.resolve(result).catch(logFailure);
   }
 
   function attach() {

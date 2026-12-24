@@ -2,6 +2,80 @@
 
 ## Unreleased
 
+- **Fix.** An API reply whose only step ends in a provider stream error (for example an OpenAI-compatible stream that ends without a finish reason) now fails the turn with that error, as a reply with nothing done yet always should, instead of ending complete with the engine's account of where it stopped. A step that ended in an error no longer counts as a completed step.
+
+- **Fix.** An OpenCode directory inventory (`client.listConversationsForDirectory`, the set of native conversations an OpenCode history retirement retires) reads every page of `/experimental/session`, 1,000 sessions at a time, following `x-next-cursor`, instead of one read refused past 1,000 sessions. A session sharing the last row's update time is not skipped. More than 10,000 sessions for one directory is refused with an error naming that bound.
+
+- **Fix.** The conversation example (`examples/conversation`) accepts only plain text, Markdown, CSV, JSON, PNG, JPEG, WebP and GIF uploads and serves every file that is not an image as `text/plain; charset=utf-8`, so an uploaded HTML or script file no longer runs on the app's origin. Its server decodes a JSON body after all its bytes arrive, so a character split across two chunks is saved intact, reads only the last 10 turns for the model and 3 for suggestions, streams only the pending turn (a `turn` event the client merges by `turnId`) and sends the whole history once, when the answer is saved. `PORT` sets its port (default `3041`).
+
+- **Fix.** The conversations list query (`assistantContract.operations.conversationsList.query`) accepts as `status` only a conversation status (`ASSISTANT_CONVERSATION_STATUSES`: active, completed, failed, aborted, in lower case) and refuses any other value with a field error, instead of accepting it and listing every conversation as if no filter had been given.
+
+- **Fix.** A persistent OpenCode conversation read with no cursor (its first read) and the history an OpenCode retirement preserves now read every native history page, following each `x-next-cursor`, instead of one unpaged read that failed with `assistant_opencode_response_too_large` once a history passed 2 MiB.
+
+- **Fix.** A page of OpenCode native history (`client.messages` with a `limit`) is bounded at 64 MiB, as a history export page is, instead of the 2 MiB status limit: a coding turn whose newest 100 rows hold more than 2 MiB of tool output no longer fails its history polls and stops the turn.
+
+- **Fix.** The OpenCode plugin's application tool call reports a refusal the tool connection sends without a body (busy at 32 calls, or closed) as "The application tool request failed.", not as a JSON `SyntaxError`.
+
+- **Fix.** A reserved application tool call that stops before its action begins (its authority revoked, its context refused by a throw, or the turn stopped) now emits a `tool` event with `status: "not-executed"`, as its saved record says; the error that stopped it is still the one thrown.
+
+- **Fix.** A turns page (`readConversationLogPage` with the default `pageUnit: "turns"`) cuts its page from the turns that hold messages, so a turn without messages no longer makes the page shorter than `limit`, and `totalTurnCount` no longer counts it. A storage transaction without `listTurnFacts` now reads every turn once for this page too, as the message and presentation pages already did.
+
+- **Fix.** The structured output bound counts an enum value and a property name at their longest JSON encoding (each UTF-16 code unit a six-character `\uXXXX` escape), as it already counted a `maxLength` string, so a schema that fits `maxOutputCharacters` can no longer produce longer output. A schema close to its limit may now be refused with "Helper output schema can exceed the resolved output limit."
+
+- **Fix.** The conversation storage's `replaceAssistant` rejects a turn id that does not exist with "The conversation turn does not exist." instead of creating a turn that holds only a reply; `upsertConversationAssistantMessage` with an unknown `turnId` rejects the same way. The storage contract (`verifyConversationStorageContract`) checks it.
+
+- **Fix.** An automation action whose `extensions.assistant.transformResult` is not a function, or that still declares a top-level `assistantTool`, now stops the service tool catalogue with a `TypeError` naming the action, as a wrong hint declaration does, instead of silently leaving the action out of the assistant and the MCP endpoint.
+
+- **Fix.** Reading on in a kept tool result (`assistant_result_read`) starts each part from the string state recorded where the previous part ended, instead of rescanning the JSON text from its start, so reading a whole result costs time in proportion to its length.
+
+- **Fix.** An OpenAI-compatible client's `createChatCompletionStream` sends no `tools` field when it has no tools, as `createChatCompletion` already did, instead of an empty array the API refuses.
+
+- **Breaking.** `createCodexAppServerRunOwner` with `providerSessions` now requires `helperThreads` (`{ ledgerOwner: createCodexHelperThreadLedgerOwner({ executionProfile }) }`) and throws a `TypeError` naming it when it is missing. Its shutdown drain, provider release, session and project close and reconciliation all read the helper lifecycle, so a run owner built without it failed later with "Cannot read properties of null". A host that passes `providerSessions` alone adds the ledger owner.
+
+- **Fix.** A Codex runtime preparation that waits for another caller's preparation of the same runtime directory no longer fails with that caller's error (for example its stale credentials): it then prepares the runtime with its own options (`codexRuntime.js` `ensure`).
+
+- **Fix.** The Codex helper thread inventory (`listHelperThreads`), whose result helper recovery deletes, lists only the helper workspace: an entry in another directory, or a helper workspace without an exact absolute path, is refused with `codex_helper_thread_inventory_invalid` before anything is deleted.
+
+- **Fix.** A stale Codex runtime (left running a turn by an account change) is no longer stopped when reading its running turns fails while its control connection is open: `retireStaleRuntime` reports it busy and the next turn end asks again. The running-turn inventory reads loaded threads eight at a time and refuses a listing longer than 100 pages.
+
+- **Fix.** Recovering an abandoned Codex prompt claim reads the claim again under the session lock and fails it only if it is still abandoned, so a delivery that recorded its provider turn after the caller's read is left alone.
+
+- The Codex run owner remembers at most the newest 4,096 settled, processed, finalized and interrupted turns in memory, instead of every turn for the life of the server; older turns are answered from their saved records.
+
+- Preparing a completed response reads only the later turns that hold a completed envelope when the storage transaction offers `listTurnFacts()`, instead of every turn after the receipt, several times per operation.
+
+- **Fix.** A steer with files sent through another server, while the turn runs on a different server, is refused (409 `conversation_steer_attachments_unverified`) unless both have a message author and it is the same person: the running server reads a steer's files as the person whose turn it runs.
+
+- **Fix.** Claude's account status read no longer fails with "Cannot read properties of undefined (reading 'throwIfAborted')" when it runs through the driver's own process capture; the shared read passes no caller signal.
+
+- An API segment started by a replacement records where its history begins (`historyAfterTurnId` in the runtime state) and each message reads only the turns after it (or after its summary), not every turn of the earlier segments.
+
+- **Fix.** A long transcript no longer parses every message again on each streamed token. Its display cache (`transcriptEntries.js`) held 500 messages and evicted the oldest inserted, so past 500 messages each recompute missed on every one; it now keeps exactly the messages the transcript shows, and a recompute parses only those that changed. `transcriptEntries.test.js` streams a token into a 600-turn transcript.
+
+- **Fix.** With `composer.queueWhileSending`, a cancelled attachment still in the queue no longer keeps Send disabled while a reply is in progress: only attachments a message would send hold it back (`AssistantConversationElement.vue`). `conversationQueueWhileSending.test.js` covers it.
+
+- **Fix.** `useAssistantQuestions`'s `extraChoice` written as the guide shows it, `{ label, value }`, is labelled in the answer select: it takes the parsed choices' shape, `selectLabel` from its `selectLabel`, else `label`, else its value, where it showed blank or `[object Object]` before. The JSDoc now names `label` and `selectLabel`. `assistantQuestionsExtraChoice.test.js` covers it.
+
+- **Fix.** A Claude background task that leaves Claude's list after more than 50 others closed still gives a finished turn's outcome back when its stop is notified. Pruning closed tasks (`claudeBackgroundTasks.js`) went by insertion order and could drop that very task, so its notification found nothing and the turn waited for an outcome that never came; it now drops the earliest ended, never the task just closed nor one whose notification holds the outcome. `claudeBackgroundTasks.test.js` covers it.
+
+- Codex finds one saved message through the transcript's message index, never by reading the whole conversation: an accepted message whose row already exists (`codexDriverTurns.js`), a receipt inspection (`codexDriver.js` `inspectAdmission`, which also decides `recovered` from the transcript's revision instead of comparing two copies of the log, and reads absent delivery metadata as no pending request rather than throwing a TypeError) and the oversized-reply check of an outer application turn. The Codex store gains `findSubmittedTurn` and `readConversationRevision`; a host's bound store without them is still searched whole. `codexMessageIndexReads.test.js` inspects a lost acknowledgement at 50 and 5,000 turns and reads the same turns (10,008 before).
+
+- **Fix.** `inspectPersistentConversationDelivery` reads the temporary conversation it is given (`{ sessionId, conversationId: record.conversationId }`), as its sibling operations do, not the session's bare id, so a store keyed by conversation no longer answers with the main conversation's turn. `scopedConversationHistoryReads.test.js` covers it.
+
+- **Fix.** Claude's `reconcileSessions` reconciles each session on its own, as Codex's and OpenCode's do: a session whose context or saved record fails is reported in `failed` (`{ ok: false, sessionId, error }`, and `ok: false` overall) and the later sessions' saved custody is still recovered, where the first failure rejected the whole call. `claudeLifecycle.test.js` covers it.
+
+- **Fix.** Closing a session tells a running Temporary (non-persistent) Codex turn's waiter that its conversation closed even when the thread's delete fails or is refused (a session already closing, or a provider without thread deletion); the delete's failure used to drop the conversation silently and leave that waiter waiting. The thread itself lives only in its Codex process, which the session's release stops, so close still goes on without retrying it (`codexConversationStops.js`). `codexLifecycleIsolation.test.js` covers it.
+
+- **Fix.** One caller cancelling `readClaudeCodeAuthStatus` no longer fails the other callers reading the same account at the same time. The shared read ran under the first caller's `signal`; it now runs under none (its own 30-second timeout bounds it) and each caller's `signal` ends only that caller's wait, rejecting with the signal's reason. `claudeProcess.test.js` covers it.
+
+- Claude's session close and reconciliation take each saved conversation's record from the store's `readSessionConversations` listing when it returns them as `records` (an object keyed by conversation id, read in the same query), instead of one `read` per conversation; a listing with only `ids` is read as before. The listing's shape is now the `ClaudeSessionConversations` typedef in `claudeTurn.js`. `claudeSessionCleanup.test.js` covers both.
+
+- **Fix.** An ordinary Codex conversation is refused (409 `codex_helper_ownership_blocked`) while its project's helper thread ledger cannot be read in full (a malformed or unreadable record, or more than 1024 records), as restore and reconciliation already refused; it used to treat the thread as ordinary and could resume a helper thread. The guard now reads the ledger once and again only when the ledger directory changes, rather than every record on each request, and a helper restore reads each record's own file again (the ledger's new `read(record)`) instead of the whole ledger once per record. `codexHelperThreadLedger.test.js` covers the refusal and counts the reads.
+
+- Codex finds the outer turn of a native write (`nativeAuthorship`) and a replayed reply's saved row (the Codex store's new `findAssistantTurn`, used by `codexOutput.js`) through the transcript's message index; each read every turn before. A host's bound store without the index is still searched whole. Recovering a reply from Codex reads at most the thread's 20 newest turns, one per request, instead of every turn of a thread that no longer holds it. `codexMessageIndexReads.test.js` and `codexOutputReads.test.js` cover them.
+
+- **Fix.** A Codex runtime lock whose owner has created it but not yet written `owner.json` is busy, not stale; a second server used to delete it and take it, so both could start or stop the shared runtime at once. An ownerless lock is stale only after standing 5 seconds. The app-server log's tail (`tailTextFile`) reads only the file's last bytes, and returns at most `maxBytes` bytes rather than that many characters, instead of the whole log on every Codex request. `codexProcess.test.js` covers both.
+
 - **Fix.** A steer Claude never acknowledged still stopped Claude's process when its turn then completed normally: retiring it as uncertain failed the run (`claudeCommandRun.js`) or stopped the process (`claudePromptDelivery.js`), and the turn read failed. The retirement's error now carries `steerOnly`, and neither sender stops the process or fails the turn for it; the steer alone is reported uncertain (`delivery: "uncertain"`). Three related gaps in Claude's acknowledgement window (`claudeAdmissionWindows.js`) are closed: a late acknowledgement already read reclaims its steer at once, so a settling frame read before it no longer retires the steer as uncertain; only a queued lifecycle or a user echo counts as an acknowledgement, the same frames that settle an admission, so a started or completed lifecycle alone can no longer close a window and leave `send()` waiting forever; and a Stop rejects a steer already marked uncertain with its uncertain failure. A steer whose late receipt its engine recorded (Codex) now leaves no error on its turn (`conversationTurns.js`). `claudeConversationSession.test.js`, `claudeTurn.test.js` and `codexConversationSession.test.js` cover each case.
 
 - A conversation subscription whose checks fail for two events at once ends once: one log line and one `subscription-ended`, not one each. An end because the conversation closed (409 `conversation_handle_closed`: the runtime closing, or its entry retired) is a normal shutdown and is logged at info ("A conversation subscription ended: its conversation closed."), not as a warning that the subscriber's check failed. `conversationSubscriptionEnded.test.js` covers both.
@@ -141,7 +215,7 @@
 - Custom model endpoints: `customAiProvider({ engineId, baseUrl, model, contextWindow })` (with `CUSTOM_AI_PROVIDER_ID`, `CUSTOM_AI_MINIMUM_CONTEXT`, `CUSTOM_AI_PLACEHOLDER_TOKEN` and `connectionAiProvider`) in `shared/native-providers` describes a model server the host's user runs, such as Ollama, LM Studio, `llama-server` or vLLM, in the native provider shape, so Codex, Claude Code and the Colleague drivers connect to it. Codex gets no bearer token without a key, no freeform `apply_patch` and no parallel tool calls; Claude Code always gets a token (the key, or `local`) so a saved claude.ai login never reaches the endpoint, its model in every slot and an output limit of a quarter of the context. The Codex history adapter routes `custom~<base64url(baseUrl)>` to plain `http(s)` upstreams only and ends a turn whose server is down with `assistant_custom_endpoint_unreachable`. `readCodexCustomModels(codexHome)` reads a custom Codex home's catalogue.
 - `server/custom-endpoint` adds `checkCustomEndpoint` (one bounded request on the engine's own API, up to 2 minutes, then Ollama's loaded context from `/api/ps`, refusing one smaller than entered), `verifyCustomEndpoint`, `readOllamaLoadedContext` and `probeCustomEndpoint` (one model-list read for health). Errors carry `custom_endpoint_*` codes and say what to fix.
 
-### New message keys (164)
+### New message keys (208)
 
 <details><summary>Key list</summary>
 
@@ -299,20 +373,64 @@
 - `jskit.errors.assistant_provider_fetch_missing`
 - `jskit.errors.assistant_tool_arguments_invalid`
 - `jskit.errors.assistant_tool_result_unserializable`
-- `jskit.errors.assistant_tool_result_too_large`
-- `jskit.errors.assistant_tool_contract_too_large`
 - `jskit.errors.assistant_tool_arguments_too_large`
 - `jskit.errors.assistant_action_cursor_invalid`
 - `jskit.errors.assistant_action_unknown`
-- `jskit.errors.assistant_action_contract_required`
 - `jskit.errors.assistant_tool_output_invalid`
 - `jskit.errors.assistant_tool_unknown`
 - `jskit.errors.assistant_claude_control_timeout`
 - `jskit.errors.assistant_custom_endpoint_unreachable`
+- `jskit.assistant.delivery.cancelling`
+- `jskit.assistant.delivery.cancelUnreachable`
+- `jskit.assistant.goal.notRunning`
+- `jskit.assistant.goal.notRunningHint`
+- `jskit.assistant.goal.outOfCredit`
+- `jskit.assistant.goal.outOfCreditHint`
+- `jskit.assistant.goal.usageLimitedHint`
+- `jskit.assistant.goal.usageLimitedResumes`
+- `jskit.assistant.goal.usageLimitedResumesHint`
+- `jskit.assistant.goal.usageLimitedUntilHint`
+- `jskit.assistant.transcript.anotherPerson`
+- `jskit.assistant.transcript.recommendedBecause`
+- `jskit.assistant.transcript.withdrawn.draft`
+- `jskit.assistant.transcript.withdrawn.markup`
+- `jskit.assistant.transcript.withdrawn.rewritten`
+- `jskit.assistant.transcript.withdrawn.stoppedShort`
+- `jskit.assistant.transcript.withdrawn.unsupported`
+- `jskit.assistant.conversation.backgroundTaskUnavailable`
+- `jskit.assistant.conversation.backgroundTaskUnsupported`
+- `jskit.assistant.conversation.messageCancelUnsupported`
+- `jskit.assistant.conversation.messageCancelled`
+- `jskit.assistant.conversation.waitForAnswerOrStop`
+- `jskit.assistant.conversation.steerOtherAuthor`
+- `jskit.assistant.conversation.steerAttachmentsUnverified`
+- `jskit.assistant.conversation.serverStopped`
+- `jskit.assistant.conversation.steerUnconfirmed`
+- `jskit.assistant.conversation.rewriteEmpty`
+- `jskit.assistant.conversation.stoppedBy`
+- `jskit.assistant.conversation.stoppedByApplication`
+- `jskit.assistant.conversation.stoppedOnClose`
+- `jskit.assistant.conversation.stoppedBySomeone`
+- `jskit.assistant.conversation.stoppedByMessage`
+- `jskit.assistant.conversation.stoppedBySomeoneMessage`
+- `jskit.assistant.conversation.stoppedByMessageAt`
+- `jskit.assistant.conversation.stoppedBySomeoneMessageAt`
+- `jskit.assistant.conversation.stoppedByAt`
+- `jskit.assistant.conversation.stoppedBySomeoneAt`
+- `jskit.assistant.conversation.stoppedByApplicationAt`
+- `jskit.assistant.conversation.stoppedOnCloseAt`
+- `jskit.assistant.claude.settingsChangeWhileWorking`
+- `jskit.assistant.claude.backgroundTaskNotRunning`
+- `jskit.assistant.claude.backgroundTaskControlUnavailable`
+- `jskit.assistant.claude.backgroundTaskStopRefused`
+- `jskit.assistant.codex.backgroundTaskNotRunning`
+- `jskit.assistant.codex.backgroundTaskStopUnconfirmed`
+- `jskit.errors.assistant_tool_result_unknown`
+- `jskit.errors.assistant_tool_result_read_invalid`
 
 </details>
 
-### Codes (164)
+### Codes (208)
 
 Error, field-error and message codes this package now sends, with their English. Undotted codes kept their existing values and render from `jskit.errors.<code>`.
 
@@ -472,16 +590,60 @@ Error, field-error and message codes this package now sends, with their English.
 | `assistant_provider_fetch_missing` | Global fetch is not available for anthropic provider. |
 | `assistant_tool_arguments_invalid` | Tool arguments must be a JSON object. |
 | `assistant_tool_result_unserializable` | Tool result could not be serialized. |
-| `assistant_tool_result_too_large` | Tool result exceeds the assistant size limit. Narrow the request and try again. |
-| `assistant_tool_contract_too_large` | Action contract exceeds the assistant size limit. Narrow the request and try again. |
 | `assistant_tool_arguments_too_large` | Tool arguments exceed the assistant size limit. Narrow the request and try again. |
 | `assistant_action_cursor_invalid` | Action search cursor is invalid for this query. |
 | `assistant_action_unknown` | Action is not available. |
-| `assistant_action_contract_required` | Load this action's exact contract before executing it. |
 | `assistant_tool_output_invalid` | Assistant tool output validation failed. |
 | `assistant_tool_unknown` | Unknown tool. |
 | `assistant_claude_control_timeout` | Claude {request} timed out. |
 | `assistant_custom_endpoint_unreachable` | Your model server at {upstream} isn't answering. Start it, then send your message again. |
+| `assistant.delivery.cancelling` | Cancelling… |
+| `assistant.delivery.cancelUnreachable` | Couldn't reach the server — Cancel again |
+| `assistant.goal.notRunning` | Goal not running |
+| `assistant.goal.notRunningHint` | Nothing is working on this goal right now. Your next message continues it. |
+| `assistant.goal.outOfCredit` | Goal paused: no credit |
+| `assistant.goal.outOfCreditHint` | The AI account is out of credit. The goal does not continue by itself: top up or switch AI account, then choose Resume goal. |
+| `assistant.goal.usageLimitedHint` | The AI account reached its usage limit. The goal does not continue by itself: choose Resume goal once the AI account can work again. |
+| `assistant.goal.usageLimitedResumes` | Goal waits: usage limit |
+| `assistant.goal.usageLimitedResumesHint` | The AI account reached its usage limit. The goal continues by itself at {time}, once the limit has reset; choose Resume goal to try sooner. |
+| `assistant.goal.usageLimitedUntilHint` | The AI account reached its usage limit, which resets at {time}. The goal does not continue by itself: choose Resume goal once it resets. |
+| `assistant.transcript.anotherPerson` | Another person |
+| `assistant.transcript.recommendedBecause` |  · Recommended: {reason} |
+| `assistant.transcript.withdrawn.draft` | Withdrawn draft |
+| `assistant.transcript.withdrawn.markup` | Rewritten after checking: the first version showed raw markup instead of a readable answer. |
+| `assistant.transcript.withdrawn.rewritten` | Rewritten after checking. |
+| `assistant.transcript.withdrawn.stoppedShort` | Rewritten after checking: the first version stopped at saying what {name} would do next, without doing it. |
+| `assistant.transcript.withdrawn.unsupported` | Rewritten after checking: the first version said things {name} hadn't looked up. |
+| `assistant.conversation.backgroundTaskUnavailable` | This conversation is not open on this server, so its background tasks cannot be stopped here. |
+| `assistant.conversation.backgroundTaskUnsupported` | This assistant cannot stop a single background task. |
+| `assistant.conversation.messageCancelUnsupported` | This conversation cannot cancel one message. |
+| `assistant.conversation.messageCancelled` | This message was cancelled. Send it again as a new message. |
+| `assistant.conversation.waitForAnswerOrStop` | Wait for this answer, or stop it, before sending another message. |
+| `assistant.conversation.steerOtherAuthor` | Another person's answer is running. Send your message when it finishes. |
+| `assistant.conversation.steerAttachmentsUnverified` | Files can be added to an answer running on another server only by its author. Send them when it finishes. |
+| `assistant.conversation.serverStopped` | The server running this answer stopped before it completed. The request was not replayed. |
+| `assistant.conversation.steerUnconfirmed` | The server running this answer stopped before it confirmed this instruction. |
+| `assistant.conversation.rewriteEmpty` | The answer a check sent back was rewritten without any words to show. |
+| `assistant.conversation.stoppedBy` | Stopped by {name}. |
+| `assistant.conversation.stoppedByApplication` | Stopped by the application. |
+| `assistant.conversation.stoppedOnClose` | Stopped when the application shut down. |
+| `assistant.conversation.stoppedBySomeone` | Stopped by someone. |
+| `assistant.conversation.stoppedByMessage` | Stopped by {name}'s message. |
+| `assistant.conversation.stoppedBySomeoneMessage` | Stopped by a new message. |
+| `assistant.conversation.stoppedByMessageAt` | Stopped by {name}'s message at {time}. |
+| `assistant.conversation.stoppedBySomeoneMessageAt` | Stopped by a new message at {time}. |
+| `assistant.conversation.stoppedByAt` | Stopped by {name} at {time}. |
+| `assistant.conversation.stoppedBySomeoneAt` | Stopped by someone at {time}. |
+| `assistant.conversation.stoppedByApplicationAt` | Stopped by the application at {time}. |
+| `assistant.conversation.stoppedOnCloseAt` | Stopped when the application shut down, at {time}. |
+| `assistant.claude.settingsChangeWhileWorking` | Stop the current Claude turn before changing its settings. |
+| `assistant.claude.backgroundTaskNotRunning` | This Claude background task is not running. |
+| `assistant.claude.backgroundTaskControlUnavailable` | Claude can't be reached to stop this background task. |
+| `assistant.claude.backgroundTaskStopRefused` | Claude could not stop this background task. |
+| `assistant.codex.backgroundTaskNotRunning` | This Codex background command is not running. |
+| `assistant.codex.backgroundTaskStopUnconfirmed` | Codex did not confirm that the background command stopped. Try again. |
+| `assistant_tool_result_unknown` | This tool result is no longer kept. Call its tool again, asking for less if it was too long. |
+| `assistant_tool_result_read_invalid` | Read on with the resultId and nextOffset that the last part named. |
 
 ## 0.2.0 - 2026-10-29
 

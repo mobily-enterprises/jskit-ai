@@ -103,7 +103,9 @@ test("workspace action context contributor ignores actions that do not require w
   assert.deepEqual(contribution, {});
 });
 
-test("workspace action context contributor always resolves and stores resolved context", async () => {
+// A context that carries a workspace but not its membership and permissions takes them from the workspace the input
+// names only when that is the same workspace: one workspace's permissions never authorize work scoped to another.
+test("workspace action context contributor fills the membership and permissions of the context's own workspace only", async () => {
   const calls = [];
   const contributor = createWorkspaceActionContextContributor({
     workspaceService: {
@@ -130,8 +132,7 @@ test("workspace action context contributor always resolves and stores resolved c
       id: 42
     }
   };
-
-  const contribution = await contributor.contribute({
+  const contribute = (workspace) => contributor.contribute({
     definition: {
       id: "workspace.members.list",
       surfaces: ["admin", "app"]
@@ -140,15 +141,14 @@ test("workspace action context contributor always resolves and stores resolved c
       workspaceSlug: "acme"
     },
     context: {
-      workspace: {
-        id: 1
-      },
+      workspace,
       requestMeta: {
         request
       }
     }
   });
 
+  const contribution = await contribute({ id: "10" });
   assert.deepEqual(calls, [
     {
       user: request.user,
@@ -176,6 +176,13 @@ test("workspace action context contributor always resolves and stores resolved c
       roleSid: "owner"
     },
     permissions: ["workspace.settings.update"]
+  });
+
+  // Another workspace's context would be workspace 1's rows under workspace 10's permissions: refused.
+  await assert.rejects(contribute({ id: 1 }), (error) => {
+    assert.equal(error instanceof TypeError, true);
+    assert.match(error.message, /workspace 1 .*workspace 10 \(acme\)/u);
+    return true;
   });
 });
 

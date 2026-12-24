@@ -48,7 +48,8 @@ Each update replaces the activity's whole `data`. Outside `APP_ENV=production` t
 ## Example files
 
 `example/ios/App/LiveActivities/LiveActivitiesBundle.swift` and `example/src/deliveryActivity.js` (a layout, starting
-the activity and sending its push token to an app route of its own).
+the activity and sending its push token to an app route of its own, then again from `mobileRuntime.onResume` whenever
+ActivityKit has given a new one).
 
 ## Variation points
 

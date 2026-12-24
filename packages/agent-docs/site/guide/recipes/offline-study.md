@@ -122,9 +122,13 @@ app-owned pieces, built on what JSKIT already does:
   ([What changed since](/guide/framework/data-access#what-changed-since)); on
   MySQL and MariaDB, which have no change horizon, it reads its bounded set
   again.
-- **Sign-out:** the device's data and outbox are wiped before signing out,
-  in the app's `src/views/auth/SignOutView.vue`, as the installable app does
-  for its push device.
+- **Sign-out:** the device's data and outbox are wiped by a sign-out step,
+  added with `addSignOutStep` from
+  `@jskit-ai/auth-web/client/runtime/useSignOut` as push-web's provider adds
+  the one that forgets its push device
+  ([installable app](/guide/recipes/installable-app)). Every sign-out runs
+  it first, wherever it starts, while the session still holds; a wipe that
+  fails stops the sign-out, which says so and offers to try again.
 - **Storage:** browsers may evict site data; the plan says what is kept,
   whether to ask for persistent storage, and what the app shows when data was
   evicted.

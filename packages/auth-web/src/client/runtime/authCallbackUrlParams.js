@@ -19,7 +19,9 @@ const OAUTH_CALLBACK_PARAM_KEYS = Object.freeze([
   "error_params",
   "errorCode",
   "errorDescription",
-  "token_hash"
+  "token_hash",
+  // Sign in with Apple's first-sign-in name and email: they must not stay in the address or its history.
+  "user"
 ]);
 
 function readAuthCallbackUrlParams(url = "") {

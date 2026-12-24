@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, useId } from "vue";
 import { useShellWindowSizeClass } from "@jskit-ai/shell-web/client/composables/useShellWindowSizeClass";
 import { useJskitText } from "../i18n.js";
 
@@ -35,6 +35,26 @@ function clearSelection() {
 
 function execute(action) {
   props.runtime.execute(action);
+}
+
+// An action with confirmLabel runs only from this dialog's confirm button.
+const pendingAction = computed(() => props.runtime.pendingConfirmation.value);
+const componentId = useId();
+const confirmTitleId = `${componentId}-bulk-confirm-title`;
+const confirmDescriptionId = `${componentId}-bulk-confirm-description`;
+
+function confirmPending() {
+  props.runtime.confirmPending();
+}
+
+function cancelPending() {
+  props.runtime.cancelPending();
+}
+
+function handleConfirmDialogModelUpdate(isOpen) {
+  if (!isOpen) {
+    cancelPending();
+  }
 }
 
 function isActionDisabled(action) {
@@ -91,6 +111,34 @@ function actionLabel(action = {}) {
         />
       </v-list>
     </v-menu>
+
+    <v-dialog
+      :model-value="Boolean(pendingAction)"
+      max-width="560"
+      role="alertdialog"
+      aria-modal="true"
+      :aria-labelledby="confirmTitleId"
+      :aria-describedby="confirmDescriptionId"
+      @update:model-value="handleConfirmDialogModelUpdate"
+    >
+      <v-card v-if="pendingAction">
+        <v-card-title :id="confirmTitleId" class="crud-list-bulk-action-surface__dialog-headline">
+          {{ text(pendingAction.label) }}
+        </v-card-title>
+        <v-card-text class="crud-list-bulk-action-surface__dialog-text">
+          <p :id="confirmDescriptionId" class="my-0">
+            {{ t("jskit.http.crud.bulk.confirmDescription", { count: selectedCount }) }}
+          </p>
+        </v-card-text>
+        <v-card-actions>
+          <v-spacer />
+          <v-btn autofocus variant="text" @click="cancelPending">{{ t("jskit.http.actions.cancel") }}</v-btn>
+          <v-btn :color="pendingAction.color" variant="text" @click="confirmPending">
+            {{ text(pendingAction.confirmLabel) }}
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
   </section>
 </template>
 
@@ -128,6 +176,19 @@ function actionLabel(action = {}) {
   font-weight: 500;
   letter-spacing: 0.03125rem;
   line-height: 1rem;
+}
+
+/* The dialog follows CrudDeleteAction's Material 3 dialog: a 24sp headline, its supporting text 16dp under it. */
+.crud-list-bulk-action-surface__dialog-headline {
+  font-size: 1.5rem;
+  font-weight: 400;
+  line-height: 2rem;
+  padding: 24px 24px 16px;
+  white-space: normal;
+}
+
+.crud-list-bulk-action-surface__dialog-text {
+  padding-top: 0;
 }
 
 .crud-list-bulk-action-surface__count {

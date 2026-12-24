@@ -8,13 +8,13 @@ import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_w
 import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import toolArgumentsMigration from "../migrations/assistant_transcripts_tool_arguments.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
-import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestAssistantStore } from "./support/assistantStore.js";
 import { largeWithdrawnDraft } from "./support/withdrawnDraft.js";
 
-test("the SQL conversation storage keeps its contract, cache and summary on MySQL", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
-}, async (t) => {
+test("the SQL conversation storage keeps its contract, cache and summary on MySQL", async (t) => {
+  // A data test never skips: without TEST_DB_NAME it fails.
+  requireTestDatabase(process.env);
   // A lettered copy of TEST_DB_NAME the test claims, empty, dropped after it.
   const claimed = await createPackageTestKnex(t, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   const { host, port, user, password, database: databaseName } = claimed.client.config.connection;
@@ -114,9 +114,8 @@ test("the SQL conversation storage keeps its contract, cache and summary on MySQ
   }
 });
 
-test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, in its own column, with every migration the package ships", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
-}, async (t) => {
+test("an answer keeps a 1 MiB multibyte withdrawn draft on MySQL, in its own column, with every migration the package ships", async (t) => {
+  requireTestDatabase(process.env);
   // A lettered copy of TEST_DB_NAME the test claims, empty, dropped after it.
   const claimed = await createPackageTestKnex(t, { environment: { ...process.env, DB_CLIENT: "mysql2" } });
   const { host, port, user, password, database: databaseName } = claimed.client.config.connection;

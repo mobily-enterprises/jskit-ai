@@ -323,6 +323,40 @@ export function codexAppServerTurnCanAdoptSuccessor(turn = {}, threadId = "", tu
     normalizedTurnId !== currentTurnId;
 }
 
+// How many turns a server remembers in each per-turn record it keeps in memory (settled, processed, finalized and
+// interrupted turns). A turn that old has long been saved, and its saved record answers in their place.
+export const CODEX_APP_SERVER_RECENT_TURN_LIMIT = 4096;
+
+/** A set of turn keys that keeps only the newest `limit` it was given, so a long-lived server's memory stays bounded. */
+export class CodexRecentTurnKeys extends Set {
+  constructor(limit = CODEX_APP_SERVER_RECENT_TURN_LIMIT) {
+    super();
+    this.limit = limit;
+  }
+
+  add(key) {
+    super.delete(key);
+    super.add(key);
+    if (this.size > this.limit) super.delete(this.values().next().value);
+    return this;
+  }
+}
+
+/** A map from turn keys that keeps only the newest `limit` entries set. */
+export class CodexRecentTurnMap extends Map {
+  constructor(limit = CODEX_APP_SERVER_RECENT_TURN_LIMIT) {
+    super();
+    this.limit = limit;
+  }
+
+  set(key, value) {
+    super.delete(key);
+    super.set(key, value);
+    if (this.size > this.limit) super.delete(this.keys().next().value);
+    return this;
+  }
+}
+
 export function codexAppServerTurnKey(threadId = "", turnId = "") {
   return `${normalizeText(threadId)}:${normalizeText(turnId)}`;
 }

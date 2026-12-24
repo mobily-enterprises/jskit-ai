@@ -104,3 +104,23 @@ test("requireAuth reads the request's user when the context has no actor", () =>
 
   assert.equal(actor.id, "u-9");
 });
+
+test("requireAuth refuses options whose permission list nothing would check", () => {
+  const context = { context: { actor: { id: "u-1" }, permissions: [] } };
+  for (const options of [
+    { permissions: ["workspace.settings.update"] },
+    { require: "authenticated", permissions: ["workspace.settings.update"] },
+    { require: "none", permissions: ["workspace.settings.update"] }
+  ]) {
+    assert.throws(() => requireAuth(context, options), {
+      name: "TypeError",
+      message: /requireAuth options list permissions .*require: "all"/u
+    }, JSON.stringify(options));
+  }
+  for (const options of [{ require: "all" }, { require: "any", permissions: [] }, { require: "all", permission: ["x"] }]) {
+    assert.throws(() => requireAuth(context, options), {
+      name: "TypeError",
+      message: /requireAuth options\.require ".*" needs at least one permission in options\.permissions/u
+    }, JSON.stringify(options));
+  }
+});

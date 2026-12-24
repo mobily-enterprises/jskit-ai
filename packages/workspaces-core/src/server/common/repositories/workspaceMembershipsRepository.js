@@ -284,8 +284,8 @@ function createRepository({ workspaceMemberships }) {
 
   /**
    * Which of the workspaces each user is an active member of: listActiveWorkspaceIdsByUserIds narrowed to
-   * `workspaceIds`, so it reads only those workspaces' memberships of the users, one query per workspace and 1,000
-   * users. No workspace needs no query.
+   * `workspaceIds`, so it reads only those workspaces' memberships of the users, in one query per 1,000 users however
+   * many workspaces it names. No workspace needs no query.
    * @param {Iterable<string | number>} userIds
    * @param {Iterable<string | number>} workspaceIds
    * @param {object} [options]
@@ -297,7 +297,11 @@ function createRepository({ workspaceMemberships }) {
       const normalizedWorkspaceId = normalizeRecordId(workspaceId, { fallback: null });
       if (normalizedWorkspaceId) normalizedWorkspaceIds.add(normalizedWorkspaceId);
     }
-    return activeWorkspaceIdsByUserIds(userIds, [...normalizedWorkspaceIds].map((workspace) => ({ workspace })), options);
+    return activeWorkspaceIdsByUserIds(
+      userIds,
+      normalizedWorkspaceIds.size > 0 ? [{ workspaces: [...normalizedWorkspaceIds] }] : [],
+      options
+    );
   }
 
   // Each user's active workspace ids, reading the users' active memberships 1,000 users at a time under each of the

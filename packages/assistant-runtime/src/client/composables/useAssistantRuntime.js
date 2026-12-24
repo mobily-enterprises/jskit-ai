@@ -172,10 +172,15 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   const error = ref("");
   const pendingToolEvents = ref([]);
   const conversationId = ref(null);
+  // The open conversation's record as its read answered it, and whether that read left older messages out.
+  const restoredConversation = shallowRef(null);
+  const olderMessagesHidden = ref(false);
   const abortController = shallowRef(null);
   const isCanceling = ref(false);
   const delivery = createAssistantMessageDelivery();
   let restoreVersion = 0;
+  // The entries the open conversation was last read with, which a change read updates from its newest page.
+  let restoredEntries = null;
   // Whether the server answered the running stream's Stop, while Stop waits for it, and when the turn's time limit
   // ends it, in Date.now() time.
   let serverStop = null;
@@ -205,12 +210,15 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   });
 
   const activeConversationId = computed(() => normalizeRecordId(conversationId.value, { fallback: "" }));
+  // The server takes at most MAX_INPUT_CHARS characters: a longer draft is refused whole, never cut.
+  const inputTooLong = computed(() => normalizeText(input.value).length > MAX_INPUT_CHARS);
   const canSend = computed(() => {
     return Boolean(
       hasRuntimeScope.value &&
         !isStreaming.value &&
         !isRestoringConversation.value &&
-        normalizeText(input.value)
+        normalizeText(input.value) &&
+        !inputTooLong.value
     );
   });
   const canStartNewConversation = computed(() => Boolean(hasRuntimeScope.value && !isStreaming.value && !isRestoringConversation.value));
@@ -265,51 +273,15 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   const conversationHistoryHasMore = conversationHistoryCollection.hasMore;
   const conversationHistoryError = conversationHistoryCollection.loadError;
 
+  // The conversation this tab had open is read again by its id, wherever it is in the history: the server answers
+  // whether it still exists, and one it no longer shows this person is forgotten.
   watch(
-    [
-      hasRuntimeScope,
-      conversationHistoryLoading,
-      runtimeScope,
-      conversationId,
-      conversationHistory,
-      isRestoringConversation
-    ],
-    async ([
-      nextHasRuntimeScope,
-      nextConversationHistoryLoading,
-      nextRuntimeScope,
-      nextConversationId,
-      nextConversationHistory,
-      nextIsRestoringConversation
-    ]) => {
-      if (!nextHasRuntimeScope || nextConversationHistoryLoading || nextIsRestoringConversation || isStreaming.value) {
-        return;
-      }
-
-      const activeConversationIdKey = normalizeRecordId(nextConversationId, { fallback: null });
-      if (activeConversationIdKey) {
-        return;
-      }
-
-      const sourceEntries = Array.isArray(nextConversationHistory) ? nextConversationHistory : [];
-      if (sourceEntries.length < 1) {
-        return;
-      }
-
+    [hasRuntimeScope, runtimeScope, conversationId, isRestoringConversation],
+    async ([nextHasRuntimeScope, nextRuntimeScope, nextConversationId, nextIsRestoringConversation]) => {
+      if (!nextHasRuntimeScope || nextIsRestoringConversation || isStreaming.value) return;
+      if (normalizeRecordId(nextConversationId, { fallback: null })) return;
       const storedConversationId = readStoredActiveConversationId(nextRuntimeScope);
-      if (!storedConversationId) {
-        return;
-      }
-
-      const hasStoredConversation = sourceEntries.some(
-        (entry) => normalizeRecordId(entry?.id, { fallback: null }) === storedConversationId
-      );
-      if (!hasStoredConversation) {
-        writeStoredActiveConversationId(nextRuntimeScope, "");
-        return;
-      }
-
-      await selectConversationById(storedConversationId, { preserveDraft: true });
+      if (storedConversationId) await selectConversationById(storedConversationId, { preserveDraft: true, stored: true });
     },
     {
       immediate: true
@@ -361,9 +333,7 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     await conversationHistoryCollection.loadMore();
   }
 
-  // The entries the open conversation was last read with, which a change read updates from its newest page.
-  let restoredEntries = null;
-  async function selectConversationById(nextConversationId, { preserveDraft = false, changes = false } = {}) {
+  async function selectConversationById(nextConversationId, { preserveDraft = false, changes = false, stored = false } = {}) {
     const normalizedConversationId = normalizeRecordId(nextConversationId, { fallback: "" });
     if (!normalizedConversationId || isStreaming.value || isRestoringConversation.value || !hasRuntimeScope.value) {
       return;
@@ -379,19 +349,27 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
 
     try {
       const policy = { pageSize: runtimePolicy.restoreMessagesPageSize, maxEntries: runtimePolicy.restoreMessagesMaxEntries };
-      const fetchPage = (page, pageSize) => queryClient.fetchQuery({
-        queryKey: [...assistantConversationMessagesQueryKey(scope, normalizedConversationId, { page, pageSize }), scope.userId],
-        queryFn: () => {
-          if (version !== restoreVersion) throw new DOMException("Conversation changed.", "AbortError");
-          return runtimeApi.getConversationMessages(normalizedConversationId, { page, pageSize });
-        },
-        staleTime: runtimePolicy.historyStaleTimeMs
-      });
-      const entries = (changes && restoredEntries?.id === normalizedConversationId &&
-        await readNewestTranscriptChanges({ ...policy, entries: restoredEntries.entries, fetchPage })) ||
-        (await loadConversationTranscript({ ...policy, fetchPage })).entries;
+      let record = null;
+      const fetchPage = async (page, pageSize) => {
+        const read = await queryClient.fetchQuery({
+          queryKey: [...assistantConversationMessagesQueryKey(scope, normalizedConversationId, { page, pageSize }), scope.userId],
+          queryFn: () => {
+            if (version !== restoreVersion) throw new DOMException("Conversation changed.", "AbortError");
+            return runtimeApi.getConversationMessages(normalizedConversationId, { page, pageSize });
+          },
+          staleTime: runtimePolicy.historyStaleTimeMs
+        });
+        record = read?.conversation || record;
+        return read;
+      };
+      const newest = changes && restoredEntries?.id === normalizedConversationId &&
+        await readNewestTranscriptChanges({ ...policy, entries: restoredEntries.entries, fetchPage });
+      const transcript = newest ? null : await loadConversationTranscript({ ...policy, fetchPage });
+      const entries = newest || transcript.entries;
       if (version !== restoreVersion) return;
       restoredEntries = { id: normalizedConversationId, entries };
+      if (transcript) olderMessagesHidden.value = transcript.truncated;
+      if (record || !changes) restoredConversation.value = record;
       const restored = mapTranscriptEntriesToAssistantState(entries);
       conversationId.value = normalizedConversationId;
       writeStoredActiveConversationId(scope, normalizedConversationId);
@@ -403,6 +381,8 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
       if (version !== restoreVersion || changes) return;
       if (readStoredActiveConversationId(scope) === normalizedConversationId) writeStoredActiveConversationId(scope, "");
       if (!input.value) input.value = previousDraft;
+      // The tab's stored conversation deleted since, or no longer shown to this person, is forgotten without a word.
+      if (stored && [403, 404].includes(Number(loadError?.status))) return;
       setRuntimeError(normalizeText(failureMessage(loadError)) || t("jskit.assistant.runtime.history.conversationLoadFailed"));
     } finally {
       if (version === restoreVersion) isRestoringConversation.value = false;
@@ -416,6 +396,8 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   function clearView() {
     restoreVersion += 1;
     restoredEntries = null;
+    restoredConversation.value = null;
+    olderMessagesHidden.value = false;
     delivery.reset();
     abortController.value?.abort();
     abortController.value = null;
@@ -467,7 +449,8 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     if (isStreaming.value || isRestoringConversation.value || !hasRuntimeScope.value) return false;
     const retry = retryMessageId ? delivery.find(retryMessageId) : null;
     if (retryMessageId && retry?.status !== "failed") return false;
-    const message = normalizeText(input.value).slice(0, MAX_INPUT_CHARS) || (attachments.length ? "Please review the attached files." : "");
+    if (!retry && inputTooLong.value) return false;
+    const message = normalizeText(input.value) || (attachments.length ? t("jskit.assistant.runtime.request.reviewAttachedFiles") : "");
     const parsedConversationId = normalizeRecordId(conversationId.value, { fallback: null });
     // The page open as this message is sent; a resend keeps the one its message was first sent with.
     const page = retry ? null : toValue(pageContext);
@@ -706,6 +689,15 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
     }
   }
 
+  // The open conversation: its entry in the loaded history, or else the record its read answered, which names a
+  // conversation older than the loaded pages.
+  const activeConversation = computed(() => {
+    const id = activeConversationId.value;
+    if (!id) return null;
+    return conversationHistory.value.find(entry => normalizeRecordId(entry?.id, { fallback: "" }) === id) ||
+      (normalizeRecordId(restoredConversation.value?.id, { fallback: "" }) === id ? restoredConversation.value : null);
+  });
+
   const viewer = computed(() => {
     const user = normalizeObject(placementSnapshot.value.user);
 
@@ -719,7 +711,8 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
   return {
     meta: {
       normalizeConversationStatus,
-      formatConversationStartedAt
+      formatConversationStartedAt,
+      maxInputCharacters: MAX_INPUT_CHARS
     },
     delivery,
     state: {
@@ -734,6 +727,9 @@ function useAssistantRuntime({ api, surfaceId = "", integrationId = "", pageCont
       pendingToolEvents,
       conversationId,
       activeConversationId,
+      activeConversation,
+      olderMessagesHidden,
+      inputTooLong,
       conversationHistory,
       conversationHistoryLoading,
       conversationHistoryLoadingMore,

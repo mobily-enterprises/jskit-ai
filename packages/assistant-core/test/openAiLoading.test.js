@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
+import { createServer } from "node:http";
 import test from "node:test";
 
 // Every module this process loads from here on; assistant-core is imported after the hook.
@@ -22,4 +23,25 @@ test("the OpenAI SDK loads with an OpenAI-compatible client's first completion, 
   const aborted = AbortSignal.abort();
   await assert.rejects(client.createChatCompletion({ messages: [{ role: "user", content: "Hello" }], signal: aborted }));
   assert.ok(openAiSdkModules().length > 0);
+});
+
+test("an OpenAI-compatible stream with no tools sends no tools field, as a completion without tools does", async t => {
+  const bodies = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", chunk => { body += chunk; });
+    request.on("end", () => {
+      bodies.push(JSON.parse(body));
+      response.writeHead(200, { "content-type": "text/event-stream" }).end("data: [DONE]\n\n");
+    });
+  });
+  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { createOpenAiCompatibleClient } = await import("../src/server/lib/providers/openAiCompatibleClient.js");
+  const client = createOpenAiCompatibleClient({ apiKey: "test-only-key", baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: "gpt-test" });
+  const stream = await client.createChatCompletionStream({ messages: [{ role: "user", content: "Hello" }] });
+  for await (const chunk of stream) assert.fail(`no chunk expected, got ${JSON.stringify(chunk)}`);
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0].stream, true);
+  assert.equal("tools" in bodies[0], false);
 });

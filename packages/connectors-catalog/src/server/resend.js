@@ -55,7 +55,7 @@ const resendProvider = Object.freeze({
     "contacts.create": marketingOperation({ email: emailAddress, first_name: shortText, last_name: shortText,
       unsubscribed: { type: "boolean", required: true },
       segments: { type: "array", validator: (value) => value.length <= 100 || "Provide at most 100 segments.",
-        items: { type: "object", properties: { id: resourceId } } } }, "POST", () => "contacts"),
+        items: { type: "object", schema: createSchema({ id: resourceId }) } } }, "POST", () => "contacts"),
     "contacts.update": marketingOperation({ id: resourceId, unsubscribed: { type: "boolean", required: true }, first_name: shortText, last_name: shortText },
       "PATCH", ({ id }) => `contacts/${id}`),
     "contacts.addSegment": marketingOperation({ id: resourceId, segmentId: resourceId }, "POST", ({ id, segmentId }) => `contacts/${id}/segments/${segmentId}`, membershipResult),

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The calendar-cli pattern's script no longer requires `DATABASE_URL`: an app configured with the `DB_*` values only, as its `knexfile.js` and PATTERN.md allow, is no longer stopped at "Set DATABASE_URL", and `knexfile.js` names a missing database setting. `test/calendarCliPattern.test.js` runs it.
+- `events.create` and `events.update` refuse a `start` or `end` that is given but not an object (`null` included; `undefined` stays absent, as for the other fields) with `connector_input_invalid` (422, `connectors.googleCalendar.useDateDatetimeOptionalTimezone`). `{ start: null, end: null }` was sent to Google as the PATCH body and came back as a provider error. `test/eventWrites.test.js` covers it.
 - The calendar-cli pattern's script opens its database with the example's own `knexfile.js` configuration (`createKnexMigrationConfigFromApp`), so `DATABASE_URL`'s TLS settings are honoured and a setting JSKIT can't follow stops it, named. It handed the URL to mysql2, which ignored `sslmode` and `sslrootcert` with a warning and connected without TLS. `test/calendarCliPattern.test.js` runs it.
 
 - The calendar CLI pattern passes `appEnv: appEnvironment(process.env)` and its `.env.example` declares `APP_ENV=development`; writing an event is logged outside production (`APP_ENV`).

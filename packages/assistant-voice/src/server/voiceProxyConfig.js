@@ -40,7 +40,9 @@ function readVoiceAccessToken(filePath = "") {
 
 /**
  * A voice client's connection to its speech service: the service's /v1/voice
- * address and the client's token, given as its value or a protected file.
+ * address and the client's token, given as its value or a file. The file is
+ * checked for being a regular file of 32 to 4096 bytes holding a token, not for
+ * its permissions: keep it readable only by the application's account.
  * @param {{ endpoint?: string, accessToken?: string, accessTokenFile?: string }} [options]
  */
 function resolveVoiceProxyConfig({ endpoint: value = "", accessToken = "", accessTokenFile = "" } = {}) {

@@ -122,3 +122,43 @@ test("products that failed to load are asked for again on the next try, and kept
   await purchases.products();
   assert.equal(sent.length, 2, "the failure is not kept; the products are");
 });
+
+test("a restore confirms and finishes every purchase even when the server refuses one, then says the refusal", async () => {
+  const plugin = {
+    ...fakeNativePurchases({}),
+    async getPurchases() {
+      return { purchases: [
+        { transactionId: "1", productIdentifier: "com.example.revoked", jwsRepresentation: "jws-refused" },
+        { transactionId: "2", productIdentifier: "com.example.credits100", jwsRepresentation: "jws-granted" }
+      ] };
+    }
+  };
+  const sent = [];
+  const refused = Object.assign(new Error("This product is not for sale."), { status: 404 });
+  const request = async (path, options) => {
+    sent.push(options.body?.signedTransaction);
+    if (options.body?.signedTransaction === "jws-refused") throw refused;
+    return { status: "granted", finish: true };
+  };
+  const purchases = createStorePurchase({ device: createStoreDevice({ plugin, platform: "ios" }), request });
+  await assert.rejects(purchases.restore(), (error) => error === refused);
+  assert.deepEqual(sent, ["jws-refused", "jws-granted"], "the second purchase is still confirmed");
+  assert.deepEqual(plugin.calls.filter(([name]) => name === "finishTransaction"), [["finishTransaction", "2"]]);
+});
+
+test("buying a product that isn't in the catalogue, or has no store id for the phone, is refused before any intent", async () => {
+  const products = [...PRODUCTS, { id: "web-only", kind: "consumable", appStoreProductId: "", playProductId: "web_only" }];
+  for (const productId of ["nope", "web-only"]) {
+    const plugin = fakeNativePurchases({});
+    const sent = [];
+    const request = async (path) => {
+      sent.push(path);
+      if (path === "/api/store-purchases/products") return products;
+      return { appAccountToken: "11111111-1111-4111-8111-111111111111" };
+    };
+    const purchases = createStorePurchase({ device: createStoreDevice({ plugin, platform: "ios" }), request });
+    await assert.rejects(purchases.buy({ productId, subjectId: "own-1" }), { message: "This product can't be bought in the app." });
+    assert.deepEqual(sent, ["/api/store-purchases/products"], `no intent for ${productId}`);
+    assert.ok(!plugin.calls.some(([name]) => name === "purchaseProduct"));
+  }
+});

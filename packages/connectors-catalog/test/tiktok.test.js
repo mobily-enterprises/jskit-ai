@@ -154,10 +154,13 @@ test("TikTok refresh can shrink permissions and initial grants cannot exceed con
 
 test("TikTok refuses malformed token grants and failed verification without storing credentials", async (t) => {
   const { service, state, start } = await fixture(t);
-  for (const update of [{ expires_in: 0 }, { refresh_expires_in: null }, { open_id: 3 }, { refresh_token: "" }, { scope: "" },
-    { scope: "user.info.basic video.list" }, { scope: "user.info.basic,user.info.basic" }, { scope: "video.list" }, { token_type: "mac" }, { access_token: "" }, { error: "invalid_grant" }]) {
+  const invalid = "connector_response_invalid";
+  for (const [update, code] of [[{ expires_in: 0 }, invalid], [{ refresh_expires_in: null }, invalid], [{ open_id: 3 }, invalid], [{ refresh_token: "" }, invalid],
+    [{ scope: "" }, invalid], [{ scope: "user.info.basic video.list" }, invalid], [{ scope: "user.info.basic,user.info.basic" }, invalid],
+    [{ scope: "video.list" }, "connector_scope_missing"], [{ token_type: "mac" }, "connector_provider_failed"], [{ access_token: "" }, "connector_provider_failed"],
+    [{ error: "invalid_grant" }, "connector_reconnect_required"]]) {
     state.tokenOverrides = update;
-    await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: (await start()).callbackUrl }));
+    await assert.rejects(service.completeAuthorization({ ...input, callbackUrl: (await start()).callbackUrl }), { code }, JSON.stringify(update));
     assert.equal((await service.status(input)).status, "disconnected");
   }
   state.tokenOverrides = {}; state.response = { data: { user: {} }, error: { code: "ok" } };
@@ -228,7 +231,7 @@ test("TikTok enforces host policy, registration ownership and unavailable manage
   const { service, options, configuration, state, start } = await fixture(t);
   await service.completeAuthorization({ ...input, callbackUrl: (await start()).callbackUrl });
   const before = state.calls.length; state.deny = true;
-  await assert.rejects(service.invoke({ ...input, operation: "profile.read" })); assert.equal(state.calls.length, before); state.deny = false;
+  await assert.rejects(service.invoke({ ...input, operation: "profile.read" }), /Host denied/); assert.equal(state.calls.length, before); state.deny = false;
   const changed = structuredClone(configuration); changed.registrations.tiktok.clientId = "other-key";
   await assert.rejects(createConnectionService({ appEnv: "test", ...options, configuration: changed }).invoke({ ...input, operation: "profile.read" }), { code: "connector_reconnect_required" });
   changed.registrations.tiktok = { source: "managed", serviceUrlRef: "env:GATEWAY", serviceCredentialRef: "env:GATEWAY_KEY", assignmentRef: "shared" };

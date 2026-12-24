@@ -1,4 +1,5 @@
 import { isRecord } from "@jskit-ai/kernel/shared/support";
+import { resolveBootstrapErrorStatusCode } from "../bootstrap/bootstrapErrorStatus.js";
 import { useJskitText } from "../i18n.js";
 
 const { t } = useJskitText();
@@ -47,9 +48,15 @@ function createShellRefreshRuntime({
 }) {
   let refreshQueue = Promise.resolve(null);
 
+  // Whether the bootstrap payload was read and applied. A failed read that request recovery did not already show the
+  // person gets the refresh-failed message and its Retry; a 401 is the signed-out state the bootstrap handlers apply,
+  // not a failure to refresh.
   async function refreshBootstrap(reason) {
-    await bootstrapRuntime.refresh(reason);
-    return true;
+    const outcome = await bootstrapRuntime.refreshWithOutcome(reason);
+    if (!outcome.ok && !outcome.presented && resolveBootstrapErrorStatusCode(outcome.error) !== 401) {
+      reportRefreshFailure(outcome.error);
+    }
+    return outcome.ok;
   }
 
   async function refetchPullQueries() {

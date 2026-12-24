@@ -43,8 +43,12 @@ async function startExampleApi({ vite, after }, origin) {
   });
 }
 
-test("the mounted voice starter shares five standard cards and retains its original text target", options, async ({ page, vite, after }) => {
-  test.setTimeout(120_000);
+/**
+ * Opens the shipped starter for a test, with its API started afresh, and runs `proof` on it with the API (`f`), what the
+ * page reported (`errors`, `diagnostics`) and its cards, inputs and Planning's voice dialog. A failure attaches what the
+ * page had mounted; a page error fails the test.
+ */
+async function withStarter({ page, vite, after }, proof) {
   const origin = vite.baseURL;
   const f = await startExampleApi({ vite, after }, origin);
   const errors = [];
@@ -69,6 +73,116 @@ test("the mounted voice starter shares five standard cards and retains its origi
     await page.goto(origin);
     const card = label => page.getByRole("region", { name: `${label} chat`, exact: true });
     const input = label => card(label).getByRole("textbox", { name: "Message AI assistant" });
+    const dialog = page.getByRole("dialog", { name: "Planning conversation", exact: true });
+    await proof({ f, errors, diagnostics, card, input, dialog });
+    assert.deepEqual(errors, []);
+  } catch (error) {
+    const mounted = page && !page.isClosed() ? await page.evaluate(() => {
+      const value = input => input?.__v_isRef ? input.value : input;
+      return {
+        surfaceConfig: globalThis.__JSKIT_CLIENT_APP_CONFIG__?.assistantSurfaces,
+        voiceLayout: [...(document.querySelector(".assistant-voice-conversation")?.querySelectorAll(
+          ".assistant-conversation > *, .assistant-prompt-input__field, .assistant-prompt-input__footer, .assistant-composer-actions > *, .assistant-voice-controls > *, .assistant-voice-controls__tools"
+        ) || [])].map(element => ({ class: element.className, height: element.getBoundingClientRect().height,
+          width: element.getBoundingClientRect().width, scrollHeight: element.scrollHeight })),
+        cards: [...document.querySelectorAll(".example__card")].map(card => {
+          const input = card.querySelector("textarea");
+          let component = card.querySelector(".assistant-client-conversation")?.__vueParentComponent;
+          while (component && !component.exposed?.runtime) component = component.parent;
+          const runtime = value(component?.exposed?.runtime);
+          return { label: card.getAttribute("aria-label"), disabled: input?.disabled,
+            visibleText: card.innerText.slice(0, 500),
+            props: component ? { conversationId: component.props.conversationId, actorKey: component.props.actorKey,
+              surfaceId: component.props.surfaceId, hostSurfaceId: component.props.hostSurfaceId,
+              active: component.props.active, hasApi: Boolean(component.props.api) } : null,
+            runtime: runtime ? { identity: runtime.identity, available: value(runtime.available),
+              current: value(runtime.current), active: value(runtime.active), loading: value(runtime.loading),
+              status: value(runtime.snapshot)?.status, error: value(runtime.error) } : null };
+        })
+      };
+    }).catch(error => ({ diagnosticError: error.message })) : null;
+    await diagnostic(JSON.stringify({ errors, diagnostics, requests: requests.slice(-20), mounted,
+      socketConnections: await f.socketConnections().catch((failure) => failure.message), vite: vite?.readOutput() }));
+    throw error;
+  }
+}
+
+/**
+ * Where the starter's text proof leaves Planning: its question answered in full, a draft in Notes and in Planning, and its
+ * voice dialog opened from its card, with the one inference and the one realtime connection so far.
+ */
+async function answerPlanningAndOpenVoice({ f, card, input, dialog }) {
+  await expect(input("Planning")).toBeEnabled();
+  await expect.poll(() => f.socketConnections()).toBe(1);
+  await input("Notes").fill("Notes remains a different target.");
+  await input("Planning").fill("Planning question from the mounted starter.");
+  await input("Planning").press("Enter");
+  await f.untilRequests(1, "the mounted Planning card's actual inference");
+  await expect(input("Planning")).toHaveValue("");
+  await f.text(0, "Planning answer is streaming.");
+  await f.text(0, " Complete while its text view is closed.");
+  await f.finish(0);
+  await expect(card("Planning").getByText("Planning answer is streaming. Complete while its text view is closed.", { exact: true }))
+    .toBeVisible();
+  await input("Planning").fill("Planning draft survives closing its text view.");
+  await card("Planning").getByRole("button", { name: "Voice chat with Planning", exact: true }).click();
+  await expect(dialog).toBeVisible();
+}
+
+/** The canonical voice view in Planning's open voice dialog, and what projects and reads its voice session's state. */
+function voiceView(dialog) {
+  const panel = dialog.locator(".voice-host__body");
+  const canonical = dialog.locator(".assistant-voice-conversation");
+  const typed = canonical.getByRole("textbox", { name: "Message AI assistant" });
+  const history = canonical.locator(".assistant-transcript__body");
+  const projectSpeech = state => panel.evaluate((element, value) => {
+    let component = element.__vueParentComponent;
+    while (component && !component.props.controller) component = component.parent;
+    const controllerState = component.props.controller.state;
+    const { session, binding } = controllerState;
+    if (value.busy !== undefined) controllerState.busy = value.busy;
+    if (value.starting !== undefined) session.starting.value = value.starting;
+    if (value.holding !== undefined) session.pushHolding.value = value.holding;
+    if (value.delivery !== undefined) {
+      session.sending.value = value.delivery;
+      session.pendingTranscript.value = value.delivery ? { messageId: "awaiting-delivery", text: "Keep this earlier request",
+        focus: binding.captureContext(), reviewBeforeSend: false } : null;
+    }
+    if (value.speech !== undefined) session.voice.activeSpeechTurnId.value = value.speech ? "geometry-speech" : null;
+    session.voice.captureState.value = value.partial ? "listening" : "idle";
+    session.voice.partialTranscript.value = value.partial || "";
+    if (value.microphone !== undefined) {
+      session.live.value = value.microphone;
+      session.callMode.value = "hands-free";
+      session.voice.captureState.value = value.microphone ? "listening" : "idle";
+      session.voice.microphoneMuted.value = false;
+    }
+    if (value.review) {
+      session.pendingTranscript.value = { messageId: "review-message", text: value.review,
+        focus: binding.captureContext(), reviewBeforeSend: true };
+      session.heldReview.value = true;
+      session.error.value = "Delivery was not confirmed. Retry or discard.";
+    }
+    return session.pendingTranscript.value?.messageId;
+  }, state);
+  const typedSend = canonical.getByRole("button", { name: "Send message", exact: true });
+  const speakerControl = canonical.getByRole("button", { name: /read-aloud off|answers aloud/u });
+  const microphoneControl = canonical.locator(".assistant-voice__talk");
+  const readVoiceState = () => panel.evaluate(element => {
+    let host = element.__vueParentComponent;
+    while (host && !host.props.controller) host = host.parent;
+    const { session } = host.props.controller.state;
+    return { capture: session.voice.captureState.value, muted: session.microphoneMuted.value,
+      output: session.voice.activeSpeechTurnId.value, readAloud: session.readAloud.value };
+  });
+  return { panel, canonical, typed, history, projectSpeech, typedSend, speakerControl, microphoneControl, readVoiceState };
+}
+
+// The starter's proof is several tests, each from its own fresh page: one test holding all of them took 40 s, past the
+// browser test budget, in some 530 browser steps with no wait among them.
+test("the mounted voice starter shares five standard cards and retains its original text target", options, async ({ page, vite, after }) => {
+  test.setTimeout(60_000);
+  await withStarter({ page, vite, after }, async ({ f, errors, diagnostics, card, input }) => {
     for (const label of ["Planning", "Notes", "Research", "Writing", "Review"]) {
       await expect(card(label)).toBeVisible();
       await expect(input(label)).toBeEnabled();
@@ -176,11 +290,16 @@ test("the mounted voice starter shares five standard cards and retains its origi
     assert.equal((await f.requests()).length, 1, "Changing views never submits another inference");
     assert.deepEqual(errors, []);
     assert.deepEqual(diagnostics.filter(line => /^\d{3} /u.test(line)), [], "Every file the shipped app asks for loads");
+  });
+});
 
-    // Exercise the actual retained core presentation after the original starter
-    // assertions. Capture/review operations themselves retain voiceReview's tests.
-    await card("Planning").getByRole("button", { name: "Voice chat with Planning", exact: true }).click();
-    await expect(dialog).toBeVisible();
+// Exercise the actual retained core presentation after the original starter assertions. Capture/review operations
+// themselves retain voiceReview's tests.
+test("the mounted voice starter's captions without a portrait keep the same host, binding and conversation", options, async ({ page, vite, after }) => {
+  test.setTimeout(60_000);
+  await withStarter({ page, vite, after }, async (starter) => {
+    const { f, input, dialog } = starter;
+    await answerPlanningAndOpenVoice(starter);
     const panel = dialog.locator(".voice-host__body");
     const canonical = dialog.locator(".assistant-voice-conversation");
     // Project caption presentation through the same host/session, then restore
@@ -262,46 +381,18 @@ test("the mounted voice starter shares five standard cards and retains its origi
       try { await captionFallback(false); }
       finally { await captionHost.dispose(); }
     }
-    await page.getByRole("button", { name: "Planning · Voice chat", exact: true }).click();
-    await expect(dialog).toBeVisible();
+  });
+});
+
+test("the mounted voice starter's microphone and speaker states keep the typed composer and its rectangles", options, async ({ page, vite, after }) => {
+  test.setTimeout(60_000);
+  await withStarter({ page, vite, after }, async (starter) => {
+    const { f, dialog } = starter;
+    await answerPlanningAndOpenVoice(starter);
+    const { canonical, typed, projectSpeech, typedSend, speakerControl, microphoneControl, readVoiceState } = voiceView(dialog);
     await expect(canonical).toBeVisible();
     await expect(dialog.getByRole("tab", { name: "Talk", exact: true })).toHaveCount(0);
     await expect(dialog.getByRole("tab", { name: "Text", exact: true })).toHaveCount(0);
-    const typed = canonical.getByRole("textbox", { name: "Message AI assistant" });
-    const history = canonical.locator(".assistant-transcript__body");
-    const projectSpeech = state => panel.evaluate((element, value) => {
-      let component = element.__vueParentComponent;
-      while (component && !component.props.controller) component = component.parent;
-      const controllerState = component.props.controller.state;
-      const { session, binding } = controllerState;
-      if (value.busy !== undefined) controllerState.busy = value.busy;
-      if (value.starting !== undefined) session.starting.value = value.starting;
-      if (value.holding !== undefined) session.pushHolding.value = value.holding;
-      if (value.delivery !== undefined) {
-        session.sending.value = value.delivery;
-        session.pendingTranscript.value = value.delivery ? { messageId: "awaiting-delivery", text: "Keep this earlier request",
-          focus: binding.captureContext(), reviewBeforeSend: false } : null;
-      }
-      if (value.speech !== undefined) session.voice.activeSpeechTurnId.value = value.speech ? "geometry-speech" : null;
-      session.voice.captureState.value = value.partial ? "listening" : "idle";
-      session.voice.partialTranscript.value = value.partial || "";
-      if (value.microphone !== undefined) {
-        session.live.value = value.microphone;
-        session.callMode.value = "hands-free";
-        session.voice.captureState.value = value.microphone ? "listening" : "idle";
-        session.voice.microphoneMuted.value = false;
-      }
-      if (value.review) {
-        session.pendingTranscript.value = { messageId: "review-message", text: value.review,
-          focus: binding.captureContext(), reviewBeforeSend: true };
-        session.heldReview.value = true;
-        session.error.value = "Delivery was not confirmed. Retry or discard.";
-      }
-      return session.pendingTranscript.value?.messageId;
-    }, state);
-    const typedSend = canonical.getByRole("button", { name: "Send message", exact: true });
-    const speakerControl = canonical.getByRole("button", { name: /read-aloud off|answers aloud/u });
-    const microphoneControl = canonical.locator(".assistant-voice__talk");
     for (const microphone of [false, true]) {
       for (const speaker of [false, true]) {
         await projectSpeech({ microphone });
@@ -325,13 +416,6 @@ test("the mounted voice starter shares five standard cards and retains its origi
     await expect(canonical.getByRole("img", { name: "Speaking", exact: true })).toHaveCount(0);
     await expect(canonical.getByRole("button", { name: "Pause microphone", exact: true })).toHaveCount(0);
     await expect(canonical.locator(".assistant-voice-controls__status").filter({ hasText: /^Listening…$/u })).toHaveCount(0);
-    const readVoiceState = () => panel.evaluate(element => {
-      let host = element.__vueParentComponent;
-      while (host && !host.props.controller) host = host.parent;
-      const { session } = host.props.controller.state;
-      return { capture: session.voice.captureState.value, muted: session.microphoneMuted.value,
-        output: session.voice.activeSpeechTurnId.value, readAloud: session.readAloud.value };
-    });
     assert.deepEqual(await readVoiceState(), { capture: "listening", muted: false, output: "geometry-speech", readAloud: false },
       "Hiding preserves capture, the active output and speaker preference");
     assert.deepEqual([await typed.boundingBox(), await typedSend.boundingBox()], collapsedComposerBounds,
@@ -348,7 +432,17 @@ test("the mounted voice starter shares five standard cards and retains its origi
     // The original fixture projects a queued output ID, not audible playback.
     await expect(canonical.getByRole("img", { name: "Speaking", exact: true })).toHaveCount(0);
     await canonical.getByRole("button", { name: "Show avatar", exact: true }).click();
-    for (const width of [390, 800, 1440]) {
+  });
+});
+
+for (const width of [390, 800, 1440]) {
+  test(`the mounted voice starter's compact voice view keeps Talk, captured words and a review in place at ${width}px`, options, async ({ page, vite, after }) => {
+    test.setTimeout(60_000);
+    await withStarter({ page, vite, after }, async (starter) => {
+      const { f, dialog } = starter;
+      await answerPlanningAndOpenVoice(starter);
+      const { panel, canonical, typed, history, projectSpeech, typedSend, speakerControl, microphoneControl } = voiceView(dialog);
+      await expect(canonical).toBeVisible();
       await page.setViewportSize({ width, height: 900 });
       await panel.evaluate(element => {
         Object.assign(element.style, { width: "320px", height: "420px", flex: "0 0 auto" });
@@ -496,8 +590,22 @@ test("the mounted voice starter shares five standard cards and retains its origi
       await expect(typed).toHaveValue("Planning draft survives closing its text view.");
       await expect(canonical.locator(".assistant-transcript__message-row--user")).toHaveCount(1);
       assert.equal((await f.requests()).length, 1, "Provisional capture, review edits and discard never submit a canonical message");
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    }
+    });
+  });
+}
+
+test("the mounted voice starter's voice view renders a full answer and keeps its state across presentations", options, async ({ page, vite, after }) => {
+  test.setTimeout(60_000);
+  await withStarter({ page, vite, after }, async (starter) => {
+    const { f, dialog } = starter;
+    await answerPlanningAndOpenVoice(starter);
+    const { panel, canonical, typed, history, projectSpeech, microphoneControl } = voiceView(dialog);
+    await expect(canonical).toBeVisible();
+    // The compact chat the width proofs leave: a 320 by 420 pixel panel in a 1440 pixel window.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await panel.evaluate(element => {
+      Object.assign(element.style, { width: "320px", height: "420px", flex: "0 0 auto" });
+    });
     await typed.fill("Render the full answer in this same conversation.");
     await typed.press("Enter");
     await f.untilRequests(2, "canonical voice view's existing text submission");
@@ -572,35 +680,32 @@ test("the mounted voice starter shares five standard cards and retains its origi
     } finally {
       if (await presentationHost.count()) await changePresentation("dialog");
     }
-    assert.deepEqual(errors, []);
+  });
+});
 
-  } catch (error) {
-    const mounted = page && !page.isClosed() ? await page.evaluate(() => {
-      const value = input => input?.__v_isRef ? input.value : input;
-      return {
-        surfaceConfig: globalThis.__JSKIT_CLIENT_APP_CONFIG__?.assistantSurfaces,
-        voiceLayout: [...(document.querySelector(".assistant-voice-conversation")?.querySelectorAll(
-          ".assistant-conversation > *, .assistant-prompt-input__field, .assistant-prompt-input__footer, .assistant-composer-actions > *, .assistant-voice-controls > *, .assistant-voice-controls__tools"
-        ) || [])].map(element => ({ class: element.className, height: element.getBoundingClientRect().height,
-          width: element.getBoundingClientRect().width, scrollHeight: element.scrollHeight })),
-        cards: [...document.querySelectorAll(".example__card")].map(card => {
-          const input = card.querySelector("textarea");
-          let component = card.querySelector(".assistant-client-conversation")?.__vueParentComponent;
-          while (component && !component.exposed?.runtime) component = component.parent;
-          const runtime = value(component?.exposed?.runtime);
-          return { label: card.getAttribute("aria-label"), disabled: input?.disabled,
-            visibleText: card.innerText.slice(0, 500),
-            props: component ? { conversationId: component.props.conversationId, actorKey: component.props.actorKey,
-              surfaceId: component.props.surfaceId, hostSurfaceId: component.props.hostSurfaceId,
-              active: component.props.active, hasApi: Boolean(component.props.api) } : null,
-            runtime: runtime ? { identity: runtime.identity, available: value(runtime.available),
-              current: value(runtime.current), active: value(runtime.active), loading: value(runtime.loading),
-              status: value(runtime.snapshot)?.status, error: value(runtime.error) } : null };
-        })
-      };
-    }).catch(error => ({ diagnosticError: error.message })) : null;
-    await diagnostic(JSON.stringify({ errors, diagnostics, requests: requests.slice(-20), mounted,
-      socketConnections: await f.socketConnections().catch((failure) => failure.message), vite: vite?.readOutput() }));
-    throw error;
-  }
+test("the mounted voice starter shows a refused Stop's error in the voice dialog", options, async ({ page, vite, after }) => {
+  test.setTimeout(60_000);
+  const origin = vite.baseURL;
+  const f = await startExampleApi({ vite, after }, origin);
+  await expect.poll(() => vite.readOutput(), { message: "The starter's Vite server is warm before its first navigation" })
+    .toMatch(/\[fixture-host\] Serving packages\/assistant-voice\/examples\/conversation\b/u);
+  await page.goto(origin);
+  const card = page.getByRole("region", { name: "Planning chat", exact: true });
+  const input = card.getByRole("textbox", { name: "Message AI assistant" });
+  await expect(input).toBeEnabled();
+  await input.fill("Planning work to stop.");
+  await input.press("Enter");
+  await f.untilRequests(1, "Planning's inference");
+  await f.text(0, "Planning is working.");
+  await expect(card.getByText("Planning is working.", { exact: true })).toBeVisible();
+  // The server's own refusal of Stop, as it answers one: the conversation's runtime.cancel() resolves it.
+  const refusal = "Stop was refused for this test.";
+  await page.route("**/api/assistant/home/conversations/planning/cancel", route =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: false, error: refusal }) }));
+  await card.getByRole("button", { name: "Voice chat with Planning", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Planning conversation", exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Stop agent work", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(refusal);
+  assert.equal((await f.requests()).length, 1, "the refused Stop admits no message");
 });

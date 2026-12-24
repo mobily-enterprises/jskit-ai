@@ -374,3 +374,20 @@ test("filterRoutesBySurface keeps optional route params when hoisting a surface 
 
   assert.deepEqual(routes.map((route) => route.path), ["/", "/admin/users/:id?"]);
 });
+
+test("createSurfaceRuntime never takes an Object.prototype key for a surface", () => {
+  const runtime = createSurfaceRuntime({
+    allMode: "all",
+    defaultSurfaceId: "app",
+    surfaces: {
+      app: { id: "app", pagesRoot: "", enabled: true },
+      admin: { id: "admin", pagesRoot: "admin", enabled: true }
+    }
+  });
+
+  for (const key of ["constructor", "__proto__", "toString", "valueOf"]) {
+    assert.equal(runtime.getSurfaceDefinition(key), null, key);
+    assert.equal(runtime.normalizeSurfaceMode(key), "all", key);
+    assert.equal(runtime.isSurfaceEnabled(key), false, key);
+  }
+});

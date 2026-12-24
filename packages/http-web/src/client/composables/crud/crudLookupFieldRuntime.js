@@ -1,3 +1,4 @@
+import { computed, ref } from "vue";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import {
   normalizeCrudLookupApiPath,
@@ -10,6 +11,7 @@ import { useList } from "../records/useList.js";
 import { resolveLookupItemLabel } from "./crudLookupFieldLabelSupport.js";
 import { inferCrudLookupJsonApiTransport } from "./crudJsonApiTransportSupport.js";
 import { asPlainObject } from "../support/scopeHelpers.js";
+import { resolveQueryParamsInput } from "../support/listQueryParamSupport.js";
 import { normalizeLookupRequestQueryParamsMap } from "../internal/crudListFilterLookupSupport.js";
 import { useJskitText } from "../../i18n.js";
 
@@ -30,7 +32,20 @@ function normalizeLookupValue(value) {
   return String(value);
 }
 
-function createSelectedLookupItem(selectedValue, selectedRecord = {}, entry = {}) {
+function createLookupItem(item = {}, entry = {}) {
+  const sourceRecord = asPlainObject(item);
+  const value = normalizeLookupValue(sourceRecord[entry.valueKey]);
+  const label = resolveLookupItemLabel(item, entry.labelKey) || value;
+  return {
+    value,
+    label: String(label ?? ""),
+    record: sourceRecord
+  };
+}
+
+// The selected value and, when the record carries its hydrated lookup, that lookup's label. Without a label the only
+// title would be the raw id, so the label stays empty and the caller reads the record by id.
+function resolveSelectedLookup(selectedValue, selectedRecord = {}, entry = {}) {
   if (selectedValue == null || selectedValue === "") {
     return null;
   }
@@ -46,16 +61,9 @@ function createSelectedLookupItem(selectedValue, selectedRecord = {}, entry = {}
     return null;
   }
 
-  // Without a hydrated label the only title would be the raw id; leave the
-  // selected value unlisted so the field shows its loading or unavailable state.
-  const label = resolveLookupItemLabel(hydratedLookup, entry.labelKey);
-  if (!label) {
-    return null;
-  }
-
   return {
     value,
-    label,
+    label: resolveLookupItemLabel(hydratedLookup, entry.labelKey),
     record: hydratedLookup
   };
 }
@@ -104,16 +112,27 @@ function createCrudLookupFieldRuntime({
       namespace,
       apiPath
     });
-    const valueKey = normalizeText(rawRelation.valueKey);
+    // A relation without valueKey keys its records by id, as every other lookup reader does.
+    const valueKey = normalizeText(rawRelation.valueKey) || "id";
     const labelKey = normalizeText(rawRelation.labelKey);
     const relationLookupContainerKey = normalizeCrudLookupContainerKey(rawRelation.containerKey, {
       defaultValue: defaultLookupContainerKey,
       context: `createCrudLookupFieldRuntime formFields["${key}"].relation.containerKey`
     });
     const relationSurfaceId = normalizeSurfaceId(rawRelation.surfaceId);
-    if (!valueKey) {
-      continue;
-    }
+    const fieldRequestQueryParams = Object.hasOwn(normalizedRequestQueryParams, key)
+      ? normalizedRequestQueryParams[key]
+      : null;
+    const fieldPlacementSource = normalizedPlacementSourcePrefix
+      ? `${normalizedPlacementSourcePrefix}.${key}`
+      : `lookup.${key}`;
+    const fieldQueryKeyFactory = (part) => (surfaceId = "", scopeParamValue = "") => [
+      ...normalizedQueryKeyPrefix,
+      key,
+      ...(part ? [part] : []),
+      String(surfaceId || ""),
+      String(scopeParamValue || "")
+    ];
 
     // A lookup field shows no load error of its own, so a network failure of its options shows as the shell's
     // request recovery banner.
@@ -122,22 +141,13 @@ function createCrudLookupFieldRuntime({
       apiSuffix: apiPath,
       requestRecovery: true,
       ...(transport ? { transport } : {}),
-      queryKeyFactory: (surfaceId = "", scopeParamValue = "") => [
-        ...normalizedQueryKeyPrefix,
-        key,
-        String(surfaceId || ""),
-        String(scopeParamValue || "")
-      ],
+      queryKeyFactory: fieldQueryKeyFactory(""),
       search: {
         enabled: true,
         queryParam: "q"
       },
-      ...(Object.hasOwn(normalizedRequestQueryParams, key)
-        ? { requestQueryParams: normalizedRequestQueryParams[key] }
-        : {}),
-      placementSource: normalizedPlacementSourcePrefix
-        ? `${normalizedPlacementSourcePrefix}.${key}`
-        : `lookup.${key}`,
+      ...(fieldRequestQueryParams ? { requestQueryParams: fieldRequestQueryParams } : {}),
+      placementSource: fieldPlacementSource,
       fallbackLoadError: t("jskit.http.crud.lookup.optionsLoadFailed", { path: apiPath }),
       recordIdParam: normalizedRecordIdParam,
       recordIdSelector: (item = {}) => item[valueKey],
@@ -145,13 +155,40 @@ function createCrudLookupFieldRuntime({
       editUrlTemplate: ""
     });
 
-    runtimes.set(key, Object.freeze({
+    // The options are one page. A selected value past it, with no hydrated label, is read by id so the field shows
+    // its label; only an id the server does not return stays unlisted (the field's "Unavailable option"). The list
+    // filters by `id`, so a relation keyed by another field has no such read.
+    const unlabeledSelectedValue = ref("");
+    const selectedRuntime = valueKey === "id"
+      ? useList({
+          ...(relationSurfaceId ? { surfaceId: relationSurfaceId } : {}),
+          apiSuffix: apiPath,
+          requestRecovery: true,
+          ...(transport ? { transport } : {}),
+          readEnabled: computed(() => Boolean(unlabeledSelectedValue.value)),
+          queryKeyFactory: fieldQueryKeyFactory("__selected__"),
+          requestQueryParams: (context) => ({
+            ...resolveQueryParamsInput(fieldRequestQueryParams, context),
+            id: [unlabeledSelectedValue.value]
+          }),
+          placementSource: `${fieldPlacementSource}.selected`,
+          fallbackLoadError: t("jskit.http.crud.lookup.optionsLoadFailed", { path: apiPath }),
+          recordIdParam: normalizedRecordIdParam,
+          recordIdSelector: (item = {}) => item.id,
+          viewUrlTemplate: "",
+          editUrlTemplate: ""
+        })
+      : null;
+
+    runtimes.set(key, {
       runtime,
+      selectedRuntime,
+      unlabeledSelectedValue,
       fieldKey: key,
       lookupContainerKey: relationLookupContainerKey,
       valueKey,
       labelKey
-    }));
+    });
   }
 
   function resolveLookupItems(fieldKey = "", options = {}) {
@@ -161,28 +198,26 @@ function createCrudLookupFieldRuntime({
       return [];
     }
 
-    const items = (Array.isArray(entry.runtime.items) ? entry.runtime.items : []).map((item = {}) => {
-      const sourceRecord = asPlainObject(item);
-      const value = normalizeLookupValue(sourceRecord[entry.valueKey]);
-      const resolvedLabel = resolveLookupItemLabel(item, entry.labelKey);
-      const label = resolvedLabel || value;
-      return {
-        value,
-        label: String(label ?? ""),
-        record: sourceRecord
-      };
-    });
+    const items = (Array.isArray(entry.runtime.items) ? entry.runtime.items : [])
+      .map((item) => createLookupItem(item, entry));
 
-    const selectedItem = createSelectedLookupItem(
-      options.selectedValue,
-      options.selectedRecord,
-      entry
-    );
-    if (!selectedItem) {
+    const selected = resolveSelectedLookup(options.selectedValue, options.selectedRecord, entry);
+    if (!selected || items.some((item) => item.value === selected.value)) {
+      return items;
+    }
+    if (selected.label) {
+      return [selected, ...items];
+    }
+    if (!entry.selectedRuntime) {
       return items;
     }
 
-    return items.some((item) => item.value === selectedItem.value) ? items : [selectedItem, ...items];
+    if (entry.unlabeledSelectedValue.value !== selected.value) {
+      entry.unlabeledSelectedValue.value = selected.value;
+    }
+    const readRecord = (Array.isArray(entry.selectedRuntime.items) ? entry.selectedRuntime.items : [])
+      .find((item) => normalizeLookupValue(asPlainObject(item).id) === selected.value);
+    return readRecord ? [createLookupItem(readRecord, entry), ...items] : items;
   }
 
   function resolveLookupLoading(fieldKey = "") {
@@ -192,7 +227,11 @@ function createCrudLookupFieldRuntime({
       return false;
     }
 
-    return Boolean(entry.runtime.isInitialLoading || entry.runtime.isFetching);
+    // The by-id read of a selected value past the options page counts too, so the field does not call that record
+    // "Unavailable option" before the read answers.
+    const selectedReadLoading = Boolean(entry.unlabeledSelectedValue.value) &&
+      Boolean(entry.selectedRuntime?.isInitialLoading || entry.selectedRuntime?.isFetching);
+    return Boolean(entry.runtime.isInitialLoading || entry.runtime.isFetching || selectedReadLoading);
   }
 
   function resolveLookupSearch(fieldKey = "") {

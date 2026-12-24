@@ -27,7 +27,9 @@
         "duplicateValue": "Another record already holds this value."
       },
       "http": {
-        "rateLimited": "Too many requests. Try again in {count} second. | Too many requests. Try again in {count} seconds."
+        "rateLimited": "Too many requests. Try again in {count} second. | Too many requests. Try again in {count} seconds.",
+        "rateLimitedMinutes": "Too many requests. Try again in {count} minute. | Too many requests. Try again in {count} minutes.",
+        "rateLimitedHours": "Too many requests. Try again in {count} hour. | Too many requests. Try again in {count} hours."
       },
       "validation": {
         "required": "must have required property '{missingProperty}'",

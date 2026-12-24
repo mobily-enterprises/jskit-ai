@@ -17,6 +17,7 @@
         },
         "password": {
           "tooShort": "Password must be at least {min} characters.",
+          "tooLong": "Password must be at most {max} characters.",
           "currentInvalid": "Current password is invalid.",
           "changed": "Password updated."
         },

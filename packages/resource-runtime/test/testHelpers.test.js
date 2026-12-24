@@ -441,14 +441,37 @@ test("startTestFeatures() refuses two table owners that require each other's own
 
 // A feature under test waits on the same open transactions as in a server: the runtime's horizon scope comes from
 // runtime.env's DB_CHANGE_HORIZON, as ResourceRuntimeProvider reads it, so a value it refuses there is refused here.
+// Only PostgreSQL reads a horizon, so the scope a started runtime's handles read with shows on a pg run: the "database"
+// scope reads the other databases' open transactions from pg_locks first, the "server" scope does not.
 test("startTestFeatures() reads the horizon scope from runtime.env's DB_CHANGE_HORIZON, as a server does", async (t) => {
   const knex = await testKnex(t);
   await assert.rejects(
     startTestFeatures({ knex, features: [], inputs: { "runtime.env": { DB_CHANGE_HORIZON: "everything" } } }),
     /DB_CHANGE_HORIZON must be server or database; it is "everything"/u
   );
-  for (const env of [{ DB_CHANGE_HORIZON: "database" }, {}]) {
-    const { stop } = await startTestFeatures({ knex, features: [], inputs: { "runtime.env": env } });
-    await stop();
+  const horizons = defineTableResource({
+    name: "horizons",
+    tableName: "horizons",
+    ownership: "public",
+    schema: { label: { type: "string", nullable: true } }
+  });
+  for (const [env, scope] of [[{ DB_CHANGE_HORIZON: "database" }, "database"], [{}, "server"]]) {
+    const { resources, stop } = await startTestFeatures({ knex, features: [], inputs: { "runtime.env": env } });
+    try {
+      if (knex.client.config.client === "pg") {
+        const handle = (await resources.own("horizons.feature", [horizons])).horizons;
+        const sent = [];
+        const record = ({ sql }) => sent.push(sql);
+        knex.on("query", record);
+        try {
+          await handle.changeHorizon({ context: {} });
+        } finally {
+          knex.off("query", record);
+        }
+        assert.equal(sent.some((sql) => /pg_locks/u.test(sql)), scope === "database", `the ${scope} scope, from ${JSON.stringify(env)}`);
+      }
+    } finally {
+      await stop();
+    }
   }
 });

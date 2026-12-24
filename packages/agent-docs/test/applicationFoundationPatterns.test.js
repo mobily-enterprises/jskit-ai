@@ -447,18 +447,27 @@ test("shell foundation reuses the shell-web application shell and the minimal fo
     assert.ok(minimalSource.equals(expectedSource), `expected-existing ${relativePath} drifted from minimal-foundation.`);
   }
 
-  const foundationSpecificFiles = new Set([
-    "package.json",
-    path.join("packages", "main", "package.json"),
-    path.join("tests", "e2e", "base-shell.spec.ts")
-  ]);
-  for (const relativePath of await relativeFiles(minimalRoot)) {
+  // The files PATTERN.md names as the shell foundation's own, the only ones neither owner holds byte for byte.
+  const document = await readFile(path.join(PATTERNS_ROOT, "shell-foundation", "PATTERN.md"), "utf8");
+  const ownSection = document.split("The shell foundation's own files")[1]?.split("\n\n")[1] ?? "";
+  const foundationSpecificFiles = new Set([...ownSection.matchAll(/^- `example\/([^`]+)`/gmu)]
+    .map((match) => match[1].split("/").join(path.sep)));
+  assert.ok(foundationSpecificFiles.size > 0, "PATTERN.md lists the shell foundation's own files.");
+  for (const relativePath of foundationSpecificFiles) {
+    assert.ok(shellFiles.has(relativePath), `PATTERN.md names ${relativePath}, which shell-foundation does not have.`);
+  }
+  const minimalFiles = new Set(await relativeFiles(minimalRoot));
+  for (const relativePath of minimalFiles) {
     if (foundationSpecificFiles.has(relativePath) || applicationShellFiles.includes(relativePath)) {
       continue;
     }
     assert.ok(shellFiles.has(relativePath), `shell-foundation is missing ${relativePath}.`);
     const [shellSource, minimalSource] = await readPair(shellRoot, minimalRoot, relativePath);
     assert.ok(shellSource.equals(minimalSource), `${relativePath} drifted from minimal-foundation.`);
+  }
+  for (const relativePath of shellFiles) {
+    assert.ok(foundationSpecificFiles.has(relativePath) || applicationShellFiles.includes(relativePath) || minimalFiles.has(relativePath),
+      `${relativePath} belongs to neither shell-web's application shell nor minimal-foundation; PATTERN.md must name it as the shell foundation's own.`);
   }
 });
 

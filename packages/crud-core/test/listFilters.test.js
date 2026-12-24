@@ -483,10 +483,10 @@ test("createCrudListFilters discard validator returns canonical partial values d
   assert.equal(transportSchema.properties.status.anyOf[0].minLength, 0);
   assert.equal(transportSchema.properties.supplierContactId.anyOf[0].anyOf[0].minLength, 0);
   assert.deepEqual(validator.schema.patch({
-    arrivalDate: "bad-date..2026-04-30",
+    arrivalDate: "..2026-04-30",
     status: ["active", "unexpected"],
     supplierContactId: ["7", "bad"],
-    weight: "bad..18"
+    weight: "..18"
   }), {
     validatedObject: {
       arrivalDate: {
@@ -497,6 +497,17 @@ test("createCrudListFilters discard validator returns canonical partial values d
       weight: {
         max: 18
       }
+    },
+    errors: {}
+  });
+  // Only an empty bound is an open end: a range with a given but invalid bound is dropped whole.
+  assert.deepEqual(validator.schema.patch({
+    arrivalDate: "bad-date..2026-04-30",
+    weight: "bad..18"
+  }), {
+    validatedObject: {
+      arrivalDate: null,
+      weight: null
     },
     errors: {}
   });
@@ -741,4 +752,50 @@ test("createCrudListFilters exposes no default query validator alias", () => {
   assert.equal(runtime.query, undefined);
   assert.equal(Object.hasOwn(runtime, "normalize"), false);
   assert.equal(runtime.normalize, undefined);
+});
+
+test("a custom filter apply sees only its own value, through applyQuery and through json-rest-api alike", () => {
+  const seen = [];
+  const runtime = createCrudListFilters(
+    {
+      status: { type: "enum", label: "Status", options: [{ value: "open", label: "Open" }] },
+      owner: { type: "recordId", label: "Owner" }
+    },
+    {
+      apply: {
+        status(queryBuilder, value, { filter, filters }) {
+          seen.push([filter.key, value, { ...filters }]);
+          assert.throws(() => filters.owner, /apply "status" receives only its own filter value.*"owner"/u);
+          queryBuilder.where("status", value);
+        }
+      }
+    }
+  );
+
+  runtime.applyQuery(createQueryDouble().query, { status: "open", owner: "4" });
+  runtime.jsonRestSearchSchema.status.applyFilter(createQueryDouble().query, "open", {});
+
+  assert.deepEqual(seen, [
+    ["status", "open", { status: "open" }],
+    ["status", "open", { status: "open" }]
+  ]);
+});
+
+test("a custom filter apply can serialize or await its own filters", () => {
+  const seen = [];
+  const runtime = createCrudListFilters(
+    { status: { type: "enum", label: "Status", options: [{ value: "open", label: "Open" }] } },
+    {
+      apply: {
+        status(queryBuilder, value, { filters }) {
+          seen.push(JSON.stringify(filters), filters.then);
+          queryBuilder.where("status", value);
+        }
+      }
+    }
+  );
+
+  runtime.applyQuery(createQueryDouble().query, { status: "open" });
+
+  assert.deepEqual(seen, ['{"status":"open"}', undefined]);
 });

@@ -93,6 +93,7 @@ Local functions
 - `compareVersions(left, right)`
 - `assertNoNewerVersions(records, inspection)`
 - `lockfileNeedsUpdate(records, repoRoot)`
+- `closeUnreleasedChangelog(dir, version, date)`
 - `runPrepareCommand(source, config)`
 - `stagedPath(relative)`
 - `withoutIgnored(repoRoot, files)`
@@ -104,6 +105,7 @@ Local functions
 - `assertTrustedRepository(records, repoRoot, env = process.env)`
 - `requestJson(url, init)`
 - `assertTrustedPublishers(names, registry, env = process.env)`
+- `ciRunsVerdict(response)`
 - `assertCiGreen(repoRoot, { override = "" } = {})`
 - `git(repoRoot, args)`
 - `commitAll(repoRoot, message)`

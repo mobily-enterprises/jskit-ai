@@ -5,6 +5,7 @@ import {
   defineApiContract
 } from "@jskit-ai/resource-core/shared/apiContract";
 import { ASSISTANT_ATTACHMENT_ID_MAX_LENGTH, ASSISTANT_ATTACHMENT_MAX_ITEMS } from "./conversation/attachments.js";
+import { ASSISTANT_CONVERSATION_STATUSES } from "./support/conversationStatus.js";
 
 const MAX_INPUT_CHARS = 8000;
 const MAX_PAGE_SIZE = 200;
@@ -83,11 +84,11 @@ const conversationsListQuerySchema = createSchema({
     min: 1,
     max: MAX_PAGE_SIZE
   },
+  // A filter outside the conversation statuses is refused: the list never drops it and lists everything.
   status: {
     type: "string",
     required: false,
-    minLength: 1,
-    maxLength: 32
+    enum: [...ASSISTANT_CONVERSATION_STATUSES]
   }
 });
 

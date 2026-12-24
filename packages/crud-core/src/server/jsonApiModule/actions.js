@@ -459,7 +459,8 @@ function createCrudJsonApiActions({
     {
       operation: "delete",
       kind: "command",
-      events: [mutationEvent("deleted", ({ input }) => input.recordId)],
+      // A delete that found no record (null) announces nothing.
+      events: [mutationEvent("deleted", ({ input, result }) => (result === null ? null : input.recordId))],
       execute: (input, context) => executeOperation("delete", input, context, deleteDocument)
     }
   ];

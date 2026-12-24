@@ -330,8 +330,10 @@ resolved ids goes, and the read is one statement however many rows match,
 where the id list grew with the matches.
 
 A table keyed by a `uuid` or `string` primary key takes its ids as text; an
-`owns` entry's `normalizeId` is only for an id written some other way, and the
-table's CRUD contract then says what those ids look like with its `recordId`
+`owns` entry's `normalizeId` is only for an id written some other way. The
+table's CRUD contract says what its ids look like with its `recordId` in both
+cases, since a contract does not read the table's key type and otherwise
+takes only positive integers
 ([CRUD operations](crud-operations.md#author-the-resource-normally)).
 
 A handle finds every row by one `id`. A table whose rows another key
@@ -1991,8 +1993,10 @@ test("allocation stays in its workspace", () => expectScoped({ environment: proc
 test("allocation is flat", () => expectFlatQueries({ environment: process.env, knex, seed: seedInvoices, run: (seeded) => billing.allocate(inputFor(seeded), seeded.options) }));
 ```
 
-`expectFlatQueries` (from `@jskit-ai/resource-runtime/test`) seeds each size,
-counts the statements the path sends, and fails when a larger size sends more,
+`expectFlatQueries` (from `@jskit-ai/resource-runtime/test`) takes its growing
+row counts from `sizes` (`[10, 200]` when absent; end them at the path's
+realistic count), calls `seed(size)` to build that many rows for each, runs
+`run(seeded, size)`, counts the statements the path sends, and fails when a larger size sends more,
 with the counts and the statements repeated most; the later chunks a many-row
 write reports, and the statements of each later page `queryPages()` reads, are
 allowed. It counts only the path's own statements, those
@@ -2134,7 +2138,7 @@ server code is server code. Neither `eslint-disable`, an inline
 | --- | --- | --- |
 | `jskit/no-direct-knex` | a table reached by name with Knex, a `.knex` read or `knex` destructured, a transaction opened by hand | [The resource is the only door](#the-resource-is-the-only-door) |
 | `jskit/no-transaction-reader` | `options.trx`, `trx \|\| knex`, a `trx = knex` default, `trx` destructured from options, any key but `context` and `trx` read from the `txOptions` work receives; a read an `if` tests before throwing points to `joinOnly` or `outermost` | [Transactions](#transactions) |
-| `jskit/no-hand-scope` | a hand-written `where` on `workspace_id` or `workspaceId` | [Layer 1: the table resource](#layer-1-the-table-resource) |
+| `jskit/no-hand-scope` | a hand-written `where` on `workspace_id` (or `<table>.workspace_id`) | [Layer 1: the table resource](#layer-1-the-table-resource) |
 | `jskit/sql-literal` | raw SQL built from strings or templates instead of one literal with bindings | [Layer 5: reports the resource cannot express](#layer-5-reports-the-resource-cannot-express) |
 | `jskit/no-hand-context` | a system context made with `createSystemContext` or `declareSystemScope`, a context's `scopeValues` written by hand | [Background work](#background-work) |
 | `jskit/knex-reason` | a `scopedQuery()` report outside a named repository method under `// Knex: <kind> - <reason>` | [Layer 5: reports the resource cannot express](#layer-5-reports-the-resource-cannot-express) |

@@ -1,7 +1,7 @@
-// A waiting registration's 6-digit confirmation code and the browser that made it: the hash of the code its email
-// carries (code_hash), the code's wrong guesses (code_failures, dead at five), and the hash of the pending-registration
-// handle given to the browser that registered (handle_hash), which a code is typed with. A registration from before
-// has "" for both hashes, so it confirms only by its link.
+// A waiting registration's 8-character confirmation code (letters and digits) and the browser that made it: the hash
+// of the code its email carries (code_hash), the code's wrong guesses (code_failures, dead at five), and the hash of
+// the pending-registration handle given to the browser that registered (handle_hash), which a code is typed with. A
+// registration from before has "" for both hashes, so it confirms only by its link.
 const REGISTRATIONS_TABLE = "auth_local_registrations";
 const HASH_MAX_LENGTH = 128;
 

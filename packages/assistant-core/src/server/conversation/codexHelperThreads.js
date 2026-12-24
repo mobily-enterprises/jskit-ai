@@ -90,6 +90,8 @@ export function createCodexHelperThreadLifecycle({
   const codexAppServerHelperThreadMutations = new Map();
   const codexAppServerHelperTurnStarts = new Map();
   const codexAppServerHelperThreadRestores = new Map();
+  // Each project runtime root's helper thread ids, at the ledger revision they were read at.
+  const codexAppServerHelperThreadIds = new Map();
 
   async function withCodexAppServerHelperProjectOperation(
     projectRuntimeRoot = "",
@@ -596,10 +598,30 @@ export function createCodexHelperThreadLifecycle({
     );
   }
 
+  // An ordinary conversation never resumes a thread a helper record owns. The
+  // project's helper thread ids are read from its ledger once, and again only
+  // when the ledger directory's revision moves (another server's writes move it
+  // too). A ledger that cannot be read in full refuses: any record it could not
+  // read may own the thread.
   async function assertCodexAppServerOrdinaryThreadAvailable(projectRuntimeRoot, threadId) {
-    const ledger = codexAppServerHelperThreadLedger(projectRuntimeRoot);
-    const { records } = await ledger.readAll();
-    if (records.some((record) => record.threadId === threadId)) {
+    const key = normalizeText(projectRuntimeRoot);
+    const ledger = codexAppServerHelperThreadLedger(key);
+    const revision = await ledger.revision();
+    let known = codexAppServerHelperThreadIds.get(key);
+    if (!revision || known?.revision !== revision) {
+      const { failures, records } = await ledger.readAll();
+      if (failures.length > 0) {
+        codexAppServerHelperThreadIds.delete(key);
+        throw codexAppServerHelperOwnershipError(
+          `${applicationName} cannot open an assistant conversation while its low-cost assistant thread ownership cannot be read.`,
+          { failed: failures, threadId: normalizeText(threadId) }
+        );
+      }
+      known = { revision, threadIds: new Set(records.map((record) => record.threadId)) };
+      if (revision && revision === await ledger.revision()) codexAppServerHelperThreadIds.set(key, known);
+      else codexAppServerHelperThreadIds.delete(key);
+    }
+    if (known.threadIds.has(threadId)) {
       throw codexAppServerHelperThreadUnavailableError(threadId);
     }
   }

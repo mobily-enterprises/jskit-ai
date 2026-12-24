@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { validateOperationSection } from "@jskit-ai/http-runtime/shared/validators/operationValidation";
 import { resolveSchemaTransportSchemaDefinition } from "@jskit-ai/kernel/shared/validators";
 import { assistantContract } from "../src/shared/assistantResource.js";
+import { ASSISTANT_CONVERSATION_STATUSES } from "../src/shared/support/conversationStatus.js";
 
-test("assistant output schemas accept normalized paginated payloads", () => {
+test("assistant output schemas accept normalized paginated payloads", async () => {
   const conversationsListSchema = resolveSchemaTransportSchemaDefinition(
     assistantContract.operations.conversationsList.output,
     {
@@ -48,7 +49,33 @@ test("assistant output schemas accept normalized paginated payloads", () => {
   assert.equal(conversationsListSchema.properties.items.type, "array");
   assert.equal(conversationMessagesSchema.type, "object");
   assert.equal(conversationMessagesSchema.properties.entries.type, "array");
-  assert.equal(messagesPayload.conversation.provider, "openai");
+  const read = await validateOperationSection({ operation: assistantContract.operations.conversationMessagesList,
+    section: "output", value: messagesPayload });
+  assert.equal(read.ok, true, JSON.stringify(read.fieldErrors));
+  assert.deepEqual(read.value.entries, []);
+  assert.equal(read.value.conversation.provider, "openai");
+  const { metadata: _metadata, ...item } = messagesPayload.conversation;
+  const page = await validateOperationSection({ operation: assistantContract.operations.conversationsList,
+    section: "output", value: { items: [item], nextCursor: null } });
+  assert.equal(page.ok, true, JSON.stringify(page.fieldErrors));
+  assert.equal(page.value.items[0].id, "1");
+  assert.equal(page.value.nextCursor, null);
+});
+
+// A status filter outside the conversation statuses is refused, never dropped so that every conversation is listed.
+test("a conversations list query accepts each conversation status and refuses any other", async () => {
+  const query = value => validateOperationSection({ operation: assistantContract.operations.conversationsList, section: "query", value });
+  for (const status of ASSISTANT_CONVERSATION_STATUSES) {
+    const accepted = await query({ status });
+    assert.equal(accepted.ok, true, `${status}: ${JSON.stringify(accepted.fieldErrors)}`);
+    assert.equal(accepted.value.status, status);
+  }
+  assert.equal((await query({})).ok, true, "The filter stays optional");
+  for (const status of ["archived", "complete"]) {
+    const refused = await query({ status });
+    assert.equal(refused.ok, false, status);
+    assert.ok(Object.hasOwn(refused.fieldErrors, "status"), `${status}: ${JSON.stringify(refused.fieldErrors)}`);
+  }
 });
 
 test("assistant conversation message params accept numeric path strings", async () => {

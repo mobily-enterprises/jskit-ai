@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -421,6 +421,31 @@ async function publicationFixture(t, publisher = "file-linked") {
         } else await copyFile(packed[index].file, file);
         await register(record, version, file);
       }
+    },
+    // Moves origin to a folder whose path has GitHub's URL shape (<directory>/github.com/<repository>.git), so a
+    // maintainer's publish reads the commit's CI, and puts a stand-in `gh` first on PATH. It answers the repository's
+    // workflows with `{ total_count: workflows }` and its runs with `runs` (the API's response), and logs each call's
+    // arguments: ghCalls().
+    async githubOrigin(repository, { workflows = 2, runs = { total_count: 0, workflow_runs: [] } } = {}) {
+      const origin = path.join(directory, "github.com", `${repository}.git`);
+      await mkdir(path.dirname(origin), { recursive: true });
+      await rename(path.join(directory, "origin.git"), origin);
+      git("remote", "set-url", "origin", origin);
+      await writeFile(path.join(tools, "gh"), `#!${process.execPath}
+const fs=require('node:fs');
+const args=process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(path.join(directory, "gh.jsonl"))},JSON.stringify(args)+'\\n');
+if(args[0]!=='api'){console.error('unknown gh call');process.exit(1);}
+if(args[1]===${JSON.stringify(`repos/${repository}/actions/workflows`)})console.log(JSON.stringify({total_count:${Number(workflows)}}));
+else if(args[1].startsWith(${JSON.stringify(`repos/${repository}/actions/runs?`)}))console.log(${JSON.stringify(JSON.stringify(runs))});
+else{console.error('gh: Not Found (HTTP 404)');process.exit(1);}
+`, { mode: 0o755 });
+      return origin;
+    },
+    async ghCalls() {
+      const file = path.join(directory, "gh.jsonl");
+      if (!existsSync(file)) return [];
+      return (await readFile(file, "utf8")).trim().split("\n").map(line => JSON.parse(line));
     },
     async calls() {
       if (!existsSync(log)) return [];

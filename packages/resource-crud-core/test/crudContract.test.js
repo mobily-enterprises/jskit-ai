@@ -60,7 +60,7 @@ test("a CRUD contract offers the operations it names, once each", () => {
   assert.throws(() => contactsCrud({ operations: "list" }), /operations must be an array of CRUD operation names/u);
 });
 
-test("the namespace defaults to the resource's name and can be given", () => {
+test("a named namespace sets the realtime event and apiAccess is passed through", () => {
   assert.equal(contactsCrud({ namespace: "address-book" }).namespace, "address-book");
   assert.deepEqual(contactsCrud({ namespace: "address-book" }).operations.list.realtime?.events, ["address_book.record.changed"]);
   assert.equal(contactsCrud().apiAccess, undefined);

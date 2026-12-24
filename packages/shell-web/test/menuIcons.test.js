@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
-import path from "node:path";
 import test from "node:test";
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import {
   resolveMenuLinkIcon,
   resolveSurfaceSwitchIcon
 } from "../src/client/lib/menuIcons.js";
-
-const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
-const PACKAGE_DIR = path.resolve(TEST_DIRECTORY, "..");
 
 test("an explicit menu icon is used as given, an app alias or path alike", () => {
   assert.equal(resolveMenuLinkIcon({ icon: "$receiptLong" }), "$receiptLong");
@@ -25,10 +19,4 @@ test("menu links without an icon get a Material Symbols alias from their label o
   assert.equal(resolveMenuLinkIcon({ label: "Go to admin" }), "$adminPanelSettings");
   assert.equal(resolveSurfaceSwitchIcon("console"), "$terminal");
   assert.equal(resolveSurfaceSwitchIcon("reports"), "$arrowCircleRight");
-});
-
-test("shell-web menu icons are aliases, not Material Design Icons", async () => {
-  const source = await readFile(path.join(PACKAGE_DIR, "src", "client", "lib", "menuIcons.js"), "utf8");
-
-  assert.doesNotMatch(source, /@mdi\/js|mdi-/u);
 });

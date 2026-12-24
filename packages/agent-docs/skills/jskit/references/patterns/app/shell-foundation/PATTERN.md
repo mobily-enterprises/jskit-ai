@@ -111,7 +111,17 @@ authentication surface pattern, not the shell foundation.
 
 The shell files are the `shell/application-shell` pattern's example from
 `@jskit-ai/shell-web`, and the remaining files are the minimal foundation's,
-byte for byte. Change those owners first and keep the copies identical.
+byte for byte, except the shell foundation's own files below. Change those
+owners first and keep the copies identical.
+
+The shell foundation's own files, which differ from the minimal foundation's
+or exist in neither owner, so they are edited here:
+
+- `example/package.json`
+- `example/packages/main/package.json`
+- `example/packages/main/src/client/index.js`
+- `example/packages/main/src/client/providers/MainClientProvider.js`
+- `example/tests/e2e/base-shell.spec.ts`
 
 Read these together before adapting the shell:
 

@@ -114,6 +114,10 @@ async function readStream(response, controller, admission) {
         if (disposed) continue;
         if (event.type === "accepted") { accepted.value = true; admission.resolve({ ok: true }); }
         if (event.type === "snapshot") turns.value = event.turns;
+        if (event.type === "turn") {
+          const index = turns.value.findIndex(entry => entry.turnId === event.turn.turnId);
+          turns.value = index < 0 ? [...turns.value, event.turn] : turns.value.with(index, event.turn);
+        }
         if (event.type === "error") {
           if (accepted.value) error.value = event.message;
           else admission.reject(new Error(event.message));

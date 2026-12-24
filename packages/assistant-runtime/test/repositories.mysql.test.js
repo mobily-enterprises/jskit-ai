@@ -77,6 +77,24 @@ test("the config repository keeps one record per surface and scope", async () =>
   assert.equal((await knex("assistant_config").where({ target_surface_id: "home" })).length, 2, "saving again updates, one row per scope");
 });
 
+test("two first saves of one scope at once both succeed and leave one row with one of their prompts", async () => {
+  requireTestDatabase(process.env);
+  const repository = store.config;
+  const prompts = ["First admin's prompt", "Second admin's prompt"];
+  const saved = await Promise.all(prompts.map(systemPrompt =>
+    repository.upsertByScope({ targetSurfaceId: "race", workspaceId: 11, patch: { systemPrompt } })));
+  assert.deepEqual(saved.map(record => record.settings.systemPrompt), prompts, "each save answers its own prompt");
+  assert.equal((await knex("assistant_config").where({ target_surface_id: "race" })).length, 1, "one row for the scope");
+  assert.ok(prompts.includes((await repository.findByScope({ targetSurfaceId: "race", workspaceId: 11 })).settings.systemPrompt));
+  const [onlyEmpty] = await Promise.all([
+    repository.upsertByScope({ targetSurfaceId: "race", patch: {} }),
+    repository.upsertByScope({ targetSurfaceId: "race", patch: { systemPrompt: "Global race" } })
+  ]);
+  assert.ok(["", "Global race"].includes(onlyEmpty.settings.systemPrompt), "a save without a prompt keeps whichever row won");
+  assert.equal((await repository.findByScope({ targetSurfaceId: "race" })).settings.systemPrompt, "Global race",
+    "a save without a prompt never clears the one saved beside it");
+});
+
 test("the config repository joins a caller's transaction and rolls back with it", async () => {
   requireTestDatabase(process.env);
   const repository = store.config;
@@ -353,7 +371,7 @@ test("messages are listed and counted in seq order within a conversation and wor
   assert.equal(await messages.countByConversationScope(crowd.id), 520);
 });
 
-test("findNewestAssistantByUserId answers the newest assistant message in any of one user's conversations, in two reads", async () => {
+test("findNewestAssistantByUserId answers the newest assistant message in any of one user's conversations, in one read", async () => {
   requireTestDatabase(process.env);
   const conversations = store.conversations;
   const messages = store.messages;
@@ -381,11 +399,35 @@ test("findNewestAssistantByUserId answers the newest assistant message in any of
   }
   // The same createdAt: the higher id is newer.
   assert.deepEqual(newest, toolCall);
-  assert.equal(statements.length, 2);
+  assert.equal(statements.length, 1, "one statement, however many conversations the user has");
   assert.deepEqual(await messages.findNewestAssistantByUserId(81, { kind: " Chat " }), reply);
   assert.equal((await messages.findNewestAssistantByUserId(82)).contentText, "not theirs");
   assert.equal(await messages.findNewestAssistantByUserId(83), null, "a user without conversations");
   assert.equal(await messages.findNewestAssistantByUserId("nope"), null);
+});
+
+test("findNewestAssistantByUserId answers from a user's 1,001 conversations in one read, the newest in the last of them", async () => {
+  requireTestDatabase(process.env);
+  const messages = store.messages;
+  await knex.batchInsert("assistant_conversations",
+    Array.from({ length: 1001 }, () => ({ surface_id: "home", created_by_user_id: 91 })), 500);
+  const ids = (await knex("assistant_conversations").where({ created_by_user_id: 91 }).orderBy("id").select("id")).map(({ id }) => String(id));
+  assert.equal(ids.length, 1001);
+  await messages.create({ conversationId: ids[0], role: "assistant", contentText: "first chunk's reply", createdAt: "2026-04-01T10:00:00.000Z" });
+  const newest = await messages.create({ conversationId: ids.at(-1), role: "assistant", contentText: "the newest reply",
+    createdAt: "2026-04-02T10:00:00.000Z" });
+
+  const statements = [];
+  const listener = (query) => statements.push(query.sql);
+  knex.on("query", listener);
+  let found;
+  try {
+    found = await messages.findNewestAssistantByUserId(91);
+  } finally {
+    knex.off("query", listener);
+  }
+  assert.deepEqual(found, newest, "the newest reply, in the conversation past the first thousand");
+  assert.equal(statements.length, 1, "one statement at 1,001 conversations, as at three");
 });
 
 test("updateById changes a message's text and metadata only", async () => {

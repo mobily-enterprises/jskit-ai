@@ -65,21 +65,22 @@ Local functions
 
 ### `src/server/pushSettings.js`
 Exports
+- `PUSH_KINDS_OFF_LENGTH`
 - `createPushSettings({ pushSettings })`
 - `inQuietHours(settings, at)`
 - `settingsOf(row)`
 
 ### `src/server/senders/apns.js`
 Exports
-- `createApnsSender({ credentials, transport, now })`
-- `createHttp2Transport()`
+- `createApnsSender({ credentials, transport, now, timeoutMs = SEND_TIMEOUT_MS })`
+- `createHttp2Transport({ timeoutMs = SEND_TIMEOUT_MS } = {})`
 Local functions
 - `apnsPayload(message)`
 - `readReason(body)`
 
 ### `src/server/senders/fcm.js`
 Exports
-- `createFcmSender({ serviceAccount, fetchImpl, now })`
+- `createFcmSender({ serviceAccount, fetchImpl, now, timeoutMs = SEND_TIMEOUT_MS })`
 Local functions
 - `fcmMessage(token, message)`
 - `readStatus(response)`
@@ -87,8 +88,10 @@ Local functions
 ### `src/server/senders/outcomes.js`
 Exports
 - `GONE`
+- `SEND_TIMEOUT_MS`
 - `SENT`
 - `failed(reason)`
+- `failedAfterTimeout(service, timeoutMs, sending)`
 - `throttled(retryAfter, now)`
 
 ### `src/server/senders/pushServiceEndpoint.js`
@@ -97,7 +100,7 @@ Exports
 
 ### `src/server/senders/webPush.js`
 Exports
-- `createWebPushSender({ vapid, fetchImpl, now })`
+- `createWebPushSender({ vapid, fetchImpl, now, timeoutMs = SEND_TIMEOUT_MS })`
 Local functions
 - `topicOf(group)`
 

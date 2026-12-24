@@ -10,7 +10,7 @@ const SETTINGS = Object.freeze({ kindsOff: [], showText: true, quietFrom: null, 
 const PHONE = Object.freeze({ id: "7", kind: "apns", label: "Ada's iPhone" });
 
 /** The section over a server answering `routes` ("GET /api/push" and so on), with the calls it got. */
-function section(routes = {}, { current = null } = {}) {
+function section(routes = {}, { current = null, isCurrent = async () => false } = {}) {
   const calls = [];
   const reported = [];
   const answers = {
@@ -27,6 +27,7 @@ function section(routes = {}, { current = null } = {}) {
     available: true,
     kinds: [],
     current: async () => current,
+    isCurrent,
     permission: async () => "granted",
     enable: async () => {},
     disable: async () => {}
@@ -82,4 +83,23 @@ test("quiet hours with one end refused show beside the empty field, not above th
   assert.deepEqual([settings.fieldErrors.value, reported], [{ quietTo: "Choose when quiet hours end." }, []]);
   settings.form.quietTo = "07:00";
   assert.deepEqual(settings.fieldErrors.value, {}, "the field's error goes once the person fills it");
+});
+
+test("removing this device from the list turns its switch off", async () => {
+  const LAPTOP = Object.freeze({ id: "8", kind: "webpush", label: "Chrome on Mac", tokenHash: "mine" });
+  let listed = [PHONE, LAPTOP];
+  const { settings } = section(
+    {
+      "GET /api/push": () => ({ devices: listed, settings: SETTINGS, publicKey: "key" }),
+      "DELETE /api/push/devices/8": () => {
+        listed = [PHONE];
+        return { ok: true };
+      }
+    },
+    { current: { kind: "webpush", token: "t" }, isCurrent: async (device) => device.tokenHash === "mine" }
+  );
+  await settings.load();
+  assert.equal(settings.deviceOn.value, true, "this device is listed, so its switch is on");
+  await settings.removeDevice("8");
+  assert.equal(settings.deviceOn.value, false, "the server no longer has this device, so its switch is off");
 });

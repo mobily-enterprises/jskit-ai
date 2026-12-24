@@ -247,7 +247,8 @@ const CLAUDE = `
     const text = typeof frame.message.content === "string" ? frame.message.content
       : frame.message.content.filter(part => part.type === "text").map(part => part.text).join(" ");
     const answer = { type: "assistant", uuid: frame.uuid + "-answer", message: { id: frame.uuid + "-answer", content: [{ type: "text", text: "Answer: " + text }] } };
-    if (text === "steering") {
+    // A shared conversation's message reaches Claude after its author's name.
+    if (text.endsWith("steering")) {
       answer.message.content[0].text = "Initial progress";
       answer.message.stop_reason = "end_turn";
       record(answer); emit(answer);
@@ -258,8 +259,12 @@ const CLAUDE = `
   });
 `;
 
-test("a steer through another copy on the engine's machine reaches the running turn; a copy on another machine is refused",
-  { timeout: 30_000 }, async t => {
+/**
+ * Copies of a Claude application over one file storage, on machines of their own: `machine(name)` sets one up (its
+ * working directory, Claude home and processes, which copies on one machine share) and returns a function that starts
+ * a copy there, with `options` added to its runtime.
+ */
+async function claudeMachines(t, options = {}) {
   const directory = await mkdtemp(path.join(tmpdir(), "jskit-steer-"));
   const runtimes = [];
   t.after(async () => {
@@ -267,7 +272,6 @@ test("a steer through another copy on the engine's machine reaches the running t
     finally { await rm(directory, { recursive: true, force: true }); }
   });
   const storage = createFileConversationStorage({ directory: path.join(directory, "storage") });
-  // A machine: its working directory, Claude home and processes. Copies on one machine share them.
   async function machine(name) {
     const home = path.join(directory, name);
     const command = path.join(home, "claude.mjs");
@@ -279,19 +283,33 @@ test("a steer through another copy on the engine's machine reaches the running t
       CLAUDE_CONFIG_DIR: path.join(home, "claude"), TEST_ACCOUNT: account };
     return () => {
       const runtime = createConversationRuntime({ engine: "claude", storage, authorize: () => true, turnLease,
-        host: { workdir: home, env, commands: { claude: command } } });
+        host: { workdir: home, env, commands: { claude: command } }, ...options });
       runtimes.push(runtime);
       return runtime;
     };
   }
+  return { machine };
+}
+
+const claudeConfiguration = { systemPrompt: "Plan the week.", model: "test-model", effort: "high" };
+
+/** Ava's turn on the first of two copies on one machine, kept running until it is steered or stopped. */
+async function runningOnFirstCopy(t, options) {
+  const { machine } = await claudeMachines(t, options);
   const first = await machine("first");
-  const [a, b, elsewhere] = [first(), first(), (await machine("second"))()];
-  const onA = await a.open({ id: "week", context: ava, configuration: { systemPrompt: "Plan the week.", model: "test-model", effort: "high" } });
+  const [a, b] = [first(), first()];
+  const onA = await a.open({ id: "week", context: ava, configuration: claudeConfiguration });
   const progress = Promise.withResolvers();
   await onA.subscribe(event => { if (event.type === "message" && event.text === "Initial progress") progress.resolve(); });
   await onA.send({ messageId: "before", text: "steering" });
   await progress.promise;
+  return { onA, b, machine };
+}
 
+test("a steer through another copy on the engine's machine reaches the running turn; a copy on another machine is refused",
+  { timeout: 30_000 }, async t => {
+  const { onA, b, machine } = await runningOnFirstCopy(t);
+  const elsewhere = (await machine("second"))();
   await assert.rejects(elsewhere.open({ id: "week", context: ava }), { messageCode: "assistant.claude.otherHostConfiguration" },
     "A copy on another machine cannot reach the engine's process, and says so");
   const onB = await b.open({ id: "week", context: ava });
@@ -303,3 +321,34 @@ test("a steer through another copy on the engine's machine reaches the running t
   assert.deepEqual(state.conversationLog.map(turn => turn.assistant?.text), ["Initial progress", "Answer: Continue differently"]);
   assert.equal(state.conversationLog[1].turnId, steered.turnId);
 });
+
+test("another person's steer through another copy is refused there, and nothing reaches the running turn", async t => {
+  const { onA, b } = await runningOnFirstCopy(t, {
+    messageAuthor: ({ context }) => ({ id: context.actor.id, name: context.actor.displayName })
+  });
+  const onB = await b.open({ id: "week", context: ben });
+  await assert.rejects(onB.send({ messageId: "after", text: "Continue differently", steer: true }),
+    { code: "conversation_steer_other_author", status: 409, messageCode: "assistant.conversation.steerOtherAuthor" });
+  await onA.cancel();
+  const state = await onA.wait();
+  assert.deepEqual(state.conversationLog.map(turn => submittedText(turn)), ["steering"], "No steer was queued for the running turn");
+});
+
+test("a steer with files through another copy, whose sender cannot be shown to be the turn's author, is refused there", async t => {
+  const resolved = [];
+  const { onA, b } = await runningOnFirstCopy(t, { attachments: { resolve: async request => {
+    resolved.push(request.context.actor.id);
+    return { attachments: request.attachmentIds.map(attachmentId => ({ attachmentId, fileName: "plan.txt", size: 4 })),
+      content: [{ type: "text", text: "plan" }] };
+  } } });
+  const onB = await b.open({ id: "week", context: ben });
+  // Without message authors, the running copy would read Ben's files as Ava, whose turn it runs.
+  await assert.rejects(onB.send({ messageId: "after", text: "Read this", attachmentIds: ["ava-only"], steer: true }),
+    { code: "conversation_steer_attachments_unverified", status: 409 });
+  await onA.cancel();
+  const state = await onA.wait();
+  assert.deepEqual(state.conversationLog.map(turn => submittedText(turn)), ["steering"], "No steer was queued for the running turn");
+  assert.deepEqual(resolved, [], "No file was read for the refused steer");
+});
+
+const submittedText = turn => (turn.user || turn.system)?.text;

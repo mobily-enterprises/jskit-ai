@@ -249,7 +249,7 @@ function useAccountSettingsRuntime() {
     readEnabled: false,
     writeMethod: "PATCH",
     transport: USER_PROFILE_UPDATE_TRANSPORT,
-    fallbackSaveError: t("jskit.users.accountSettings.profile.saveFailed"),
+    fallbackSaveError: "jskit.users.accountSettings.profile.saveFailed",
     fieldErrorKeys: ["displayName"],
     model: profileForm,
     mapLoadedToModel: writeProfileFields,
@@ -259,8 +259,8 @@ function useAccountSettingsRuntime() {
       displayName: String(model.displayName || "").trim()
     }),
     messages: {
-      saveSuccess: t("jskit.users.accountSettings.profile.saved"),
-      saveError: t("jskit.users.accountSettings.profile.saveFailed")
+      saveSuccess: "jskit.users.accountSettings.profile.saved",
+      saveError: "jskit.users.accountSettings.profile.saveFailed"
     }
   });
 
@@ -269,15 +269,15 @@ function useAccountSettingsRuntime() {
     apiSuffix: "/settings/profile/avatar",
     writeMethod: "DELETE",
     transport: USER_PROFILE_AVATAR_DELETE_TRANSPORT,
-    fallbackRunError: t("jskit.users.accountSettings.avatar.removeFailed"),
+    fallbackRunError: "jskit.users.accountSettings.avatar.removeFailed",
     model: profileForm,
     onRunSuccess: (payload) => {
       applySettingsData(payload);
       storeSettings(payload);
     },
     messages: {
-      success: t("jskit.users.accountSettings.avatar.removed"),
-      error: t("jskit.users.accountSettings.avatar.removeFailed")
+      success: "jskit.users.accountSettings.avatar.removed",
+      error: "jskit.users.accountSettings.avatar.removeFailed"
     }
   });
 
@@ -289,7 +289,7 @@ function useAccountSettingsRuntime() {
     readEnabled: false,
     writeMethod: "PATCH",
     transport: USER_PREFERENCES_UPDATE_TRANSPORT,
-    fallbackSaveError: t("jskit.users.accountSettings.preferences.saveFailed"),
+    fallbackSaveError: "jskit.users.accountSettings.preferences.saveFailed",
     fieldErrorKeys: ["theme", "locale", "timeZone", "dateFormat", "numberFormat", "currencyCode", "avatarSize"],
     model: preferencesForm,
     mapLoadedToModel: writePreferenceFields,
@@ -305,8 +305,8 @@ function useAccountSettingsRuntime() {
       avatarSize: Number(model.avatarSize)
     }),
     messages: {
-      saveSuccess: t("jskit.users.accountSettings.preferences.saved"),
-      saveError: t("jskit.users.accountSettings.preferences.saveFailed")
+      saveSuccess: "jskit.users.accountSettings.preferences.saved",
+      saveError: "jskit.users.accountSettings.preferences.saveFailed"
     }
   });
 
@@ -318,7 +318,7 @@ function useAccountSettingsRuntime() {
     readEnabled: false,
     writeMethod: "PATCH",
     transport: USER_NOTIFICATION_SETTINGS_UPDATE_TRANSPORT,
-    fallbackSaveError: t("jskit.users.accountSettings.notifications.saveFailed"),
+    fallbackSaveError: "jskit.users.accountSettings.notifications.saveFailed",
     model: notificationsForm,
     mapLoadedToModel: writeNotificationFields,
     onSaveSuccess: storeSettings,
@@ -329,8 +329,8 @@ function useAccountSettingsRuntime() {
       securityAlerts: true
     }),
     messages: {
-      saveSuccess: t("jskit.users.accountSettings.notifications.saved"),
-      saveError: t("jskit.users.accountSettings.notifications.saveFailed")
+      saveSuccess: "jskit.users.accountSettings.notifications.saved",
+      saveError: "jskit.users.accountSettings.notifications.saveFailed"
     }
   });
 
@@ -339,7 +339,7 @@ function useAccountSettingsRuntime() {
     apiSuffix: () => `/settings/security/oauth/${encodeURIComponent(signInMethodsState.unlinkingProvider)}`,
     writeMethod: "DELETE",
     transport: USER_SECURITY_SETTINGS_TRANSPORT,
-    fallbackRunError: t("jskit.users.accountSettings.signInMethods.unlinkFailed"),
+    fallbackRunError: "jskit.users.accountSettings.signInMethods.unlinkFailed",
     model: signInMethodsState,
     onRunSuccess: (payload, { queryClient: commandQueryClient }) => {
       applySignInMethods(payload?.securityStatus);
@@ -348,8 +348,8 @@ function useAccountSettingsRuntime() {
       );
     },
     messages: {
-      success: t("jskit.users.accountSettings.signInMethods.unlinked"),
-      error: t("jskit.users.accountSettings.signInMethods.unlinkFailed")
+      success: "jskit.users.accountSettings.signInMethods.unlinked",
+      error: "jskit.users.accountSettings.signInMethods.unlinkFailed"
     }
   });
 
@@ -390,7 +390,7 @@ function useAccountSettingsRuntime() {
     realtime: {
       event: "account.settings.changed"
     },
-    fallbackLoadError: t("jskit.users.accountSettings.loadFailed"),
+    fallbackLoadError: "jskit.users.accountSettings.loadFailed",
     mapLoadedToModel: (_model, payload = {}) => {
       applySettingsData(payload);
     }

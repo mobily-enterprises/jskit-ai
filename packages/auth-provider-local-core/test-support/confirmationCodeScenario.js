@@ -193,34 +193,49 @@ async function exerciseConfirmationCode(t, service, recorder, storedRegistration
 }
 
 /**
- * Code guesses from one network address are limited, whatever registration they are for: the eleventh in a quarter
- * of an hour is refused unchecked, while another address still confirms.
+ * Codes tried from one network address are limited, whatever registration they are for and whether they are right:
+ * guesses for unknown registrations, wrong codes and a right code for real ones all count, the eleventh in a quarter
+ * of an hour is refused unchecked, another address still confirms, and once the quarter of an hour has passed the
+ * address confirms again. Run with Date mocked through `t.mock.timers`.
+ * @param {import("node:test").TestContext} t
  * @param {import("@jskit-ai/auth-core/server/types").AuthService} service
  */
-async function exerciseConfirmationCodeAddressLimit(service) {
-  const email = "ada@example.com";
-  const registered = await service.register({ email, password: PASSWORD });
-  for (let attempt = 1; attempt <= 10; attempt += 1) {
+async function exerciseConfirmationCodeAddressLimit(t, service) {
+  const crowded = fromAddress("203.0.113.7");
+  const register = (email) => service.register({ email, password: PASSWORD });
+  const ada = await register("ada@example.com");
+  const bob = await register("bob@example.com");
+  const carol = await register("carol@example.com");
+  const dan = await register("dan@example.com");
+  const confirm = (email, registered, code, request) =>
+    service.confirmRegistration({ email, pendingRegistration: registered.pendingRegistration, code }, request);
+
+  // Ten codes: four wrong ones for Bob's real registration, one right one for Carol's, five guesses for nothing.
+  const bobWrong = bob.confirmationCode === "00000000" ? "11111111" : "00000000";
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    await assert.rejects(confirm("bob@example.com", bob, bobWrong, crowded), codeWrong);
+  }
+  assert.equal((await confirm("carol@example.com", carol, carol.confirmationCode, crowded)).actor.email, "carol@example.com");
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
     await assert.rejects(
-      service.confirmRegistration({ email: `guess${attempt}@example.com`, pendingRegistration: "guessed", code: "123456" }, fromAddress("203.0.113.7")),
+      service.confirmRegistration({ email: `guess${attempt}@example.com`, pendingRegistration: "guessed", code: "123456" }, crowded),
       codeExpired
     );
   }
-  await assert.rejects(
-    service.confirmRegistration({ email, pendingRegistration: registered.pendingRegistration, code: registered.confirmationCode }, fromAddress("203.0.113.7")),
-    (error) => {
-      assert.equal(error.status, 429);
-      assert.equal(error.code, "auth.local.register.confirmationCodeRateLimited");
-      assert.match(error.message, /^Too many codes were tried from this network\. Try again in \d+ minutes?\.$/u);
-      assert.ok(Number(error.headers["retry-after"]) > 0);
-      return true;
-    }
-  );
-  const confirmed = await service.confirmRegistration(
-    { email, pendingRegistration: registered.pendingRegistration, code: registered.confirmationCode },
-    fromAddress("198.51.100.4")
-  );
-  assert.equal(confirmed.actor.email, email);
+
+  await assert.rejects(confirm("ada@example.com", ada, ada.confirmationCode, crowded), (error) => {
+    assert.equal(error.status, 429);
+    assert.equal(error.code, "auth.local.register.confirmationCodeRateLimited");
+    assert.match(error.message, /^Too many codes were tried from this network\. Try again in \d+ minutes?\.$/u);
+    assert.ok(Number(error.headers["retry-after"]) > 0);
+    return true;
+  });
+  const elsewhere = await confirm("dan@example.com", dan, dan.confirmationCode, fromAddress("198.51.100.4"));
+  assert.equal(elsewhere.actor.email, "dan@example.com", "another address still confirms");
+
+  t.mock.timers.tick(15 * 60 * 1000 + 1000);
+  const later = await confirm("ada@example.com", ada, ada.confirmationCode, crowded);
+  assert.equal(later.actor.email, "ada@example.com", "a quarter of an hour later the address confirms again");
 }
 
 export { exerciseConfirmationCode, exerciseConfirmationCodeAddressLimit, recordingConfirmationSender };

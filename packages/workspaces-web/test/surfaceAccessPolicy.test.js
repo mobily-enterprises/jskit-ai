@@ -127,3 +127,18 @@ test("evaluateSurfaceAccess denies workspace route with not_found status", () =>
   assert.equal(decision.allowed, false);
   assert.equal(decision.reason, "surface-access-workspace-not-found");
 });
+
+test("evaluateSurfaceAccess denies a listed workspace whose status is forbidden", () => {
+  const decision = evaluateSurfaceAccess({
+    context: createContext({
+      workspaceBootstrapStatuses: {
+        acme: "forbidden"
+      }
+    }),
+    surfaceId: "app",
+    workspaceSlug: "acme"
+  });
+
+  assert.equal(decision.allowed, false);
+  assert.equal(decision.reason, "surface-access-workspace-forbidden");
+});

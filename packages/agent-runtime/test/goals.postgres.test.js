@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GOAL_LIMITS, createGoals, createRuns, goalTools } from "../src/server/index.js";
-import { DATABASE, agentOwner, testDatabase } from "./support/database.js";
+import { OTHER_DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // Goal rounds (after DeepSeek Harness P3–P5), with scripted turns in place of the model: a reply
 // that stops short is sent another round until it marks the goal complete; "blocked" needs real
@@ -39,7 +39,7 @@ async function setup(context, script, { limits = {}, spent = 0 } = {}) {
   return { knex, runs, goals, ask, goalOf, recorded, notified, prompts };
 }
 
-test("a reply that stops short gets another round and finishes the goal", { skip: DATABASE }, async (context) => {
+test("a reply that stops short gets another round and finishes the goal", { skip: OTHER_DATABASE }, async (context) => {
   const { ask, goalOf, recorded, prompts } = await setup(context, async (tools, prompt) => {
     if (!prompt) return tools.createGoal.execute({ objective: "Make the report and check it." });
     assert.match(prompt, /<goal_round>/u);
@@ -57,7 +57,7 @@ test("a reply that stops short gets another round and finishes the goal", { skip
   assert.deepEqual(recorded.map((event) => event.text), ["Working on a goal", "Goal complete"]);
 });
 
-test("blocked is refused before three rounds", { skip: DATABASE }, async (context) => {
+test("blocked is refused before three rounds", { skip: OTHER_DATABASE }, async (context) => {
   const answers = [];
   const { ask, goalOf, recorded } = await setup(context, async (tools, prompt) => {
     if (!prompt) return tools.createGoal.execute({ objective: "Do something hard." });
@@ -76,7 +76,7 @@ test("blocked is refused before three rounds", { skip: DATABASE }, async (contex
   assert.equal(recorded.at(-1).detail, "Blocked: Do something hard.. stuck");
 });
 
-test("the round cap stops a goal that never completes, and says so", { skip: DATABASE }, async (context) => {
+test("the round cap stops a goal that never completes, and says so", { skip: OTHER_DATABASE }, async (context) => {
   const { ask, goalOf, recorded, notified } = await setup(context, async (tools, prompt) => (prompt ? null : tools.createGoal.execute({ objective: "Endless." })), { limits: { maxRounds: 3 } });
   await ask();
   const goal = await goalOf();
@@ -88,7 +88,7 @@ test("the round cap stops a goal that never completes, and says so", { skip: DAT
   assert.equal(notified.at(-1), "messages");
 });
 
-test("only the person's own turn opens a goal, one at a time", { skip: DATABASE }, async (context) => {
+test("only the person's own turn opens a goal, one at a time", { skip: OTHER_DATABASE }, async (context) => {
   const { goals, goalOf } = await setup(context, async () => null);
   const row = { conversation_id: 1 };
   assert.match((await goals.operationsFor(row).create("A routine's goal")).error, /only be set up in reply to the person's own message/u);
@@ -113,7 +113,7 @@ test("only the person's own turn opens a goal, one at a time", { skip: DATABASE 
   assert.match((await goals.operationsFor({ conversation_id: 2 }).update({ action: "complete" })).error, /no open goal/u);
 });
 
-test("a reply that ran out of steps carries on by itself", { skip: DATABASE }, async (context) => {
+test("a reply that ran out of steps carries on by itself", { skip: OTHER_DATABASE }, async (context) => {
   const { goals, goalOf, prompts } = await setup(context, async (tools) => tools.updateGoal.execute({ action: "complete" }));
   const opened = await goals.openFor({ conversation_id: 1 }, "Tidy up all my files", { timeZone: "UTC" });
   assert.equal(opened.status, "created");
@@ -125,7 +125,7 @@ test("a reply that ran out of steps carries on by itself", { skip: DATABASE }, a
   assert.match(prompts[0], /<goal_round>/u, "carried on in a round, not by the person");
 });
 
-test("a job stops at its cost limit and says so", { skip: DATABASE }, async (context) => {
+test("a job stops at its cost limit and says so", { skip: OTHER_DATABASE }, async (context) => {
   const { ask, goalOf, recorded } = await setup(context, async (tools, prompt) => (prompt ? null : tools.createGoal.execute({ objective: "A big job." })), { limits: { costUsd: 0.5 }, spent: 0.75 });
   await ask();
   const goal = await goalOf();
@@ -135,7 +135,7 @@ test("a job stops at its cost limit and says so", { skip: DATABASE }, async (con
   assert.match(recorded.at(-1).detail, /cost limit \(\$0.5\)/u);
 });
 
-test("a reply running in the conversation goes first; the round waits, and an error pauses the goal", { skip: DATABASE }, async (context) => {
+test("a reply running in the conversation goes first; the round waits, and an error pauses the goal", { skip: OTHER_DATABASE }, async (context) => {
   let fail = false;
   const { runs, goals, goalOf, prompts } = await setup(context, async (tools, prompt) => {
     if (!prompt) return tools.createGoal.execute({ objective: "Wait your turn." });
@@ -168,7 +168,7 @@ test("a reply running in the conversation goes first; the round waits, and an er
 
 // A round that cannot start (its goal row cannot be written) stops renewing its lease and frees the
 // conversation, as a round that fails later does: the renewal used to start before it and run forever.
-test("a round that cannot start frees the conversation and stops renewing its lease", { skip: DATABASE }, async (context) => {
+test("a round that cannot start frees the conversation and stops renewing its lease", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const agent = await agentOwner(knex);
   const runs = createRuns(agent);
@@ -209,7 +209,7 @@ test("a round that cannot start frees the conversation and stops renewing its le
   assert.equal(goal.reason, "the goal could not be saved");
 });
 
-test("a server that stops hands its goal round over at once: the round stops mid model call, is due again as the same round, and another server carries it on straight away", { skip: DATABASE }, async (context) => {
+test("a server that stops hands its goal round over at once: the round stops mid model call, is due again as the same round, and another server carries it on straight away", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const agent = await agentOwner(knex);
   // Notices as the servers share them: what one publishes reaches every listener at once.
@@ -279,7 +279,7 @@ test("a server that stops hands its goal round over at once: the round stops mid
   assert.deepEqual([goal.status, goal.rounds], ["complete", 1], "carried on as the same round");
 });
 
-test("a goal loop asked to look while it scans looks again before it ends, so a round queued meanwhile isn't left to its next scan", { skip: DATABASE }, async (context) => {
+test("a goal loop asked to look while it scans looks again before it ends, so a round queued meanwhile isn't left to its next scan", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const agent = await agentOwner(knex);
   const runs = createRuns(agent);
@@ -323,7 +323,7 @@ test("a goal loop asked to look while it scans looks again before it ends, so a 
   assert.equal((await knex("agent_goals").where({ conversation_id: 8 }).first()).status, "complete");
 });
 
-test("goal work a test leaves running in the background ends before that test's database closes", { skip: DATABASE }, async (context) => {
+test("goal work a test leaves running in the background ends before that test's database closes", { skip: OTHER_DATABASE }, async (context) => {
   // The round answers 100 ms after it starts, and the loop's last look (its second claim) ends the work the turn left.
   let looks = 0;
   let closedWhileRunning = null;
@@ -419,7 +419,7 @@ async function twoServers(context, { maxRounds = GOAL_LIMITS.maxRounds } = {}) {
   return { knex, serverA, serverB, roundStarted, killA, goalOf, responded };
 }
 
-test("a goal whose round's server died before a step was saved is carried on by another server, once, and never while the round is live", { skip: DATABASE }, async (context) => {
+test("a goal whose round's server died before a step was saved is carried on by another server, once, and never while the round is live", { skip: OTHER_DATABASE }, async (context) => {
   const { knex, serverA, serverB, roundStarted, killA, goalOf, responded } = await twoServers(context);
   await serverA.operationsFor({ conversation_id: 1 }, { human: true }).create("Survive a server's death.");
   await serverA.afterTurn(1);
@@ -443,7 +443,7 @@ test("a goal whose round's server died before a step was saved is carried on by 
   assert.equal(await knex("agent_runs").where({ conversation_id: 1 }).first(), undefined, "and freed the conversation");
 });
 
-test("a goal whose server died in its last round stops at the round limit instead of running one more", { skip: DATABASE }, async (context) => {
+test("a goal whose server died in its last round stops at the round limit instead of running one more", { skip: OTHER_DATABASE }, async (context) => {
   const { serverA, serverB, roundStarted, killA, goalOf, responded } = await twoServers(context, { maxRounds: 1 });
   await serverA.operationsFor({ conversation_id: 1 }, { human: true }).create("Survive a server's death.");
   await serverA.afterTurn(1);

@@ -466,7 +466,7 @@ test("the resolved tool set's limits are the ones its calls are held to and the 
   assert.deepEqual(lengths, [40 * 1024]);
 });
 
-test("a hand-written catalogue whose tool sets carry no limits keeps the default limits, and its API turns run", { timeout: 30_000 }, async t => {
+test("a hand-written catalogue whose tool sets carry no limits keeps the default limits, and its API turns run", async t => {
   const executed = [];
   const tool = { name: "numbers_add", description: "Adds two numbers.",
     parameters: { type: "object", properties: { left: { type: "number" }, right: { type: "number" } } } };
@@ -741,6 +741,25 @@ test("strict application calls settle safe receipts before rethrowing the exact 
         assert.equal(executions, 1);
       }
     }
+  }
+});
+
+test("a reserved call that stops before its action begins is announced not-executed, and the original error is still thrown", async () => {
+  for (const failingEmit of [false, true]) {
+    const events = [];
+    let authorizations = 0;
+    const revoked = new Error("Authority revoked after reservation");
+    const catalog = createServiceToolCatalog(actionCatalog(async () => assert.fail("The action must not run")));
+    const tools = createConversationTools({ catalog, context, signal: new AbortController().signal,
+      authorize: async () => { if (++authorizations === 2) throw revoked; },
+      save: async () => {},
+      emit: async event => {
+        events.push(event.call.status);
+        if (failingEmit && event.call.status === "not-executed") throw new Error("Event stream unavailable");
+      } });
+    await assert.rejects(tools.execute({ ...call, name: catalog.resolveToolSet(context).tools[0].name }), error => error === revoked);
+    assert.deepEqual(events, ["running", "not-executed"]);
+    assert.equal(tools.records()[0].status, "not-executed");
   }
 });
 

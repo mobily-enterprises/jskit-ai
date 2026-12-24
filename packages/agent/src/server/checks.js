@@ -32,6 +32,9 @@ export function withoutClosingWords(transcript) {
 // presence means the step was malformed.
 export const LEAKED_MARKUP = /<[｜|]{1,2}[^<>\n]{0,80}?[｜|]{1,2}>|｜DSML｜|<\/?(?:invoke|parameter|tool_call|function_calls|tools|ds_safety)\b|<budget:/u;
 const CJK = /[㐀-鿿豈-﫿]/gu;
+// For test(): a global regex's test() keeps its place from one call to the next, so the junk after
+// a second token was searched from where the first one's match ended.
+const HAS_CJK = /[㐀-鿿豈-﫿]/u;
 
 /**
  * The reply as people may see it: the markup and what it wraps taken out. After one of DeepSeek's
@@ -48,7 +51,7 @@ export function withoutMarkup(text) {
     .replace(/<ds_safety>[\s\S]*?<\/ds_safety>/gu, "")
     .replace(/<(?:[｜|]*DSML[｜|]*\s*)?invoke\b[\s\S]*?(?:<\/(?:[｜|]*DSML[｜|]*\s*)?invoke>|$)/gu, "")
     .replace(/<(?:[｜|]*DSML[｜|]*\s*)?parameter\b[\s\S]*?(?:<\/(?:[｜|]*DSML[｜|]*\s*)?parameter>|$)/gu, "")
-    .replace(/<[｜|]{1,2}[^<>\n]{0,80}?[｜|]{1,2}>([^\n]*)/gu, (match, rest) => (foreign && CJK.test(rest) ? "" : match))
+    .replace(/<[｜|]{1,2}[^<>\n]{0,80}?[｜|]{1,2}>([^\n]*)/gu, (match, rest) => (foreign && HAS_CJK.test(rest) ? "" : match))
     .replace(/<[｜|]{1,2}[^<>\n]{0,80}?[｜|]{1,2}>[ \t]*/gu, "")
     .replace(/<\/?(?:[｜|]*DSML[｜|]*\s*)?(?:tool_call|function_calls|tools|invoke|parameter)\b[^>\n]*>?/gu, "")
     .replace(/[｜|]*DSML[｜|]*[^\n]*/gu, "")

@@ -69,3 +69,45 @@ test("ConsoleFeature assembles owner access, settings, routes, actions, and boot
     "console.core.authServiceDecorator"
   ]);
 });
+
+test("ConsoleFeature refuses the console owner's account deletion on account.deletion-check", async () => {
+  let events = null;
+  const probe = defineProvider({
+    id: "test.console.events",
+    requires: { eventRuntime: "runtime.events", consoleCapability: "console.core" },
+    setup({ eventRuntime }) {
+      events = eventRuntime;
+      return {};
+    }
+  });
+  const runtime = createCapabilityRuntime({
+    inputs: {
+      "runtime.logger": silentLogger,
+      "auth.extensions": createAuthExtensions(),
+      "runtime.bootstrap": createBootstrapRuntime(),
+      // The console settings record, owned by user 7.
+      "runtime.resources": {
+        own(featureId, owns) {
+          const row = {
+            id: "1",
+            ownerUserId: "7",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z"
+          };
+          const handle = { async get() { return row; } };
+          return Object.fromEntries(owns.map((entry) => [(entry.resource ?? entry).name, handle]));
+        }
+      },
+      "runtime.http": { router: { register() {} } }
+    },
+    providers: [EventProvider, ActionProvider, ConsoleFeature, probe]
+  });
+
+  await runtime.start();
+
+  await assert.rejects(
+    events.publish({ type: "account.deletion-check", userId: "7", email: "owner@example.com" }),
+    { status: 409, code: "console.owner.deletionRefused" }
+  );
+  await events.publish({ type: "account.deletion-check", userId: "8", email: "member@example.com" });
+});

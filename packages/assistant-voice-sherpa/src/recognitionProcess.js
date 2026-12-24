@@ -14,11 +14,13 @@ function ignoreRecognizedText() {}
  * @param {object} [options]
  * @param {{ vocabulary?: Record<string, string>, minimumRms?: number, tailPaddingSeconds?: number }} [options.options] Each recording's settings.
  * @param {string} [options.runtimeModule] A module standing in for sherpa-onnx-node, for tests.
+ * @param {number} [options.requestTimeoutMs] How long a recording's step may take; default 15 seconds.
  * @param {URL} [options.workerUrl]
  */
 export async function createRecognitionProcess(configuration, {
   options = {},
   runtimeModule = "",
+  requestTimeoutMs = RECOGNITION_REQUEST_TIMEOUT_MS,
   workerUrl = new URL("./recognitionWorker.js", import.meta.url)
 } = {}) {
   const child = fork(workerUrl, [], { execArgv: [], serialization: "advanced", stdio: ["ignore", "ignore", "inherit", "ipc"] });
@@ -57,7 +59,7 @@ export async function createRecognitionProcess(configuration, {
     await exited;
   }
 
-  function request(type, fields = {}, timeoutMs = RECOGNITION_REQUEST_TIMEOUT_MS) {
+  function request(type, fields = {}, timeoutMs = requestTimeoutMs) {
     if (stopped) return Promise.reject(new Error("Recognition worker is unavailable."));
     const seq = ++sequence;
     return new Promise((resolve, reject) => {

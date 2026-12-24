@@ -114,9 +114,12 @@ families and operations are outside this fragment.
 [Endpoint schemas](https://cloud.ouraring.com/v2/static/json/openapi-1.37.json).
 
 An Oura grant provides data access; implement application login through the
-application's identity system. The six simulated runtime tests cover consent
-reduction, cancellation, token-response precedence, file persistence, owner
-isolation, refresh rotation, input validation, provider errors and disconnect.
+application's identity system. The eight simulated runtime tests
+(`test/oura.test.js`) cover consent reduction, cancellation, token-response
+precedence, an empty permission selection, file persistence, owner isolation,
+refresh rotation, input validation, provider errors, disconnect, and the sleep,
+readiness, activity and separately consented heart-rate reads with explicit
+paging.
 No live user data or generated application was exercised.
 
 ## Application ownership, callbacks and capacity

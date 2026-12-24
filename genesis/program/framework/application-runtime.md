@@ -10,6 +10,8 @@ runtime primitives from which applications assemble their own behavior.
 - `packages/http-runtime/src/client/index.js`
 - `packages/storage-runtime/src/server/providers/StorageProvider.js`
 - `packages/realtime/src/server/runtime.js`
+- `packages/realtime/src/server/realtimeFanout.js`
+- `packages/realtime/src/server/realtimeDelivery.js`
 - `packages/http-web/src/client/composables/useRealtimeQueryInvalidation.js`
 - `packages/mobile-capacitor/src/client/runtime/mobileCapacitorRuntime.js`
 
@@ -59,7 +61,17 @@ without synchronizing it, and no socket check refreshes a session: a login that
 needs one is refused at the handshake or disconnected, and the client refreshes
 the session over HTTP before reconnecting. A revoked login or removed membership therefore stops
 the very next publish that would reach it, and a 30-second pass rechecks every
-socket.
+socket. When an auth provider publishes `auth.logins-ended` (signed out,
+revoked, or the account disabled or deleted), the sockets of the identities it
+names are checked again at once on every server, without waiting for that pass.
+
+Events reach the sockets held by other servers of the same application through
+Redis when `REALTIME_REDIS_URL` is set. Without Redis, and with a database, they
+travel through the package-owned `realtime_deliveries` table: each server
+inserts the events it publishes and reads the ones published after the last it
+read (woken by PostgreSQL's `LISTEN`/`NOTIFY`, polled every half second on MySQL,
+MariaDB and SQLite), and rows older than two minutes are deleted. A database
+that answers without that table refuses the start, naming the migrations.
 
 On the client, realtime invalidation never cancels a read in flight; a query
 that is reading is read once more after it settles, so a burst of events costs

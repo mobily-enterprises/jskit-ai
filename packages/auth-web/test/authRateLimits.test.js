@@ -169,3 +169,44 @@ test("a waiting tab's status reads and a link's inspection are refused past thei
     assert.deepEqual(other.json(), { ok: true, status: "expired" }, path);
   }
 });
+
+test("Sign in with Apple's callback and notifications are refused past their limit from one address", async (t) => {
+  const app = await startAuthWeb(t);
+  for (const [url, limit, form] of [
+    ["/api/oauth/apple/callback", DEFAULT_AUTH_RATE_LIMITS.appleCallback, { code: "c1", state: "s1" }],
+    ["/api/oauth/apple/notifications", DEFAULT_AUTH_RATE_LIMITS.appleNotifications, { payload: "signed.jwt.here" }]
+  ]) {
+    assert.ok(limit?.max > 0, `${url} has a limit`);
+    const statuses = [];
+    let last = null;
+    for (let attempt = 0; attempt < limit.max + 2; attempt += 1) {
+      last = await app.inject({
+        method: "POST",
+        url,
+        remoteAddress: "203.0.113.21",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        payload: new URLSearchParams(form).toString()
+      });
+      statuses.push(last.statusCode);
+    }
+    assert.equal(statuses.slice(0, limit.max).includes(429), false, url);
+    assert.deepEqual(statuses.slice(limit.max), [429, 429], url);
+    assert.equal(last.json().code, "kernel.http.rateLimited", url);
+  }
+});
+
+test("an override the route limiter cannot honour exactly stops startup", () => {
+  for (const [override, message] of [
+    [{ max: 0 }, /config\.auth\.rateLimits\.passSignIn\.max must be a positive integer/u],
+    [{ max: "5" }, /config\.auth\.rateLimits\.passSignIn\.max must be a positive integer/u],
+    [{ timeWindow: "soon" }, /config\.auth\.rateLimits\.passSignIn\.timeWindow must be milliseconds or text such as "1 minute"/u],
+    [{ max: 5, keyGenerator: () => "everyone" }, /config\.auth\.rateLimits\.passSignIn must be \{ max, timeWindow \} or false/u],
+    [{ allowList: ["203.0.113.7"] }, /config\.auth\.rateLimits\.passSignIn must be \{ max, timeWindow \} or false/u]
+  ]) {
+    assert.throws(() => resolveAuthRateLimits({ auth: { rateLimits: { passSignIn: override } } }), message);
+  }
+  assert.deepEqual(resolveAuthRateLimits({ auth: { rateLimits: { passSignIn: { max: 5, timeWindow: 30_000 } } } }).passSignIn,
+    { max: 5, timeWindow: 30_000 });
+  assert.deepEqual(resolveAuthRateLimits({ auth: { rateLimits: { passSignIn: { timeWindow: "30 seconds" } } } }).passSignIn,
+    { max: 20, timeWindow: "30 seconds" });
+});

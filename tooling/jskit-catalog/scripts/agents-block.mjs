@@ -49,6 +49,11 @@ function locateBlock(text) {
   return { found: true, start, stop: end + END.length };
 }
 
+/** What to do about markers that are not one pair, as `jskit agents` and `jskit check` both say it. */
+function markersAdvice(malformed) {
+  return `${malformed}; leave one pair, the begin marker first, or none, and run npx jskit agents again.`;
+}
+
 /**
  * `jskit agents`: writes this catalog's block into the app's AGENTS.md, between its markers, or at the top of a file
  * without them, made if absent. Text outside the markers stays as it is.
@@ -62,9 +67,7 @@ async function writeAgentsBlock({ projectRoot }) {
     return { version, placed: "created", changed: true };
   }
   const located = locateBlock(existing);
-  if (located.malformed) {
-    throw new Error(`${located.malformed}; leave one pair, the begin marker first, or none, and run npx jskit agents again.`);
-  }
+  if (located.malformed) throw new Error(markersAdvice(located.malformed));
   if (!located.found) {
     await writeFile(file, existing.trim() ? `${block}\n\n${existing}` : `${block}\n`);
     return { version, placed: "top", changed: true };
@@ -98,7 +101,9 @@ async function checkAgentsBlock({ projectRoot }) {
   let message = null;
   if (!located.found) {
     message = `AGENTS.md lacks the JSKIT block of ${CATALOG} ${version}: ${FIX}`;
-  } else if (located.malformed || existing.slice(located.start, located.stop) !== block) {
+  } else if (located.malformed) {
+    message = markersAdvice(located.malformed);
+  } else if (existing.slice(located.start, located.stop) !== block) {
     message = `AGENTS.md's JSKIT block differs from ${CATALOG} ${version}'s: ${FIX}`;
   }
   return {

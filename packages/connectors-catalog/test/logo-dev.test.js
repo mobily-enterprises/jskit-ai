@@ -77,3 +77,15 @@ test("Logo.dev resolves stock tickers and email domains without disclosing the e
   for (const lookup of [{}, { domain: "example.com", ticker: "AAPL" }, { ticker: "../AAPL" }, { ticker: "AAPL?token=other" }, { email: "user@example.com/path" }, { email: "user@127.0.0.1" }, { email: "a@b@example.com" }])
     assert.throws(() => createLogoDevImageUrl({ ...key, ...lookup }));
 });
+
+test("Logo.dev lookup refusals are 422s on the field the caller filled in", () => {
+  const key = { publishableKey: "pk_fixture" };
+  for (const [lookup, field] of [[{ email: "user@127.0.0.1" }, "email"], [{ email: "user@-bad-.example" }, "email"],
+    [{ domain: "example.com", ticker: "AAPL" }, "domain"], [{}, "domain"], [{ domain: "example.com/path" }, "domain"]]) {
+    assert.throws(() => createLogoDevImageUrl({ ...key, ...lookup }), (error) => {
+      assert.equal(error.statusCode, 422, JSON.stringify(lookup));
+      assert.deepEqual(Object.keys(error.fieldErrors), [field], JSON.stringify(lookup));
+      return true;
+    });
+  }
+});

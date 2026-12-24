@@ -96,8 +96,13 @@ function createOidcStore({ database, profiles, now = () => Date.now() }) {
     return mapClient(await knex(TABLES.clients).where({ issuer: client.issuer, origin: client.origin }).first());
   }
 
+  /**
+   * Each new session first deletes the sessions that can no longer sign anyone in: expired ones, and revoked ones,
+   * whose revocation ends them at once (revokeSession, revokeIssuerSessions). One delete on the expires_at index.
+   */
   async function createSession(session) {
     const createdAt = stamp();
+    await knex(TABLES.sessions).where("expires_at", "<=", createdAt).del();
     await knex(TABLES.sessions).insert({
       id: session.id,
       token_hash: session.tokenHash,
@@ -115,13 +120,19 @@ function createOidcStore({ database, profiles, now = () => Date.now() }) {
     });
   }
 
+  // A revoked session also expires now, so the next sign-in's purge deletes it.
+  function revocation() {
+    const revokedAt = stamp();
+    return { revoked_at: revokedAt, expires_at: revokedAt, updated_at: revokedAt };
+  }
+
   async function findActiveSessionByTokenHash(tokenHash) {
     const session = mapSession(await knex(TABLES.sessions).where({ token_hash: tokenHash }).first());
     return session && !session.revokedAt && !isExpired(session.expiresAt, now()) ? session : null;
   }
 
   async function revokeSession(id) {
-    await knex(TABLES.sessions).where({ id }).whereNull("revoked_at").update({ revoked_at: stamp(), updated_at: stamp() });
+    await knex(TABLES.sessions).where({ id }).whereNull("revoked_at").update(revocation());
   }
 
   /** A subject ends all of that person's sessions; an issuer session id alone ends its own. */
@@ -129,7 +140,7 @@ function createOidcStore({ database, profiles, now = () => Date.now() }) {
     if (!sub && !sid) return 0;
     return knex(TABLES.sessions).where({ issuer }).whereNull("revoked_at")
       .andWhere(sub ? { sub } : { sid })
-      .update({ revoked_at: stamp(), updated_at: stamp() });
+      .update(revocation());
   }
 
   /** Returns false when this token id was already used. */

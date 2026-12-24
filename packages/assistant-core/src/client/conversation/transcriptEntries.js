@@ -8,7 +8,6 @@ import { useJskitText } from "../i18n.js";
 const USER_MESSAGE_COLLAPSE_MIN_CHARACTERS = 360;
 const USER_MESSAGE_PREVIEW_MAX_CHARACTERS = 280;
 const USER_MESSAGE_PREVIEW_MAX_LINES = 4;
-const DISPLAY_MESSAGE_CACHE_LIMIT = 500;
 // Why a withdrawn draft was rewritten, by the check that sent it back; a check this client does not know says only
 // that it was rewritten.
 const WITHDRAWN_REASONS = Object.freeze({
@@ -68,7 +67,8 @@ function conversationMessageKey(message = {}, index = 0) {
 
 /**
  * The transcript's entries, one per displayed message in chronological order, with consecutive reasoning grouped into
- * one progress entry. Each displayed message is parsed once and cached by its key until `clearDisplayCache()`.
+ * one progress entry. Each displayed message is parsed once and cached by its key while the transcript shows it, or
+ * until `clearDisplayCache()`: a recompute parses only the messages that changed, however long the transcript is.
  * @param {{ turns: any[] }} props The transcript's props.
  */
 function useTranscriptEntries(props) {
@@ -142,12 +142,6 @@ function useTranscriptEntries(props) {
       displayAt: displayTime(message.at)
     };
     if (normalizedCacheKey) {
-      if (
-        displayMessageCache.size >= DISPLAY_MESSAGE_CACHE_LIMIT &&
-        !displayMessageCache.has(normalizedCacheKey)
-      ) {
-        displayMessageCache.delete(displayMessageCache.keys().next().value);
-      }
       displayMessageCache.set(normalizedCacheKey, {
         allowNumberedQuestions,
         attachments: message.attachments,
@@ -185,6 +179,8 @@ function useTranscriptEntries(props) {
   // reasoning group, including when history is prepended or execution continues.
   const displayEntries = computed(() => {
     const candidates = [];
+    // The cache holds what this pass shows, so it grows with the transcript and never evicts a message still shown.
+    const shown = new Set();
     for (const [index, turn] of props.turns.entries()) {
       const turnId = String(turn.turnId || index + 1);
       // A delivery notice belongs to its exact user message, not the previous reply.
@@ -198,6 +194,7 @@ function useTranscriptEntries(props) {
       for (const [messageIndex, message] of messages.entries()) {
         const role = String(message.role || "").trim();
         const key = `${turnId}:${conversationMessageKey(message, messageIndex)}`;
+        shown.add(key);
         const displayed = role === "thinking" ? displayThinkingMessage(message) : displayMessage(message, {
           allowNumberedQuestions: role !== "user" && role !== "system",
           preserveParagraphLineBreaks: role === "user",
@@ -210,6 +207,7 @@ function useTranscriptEntries(props) {
           delivery: role === "user" ? userDelivery : null });
       }
     }
+    for (const key of displayMessageCache.keys()) if (!shown.has(key)) displayMessageCache.delete(key);
     // Native streaming turns and saved authored turns can arrive independently.
     // Local queued timestamps can precede an earlier message's native admission.
     // Keep unconfirmed messages in their supplied positions, along with undated

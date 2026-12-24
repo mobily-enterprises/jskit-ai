@@ -8,20 +8,20 @@ provider, and the browser authentication surface.
 For local authentication:
 
 ```bash
-npm install @jskit-ai/auth-provider-local-core @jskit-ai/auth-web
+npx jskit add @jskit-ai/auth-provider-local-core @jskit-ai/auth-web
 ```
 
 For Supabase authentication:
 
 ```bash
-npm install @jskit-ai/auth-provider-supabase-core @jskit-ai/auth-web
+npx jskit add @jskit-ai/auth-provider-supabase-core @jskit-ai/auth-web
 ```
 
 To sign in through an accounts hub or another OpenID Connect issuer (see
 [Sign in through an OIDC issuer](/guide/app-setup/sign-in-through-oidc-issuer)):
 
 ```bash
-npm install @jskit-ai/auth-provider-oidc-core @jskit-ai/auth-web
+npx jskit add @jskit-ai/auth-provider-oidc-core @jskit-ai/auth-web
 ```
 
 The dependency graph supplies `@jskit-ai/auth-core`. Do not install two
@@ -86,7 +86,8 @@ providers synchronize in full at sign-in, registration, account changes and
 each session refresh (local auth: when the 15-minute access token has expired).
 An ordinary request checks its session as always, then reads the
 profile once: it synchronizes in full only when the profile is missing or its
-email or display name no longer matches the identity the request carries.
+email, whether that email is confirmed, its display name or its provider
+identity no longer matches the identity the request carries.
 
 So a name or email changed at the provider shows at the next request, while a
 personal workspace, owner membership or settings row deleted while the person
@@ -107,7 +108,11 @@ Three limits slow down password guessing, and all are on by default.
 **Per client address.** Every auth route that can be abused by repetition
 declares a `rateLimit`, which the kernel enforces for each client address. A
 request over it is refused with status 429, the code `kernel.http.rateLimited`
-(`params.count` is the seconds to wait) and a `Retry-After` header. The
+and a `Retry-After` header. `params.count` is the wait in `params.unit`
+(`"second"`, `"minute"` or `"hour"`) and `params.retryAfterSeconds` the seconds
+to wait: a wait of 2 minutes or more is worded in minutes, and one of 2 hours or
+more in hours, rounded up, with the `messageCode` `kernel.http.rateLimitedMinutes`
+or `kernel.http.rateLimitedHours`. The
 defaults, per minute: `login`, `register`, `registerConfirm`,
 `loginOtpRequest`, `loginOtpVerify` and `emailChangeConfirm` 10;
 `registerConfirmationResend`, `passwordForgot` and `emailChange` 5;

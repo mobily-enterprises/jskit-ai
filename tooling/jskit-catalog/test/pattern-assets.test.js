@@ -99,6 +99,36 @@ test("package pattern discovery requires real example files", async () => {
   }
 });
 
+// A pattern folder holding PATTERN.md (with `id`) and, when `example` is given, an example/ folder with those files.
+async function discoverOne(t, { id = "example/use-command", example }) {
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-pattern-"));
+  t.after(() => rm(tempRoot, { recursive: true, force: true }));
+  const patternRoot = path.join(tempRoot, "patterns", "use-command");
+  await mkdir(patternRoot, { recursive: true });
+  await writeFile(path.join(patternRoot, "PATTERN.md"), COMPLETE_PATTERN.replace("id: example/use-command", `id: ${id}`), "utf8");
+  if (example) {
+    await mkdir(path.join(patternRoot, "example"));
+    for (const name of example) await writeFile(path.join(patternRoot, "example", name), "export const command = true;\n", "utf8");
+  }
+  return discoverPackagePatterns({ packageRoot: tempRoot, packageJson: { name: "@jskit-ai/example", version: "0.1.0" } });
+}
+
+test("package pattern discovery refuses a pattern without an example/ directory", async (t) => {
+  await assert.rejects(discoverOne(t, {}), { message: "@jskit-ai/example pattern example/use-command requires an example/ directory." });
+});
+
+test("package pattern discovery refuses a pattern whose example/ directory is empty", async (t) => {
+  await assert.rejects(discoverOne(t, { example: [] }), {
+    message: "@jskit-ai/example pattern example/use-command requires at least one example file."
+  });
+});
+
+test("package pattern discovery refuses a pattern whose id does not end with its directory name", async (t) => {
+  await assert.rejects(discoverOne(t, { id: "example/use-query", example: ["command.js"] }), {
+    message: '@jskit-ai/example/patterns/use-command/PATTERN.md id "example/use-query" must end with directory name "use-command".'
+  });
+});
+
 test("pattern ids are globally unique", () => {
   assert.throws(
     () => assertUniquePatternIds([

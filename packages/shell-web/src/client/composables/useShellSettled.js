@@ -10,6 +10,11 @@ const SETTLING_CLASSES = Object.freeze({
   settled: ""
 });
 
+// The longest a pending context source holds the shell unseen. A source that marks itself pending and then fails (its
+// request rejects, its component unmounts) never clears itself; past this the shell shows its parts anyway, its
+// navigation redrawing in place when the context arrives, rather than leaving the application unseen and untouchable.
+const PENDING_CONTEXT_DEADLINE_MS = 5000;
+
 // Commits the page's styles and layout as they are now, so a change that follows starts from them.
 function commitLayout() {
   pageDocument()?.documentElement.getBoundingClientRect();
@@ -23,7 +28,7 @@ function commitLayout() {
  * until no part of the context is pending, fits its drawer (`settleNavigation`, which may wait for the page's fonts),
  * and only then shows them, all at once and where they stay. It waits once, as it mounts: later changes to the context
  * redraw the navigation in place. With nothing pending and no font loading it settles right after the render that
- * mounts it, before the page first paints.
+ * mounts it, before the page first paints. A source still pending 5 seconds after the shell mounts holds it no longer.
  * @param {{ settleNavigation: () => void | Promise<void> }} options
  */
 function useShellSettled({ settleNavigation }) {
@@ -38,18 +43,35 @@ function useShellSettled({ settleNavigation }) {
   });
   const settlingClass = computed(() => SETTLING_CLASSES[phase.value]);
   const waiting = computed(() => phase.value === "waiting");
+  const deadlinePassed = ref(false);
+  let deadlineTimer = null;
 
-  watch(() => mounted.value && !contextPending.value, settleWhenReady);
+  watch(() => mounted.value && (!contextPending.value || deadlinePassed.value), settleWhenReady);
 
   onMounted(() => {
     mounted.value = true;
+    if (phase.value === "waiting") {
+      deadlineTimer = setTimeout(() => {
+        deadlineTimer = null;
+        deadlinePassed.value = true;
+      }, PENDING_CONTEXT_DEADLINE_MS);
+    }
   });
   onBeforeUnmount(() => {
     mounted.value = false;
+    clearDeadline();
   });
+
+  function clearDeadline() {
+    if (deadlineTimer !== null) {
+      clearTimeout(deadlineTimer);
+      deadlineTimer = null;
+    }
+  }
 
   function settleWhenReady(ready) {
     if (ready && phase.value === "waiting") {
+      clearDeadline();
       void settle();
     }
   }

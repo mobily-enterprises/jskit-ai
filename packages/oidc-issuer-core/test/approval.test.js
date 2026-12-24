@@ -96,3 +96,45 @@ test("idle development registrations are removed after 30 days", async () => {
   await hub.issuer.maintain();
   assert.equal(await statusOf(client.client_id), undefined);
 });
+
+/** Adds `count` registrations of one status and origin straight to both tables, created `ageDays` ago. */
+async function seedClients(prefix, count, { status, origin, ageDays = 0 }) {
+  const createdAt = new Date(Date.now() - ageDays * 86400 * 1000);
+  const ids = Array.from({ length: count }, (_, index) => `${prefix}_${index}`);
+  await hub.knex("oidc_issuer_clients").insert(ids.map((clientId) => ({
+    client_id: clientId, origin, client_name: clientId, status, created_at: createdAt
+  })));
+  await hub.knex("oidc_issuer_models").insert(ids.map((clientId) => ({
+    id: clientId, kind: "Client", payload: JSON.stringify({ client_id: clientId })
+  })));
+  return ids;
+}
+
+async function countStatements(run) {
+  const statements = [];
+  const record = ({ sql }) => statements.push(sql);
+  hub.knex.on("query", record);
+  try {
+    return { result: await run(), statements };
+  } finally {
+    hub.knex.off("query", record);
+  }
+}
+
+test("removing 30 idle development registrations takes the same few statements as one", async () => {
+  const ids = await seedClients("idle", 30, { status: "active-dev", origin: "http://localhost:6100", ageDays: 31 });
+  const { result, statements } = await countStatements(() => hub.issuer.hub.clients.removeIdleDevelopmentClients());
+  assert.equal(result, 30);
+  assert.ok(statements.length <= 3, statements.join("\n"));
+  assert.equal((await hub.knex("oidc_issuer_clients").whereIn("client_id", ids)).length, 0);
+  assert.equal((await hub.knex("oidc_issuer_models").where({ kind: "Client" }).whereIn("id", ids)).length, 0);
+});
+
+test("blocking an origin with 30 registrations takes the same few statements as one", async () => {
+  const ids = await seedClients("spam", 30, { status: "pending", origin: "https://flood.example.test" });
+  const { result, statements } = await countStatements(() => hub.issuer.hub.clients.blockOrigin(ids[0]));
+  assert.equal(result, true);
+  assert.ok(statements.length <= 3, statements.join("\n"));
+  assert.equal((await hub.knex("oidc_issuer_clients").whereIn("client_id", ids).where({ status: "blocked" })).length, 30);
+  assert.equal((await hub.knex("oidc_issuer_models").where({ kind: "Client" }).whereIn("id", ids)).length, 0);
+});

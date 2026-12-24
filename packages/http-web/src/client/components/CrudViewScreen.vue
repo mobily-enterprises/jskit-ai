@@ -52,8 +52,9 @@ watch(isUnavailable, (unavailable) => {
   <section class="crud-screen crud-view">
     <ShellPageActions>
       <slot name="actions" :screen="screen" :view="view" />
+      <!-- A record the reader may not see, or whose read failed, offers no Edit: the edit page's read fails the same way. -->
       <ShellPageAction
-        v-if="editLocation && !isNotFound"
+        v-if="editLocation && !isUnavailable && !view.loadError"
         icon="$edit"
         :label="t('jskit.http.actions.edit')"
         :to="editLocation"

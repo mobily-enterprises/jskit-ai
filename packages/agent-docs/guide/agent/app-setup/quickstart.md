@@ -49,7 +49,11 @@ database product may need a local auth provider, auth UI, users, and one
 database runtime. A public single-user tool may need none of those.
 
 Inspect package details and patterns before modifying the package graph. Apply
-one coherent dependency plan, then run `npm install` once and `npm run
+one coherent dependency plan: add its JSKIT packages with one
+`npx jskit add <package>...`, which takes their versions from the installed
+catalog and installs once
+([Add a JSKIT package](/guide/app-setup/upgrading-jskit#add-a-jskit-package)),
+install any package outside JSKIT with `npm install`, then run `npm run
 jskit:check`. Use `npm run jskit:update` for later coordinated framework
 upgrades; see [Upgrade JSKIT](/guide/app-setup/upgrading-jskit). Environment
 values come from the selected technology contract. They are not product

@@ -206,3 +206,68 @@ test("in staging and production a sign-in reached over plain http at a public ad
   const started = await development.service.oauthStart({ provider: "oidc" }, publicHttp);
   assert.ok(started.url.startsWith(issuer.issuer), started.url);
 });
+
+test("in staging and production a self-registering app signs in only at APP_PUBLIC_URL, never at a Host it is sent", async (t) => {
+  const issuer = await startMockIssuer();
+  const parties = [];
+  t.after(async () => {
+    for (const rp of parties) await rp.close();
+    await issuer.close();
+  });
+  const production = { APP_ENV: "production", NODE_ENV: "production", AUTH_OIDC_SESSION_SECRET: "fixture-oidc-session-secret-0123456789" };
+  const forwarded = (host) => ({
+    headers: { host: "127.0.0.1:3000", "x-forwarded-host": host, "x-forwarded-proto": "https" },
+    protocol: "http",
+    cookies: {},
+    socket: { remoteAddress: "127.0.0.1" }
+  });
+
+  const unset = await createRelyingParty({ issuer, env: production });
+  parties.push(unset);
+  for (const request of [requestAt("https://evil.example.test"), forwarded("another.example.test")]) {
+    await assert.rejects(unset.service.oauthStart({ provider: "oidc" }, request), {
+      statusCode: 400,
+      message: "Set APP_PUBLIC_URL so sign-in returns to this app's https address.",
+      code: "auth.oidc.request.publicUrlRequired"
+    });
+  }
+  assert.equal((await unset.knex("auth_oidc_clients").count({ count: "*" }))[0].count, 0);
+
+  const set = await createRelyingParty({ issuer, env: { ...production, APP_PUBLIC_URL: "https://app.example.test" } });
+  parties.push(set);
+  for (const host of ["evil.example.test", "another.example.test"]) {
+    const started = await set.service.oauthStart({ provider: "oidc" }, forwarded(host));
+    assert.equal(new URL(started.url).searchParams.get("redirect_uri"), "https://app.example.test/auth/login");
+  }
+  assert.deepEqual(await set.knex("auth_oidc_clients").pluck("origin"), ["https://app.example.test"]);
+});
+
+test("in production a static client signs in from its request's https address without APP_PUBLIC_URL", async (t) => {
+  const staticClient = {
+    client_id: "static-app",
+    client_secret: "static-app-secret-0123456789abcdef",
+    redirect_uris: ["https://app.example.test/auth/login"],
+    grant_types: ["authorization_code"],
+    response_types: ["code"],
+    token_endpoint_auth_method: "client_secret_basic"
+  };
+  const issuer = await startMockIssuer({ staticClients: [staticClient] });
+  const rp = await createRelyingParty({
+    issuer,
+    env: {
+      APP_ENV: "production",
+      NODE_ENV: "production",
+      AUTH_OIDC_SESSION_SECRET: "fixture-oidc-session-secret-0123456789",
+      AUTH_OIDC_REGISTRATION_TOKEN: "",
+      AUTH_OIDC_CLIENT_ID: staticClient.client_id,
+      AUTH_OIDC_CLIENT_SECRET: staticClient.client_secret
+    }
+  });
+  t.after(async () => {
+    await rp.close();
+    await issuer.close();
+  });
+  const started = await rp.service.oauthStart({ provider: "oidc" }, requestAt("https://app.example.test"));
+  assert.equal(new URL(started.url).searchParams.get("redirect_uri"), "https://app.example.test/auth/login");
+  assert.equal((await rp.knex("auth_oidc_clients").count({ count: "*" }))[0].count, 0);
+});

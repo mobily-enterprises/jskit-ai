@@ -24,7 +24,7 @@ PHP code and a parallel PHP package are not part of JSKIT.
 
 ## Model selection and catalogue
 
-Import `aiCatalogue`, `listAiModels`, `getAiModel` and `aiAccessLabels` from
+Import `aiCatalogue`, `listAiModels`, `getAiModel`, `aiAccessLabels` and `aiStatusLabels` from
 `@jskit-ai/connectors-catalog/shared/ai`.
 
 There is no default model. The connector's first authentication method is a
@@ -65,6 +65,9 @@ the provider has peak and off-peak rates. See the
 [exact model metadata](https://api-docs.deepseek.com/api/list-models/).
 
 `listAiModels()` hides deprecated entries and sorts free choices first.
+A model's `status` is `beta` (available but pre-release: listed, and marked "Beta" in the model picker's
+subtitle and hint; `aiStatusLabels.beta` names it for your own list), `deprecated`, or absent (stable); the
+catalogue refuses to load a model with any other status.
 `includeDeprecated: true` exposes retained upstream history; `providerId`, `access` and `configurableOnly` filter the list.
 Models retain limits, modality and cost metadata as dated information, not a
 promise of current availability or a billing calculator. An explicit unknown
@@ -74,7 +77,7 @@ or deprecated model fails validation; it is never replaced automatically.
 | --- | --- |
 | `free-no-setup` | Active Zen entry with zero declared input, output and other cost fields, covered by OpenCode's published public access rule |
 | `free-with-connection` | Zero declared costs, but a connection is required or no public access rule has been established |
-| `paid` | Declared positive input or output charges |
+| `paid` | Declared positive input or output charges, or a reviewed entry with paid access and no fixed price (the DeepSeek Flash entries above) |
 | `unknown` | Insufficient pricing information; check the provider |
 
 The snapshot's active public choices include MiMo-V2.5 Free, Ling3.0 FlashFin
@@ -120,8 +123,9 @@ An administrator-funded Z.AI model:
 
 An integration may also declare `settings.effort`, the reasoning effort its
 calls ask for: one of `none`, `minimal`, `low`, `medium`, `high` or `xhigh`, the
-AI SDK's standard reasoning levels; any other value fails validation. Leave it
-out for the engine's default. Set it where a model or its host needs one: some
+AI SDK's standard reasoning levels, or `provider-default`, which sends no
+reasoning setting at all, for a model that cannot reason; any other value fails
+validation. Leave it out for the engine's default. Set it where a model or its host needs one: some
 OpenAI-compatible hosts reason only when asked, so a reasoning model there
 answers without reasoning unless an effort is sent. It has no editor field; set
 it in `integrations.json`, for example

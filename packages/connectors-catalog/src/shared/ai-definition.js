@@ -12,6 +12,22 @@ const aiAccessLabels = Object.freeze({
   paid: "jskit.connectors.ai.access.paid",
   unknown: "jskit.connectors.ai.access.unknown"
 });
+// The catalogue's model statuses beside stable (no status): beta is available but pre-release, so it is listed and
+// marked; deprecated is hidden from the active lists. Any other status fails when the snapshot loads.
+const aiStatusLabels = Object.freeze({ beta: "jskit.connectors.ai.status.beta" });
+const modelStatuses = new Set(["beta", "deprecated"]);
+const betaAccessLabels = Object.freeze({
+  "free-no-setup": "jskit.connectors.ai.access.beta.freeNoSetup",
+  "free-with-connection": "jskit.connectors.ai.access.beta.freeWithConnection",
+  paid: "jskit.connectors.ai.access.beta.paid",
+  unknown: "jskit.connectors.ai.access.beta.unknown"
+});
+const betaSelectedModelHints = Object.freeze({
+  "free-no-setup": "jskit.connectors.ai.fields.model.selectedHint.beta.freeNoSetup",
+  "free-with-connection": "jskit.connectors.ai.fields.model.selectedHint.beta.freeWithConnection",
+  paid: "jskit.connectors.ai.fields.model.selectedHint.beta.paid",
+  unknown: "jskit.connectors.ai.fields.model.selectedHint.beta.unknown"
+});
 const selectedModelHints = Object.freeze({
   "free-no-setup": "jskit.connectors.ai.fields.model.selectedHint.freeNoSetup",
   "free-with-connection": "jskit.connectors.ai.fields.model.selectedHint.freeWithConnection",
@@ -20,10 +36,21 @@ const selectedModelHints = Object.freeze({
 });
 const accessOrder = ["free-no-setup", "free-with-connection", "paid", "unknown"];
 const byAccessThenKey = (a, b) => accessOrder.indexOf(a.access) - accessOrder.indexOf(b.access) || a.key.localeCompare(b.key);
-// A provider record with its connection kind and each model's catalogue key.
+// A provider record with its connection kind and each model's catalogue key. Upstream names are kept verbatim in
+// the snapshot, some with a trailing space or tab; the name is display text, so it is trimmed here.
 const catalogueProvider = (provider, connection) => Object.freeze({
   ...provider, connection,
-  models: Object.freeze(provider.models.map((model) => Object.freeze({ ...model, key: `${provider.id}/${model.id}`, providerId: provider.id })))
+  models: Object.freeze(provider.models.map((model) => {
+    if (model.status !== undefined && !modelStatuses.has(model.status)) {
+      throw new Error(`AI catalogue model ${provider.id}/${model.id} has status "${model.status}"; a status is beta, deprecated or absent (stable).`);
+    }
+    return Object.freeze({
+      ...model,
+      name: model.name.trim(),
+      key: `${provider.id}/${model.id}`,
+      providerId: provider.id
+    });
+  }))
 });
 // These direct API-key routes need no coding subscription or cloud identity exchange.
 const configurableProviders = Object.freeze(snapshot.providers.map((provider) => catalogueProvider(provider, "api-key")));
@@ -32,7 +59,7 @@ const configurableModels = new Map(configurableProviders.flatMap((provider) => p
 
 const activeModels = [...configurableModels.values()].filter((model) => model.status !== "deprecated").sort(byAccessThenKey);
 const modelItems = Object.freeze(activeModels.map((model) => Object.freeze({
-  value: model.key, title: `${model.name} (${model.providerId})`, props: { subtitle: aiAccessLabels[model.access] }
+  value: model.key, title: `${model.name} (${model.providerId})`, props: { subtitle: (model.status === "beta" ? betaAccessLabels : aiAccessLabels)[model.access] }
 })));
 // The reasoning efforts an AI integration may declare: the AI SDK's standard reasoning levels, which
 // each provider sends in its own format; "provider-default" sends none, for a model that cannot reason.
@@ -56,7 +83,7 @@ const aiDefinition = Object.freeze({
       const model = configurableModels.get(settings.model);
       const date = formatDate ? formatDate(snapshot.extractedAt, catalogueDateFormat)
         : new Date(snapshot.extractedAt).toLocaleDateString("en-GB", catalogueDateFormat);
-      return model ? { key: selectedModelHints[model.access], params: { model: model.name, date } }
+      return model ? { key: (model.status === "beta" ? betaSelectedModelHints : selectedModelHints)[model.access], params: { model: model.name, date } }
         : { key: "jskit.connectors.ai.fields.model.hint", params: { date } };
     } }],
   apiKeyReferenceHint: "jskit.connectors.ai.apiKeyReferenceHint",
@@ -70,4 +97,4 @@ const aiDefinition = Object.freeze({
   }
 });
 
-export { aiAccessLabels, aiDefinition, byAccessThenKey, catalogueProvider, configurableProviders };
+export { aiAccessLabels, aiDefinition, aiStatusLabels, byAccessThenKey, catalogueProvider, configurableProviders };

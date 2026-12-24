@@ -1,4 +1,5 @@
 import { isRecord } from "../support/normalize.js";
+import { hasJsonRestSchemaDefinition, resolveSchemaTransportSchemaDefinition } from "./schemaDefinitions.js";
 
 function normalizeRequiredFieldList(value) {
   if (!Array.isArray(value)) {
@@ -20,19 +21,27 @@ function deriveRequiredFieldsFromSchema(schema) {
   return normalizeRequiredFieldList(schema.required);
 }
 
+// An operation's body: a contract's json-rest-schema definition ({ schema, mode }), whose required fields are those
+// its transport schema requires in its mode (the operation's when it names none), or a plain JSON Schema under schema.
+function deriveRequiredFieldsFromBody(body, operationName) {
+  if (hasJsonRestSchemaDefinition(body)) {
+    return deriveRequiredFieldsFromSchema(resolveSchemaTransportSchemaDefinition(body, {
+      context: `operations.${operationName}.body`,
+      defaultMode: operationName
+    }));
+  }
+  return deriveRequiredFieldsFromSchema(body?.schema);
+}
+
 function deriveResourceRequiredMetadata(resourceSchema) {
   const operations = resourceSchema && typeof resourceSchema === "object"
     ? resourceSchema.operations
     : null;
 
-  const createSchema = operations?.create?.body?.schema;
-  const replaceSchema = operations?.replace?.body?.schema;
-  const patchSchema = operations?.patch?.body?.schema;
-
   return Object.freeze({
-    create: deriveRequiredFieldsFromSchema(createSchema),
-    replace: deriveRequiredFieldsFromSchema(replaceSchema),
-    patch: deriveRequiredFieldsFromSchema(patchSchema)
+    create: deriveRequiredFieldsFromBody(operations?.create?.body, "create"),
+    replace: deriveRequiredFieldsFromBody(operations?.replace?.body, "replace"),
+    patch: deriveRequiredFieldsFromBody(operations?.patch?.body, "patch")
   });
 }
 

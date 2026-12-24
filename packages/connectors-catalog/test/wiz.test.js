@@ -164,14 +164,8 @@ test("Wiz validates trusted paths, references and runner options without leaking
   }
 });
 
-test("Wiz cancellation and timeout terminate the scan process group and remove its state", async (t) => {
-  const f = await fixture(t, { hang: true });
-  const controller = new AbortController();
-  const pending = f.scanner().scan({ ...args, signal: controller.signal });
-  const rejected = assert.rejects(pending, { code: "connector_cancelled" });
-  let run;
-  for (let i = 0; i < 100; i++) { try { run = await f.invocation(); break; } catch { await delay(20); } }
-  assert.ok(run?.childPid); controller.abort(); await rejected;
+// The scan's state directory is gone and its process group has ended, grandchild included.
+async function assertScanEnded(run) {
   await assert.rejects(access(run.cwd), { code: "ENOENT" });
   assert.throws(() => process.kill(run.pid, 0), { code: "ESRCH" });
   // The group's SIGKILL reaches the grandchild asynchronously, and a killed
@@ -188,8 +182,22 @@ test("Wiz cancellation and timeout terminate the scan process group and remove i
     }
     assert.ok(ended(childState), childState);
   }
-  await assert.rejects(createWizScanner({ ...f.options, timeoutMs: 200 }).scan(args), { code: "connector_timeout" });
-  const timeoutRun = await f.invocation(); await assert.rejects(access(timeoutRun.cwd), { code: "ENOENT" });
+}
+
+test("Wiz cancellation and timeout terminate the scan process group and remove its state", async (t) => {
+  const f = await fixture(t, { hang: true });
+  const controller = new AbortController();
+  const pending = f.scanner().scan({ ...args, signal: controller.signal });
+  const rejected = assert.rejects(pending, { code: "connector_cancelled" });
+  let run;
+  for (let i = 0; i < 100; i++) { try { run = await f.invocation(); break; } catch { await delay(20); } }
+  assert.ok(run?.childPid); controller.abort(); await rejected;
+  await assertScanEnded(run);
+  // A fresh record, so the timed-out run is checked and never the cancelled one; the limit leaves the fixture CLI time to write it.
+  await rm(path.join(f.source, "invocation.json"));
+  await assert.rejects(createWizScanner({ ...f.options, timeoutMs: 1000 }).scan(args), { code: "connector_timeout" });
+  const timeoutRun = await f.invocation(); assert.notEqual(timeoutRun.pid, run.pid); assert.ok(timeoutRun.childPid);
+  await assertScanEnded(timeoutRun);
   const aborted = new AbortController(); aborted.abort(); const count = f.resolutions.length;
   await assert.rejects(f.scanner().scan({ ...args, signal: aborted.signal }), { code: "connector_cancelled" });
   assert.equal(f.resolutions.length, count);

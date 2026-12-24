@@ -129,10 +129,13 @@ export function createSummaries({
     const job = await store.claimDue(Number(limits.leaseMinutes) * 60);
     if (!job) return false;
     try {
-      await compact(job.conversation_id);
+      const done = await compact(job.conversation_id);
       await store.dequeue(job.conversation_id);
-      // Still too long (a backlog folded in pieces)? Queue the next piece.
-      await consider(job.conversation_id);
+      // Still too long (a backlog folded in pieces)? Queue the next piece. A skipped compact (no turn
+      // boundary to cut at yet, or too little for a first summary) stays out of the queue: queued again
+      // at once, every server would take it up again straight away without ever summarising it. The
+      // next reply's consider() queues it again.
+      if (!done.skipped) await consider(job.conversation_id);
     } catch (error) {
       const wait = Math.min(60, 2 ** job.attempts);
       await store.retryLater(job.conversation_id, { attempts: job.attempts + 1, lastError: String(error?.message || error).slice(0, 500), waitSeconds: wait * 60 }).catch(() => {});

@@ -36,6 +36,18 @@ const DEFAULT_CONTENT_SECURITY_POLICY_DIRECTIVES = Object.freeze({
   "form-action": Object.freeze(["'self'"])
 });
 
+const SECURITY_HEADER_SETTINGS = Object.freeze([
+  "noSniff",
+  "referrerPolicy",
+  "permissionsPolicy",
+  "frameOptions",
+  "strictTransportSecurity",
+  "frameAncestors",
+  "contentSecurityPolicy",
+  "apiCacheControl"
+]);
+const CONTENT_SECURITY_POLICY_SETTINGS = Object.freeze(["mode", "directives"]);
+
 const DIRECTIVE_NAME_PATTERN = /^[a-z][a-z-]*$/u;
 const SOURCE_PATTERN = /^[^\s;,]+$/u;
 const HEADER_TEXT_PATTERN = /^[^\r\n]+$/u;
@@ -156,6 +168,20 @@ function resolveContentSecurityPolicyHeaders(settings) {
 }
 
 /**
+ * Refuses a setting the object does not have, such as a misspelled one, which would otherwise leave its header as it
+ * was without a word.
+ * @param {Record<string, unknown>} settings
+ * @param {readonly string[]} known
+ * @param {string} key The config key, for the error.
+ */
+function assertKnownSettings(settings, known, key) {
+  const unknown = Object.keys(settings).find((name) => !known.includes(name));
+  if (unknown !== undefined) {
+    throw new TypeError(`config.${key} has no setting "${unknown}"; its settings are ${known.join(", ")}.`);
+  }
+}
+
+/**
  * The security headers every response gets, from the application's `config.securityHeaders`.
  * nosniff and Referrer-Policy are always sent, and Permissions-Policy when `permissionsPolicy` is set. Staging and
  * production (APP_ENV) add HSTS, the Content-Security-Policy with frame-ancestors and, when `frameOptions` is set,
@@ -171,6 +197,16 @@ function resolveSecurityHeaders({ config, env }) {
     throw new TypeError("config.securityHeaders must be an object.");
   }
   const settings = normalizeObject(config.securityHeaders);
+  assertKnownSettings(settings, SECURITY_HEADER_SETTINGS, "securityHeaders");
+  if (settings.noSniff !== undefined && typeof settings.noSniff !== "boolean") {
+    throw new TypeError("config.securityHeaders.noSniff must be true or false.");
+  }
+  if (settings.contentSecurityPolicy !== undefined) {
+    if (!isRecord(settings.contentSecurityPolicy)) {
+      throw new TypeError("config.securityHeaders.contentSecurityPolicy must be an object: { mode, directives }.");
+    }
+    assertKnownSettings(settings.contentSecurityPolicy, CONTENT_SECURITY_POLICY_SETTINGS, "securityHeaders.contentSecurityPolicy");
+  }
   const headers = [];
   if (settings.noSniff !== false) {
     headers.push(["x-content-type-options", "nosniff"]);

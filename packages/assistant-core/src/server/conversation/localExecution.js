@@ -143,8 +143,9 @@ export function createLocalConversationExecution() {
     try {
       child = await start({ command, args, cwd, env, logPath: outputPath, limits });
       if (mode === "detached") {
-        // A shared account service outlives the application's observer. Its
-        // durable runtime owner, not this Node event loop, controls shutdown.
+        // A shared account service must not keep this Node event loop alive:
+        // its durable runtime owner decides when to stop it through stop(id).
+        // It stays owned here, so close() still stops it with every other run.
         executions.get(child.id).child.unref();
         return { ok: true, pid: child.pid, execution: { id: child.id } };
       }

@@ -26,7 +26,9 @@ function toTimeWindowMs(timeWindow) {
 
 /**
  * A route's `rateLimit`, checked when the route is defined: at most `max`
- * requests from one client address in each `timeWindow`.
+ * requests from one client address in each `timeWindow`. An IPv6 client counts
+ * by its /64 network, which it can send each request from another address of,
+ * and an IPv4-mapped address as its IPv4 address (@fastify/rate-limit's own key).
  * @param {unknown} value `{ max, timeWindow }`, or nothing for a route without a limit.
  * @param {string} routeLabel
  * @returns {Readonly<{ max: number, timeWindowMs: number }> | null}
@@ -53,18 +55,30 @@ function normalizeRouteRateLimit(value, routeLabel) {
   });
 }
 
+// The unit a wait is worded in: the first whose seconds the wait reaches, with the messageCode of its own sentence.
+const RATE_LIMIT_WAIT_UNITS = Object.freeze([
+  Object.freeze({ unit: "hour", fromSeconds: 7200, seconds: 3600, messageCode: "kernel.http.rateLimitedHours" }),
+  Object.freeze({ unit: "minute", fromSeconds: 120, seconds: 60, messageCode: "kernel.http.rateLimitedMinutes" }),
+  Object.freeze({ unit: "second", fromSeconds: 0, seconds: 1, messageCode: "" })
+]);
+
 /**
- * The refusal of a request over its route's limit, with the seconds to wait; the
- * limiter also sends them as the Retry-After header.
+ * The refusal of a request over its route's limit, under the code `kernel.http.rateLimited`. A short wait is worded in
+ * seconds; a longer one in minutes or hours, rounded up, with the messageCode of its own sentence. `params.count` is
+ * the wait in `params.unit` ("second", "minute" or "hour") and `params.retryAfterSeconds` the seconds to wait, which
+ * the limiter also sends as the Retry-After header.
  * @param {unknown} _request
  * @param {{ ttl: number }} limit
  */
 function buildRateLimitedError(_request, { ttl }) {
-  const count = Math.max(1, Math.ceil(Number(ttl) / 1000));
-  const unit = count === 1 ? "second" : "seconds";
-  return new AppError(429, `Too many requests. Try again in ${count} ${unit}.`, {
+  const retryAfterSeconds = Math.max(1, Math.ceil(Number(ttl) / 1000));
+  const { unit, seconds, messageCode } = RATE_LIMIT_WAIT_UNITS.find((entry) => retryAfterSeconds >= entry.fromSeconds);
+  const params = { count: Math.ceil(retryAfterSeconds / seconds), unit, retryAfterSeconds };
+  return new AppError(429, `Too many requests. Try again in ${params.count} ${params.count === 1 ? unit : `${unit}s`}.`, {
     code: "kernel.http.rateLimited",
-    params: { count }
+    params,
+    messageCode,
+    messageParams: params
   });
 }
 

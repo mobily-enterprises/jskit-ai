@@ -122,7 +122,8 @@ access; Google account revocation is a separate owner action.
 Its reusable operations discover accounts/website conversion goals and targeting,
 validate a saved plan with Google, atomically create a paused Search campaign,
 inspect a current campaign, separately launch/pause it and report last-30-days
-metrics. The application owns the authenticated administrator and connection
+metrics. Discovery's website conversions and Search campaigns, and the report,
+list every matching row in ID order, following Google's result pages. The application owns the authenticated administrator and connection
 service; CLI apps use this unchanged.
 
 Store plans at `extensions.googleAdsSearch[integrationId]`, outside OAuth settings.
@@ -183,7 +184,7 @@ snapshot to the host policy before credentials or API requests. Google's
 Render `report.results ?? []`; retain integer strings and cost micros without
 rounding. Keep `nextPageToken` with the exact query/customer/owner for an explicit
 next call. No automatic page loop or SearchStream endpoint is installed. API
-errors can reflect developer approval, account relationships or quotas even
+errors can reflect the Cloud project's API access level, account relationships or quotas even
 after valid OAuth consent. Map `connector_api_access_invalid` to API setup,
 `connector_scope_missing` and `connector_reconnect_required` to consent recovery,
 and `connector_rate_limited` to the app's bounded usage policy. Never solve API
@@ -191,8 +192,7 @@ approval by repeatedly asking the user to reconnect.
 
 The provider guide includes console clicks, API/CLI automation feasibility,
 application-owned callback configuration and account quota boundaries.
-Different client IDs do not automatically separate developer-token capacity;
-approved pilot projects can have usage caps while organization/account limits
-still apply. The CLI uses exactly this library and file configuration without
+API quotas follow the Cloud project owning the OAuth client and the account
+limits; a second client ID does not imply independent capacity. The CLI uses exactly this library and file configuration without
 a hosted editor. No generated app or live provider operation is required to validate the
 configuration, run the focused provider tests or read the [OAuth pattern](../patterns/oauth-connection/PATTERN.md).

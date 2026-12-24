@@ -144,10 +144,13 @@ function createRepository({ workspaces, workspaceMemberships }) {
       return null;
     }
 
-    const rows = await workspaces.queryAll({ filters: { owner: normalizedUserId, isPersonal: true } }, options);
-    const normalizedRows = rows.map((row) => normalizeWorkspaceRecord(row)).filter(Boolean);
-    normalizedRows.sort(byId);
-    return normalizedRows[0] || null;
+    // The lowest id, as one ordered row: provisioning run more than once can leave an owner several.
+    const { records } = await workspaces.query({
+      filters: { owner: normalizedUserId, isPersonal: true },
+      sort: ["id"],
+      page: { size: 1 }
+    }, options);
+    return normalizeWorkspaceRecord(records[0] || null);
   }
 
   async function insert(payload, options = {}) {

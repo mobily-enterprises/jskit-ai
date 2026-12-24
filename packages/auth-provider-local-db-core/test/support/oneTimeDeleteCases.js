@@ -96,6 +96,39 @@ function oneTimeDeleteCases(open, { database = false, skip = false, oneWriter = 
       assert.equal(events.filter((event) => event.type === "reset").length, 1, `round ${round}: ${JSON.stringify(events)}`);
     }
   });
+
+  test("of two revokes of one session at once, on two servers, each after reading it, exactly one revokes it and announces it", { skip }, async (context) => {
+    if (database) requireTestDatabase(process.env);
+    const { knex } = await open(context, "da_local_revokes");
+    const published = [];
+    const events = { async publish(event) { published.push(event); } };
+    const servers = [await startLocalAuthRecords(knex, { events }), await startLocalAuthRecords(knex, { events })];
+
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const { userId } = await seedAccount(servers[0].backend, round);
+      const sessionId = `ses_race_${round}`;
+      await servers[0].backend.withTransaction((tx) => tx.sessions.create({
+        id: sessionId, userId, tokenHash: `session-${round}`, purpose: "normal", expiresAt: "2030-01-01T00:00:00.000Z"
+      }));
+      await new Promise((resolve) => setImmediate(resolve));
+      published.length = 0;
+      const met = oneWriter ? async () => {} : meeting();
+      // Each transaction reads the session first, so on a database that reads a snapshot both see it not yet revoked.
+      const race = ({ backend }) => backend.withTransaction(async (tx) => {
+        await tx.sessions.findById(sessionId);
+        await met();
+        return tx.sessions.revoke(sessionId);
+      });
+      const answers = await Promise.all(servers.map(race));
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(published.length, 1, `round ${round}: ${JSON.stringify(published)}`);
+      const stored = await servers[0].backend.withTransaction((tx) => tx.sessions.findById(sessionId));
+      assert.notEqual(stored.revokedAt, "", `round ${round}: the session is revoked`);
+      assert.ok(answers.every((answer) => answer?.id === sessionId), `round ${round}: both answer the session`);
+      assert.ok(answers.some((answer) => answer.revokedAt === stored.revokedAt),
+        `round ${round}: the stored revokedAt is the winner's, never overwritten: ${JSON.stringify({ answers, stored })}`);
+    }
+  });
 }
 
 export { oneTimeDeleteCases };

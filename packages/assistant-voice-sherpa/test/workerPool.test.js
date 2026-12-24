@@ -155,3 +155,17 @@ test("a recognition process writes what it hears with the host's spellings", { t
 test("an engine whose recognizer cannot load refuses to start", { timeout: 30_000 }, async () => {
   await assert.rejects(standInEngine(2, { recognizer: { standInFailLoad: true } }), /refused its model/u);
 });
+
+test("a recognition request past the request timeout fails its recording and ends the process", { timeout: 10_000 }, async t => {
+  const recognizer = await createRecognitionProcess({ standInDecodeMs: 5_000 }, { runtimeModule, requestTimeoutMs: 200 });
+  t.after(() => recognizer.close());
+  const recording = recognizer.openRecording();
+  await assert.rejects(recording.acceptPcm(Buffer.alloc(3200, 1)), /Recognition worker timed out/u);
+  for (let tries = 0; tries < 200 && recognizer.running; tries += 1) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(recognizer.running, false);
+  for (let tries = 0; tries < 200; tries += 1) {
+    try { process.kill(recognizer.pid, 0); } catch (error) { if (error.code === "ESRCH") break; throw error; }
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.throws(() => process.kill(recognizer.pid, 0), { code: "ESRCH" }, "the timed-out recognition process is gone");
+});

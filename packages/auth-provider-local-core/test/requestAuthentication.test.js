@@ -95,3 +95,29 @@ test("a failed authentication is not remembered for the rest of its request", as
   await assert.rejects(service.authenticateRequest(request), /session store is unavailable/u);
   assert.equal((await service.authenticateRequest(request)).authenticated, true);
 });
+
+test("an app that signs out its other sessions keeps its own, which still refreshes", async (t) => {
+  const { service } = await startService(t);
+  const app = (accessToken = "") => ({
+    ip: "203.0.113.9",
+    headers: accessToken ? { authorization: `Bearer ${accessToken}` } : {},
+    cookies: {},
+    authCredentials: "app"
+  });
+  async function appSignIn() {
+    const request = app();
+    const { session } = await service.login({ email: "ada@example.com", password: "correct horse" }, request);
+    service.writeSessionCookies({ request, setCookie() {} }, session);
+    return request.appSession;
+  }
+  const own = await appSignIn();
+  const other = await appSignIn();
+  const browser = await signIn(service);
+
+  // The session registering opened, the other app session and the browser's go; the app's own stays.
+  assert.equal((await service.signOutOtherSessions(app(own.accessToken))).revokedSessions, 3);
+  assert.equal((await service.authenticateRequest(app(own.accessToken))).authenticated, true);
+  assert.equal((await service.authenticateRequest(app(other.accessToken))).authenticated, false);
+  assert.equal((await service.authenticateRequest({ cookies: browser })).authenticated, false);
+  assert.ok((await service.refreshAppSession(own.refreshToken, app())).accessToken, "its refresh token still works");
+});

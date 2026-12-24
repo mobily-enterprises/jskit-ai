@@ -6,6 +6,12 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { calendlyProvider } from "../src/server/calendly.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
+// A refusal of the input naming exactly these fields, so each invalid case proves its own rule.
+const refusedFor = (fields, message) => error => {
+  assert.equal(error.code, "connector_input_invalid"); assert.deepEqual(Object.keys(error.fieldErrors), fields);
+  if (message) assert.equal(error.fieldErrors[fields[0]], message); return true;
+};
+
 test("Calendly web OAuth uses Basic and PKCE, persists rotating refresh tokens and retains personal-token access", async (t) => {
   const directory = await makeTestDirectory("calendly-test-");
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -125,8 +131,9 @@ test("Calendly scheduling retains booking details, scopes, pagination and explic
   const before = requests.length;
   for (const [operation, input] of [["events.list", {}], ["events.get", { uuid: "../users/me" }],
     ["availability.list", { event_type, start_time: booking.start_time, end_time: "2026-12-01T00:00:00Z" }],
-    ["invitees.create", { ...booking, invitee: { ...booking.invitee, timezone: "Not/AZone" } }],
-    ["schedulingLinks.create", { owner: "https://evil.test/type", max_event_count: 2 }]]) await assert.rejects(invoke(operation, input));
+    ["invitees.create", { ...booking, invitee: { ...booking.invitee, timezone: "Not/AZone" } }]]) await assert.rejects(invoke(operation, input));
+  await assert.rejects(invoke("schedulingLinks.create", { owner: "https://evil.test/event_types/type" }), refusedFor(["owner"]));
+  await assert.rejects(invoke("schedulingLinks.create", { owner: event_type, max_event_count: 2 }), refusedFor(["max_event_count"]));
   state.deny = true; await assert.rejects(invoke("invitees.create", booking)); state.deny = false; assert.equal(requests.length, before);
   state.response = { resource: { message: "No booking" } }; await assert.rejects(invoke("invitees.create", booking), { code: "connector_response_invalid" });
   state.status = 403; await assert.rejects(invoke("invitees.create", booking), { code: "connector_permission_denied" });

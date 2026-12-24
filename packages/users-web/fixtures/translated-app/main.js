@@ -45,6 +45,10 @@ const i18n = createI18n({
   warnHtmlMessage: false
 });
 setJskitI18n(i18n);
+// The test switches the language while a page stays open, as an app does from `useAccountLocale()`.
+translation.setLocale = (locale) => {
+  i18n.global.locale.value = locale;
+};
 
 const registered = new Map();
 const componentRegistry = {

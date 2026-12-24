@@ -160,7 +160,7 @@ Local functions
 
 ### `src/server/common/support/resolveActionUser.js`
 Exports
-- `resolveActionUser(context, input)`
+- `resolveActionUser(context, _input)`
 
 ### `src/server/types.js`
 Exports

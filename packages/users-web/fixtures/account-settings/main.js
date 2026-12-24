@@ -52,7 +52,9 @@ placement.setContext({
     enabledSurfaceIds: ["home", "account"],
     surfacesById: {
       home: { id: "home", enabled: true, pagesRoot: "home", routeBase: "/home", requiresWorkspace: false },
-      account: { id: "account", enabled: true, pagesRoot: "account", routeBase: "/account", requiresWorkspace: false }
+      account: { id: "account", enabled: true, pagesRoot: "account", routeBase: "/account", requiresWorkspace: false },
+      // Another of the app's origins, which a returnTo may name; not served here.
+      admin: { id: "admin", enabled: false, pagesRoot: "admin", routeBase: "/admin", requiresWorkspace: false, origin: "https://admin.example.test" }
     }
   }
 });

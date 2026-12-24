@@ -44,6 +44,9 @@ import { polarProvider } from "../src/server/polar.js";
 import { storyblokProvider } from "../src/server/storyblok.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
+// The code connectors-core gives a provider's HTTP status that the provider does not map itself.
+const mappedCode = status => ({ 401: "connector_reconnect_required", 403: "connector_permission_denied", 429: "connector_rate_limited" })[status] ?? "connector_provider_failed";
+
 const cases = [
   { provider: clayProvider, check: "/public/v0/me", header: "clay-api-key", prefix: "",
     response: { user: { id: "user-1", name: null }, workspace: { id: "workspace-1", name: "Fixture" } },
@@ -288,7 +291,7 @@ test("Clay runs approved routines and queries Enterprise tables without replay o
   assert.equal(requests.length, count);
   state.response = { status: "complete" };
   await assert.rejects(invoke("routines.results", { routineId: "run-1" }), { code: "connector_response_invalid" });
-  for (const status of [402, 403, 422, 429, 500]) { state.status = status; const before = requests.length; await assert.rejects(invoke("routines.run", { routineId: "function:t_x", items })); assert.equal(requests.length, before + 1); }
+  for (const status of [402, 403, 422, 429, 500]) { state.status = status; const before = requests.length; await assert.rejects(invoke("routines.run", { routineId: "function:t_x", items }), { code: mappedCode(status) }); assert.equal(requests.length, before + 1); }
 });
 
 test("regional connections require re-verification before changing their provider destination", async (t) => {
@@ -379,7 +382,7 @@ test("Storyblok delivers one page with resolved content and keeps private previe
   f.state.response = { story: { id: 123, content: null } };
   await assert.rejects(f.service.invoke({ ...f.input, operation: "stories.get", input: { id: "home" } }), { code: "connector_response_invalid" });
   f.state.status = 404; f.state.response = { message: "Not found" };
-  await assert.rejects(f.service.invoke({ ...f.input, operation: "stories.get", input: { id: "unpublished" } }));
+  await assert.rejects(f.service.invoke({ ...f.input, operation: "stories.get", input: { id: "unpublished" } }), { code: "connector_resource_not_found", statusCode: 404 });
   assert.equal(f.requests.at(-1).url.searchParams.get("version"), "published");
 });
 
@@ -590,7 +593,7 @@ test("Lexware reads accounting resources and creates explicit draft invoices wit
   await assert.rejects(service.invoke({ ...input, operation: "invoices.createDraft", input: draft }), { code: "connector_response_invalid" });
   for (const status of [403, 406, 429, 504]) {
     state.status = status; const count = requests.length;
-    await assert.rejects(service.invoke({ ...input, operation: "invoices.createDraft", input: draft }));
+    await assert.rejects(service.invoke({ ...input, operation: "invoices.createDraft", input: draft }), { code: mappedCode(status) });
     assert.equal(requests.length, count + 1);
   }
 });
@@ -814,6 +817,12 @@ test("Contentful delivers published localized entries and linked assets without 
     state.response = { sys: { type: "Array" }, items: [{ sys: { type, id: "resource" } }], skip: 1, limit: 2, total: 3 };
     assert.deepEqual(await invoke(operation, { skip: 1, limit: 2 }), state.response);
   }
+  // Only the verification read (entries.list) defaults to one item; a list read without a limit gets Contentful's own page of 100.
+  for (const [operation, type] of [["assets.list", "Asset"], ["contentTypes.list", "ContentType"], ["locales.list", "Locale"]]) {
+    state.response = { sys: { type: "Array" }, items: [{ sys: { type, id: "resource" } }], skip: 0, limit: 100, total: 1 };
+    await invoke(operation);
+    assert.equal(requests.at(-1).url.searchParams.get("limit"), "100", operation);
+  }
   assert(requests.every(request => request.init.method === "GET" && request.url.origin === "https://cdn.contentful.com"));
   const before = requests.length;
   for (const [operation, values] of [["entries.get", { id: "../outside" }], ["entries.list", { include: 11 }], ["assets.get", { id: "hero", url: "https://other.test" }]])
@@ -821,7 +830,7 @@ test("Contentful delivers published localized entries and linked assets without 
   assert.equal(requests.length, before);
   state.response = { sys: { type: "Entry", id: "wrong-type" } };
   await assert.rejects(invoke("assets.get", { id: "hero" }), { code: "connector_response_invalid" });
-  state.status = 404; await assert.rejects(invoke("entries.get", { id: "unpublished" }));
+  state.status = 404; await assert.rejects(invoke("entries.get", { id: "unpublished" }), { code: "connector_resource_not_found", statusCode: 404 });
 });
 
 
@@ -897,14 +906,14 @@ test("HubSpot leads become linked deals and advance through a pipeline with app-
   assert.equal((await invoke("deals.list", { after: "next & page", limit: 2 })).paging.next.after, "next-page");
   assert.equal(calls.at(-1).url.searchParams.get("after"), "next & page");
   const before = calls.length;
+  await assert.rejects(invoke("deals.update", { id: "999", properties: { amount: "1" } }), { code: "connector_access_denied" });
   for (const [operation, input] of [
-    ["deals.update", { id: "999", properties: { amount: "1" } }],
     ["deals.create", { properties: { dealname: "Missing stage" } }],
     ["contacts.create", { properties: { phone: "123" } }],
     ["contacts.update", { id: "101", properties: { amount: 1 } }],
     ["contacts.get", { id: "../contacts" }],
     ["deals.associateContact", { contactId: "101/other", dealId: "202" }]
-  ]) await assert.rejects(invoke(operation, input));
+  ]) await assert.rejects(invoke(operation, input), { code: "connector_input_invalid" });
   assert.equal(calls.length, before);
   const limited = createConnectionService({ appEnv: "production", ...f.options, configuration: { ...f.options.configuration,
     integrations: { source: { ...f.options.configuration.integrations.source, scopes: ["crm.objects.contacts.read"] } } } });
@@ -963,10 +972,11 @@ test("incident.io incident recovery covers follow-ups, alerts, schedules and cat
     ["incidents.create", { name: "No explicit visibility", idempotency_key: "one" }],
     ["incidents.update", { id: "one", incident: { summary: "No notification choice" } }],
     ["followUps.update", { id: "one", title: "task", status: "arbitrary" }],
-    ["alerts.resolve", { id: "other-user" }], ["catalog.get", { id: "../keys" }],
+    ["catalog.get", { id: "../keys" }],
     ["alerts.list", { page_size: 51 }], ["schedules.list", { page_size: 26 }],
     ["catalog.create", { catalog_type_id: "services", name: "Payments", attribute_values: { owner: { value: { literal: 42 } } } }]
-  ]) await assert.rejects(invoke(operation, input));
+  ]) await assert.rejects(invoke(operation, input), { code: "connector_input_invalid" });
+  await assert.rejects(invoke("alerts.resolve", { id: "other-user" }), { code: "connector_access_denied" });
   assert.equal(calls.length, before);
   rejected = true;
   await assert.rejects(invoke("alerts.resolve", { id: "alert-one" }), error => !JSON.stringify(error).includes("Private fixture detail"));
@@ -1008,7 +1018,7 @@ test("Notion reads content and data sources then creates and updates a note with
   const restricted = createConnectionService({ appEnv: "production", ...options, authorize: async (owner, request) => request.operation === "pages.create" ? null : owner });
   await assert.rejects(restricted.invoke({ ...input, operation: "pages.create", input: { parentId: id, parentType: "page_id", properties } }), { code: "connector_access_denied" });
   assert.equal(requests.length, before);
-  for (const status of [403, 404, 429, 500]) { state.status = status; const count = requests.length; await assert.rejects(invoke("blocks.append", { id, children })); assert.equal(requests.length, count + 1); }
+  for (const status of [403, 404, 429, 500]) { state.status = status; const count = requests.length; await assert.rejects(invoke("blocks.append", { id, children }), { code: mappedCode(status) }); assert.equal(requests.length, count + 1); }
 });
 
 test("Pipedrive token CRM reads and writes use its configured company and preserve paging", async t => {
@@ -1039,7 +1049,7 @@ test("Pipedrive token CRM reads and writes use its configured company and preser
   const denied = createConnectionService({ appEnv: "production", ...options, authorize: async (owner, request) => request.operation === "deals.create" ? null : owner });
   await assert.rejects(denied.invoke({ ...input, operation: "deals.create", input: { title: "Denied" } }), { code: "connector_access_denied" });
   assert.equal(requests.length, count);
-  for (const status of [403, 429, 500]) { state.status = status; const before = requests.length; await assert.rejects(invoke("deals.create", { title: "Explicit" })); assert.equal(requests.length, before + 1); }
+  for (const status of [403, 429, 500]) { state.status = status; const before = requests.length; await assert.rejects(invoke("deals.create", { title: "Explicit" }), { code: mappedCode(status) }); assert.equal(requests.length, before + 1); }
 });
 
 test("Replicate submits, polls and cancels model predictions without losing media or text outputs", async t => {
@@ -1075,5 +1085,5 @@ test("Replicate submits, polls and cancels model predictions without losing medi
   const denied = createConnectionService({ appEnv: "production", ...options, authorize: async (owner, request) => request.operation === "predictions.cancel" ? null : owner });
   await assert.rejects(denied.invoke({ ...input, operation: "predictions.cancel", input: { id: "job1" } }), { code: "connector_access_denied" });
   assert.equal(requests.length, count);
-  for (const status of [403, 429, 500]) { state.status = status; const before = requests.length; await assert.rejects(invoke("models.predict", { owner: "fixture", name: "model", input: {} })); assert.equal(requests.length, before + 1); }
+  for (const status of [403, 429, 500]) { state.status = status; const before = requests.length; await assert.rejects(invoke("models.predict", { owner: "fixture", name: "model", input: {} }), { code: mappedCode(status) }); assert.equal(requests.length, before + 1); }
 });

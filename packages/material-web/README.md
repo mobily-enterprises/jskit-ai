@@ -51,8 +51,10 @@ export const theme = {
   hand-picked colour and no generator command: change the seed and both schemes
   follow. The schemes are computed once per theme input, the seed (in any
   case) and the app's colours with their order and `blend`: a page or process
-  reuses the ones it has, and a browser keeps the last four inputs' schemes in
-  `localStorage` (`jskit:material-themes`), so its next start computes none. A
+  reuses the ones it has, and a browser keeps the schemes of the last four
+  inputs it used, computed or reused, in `localStorage`
+  (`jskit:material-themes`), so its next start computes none (the app's own
+  theme stays stored while a seed picker previews others). A
   changed seed or colour is another input and is computed again. Stored
   schemes that are not complete sets of hex roles, or were stored under an
   earlier revision of the generator (`THEMES_REVISION` in `colorSchemes.js`,
@@ -70,8 +72,11 @@ export const theme = {
 - **Type.** Material 3's two typefaces, Roboto Flex (variable weight) unless
   the app names its own in `theme.typography`: `brand` for display, headline
   and title-large, `plain` for title-medium and -small, body and label. Each is
-  a CSS font-family value, such as `'"Fraunces", serif'`; the app loads the
-  font itself. The Material 3 type scale is Vuetify's `text-display-*`,
+  a CSS font-family value, such as `'"Fraunces", serif'`; the app declares
+  the face (its `@font-face`, as `material.css` does for Roboto Flex), and in a
+  browser `createMaterialVuetifyOptions()` starts loading each typeface at the
+  regular and medium weights (`document.fonts.load`, without waiting), so it
+  is usually in before the app mounts. The Material 3 type scale is Vuetify's `text-display-*`,
   `text-headline-*`, `text-title-*`, `text-body-*` and `text-label-*` classes,
   which read them as `--v-font-heading` and `--v-font-body`.
 - **Components.** The md3 blueprint plus JSKIT's defaults: full-shape filled
@@ -142,6 +147,16 @@ export const theme = {
   colours and a full-screen dialog's surface are unlayered, over the colour
   class a `color` prop gives. Nothing uses
   `!important` or Sass.
+
+## In a browser
+
+- **Keyboard ripples.** `createMaterialVuetifyOptions()` adds capture-phase
+  `keydown` and `keyup` listeners to `window`, once per window however often
+  it is called, for as long as the page lives; nothing releases them. When a
+  key comes up, each control around where it went down that still shows a
+  ripple but no longer holds focus (its own key handler moved focus away) is
+  sent the `blur` it missed, so Vuetify ends the ripple. A `blur` listener of
+  the control's own hears that blur a second time.
 
 ## Upstream workarounds
 

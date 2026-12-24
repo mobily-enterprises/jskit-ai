@@ -448,3 +448,34 @@ test("default chip labels keep their English and render through a caller's trans
   const t = (key, params) => `${key.split(".").at(-1)}(${Object.values(params).join(",")})`;
   assert.equal(formatCrudListFilterDefaultChipLabel(filters.price, { min: "1", max: "5" }, { t }), "range(Price,1,5)");
 });
+
+test("a range's text form refuses a bound that is given but invalid, and keeps an empty bound open", () => {
+  const filters = defineCrudListFilters({
+    arrival: { type: "dateRange", label: "Arrival" },
+    weight: { type: "numberRange", label: "Weight" }
+  });
+  const reject = { invalidValues: CRUD_LIST_FILTER_INVALID_VALUES_REJECT };
+  const discard = { invalidValues: CRUD_LIST_FILTER_INVALID_VALUES_DISCARD };
+
+  for (const [key, text] of [
+    ["weight", "5..lots"],
+    ["weight", "lots..5"],
+    ["arrival", "2026-03-01..March"],
+    ["arrival", "March..2026-03-31"]
+  ]) {
+    assert.equal(parseCrudListFilterQueryValue(filters[key], text, reject), INVALID_CRUD_LIST_FILTER_QUERY_VALUE, text);
+    assert.equal(parseCrudListFilterQueryValue(filters[key], text, discard), null, text);
+  }
+  assert.deepEqual(parseCrudListFilterQueryValue(filters.weight, "5..", reject), { min: 5 });
+  assert.deepEqual(parseCrudListFilterQueryValue(filters.arrival, "..2026-03-31", reject), { to: "2026-03-31" });
+});
+
+test("a number range's UI value keeps a bound of 0", () => {
+  const filters = defineCrudListFilters({
+    weight: { type: "numberRange", label: "Weight", defaultValue: { min: 0, max: 10 } }
+  });
+
+  assert.deepEqual(filters.weight.defaultValue, { min: "0", max: "10" });
+  assert.equal(hasCrudListFilterUiValue(filters.weight, { min: 0 }), true);
+  assert.equal(formatCrudListFilterQueryValue(filters.weight, { min: 0, max: 5 }), "0..5");
+});

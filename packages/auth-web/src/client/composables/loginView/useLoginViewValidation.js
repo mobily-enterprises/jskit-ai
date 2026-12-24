@@ -81,7 +81,8 @@ export function useLoginViewValidation({ state }) {
     if (!shouldValidate || !state.isRegister.value) {
       return [];
     }
-    if (String(state.confirmPassword.value || "").trim() !== String(state.password.value || "").trim()) {
+    // Compared as typed, as the password is registered: a trailing space is part of it.
+    if (String(state.confirmPassword.value || "") !== String(state.password.value || "")) {
       return [t("jskit.auth.login.passwordsMismatch")];
     }
     return [];

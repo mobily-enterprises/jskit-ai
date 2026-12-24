@@ -1,6 +1,7 @@
 // readable-check: allow no-direct-knex - infrastructure: the accounts hub's own sign-in accounts (oidc_issuer_accounts), the identity backend of its OpenID provider
 
 import { readFileSync } from "node:fs";
+import { isDuplicateEntryError } from "@jskit-ai/database-runtime/shared/duplicateEntry";
 import { createAccountId, hashPassword, verifyPassword } from "./crypto.js";
 import { hubEnglish } from "./hubTexts.js";
 
@@ -62,6 +63,15 @@ function passwordProblemEntry(password) {
 function passwordProblem(password) {
   const entry = passwordProblemEntry(password);
   return entry ? accountText(entry) : null;
+}
+
+/**
+ * Refuses a password the hub does not accept with its AccountError, before anything is spent or changed.
+ * @param {unknown} password
+ */
+function assertAcceptablePassword(password) {
+  const entry = passwordProblemEntry(password);
+  if (entry) throw accountError(entry);
 }
 
 function normalizeEmail(value) {
@@ -186,7 +196,7 @@ function createAccountStore({ knex, now }) {
     }
     const id = createAccountId();
     const timestamp = now();
-    await table().insert({
+    const row = {
       id,
       email: normalizedEmail,
       email_verified: Boolean(emailVerified),
@@ -197,7 +207,14 @@ function createAccountStore({ knex, now }) {
       failed_logins: 0,
       created_at: timestamp,
       updated_at: timestamp
-    });
+    };
+    try {
+      await table().insert(row);
+    } catch (error) {
+      // Another sign-up with this email inserted first, between the check above and this insert.
+      if (isDuplicateEntryError(error) && (await rowByEmail(normalizedEmail))) throw accountError(ACCOUNT_ERRORS.emailTaken);
+      throw error;
+    }
     return toAccount(await table().where({ id }).first());
   }
 
@@ -232,18 +249,8 @@ function createAccountStore({ knex, now }) {
   }
 
   async function setPassword(id, password) {
-    const problem = passwordProblemEntry(password);
-    if (problem) throw accountError(problem);
+    assertAcceptablePassword(password);
     return update(id, { ...passwordColumns(await hashPassword(password)), failed_logins: 0 });
-  }
-
-  async function clearPassword(id) {
-    return update(id, {
-      password_algorithm: null,
-      password_version: null,
-      password_salt: null,
-      password_hash: null
-    });
   }
 
   async function updateProfile(id, { displayName }) {
@@ -308,7 +315,6 @@ function createAccountStore({ knex, now }) {
     checkPassword,
     // readable-check: allow setter-seam - not a slot: setPassword changes an account's password
     setPassword,
-    clearPassword,
     updateProfile,
     markEmailVerified,
     linkGoogle,
@@ -324,6 +330,7 @@ export {
   ACCOUNTS_TABLE,
   AccountError,
   LOCK_AFTER_FAILURES,
+  assertAcceptablePassword,
   createAccountStore,
   isEmail,
   normalizeEmail,

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The configuration form's browser tests now run in `npm run test:browser` and CI (`@connectors-web-browser`): `test/configuration.spec.js` is `test/configuration.browser.test.js` on the shared browser harness, and its hand-run `test/playwright.config.js` is gone.
 - A select or autocomplete in the configuration form scrolls to and focuses the option typed into it even when the app sets `VMenu` defaults. Each panel's fields now take the app's root Vuetify defaults instead of the panel's, which Vuetify 4.2.1 to 4.3.2 gave new defaults on every edit; under any `VMenu` default that made the menu lose the match ([vuetifyjs/vuetify#23366](https://github.com/vuetifyjs/vuetify/issues/23366)). Upgrading: defaults an app scopes around the form with its own `v-defaults-provider` no longer reach its fields; set them in the app's Vuetify defaults instead.
 
 ## 0.2.0 - 2026-10-29

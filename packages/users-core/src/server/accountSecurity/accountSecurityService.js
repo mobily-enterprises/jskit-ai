@@ -124,9 +124,10 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
   /**
    * Deletes the signed-in person's own account (App Store guideline 5.1.1(v)). An account with a second factor proves
    * it within the last ten minutes; the provider then asks for the password, or a recent sign-in, and for an account
-   * linked to Apple a fresh Apple authorization code, which revokes it at Apple. After that proof, and before the
-   * account goes, `account.deleting` ({ userId, email }) lets every package and the application delete their records
-   * of this user, and the user's profile and settings go.
+   * linked to Apple a fresh Apple authorization code, which revokes it at Apple. After that proof,
+   * `account.deletion-precheck` (the application's own refusals) and then `account.deletion-check` (every package's)
+   * may refuse. Before the account goes, `account.deleting` ({ userId, email }) lets every package and the application
+   * delete their records of this user, and the user's profile and settings go.
    * @param {object} request
    * @param {object} user The action's user.
    * @param {{ password?: string, appleAuthorizationCode?: string }} payload
@@ -150,7 +151,9 @@ function createService({ userSettingsRepository, userProfilesRepository, authSer
     }, {
       beforeDelete: async () => {
         const account = { userId: String(profile.id), email: String(profile.email || "") };
-        // Every package may refuse first (the console's owner, say), before any package removes anything.
+        // Every check may refuse before anything is removed. Listeners run in registration order, JSKIT's packages
+        // before the application, so the application refuses first, in its own words, on account.deletion-precheck.
+        await events.publish({ type: "account.deletion-precheck", ...account });
         await events.publish({ type: "account.deletion-check", ...account });
         await events.publish({ type: "account.deleting", ...account });
         await userProfilesRepository.deleteWithSettings(profile.id);

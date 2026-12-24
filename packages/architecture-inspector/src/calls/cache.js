@@ -4,9 +4,10 @@ import { readFile, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// v3: each file keeps its checker sites, the candidates injection or argument
-// flow can resolve, and the sites they resolved to, apart.
-const CACHE_SCHEMA = "jskit.architecture-calls-cache.v3";
+// v4: each file keeps its checker sites, the candidates injection or argument
+// flow can resolve, the sites they resolved to and what its member calls
+// resolved to, apart, each call named by its index in the file's call order.
+const CACHE_SCHEMA = "jskit.architecture-calls-cache.v4";
 const CACHE_FILE = "jskit-calls.json";
 // Manifests, lockfiles and compiler configurations change how every file
 // resolves, so any change to them rebuilds everything.

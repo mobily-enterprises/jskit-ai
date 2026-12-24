@@ -69,7 +69,7 @@ function useListCore({
   queryOptions = null,
   requestRecovery = null,
   requestRecoveryLabel = t("jskit.http.list.label"),
-  fallbackLoadError = t("jskit.http.list.loadFailed")
+  fallbackLoadError = "jskit.http.list.loadFailed"
 }) {
   const normalizedPath = computed(() => resolveTextRef(path));
   const queryEnabled = computed(() => resolveEnabledRef(enabled) && Boolean(normalizedPath.value));

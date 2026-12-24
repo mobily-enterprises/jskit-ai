@@ -144,3 +144,102 @@ test("what is current takes the same statements with 10 bundles on a channel as 
     run: (name) => liveUpdates.current(device("2.0", "1.0.3", name))
   });
 });
+
+test("withdrawing the pinned version unpins the channel, so its devices move to the newest active bundle", async (t) => {
+  const { liveUpdates, key } = await startLiveUpdates(t);
+  for (const version of ["1.0.0.1", "1.0.0.2"]) await liveUpdates.publish(signedBundle(key, { version }), OPS);
+  await liveUpdates.pin({ channel: "production", version: "1.0.0.2" }, OPS);
+
+  await liveUpdates.withdraw({ channel: "production", version: "1.0.0.2" }, OPS);
+  assert.equal((await liveUpdates.status({ channel: "production" }, OPS)).pinnedVersion, "");
+  const reverted = await liveUpdates.current(device("1.0", "1.0.0.2"));
+  assert.deepEqual([reverted.status, reverted.bundle?.version], ["revert", "1.0.0.1"], "not the built-in screens");
+  const behind = await liveUpdates.current(device("1.0", "0.9"));
+  assert.deepEqual([behind.status, behind.bundle?.version], ["update", "1.0.0.1"], "the channel still offers bundles");
+
+  // Withdrawing another version leaves a pin alone.
+  await liveUpdates.publish(signedBundle(key, { version: "1.0.0.3" }), OPS);
+  await liveUpdates.pin({ channel: "production", version: "1.0.0.1" }, OPS);
+  await liveUpdates.withdraw({ channel: "production", version: "1.0.0.3" }, OPS);
+  assert.equal((await liveUpdates.status({ channel: "production" }, OPS)).pinnedVersion, "1.0.0.1");
+});
+
+/** Holds each publish at storage until both have checked the version is free, so they race to insert. */
+function raceAtStorage(storage) {
+  const write = storage.setItemRaw;
+  let release;
+  const bothArrived = new Promise((resolve) => { release = resolve; });
+  let arrived = 0;
+  storage.setItemRaw = async (...args) => {
+    arrived += 1;
+    if (arrived === 2) release();
+    await bothArrived;
+    return write(...args);
+  };
+}
+
+test("two racing publishes of one version: one is published, the other is refused versionTaken and leaves no zip", async (t) => {
+  const { liveUpdates, key, storage } = await startLiveUpdates(t);
+  raceAtStorage(storage);
+  const results = await Promise.allSettled([
+    liveUpdates.publish(signedBundle(key, { version: "1.0.0.1", content: "first zip" }), OPS),
+    liveUpdates.publish(signedBundle(key, { version: "1.0.0.1", content: "second zip" }), OPS)
+  ]);
+  const published = results.filter(({ status }) => status === "fulfilled");
+  const refused = results.filter(({ status }) => status === "rejected");
+  assert.equal(published.length, 1);
+  assert.equal(refused.length, 1);
+  assert.equal(refused[0].reason.status, 409);
+  assert.equal(refused[0].reason.code, "mobileLiveUpdates.versionTaken");
+  assert.equal(storage.items.size, 1, "the refused publish's zip is removed");
+  const zip = await liveUpdates.download(published[0].value.id);
+  assert.ok(zip, "the published bundle keeps its zip");
+
+  // The same zip twice shares one storage key: the refused publish keeps the published one's zip.
+  raceAtStorage(storage);
+  const same = signedBundle(key, { version: "1.0.0.2" });
+  const again = await Promise.allSettled([liveUpdates.publish(same, OPS), liveUpdates.publish(same, OPS)]);
+  const winner = again.find(({ status }) => status === "fulfilled");
+  assert.equal(again.find(({ status }) => status === "rejected")?.reason.code, "mobileLiveUpdates.versionTaken");
+  assert.equal((await liveUpdates.download(winner.value.id)).bytes.toString(), "zip of 1.0.0.2");
+});
+
+/** A reply that records what the route sent. */
+function stubReply() {
+  return {
+    statusCode: 0,
+    headers: {},
+    body: undefined,
+    code(statusCode) { this.statusCode = statusCode; return this; },
+    header(name, value) { this.headers[name] = value; return this; },
+    send(body) { this.body = body; return this; }
+  };
+}
+
+test("the download route sends a bundle's zip with immutable caching, and 404 for a bad id, an unknown one or a lost zip", async (t) => {
+  const { liveUpdates, key, storage, routes } = await startLiveUpdates(t);
+  const { handler, options } = routes.find(({ method, path }) => method === "GET" && path === "/api/mobile/bundles/:id/download");
+  assert.equal(options.auth, "public");
+  const { id } = await liveUpdates.publish(signedBundle(key, { version: "1.0.0.1" }), OPS);
+  const download = async (bundleId) => {
+    const reply = stubReply();
+    await handler({ params: { id: bundleId } }, reply);
+    return reply;
+  };
+
+  const found = await download(id);
+  assert.equal(found.statusCode, 200);
+  assert.equal(Buffer.from(found.body).toString(), "zip of 1.0.0.1");
+  assert.deepEqual(found.headers, {
+    "content-type": "application/zip",
+    "cache-control": "public, max-age=31536000, immutable",
+    "content-disposition": 'attachment; filename="bundle-1.0.0.1.zip"'
+  });
+  for (const bundleId of ["abc", `${id}x`, "999999"]) {
+    const missing = await download(bundleId);
+    assert.deepEqual([missing.statusCode, missing.body], [404, { code: "mobileLiveUpdates.bundleUnknown" }], bundleId);
+  }
+  storage.items.clear();
+  const lost = await download(id);
+  assert.deepEqual([lost.statusCode, lost.body], [404, { code: "mobileLiveUpdates.bundleUnknown" }], "storage lost the zip");
+});

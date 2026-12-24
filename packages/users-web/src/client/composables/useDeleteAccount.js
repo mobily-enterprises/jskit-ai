@@ -8,7 +8,7 @@ import { useJskitText } from "../i18n.js";
  * account with an authenticator app confirms its code first (`secondFactor`, bound to SecondFactorDialog), and one
  * linked to Apple asks the phone's Apple sheet for a fresh code, which revokes it at Apple. A refusal about the
  * password shows beside its field; any other goes to `report` (the shell's snackbar), in the server's words, never a
- * sheet's own.
+ * sheet's own. Every refusal is also told to `refused`, so the page placing the section can answer it.
  * @param {object} options
  * @param {(body: object) => Promise<unknown>} options.request Sends DELETE /api/account with the body.
  * @param {(provider: string) => Promise<string>} options.reauthorizeNatively A fresh authorization code from the phone's
@@ -16,8 +16,11 @@ import { useJskitText } from "../i18n.js";
  * @param {() => Promise<unknown>} options.forgetAppCredentials Forgets an app's tokens; nothing on the web.
  * @param {() => void} options.leave Leaves the deleted account's pages.
  * @param {(message: string) => void} options.report Shows a refusal that is not about the password.
+ * @param {(refusal: { status: number, code: string, message: string, field: string, error: unknown }) => void} options.refused
+ *   Told each refusal: its status and code, the words shown, the field they show beside ("password", or "" for the
+ *   snackbar) and the error itself.
  */
-function useDeleteAccount({ request, reauthorizeNatively, forgetAppCredentials, leave, report }) {
+function useDeleteAccount({ request, reauthorizeNatively, forgetAppCredentials, leave, report, refused }) {
   const { t, serverMessage, fieldErrorMessages } = useJskitText();
   const secondFactor = useSecondFactorStepUp();
   const confirming = ref(false);
@@ -67,7 +70,15 @@ function useDeleteAccount({ request, reauthorizeNatively, forgetAppCredentials, 
       leave();
     } catch (refusal) {
       passwordError.value = fieldErrorMessages(refusal).password || "";
-      if (!passwordError.value) report(serverMessage(refusal, t("jskit.users.deleteAccount.failed")));
+      const message = passwordError.value || serverMessage(refusal, t("jskit.users.deleteAccount.failed"));
+      if (!passwordError.value) report(message);
+      refused({
+        status: Number(refusal?.status) || 0,
+        code: String(refusal?.code || ""),
+        message,
+        field: passwordError.value ? "password" : "",
+        error: refusal
+      });
     } finally {
       deleting.value = false;
     }

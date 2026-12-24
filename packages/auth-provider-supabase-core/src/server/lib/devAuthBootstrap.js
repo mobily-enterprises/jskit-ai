@@ -43,53 +43,19 @@ function resolveDevAuthConfig(env, jwtAudience) {
   });
 }
 
-function buildProfileFromTokenClaims(payload) {
-  const id = normalizeRecordId(payload?.sub, { fallback: null });
-  const email = normalizeEmail(payload?.email || "");
-  if (!id || !email) {
-    return null;
-  }
-
-  const displayName = String(payload?.displayName || "").trim();
-  const username = String(payload?.username || "")
-    .trim()
-    .toLowerCase();
-  const authProvider = String(payload?.authProvider || "dev")
-    .trim()
-    .toLowerCase();
-  const authProviderUserSid = String(payload?.authProviderUserSid || payload?.sub || "").trim();
-
-  return {
-    id,
-    email,
-    username,
-    displayName: displayName || email || `User ${id}`,
-    authProvider,
-    authProviderUserSid,
-    avatarStorageKey: null,
-    avatarVersion: null
-  };
-}
-
 /**
+ * The app user a dev token names, or null when that user no longer exists: dev auth signs in only as an existing
+ * app user, so a deleted user's session ends.
  * @param {any} payload
  * @param {{ userProfilesRepository: import("../types.js").SupabaseUserProfiles }} dependencies
  */
 async function resolveProfileFromTokenClaims(payload, { userProfilesRepository }) {
   const userId = normalizeRecordId(payload?.sub, { fallback: null });
-  if (userId) {
-    const latest = await userProfilesRepository.findById(userId);
-    if (latest?.id) {
-      return latest;
-    }
+  if (!userId) {
+    throw new AppError(401, "Dev session is invalid.", { code: "auth.supabase.dev.sessionInvalid" });
   }
-
-  const profile = buildProfileFromTokenClaims(payload);
-  if (profile) {
-    return profile;
-  }
-
-  throw new AppError(401, "Dev session is invalid.", { code: "auth.supabase.dev.sessionInvalid" });
+  const latest = await userProfilesRepository.findById(userId);
+  return latest?.id ? latest : null;
 }
 
 async function signDevAuthToken(kind, profile, config) {
@@ -238,6 +204,14 @@ async function authenticateDevAuthRequest(
       const profile = await resolveProfileFromTokenClaims(accessVerification.payload, {
         userProfilesRepository
       });
+      if (!profile) {
+        return {
+          authenticated: false,
+          clearSession: true,
+          session: null,
+          transientFailure: false
+        };
+      }
       return {
         authenticated: true,
         profile,
@@ -279,6 +253,14 @@ async function authenticateDevAuthRequest(
   const profile = await resolveProfileFromTokenClaims(refreshVerification.payload, {
     userProfilesRepository
   });
+  if (!profile) {
+    return {
+      authenticated: false,
+      clearSession: true,
+      session: null,
+      transientFailure: false
+    };
+  }
   return {
     authenticated: true,
     profile,

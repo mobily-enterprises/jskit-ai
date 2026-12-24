@@ -565,4 +565,20 @@ test("signed links need a secret and a signed-in session", async (t) => {
   const signedOut = await configured.inject({ method: "GET", url: "/api/link" });
   assert.equal(signedOut.statusCode, 401);
   assert.equal(signedOut.json().code, "auth.link.signedOut");
+
+  // Signed in with a session, but the provider names no user of its own (providerUserId): no link is signed.
+  const noProviderUser = Fastify();
+  t.after(() => noProviderUser.close());
+  await authPolicyPlugin({
+    async resolveActor() {
+      return { authenticated: true, actor: { id: "u1" }, credentials: "cookies", sessionId: "s1" };
+    },
+    hasPermission() {
+      return true;
+    }
+  }, { appEnv: "test", linkSecret: "test-link-secret" })(noProviderUser);
+  noProviderUser.get("/api/link", { config: { authPolicy: "required" } }, (request) => ({ url: request.signLink("/api/x") }));
+  const withoutProviderUser = await noProviderUser.inject({ method: "GET", url: "/api/link" });
+  assert.equal(withoutProviderUser.statusCode, 401);
+  assert.equal(withoutProviderUser.json().code, "auth.link.signedOut");
 });

@@ -22,7 +22,7 @@ durable publication recovery. This bounded recipe is not that workflow.
 ## Framework APIs
 
 Adapt [create-products.js](example/create-products.js) into the application's
-backend. Replace its repository-relative provider import with
+backend; it imports the provider from
 `@jskit-ai/connectors-catalog/server/paddle`. Pass the application's connection
 runtime, authenticated context, integration ID and an array of `{ product,
 price }` inputs described in the guide. The newly created product supplies the

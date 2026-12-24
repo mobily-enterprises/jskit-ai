@@ -132,7 +132,7 @@ Arguments:
   - the `rewarded.core` capability (`RewardedCore`), whose `getCurrentState(input, { context })` it calls
 - first object
   - `gateKey`: required gate identifier
-  - `workspaceSlug`: required for the current workspace gate
+  - `workspaceSlug`: required, but only echoed in the returned state; the gate is evaluated for the workspace and user of the action context (`context`), whatever slug is passed
 - second object
   - `context`: the action context of the protected operation
   - `requireConfigured`: fail closed when no rule/provider config exists

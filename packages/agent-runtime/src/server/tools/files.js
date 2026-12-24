@@ -71,7 +71,10 @@ export function fileTools({ root, limits = FILE_LIMITS }) {
       const base = await inWorkspace(root);
       const found = [];
       for await (const name of glob(pattern, { cwd: base, exclude: (file) => SKIPPED.has(path.basename(String(file))) })) {
-        const info = await stat(path.join(base, name)).catch(() => null);
+        // A pattern may reach past the workspace (`..`, an absolute path, a link to a folder outside):
+        // such a match is left out, as every other file tool refuses its path.
+        const file = await inWorkspace(base, name).catch(() => null);
+        const info = file ? await stat(file).catch(() => null) : null;
         if (info?.isFile()) found.push({ name, time: info.mtimeMs });
       }
       found.sort((a, b) => b.time - a.time);

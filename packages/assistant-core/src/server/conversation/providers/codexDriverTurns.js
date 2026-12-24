@@ -3,6 +3,7 @@ import { assertCodexApplicationToolSchemaIdentity, codexApplicationToolConfigura
 import { codexBackgroundTaskNotRunning, codexLocalImageInput } from "../codexProviderTurns.js";
 import { jsonHash as hash } from "../normalize.js";
 import { conversationStop, turnEnding } from "../conversationRefusals.js";
+import { submittedConversationTurn } from "../codexConversationStore.js";
 
 /** The goal a conversation reports, from Codex's native goal. */
 export const goalValue = goal => goal ? {
@@ -72,8 +73,7 @@ export function createCodexDriverTurns({
       input.authoredInput?.text ?? input.text, input.messageId, null, input.attachments,
       nativeIdentity);
     if (written) return written;
-    const saved = (await runtime.store.readConversationLog(sessionId)).find(turn =>
-      (turn.user || turn.system)?.messageId === input.messageId);
+    const saved = await submittedConversationTurn(runtime.store, sessionId, input.messageId);
     if (!saved) throw new Error("The accepted native receipt has no authored conversation message.");
     return saved;
   }

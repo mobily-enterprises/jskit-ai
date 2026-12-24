@@ -6,10 +6,9 @@ library receives the parsed configuration. There is no editor discovery, remote
 configuration lookup, or dependency on an editor session.
 
 Install `@jskit-ai/payments-core` and `@jskit-ai/connectors-core` alongside the
-application's existing Knex integration and selected database driver. These
-packages are currently worktree implementations: registry installation must wait
-for the coordinated release. Run the payment package migrations through the
-application's normal migration discovery before starting billing routes.
+application's existing Knex integration and selected database driver. Run the
+payment package migrations through the application's normal migration discovery
+before starting billing routes.
 
 ## Prepare provider access
 

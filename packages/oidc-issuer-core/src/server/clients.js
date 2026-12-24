@@ -128,9 +128,10 @@ function createClientStore({ knex, now }) {
     return table().orderBy("created_at", "desc");
   }
 
-  /** The ids of the apps in one of these statuses, read by status in SQL. */
-  async function listIdsWithStatus(statuses) {
-    return (await table().whereIn("status", [...statuses]).select("client_id")).map((row) => row.client_id);
+  /** The ids, among `clientIds`, of the apps in one of these statuses, read by id and status in one query. */
+  async function listIdsWithStatus(statuses, clientIds) {
+    const rows = await table().whereIn("client_id", [...clientIds]).whereIn("status", [...statuses]).select("client_id");
+    return rows.map((row) => row.client_id);
   }
 
   /** The status a new registration from this origin receives. */
@@ -167,11 +168,15 @@ function createClientStore({ knex, now }) {
     return updated > 0;
   }
 
+  /** Deletes the provider's Client records of the apps `rows` selects, in one statement however many they are. */
+  function deleteProviderClientsOf(rows) {
+    return knex(MODELS_TABLE).where({ kind: "Client" }).whereIn("id", rows.select("client_id")).delete();
+  }
+
   async function blockOrigin(clientId) {
     const row = await table().where({ client_id: clientId }).first();
     if (!row) return false;
-    const siblings = await table().where({ origin: row.origin });
-    for (const sibling of siblings) await deleteProviderClient(sibling.client_id);
+    await deleteProviderClientsOf(table().where({ origin: row.origin }));
     await table().where({ origin: row.origin }).update({ status: "blocked" });
     return true;
   }
@@ -180,15 +185,16 @@ function createClientStore({ knex, now }) {
     return table().where({ client_id: clientId }).update({ last_used_at: now() });
   }
 
+  /** Removes the development apps unused for DEV_CLIENT_IDLE_DAYS, two statements however many they are. */
   async function removeIdleDevelopmentClients() {
     const cutoff = new Date(now().getTime() - DEV_CLIENT_IDLE_DAYS * 86400 * 1000);
-    const idle = await table()
+    const idle = () => table()
       .where({ status: "active-dev" })
       .andWhere((query) => query
         .where("last_used_at", "<", cutoff)
         .orWhere((inner) => inner.whereNull("last_used_at").andWhere("created_at", "<", cutoff)));
-    for (const row of idle) await remove(row.client_id);
-    return idle.length;
+    await deleteProviderClientsOf(idle());
+    return idle().delete();
   }
 
   return Object.freeze({

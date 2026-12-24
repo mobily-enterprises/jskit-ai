@@ -42,6 +42,15 @@ test("auth client groups guard, OAuth, and mobile callback behavior without a co
     }
   });
 
+  assert.equal(typeof auth.guard.initialize, "function");
+  assert.equal(typeof auth.oauthLaunch.open, "function");
+  assert.equal(typeof auth.mobileCallback.completeFromUrl, "function");
+  assert.equal(typeof auth.initialize, "function");
+  assert.equal(typeof auth.dispose, "function");
+  assert.equal(typeof createMobileCallbackCompleter().completeFromUrl, "function");
+  assert.equal(provided.size, 0);
+});
+
 test("auth client refreshes the session over HTTP before realtime reconnects", async (t) => {
   const sessionReads = [];
   t.mock.method(globalThis, "fetch", async (path) => {
@@ -66,15 +75,6 @@ test("auth client refreshes the session over HTTP before realtime reconnects", a
   assert.equal(sessionReads.at(-1), "/api/session");
   auth.dispose();
   assert.equal(released, true);
-});
-
-  assert.equal(typeof auth.guard.initialize, "function");
-  assert.equal(typeof auth.oauthLaunch.open, "function");
-  assert.equal(typeof auth.mobileCallback.completeFromUrl, "function");
-  assert.equal(typeof auth.initialize, "function");
-  assert.equal(typeof auth.dispose, "function");
-  assert.equal(typeof createMobileCallbackCompleter().completeFromUrl, "function");
-  assert.equal(provided.size, 0);
 });
 
 test("inside an app each realtime handshake signs in with a fresh socket ticket; on the web it sets none", async (t) => {

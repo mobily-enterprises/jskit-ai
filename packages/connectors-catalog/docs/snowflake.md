@@ -281,11 +281,14 @@ Do not hand-encode a space-containing role twice. Changing role/account requires
 new consent. The registration supports confidential client secret POST or Basic;
 PKCE remains enabled for both.
 
-The useful operation is `databases.list` with `showLimit`, `like`, `startsWith`,
+The metadata read is `databases.list` with `showLimit`, `like`, `startsWith`,
 `fromName` and `history`. It reads one metadata page and pins the configured role
 in the request header. Do not turn user text into SQL or infer table access from
-successful metadata verification. HTTP 202 remains an explicit incomplete
-response, with no polling implementation in this fragment.
+successful metadata verification. For `databases.list`, HTTP 202 is an explicit
+incomplete response. The fragment also runs SQL through `statements.submit`,
+`statements.get` and `statements.cancel`, and its `warehouses.*` actions return a
+statement handle; both are polled through `statements.get` (see
+[SQL context](#sql-context) and [Warehouse actions](#warehouse-actions)).
 
 An administrator creates the custom OAuth integration inside each customer's
 Snowflake account. AI can assist through authorized SQL/CLI provisioning, but

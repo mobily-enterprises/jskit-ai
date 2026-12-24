@@ -2,6 +2,11 @@
 
 Total plan for batteries-included database-backed JSKIT local auth.
 
+> Historical: this is the finished v1 plan, kept as a record. It is not the package's current scope.
+> `@jskit-ai/auth-provider-local-db-core` has since added what v1 deferred, among them second factors
+> (`migrations/auth_local_db_users_second_factors.cjs`) and sign-in protection tables
+> (`migrations/auth_local_db_protection.cjs`). The package's README, CHANGELOG and the guide describe what it does now.
+
 ## Status
 
 - [x] V1 implemented in `@jskit-ai/auth-provider-local-db-core`.

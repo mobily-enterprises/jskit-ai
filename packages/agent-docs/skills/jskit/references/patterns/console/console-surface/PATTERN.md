@@ -32,16 +32,20 @@ placement, and topology APIs for application composition.
 
 - Server policy enforces console access before application actions run.
 - Route pages do not add a page header or standalone heading by default.
-- The surface definition and route pages use the same surface id.
-- The profile switch is visible only to authorized authenticated users.
+- The app's surface definition (its own `config.surfaceDefinitions`, which this
+  example does not contain) and the route pages use the same surface id.
+- The profile switch is visible only to authenticated console owners
+  (`surfaceAccess.consoleowner`), and hiding it is not authorization.
 - Settings navigation uses semantic placements and responsive topology.
 - Loading screens use skeletons and do not shift the surrounding shell.
 
 ## Example files
 
 `example/` contains concrete console root, landing, and settings routes, and
-`src/placement.js` declares Settings as the console's main-navigation
-destination, so it starts a fresh trail and its sections' Up returns to it.
+`src/placement.js` declares the profile menu's switch into the console, shown
+only to an authenticated console owner who is not already on the console, and
+Settings as the console's main-navigation destination, so it starts a fresh
+trail and its sections' Up returns to it.
 Adapt them together with the surface policy described here.
 
 ## Variation points

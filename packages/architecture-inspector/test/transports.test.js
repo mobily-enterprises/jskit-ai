@@ -85,8 +85,12 @@ test("without the prefix alias the client paths do not reach the scoped routes",
 
 test("prefix aliases must be absolute prefixes without a trailing slash", async (t) => {
   const { root, input } = await project(t, NOTES, { discovery: ROUTER });
-  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "api/notes", route: "/api" }] }));
-  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "/api/notes/", route: "/api" }] }));
+  const refusal = { name: "TypeError", message: /without a trailing slash/u };
+  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "api/notes", route: "/api" }] }), refusal);
+  await assert.rejects(inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "/api/notes/", route: "/api" }] }), refusal);
+  // The same call with a well-formed alias resolves.
+  const accepted = await inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", calls: true, apiPrefixAliases: [{ client: "/api/notes", route: "/api" }] });
+  assert.ok(Array.isArray(accepted.operationUses));
 });
 
 test("without --calls operation uses keep their page and component form", async (t) => {
@@ -98,4 +102,75 @@ test("without --calls operation uses keep their page and component form", async 
     assert.equal("fromFunctionId" in use, false);
     assert.equal("keyCertainty" in use, false);
   }
+});
+
+const COMMANDS = {
+  "packages/x/src/server/routes.js": [
+    "import { createActionRouteScope } from \"@jskit-ai/kernel/server/http\";",
+    "export function registerRoutes(http) {",
+    "  const routes = createActionRouteScope(http, { routeBase: \"/app/:slug\", relativePath: \"x\" });",
+    "  routes.actionRoute(\"GET\", \"/items\", { actionId: \"x.list\" });",
+    "  routes.actionRoute(\"PATCH\", \"/items\", { actionId: \"x.update\" });",
+    "}",
+    ""
+  ].join("\n"),
+  "src/composables/useSave.js": [
+    "import { useCommand } from \"@jskit-ai/http-web/client/composables/useCommand\";",
+    "export function useSave(method) {",
+    "  return useCommand({ buildCommandOptions: () => ({ path: \"/api/app/acme/x/items\", method }) });",
+    "}",
+    "export function usePatch() {",
+    "  return useCommand({ writeMethod: \"GET\", buildCommandOptions: () => ({ path: \"/api/app/acme/x/items\", method: \"PATCH\" }) });",
+    "}",
+    ""
+  ].join("\n")
+};
+
+// At runtime the method buildCommandOptions returns overrides writeMethod and
+// the POST default, so a method it builds dynamically can be any method.
+test("a useCommand whose built method is dynamic matches any method, and a literal built method wins", async (t) => {
+  const { result } = await inspectCallsOf(t, COMMANDS, { httpScope: "demo" });
+  const keys = (fromLine) => uses(result).filter((use) => use.fromFunctionId === `fn:src/composables/useSave.js#${fromLine}:8`)
+    .map((use) => [use.resolution, use.key, use.keyCertainty]).sort((left, right) => String(left[1]).localeCompare(String(right[1])));
+  assert.deepEqual(keys(2), [
+    ["resolved", "GET /api/app/:slug/x/items", "exact"],
+    ["resolved", "PATCH /api/app/:slug/x/items", "exact"]
+  ]);
+  assert.deepEqual(keys(5), [["resolved", "PATCH /api/app/:slug/x/items", "exact"]]);
+});
+
+// Three candidate routes give one probable use each; a fourth gives one
+// unresolved use instead of a guess.
+function candidates(count) {
+  const kinds = ["a", "b", "c", "d"].slice(0, count);
+  return {
+    "packages/r/src/server/routes.js": [
+      "import { createActionRouteScope } from \"@jskit-ai/kernel/server/http\";",
+      "export function registerRoutes(http) {",
+      "  const routes = createActionRouteScope(http, { routeBase: \"/app/:slug\", relativePath: \"r\" });",
+      ...kinds.map((kind) => `  routes.actionRoute("GET", "/${kind}/:id", { actionId: "r.${kind}" });`),
+      "}",
+      ""
+    ].join("\n"),
+    "src/read.js": [
+      CLIENT,
+      "export function readAny(slug, kind, id) {",
+      "  return getHttpWebClient().request(`/api/app/${slug}/r/${kind}/${id}`);",
+      "}",
+      ""
+    ].join("\n")
+  };
+}
+
+test("at most three candidate routes give probable uses; four give one unresolved use", async (t) => {
+  const three = (await inspectCallsOf(t, candidates(3), { httpScope: "demo" })).result;
+  assert.deepEqual(uses(three).map((use) => [use.resolution, use.key, use.keyCertainty]).sort((left, right) => left[1].localeCompare(right[1])), [
+    ["resolved", "GET /api/app/:slug/r/a/:id", "probable"],
+    ["resolved", "GET /api/app/:slug/r/b/:id", "probable"],
+    ["resolved", "GET /api/app/:slug/r/c/:id", "probable"]
+  ]);
+  const four = (await inspectCallsOf(t, candidates(4), { httpScope: "demo" })).result;
+  assert.deepEqual(uses(four).map((use) => [use.id, use.resolution, use.key, use.keyCertainty]), [
+    ["operation-use:src/read.js#3:10", "unresolved", undefined, undefined]
+  ]);
 });

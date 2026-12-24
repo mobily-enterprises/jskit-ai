@@ -65,3 +65,17 @@ test("readUploadBuffer enforces max bytes and empty uploads", async () => {
     }
   );
 });
+
+test("validateUploadMimeType keeps the default image types when a policy names no allowedMimeTypes", () => {
+  for (const policy of [{ maxUploadBytes: 1_000_000 }, { allowedMimeTypes: [] }]) {
+    assert.throws(
+      () => validateUploadMimeType("application/pdf", policy),
+      (error) => {
+        assert.equal(error?.details?.fieldErrorCodes?.file?.code, "uploads.file.typeNotAllowed");
+        assert.match(String(error?.details?.fieldErrors?.file), /^File must be one of: image\//);
+        return true;
+      }
+    );
+    assert.equal(validateUploadMimeType("IMAGE/PNG", policy), "image/png");
+  }
+});

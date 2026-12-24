@@ -83,7 +83,8 @@
  * `{ context }`, and inside a create, update or delete the transaction they
  * share (afterCommit, which runs after the commit, gets `{ context }`).
  * `after` and `afterCommit` also receive the operation's `result` (the JSON:API
- * document result; null for delete); `execute` receives `standard(nextInput)`,
+ * document result; for delete, the deleted record's id, or null when it was
+ * already gone); `execute` receives `standard(nextInput)`,
  * which runs the standard operation and returns its result.
  * `Service` and `Repository` are what decorateService and decorateRepository
  * return, when they add methods a hook calls.
@@ -97,8 +98,8 @@
  * @property {Repository} repository
  * @property {Service} service
  * @property {import("@jskit-ai/resource-runtime/server/types").ResourceCallOptions} options
- * @property {CrudJsonApiResult | null} [result]
- * @property {(nextInput?: object) => Promise<CrudJsonApiResult | null>} [standard]
+ * @property {CrudJsonApiResult | string | null} [result]
+ * @property {(nextInput?: object) => Promise<CrudJsonApiResult | string | null>} [standard]
  */
 
 /**
@@ -106,7 +107,9 @@
  * mutation's transaction, `execute` replaces the standard operation, and
  * `afterCommit` (mutations only) runs once the transaction has committed.
  * `execute` returns what `standard()` returns: the operation's tagged JSON:API
- * result (null for delete). A create's must carry the created record with its
+ * result (for delete, the deleted record's id, or null when it was already
+ * gone: a delete's null result reports nothing deleted and announces no
+ * record-changed event). A create's must carry the created record with its
  * id, as a document result (what `standard()` returns) or a data result
  * (`returnJsonApiData(record)`), since its created and record-changed events
  * read the record's id from it; a create that returns anything else, such as
@@ -115,7 +118,7 @@
  * @template [Repository=CrudRepository]
  * @typedef {object} CrudLifecycleHooks
  * @property {(hook: CrudLifecycleContext<Service, Repository>) => unknown} [before]
- * @property {(hook: CrudLifecycleContext<Service, Repository>) => Promise<CrudJsonApiResult | null> | CrudJsonApiResult | null} [execute]
+ * @property {(hook: CrudLifecycleContext<Service, Repository>) => Promise<CrudJsonApiResult | string | null> | CrudJsonApiResult | string | null} [execute]
  * @property {(hook: CrudLifecycleContext<Service, Repository>) => unknown} [after]
  * @property {(hook: CrudLifecycleContext<Service, Repository>) => unknown} [afterCommit]
  */

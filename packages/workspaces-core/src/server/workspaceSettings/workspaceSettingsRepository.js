@@ -79,6 +79,13 @@ function createRepository({ workspaceSettings, defaultInvitesEnabled, defaultInv
     return settings ? settings.invitesRequireSameEmail === true : defaultInvitesRequireSameEmail;
   }
 
+  // Whether the workspace takes new invitations: its invitesEnabled setting, or the app's default while it has no
+  // settings yet. It reads them without making them.
+  async function findInvitesEnabled(workspaceId, options = {}) {
+    const settings = await findByWorkspaceId(workspaceId, options);
+    return settings ? settings.invitesEnabled !== false : defaultInvitesEnabled;
+  }
+
   async function updateSettingsByWorkspaceId(workspaceId, patch, options = {}) {
     const normalizedWorkspaceId = normalizeRecordId(workspaceId, { fallback: null });
     if (!normalizedWorkspaceId) {
@@ -110,6 +117,7 @@ function createRepository({ workspaceSettings, defaultInvitesEnabled, defaultInv
     findByWorkspaceId,
     ensureForWorkspaceId,
     findInvitesRequireSameEmail,
+    findInvitesEnabled,
     updateSettingsByWorkspaceId
   });
 }

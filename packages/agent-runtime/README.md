@@ -86,7 +86,8 @@ Settings: `AGENT_JOB_COST_USD` (what one job may spend; 5 dollars by default, 0 
 
 ## Tests
 
-`npm test` runs every test file. The `*.postgres.test.js` files need a PostgreSQL test database and
-skip without one: set `DB_NAME` to the same value as `TEST_DB_NAME`, with the usual `DB_HOST`,
-`DB_PORT`, `DB_USER` and `DB_PASSWORD`. Each test makes a schema of its own with only this
+`npm test` runs every test file. The `*.postgres.test.js` files need a PostgreSQL test database,
+`TEST_DB_NAME`, with the usual `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_PASSWORD`, and fail without
+it; they never skip, except on a run whose `DB_CLIENT` names another database, which leaves them to
+the PostgreSQL run. Each test makes a schema of its own with only this
 package's tables, and drops it afterwards. The gVisor command test also needs `runsc`.

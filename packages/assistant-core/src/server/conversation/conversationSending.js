@@ -110,7 +110,8 @@ function createConversationSending({ storage, events, entries, reads, turns, tur
         }
         const input = { messageId: steer.messageId, text: steer.text, steer: true,
           ...(steer.attachmentIds.length ? { attachmentIds: steer.attachmentIds } : {}), ...(steer.data !== undefined ? { data: steer.data } : {}) };
-        // The steer runs as its running turn's person, whose own it must be (admitSend's author check on its server).
+        // The steer runs as its running turn's person, whose own it must be (admitSend's author check on its server,
+        // which also refuses files a sender not shown to be that person attached).
         serial(entry, () => admitSend(entry, active.request.context, input, steer.origin))
           .then(admission => admission.receipt || admission.promise)
           .then(receipt => held.settleSteer(steer.messageId, { receipt }), error => held.settleSteer(steer.messageId, { error }));
@@ -264,6 +265,12 @@ function createConversationSending({ storage, events, entries, reads, turns, tur
       if (remote.authorId && remote.authorId !== (message.author?.id ?? null)) {
         throw failure("Another person's answer is running. Send your message when it finishes.", "conversation_steer_other_author", 409,
           { messageCode: "assistant.conversation.steerOtherAuthor" });
+      }
+      // The running server reads a steer's files as the person whose turn it runs, so files go only with a steer
+      // whose sender is shown to be that person (both have a message author, and it is the same).
+      if (attachmentIds.length && (!remote.authorId || remote.authorId !== message.author?.id)) {
+        throw failure("Files can be added to an answer running on another server only by its author. Send them when it finishes.",
+          "conversation_steer_attachments_unverified", 409, { messageCode: "assistant.conversation.steerAttachmentsUnverified" });
       }
       return { promise: turnLeases.steer(entry.id, { messageId: message.messageId, text: message.text, origin, attachmentIds,
         ...(data !== undefined ? { data } : {}) }) };

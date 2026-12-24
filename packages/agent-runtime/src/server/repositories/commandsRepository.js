@@ -25,11 +25,11 @@ export function createCommandsRepository({ commands, options }) {
   }
 
   /**
-   * The conversation's newest `size` commands, newest first, each with only its id, whether its
-   * output was cut and its status.
+   * The conversation's newest `size` commands whose output was cut, newest first, each with only its
+   * id. Only an ended command is cut (end() sets `truncated`), so none of them is running.
    */
-  async function recent(conversationId, size) {
-    const page = await commands.query({ filters: { conversation_id: conversationKey(conversationId) }, sort: ["-id"], fields: ["truncated", "status"], page: { size } }, options);
+  async function recentCut(conversationId, size) {
+    const page = await commands.query({ filters: { conversation_id: conversationKey(conversationId), truncated: true }, sort: ["-id"], fields: ["truncated"], page: { size } }, options);
     return page.records.map((record) => rowOf(AGENT_ROWS.commands, record));
   }
 
@@ -58,7 +58,7 @@ export function createCommandsRepository({ commands, options }) {
     beat,
     end,
     find,
-    recent,
+    recentCut,
     markStopped
   });
 }

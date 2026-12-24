@@ -141,8 +141,14 @@ function registerVoiceProxyRoute(fastify, {
     }
 
     void (async () => {
+      // Admit only on nothing (or true). Any other result refuses, so a
+      // returned { ok: false }, null or 0 can never open the speech connection.
       const authorized = await authorize(request);
-      if (authorized === false) {
+      if (authorized !== undefined && authorized !== true) {
+        if (authorized !== false) {
+          request.log.error(`Voice refused: the voice route's authorize() returned ${authorized === null ? "null" : typeof authorized}. ` +
+            "It must return nothing (or true) to admit, and throw (or return false) to refuse.");
+        }
         sendSocketError(browserSocket, "voice_auth_required", "Voice access was denied.");
         closeBoth(1008, "Voice access denied");
         return;

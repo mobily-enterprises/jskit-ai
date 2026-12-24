@@ -16,6 +16,9 @@ test("realtime application pattern keeps Redis and placement explicit", async ()
   // The setting the example and the pattern name is the one the runtime reads.
   assert.deepEqual(envExample.split("\n").filter((line) => line.trim() && !line.startsWith("#")), [`${REDIS_URL_ENV_KEY}=`]);
   assert.match(pattern, new RegExp(`\`${REDIS_URL_ENV_KEY}\``, "u"));
+  // An app with WebSocket routes of its own declares their paths, or realtime refuses to start (runtime.js).
+  assert.match(pattern, /`config\.realtime\.upgradePaths`/u);
+  assert.doesNotMatch(pattern, /the app has no `upgrade` listener of its own/u);
   assert.match(source, /realtime\.connection\.indicator/u);
   assert.doesNotMatch(source, /promptLabel|promptHint|\$\{option:/u);
 });

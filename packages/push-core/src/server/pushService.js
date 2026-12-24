@@ -2,7 +2,7 @@ import { resolveActorId } from "@jskit-ai/kernel/server/actions/actionContributo
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { logSideEffect } from "@jskit-ai/kernel/server/runtime/appEnvironment";
 import { PUSH_DEVICES_PER_USER, PUSH_KIND_PATTERN } from "../shared/pushKinds.js";
-import { inQuietHours } from "./pushSettings.js";
+import { PUSH_KINDS_OFF_LENGTH, inQuietHours } from "./pushSettings.js";
 import { isPushServiceEndpoint } from "./senders/pushServiceEndpoint.js";
 
 // Devices sent to at once, and the consecutive failures after which a device is forgotten.
@@ -79,11 +79,15 @@ function createPush({ devices, settings, pauses, senders, vapidPublicKey, enviro
       if (anotherPerson && input.kind === "webpush" && (existing.p256dh !== input.p256dh || existing.auth !== input.auth)) {
         throw new AppError(409, "Another account gets notifications in this browser. Sign in as that account and turn them off here, then try again.", { code: "push.device.taken" });
       }
-      return deviceOf(await devices.update(existing.id, anotherPerson ? { ...fields, userId } : fields, systemOptions));
+      if (!anotherPerson) return deviceOf(await devices.update(existing.id, fields, systemOptions));
     }
+    // A device new to the caller, created or moved from another person, makes room first: the caller keeps at most
+    // PUSH_DEVICES_PER_USER, the oldest going.
     const mine = await devices.listMine(options);
     await devices.removeIds(mine.slice(PUSH_DEVICES_PER_USER - 1).map((device) => device.id), options);
-    return deviceOf(await devices.create({ kind: input.kind, token: input.token, ...fields }, options));
+    return deviceOf(existing
+      ? await devices.update(existing.id, { ...fields, userId }, systemOptions)
+      : await devices.create({ kind: input.kind, token: input.token, ...fields }, options));
   }
 
   /** Forgets the caller's device by its token, as sign-out does on that device. */
@@ -110,8 +114,18 @@ function createPush({ devices, settings, pauses, senders, vapidPublicKey, enviro
     if (input.timeZone && !validTimeZone(input.timeZone)) {
       throw new AppError(400, "This device's time zone isn't one the server knows, so quiet hours can't be saved. Leave quiet hours empty, or change the device's time zone.", { code: "push.settings.timeZoneInvalid" });
     }
+    const kindsOff = [...new Set(input.kindsOff)];
+    if (kindsOff.join(",").length > PUSH_KINDS_OFF_LENGTH) {
+      throw new AppError(400, "Too many notification kinds are turned off to save. Turn some back on.", {
+        code: "push.settings.kindsOffTooLong",
+        details: {
+          fieldErrors: { kindsOff: "Too many notification kinds are turned off to save. Turn some back on." },
+          fieldErrorCodes: { kindsOff: { code: "push.settings.kindsOffTooLong", params: {} } }
+        }
+      });
+    }
     return settings.saveMine({
-      kindsOff: [...new Set(input.kindsOff)],
+      kindsOff,
       showText: input.showText,
       quietFrom: input.quietFrom || null,
       quietTo: input.quietTo || null,

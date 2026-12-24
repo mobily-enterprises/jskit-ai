@@ -155,7 +155,7 @@ test("Resend marketing journey preserves subscription, drafts and explicitly aut
   assert.equal(new URL(requests.at(-1).url).pathname, "/broadcasts/broadcast1/send");
   assert.equal(requests.at(-1).init.method, "POST");
   const count = requests.length;
-  for (const [operation, values] of [["contacts.create", { email: "person@example.com" }], ["contacts.get", { id: "../other" }], ["contacts.create", { ...contact, segments: Array(101).fill({ id: "segment1" }) }], ["broadcasts.create", { ...draft, send: true }], ["broadcasts.create", { ...draft, html: "No unsubscribe" }], ["broadcasts.create", { ...draft, subject: "Injected\r\nheader" }]])
+  for (const [operation, values] of [["contacts.create", { email: "person@example.com" }], ["contacts.get", { id: "../other" }], ["contacts.create", { ...contact, segments: Array(101).fill({ id: "segment1" }) }], ["contacts.create", { ...contact, segments: [{ id: "../x" }] }], ["contacts.create", { ...contact, segments: [{}] }], ["contacts.create", { ...contact, segments: [{ id: "segment1", evil: 1 }] }], ["broadcasts.create", { ...draft, send: true }], ["broadcasts.create", { ...draft, html: "No unsubscribe" }], ["broadcasts.create", { ...draft, subject: "Injected\r\nheader" }]])
     await assert.rejects(invoke(operation, values), { code: "connector_input_invalid" });
   assert.equal(requests.length, count);
   for (const status of [403, 429, 500]) {

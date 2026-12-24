@@ -355,3 +355,32 @@ test("Search application command fragment reuses the native service and emits bo
   await assert.rejects(dispatchAdsSetup({ ...request, protocol: "other-host.command.v1" }, f.ads, host), /Invalid advertising setup request/);
   await assert.rejects(dispatchAdsSetup(request, f.ads, { ...host, maxResponseBytes: 64 }), /exceeds the host's response limit/);
 });
+
+test("Search discovery and the report follow every result page, so the 51st campaign and conversion are not dropped", async t => {
+  const f = await searchFixture(t);
+  const fixtureRespond = f.state.respond;
+  const rows = (count, row) => Array.from({ length: count }, (_, index) => row(String(index + 1)));
+  const campaigns = rows(51, id => ({ campaign: { id, name: `Campaign ${id}`, status: "PAUSED" } }));
+  const conversions = rows(51, id => ({ conversionAction: { id, name: `Goal ${id}`, type: "WEBPAGE", status: "ENABLED" } }));
+  // Google pages a search; a query capped below the page size would never return the second page's rows.
+  const paged = (all, body) => {
+    const start = body.pageToken === "page-2" ? 50 : 0;
+    const limit = /LIMIT ([0-9]+)/u.exec(body.query)?.[1];
+    const results = all.slice(start, Math.min(start === 0 ? 50 : all.length, limit === undefined ? all.length : Number(limit)));
+    return { results, ...(start === 0 && (limit === undefined || Number(limit) > 50) ? { nextPageToken: "page-2" } : {}) };
+  };
+  f.state.respond = (url, body) => {
+    if (body.query?.includes("FROM conversion_action")) return paged(conversions, body);
+    if (body.query?.includes("FROM campaign ") && !body.query.includes("campaign.id =")) return paged(campaigns, body);
+    return fixtureRespond(url, body);
+  };
+  const discovered = await f.ads.discover(customerId);
+  assert.equal(discovered.campaigns.length, 51);
+  assert.equal(discovered.conversions.length, 51);
+  assert.equal(discovered.campaigns.at(-1).campaign.id, "51");
+  const report = await f.ads.report();
+  assert.equal(report.campaigns.length, 51);
+  assert.equal(report.campaigns.at(-1).campaign.id, "51");
+  const reads = f.state.calls.filter(call => call.url.pathname.endsWith("googleAds:search")).map(call => JSON.parse(call.init.body));
+  assert.ok(reads.some(body => body.pageToken === "page-2"), "a second page is requested");
+});

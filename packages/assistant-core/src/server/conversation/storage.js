@@ -367,6 +367,8 @@ export function createConversationStorage({ readRecord, writeRecord, deleteRecor
         },
         async replaceAssistant(id, message) {
           if (!id) throw new TypeError("Assistant replacement requires a turn id.");
+          // A replacement answers that exact turn; it never creates one holding only a reply.
+          if (!turns().get(id)) throw new Error("The conversation turn does not exist.");
           const turn = ownTurn(id);
           const previous = turn.messages.find((entry) => entry.role === "assistant");
           // The turn's other replies go: each is kept as a removal, under the identity it had in readTurn's order.

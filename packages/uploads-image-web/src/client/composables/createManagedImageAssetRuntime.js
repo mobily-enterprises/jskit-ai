@@ -1,5 +1,6 @@
 import { computed, ref, unref } from "vue";
 import { appFetch } from "@jskit-ai/http-runtime/client";
+import { getNativeSource } from "@jskit-ai/uploads-runtime/client";
 import { normalizeObject, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { createImageUploadRuntime } from "./createImageUploadRuntime.js";
 import { closeDashboard } from "../support/uppyPlugins.js";
@@ -125,6 +126,8 @@ function createManagedImageAssetRuntime({
   const normalizedFieldName = normalizeText(fieldName || "file") || "file";
   const normalizedDeleteMethod = normalizeText(deleteMethod || "DELETE").toUpperCase() || "DELETE";
   const normalizedUploadOptions = normalizeObject(uploadOptions);
+  // One source for every upload runtime this asset builds, so `nativeSources` is known before the first one.
+  const nativeSource = normalizedUploadOptions.nativeSource || getNativeSource();
 
   const normalizedUploadEndpoint = computed(() => normalizeText(unref(uploadEndpoint)));
   const normalizedDeleteEndpoint = computed(() => {
@@ -262,6 +265,7 @@ function createManagedImageAssetRuntime({
 
     imageUploadRuntime = createImageUploadRuntimeFactory({
       ...normalizedUploadOptions,
+      nativeSource,
       endpoint,
       fieldName: normalizedFieldName,
       resolveRequestHeaders: async () => resolveHeaders("upload", endpoint),
@@ -325,16 +329,35 @@ function createManagedImageAssetRuntime({
   function openEditor() {
     const runtime = ensureUploadRuntime();
     if (!runtime) {
-      report({
-        message: messageText("endpointUnavailable"),
-        severity: "error",
-        channel: "banner",
-        dedupeKey: `${source}:endpoint-unavailable`
-      });
+      reportEndpointUnavailable();
       return;
     }
 
     runtime.openEditor();
+  }
+
+  function reportEndpointUnavailable() {
+    report({
+      message: messageText("endpointUnavailable"),
+      severity: "error",
+      channel: "banner",
+      dedupeKey: `${source}:endpoint-unavailable`
+    });
+  }
+
+  /**
+   * Inside a phone app, chooses the image from one of the phone's own sources (`nativeSources`) and opens the same
+   * editor and upload `openEditor()` leads to. Answers how many files were added.
+   * @param {import("@jskit-ai/uploads-runtime/client").NativeSourceKind} kind
+   */
+  async function pickFrom(kind) {
+    const runtime = ensureUploadRuntime();
+    if (!runtime) {
+      reportEndpointUnavailable();
+      return 0;
+    }
+
+    return runtime.pickFrom(kind);
   }
 
   async function deleteAsset() {
@@ -412,7 +435,10 @@ function createManagedImageAssetRuntime({
     destroy,
     hasAsset: normalizedHasAsset,
     isDeleting,
+    // The phone's own sources inside an app, none on the web: a field offers a button for each.
+    nativeSources: nativeSource.sources,
     openEditor,
+    pickFrom,
     selectedFileName,
     setup
   };

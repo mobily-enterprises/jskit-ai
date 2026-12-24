@@ -5,6 +5,7 @@ import {
   messageWaitsForTheOtherServersTurn,
   stopFailsAStoppedServersTurn,
   stopReachesTheOtherServer,
+  stoppedMessageIsRefusedOnTheOtherServer,
   stoppedServersTurnIsTakenOver
 } from "./support/turnsAcrossServers.js";
 
@@ -21,3 +22,6 @@ test("on MySQL, a message sent to the other server interrupts its running answer
 test("on MySQL, a turn whose server stopped beating is failed once its lease runs out", t => stoppedServersTurnIsTakenOver(t, mysql));
 
 test("on MySQL, Stop of a turn whose server stopped beating fails it", t => stopFailsAStoppedServersTurn(t, mysql));
+
+test("on MySQL, a stopped message sent again to the other server is refused with its stop, never run",
+  t => stoppedMessageIsRefusedOnTheOtherServer(t, mysql));

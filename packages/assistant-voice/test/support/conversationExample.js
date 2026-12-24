@@ -18,7 +18,7 @@ let refusal = null;
 function refuseDatabaseImports() {
   openFixtures += 1;
   refusal ??= registerHooks({ resolve(specifier, context, nextResolve) {
-    if (["@jskit-ai/database-runtime", "knex"].some(name => specifier === name || specifier.startsWith(`${name}/`))) {
+    if (specifier !== "@jskit-ai/database-runtime/shared" && ["@jskit-ai/database-runtime", "knex"].some(name => specifier === name || specifier.startsWith(`${name}/`))) {
       forbiddenImports.push(specifier);
       throw new Error(`The file-backed example must not import ${specifier}.`);
     }
@@ -114,7 +114,7 @@ async function fixture(t, { port = 0, origin = exampleOrigin, mounted = false } 
       settings: { model: "opencode/mimo-v2.5-free" } }
   } }));
   application = await createExampleServer({ env: {
-    APP_ORIGIN: origin, ASSISTANT_ENGINE: "api", ASSISTANT_STORAGE_DIRECTORY: storageDirectory,
+    APP_ENV: "test", APP_ORIGIN: origin, ASSISTANT_ENGINE: "api", ASSISTANT_STORAGE_DIRECTORY: storageDirectory,
     ASSISTANT_WORKDIR: directory, ASSISTANT_INTEGRATIONS: integrationsPath
   } });
   if (mounted) {

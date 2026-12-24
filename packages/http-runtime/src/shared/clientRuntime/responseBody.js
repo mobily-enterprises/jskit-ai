@@ -39,11 +39,15 @@ function emitNdjsonLine(line, handlers) {
     return;
   }
 
+  let payload;
   try {
-    handlers.onEvent(JSON.parse(normalizedLine));
+    payload = JSON.parse(normalizedLine);
   } catch (error) {
     handlers.onMalformedLine(normalizedLine, error);
+    return;
   }
+  // Outside the try: an exception of the caller's handler is its own failure, not a malformed line.
+  handlers.onEvent(payload);
 }
 
 /** @typedef {{ onEvent: (payload: any) => void, onMalformedLine: (line: string, error: unknown) => void }} NdjsonHandlers */

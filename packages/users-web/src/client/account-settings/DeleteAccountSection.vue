@@ -12,10 +12,12 @@ import { useJskitText } from "../i18n.js";
 // Deleting the signed-in person's own account, from the account settings (App Store guideline 5.1.1(v)); its steps are
 // useDeleteAccount's. A store subscription is the store's to cancel, which a notice says with links to each store's
 // subscriptions, unless the placement's props say the app sells none (`storeSubscriptions: false`). Place it at
-// `account-settings:sections` as `users.web.account.delete`, with value "delete-account".
+// `account-settings:sections` as `users.web.account.delete`, with value "delete-account". Each refusal is emitted as
+// `refused` ({ status, code, message, field, error }), which the placement's props reach as `onRefused`.
 const props = defineProps({
   storeSubscriptions: { type: Boolean, default: true }
 });
+const emit = defineEmits(["refused"]);
 const { t } = useJskitText();
 // The app's kit's buttons, as JSKIT's sign-in screens draw theirs. Confirm keeps v-pending, not the kit's pending:
 // while the account is deleted it stays focusable and reads "Deleting your account…".
@@ -36,7 +38,8 @@ const { confirming, password, deleting, passwordError, secondFactor, start, canc
     channel: "snackbar",
     dedupeKey: `users-web.delete-account:${message}`,
     dedupeWindowMs: 3000
-  })
+  }),
+  refused: (refusal) => emit("refused", refusal)
 });
 
 const STORE_SUBSCRIPTIONS = Object.freeze({

@@ -2,12 +2,20 @@ import { computed, ref, toValue, watch } from "vue";
 import { numberedQuestionSubmissionText, parseNumberedQuestionPrompt } from "../../shared/conversation/numberedQuestionSugar.js";
 import { parseAnswerChoicePrompt } from "../../shared/conversation/answerChoiceSugar.js";
 
+// An extra choice in the shape of a parsed one, which the answer select labels by its selectLabel.
+function selectChoice(extra) {
+  const value = String(extra.value ?? "");
+  const label = extra.label || extra.title || value;
+  return { ...extra, value, label, selectLabel: extra.selectLabel || label };
+}
+
 /**
  * Ordinary chat answer fields; the caller owns authorized message selection and delivery.
  * @param {{
  *   message?: import("vue").MaybeRefOrGetter<string>,
- *   extraChoice?: import("vue").MaybeRefOrGetter<{ value: string, title?: string } | null>
- * }} [options]
+ *   extraChoice?: import("vue").MaybeRefOrGetter<{ value: string, label?: string, selectLabel?: string } | null>
+ * }} [options] `extraChoice` is added to each answer select, labelled by its `selectLabel`, else its `label`, else
+ *   its value, as a parsed choice is.
  */
 function useAssistantQuestions({ message = "", extraChoice = null } = {}) {
   const questionText = computed(() => String(toValue(message) || ""));
@@ -28,7 +36,7 @@ function useAssistantQuestions({ message = "", extraChoice = null } = {}) {
       const includesExtra = extra && choices.some((item) => (
         String(item?.value || "").trim().toLowerCase() === String(extra.value || "").trim().toLowerCase()
       ));
-      return [question.name, !extra || includesExtra ? choices : [...choices, extra]];
+      return [question.name, !extra || includesExtra ? choices : [...choices, selectChoice(extra)]];
     })
   ));
   const choices = computed(() => (

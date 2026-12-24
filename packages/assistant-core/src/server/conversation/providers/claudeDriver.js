@@ -80,8 +80,9 @@ export function createClaudeConversationDriver({
     } catch (error) { error.cleanupFailed = true; throw error; }
   }
 
+  // The shared account status read runs under no caller's signal (readClaudeCodeAuthStatus): its timeout bounds it.
   async function captureAccountStatus({ command, args, cwd, baseEnv, signal, timeout, maxBuffer }) {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     // readable-check: allow method-probe - optional operation: an application's execution host that captures commands itself supplies run
     if (typeof host.execution?.run === "function") {
       return host.execution.run({ command, args, cwd, baseEnv, signal, timeout, maxBuffer,
@@ -90,8 +91,8 @@ export function createClaudeConversationDriver({
     const native = await execution.start({ command, args, cwd, env: baseEnv, stream: true, limits: host.limits });
     const cancelled = Promise.withResolvers();
     const abort = () => cancelled.reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-    if (signal.aborted) abort();
+    signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
     const result = (async () => {
       native.stdin.end();
       const chunks = [];
@@ -112,7 +113,7 @@ export function createClaudeConversationDriver({
       })]);
     } finally {
       clearTimeout(timer);
-      signal.removeEventListener("abort", abort);
+      signal?.removeEventListener("abort", abort);
       await stopAccount(native.id);
     }
   }

@@ -7,7 +7,8 @@ import { ownMysqlDatabase } from "./support/mysqlDatabase.js";
 // What a lock's caller reads after the lock on MySQL and MariaDB, under InnoDB's REPEATABLE READ. A plain read inside a
 // transaction sees the snapshot of the transaction's first plain read: a transaction that locks first reads what the
 // lock's previous holder committed, one that read before its lock does not. A lock and the records its include names
-// are locking reads, so they read what was committed whatever that snapshot holds.
+// are locking reads, so they read what was committed whatever that snapshot holds, and so is the read of the hidden
+// fields a lock's `fields` names.
 
 const WORKSPACE = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "1" }) }) });
 const OTHER_WORKSPACE = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "2" }) }) });
@@ -39,7 +40,8 @@ const bookingResource = defineTableResource({
     workspaceId: { type: "id", nullable: true, storage: { column: "workspace_id" } },
     seatId: { type: "id", required: true, storage: { column: "seat_id" } },
     ticketId: { type: "id", nullable: true, belongsTo: "tickets", as: "ticket", storage: { column: "ticket_id" } },
-    guest: { type: "string", required: true }
+    guest: { type: "string", required: true },
+    passCode: { type: "string", nullable: true, hidden: true, storage: { column: "pass_code" } }
   }
 });
 
@@ -61,11 +63,12 @@ async function database(t, suffix) {
     table.integer("seat_id").notNullable().index();
     table.integer("ticket_id").nullable();
     table.string("guest").notNullable();
+    table.string("pass_code").nullable();
     // lockWhere on MySQL reads through an index that starts with the ownership column.
     table.index(["workspace_id", "seat_id"]);
   });
   const runtime = await createTestResourceRuntime({ knex });
-  return runtime.own("seats.feature", [seatResource, ticketResource, bookingResource]);
+  return { knex, ...(await runtime.own("seats.feature", [seatResource, ticketResource, bookingResource])) };
 }
 
 /**
@@ -154,6 +157,46 @@ test("a lock's include reads the records committed after the transaction's snaps
   assert.deepEqual(read.before, []);
   assert.deepEqual(read.locked.map(({ guest, ticketId, ticket }) => [guest, ticketId !== null && ticketId === ticket?.id, ticket?.number ?? null]), [["first", true, "T1"]]);
   assert.deepEqual(read.after, []);
+});
+
+test("a lock's hidden fields are read as the lock reads its rows, so a row committed after the transaction's snapshot is answered with them", async (t) => {
+  const { knex, seats, bookings } = await database(t, "da_lr_hidden");
+  const [seatId] = await seats.createMany([{ code: "A1" }], { ...WORKSPACE, returning: "ids" });
+  const [keptId] = await bookings.createMany([{ seatId, guest: "kept" }], { ...WORKSPACE, returning: "ids" });
+  await knex("bookings").where({ id: keptId }).update({ pass_code: "old" });
+  let commit;
+  const committing = new Promise((resolve) => {
+    commit = resolve;
+  });
+  let holding;
+  const held = new Promise((resolve) => {
+    holding = resolve;
+  });
+  // The holder locks the seat, adds a booking with a pass code and changes the other booking's.
+  const holder = seats.withTransaction(WORKSPACE, async (tx) => {
+    await seats.lock(seatId, { ...tx, fields: ["code"] });
+    await tx.trx("bookings").insert({ workspace_id: 1, seat_id: seatId, guest: "first", pass_code: "P1" });
+    await tx.trx("bookings").where({ id: keptId }).update({ pass_code: "new" });
+    holding();
+    await committing;
+  });
+  await held;
+  // The reader's plain read takes its snapshot before the holder commits; its lock waits for the commit.
+  const reader = seats.withTransaction({ ...WORKSPACE, retry: false }, async (tx) => {
+    try {
+      const before = await bookings.queryAll({ filters: { seatIds: [seatId] }, fields: ["guest", "passCode"] }, tx);
+      commit();
+      await seats.lock(seatId, { ...tx, fields: ["code"] });
+      const locked = await bookings.lockWhere({ seatIds: [seatId] }, { ...tx, fields: ["guest", "passCode"] });
+      return { before, locked };
+    } finally {
+      commit();
+    }
+  });
+  const [, read] = await Promise.all([holder, reader]);
+  assert.deepEqual(read.before.map(({ guest, passCode }) => [guest, passCode]), [["kept", "old"]]);
+  assert.deepEqual(read.locked.map(({ guest, passCode }) => [guest, passCode]).sort(), [["first", "P1"], ["kept", "new"]],
+    "every locked row, each with its committed hidden value");
 });
 
 // Its own timeout, about twice its longest (jskit test gives a test 10 s): 6.1 s in three green Verify runs (9 Dec 2026).

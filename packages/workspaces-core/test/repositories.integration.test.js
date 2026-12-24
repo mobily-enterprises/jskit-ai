@@ -1069,6 +1069,7 @@ describe(`users and workspaces repositories on migrated ${databaseLabel}`, () =>
     inviteExpiresInMs: 86400000,
     roleCatalog: createWorkspaceRoleCatalog(),
     workspaceInvitationsEnabled: false,
+    workspaceSettingsRepository: settings,
     inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
     workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
     workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail,

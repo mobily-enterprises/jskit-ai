@@ -73,3 +73,30 @@ test("a shell unmounted while it waits never settles", async () => {
   assert.deepEqual(classes, []);
   assert.equal(settledNavigation(), 0);
 });
+
+// The longest a pending context source holds the shell unseen (useShellSettled).
+const PENDING_DEADLINE_MS = 5000;
+
+test("a context source that stays pending holds the shell unseen only until the deadline, then it settles", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  const runtime = createWebPlacementRuntime({ components: new Map(), logger: silentLogger });
+  runtime.setContext({ consolePermissions: [] }, { source: "console-session", pending: true });
+  const { app, classes, result, settledNavigation } = mountSettled(runtime);
+
+  await flush();
+  t.mock.timers.tick(PENDING_DEADLINE_MS - 1);
+  await flush();
+  assert.equal(result.waiting.value, true, "still waiting just before the deadline");
+  assert.equal(settledNavigation(), 0);
+
+  t.mock.timers.tick(1);
+  for (let index = 0; index < 5; index += 1) {
+    await flush();
+  }
+  assert.equal(runtime.isContextPending(), true, "the source never cleared itself");
+  assert.deepEqual(classes, ["shell-layout--placing", ""]);
+  assert.equal(result.waiting.value, false);
+  assert.equal(settledNavigation(), 1);
+  app.unmount();
+});

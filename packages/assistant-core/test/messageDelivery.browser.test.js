@@ -113,7 +113,6 @@ test("chronological messages and Cancel during a delivery check work on phone an
       await expect(rows.nth(index)).toContainText(text);
     }
     await expect(page.getByRole("button", { name: "Retry delivery check" })).toBeVisible();
-    await page.screenshot({ path: `/tmp/chat-recovery-${width}.png` });
     // Cancel stays enabled while Checking… runs. The message stays, shown as
     // Cancelling…, until the server agrees, and stays when it is unreachable.
     await page.getByRole("button", { name: "Start delivery check" }).click();
@@ -158,7 +157,6 @@ test("accepted local messages precede later replies before their history page ar
     await page.getByRole("button", { name: "Load accepted history", exact: true }).click();
     await checkOrder();
     await expect(page.getByText("Earlier accepted message", { exact: true })).toHaveCount(1);
-    await page.screenshot({ path: `/tmp/sas35-accepted-order-${width}.png` });
     assert.deepEqual(errors, []);
     await page.close();
   }

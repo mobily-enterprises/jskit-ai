@@ -9,11 +9,15 @@ description: Send reminders, scheduled emails and daily or weekly digests from a
 
 `<APP_NAME>` sends people what they need at the right time: a reminder before
 something is due, an email the app scheduled, and a daily or weekly digest of
-what changed. Each goes exactly once, at a sensible hour in the person's own
+what changed. Each goes once in normal running (a server dying or a send
+timing out mid-way can repeat one, unless the email provider takes an
+idempotency key), at a sensible hour in the person's own
 time zone and language, skips itself when there is nothing to say, and every
 email has a one-click way to stop that kind. Outside production nothing
 reaches anyone: development and test log each one, and staging sends only to
-its testers' inbox.
+its testers' inbox, unless real people use that staging copy
+(`STAGING_REACHES_REAL_PEOPLE=true`,
+[Environments](/guide/framework/environments#a-staging-server-that-real-people-use)).
 
 ## When to propose it
 
@@ -50,7 +54,10 @@ everyone.
 - Each kind has a switch in Settings, on by default; every email's
   unsubscribe link turns its kind off without signing in.
 - A failed send is retried 3 times over an hour, then marked failed where an
-  administrator can see it; it is never sent twice.
+  administrator can see it. A send that may have gone (the server died before
+  marking it sent, or the provider timed out) is sent again, with the
+  scheduled send's id as the provider's idempotency key, so a provider that
+  takes one delivers it once.
 - In a workspace app, someone who left the workspace gets nothing more from it.
 
 ## Make a careful saved plan first
@@ -92,7 +99,12 @@ scheduled-sends table and the mailer are the app's own, built on them.
   runs the timer, so a run takes due rows with
   `claim({ filters, sort, take }, txOptions)`, which skips rows another copy
   holds, marks them claimed in that transaction, sends after it commits and
-  marks each sent; a row claimed long ago without being sent is due again
+  marks each sent; a row claimed long ago without being sent is due again.
+  That makes sending at least once, not exactly once: a copy that sends and
+  dies before marking the row sent leaves it to be sent again, as does a
+  retried provider call that timed out after delivering. Give the provider
+  the scheduled send's id as its idempotency key where it takes one, so a
+  repeat does not reach the person
   ([Scheduled work](/guide/app-setup/more-than-one-server#scheduled-work),
   [Background work](/guide/framework/data-access#background-work)). It takes
   batch after batch until a batch comes back short.
@@ -108,7 +120,8 @@ scheduled-sends table and the mailer are the app's own, built on them.
   `@jskit-ai/kernel/server/runtime/appEnvironment`, with
   `channel: "email"`, `to`, `summary`, `details` and a `send` function that
   uses `markStagingEmail`
-  in `send`; production sends, staging sends to `STAGING_EMAIL_TO` or logs,
+  in `send`; production sends, staging sends to `STAGING_EMAIL_TO` or logs
+  (or to the real recipient when `STAGING_REACHES_REAL_PEOPLE=true`),
   development and test log
   ([The application's own side effects](/guide/framework/environments#the-application-s-own-side-effects)).
   The `send` function is the app's mailer: its email provider's client, with
@@ -135,12 +148,15 @@ and never through a real email service.
 
 - **Server tests** (`jskit test`, on `TEST_DB_NAME`, with a fixed clock):
   `runOnce()` sends what is due and nothing else; two runners at once send
-  each row once; a reminder moves with its record and goes with its deletion;
+  each row once; a row claimed and not marked sent is sent again after the
+  claim's expiry, with the same idempotency key; a reminder moves with its
+  record and goes with its deletion;
   the night hold and the 08:00 digest in two time zones, across a daylight
   saving change; an empty digest is skipped; retries stop after 3; a tampered
   unsubscribe token is refused and a good one turns the kind off; production
   sends through a fake transport (`APP_ENV: "production"`), staging only to
-  `STAGING_EMAIL_TO`, development logs. A batch takes the same number of
+  `STAGING_EMAIL_TO` (and to the real recipient with
+  `STAGING_REACHES_REAL_PEOPLE: "true"`), development logs. A batch takes the same number of
   queries at 10 and 1,000 due rows (`expectFlatQueries()`).
 - **Browser tests** (`npm run test:e2e`): the Settings switches, and the
   unsubscribe page signed out.

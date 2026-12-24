@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { registerApp } from "./support/browser.js";
-import { startHub } from "./support/hub.js";
+import { REGISTRATION_TOKEN, startHub } from "./support/hub.js";
 
 let hub;
 
@@ -77,6 +77,42 @@ test("a registered app can read and update itself but cannot move to another add
   assert.equal(renamed.status, 200, await renamed.clone().text());
   const row = await hub.knex("oidc_issuer_clients").where({ client_id: client.client_id }).first();
   assert.equal(row.client_name, "Invoices 2");
+});
+
+test("a registration request with a trailing slash or other letter case cannot skip the hub's policy", async () => {
+  const { body: client } = await registerApp(hub.url, { origin: "http://localhost:4250", name: "Payroll" });
+  const headers = { authorization: `Bearer ${client.registration_access_token}`, "content-type": "application/json" };
+  const moved = {
+    client_id: client.client_id,
+    client_secret: client.client_secret,
+    client_name: "Payroll",
+    redirect_uris: ["https://elsewhere.example.test/cb"],
+    token_endpoint_auth_method: "client_secret_basic",
+    grant_types: ["authorization_code"],
+    response_types: ["code"]
+  };
+  const upperCase = client.registration_client_uri.replace("/oidc/reg/", "/oidc/REG/");
+  for (const url of [`${client.registration_client_uri}/`, upperCase]) {
+    const response = await fetch(url, { method: "PUT", headers, body: JSON.stringify(moved) });
+    assert.notEqual(response.status, 200, `PUT ${url}`);
+  }
+  const stored = JSON.parse((await hub.knex("oidc_issuer_models").where({ kind: "Client", id: client.client_id }).first()).payload);
+  assert.deepEqual(stored.redirect_uris, ["http://localhost:4250/auth/callback"]);
+
+  for (const url of [`${client.registration_client_uri}/`, upperCase]) {
+    assert.notEqual((await fetch(url, { method: "DELETE", headers })).status, 204, `DELETE ${url}`);
+  }
+  assert.ok(await hub.knex("oidc_issuer_clients").where({ client_id: client.client_id }).first(), "the hub's row is kept");
+
+  for (const path of ["/oidc/REG", "/oidc/reg/"]) {
+    const registration = { client_name: "Sneaky", redirect_uris: ["https://sneaky.example.test/cb"], logo_uri: "https://sneaky.example.test/logo" };
+    const response = await fetch(`${hub.url}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${REGISTRATION_TOKEN}`, "content-type": "application/json" },
+      body: JSON.stringify(registration)
+    });
+    assert.notEqual(response.status, 201, `POST ${path}`);
+  }
 });
 
 test("closing the hub waits for the client row write that follows a sent response", { timeout: 10_000 }, async () => {

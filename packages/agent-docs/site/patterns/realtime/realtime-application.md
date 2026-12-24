@@ -37,9 +37,13 @@ staging or production needs a Redis backplane rather than the shared database.
 - Event payloads do not become an undocumented second API.
 - Socket.IO owns `/socket.io`; other WebSocket routes keep their own upgrade
   and access-check lifecycle without Socket.IO's one-second cleanup timeout.
-  Realtime refuses with a 404 an upgrade that no listener takes: at once when
-  the app has no `upgrade` listener of its own, or else after 30 seconds, so a
-  route answers its upgrade, or listens to its socket, within them.
+  An app with `upgrade` listeners of its own lists the paths they serve in
+  `config.realtime.upgradePaths`, such as `["/vnc"]`; a server with such
+  listeners and no `upgradePaths` fails as it starts listening. Realtime
+  refuses with a 404 an upgrade that no listener takes: one to a declared path
+  after 30 seconds, so its route answers the upgrade, or listens to its socket,
+  within them, and every other one at once, once the listeners have run
+  ([WebSocket only](https://mobily-enterprises.github.io/jskit-ai/guide/app-extras/realtime#websocket-only)).
 - Realtime connects over WebSocket only, so no address carries its session id;
   whatever runs in front of the app passes WebSocket upgrades on `/socket.io`
   and offers no WebSockets over HTTP/2

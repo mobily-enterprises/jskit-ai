@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import { closeSocket, registerVoiceProxyRoute } from '../src/server/voiceProxy.js';
-import { VOICE_INPUT_SAMPLE_RATE, VOICE_MAX_AUDIO_FRAME_BYTES, VOICE_PROTOCOL_VERSION } from '../src/shared/protocol.js';
+import { VOICE_INPUT_SAMPLE_RATE, VOICE_MAX_AUDIO_FRAME_BYTES, VOICE_MAX_CONTROL_BYTES, VOICE_PROTOCOL_VERSION } from '../src/shared/protocol.js';
 test("voice proxy safely translates peer close metadata", () => {
   const closeWith = (code, reason) => {
     const closes = [];
@@ -108,7 +108,7 @@ test("voice proxy closes both peers for oversized PCM", async (t) => {
 test("voice proxy cannot open an upstream connection after browser closure during inspection", async (t) => {
   const view = await createVoiceProxyFixture(t, { holdInspection: true });
   view.browser.close(1000, "Browser left");
-  view.inspection.resolve({ ok: true, sessionId: "session-1" });
+  view.inspection.resolve();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(view.metals, []);
   assert.equal(view.browser.listenerCount("message"), 0);
@@ -140,8 +140,87 @@ test("global Colleague voice refuses an authorization failure before creating an
   assert.equal(JSON.parse(view.browser.sent.at(-1).frame).code, "voice_auth_required");
 });
 
-async function createVoiceProxyFixture(t, { holdInspection = false, globalVoice = false } = {}) {
+// authorize() admits by returning nothing (or true) and refuses by throwing or
+// returning false; any other result refuses too, and logs the contract.
+for (const [label, result] of [
+  ["false", false],
+  ["{ ok: false }", { ok: false }],
+  ["{ ok: true }", { ok: true }],
+  ["null", null],
+  ["0", 0]
+]) {
+  test(`voice proxy refuses before any upstream when authorize returns ${label}`, async (t) => {
+    const view = await createVoiceProxyFixture(t, { holdInspection: true });
+    view.inspection.resolve(result);
+    await new Promise(setImmediate);
+    assert.equal(view.metals.length, 0, "no upstream speech connection is created");
+    assert.deepEqual(view.browser.sent.map(({ frame }) => JSON.parse(frame.toString()).code), ["voice_auth_required"]);
+    assert.deepEqual(view.browser.closes.map(({ code }) => code), [1008]);
+    if (result === false) assert.deepEqual(view.logged, []);
+    else assert.match(view.logged.join("\n"), /authorize\(\) returned .*must return nothing \(or true\) to admit/u);
+  });
+}
+
+test("voice proxy admits when authorize returns true", async (t) => {
+  const view = await createVoiceProxyFixture(t, { holdInspection: true });
+  view.inspection.resolve(true);
+  await new Promise(setImmediate);
+  assert.equal(view.metals.length, 1);
+  assert.deepEqual(view.browser.closes, []);
+});
+
+for (const [label, error, closeCode] of [
+  ["403", Object.assign(new Error("Not this conversation."), { statusCode: 403 }), 1008],
+  ["401", Object.assign(new Error("Sign in again."), { statusCode: 401 }), 1008],
+  ["a plain error", new Error("Storage failed."), 1011]
+]) {
+  test(`voice proxy closes with ${closeCode} and no upstream when authorize throws ${label}`, async (t) => {
+    const view = await createVoiceProxyFixture(t, { holdInspection: true });
+    view.inspection.reject(error);
+    await new Promise(setImmediate);
+    assert.equal(view.metals.length, 0);
+    assert.deepEqual(view.browser.sent.map(({ frame }) => JSON.parse(frame.toString()).code), ["voice_session_failed"]);
+    assert.deepEqual(view.browser.closes.map(({ code }) => code), [closeCode]);
+  });
+}
+
+test("voice proxy refuses with voice_unavailable and 1013 when voice is not installed, before authorizing", async (t) => {
+  const view = await createVoiceProxyFixture(t, { available: false });
+  assert.equal(view.authorizations(), 0, "an uninstalled voice service never asks the application to authorize");
+  assert.equal(view.metals.length, 0);
+  assert.deepEqual(view.browser.sent.map(({ frame }) => JSON.parse(frame.toString()).code), ["voice_unavailable"]);
+  assert.deepEqual(view.browser.closes.map(({ code }) => code), [1013]);
+});
+
+for (const [statusCode, errorCode] of [[429, "voice_busy"], [502, "voice_unavailable"]]) {
+  test(`voice proxy answers a service ${statusCode} upgrade refusal with ${errorCode} and closes both with 1013`, async (t) => {
+    const view = await createVoiceProxyFixture(t);
+    view.browser.emit("message", Buffer.from([1, 0]), true);
+    view.metal.emit("unexpected-response", {}, { statusCode });
+    assert.deepEqual(view.metal.sent, [], "nothing queued is forwarded to a service that refused the upgrade");
+    assert.deepEqual(view.browser.sent.map(({ frame }) => JSON.parse(frame.toString()).code), [errorCode]);
+    assert.deepEqual(view.browser.closes.map(({ code }) => code), [1013]);
+    assert.deepEqual(view.metal.closes.map(({ code }) => code), [1013]);
+  });
+}
+
+for (const [label, frame, isBinary] of [
+  ["audio", Buffer.alloc(VOICE_MAX_AUDIO_FRAME_BYTES + 2), true],
+  ["control", Buffer.alloc(VOICE_MAX_CONTROL_BYTES + 1, 0x20), false]
+]) {
+  test(`voice proxy closes both with 1009 and forwards nothing for an oversized service ${label} frame`, async (t) => {
+    const view = await createVoiceProxyFixture(t);
+    view.metal.open();
+    view.metal.emit("message", frame, isBinary);
+    assert.deepEqual(view.browser.sent, [], "the oversized service frame never reaches the browser");
+    assert.deepEqual(view.browser.closes.map(({ code }) => code), [1009]);
+    assert.deepEqual(view.metal.closes.map(({ code }) => code), [1009]);
+  });
+}
+
+async function createVoiceProxyFixture(t, { holdInspection = false, globalVoice = false, available = true } = {}) {
   const metals = [];
+  let authorizations = 0;
   const inspection = Promise.withResolvers();
   const inspectionStarted = Promise.withResolvers();
   let routeHandler;
@@ -177,7 +256,7 @@ async function createVoiceProxyFixture(t, { holdInspection = false, globalVoice 
   const browser = new ControlledSocket();
   t.after(async () => {
     browser.close(1000, "Fixture cleanup");
-    inspection.resolve({ ok: true, sessionId: "session-1" });
+    inspection.resolve();
     await new Promise((resolve) => setImmediate(resolve));
     for (const metal of metals) metal.close(1000, "Fixture cleanup");
     browser.removeAllListeners();
@@ -192,22 +271,29 @@ async function createVoiceProxyFixture(t, { holdInspection = false, globalVoice 
   }, {
     route: globalVoice ? "/api/global/voice" : "/api/conversations/:id/voice",
     authorize(request) {
+      authorizations += 1;
       assert.equal(request.identity, "owner");
       inspectionStarted.resolve();
       return inspection.promise;
     },
-    proxyConfig: { available: true, endpoint: "ws://voice.test/v1/voice", token: "fixture-private-token" },
+    proxyConfig: available
+      ? { available: true, endpoint: "ws://voice.test/v1/voice", token: "fixture-private-token" }
+      : { available: false, endpoint: "", token: "" },
     WebSocketCtor: ControlledSocket
   });
+  const logged = [];
   routeHandler(browser, {
     ...(globalVoice ? {} : { params: { sessionId: "session-1", slug: "voice-project" } }),
-    identity: "owner"
+    identity: "owner",
+    log: { error: message => logged.push(message) }
   });
+  const view = { browser, metals, inspection, logged, authorizations: () => authorizations };
+  if (!available) return view;
   await inspectionStarted.promise;
   if (!holdInspection) {
-    inspection.resolve({ ok: true, sessionId: "session-1" });
+    inspection.resolve();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(metals.length, 1);
   }
-  return { browser, metal: metals[0], metals, inspection };
+  return { ...view, metal: metals[0] };
 }

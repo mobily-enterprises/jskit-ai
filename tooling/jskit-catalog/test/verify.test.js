@@ -1,5 +1,5 @@
-// `jskit verify` runs the app's JSKIT check (the rules `jskit check` runs) first, then its declared parts in order,
-// stops at the first failure, and keeps a whole pass once per exact tree: the same check on the same tree and inputs runs nothing again, while another tree of the project or of a
+// `jskit verify` runs the app's JSKIT check (the rules `jskit check` runs) first, then every declared part in order,
+// names each that failed, and stops early only after a failed part marked stopsTheRun; it keeps a whole pass once per exact tree: the same check on the same tree and inputs runs nothing again, while another tree of the project or of a
 // named checkout, other installed dependencies, declared settings or Node, working changes, a failed or interrupted run,
 // a tree that changed while it ran, and a run of named files run and record nothing. `jskit verify-pass` keeps the
 // same rule for a CI run, through an artifact GitHub keeps.

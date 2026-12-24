@@ -86,7 +86,7 @@
               ],
               "order": 600,
               "when": "auth.authenticated === true && surfaceAccess.consoleowner === true && surface !== \"console\"",
-              "source": "patterns/console-surface/example/src/pages/console/index.vue"
+              "source": "patterns/console-surface/example/src/placement.js"
             },
             {
               "id": "console.web.menu.settings",

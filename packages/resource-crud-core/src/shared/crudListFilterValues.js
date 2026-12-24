@@ -6,7 +6,8 @@ import {
   normalizeBoolean,
   normalizeCanonicalRecordIdText,
   normalizeUniqueTextList,
-  normalizeText
+  normalizeText,
+  toText
 } from "@jskit-ai/kernel/shared/support/normalize";
 import en from "../../locales/en.json" with { type: "json" };
 
@@ -95,8 +96,9 @@ function parseCrudListRangeQueryExpression(value = null) {
 }
 
 function formatCrudListRangeQueryExpression(startValue = "", endValue = "", { collapseExact = false } = {}) {
-  const start = normalizeText(startValue);
-  const end = normalizeText(endValue);
+  // toText, not normalizeText: a numeric bound of 0 is a bound.
+  const start = toText(startValue);
+  const end = toText(endValue);
   if (!start && !end) {
     return "";
   }
@@ -210,9 +212,10 @@ function normalizeCrudListNumberRangeUiValue(rawValue) {
     ? rawValue
     : null;
   if (source) {
+    // toText, not normalizeText: a numeric bound of 0 is a bound.
     return {
-      min: normalizeText(source.min),
-      max: normalizeText(source.max)
+      min: toText(source.min),
+      max: toText(source.max)
     };
   }
 
@@ -385,7 +388,8 @@ function normalizeCrudListDateRangeQueryValue(value) {
     };
   }
 
-  if (!from && !to) {
+  // Only an empty bound is an open end: a bound that is given but invalid refuses the whole range.
+  if ((parsed.start && !from) || (parsed.end && !to)) {
     return undefined;
   }
 
@@ -415,7 +419,8 @@ function normalizeCrudListNumberRangeQueryValue(value) {
     };
   }
 
-  if (min == null && max == null) {
+  // Only an empty bound is an open end: a bound that is given but invalid refuses the whole range.
+  if ((parsed.start && min == null) || (parsed.end && max == null)) {
     return undefined;
   }
 

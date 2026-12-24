@@ -1,5 +1,5 @@
 import { sign } from "node:crypto";
-import { GONE, SENT, failed, throttled } from "./outcomes.js";
+import { GONE, SEND_TIMEOUT_MS, SENT, failed, failedAfterTimeout, throttled } from "./outcomes.js";
 
 const MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 
@@ -10,8 +10,9 @@ const MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
  * @param {{ project_id: string, client_email: string, private_key: string, token_uri?: string }} options.serviceAccount
  * @param {typeof fetch} options.fetchImpl
  * @param {() => number} options.now
+ * @param {number} [options.timeoutMs] How long Google may take to answer each request before the send fails.
  */
-function createFcmSender({ serviceAccount, fetchImpl, now }) {
+function createFcmSender({ serviceAccount, fetchImpl, now, timeoutMs = SEND_TIMEOUT_MS }) {
   const tokenUri = serviceAccount.token_uri || "https://oauth2.googleapis.com/token";
   let access = null;
 
@@ -31,7 +32,8 @@ function createFcmSender({ serviceAccount, fetchImpl, now }) {
     const response = await fetchImpl(tokenUri, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString()
+      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }).toString(),
+      signal: AbortSignal.timeout(timeoutMs)
     });
     if (!response.ok) throw new Error(`Google refused the FCM service account's token request (${response.status}).`);
     const answer = await response.json();
@@ -43,18 +45,21 @@ function createFcmSender({ serviceAccount, fetchImpl, now }) {
    * @param {{ token: string }} device
    * @param {import("../types.js").PushMessage} message
    */
-  async function send(device, message) {
-    const response = await fetchImpl(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}/messages:send`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
-      body: JSON.stringify({ message: fcmMessage(device.token, message) })
+  function send(device, message) {
+    return failedAfterTimeout("FCM", timeoutMs, async () => {
+      const response = await fetchImpl(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(serviceAccount.project_id)}/messages:send`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await accessToken()}`, "content-type": "application/json" },
+        body: JSON.stringify({ message: fcmMessage(device.token, message) }),
+        signal: AbortSignal.timeout(timeoutMs)
+      });
+      if (response.ok) return SENT;
+      const status = await readStatus(response);
+      if (response.status === 404 || status === "UNREGISTERED") return GONE;
+      if (response.status === 429 || response.status === 503) return throttled(response.headers.get("retry-after"), now());
+      if (response.status === 401) access = null;
+      return failed(`FCM answered ${response.status}${status ? ` ${status}` : ""}`);
     });
-    if (response.ok) return SENT;
-    const status = await readStatus(response);
-    if (response.status === 404 || status === "UNREGISTERED") return GONE;
-    if (response.status === 429 || response.status === 503) return throttled(response.headers.get("retry-after"), now());
-    if (response.status === 401) access = null;
-    return failed(`FCM answered ${response.status}${status ? ` ${status}` : ""}`);
   }
 
   return Object.freeze({ send });

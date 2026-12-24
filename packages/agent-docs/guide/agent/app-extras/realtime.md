@@ -6,7 +6,7 @@ Install realtime only when the product needs server-to-client events or live
 query refresh.
 
 ```bash
-npm install @jskit-ai/realtime
+npx jskit add @jskit-ai/realtime
 ```
 
 The package provides the server delivery capability and client listener

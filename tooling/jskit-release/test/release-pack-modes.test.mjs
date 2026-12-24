@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 import { chmod, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { list } from "tar";
@@ -58,4 +59,30 @@ test("publish from a checkout made under umask 0007 uploads every file with Git'
   assert.deepEqual(await archiveModes(published.file), {
     "package/index.js": "644", "package/package.json": "644", "package/tool.sh": "755"
   });
+});
+
+// A package whose rebased release commit differs from what preparation packed is packed again from the checkout, with
+// the checkout's own modes: under umask 0007 its files are 640, and assertGitModes is the one guard against uploading
+// files nobody else can read.
+test("publish refuses, uploading nothing of it, a package packed again from a checkout made under umask 0007", async t => {
+  const f = await publicationFixture(t, "jskit");
+  // The rebase writes the files it changes afresh, under the process's umask; a's README, which neither commit changes,
+  // keeps the checkout's 640.
+  await writeFile(path.join(f.packages[0].dir, "README.md"), "Package a.\n");
+  await publishFixtureBaseline(f);
+  await writeFile(path.join(f.packages[0].dir, "index.js"), "export const value = 2;\n");
+  f.git("add", "."); f.git("commit", "-m", "Change a"); f.git("push", "origin", "main");
+  const other = path.join(f.directory, "other");
+  execFileSync("git", ["clone", "--quiet", path.join(f.directory, "origin.git"), other]);
+  await writeFile(path.join(other, "packages/a/index.js"), "export const value = 3;\n");
+  execFileSync("git", ["-c", "user.email=other@example.invalid", "-c", "user.name=Other", "-c", "commit.gpgsign=false",
+    "commit", "-am", "Concurrent change to a"], { cwd: other, stdio: "pipe" });
+  // Main moves before the release commit's push, so the rebased release commit holds the other change to a.
+  await writeFile(path.join(f.repo, ".git/hooks/pre-push"), `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\n[ -f "${other}/.pushed" ] || (cd "${other}" && git push --quiet origin HEAD:main && touch .pushed)\n`, { mode: 0o755 });
+  await underUmask0007(f.repo);
+  const result = f.run(["publish"]);
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stdout, /@jskit-ai\/a@1\.0\.1: the release commit's packages\/a\/index\.js differs from what preparation packed/u);
+  assert.match(result.stderr, /@jskit-ai\/a@1\.0\.1: package\/README\.md would be published with mode 640, not 644 or 755/u);
+  assert.deepEqual((await f.calls()).filter(call => call.args[0] === "publish"), []);
 });

@@ -6,6 +6,12 @@ import { createFileConnectionStore, createCredentialProtection } from "../../con
 import { brevoProvider } from "../src/server/brevo.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
+// A refusal of the input naming exactly these fields, so each invalid case proves its own rule.
+const refusedFor = (fields, message) => error => {
+  assert.equal(error.code, "connector_input_invalid"); assert.deepEqual(Object.keys(error.fieldErrors), fields);
+  if (message) assert.equal(error.fieldErrors[fields[0]], message); return true;
+};
+
 test("Brevo explicitly sends messages and campaigns, manages contacts and retains DNS and delivery state", async t => {
   const directory = await makeTestDirectory("brevo-repair-"); t.after(() => rm(directory, { recursive: true, force: true }));
   const requests = []; const state = { response: { contacts: [], count: 0 }, status: 200, deny: false, fail: false };
@@ -56,12 +62,14 @@ test("Brevo explicitly sends messages and campaigns, manages contacts and retain
   }
   const before = requests.length;
   for (const [operation, input] of [["email.send", { ...email, to: [] }], ["email.send", { sender, to: email.to }],
-    ["sms.send", { sender: "Too-long-name", recipient: "bad", type: "transactional", content: "Hi" }],
     ["sms.send", { sender: "Test", recipient: "61400000000", type: "transactional", content: "Hi", templateId: 2 }],
     ["contacts.update", { resource: "customer@example.test" }], ["domains.get", { resource: "https://evil.test/" }],
     ["campaigns.create", { name: "Missing audience", sender, subject: "Test", htmlContent: "Hi", recipients: { listIds: [] } }],
     ["events.create", { event_name: "bad name", identifiers: {} }]
   ]) await assert.rejects(invoke(operation, input));
+  await assert.rejects(invoke("sms.send", { sender: "Too-long-name", recipient: "61400000000", type: "transactional", content: "Hi" }),
+    refusedFor(["sender"], "Use 1–11 letters/digits or 12–15 digits for the SMS sender."));
+  await assert.rejects(invoke("sms.send", { sender: "Test", recipient: "bad", type: "transactional", content: "Hi" }), refusedFor(["recipient"]));
   state.deny = true; await assert.rejects(invoke("campaigns.sendNow", { resource: 7 })); state.deny = false; assert.equal(requests.length, before);
   state.response = { message: "accepted without ID" }; await assert.rejects(invoke("email.send", email), { code: "connector_response_invalid" });
   for (const status of [400, 403, 429]) { state.status = status; await assert.rejects(invoke("email.send", email)); }

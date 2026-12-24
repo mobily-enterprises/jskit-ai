@@ -11,6 +11,12 @@ function outputSchemaTypeError(message, details) {
   return Object.assign(new TypeError(message), { details });
 }
 
+// JSON may encode each UTF-16 code unit of a string as a six-character `\uXXXX` escape: a string's longest encoding,
+// quotes included, is what the schema's bound counts, for enum values and property names as for maxLength strings.
+function escapedStringCharacters(value) {
+  return (value.length * 6) + 2;
+}
+
 // The bounded schema contract of structured output. The host supplies its own
 // error policy; native and API process ownership is outside this validator.
 export function validateConversationOutputSchema(outputSchema, { maxOutputCharacters, createError = outputSchemaTypeError }) {
@@ -89,7 +95,7 @@ export function validateConversationOutputSchema(outputSchema, { maxOutputCharac
       return propertyNames.reduce((total, name, index) => (
         total +
         (index === 0 ? 0 : 1) +
-        JSON.stringify(name).length +
+        escapedStringCharacters(name) +
         1 +
         strictOutputSchemaMaximumCharacters(schema.properties[name], `${schemaPath}.${name}`, depth + 1)
       ), 2);
@@ -133,7 +139,7 @@ export function validateConversationOutputSchema(outputSchema, { maxOutputCharac
             { field: "outputSchema" }
           );
         }
-        return Math.max(...schema.enum.map((value) => JSON.stringify(value).length));
+        return Math.max(...schema.enum.map(escapedStringCharacters));
       }
       if (!Number.isSafeInteger(schema.maxLength) || schema.maxLength <= 0) {
         throw createError(

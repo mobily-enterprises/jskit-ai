@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveTenancyProfile } from "../src/shared/tenancyProfile.js";
 import { registerWorkspaceDirectoryRoutes } from "../src/server/workspaceDirectory/workspaceDirectoryRoutes.js";
 import { registerWorkspaceMembersRoutes } from "../src/server/workspaceMembers/workspaceMembersRoutes.js";
 import { registerWorkspacePendingInvitationsRoutes } from "../src/server/workspacePendingInvitations/workspacePendingInvitationsRoutes.js";
@@ -30,12 +29,9 @@ function findRoute(routes, { method, path }) {
   return routes.find((route) => route.method === method && route.path === path) || null;
 }
 
-async function registerRoutes({
-  workspaceEnabled = true,
-  workspaceInvitationsEnabled = true,
-  workspaceSelfCreateEnabled = true,
-  config = {}
-} = {}) {
+// Every route each register function mounts, with invitations on: which of them the feature itself mounts for a tenancy
+// mode and invitation policy is featureRuntime.test.js's, which starts it.
+async function registerRoutes({ workspaceSelfCreateEnabled = true, config = {} } = {}) {
   const registeredRoutes = [];
   const router = {
     register(method, path, route, handler) {
@@ -47,33 +43,12 @@ async function registerRoutes({
       });
     }
   };
-  if (workspaceEnabled) {
-    registerWorkspaceDirectoryRoutes(router, { config, workspaceSelfCreateEnabled });
-    registerWorkspaceSettingsRoutes(router, { config });
-    registerWorkspaceMembersRoutes(router, { config, workspaceInvitationsEnabled });
-    if (workspaceInvitationsEnabled) {
-      registerWorkspacePendingInvitationsRoutes(router);
-    }
-  }
+  registerWorkspaceDirectoryRoutes(router, { config, workspaceSelfCreateEnabled });
+  registerWorkspaceSettingsRoutes(router, { config });
+  registerWorkspaceMembersRoutes(router, { config, workspaceInvitationsEnabled: true });
+  registerWorkspacePendingInvitationsRoutes(router);
 
   return registeredRoutes;
-}
-
-async function registerRoutesForMode({
-  tenancyMode = "none",
-  tenancyPolicy = {}
-} = {}) {
-  const tenancyProfile = resolveTenancyProfile({
-    tenancyMode,
-    tenancyPolicy
-  });
-  return registerRoutes({
-    config: { tenancyMode, tenancyPolicy },
-    workspaceEnabled: tenancyProfile.workspace.enabled === true,
-    workspaceInvitationsEnabled:
-      tenancyProfile.workspace.enabled === true && tenancyProfile.mode !== "none",
-    workspaceSelfCreateEnabled: tenancyProfile.workspace.allowSelfCreate === true
-  });
 }
 
 function createActionRequest({ input = {}, executeAction, file = null }) {
@@ -170,123 +145,11 @@ test("workspace core/settings routes mount one canonical workspace endpoint", as
   assert.equal(consoleWorkspaceSettings, null);
 });
 
-test("workspaces-core boot skips workspace routes when workspace policy is disabled", async () => {
-  const routes = await registerRoutes({
-    workspaceEnabled: false,
-    workspaceInvitationsEnabled: false,
-    workspaceSelfCreateEnabled: false
-  });
-
-  assert.equal(findRoute(routes, { method: "GET", path: "/api/workspaces" }), null);
-  assert.equal(findRoute(routes, { method: "POST", path: "/api/workspaces" }), null);
-  assert.equal(findRoute(routes, { method: "GET", path: "/api/w/:workspaceSlug" }), null);
-  assert.equal(findRoute(routes, { method: "PATCH", path: "/api/w/:workspaceSlug" }), null);
-  assert.equal(findRoute(routes, { method: "GET", path: "/api/w/:workspaceSlug/settings" }), null);
-});
-
-test("workspaces-core boot skips workspace create route when self-create policy is disabled", async () => {
-  const routes = await registerRoutes({
-    workspaceEnabled: true,
-    workspaceInvitationsEnabled: true,
-    workspaceSelfCreateEnabled: false
-  });
+test("workspace directory routes leave out the create route when self-create is off", async () => {
+  const routes = await registerRoutes({ workspaceSelfCreateEnabled: false });
 
   assert.equal(findRoute(routes, { method: "POST", path: "/api/workspaces" }), null);
   assert.equal(findRoute(routes, { method: "GET", path: "/api/workspaces" })?.path, "/api/workspaces");
-});
-
-test("workspaces-core route registration follows tenancy mode matrix", async () => {
-  const noneRoutes = await registerRoutesForMode({
-    tenancyMode: "none"
-  });
-  const personalRoutes = await registerRoutesForMode({
-    tenancyMode: "personal"
-  });
-  const workspaceRoutes = await registerRoutesForMode({
-    tenancyMode: "workspaces"
-  });
-  const workspaceSelfCreateRoutes = await registerRoutesForMode({
-    tenancyMode: "workspaces",
-    tenancyPolicy: {
-      workspace: {
-        allowSelfCreate: true
-      }
-    }
-  });
-
-  assert.equal(findRoute(noneRoutes, { method: "GET", path: "/api/workspaces" }), null);
-  assert.equal(findRoute(noneRoutes, { method: "POST", path: "/api/workspaces" }), null);
-  assert.equal(findRoute(noneRoutes, { method: "GET", path: "/api/w/:workspaceSlug" }), null);
-  assert.equal(findRoute(noneRoutes, { method: "PATCH", path: "/api/w/:workspaceSlug" }), null);
-  assert.equal(findRoute(noneRoutes, { method: "GET", path: "/api/w/:workspaceSlug/settings" }), null);
-  assert.equal(findRoute(noneRoutes, { method: "GET", path: "/api/workspace/invitations/resolve" }), null);
-  assert.equal(findRoute(noneRoutes, { method: "GET", path: "/api/workspace/invitations/pending" }), null);
-
-  assert.equal(findRoute(personalRoutes, { method: "GET", path: "/api/workspaces" })?.path, "/api/workspaces");
-  assert.equal(findRoute(personalRoutes, { method: "POST", path: "/api/workspaces" }), null);
-  assert.equal(
-    findRoute(personalRoutes, { method: "GET", path: "/api/w/:workspaceSlug" })?.path,
-    "/api/w/:workspaceSlug"
-  );
-  assert.equal(
-    findRoute(personalRoutes, { method: "PATCH", path: "/api/w/:workspaceSlug" })?.path,
-    "/api/w/:workspaceSlug"
-  );
-  assert.equal(
-    findRoute(personalRoutes, { method: "GET", path: "/api/w/:workspaceSlug/settings" })?.path,
-    "/api/w/:workspaceSlug/settings"
-  );
-  assert.equal(
-    findRoute(personalRoutes, { method: "GET", path: "/api/workspace/invitations/resolve" })?.path,
-    "/api/workspace/invitations/resolve"
-  );
-  assert.equal(
-    findRoute(personalRoutes, { method: "GET", path: "/api/workspace/invitations/pending" })?.path,
-    "/api/workspace/invitations/pending"
-  );
-
-  assert.equal(findRoute(workspaceRoutes, { method: "GET", path: "/api/workspaces" })?.path, "/api/workspaces");
-  assert.equal(findRoute(workspaceRoutes, { method: "POST", path: "/api/workspaces" }), null);
-  assert.equal(
-    findRoute(workspaceRoutes, { method: "GET", path: "/api/w/:workspaceSlug" })?.path,
-    "/api/w/:workspaceSlug"
-  );
-  assert.equal(
-    findRoute(workspaceRoutes, { method: "PATCH", path: "/api/w/:workspaceSlug" })?.path,
-    "/api/w/:workspaceSlug"
-  );
-  assert.equal(
-    findRoute(workspaceRoutes, { method: "GET", path: "/api/w/:workspaceSlug/settings" })?.path,
-    "/api/w/:workspaceSlug/settings"
-  );
-  assert.equal(
-    findRoute(workspaceRoutes, { method: "GET", path: "/api/workspace/invitations/resolve" })?.path,
-    "/api/workspace/invitations/resolve"
-  );
-  assert.equal(
-    findRoute(workspaceRoutes, { method: "GET", path: "/api/workspace/invitations/pending" })?.path,
-    "/api/workspace/invitations/pending"
-  );
-
-  assert.equal(
-    findRoute(workspaceSelfCreateRoutes, { method: "POST", path: "/api/workspaces" })?.path,
-    "/api/workspaces"
-  );
-});
-
-test("workspaces-core boot skips invitation redeem/list routes when workspace invitations are disabled", async () => {
-  const routes = await registerRoutes({
-    workspaceEnabled: true,
-    workspaceInvitationsEnabled: false,
-    workspaceSelfCreateEnabled: false
-  });
-
-  assert.equal(findRoute(routes, { method: "GET", path: "/api/workspace/invitations/resolve" }), null);
-  assert.equal(findRoute(routes, { method: "GET", path: "/api/workspace/invitations/pending" }), null);
-  assert.equal(findRoute(routes, { method: "POST", path: "/api/workspace/invitations/redeem" }), null);
-  assert.equal(findRoute(routes, { method: "GET", path: "/api/w/:workspaceSlug/invites" }), null);
-  assert.equal(findRoute(routes, { method: "POST", path: "/api/w/:workspaceSlug/invites" }), null);
-  assert.equal(findRoute(routes, { method: "DELETE", path: "/api/w/:workspaceSlug/invites/:inviteId" }), null);
 });
 
 test("workspace create handler preserves an omitted optional slug", async () => {

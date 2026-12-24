@@ -29,6 +29,7 @@
       "crud": {
         "bulk": {
           "actions": "Bulk actions",
+          "confirmDescription": "This applies to the {count} selected records.",
           "selected": "{count} selected",
           "selection": "Selection"
         },
@@ -93,6 +94,7 @@
         "requestFailed": "Request failed.",
         "saveFailed": "Unable to save.",
         "saved": "Saved.",
+        "savedFollowUpFailed": "Saved, but what follows the save did not finish. Reload to see the latest.",
         "timedOut": "The server took too long to answer. Try again.",
         "validationFailed": "Validation failed."
       },

@@ -20,7 +20,9 @@
         "notFound": "Watch session not found.",
         "grantNotAuthorized": "Reward grant is not authorized.",
         "closed": "Watch session is already closed.",
-        "ruleMissing": "No rewarded rule is configured for this session."
+        "ruleMissing": "No rewarded rule is configured for this session.",
+        "cooldownActive": "Rewarded unlock is cooling down.",
+        "dailyLimitReached": "Rewarded unlock limit reached for today."
       },
       "feedback": {
         "fixInvalidValues": "Fix invalid values and try again.",

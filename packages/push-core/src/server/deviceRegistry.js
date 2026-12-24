@@ -21,9 +21,9 @@ function createDeviceRegistry({ pushDevices }) {
     return device || null;
   }
 
-  /** The caller's devices, newest first. */
+  /** The caller's devices, newest first; of those made in the same instant, the later id first. */
   function listMine(options) {
-    return pushDevices.queryAll({ sort: ["-createdAt"] }, options);
+    return pushDevices.queryAll({ sort: ["-createdAt", "-id"] }, options);
   }
 
   /** Every device of these people (system context). */

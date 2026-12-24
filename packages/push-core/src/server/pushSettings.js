@@ -1,5 +1,10 @@
+import { isLostDuplicateInsertRace } from "@jskit-ai/database-runtime/shared";
+
 // A person's notification settings: what they turned off, whether text shows, and quiet hours. A person who never
 // changed theirs has the defaults: every kind on, text shown, no quiet hours.
+
+// The longest the turned-off kinds may be, joined by commas: push_settings.kinds_off holds 2000 characters.
+const PUSH_KINDS_OFF_LENGTH = 2000;
 
 const DEFAULT_SETTINGS = Object.freeze({
   kindsOff: Object.freeze([]),
@@ -56,8 +61,11 @@ function createPushSettings({ pushSettings }) {
     return (userId) => byUser.get(String(userId)) || DEFAULT_SETTINGS;
   }
 
-  /** Saves the caller's settings. */
-  function saveMine(settings, options) {
+  /**
+   * Saves the caller's settings. Of two first saves at once (two tabs or two servers), the one whose insert loses to
+   * the other's runs again in a new transaction and patches the winner's row, so both answer.
+   */
+  async function saveMine(settings, options) {
     const row = {
       kindsOff: settings.kindsOff.join(","),
       showText: settings.showText,
@@ -65,11 +73,17 @@ function createPushSettings({ pushSettings }) {
       quietTo: settings.quietTo,
       timeZone: settings.timeZone
     };
-    return pushSettings.withTransaction(options, async (txOptions) => {
+    const save = () => pushSettings.withTransaction(options, async (txOptions) => {
       const [existing] = await pushSettings.lockWhere({}, txOptions);
       const saved = existing ? await pushSettings.patch(existing.id, row, txOptions) : await pushSettings.create(row, txOptions);
       return settingsOf(saved);
     });
+    try {
+      return await save();
+    } catch (error) {
+      if (!isLostDuplicateInsertRace(error, options)) throw error;
+      return save();
+    }
   }
 
   /** One person's settings (system context), as their account is deleted. */
@@ -80,4 +94,4 @@ function createPushSettings({ pushSettings }) {
   return Object.freeze({ readMine, readForUsers, saveMine, removeForUser });
 }
 
-export { createPushSettings, inQuietHours, settingsOf };
+export { PUSH_KINDS_OFF_LENGTH, createPushSettings, inQuietHours, settingsOf };

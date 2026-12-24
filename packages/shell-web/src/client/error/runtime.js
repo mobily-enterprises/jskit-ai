@@ -142,7 +142,10 @@ function createErrorRuntime({
   const byPresenterId = new Map();
   const listeners = new Set();
   const subscribe = createListenerSubscription(listeners);
+  // When each dedupe key last presented, kept only while a window could still skip it: keys of errors that have passed
+  // go, so the map follows the live errors rather than every error the tab has seen.
   const dedupeWindowByKey = new Map();
+  let longestDedupeWindowMs = 0;
   let activePolicy = policy;
   let activeAppDefaultPresenterId = normalizeText(defaultPresenterId);
   const activeModuleDefaultPresenterId = normalizeText(moduleDefaultPresenterId);
@@ -264,6 +267,12 @@ function createErrorRuntime({
     }
 
     const now = Number(Date.now());
+    longestDedupeWindowMs = Math.max(longestDedupeWindowMs, decision.dedupeWindowMs);
+    for (const [key, timestamp] of dedupeWindowByKey) {
+      if (now - timestamp >= longestDedupeWindowMs) {
+        dedupeWindowByKey.delete(key);
+      }
+    }
     const previousTimestamp = Number(dedupeWindowByKey.get(decision.dedupeKey) || 0);
     if (now - previousTimestamp < decision.dedupeWindowMs) {
       return true;
@@ -410,7 +419,8 @@ function createErrorRuntime({
       presenterIds: getPresenterIds(),
       appDefaultPresenterId: activeAppDefaultPresenterId,
       moduleDefaultPresenterId: activeModuleDefaultPresenterId,
-      resolvedDefaultPresenterId: resolveDefaultPresenterId()
+      resolvedDefaultPresenterId: resolveDefaultPresenterId(),
+      dedupeKeyCount: dedupeWindowByKey.size
     });
   }
 

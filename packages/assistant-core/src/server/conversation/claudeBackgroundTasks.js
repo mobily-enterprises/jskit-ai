@@ -47,8 +47,11 @@ export function createClaudeBackgroundTasks({ failure }) {
   function close(task, status) {
     task.endedAt = new Date().toISOString();
     task.status = status || (task.stopRequested ? "stopped" : "ended");
+    // The earliest ended go first, never this task nor one whose notification still holds the turn's outcome.
     const closed = [...tasks.values()].filter(entry => entry.endedAt);
-    for (const old of closed.slice(0, Math.max(0, closed.length - CLOSED_LIMIT))) tasks.delete(old.id);
+    const prunable = closed.filter(entry => entry !== task && !held?.ids.has(entry.id))
+      .sort((first, second) => first.endedAt.localeCompare(second.endedAt));
+    for (const old of prunable.slice(0, Math.max(0, closed.length - CLOSED_LIMIT))) tasks.delete(old.id);
     if (STOP_STATUSES.has(task.status)) return "stop";
     return status ? "own" : "unknown";
   }

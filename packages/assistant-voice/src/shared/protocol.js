@@ -461,7 +461,11 @@ function normalizeRecognizedText(value = "", vocabulary = {}) {
 function speechTextFromAssistant(value = "", maximumCharacters = VOICE_MAX_SPEECH_TEXT_CHARACTERS, wording = VOICE_SPEECH_WORDING) {
   let omittedCode = false;
   let omittedTable = false;
-  let text = String(value || "").slice(0, maximumCharacters * 2);
+  const source = String(value || "");
+  let text = source.slice(0, maximumCharacters * 2);
+  // A cut inside a fenced block would leave its code to be read aloud: close
+  // that fence so the block is replaced like any other.
+  if (text.length < source.length && (text.match(/```/gu)?.length || 0) % 2) text += "\n```";
   text = text.replace(/```([a-z0-9_-]*)[^\n]*\n[\s\S]*?```/giu, (_match, language) => {
     omittedCode = true;
     return String(language || "").toLowerCase() === "sql"
@@ -651,7 +655,8 @@ function takeStreamingSpeech(text = "", final = false, maximumCharacters = 140, 
   if (/\n[\t ]*$/u.test(raw) && /^(?:[-*+]|\d+[.)])[\t ]+/u.test(source.slice(end))) {
     raw = `${raw.trimEnd()}\n\n`;
   }
-  if (final && fence) raw = raw.replace(/```[\s\S]*$/u, () => ` ${wording.code} `);
+  // Only the last fence is open: the prose between earlier, closed blocks stays.
+  if (final && fence) raw = `${raw.slice(0, raw.lastIndexOf("```"))} ${wording.code} `;
   return { text: speechTextFromAssistant(raw, undefined, wording), consumed: end };
 }
 

@@ -432,14 +432,20 @@ function sessionRecords(sessions, options, endings) {
       requireSessionConditions(onlyIf);
       return mapSession(await patchExisting(sessions, sessionId, changes, { ...options, onlyIf }));
     },
+    // Only while the session is not yet revoked, in the UPDATE itself: of two revokes at once, on one server or two,
+    // one writes revokedAt and announces the ended login; the other answers the session as it reads it, writing nothing.
     async revoke(sessionId) {
       const existing = await findById(sessions, sessionId, options);
       if (!existing || existing.revokedAt) {
         return mapSession(existing);
       }
       const revokedAt = requiredDateTime();
-      const revoked = mapSession(await sessions.patch(existing.id, { revokedAt, updatedAt: revokedAt }, { ...options, missing: "skip" }));
-      if (revoked) endings.ended(revoked.userId, options);
+      const revoked = mapSession(await patchExisting(sessions, existing.id, { revokedAt, updatedAt: revokedAt },
+        { ...options, onlyIf: { revokedAt: null } }));
+      if (!revoked) {
+        return mapSession(await findById(sessions, existing.id, options));
+      }
+      endings.ended(revoked.userId, options);
       return revoked;
     },
     // revokeOptions.exceptSessionId keeps that session.

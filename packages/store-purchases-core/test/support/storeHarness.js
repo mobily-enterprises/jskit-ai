@@ -10,7 +10,8 @@ const require = createRequire(import.meta.url);
 const MIGRATIONS = [
   require("../../../payments-core/migrations/payments_core_initial.cjs"),
   require("../../migrations/store_purchases_intents.cjs"),
-  require("../../migrations/store_purchases_ledger.cjs")
+  require("../../migrations/store_purchases_ledger.cjs"),
+  require("../../migrations/store_purchases_ledger_refunds.cjs")
 ];
 
 const PAYMENTS = {

@@ -182,6 +182,24 @@ function createLockReads({ api, name, resource, jsonRest, readFields, contextOf,
    * @param {{ trx: any }} options
    */
   async function currentLinks(ids, fields, options) {
+    const links = new Map();
+    for (const [id, row] of await currentRows(ids, fields, options)) {
+      links.set(id, Object.fromEntries(fields.map((field) => [field, row[field] == null ? null : String(row[field])])));
+    }
+    return links;
+  }
+
+  /**
+   * The locked rows' stored values of `fields`, `{ id, [field]: value }` by row id, read as currentLinks reads links:
+   * on MySQL and MariaDB a locking read through the primary key, which sees the rows as locked; elsewhere a plain read.
+   * A lock reads its hidden fields with it, so a row committed after the transaction's first plain read is answered
+   * with its committed values, never left out or answered with older ones.
+   * @param {unknown[]} ids
+   * @param {string[]} fields
+   * @param {{ trx: any }} options
+   * @returns {Promise<Map<string, Record<string, unknown>>>}
+   */
+  async function currentRows(ids, fields, options) {
     const adapter = api.knex.helpers.getStorageAdapter(name);
     const idColumn = adapter.getIdColumn();
     const locking = detectDialectFromClient(options.trx) === "mysql";
@@ -189,17 +207,17 @@ function createLockReads({ api, name, resource, jsonRest, readFields, contextOf,
       ? options.trx.raw("?? force index (primary)", [resource.tableName])
       : resource.tableName;
     const perRead = locking ? linksPerRead(api) : LINKS_PER_READ;
-    const links = new Map();
+    const rows = new Map();
     for (let start = 0; start < ids.length; start += perRead) {
-      const part = ids.slice(start, start + perRead).map((id) => adapter.translateFilterValue("id", id));
+      const part = ids.slice(start, start + perRead).map((id) => adapter.translateFilterValue("id", String(id)));
       const read = options.trx.from(table)
         .whereIn(idColumn, part)
         .select({ id: idColumn, ...Object.fromEntries(fields.map((field) => [field, adapter.translateColumn(field)])) });
       for (const row of await (locking ? read.forShare() : read)) {
-        links.set(String(row.id), Object.fromEntries(fields.map((field) => [field, row[field] == null ? null : String(row[field])])));
+        rows.set(String(row.id), row);
       }
     }
-    return links;
+    return rows;
   }
 
   /**
@@ -271,7 +289,9 @@ function createLockReads({ api, name, resource, jsonRest, readFields, contextOf,
       format: "plain",
       ...(fields ? { queryParams: { fields: sparseFieldset(resource, fields) } } : {})
     }, contextOf(options));
-    const records = await hiddenFields.add(handleRecords(resource, data, { fields }), hidden, options);
+    // The hidden fields are read as the rows were locked (currentRows): a plain read would see the transaction's
+    // snapshot on MySQL and MariaDB, which may predate a row the lock holds.
+    const records = await hiddenFields.add(handleRecords(resource, data, { fields }), hidden, options, currentRows);
     return includes.length > 0 ? withLockedIncludes(records, includes, options) : records;
   }
 

@@ -104,7 +104,7 @@ async function membersApp(t) {
     query,
     headers: user ? { "x-test-user": user.id } : {}
   });
-  return { get, owner, member, guest, outsider, workspace };
+  return { get, owner, member, guest, outsider, workspace, workspaces };
 }
 
 // A page's query as the JSON:API transport sends it: http-web's useList names its limit (20 unless the screen says
@@ -195,4 +195,48 @@ test("the members and invites list routes refuse as strictly as before", async (
   const unknownCursor = await get(owner, "members", page(undefined, "not-a-cursor"));
   assert.equal(unknownCursor.statusCode, 400, unknownCursor.body);
   assert.equal(unknownCursor.body.includes("workspaces.member.cursorInvalid"), true, unknownCursor.body);
+});
+
+// The invites list's includeDeclined, which the route's query declares, reaches the list: the members screen asks for
+// the invitations declined lately with it, and without it the list shows the pending ones only.
+test("the invites list shows the invitations declined lately only when its route is asked for them", async (t) => {
+  const { get, owner, outsider, workspace, workspaces } = await membersApp(t);
+  const sent = await workspaces.services.members.createInvite(workspace, owner, { email: outsider.email, roleSid: "member" });
+  await workspaces.services.pendingInvitations.refuseInviteByToken({
+    user: { ...outsider, emailVerified: true },
+    token: sent.value.inviteTokenPreview
+  });
+
+  const pendingOnly = listAttributes(await get(owner, "invites", page(20)), "workspace-invites", workspace);
+  assert.deepEqual(inviteEmails(pendingOnly), ["ivy@example.com", "jon@example.com", "kim@example.com"]);
+
+  const withDeclined = listAttributes(await get(owner, "invites", {
+    query: { "page[limit]": "20", "filter[includeDeclined]": "true" }
+  }), "workspace-invites", workspace);
+  assert.deepEqual(inviteEmails(withDeclined), ["ivy@example.com", "jon@example.com", "kim@example.com", outsider.email]);
+  const declined = withDeclined.invites.find(({ email }) => email === outsider.email);
+  assert.equal(declined.status, "declined");
+  assert.equal(typeof declined.declinedAt, "string");
+});
+
+// A settings manager turns a workspace's invitations off (workspace_settings.invites_enabled): the server refuses a new
+// one, whoever asks, through the same service its route, the assistant and automation call.
+test("a workspace whose settings turn invitations off refuses a new invitation and saves none", async (t) => {
+  const { owner, workspace, workspaces } = await membersApp(t);
+  await workspaces.repositories.workspaceSettings.updateSettingsByWorkspaceId(workspace.id, { invitesEnabled: false });
+
+  await assert.rejects(
+    workspaces.services.members.createInvite(workspace, owner, { email: "lea@example.com", roleSid: "member" }),
+    (error) => {
+      assert.equal(error.status, 403);
+      assert.equal(error.code, "workspaces.invite.disabled");
+      return true;
+    }
+  );
+  assert.deepEqual(await workspaces.repositories.workspaceInvites.listPendingByEmail("lea@example.com"), []);
+
+  // Turned on again, the workspace invites as before.
+  await workspaces.repositories.workspaceSettings.updateSettingsByWorkspaceId(workspace.id, { invitesEnabled: true });
+  const sent = await workspaces.services.members.createInvite(workspace, owner, { email: "lea@example.com", roleSid: "member" });
+  assert.equal(sent.value.invites.some(({ email }) => email === "lea@example.com"), true);
 });

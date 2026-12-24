@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import knexLib from "knex";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { ActionProvider } from "@jskit-ai/kernel/server/actions";
@@ -87,6 +88,12 @@ test("UsersFeature assembles account behavior through explicit capabilities", as
   assert.equal(routes.includes("POST /api/settings/security/change-password"), true);
   assert.equal(routes.includes("POST /api/settings/security/email/confirm"), true);
   assert.equal(routes.includes("DELETE /api/account"), true);
+  // The manifest's route list, which the catalog and agent docs publish, names every route the package serves.
+  const packageJson = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  assert.deepEqual(
+    packageJson.jskit.metadata.server.routes.map(({ method, path }) => `${method} ${path}`).sort(),
+    [...routes].sort()
+  );
   assert.equal(actionCatalogue.listDefinitions().length, 13);
   assert.deepEqual(bootstrap.diagnostics().contributorIds, ["users.bootstrap"]);
   assert.equal(typeof profileProjector.syncIdentityProfile, "function");
@@ -121,6 +128,9 @@ test("every search entry of the users tables filters, and id takes one id or a l
   assert.deepEqual(await usernames({ createdSince: "2000-01-01T00:00:00.000Z" }), ["ada", "alan", "grace"]);
   assert.deepEqual(await usernames({ q: "lovelace" }), ["ada"]);
   assert.deepEqual(await usernames({ authProvider: "local", authProviderUserSid: "grace" }), ["grace"]);
-  // The settings table is keyed by its user's id, and its id filter takes a list as well.
-  assert.deepEqual(await userSettings.queryAll({ filters: { id: [ids[0], ids[1]] } }, options), []);
+  // The settings table is keyed by its user's id, and its id filter takes a list as well: of three users' settings,
+  // the list's two.
+  for (const id of ids) await userSettings.create({ id }, options);
+  const settingsIds = (await userSettings.queryAll({ filters: { id: [ids[0], ids[1]] } }, options)).map(({ id }) => String(id)).sort();
+  assert.deepEqual(settingsIds, [String(ids[0]), String(ids[1])].sort());
 });

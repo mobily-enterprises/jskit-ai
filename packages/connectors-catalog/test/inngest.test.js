@@ -101,6 +101,20 @@ test("Inngest event delivery uses only the encoded Event Key and preserves paylo
   assert.equal(requests.at(-1).headers.get("authorization"), `Bearer ${state.signing}`);
 });
 
+test("Inngest events.send outside production answers { simulated: true } with no receipt ids and sends nothing", async (t) => {
+  const { options, requests } = await fixture(t);
+  for (const appEnv of ["development", "test", "staging"]) {
+    const service = createConnectionService({ ...options, appEnv, logger: { info() {}, warn() {} } });
+    await service.connectApiKey(input);
+    const before = requests.length;
+    const receipt = await service.invoke({ ...input, operation: "events.send", input: event });
+    assert.deepEqual(receipt, { simulated: true });
+    assert.equal(receipt.ids, undefined, "The event delivery pattern must branch on receipt.simulated before reading ids.");
+    assert.equal(requests.length, before);
+    assert.equal(requests.some((request) => request.url.hostname === "inn.gs"), false);
+  }
+});
+
 test("Inngest exposes bounded metadata pages without following provider links", async (t) => {
   const { service, requests, state } = await fixture(t);
   await service.connectApiKey(input);

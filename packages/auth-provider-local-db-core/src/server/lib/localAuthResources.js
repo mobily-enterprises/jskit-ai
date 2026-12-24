@@ -158,7 +158,8 @@ const localAuthSignInFailureResource = defineTableResource({
 });
 
 // auth_local_registrations: a registration waiting for its email to be confirmed, keyed by the email, with the hashes
-// of its link's code, its 6-digit code and its browser's pending-registration handle.
+// of its link's code, its 8-character confirmation code (letters and digits) and its browser's pending-registration
+// handle.
 const localAuthRegistrationResource = defineTableResource({
   name: "localAuthRegistrations",
   tableName: "auth_local_registrations",

@@ -74,6 +74,22 @@ test("15. the emailed link connects Google and replaces the old password", async
   assert.equal((await signIn("a fresh passphrase here")).status, 200);
 });
 
+test("a refused new password on the emailed link keeps the old password and the link", async () => {
+  await createAccount(createBrowser(), hub.url, { email: "hedy@example.test", password: PASSWORD });
+  const browser = createBrowser();
+  await continueWithGoogle(browser, { sub: "g-hedy", email: "hedy@example.test", emailVerified: true });
+  assert.equal((await browser.api(`${hub.url}/hub/api/google/link/email`, { body: {} })).status, 200);
+  const token = new URL(hub.mailer.lastLink()).searchParams.get("token");
+  const refused = await browser.api(`${hub.url}/hub/api/google/link/finish`, { body: { token, password: "short" } });
+  assert.equal(refused.status, 400);
+  assert.equal((await refused.json()).error, "password_too_short");
+  const signIn = (password) => createBrowser().api(`${hub.url}/hub/api/sign-in`, { body: { email: "hedy@example.test", password } });
+  assert.equal((await signIn(PASSWORD)).status, 200, "the old password still signs in");
+  const finished = await browser.api(`${hub.url}/hub/api/google/link/finish`, { body: { token, password: "a fresh passphrase here" } });
+  assert.equal(finished.status, 200, "the same link still finishes");
+  assert.equal((await signIn("a fresh passphrase here")).status, 200);
+});
+
 test("a verified account and a verified Google email link automatically", async () => {
   const browser = createBrowser();
   await createAccount(browser, hub.url, { email: "lin@example.test", password: PASSWORD });

@@ -162,6 +162,27 @@ test("matches decides which events reach the handler; without it every event doe
   assert.deepEqual(unfiltered, ["unwanted", "wanted"]);
 });
 
+for (const [failing, listener] of [
+  ["handler", { onEvent() { throw new Error("handler broke"); } }],
+  ["matches", { matches() { throw new Error("matches broke"); }, onEvent() {} }]
+]) {
+  test(`a ${failing} that throws is logged and the socket's other listeners still receive the event`, async (t) => {
+    const logged = t.mock.method(console, "error", () => {});
+    const socket = new EventEmitter();
+    const received = [];
+    const app = mountWith(socket, () => {
+      useRealtimeEvent({ event: "reply", ...listener });
+      useRealtimeEvent({ event: "reply", onEvent: ({ payload }) => received.push(payload) });
+    });
+    t.after(() => app.unmount());
+    assert.doesNotThrow(() => socket.emit("reply", "answer"));
+    assert.deepEqual(received, ["answer"]);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(logged.mock.callCount(), 1);
+    assert.deepEqual(logged.mock.calls[0].arguments, [{ event: "reply", error: `${failing} broke` }, "Realtime event handler failed."]);
+  });
+}
+
 test("the connection indicator follows its socket, offers a reconnect and releases its listeners", () => {
   const socket = Object.assign(new EventEmitter(), { connected: false, active: false, connect() { socket.connected = true; } });
   const { app, button } = mountIndicator(socket);

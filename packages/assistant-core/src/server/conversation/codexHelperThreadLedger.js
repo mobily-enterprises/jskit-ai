@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { link, mkdir, open, readdir, rename, rm } from "node:fs/promises";
+import { link, mkdir, open, readdir, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { normalizeNullableText } from "./normalize.js";
 
@@ -11,6 +11,9 @@ const CODEX_HELPER_THREAD_LEDGER_MAX_FILE_BYTES = 64 * 1024;
 const CODEX_HELPER_THREAD_LEDGER_MAX_RECORDS = 1024;
 const CODEX_HELPER_THREAD_LEDGER_LOCK_WAIT_MS = 5000;
 const CODEX_HELPER_THREAD_LEDGER_LOCK_POLL_MS = 20;
+// A directory changed this recently may change again within the same clock
+// tick, leaving its times as they were, so its times prove nothing yet.
+const CODEX_HELPER_THREAD_LEDGER_SETTLED_MS = 2000;
 function observeNoLock() {}
 
 /**
@@ -383,6 +386,34 @@ function createCodexHelperThreadLedgerOwner({
       return { failures, records };
     }
 
+    // The one record saved for this record's identity, or null when there is
+    // none. A record file that cannot be read or validated throws.
+    async function read(recordValue = {}) {
+      const recordId = codexHelperThreadRecordId(recordValue);
+      try {
+        return await readRecordFile(path.join(root, `${recordId}.json`));
+      } catch (error) {
+        if (error?.code === "ENOENT") return null;
+        throw error;
+      }
+    }
+
+    // The ledger directory's identity and change times, which every write and
+    // removal moves (each renames or removes a record file in it), or "" when
+    // they cannot yet prove the ledger unchanged: it has no directory, or it
+    // changed within the last two seconds.
+    async function revision() {
+      let value;
+      try {
+        value = await stat(root, { bigint: true });
+      } catch (error) {
+        if (error?.code === "ENOENT") return "";
+        throw error;
+      }
+      if (Number(value.mtimeMs) > Date.now() - CODEX_HELPER_THREAD_LEDGER_SETTLED_MS) return "";
+      return [value.dev, value.ino, value.mtimeNs, value.ctimeNs].join(":");
+    }
+
     async function write(recordValue = {}, { expected = null } = {}) {
       const record = defineCodexHelperThreadRecord(recordValue);
       const expectedRecord = expected ? defineCodexHelperThreadRecord(expected) : null;
@@ -513,8 +544,10 @@ function createCodexHelperThreadLedgerOwner({
 
     return Object.freeze({
       projectRuntimeRoot: normalizedProjectRuntimeRoot,
+      read,
       readAll,
       remove,
+      revision,
       root,
       write
     });

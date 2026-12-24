@@ -291,7 +291,7 @@ onBeforeUnmount(() => {
     </div>
     <ShellNavigationScope presentation="rail">
       <v-list nav class="shell-layout__rail-list">
-        <ShellOutlet target="shell-layout:primary-menu" default />
+        <ShellOutlet target="shell-layout:primary-menu" />
         <ShellOutlet target="shell-layout:secondary-menu" />
       </v-list>
     </ShellNavigationScope>
@@ -350,10 +350,7 @@ onBeforeUnmount(() => {
           class="shell-layout__drawer-list"
           :prepend-gap="resolvedNavigationItemSpacing"
         >
-          <ShellOutlet
-            target="shell-layout:primary-menu"
-            default
-          />
+          <ShellOutlet target="shell-layout:primary-menu" />
           <!-- A list holds only list items (WCAG 1.3.1), so the divider between the two groups is presentational. -->
           <v-divider class="shell-layout__drawer-divider" role="presentation" />
           <ShellOutlet target="shell-layout:secondary-menu" />

@@ -154,7 +154,13 @@ const SeasonalAvailabilityFeature = defineFeature({
 `example/variations/invoiceResource.js` and
 `example/variations/ownedTableRepository.js` show the persistence lane: the
 feature owns the invoices table, and its repository reads monthly totals with
-`aggregate()`, scoped to the caller's workspace by the handle. `example/variations/types.js` declares the
+`aggregate()`, scoped to the caller's workspace by the handle. The groups
+(status by month) grow with the invoices' history, so the action takes the
+`page` to read and the repository passes `page: { size, number }` in a fixed
+`sort`; the answer is `{ rows, page: { size, number, hasMore, next } }`, and a
+caller reads the next page while `page.hasMore`. A grouped `aggregate()`
+without `page` throws `GroupLimitError` once the groups pass
+`pageLimits().request`. `example/variations/types.js` declares the
 `AvailabilityEngine` and `InvoiceRollup` types.
 
 The [typed features guide](https://mobily-enterprises.github.io/jskit-ai/guide/framework/typed-features)

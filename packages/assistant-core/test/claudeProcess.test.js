@@ -281,6 +281,30 @@ test("Claude status shares one read per account and invalidates only when its cr
   assert.equal(calls, 4);
 });
 
+test("one caller cancelling a shared Claude status read does not fail the others reading the same account", async () => {
+  let finish;
+  const runnerSignals = [];
+  // Like the host's capture runner: an aborted signal ends the command with a failure.
+  const commandRunner = (request) => new Promise((resolve) => {
+    runnerSignals.push(request.signal);
+    request.signal?.addEventListener("abort", () => resolve({ ok: false, error: "Command was cancelled." }));
+    finish = () => resolve({ ok: true, stdout: JSON.stringify({ loggedIn: true, email: "owner@example.test", authMethod: "claude.ai" }) });
+  });
+  const input = { env: {}, credentialHome: { home: "/home/fixture-shared-cancel" }, commandRunner };
+  const cancelled = new AbortController();
+  const first = readClaudeCodeAuthStatus({ ...input, signal: cancelled.signal });
+  const second = readClaudeCodeAuthStatus({ ...input, signal: new AbortController().signal });
+  const third = readClaudeCodeAuthStatus(input);
+  // The read starts once its credentials' revision is known.
+  while (!finish) await new Promise((resolve) => setImmediate(resolve));
+  cancelled.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  finish();
+  assert.equal((await second).email, "owner@example.test");
+  assert.equal((await third).email, "owner@example.test");
+  assert.deepEqual(runnerSignals, [undefined], "the shared read runs once, under no one caller's signal");
+});
+
 test("Claude status failures do not poison later reads or share across credential homes", async () => {
   let calls = 0;
   const commandRunner = async () => {

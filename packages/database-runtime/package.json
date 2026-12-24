@@ -73,7 +73,7 @@
         "surfaces": [
           {
             "subpath": "./server/providers/DatabaseProvider",
-            "summary": "Provides the runtime.database capability: the selected driver, its Knex client and a transaction manager."
+            "summary": "Provides the runtime.database capability: the selected driver and its Knex client."
           },
           {
             "subpath": "./server/database",

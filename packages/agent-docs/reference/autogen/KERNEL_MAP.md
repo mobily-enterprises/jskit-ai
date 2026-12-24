@@ -123,6 +123,7 @@ Exports
 - `normalizePermissionList(value)`
 - `hasPermission(permissionSet = [], permission = "")`
 - `missingPermissionDetails(mode, requiredPermissions, actorPermissions)`
+- `uncheckedPermissionListMessage(mode, permissions, { listed, requireKey, listKey })`
 
 ### `support/pickOwnProperties.js`
 Exports
@@ -355,6 +356,8 @@ Exports
 - `normalizeRequiredFieldList(value)`
 - `deriveRequiredFieldsFromSchema(schema)`
 - `deriveResourceRequiredMetadata(resourceSchema)`
+Local functions
+- `deriveRequiredFieldsFromBody(body, operationName)`
 
 ### `validators/schemaDefinitions.js`
 Exports

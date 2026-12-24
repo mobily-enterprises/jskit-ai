@@ -8,9 +8,11 @@ really kept and paid.
 
 ## Download the reports
 
-- **Apple:** App Store Connect → Payments and Financial Reports → the fiscal month → Download the financial report for
-  each region (tab-separated). Apple's financial reports list sales per product, country and price, with no
-  transaction ids, so they are matched as totals per product for the period.
+- **Apple:** App Store Connect → Payments and Financial Reports → the fiscal month → Download the single financial
+  report for all countries or regions (tab-separated). Apple's financial reports list sales per product, country and
+  price, with no transaction ids, so they are matched as totals per product for the period against the ledger's
+  purchases of every storefront: a one-region report would differ for every product sold in other regions. A
+  purchase counts in the period it was made, and its refund in the period it was refunded, as Apple counts them.
 - **Google:** Play Console → Download reports → Financial → Earnings → the month (a ZIP holding a CSV). It lists each
   order's charge, Google's fee, the tax and any refund by order id, so it is matched per order.
 

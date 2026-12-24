@@ -90,6 +90,15 @@ test("buildCrudFormPayload normalizes booleans and numbers while skipping empty 
   });
 });
 
+test("buildCrudFormPayload sends a fractional integer unchanged so the input schema refuses it", () => {
+  const payload = buildCrudFormPayload(
+    [{ key: "qty", type: "integer" }],
+    { qty: "2.9" }
+  );
+
+  assert.deepEqual(payload, { qty: 2.9 });
+});
+
 test("buildCrudFormPayload and applyCrudPayloadToForm round-trip date-time fields", () => {
   const fields = [
     { key: "scheduledAt", type: "string", format: "date-time" }

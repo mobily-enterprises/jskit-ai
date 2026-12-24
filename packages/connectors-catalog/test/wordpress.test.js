@@ -244,10 +244,10 @@ test("WordPress publishes sparse post/page edits and requests trash without perm
   state.response = { id: 9, title: { rendered: "Child page" }, parent: 0 };
   await service.invoke({ ...input, operation: "pages.update", input: { id: 9, parent: 0, menu_order: -1 } });
   assert.deepEqual(JSON.parse(requests.at(-1).init.body), { parent: 0, menu_order: -1 });
-  for (const status of [403, 429, 500]) {
+  for (const [status, code] of [[403, "connector_permission_denied"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
     state.status = status; state.response = { code: "rest_cannot_create", message: "private failure" };
     const before = requests.length;
-    await assert.rejects(service.invoke({ ...input, operation: "posts.create", input: { title: "Test" } }));
+    await assert.rejects(service.invoke({ ...input, operation: "posts.create", input: { title: "Test" } }), { code });
     assert.equal(requests.length, before + 1);
   }
   state.status = 200; state.response = { id: "42", title: { rendered: "Malformed" } };
@@ -298,10 +298,10 @@ test("WordPress uploads exact multipart bytes and manages attachment metadata un
   state.response = { deleted: true, previous: media };
   await service.invoke({ ...input, operation: "media.delete", input: { id: 51, force: true } });
   assert.equal(requests.at(-1).init.method, "DELETE"); assert.equal(requests.at(-1).url.searchParams.get("force"), "true");
-  for (const status of [403, 413, 429, 500]) {
+  for (const [status, code] of [[403, "connector_permission_denied"], [413, "connector_provider_failed"], [429, "connector_rate_limited"], [500, "connector_provider_failed"]]) {
     state.status = status; state.response = { code: "upload_failed", message: "Private details" };
     const before = requests.length;
-    await assert.rejects(service.invoke({ ...input, operation: "media.upload", input: upload }));
+    await assert.rejects(service.invoke({ ...input, operation: "media.upload", input: upload }), { code });
     assert.equal(requests.length, before + 1);
   }
 });
@@ -658,3 +658,16 @@ test("WooCommerce refunds require deliberate payment/restock choices and never r
   state.status = 200; state.response = { ...record, id: 72 };
   await assert.rejects(service.invoke({ ...input, operation: "refunds.get", input: { order_id: 42, id: 71 } }), { code: "connector_response_invalid" });
 });
+
+for (const [provider, file] of [[woocommerceProvider, "woocommerce.md"], [wordpressSelfHostedProvider, "wordpress-self-hosted.md"]]) {
+  test(`${provider.name} guide's configuration example validates, and a raw secret in it is refused`, async () => {
+    const guide = await readFile(new URL(`../docs/${file}`, import.meta.url), "utf8");
+    const config = JSON.parse([...guide.matchAll(/```json\n([\s\S]*?)\n```/gu)][0][1]);
+    const parse = (value) => parseIntegrationConfiguration(JSON.stringify(value), { providers: [provider] });
+    assert.deepEqual(parse(config), config);
+    const [name, integration] = Object.entries(config.integrations)[0];
+    assert.equal(integration.provider, provider.id);
+    integration.authentication.secretRef = "raw-secret";
+    assert.throws(() => parse(config), (error) => Boolean(error.fieldErrors[`integrations.${name}.authentication.secretRef`]));
+  });
+}

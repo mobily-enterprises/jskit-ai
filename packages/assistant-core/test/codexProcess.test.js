@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import fsPromises, { mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import fsPromises, { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { assertCodexAuthPreflightReady } from "../src/server/conversation/codexAuthPreflight.js";
-import { codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir } from "../src/server/conversation/codexProcess.js";
+import { acquireCodexRuntimeLock, codexAppServerHelperHomeDir, codexAppServerHelperWorkspaceDir, tailTextFile } from "../src/server/conversation/codexProcess.js";
 import { createCodexAppServerRuntime } from "../src/server/conversation/codexRuntime.js";
 
 const ONE_MODEL = "printf '%s' '{\"models\":[{\"slug\":\"fixture-model\"}]}'";
@@ -251,4 +251,80 @@ test("the Codex sign-in check names itself to the execution host", async () => {
   assert.equal(request.mode, "capture");
   assert.deepEqual(request.args.slice(-2), ["debug", "models"]);
   assert.deepEqual(request.execution, { label: "Checking the Codex sign-in", operationId: "codex-auth-preflight" });
+});
+
+test("a runtime lock whose owner is still writing its owner file is busy, not stale", async (t) => {
+  const runtimeDir = await mkdtemp(join(tmpdir(), "codex-runtime-lock-"));
+  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  // Another server has created the lock and not yet written owner.json.
+  const lockDir = join(runtimeDir, "runtime.lock");
+  await mkdir(lockDir, { mode: 0o700 });
+  await assert.rejects(acquireCodexRuntimeLock(runtimeDir, { busyCode: "fixture_busy", timeoutMs: 250 }),
+    { code: "fixture_busy" });
+  assert.ok((await stat(lockDir)).isDirectory(), "the other server's lock is not deleted");
+});
+
+test("a runtime lock left without an owner file long ago is stale and taken", async (t) => {
+  const runtimeDir = await mkdtemp(join(tmpdir(), "codex-runtime-lock-"));
+  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  // A server that stopped between creating the lock and writing its owner.
+  const lockDir = join(runtimeDir, "runtime.lock");
+  await mkdir(lockDir, { mode: 0o700 });
+  const longAgo = new Date(Date.now() - 10 * 60_000);
+  await utimes(lockDir, longAgo, longAgo);
+  const release = await acquireCodexRuntimeLock(runtimeDir, { timeoutMs: 1_000 });
+  assert.equal(JSON.parse(await readFile(join(lockDir, "owner.json"), "utf8")).pid, process.pid);
+  await release();
+});
+
+test("the tail of a long log reads only its last bytes", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "codex-log-tail-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const logPath = join(directory, "app-server.log");
+  // Three megabytes of earlier output, then a reconnect marker in two-byte characters.
+  const ending = `${"é".repeat(3_000)} reconnect marker`;
+  await writeFile(logPath, `${"earlier output line\n".repeat(160_000)}${ending}`);
+  const { readFile: reads } = fsPromises;
+  fsPromises.readFile = async (target, options) => {
+    if (target === logPath) throw new Error("The tail must not read the whole log.");
+    return reads(target, options);
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    fsPromises.readFile = reads;
+    syncBuiltinESMExports();
+  });
+  const tail = await tailTextFile(logPath, 4096);
+  assert.ok(tail.endsWith(" reconnect marker"));
+  assert.ok(Buffer.byteLength(tail) <= 4096, `the tail holds ${Buffer.byteLength(tail)} bytes, not at most 4096`);
+  assert.ok(Buffer.byteLength(tail) >= 4090, "the tail holds the last 4096 bytes, less any character cut at its start");
+  assert.equal(await tailTextFile(join(directory, "absent.log")), "");
+});
+
+test("a runtime preparation that waits on another caller's failed one runs its own", async (t) => {
+  const runtimeDir = await mkdtemp(join(tmpdir(), "codex-runtime-prepare-"));
+  t.after(() => rm(runtimeDir, { recursive: true, force: true }));
+  const firstIdentity = Promise.withResolvers();
+  const identities = [];
+  const runtime = createCodexAppServerRuntime({
+    credentials: {
+      async identity(options) {
+        identities.push(options.caller);
+        if (options.caller === "first") return firstIdentity.promise;
+        // The waiter's own preparation stops here, with its own failure.
+        throw new Error("second caller's own credentials");
+      },
+      generation: async () => "generation",
+      assertCurrent: async () => {}
+    },
+    execution: {}
+  });
+  const first = runtime.ensure({ runtimeDir, caller: "first" }).then(() => null, (error) => error);
+  const second = runtime.ensure({ runtimeDir, caller: "second" }).then(() => null, (error) => error);
+  await Promise.resolve();
+  firstIdentity.reject(new Error("first caller's stale credentials"));
+  assert.match((await first)?.message ?? "", /first caller's stale credentials/);
+  assert.match((await second)?.message ?? "", /second caller's own credentials/,
+    "the waiter rechecks with its own options instead of inheriting the other caller's failure");
+  assert.deepEqual(identities, ["first", "second"]);
 });

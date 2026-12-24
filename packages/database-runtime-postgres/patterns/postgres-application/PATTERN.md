@@ -55,7 +55,8 @@ migrate-then-seed entrypoint for managed sessions and deployments. It loads
 the optional `.env` as the knexfile does, and migrates the database `DB_NAME`
 names without creating it: the hosting environment or a database
 administrator creates it first. `example/.env.example` names the five
-connection values without a secret.
+connection values and the separate test databases (`TEST_DB_NAME`,
+`BROWSER_TEST_DB_NAME`) without a secret.
 
 Tests get their own databases from
 `@jskit-ai/database-runtime/server/testDatabases`. The `test` script runs

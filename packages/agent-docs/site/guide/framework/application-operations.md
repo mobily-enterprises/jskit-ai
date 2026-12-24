@@ -72,11 +72,12 @@ inspection is a fallback for a concrete unresolved fact.
 
 ## Install and compose capabilities
 
-Install selected capabilities together at the exact versions in the matching
-pattern example manifests:
+Install selected capabilities together with `jskit add`, which pins each at the
+version the application's installed catalog lists
+([Add a JSKIT package](/guide/app-setup/upgrading-jskit#add-a-jskit-package)):
 
 ```bash
-npm install --save-exact @jskit-ai/<selected-package>@<pattern-version> [...]
+npx jskit add @jskit-ai/<selected-package> [...]
 ```
 
 Use installed patterns for existing apps; [upgrade the graph](/guide/app-setup/upgrading-jskit)
@@ -84,7 +85,7 @@ before using newer patterns. Never mix individual `@latest` packages with older
 runtime pins. Review manifest and lockfile changes.
 The installed package graph supplies runtime providers, migrations, patterns,
 and public APIs directly; no JSKIT synchronization or mutation command follows
-the npm installation.
+the installation.
 
 Do not add auth, users, workspaces, console, sample data, databases, or AI
 capabilities unless the product choice requires them.

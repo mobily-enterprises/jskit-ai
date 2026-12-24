@@ -4,7 +4,7 @@ Use a console when the product needs an owner-only or operator-only surface
 separate from normal account and workspace administration.
 
 ```bash
-npm install @jskit-ai/console-web
+npx jskit add @jskit-ai/console-web
 npm run db:migrate
 ```
 

@@ -48,8 +48,12 @@ and one sign-in shared by several apps
 - Only the invited address may accept, unless the person asks for any signed-in
   account holding the link.
 - Invitations last 7 days; the owner can withdraw one.
-- Outside production invitation email is logged and the inviter copies the
-  link; production sends it through the app's email provider.
+- In development and test invitation email is logged and the inviter copies
+  the link; staging sends it only to `STAGING_EMAIL_TO` (logged, and the link
+  copied, when that is unset), or to the invited address when real people use
+  that staging copy (`STAGING_REACHES_REAL_PEOPLE=true`,
+  [Environments](/guide/framework/environments#a-staging-server-that-real-people-use));
+  production sends it through the app's email provider.
 - Existing records move into their owner's personal workspace.
 
 ## Make a careful saved plan first

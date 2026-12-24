@@ -28,9 +28,10 @@ test("a registration confirms with the 8-character code its email carries, from 
     fs.readFile(path.join(storeDir, "registrations.passwd"), "utf8").catch(() => ""));
 });
 
-test("code guesses from one network address are limited, whatever registration they are for (file backend)", async (t) => {
+test("codes tried from one network address are limited, right and wrong ones for real registrations included, for a quarter of an hour (file backend)", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-11-06T10:00:00.000Z") });
   const { service } = await startService(t);
-  await exerciseConfirmationCodeAddressLimit(service);
+  await exerciseConfirmationCodeAddressLimit(t, service);
 });
 
 test("each confirmation code is eight characters drawn from the whole alphabet", () => {

@@ -12,6 +12,9 @@ shared action feedback.
 - `packages/users-web/src/client/index.js`
 - `packages/workspaces-web/src/client/index.js`
 - `packages/uploads-image-web/src/client/index.js`
+- `packages/console-core/src/server/ConsoleFeature.js`
+- `packages/console-core/src/server/consoleSettings/consoleService.js`
+- `packages/console-web/package.json`
 - `packages/architecture-inspector/src/inspectVueArchitecture.js`
 - `packages/architecture-inspector/src/calls/index.js`
 - `packages/architecture-inspector/src/previewLocator.js`
@@ -25,6 +28,18 @@ shared selection field never titles a value with its stored id: an unresolved
 value stays hidden while options load and reads as unavailable afterwards. The
 application remains responsible for route policy, product vocabulary, and the
 server authorization behind every visible action.
+
+`@jskit-ai/console-core` gives an application one owner's console. The first
+signed-in user whose session is read becomes the console's owner, recorded in
+the package-owned `console_settings` table; the bootstrap payload carries a
+`consoleowner` flag, and `GET` and `PATCH` `/api/console/settings` (the
+`console.settings.read` and `console.settings.update` actions on the `console`
+surface) require a signed-in caller, refusing anyone but the owner with 403. The
+owner cannot delete their account (`console.owner.deletionRefused`, 409),
+because the console would pass to the next person to sign in.
+`@jskit-ai/console-web` ships the `console/console-surface` pattern that adds
+the console surface, its settings shell and navigation. Material 3 theming is
+described in `material-design.md`.
 
 When realtime is installed, the shell compares the build its page loaded with
 the build the server announces on each connection. A page running an older

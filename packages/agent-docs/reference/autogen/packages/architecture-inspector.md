@@ -225,7 +225,7 @@ Local functions
 - `bindsWithin(record, fn, name)`
 - `recordRouterRoutes(inspection, { module, fn, router, depth, seen })`
 - `recordRouterRoute(inspection, module, record)`
-- `routeLiteral(module, node, seen = new Set())`
+- `routeLiteral(module, node, seen = new Set(), resolved = { scoped: false })`
 - `projectFunction(inspection, module, name, seen = new Set())`
 - `exportedFunction(inspection, module, source, name, seen)`
 - `localFunction(module, name)`

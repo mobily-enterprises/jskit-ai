@@ -165,7 +165,7 @@ function createSurfaceRuntime(options = {}) {
       return allMode;
     }
 
-    return SURFACE_REGISTRY[normalized] ? normalized : allMode;
+    return Object.hasOwn(SURFACE_REGISTRY, normalized) ? normalized : allMode;
   }
 
   function listEnabledSurfaceIds() {
@@ -173,7 +173,8 @@ function createSurfaceRuntime(options = {}) {
   }
 
   function getSurfaceDefinition(surfaceId) {
-    return SURFACE_REGISTRY[normalizeSurfaceId(surfaceId)] || null;
+    const normalized = normalizeSurfaceId(surfaceId);
+    return Object.hasOwn(SURFACE_REGISTRY, normalized) ? SURFACE_REGISTRY[normalized] : null;
   }
 
   function listSurfaceDefinitions({ enabledOnly = false } = {}) {

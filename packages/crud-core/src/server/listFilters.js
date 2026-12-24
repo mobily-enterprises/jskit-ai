@@ -7,6 +7,7 @@ import {
   normalizeCrudListFilterInvalidValues
 } from "@jskit-ai/resource-crud-core/shared/crudListFilters";
 import {
+  buildCustomFilterApplyContext,
   normalizeColumnsMap,
   createCrudListFilterJsonRestSearchSchema,
   createCrudListFilterJsonRest
@@ -83,10 +84,7 @@ function createCrudListFilters(definitions = {}, { columns = {}, apply = {} } = 
         ? apply[filter.key]
         : null;
       if (customApply) {
-        customApply(queryBuilder, value, {
-          filter,
-          filters: normalized
-        });
+        customApply(queryBuilder, value, buildCustomFilterApplyContext(filter, value));
         continue;
       }
 

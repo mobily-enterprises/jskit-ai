@@ -273,8 +273,8 @@ test("Snowflake SQL lifecycle binds context, preserves typed partitions and canc
   assert.deepEqual((await runtime.invoke({ ...args, operation: "statements.get", input: { handle, partition: 1 } })).data, [[null]]);
   assert.equal((await runtime.invoke({ ...args, operation: "statements.cancel", input: { handle } })).status, "cancelled");
   const before = requests.length;
-  await assert.rejects(runtime.invoke({ ...args, operation: "statements.get", input: { handle: "../../other" } }));
-  await assert.rejects(runtime.invoke({ ...args, operation: "statements.submit", input: { statement: "select ?", requestId, bindings: { "1": { type: "FIXED", value: 9007199254740992 } } } }));
+  await assert.rejects(runtime.invoke({ ...args, operation: "statements.get", input: { handle: "../../other" } }), { code: "connector_input_invalid" });
+  await assert.rejects(runtime.invoke({ ...args, operation: "statements.submit", input: { statement: "select ?", requestId, bindings: { "1": { type: "FIXED", value: 9007199254740992 } } } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, before);
 });
 
@@ -303,7 +303,7 @@ test("Snowflake warehouse actions quote exact names and share the asynchronous l
     } }), { status: "pending", handle });
   }
   const before = requests.length;
-  await assert.rejects(service.invoke({ ...args, operation: "warehouses.resize", input: { name, requestId, size: "SMALL; SELECT 1" } }));
+  await assert.rejects(service.invoke({ ...args, operation: "warehouses.resize", input: { name, requestId, size: "SMALL; SELECT 1" } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, before);
 });
 

@@ -100,6 +100,8 @@ test("an app's own sign-in screen without Vuetify signs in with a password, show
   // nothing Vuetify drew.
   await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
   await expect(page.getByTestId("app-brand")).toHaveText("Reading Room");
+  // The brand is the app's own too: its mark is drawn in the app's accent token, not a Vuetify theme variable.
+  assert.equal(await page.getByTestId("app-brand-mark").evaluate((mark) => getComputedStyle(mark).backgroundColor), "rgb(164, 56, 15)");
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Create account" })).toHaveAttribute("aria-checked", "false");
   const submit = page.getByRole("button", { name: "Sign in", exact: true });
@@ -233,6 +235,69 @@ test("an app's own sign-in screen without Vuetify registers: a field error on bl
     { email: "ada@example.com", password: "Correct-horse-1" }
   ]);
   assert.deepEqual(await vuetifyElements(page), []);
+  assert.deepEqual(api.unexpected, []);
+  assert.deepEqual(api.errors, []);
+});
+
+test("an app's own sign-in screen offers \"Remember me on this device\" when creating an account, says what it keeps, and Forget stops remembering", options, async ({ page }) => {
+  const api = await openApp(page, {
+    "POST /api/register": () => {
+      api.session = SIGNED_IN;
+      return { json: { ok: true, username: "Ada Lovelace" } };
+    }
+  });
+  await page.goto("/auth/login?returnTo=%2Fconsole&mode=register");
+  await expect(page.getByRole("heading", { level: 1, name: "Create your account" })).toBeVisible();
+  const remember = page.getByRole("checkbox", { name: "Remember me on this device" });
+  await expect(remember).not.toBeChecked();
+  await expect(remember).toHaveAccessibleDescription("Shows your account here next time you sign in. It doesn't keep you signed in.");
+  await remember.check();
+  await page.getByLabel("Email").fill("ada@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
+  await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await page.waitForURL((url) => url.pathname === "/console");
+  const remembered = await page.evaluate(() => JSON.parse(localStorage.getItem("auth.rememberedAccount")));
+  assert.equal(remembered?.email, "ada@example.com");
+  assert.equal(remembered?.chosen, true);
+
+  // Signed out, the remembered account's card welcomes the person back; Forget removes it from this device for good.
+  api.session = SIGNED_OUT;
+  await page.goto("/auth/login?returnTo=%2Fconsole");
+  await expect(page.getByText("Welcome back, Ada Lovelace")).toBeVisible();
+  await page.getByRole("button", { name: "Forget", exact: true }).click();
+  await expect(page.getByText("Welcome back, Ada Lovelace")).toHaveCount(0);
+  assert.equal(await page.evaluate(() => localStorage.getItem("auth.rememberedAccount")), null);
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: "Sign in" })).toBeVisible();
+  await expect(page.getByText("Welcome back, Ada Lovelace")).toHaveCount(0);
+  assert.deepEqual(await vuetifyElements(page), []);
+  assert.deepEqual(api.unexpected, []);
+  assert.deepEqual(api.errors, []);
+});
+
+test("an app's own confirm-your-email code field takes the emailed letters-and-digits code with a text keyboard in capitals", options, async ({ page }) => {
+  const api = await openApp(page, {
+    "POST /api/register": [{
+      status: 201,
+      json: { ok: true, requiresEmailConfirmation: true, pendingRegistration: "handle-1", messageCode: "auth.register.confirmEmail" }
+    }],
+    "POST /api/register/confirmation/status": [{ json: { ok: true, status: "pending" } }]
+  });
+  api.session = {
+    ...SIGNED_OUT,
+    authCapabilities: { ...CAPABILITIES, features: { ...CAPABILITIES.features, emailConfirmation: true, emailConfirmationCode: true } }
+  };
+  await page.goto("/auth/login?returnTo=%2Fconsole&mode=register");
+  await page.getByLabel("Email").fill("sam@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("Correct-horse-1");
+  await page.getByLabel("Confirm password", { exact: true }).fill("Correct-horse-1");
+  await page.getByRole("button", { name: "Create account", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Check your email" })).toBeVisible();
+  const code = page.getByLabel("Code from the email", { exact: true });
+  await expect(code).toHaveAttribute("inputmode", "text");
+  await expect(code).toHaveAttribute("autocapitalize", "characters");
+  await expect(code).toHaveAttribute("autocomplete", "one-time-code");
   assert.deepEqual(api.unexpected, []);
   assert.deepEqual(api.errors, []);
 });

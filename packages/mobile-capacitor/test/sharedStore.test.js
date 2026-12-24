@@ -75,3 +75,38 @@ test("an app shortcut names one of the app's own paths, which a tap answers", as
   click({ shortcutId: "evil" });
   assert.deepEqual(tapped, [{ id: "new", path: "/messages/new" }, { id: "evil", path: "" }], "another site is never a shortcut's page");
 });
+
+test("a shortcut tapped while the app was closed opens its path: the paths outlive the page that set them", async () => {
+  const kept = new Map();
+  const storage = {
+    getItem: (key) => (kept.has(key) ? kept.get(key) : null),
+    setItem: (key, value) => kept.set(key, String(value))
+  };
+  const fakePlugin = () => {
+    const plugin = {
+      click: null,
+      async set() {},
+      async addListener(event, handler) { plugin.click = handler; return { remove: async () => {} }; }
+    };
+    return plugin;
+  };
+  await createAppShortcuts({ plugin: fakePlugin(), storage }).set([{ id: "new", title: "New message", path: "/messages/new" }]);
+
+  // A cold launch: a fresh page, whose screens have not set the shortcuts again when the tap arrives.
+  const plugin = fakePlugin();
+  const tapped = [];
+  createAppShortcuts({ plugin, storage }).onShortcut((shortcut) => tapped.push(shortcut));
+  await Promise.resolve();
+  plugin.click({ shortcutId: "new" });
+  plugin.click({ shortcutId: "gone" });
+  assert.deepEqual(tapped, [{ id: "new", path: "/messages/new" }, { id: "gone", path: "" }]);
+
+  // What storage holds is read as untrusted: another site is never a shortcut's page.
+  kept.set([...kept.keys()][0], JSON.stringify({ new: "//evil.example" }));
+  const later = fakePlugin();
+  const laterTaps = [];
+  createAppShortcuts({ plugin: later, storage }).onShortcut((shortcut) => laterTaps.push(shortcut));
+  await Promise.resolve();
+  later.click({ shortcutId: "new" });
+  assert.deepEqual(laterTaps, [{ id: "new", path: "" }]);
+});

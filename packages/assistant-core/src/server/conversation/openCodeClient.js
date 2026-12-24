@@ -7,6 +7,12 @@ import { normalizeNullableText } from "./normalize.js";
 const OPENCODE_RESPONSE_LIMIT_BYTES = 2 * 1024 * 1024;
 const OPENCODE_CATALOG_LIMIT_BYTES = 32 * 1024 * 1024;
 const OPENCODE_EVENT_LIMIT_BYTES = 2 * 1024 * 1024;
+// A page of native history holds every part of its rows, tool output among them, and one native message alone can
+// be as large as the history export accepts, so a paged read is bounded like an export page, not like a status read.
+const OPENCODE_HISTORY_PAGE_LIMIT_BYTES = 64 * 1024 * 1024;
+// Sessions one storage inventory page asks for, and the most a directory's inventory may hold.
+const OPENCODE_INVENTORY_PAGE_ROWS = 1000;
+const OPENCODE_DIRECTORY_INVENTORY_LIMIT = 10_000;
 
 /** An event reader whose caller does not wait for the stream to open. */
 function reportNoReadiness() {}
@@ -352,7 +358,11 @@ function createOpenCodeServerClient({
 
   async function storageInventory(route, options) {
     const { data: rows } = await requestStorageResponse(route, options);
-    if (!Array.isArray(rows) || rows.length > 1000 || rows.some((row) => !/^ses_[a-zA-Z0-9]+$/u.test(row?.id))) {
+    return validateStorageInventory(rows);
+  }
+
+  function validateStorageInventory(rows) {
+    if (!Array.isArray(rows) || rows.length > OPENCODE_INVENTORY_PAGE_ROWS || rows.some((row) => !/^ses_[a-zA-Z0-9]+$/u.test(row?.id))) {
       throw new Error("OpenCode returned an incomplete or invalid storage inventory.");
     }
     return rows;
@@ -484,10 +494,32 @@ function createOpenCodeServerClient({
     if (!path.isAbsolute(directory || "")) throw new TypeError("OpenCode inventory requires an absolute native directory.");
     // Use the global persisted inventory: the project-scoped /session
     // listing loses its Git project identity once archived source is gone.
-    // Request one beyond our limit to detect a truncated inventory.
-    const rows = await storageInventory(`/experimental/session?${new URLSearchParams({ directory, limit: "1001" })}`, { signal });
-    if (rows.some((row) => typeof row.directory !== "string")) throw new Error("OpenCode inventory has no native directory.");
-    return rows.filter((row) => row.directory === directory);
+    // It answers newest first, in pages: `cursor` keeps the sessions updated
+    // strictly before it, and `x-next-cursor` is the last row's update time.
+    // Each next page starts one millisecond later and repeats that time, so a
+    // session sharing the last row's time is never skipped; ids remove repeats.
+    const seen = new Map();
+    let cursor = "";
+    for (;;) {
+      const query = new URLSearchParams({ directory, limit: String(OPENCODE_INVENTORY_PAGE_ROWS), ...(cursor ? { cursor } : {}) });
+      const { data: rows, headers } = await requestStorageResponse(`/experimental/session?${query}`, { signal });
+      validateStorageInventory(rows);
+      if (rows.some((row) => typeof row.directory !== "string")) throw new Error("OpenCode inventory has no native directory.");
+      const before = seen.size;
+      for (const row of rows) seen.set(row.id, row);
+      if (seen.size > OPENCODE_DIRECTORY_INVENTORY_LIMIT) {
+        throw new Error(`OpenCode holds more than ${OPENCODE_DIRECTORY_INVENTORY_LIMIT} sessions for this directory; retire some in OpenCode first.`);
+      }
+      const next = headers.get("x-next-cursor");
+      if (!next) break;
+      if (!/^\d{1,16}$/u.test(next)) throw new Error("OpenCode returned an invalid session inventory cursor.");
+      if (seen.size === before) {
+        throw new Error(`OpenCode inventory could not page past ${OPENCODE_INVENTORY_PAGE_ROWS} sessions updated at the same time.`);
+      }
+      cursor = String(Number(next) + 1);
+    }
+    // OpenCode matches the directory exactly; this keeps that true whatever it answers.
+    return [...seen.values()].filter((row) => row.directory === directory);
   }
 
   async function readConversationStorage(conversationId, { signal } = {}) {
@@ -608,11 +640,12 @@ function createOpenCodeServerClient({
   }
 
   async function messages(sessionId = "", input = {}, { signal } = {}) {
-    // A limited read is the newest page; `before` continues with older rows.
+    // A limited read is the newest page; `before` continues with older rows. A read with no limit is held to the
+    // ordinary response limit, so a whole history is read page by page (readOpenCodeMessagesUntil).
     const { source, headers } = await requestResponse(
       "GET",
       `${stableSessionPath(sessionId, "/message")}${queryString({ limit: input.limit, before: input.before })}`,
-      { signal }
+      { signal, limitBytes: input.limit ? OPENCODE_HISTORY_PAGE_LIMIT_BYTES : OPENCODE_RESPONSE_LIMIT_BYTES }
     );
     const nextCursor = headers.get("x-next-cursor");
     return { data: normalizedMessageRows(parsedJson(source)), ...(nextCursor ? { nextCursor } : {}) };

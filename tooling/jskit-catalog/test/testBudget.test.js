@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -1269,5 +1269,30 @@ test("jskit test runs every test file with APP_ENV=test, and refuses where APP_E
       assert.equal(failure.stderr, `jskit test runs tests with APP_ENV=test, and APP_ENV is ${APP_ENV} here: tests never run ` +
         "on a staging or production server. Run them where APP_ENV is unset, development or test.\n");
     }
+  });
+});
+
+// Its own timeout: the slow file is stopped within a second or two of the signal; 60 s leaves room for a loaded host.
+test("jskit test ends at a SIGTERM: no later run starts, it exits 143 and records no file times", { timeout: 60_000 }, async () => {
+  await withProject({
+    "test/slow.test.js": "import { writeFileSync } from \"node:fs\";\nimport test from \"node:test\";\n" +
+      "test(\"waits to be stopped\", async () => {\n  writeFileSync(\"slow.started\", \"\");\n" +
+      "  await new Promise((resolve) => setTimeout(resolve, 30_000));\n});\n",
+    "test/shared.test.js": `${ALONE_LINE}\nimport { writeFileSync } from "node:fs";\nimport test from "node:test";\n` +
+      "test(\"runs after the others\", () => writeFileSync(\"alone.ran\", \"\"));\n"
+  }, async (root) => {
+    const env = { ...process.env, V64_TEST_CONCURRENCY: "2" };
+    delete env.NODE_TEST_CONTEXT;
+    const child = spawn(process.execPath, [CLI_PATH, "test"], { cwd: root, env, stdio: "ignore" });
+    const exited = new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })));
+    const deadline = Date.now() + 30_000;
+    while (!existsSync(path.join(root, "slow.started")) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(existsSync(path.join(root, "slow.started")), "the slow file never started");
+    child.kill("SIGTERM");
+    assert.deepEqual(await exited, { code: 143, signal: null });
+    assert.equal(existsSync(path.join(root, "alone.ran")), false, "the alone run started after the signal");
+    assert.equal(existsSync(path.join(root, FILE_TIMES)), false, "the interrupted run recorded its file times");
   });
 });

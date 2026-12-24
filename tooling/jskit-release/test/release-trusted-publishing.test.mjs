@@ -117,6 +117,16 @@ test("publish --trusted-publishing uploads the release main holds with provenanc
   assert.equal(existsSync(f.pushMarker), false, "nothing was pushed");
 });
 
+// The publish workflow publishes without waiting for CI (the owner, 17 Dec 2026): it never asks GitHub for the runs.
+test("publish --trusted-publishing from a GitHub origin never reads the commit's CI", async t => {
+  const f = await trustedFixture(t);
+  await f.githubOrigin(REPOSITORY, { runs: { total_count: 1, workflow_runs: [{ name: "Verify", event: "push", status: "completed", conclusion: "failure" }] } });
+  const result = f.run(["publish", "--trusted-publishing"], OIDC);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(uploads(await f.calls()), [["jskit-ai-a-1.0.1.tgz", "latest"], ["jskit-ai-b-1.0.1.tgz", "latest"]]);
+  assert.deepEqual(await f.ghCalls(), []);
+});
+
 test("publish --trusted-publishing refuses an npm token, a run outside a GitHub Actions job with id-token: write, and an old npm, before any npm call", async t => {
   const f = await trustedFixture(t);
   const calls = (await f.calls()).length;

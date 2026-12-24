@@ -89,6 +89,15 @@ function normalizeRouteList(routes, { packageId }) {
   );
 }
 
+const APPLICATION_ROUTE_OWNER = "the application";
+
+// The end of a duplicate route's refusal: a period, or the fix when the application's own route holds it.
+function takenBy(owner) {
+  return owner === APPLICATION_ROUTE_OWNER
+    ? ": the application's own route has it; rename or remove the application's page, or leave the package's route out."
+    : ".";
+}
+
 function toVueRouteRecord(route) {
   const nextMeta = isRecord(route.meta) ? { ...route.meta } : undefined;
   const routeRecord = {
@@ -105,15 +114,16 @@ function toVueRouteRecord(route) {
 }
 
 /**
- * Adds one package's routes of the surface mode to the router, refusing a path or a name another route took.
+ * Adds one package's routes of the surface mode to the router, refusing a path or a name another route took: an
+ * earlier package's, or the application's own, which the router held before boot.
  * @param {object} options
  * @param {string} options.packageId
  * @param {object[]} options.routes
  * @param {import("./types.js").ClientRouter} options.router
  * @param {import("./types.js").ClientSurfaceRuntime} options.surfaceRuntime
  * @param {import("./types.js").ClientSurfaceMode} options.surfaceMode
- * @param {Set<string>} options.seenRoutePaths
- * @param {Set<string>} options.seenRouteNames
+ * @param {Map<string, string>} options.seenRoutePaths Each path taken, with who took it ("package <id>" or "the application").
+ * @param {Map<string, string>} options.seenRouteNames Each name taken, with who took it.
  * @param {import("./types.js").ClientLogger} options.logger
  * @param {string} options.source
  * @param {object} options.packageMetadataRouteDeclarations
@@ -167,18 +177,22 @@ function registerClientModuleRoutes({
   for (const route of activeRoutes) {
     const normalizedPath = String(route.path || "").trim();
     if (seenRoutePaths.has(normalizedPath)) {
-      throw new Error(`Client route path "${normalizedPath}" is duplicated (package ${normalizedPackageId}).`);
+      throw new Error(
+        `Client route path "${normalizedPath}" is duplicated (package ${normalizedPackageId})${takenBy(seenRoutePaths.get(normalizedPath))}`
+      );
     }
 
     const normalizedName = String(route.name || "").trim();
     if (normalizedName) {
       if (seenRouteNames.has(normalizedName)) {
-        throw new Error(`Client route name "${normalizedName}" is duplicated (package ${normalizedPackageId}).`);
+        throw new Error(
+          `Client route name "${normalizedName}" is duplicated (package ${normalizedPackageId})${takenBy(seenRouteNames.get(normalizedName))}`
+        );
       }
-      seenRouteNames.add(normalizedName);
+      seenRouteNames.set(normalizedName, `package ${normalizedPackageId}`);
     }
 
-    seenRoutePaths.add(normalizedPath);
+    seenRoutePaths.set(normalizedPath, `package ${normalizedPackageId}`);
     router.addRoute(toVueRouteRecord(route));
     if (log.isDebugEnabled) {
       log.debug(
@@ -568,8 +582,20 @@ async function bootClientModules({
   });
   await clientRuntime.runtime.start();
 
-  const seenRoutePaths = new Set();
-  const seenRouteNames = new Set();
+  // The application's own routes (its pages and its Not found page) are in the router already: a package route at one
+  // of their paths would never be reached, and one with their name would replace it.
+  const seenRoutePaths = new Map();
+  const seenRouteNames = new Map();
+  for (const applicationRoute of router.getRoutes()) {
+    const path = String(applicationRoute.path || "").trim();
+    const name = String(applicationRoute.name || "").trim();
+    if (path) {
+      seenRoutePaths.set(path, APPLICATION_ROUTE_OWNER);
+    }
+    if (name) {
+      seenRouteNames.set(name, APPLICATION_ROUTE_OWNER);
+    }
+  }
   const routeResults = [];
   const registerRoutesForEntry = (routeList, packageId, source, packageMetadataRouteDeclarations) => {
     if (!routeList || routeList.length === 0) {

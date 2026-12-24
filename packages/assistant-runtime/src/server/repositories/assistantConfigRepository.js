@@ -1,3 +1,4 @@
+import { isLostDuplicateInsertRace } from "@jskit-ai/database-runtime/shared";
 import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeInputRecordId, toWrittenDateTime } from "./repositoryPersistenceUtils.js";
@@ -86,36 +87,45 @@ function createRepository({ assistantConfig, systemContext }) {
       targetSurfaceId,
       workspaceId
     });
-    const existing = await findRecord(defaultRecord, options);
-    const nextSystemPrompt = Object.hasOwn(patch, "systemPrompt")
-      ? String(patch.systemPrompt || "")
-      : String(existing?.systemPrompt || defaultRecord.settings.systemPrompt);
+    const patchedPrompt = Object.hasOwn(patch, "systemPrompt") ? String(patch.systemPrompt || "") : null;
+    let existing = await findRecord(defaultRecord, options);
     const now = toWrittenDateTime();
 
-    if (existing) {
-      await assistantConfig.patch(existing.id, {
-        systemPrompt: nextSystemPrompt,
-        updatedAt: now
-      }, { ...scoped(defaultRecord.workspaceId, options), missing: "skip", returning: "none" });
-
-      return {
-        ...defaultRecord,
-        settings: {
-          systemPrompt: nextSystemPrompt
-        }
-      };
+    // A scope's first save inserts its row. A first save that raced another (two admins, or one Save sent twice, on
+    // any servers) loses on the unique key, reads the row that won, and writes its own prompt over it: a first save is
+    // an upsert. Inside a caller's transaction the failed insert fails that transaction instead.
+    if (!existing) {
+      const systemPrompt = patchedPrompt ?? defaultRecord.settings.systemPrompt;
+      try {
+        return mapConfigRecord(await assistantConfig.create({
+          targetSurfaceId: defaultRecord.targetSurfaceId,
+          scopeKey: defaultRecord.scopeKey,
+          workspaceId: defaultRecord.workspaceId,
+          systemPrompt,
+          createdAt: now,
+          updatedAt: now
+        }, scoped(defaultRecord.workspaceId, options)));
+      } catch (error) {
+        if (!isLostDuplicateInsertRace(error, options)) throw error;
+      }
+      existing = await findRecord(defaultRecord, options);
+      if (!existing) throw new Error("Assistant settings could not be recorded.");
+      if (patchedPrompt === null || existing.systemPrompt === patchedPrompt) return mapConfigRecord(existing);
     }
 
-    const created = await assistantConfig.create({
-      targetSurfaceId: defaultRecord.targetSurfaceId,
-      scopeKey: defaultRecord.scopeKey,
-      workspaceId: defaultRecord.workspaceId,
-      systemPrompt: nextSystemPrompt,
-      createdAt: now,
-      updatedAt: now
-    }, scoped(defaultRecord.workspaceId, options));
+    const nextSystemPrompt = patchedPrompt ?? String(existing.systemPrompt || defaultRecord.settings.systemPrompt);
 
-    return mapConfigRecord(created);
+    await assistantConfig.patch(existing.id, {
+      systemPrompt: nextSystemPrompt,
+      updatedAt: now
+    }, { ...scoped(defaultRecord.workspaceId, options), missing: "skip", returning: "none" });
+
+    return {
+      ...defaultRecord,
+      settings: {
+        systemPrompt: nextSystemPrompt
+      }
+    };
   }
 
   return Object.freeze({

@@ -997,6 +997,21 @@ test("a main-navigation placement that isn't literal data is a finding instead o
   });
 });
 
+test("a check of named pages names the unreadable placement that kept a page from being judged for a parent", async () => {
+  const page = "src/pages/home/books/[bookId].vue";
+  const app = (placement) => ({ ...placementApp(placement), [page]: "<template>\n  <section />\n</template>\n" });
+  // Read literally, the inner page without a parent is a finding.
+  await withApp(app("addPlacement({ id: \"app.books\", target: \"shell.primary-nav\", kind: \"link\", surfaces: [\"home\"], props: { scopedSuffix: \"/books\" } });\n"), async (root) => {
+    assert.deepEqual(findingLines(await checkNavigation({ projectRoot: root, paths: [page] })), [`${page}:1 nav/missing-parent`]);
+  });
+  // Unreadable, the page is not judged, and the narrowed check says why instead of passing with no findings.
+  await withApp(app("addPlacement({ id: \"app.books\", target: \"shell.primary-nav\", kind: \"link\", surfaces: [\"home\"], props: { scopedSuffix: suffix } });\n"), async (root) => {
+    const result = await checkNavigation({ projectRoot: root, paths: [page] });
+    assert.deepEqual(findingLines(result), ["src/placement.js:1 nav/placement-data"]);
+    assert.equal(result.ok, false);
+  });
+});
+
 // A layout that draws its own top app bar (a workspace bar) from shell-web's pieces, through an app component.
 const OWN_BAR_APP = {
   "package.json": SHELL_MANIFEST,

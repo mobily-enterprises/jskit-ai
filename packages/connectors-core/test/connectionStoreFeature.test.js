@@ -9,8 +9,9 @@ import { createCapabilityRuntime, defineProvider } from "@jskit-ai/kernel/shared
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import migration from "../migrations/connectors_core_initial.cjs";
 import { createConnectionStoreFeature, createCredentialProtection } from "../src/server/storage.js";
-import { createConnectionService } from "../src/server/index.js";
+import { createConnectionService, createEnvironmentReferenceResolver } from "../src/server/index.js";
 import { clickhouseProvider } from "../../connectors-catalog/src/server/clickhouse.js";
+import { googleCalendarProvider } from "../../connector-google-calendar/src/server/provider.js";
 
 const owner = Object.freeze({ applicationId: "app", subjectId: "user-1" });
 
@@ -105,4 +106,40 @@ test("a status read takes no lock and creates no connection row", async (t) => {
   assert.equal((await service.status(input)).status, "connected");
   assert.equal(await rowCount(), 1);
   assert.deepEqual(statements.filter((sql) => !/^select/iu.test(sql)), [], statements.join("\n"));
+});
+
+test("resuming an authorization, as Show connection does before each status read, takes no lock and creates no row", async (t) => {
+  const { knex, store } = await startStore(t);
+  const statements = [];
+  const record = ({ sql }) => statements.push(sql);
+  knex.on("query", record);
+  t.after(() => knex.off("query", record));
+  const service = createConnectionService({
+    appEnv: "test",
+    configuration: {
+      schemaVersion: 1,
+      registrations: { google: { source: "own", clientId: "client-1", clientSecretRef: "env:GOOGLE_SECRET", callbackUrlRef: "env:CALLBACK" } },
+      integrations: { calendar: {
+        provider: "google-calendar", accountMode: "per-user", authentication: { method: "oauth2", registrationRef: "google" },
+        scopes: ["https://www.googleapis.com/auth/calendar.calendarlist.readonly"]
+      } }
+    },
+    providers: [googleCalendarProvider],
+    store,
+    authorize: async (context) => context,
+    resolveReference: createEnvironmentReferenceResolver({ GOOGLE_SECRET: "client-secret", CALLBACK: "http://127.0.0.1:8080/callback" }),
+    fetchImpl: async () => { throw new Error("Unexpected network request"); }
+  });
+  const input = { context: owner, integrationId: "calendar" };
+  const rowCount = async () => Number((await knex("connector_connections").count({ count: "*" }).first()).count);
+  const writes = () => statements.filter((sql) => !/^select/iu.test(sql));
+
+  assert.equal(await service.resumeAuthorization(input), null);
+  assert.equal(await rowCount(), 0, "a viewer with no attempt gets no row");
+  assert.deepEqual(writes(), [], statements.join("\n"));
+
+  const begun = await service.beginAuthorization(input);
+  statements.length = 0;
+  assert.deepEqual(await service.resumeAuthorization(input), begun, "the pending attempt is still answered");
+  assert.deepEqual(writes(), [], statements.join("\n"));
 });

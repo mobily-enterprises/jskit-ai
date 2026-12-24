@@ -21,6 +21,9 @@ function useCrudListBulkActions(actions = [], {
   const selectedIds = ref([]);
   const selectedRecordMap = new Map();
   const executingActionKey = ref("");
+  // An action with confirmLabel waits here until the person confirms it: one click must not run a destructive action
+  // over every selected record.
+  const pendingConfirmation = ref(null);
 
   const selectedCount = computed(() => selectedIds.value.length);
   const hasSelection = computed(() => selectedCount.value > 0);
@@ -95,12 +98,7 @@ function useCrudListBulkActions(actions = [], {
     })));
   }
 
-  async function execute(actionOrKey = "") {
-    const action = findAction(actionOrKey);
-    if (!action || !action.run || isActionDisabled(action)) {
-      return null;
-    }
-
+  async function runAction(action) {
     executingActionKey.value = action.key;
     try {
       return await action.run({
@@ -114,6 +112,34 @@ function useCrudListBulkActions(actions = [], {
     } finally {
       executingActionKey.value = "";
     }
+  }
+
+  /** Runs the action, or, when it has confirmLabel, holds it in pendingConfirmation until confirmPending(). */
+  async function execute(actionOrKey = "") {
+    const action = findAction(actionOrKey);
+    if (!action || !action.run || isActionDisabled(action)) {
+      return null;
+    }
+    if (action.confirmLabel) {
+      pendingConfirmation.value = action;
+      return null;
+    }
+
+    return runAction(action);
+  }
+
+  async function confirmPending() {
+    const action = pendingConfirmation.value;
+    pendingConfirmation.value = null;
+    if (!action || !action.run || isActionDisabled(action)) {
+      return null;
+    }
+
+    return runAction(action);
+  }
+
+  function cancelPending() {
+    pendingConfirmation.value = null;
   }
 
   return {
@@ -132,7 +158,10 @@ function useCrudListBulkActions(actions = [], {
     findAction,
     isActionDisabled,
     isActionExecuting,
-    execute
+    execute,
+    pendingConfirmation,
+    confirmPending,
+    cancelPending
   };
 }
 

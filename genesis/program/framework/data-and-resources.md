@@ -9,6 +9,7 @@ their owning package or application.
 - Main: `packages/database-runtime/src/server/databaseSetup.js`
 - `packages/database-runtime/src/shared/repositoryOptions.js`
 - `packages/database-runtime/src/shared/databaseConnection.js`
+- `packages/database-runtime/src/server/rateLimits.js`
 - `packages/crud-core/src/server/defineCrudFeature.js`
 - `packages/resource-runtime/src/server/resourceHost.js`
 - `packages/uploads-runtime/src/server/providers/UploadsProvider.js`
@@ -43,4 +44,17 @@ and the seed transaction. A call joining an existing transaction fails at once a
 leaves the retry to that transaction's owner. Retried callbacks must have no
 external effects. Assistant conversation storage opts out because it never
 replays a caller. `isDeadlockError()` and `retryDeadlocks()` give application
-code the same behavior.
+code the same behavior. Besides deadlocks (`ER_LOCK_DEADLOCK`, errno 1213, and
+PostgreSQL's `40P01`), they treat as retryable a busy SQLite database
+(`SQLITE_BUSY`) and MariaDB's snapshot read conflict (`ER_CHECKREAD`, errno
+1020); an error whose transaction reports itself committed never is one, and a
+lock wait that timed out is never run again.
+
+The database runtime's `runtime.http.rate-limits` capability keeps routes'
+rate-limit counts in the application's database, in the package-owned
+`http_rate_limits` table, so every server of the application counts in the same
+rows. Each
+hit is one atomic upsert of its bucket's row (the bucket's SHA-256), which
+starts a window at one, starts a new window when the last one ended, or adds
+one; each server deletes ended windows every five minutes, and windows are
+measured by each server's clock.

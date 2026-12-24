@@ -5,13 +5,14 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { Hct, argbFromHex } from "@material/material-color-utilities";
 import { materialThemes, createMaterialVuetifyOptions } from "../src/client/index.js";
 import { materialSymbols, vuetifyAliasNames } from "../src/client/symbols.js";
 import { buildSymbolsSource } from "../scripts/generate-symbols.mjs";
 
 const require = createRequire(import.meta.url);
-const PACKAGE_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const KEBAB = /^[a-z]+(?:-[a-z0-9]+)*$/u;
 const HEX = /^#[0-9a-f]{6}$/u;
 const MATERIAL_ROLES = [
@@ -207,6 +208,26 @@ test("a changed seed or colour computes the theme again and keeps the last four 
   }
   // The oldest input fell out of storage, so the next start computes it again.
   assert.deepEqual(next.materialThemes(...VIBE64_INPUT), materialThemes(...VIBE64_INPUT));
+});
+
+test("a stored input a start reuses becomes the newest, so the app's own theme stays stored while others come and go", async (t) => {
+  const storage = browserStorage();
+  const others = [["#B3261E"], ["#386A20"], ["#7D5260"], ["#006A6A"]];
+  const first = await browserStart(t, storage);
+  first.materialThemes(...VIBE64_INPUT);
+  for (const input of others.slice(0, 3)) first.materialThemes(...input);
+  const [[item, stored]] = storage.items;
+  const kept = JSON.parse(stored);
+  // The app's theme is the oldest of the four; marked where it is stored, a start that shows the mark reused it.
+  kept.inputs[3].light.primary = "#010203";
+  storage.setItem(item, JSON.stringify(kept));
+  const second = await browserStart(t, storage);
+  assert.equal(second.materialThemes(...VIBE64_INPUT).light.colors.primary, "#010203");
+  second.materialThemes(...others[3]);
+  const third = await browserStart(t, storage);
+  assert.equal(third.materialThemes(...VIBE64_INPUT).light.colors.primary, "#010203",
+    "the reused input was newer than the three others, so a fifth input did not push it out");
+  assert.equal(JSON.parse(storage.getItem(item)).inputs.length, 4);
 });
 
 test("colours stored under another revision, or that are not a scheme's, are computed again", async (t) => {

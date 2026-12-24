@@ -1,5 +1,6 @@
 import { storyblokDefinition } from "../shared/tokens.js";
 import { jsonOperation } from "./jsonOperation.js";
+import { requestWithRefusals, resourceUnavailable } from "./statusRefusals.js";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 
 const origins = {
@@ -27,6 +28,8 @@ const storyblokProvider = Object.freeze({
   ...storyblokDefinition, apiOrigins: Object.values(origins),
   apiKey: { queryParameter: "token" },
   checkOperation: "space.read",
+  // A missing or unpublished story is a 404 a retry does not change.
+  exchange: (address, options, { request }) => requestWithRefusals(request, address, options, { 404: () => resourceUnavailable("Storyblok") }),
   operations: {
     "space.read": jsonOperation((settings) => `${origins[settings.region]}/v2/cdn/spaces/me`, {},
       (result) => Number.isInteger(result?.space?.id) && typeof result.space.name === "string" &&

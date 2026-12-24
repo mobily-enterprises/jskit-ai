@@ -723,7 +723,7 @@
     {
       "packageId": "@jskit-ai/auth-provider-local-core",
       "version": "0.2.93",
-      "description": "Local auth provider with a file backend default, no database requirement, and optional Google, Microsoft and GitHub sign-in.",
+      "description": "Local auth provider with a file backend default, no database requirement, and optional Apple, Google, Microsoft and GitHub sign-in.",
       "jskit": {
         "kind": "runtime",
         "capabilities": {
@@ -757,7 +757,7 @@
               },
               {
                 "subpath": "./server/lib/index",
-                "summary": "Exports the local auth service and its configuration (createLocalAuthService, resolveLocalAuthConfig), the file backend, the password strategy helpers (scryptPasswordStrategy, normalizePasswordStrategy, hashPassword, verifyPassword), the logged recovery, confirmation and email change senders (createLoggedRecoverySender, createLoggedConfirmationSender, createLoggedEmailChangeSender), the first account's setup code (createFirstAccountSetup, SETUP_CODE_FILE, SETUP_CODE_ENV), the logged second factor events (createLoggedSecondFactorEvents), the logged sign-in events (createLoggedSignInEvents), and local auth register hook decorators. Google, Microsoft and GitHub sign-in turn on from AUTH_GOOGLE_*, AUTH_MICROSOFT_* and AUTH_GITHUB_* client id and secret pairs."
+                "summary": "Exports the local auth service and its configuration (createLocalAuthService, resolveLocalAuthConfig), the file backend, the password strategy helpers (scryptPasswordStrategy, normalizePasswordStrategy, hashPassword, verifyPassword), the logged recovery, confirmation and email change senders (createLoggedRecoverySender, createLoggedConfirmationSender, createLoggedEmailChangeSender), the first account's setup code (createFirstAccountSetup, SETUP_CODE_FILE, SETUP_CODE_ENV), the logged second factor events (createLoggedSecondFactorEvents), the logged sign-in events (createLoggedSignInEvents), and local auth register hook decorators. Sign in with Apple turns on from AUTH_APPLE_CLIENT_ID, AUTH_APPLE_TEAM_ID, AUTH_APPLE_KEY_ID and AUTH_APPLE_PRIVATE_KEY together; Google, Microsoft and GitHub sign-in turn on from AUTH_GOOGLE_*, AUTH_MICROSOFT_* and AUTH_GITHUB_* client id and secret pairs."
               },
               {
                 "subpath": "./server/types",
@@ -1103,7 +1103,7 @@
               },
               {
                 "subpath": "./server",
-                "summary": "Exports auth web server providers, controller/service classes, route builders, and HTTP schema modules."
+                "summary": "The server entrypoints under ./server/...: AuthWebFeature, which registers the auth routes, its controller, service and route builder (routes/authRoutes)."
               },
               {
                 "subpath": "./test/playwright",
@@ -1128,6 +1128,11 @@
           },
           "server": {
             "routes": [
+              {
+                "method": "POST",
+                "path": "/api/dev-auth/login-as",
+                "summary": "Dev-only: create a local session for an existing user, when AUTH_DEV_BYPASS_ENABLED is on in development or test"
+              },
               {
                 "method": "POST",
                 "path": "/api/email-change",
@@ -1164,6 +1169,16 @@
                 "summary": "Log out and clear session cookies"
               },
               {
+                "method": "POST",
+                "path": "/api/oauth/apple/callback",
+                "summary": "Sign in with Apple's form_post callback: carries its fields on to the sign-in page"
+              },
+              {
+                "method": "POST",
+                "path": "/api/oauth/apple/notifications",
+                "summary": "Sign in with Apple's server-to-server notifications"
+              },
+              {
                 "method": "GET",
                 "path": "/api/oauth/:provider/start",
                 "summary": "Start OAuth login with configured provider"
@@ -1192,6 +1207,26 @@
                 "method": "POST",
                 "path": "/api/register",
                 "summary": "Register a new user"
+              },
+              {
+                "method": "POST",
+                "path": "/api/register/confirm",
+                "summary": "Confirm a registration's email with its link and password, or its emailed code from the browser that registered"
+              },
+              {
+                "method": "POST",
+                "path": "/api/register/confirmation/inspect",
+                "summary": "Read which email a registration's confirmation link confirms, and whether it still can"
+              },
+              {
+                "method": "POST",
+                "path": "/api/register/confirmation/resend",
+                "summary": "Resend sign-up email confirmation"
+              },
+              {
+                "method": "POST",
+                "path": "/api/register/confirmation/status",
+                "summary": "Read whether the registration this browser made was confirmed"
               },
               {
                 "method": "DELETE",
@@ -1227,6 +1262,46 @@
                 "method": "GET",
                 "path": "/api/session",
                 "summary": "Get current session status and CSRF token"
+              },
+              {
+                "method": "POST",
+                "path": "/api/session/app/native-nonce",
+                "summary": "A nonce for one sign-in from the phone's own Apple or Google sheet"
+              },
+              {
+                "method": "POST",
+                "path": "/api/session/app/native-sign-in",
+                "summary": "Sign an app in with the identity token from the phone's own Apple or Google sheet"
+              },
+              {
+                "method": "POST",
+                "path": "/api/session/app/refresh",
+                "summary": "Give an app new tokens for its refresh token, which rotates"
+              },
+              {
+                "method": "POST",
+                "path": "/api/session/app/revoke",
+                "summary": "End an app's session (sign-out)"
+              },
+              {
+                "method": "GET",
+                "path": "/api/session/frame",
+                "summary": "Start a frame's own session from a signed link, then go on to its page"
+              },
+              {
+                "method": "POST",
+                "path": "/api/session/link",
+                "summary": "A link that opens one server path as this session for a few minutes"
+              },
+              {
+                "method": "POST",
+                "path": "/api/session/links",
+                "summary": "Links that each open one server path as this session for a few minutes"
+              },
+              {
+                "method": "POST",
+                "path": "/api/session/ticket",
+                "summary": "A ticket for one EventSource or WebSocket, signed in as this request"
               }
             ]
           },
@@ -1727,7 +1802,7 @@
                   ],
                   "order": 600,
                   "when": "auth.authenticated === true && surfaceAccess.consoleowner === true && surface !== \"console\"",
-                  "source": "patterns/console-surface/example/src/pages/console/index.vue"
+                  "source": "patterns/console-surface/example/src/placement.js"
                 },
                 {
                   "id": "console.web.menu.settings",
@@ -1842,7 +1917,7 @@
             "surfaces": [
               {
                 "subpath": "./server/providers/DatabaseProvider",
-                "summary": "Provides the runtime.database capability: the selected driver, its Knex client and a transaction manager."
+                "summary": "Provides the runtime.database capability: the selected driver and its Knex client."
               },
               {
                 "subpath": "./server/database",
@@ -2181,7 +2256,7 @@
     {
       "packageId": "@jskit-ai/mobile-capacitor",
       "version": "0.2.106",
-      "description": "Thin Capacitor client integration for JSKIT mobile-shell launch routing and auth callback completion.",
+      "description": "Capacitor integration for JSKIT mobile apps: launch routing and sign-in callbacks, native interfaces (app shell, share-in, shared store, Live Activities, app shortcuts), self-hosted live updates, and the server's version floors and Universal Links and App Links files.",
       "jskit": {
         "kind": "runtime",
         "capabilities": {
@@ -2224,6 +2299,26 @@
               {
                 "subpath": "./client",
                 "summary": "Exports the Capacitor client provider, launch adapter helpers, and mobile-shell runtime."
+              },
+              {
+                "subpath": "./client/runtime/mobileCapacitorRuntime",
+                "summary": "Exports createMobileCapacitorRuntime: launch URL routing, the back button, foreground changes and tapped app shortcuts."
+              },
+              {
+                "subpath": "./client/runtime/globalCapacitorAppAdapter",
+                "summary": "Exports the adapter over the global Capacitor App plugin (launch URLs, back button, exit)."
+              },
+              {
+                "subpath": "./client/native/testing",
+                "summary": "Exports test fakes of the Capacitor bridge and a listener plugin, so tests load no real plugin."
+              },
+              {
+                "subpath": "./server/providers/MobileCapacitorServerProvider",
+                "summary": "Exports the server provider: version floors answering 426 (APP_MIN_VERSION_IOS, APP_MIN_VERSION_ANDROID, APP_MIN_BUNDLE_VERSION) and /.well-known/apple-app-site-association and assetlinks.json."
+              },
+              {
+                "subpath": "./shared/bundleManifest",
+                "summary": "Exports the signed live bundle manifest helpers: readBundleManifest, canonicalManifest, verifyBundleSignature, versionKey, compareVersions, isVersion."
               }
             ],
             "clientCapabilities": [
@@ -3927,7 +4022,7 @@
               },
               {
                 "subpath": "./client",
-                "summary": "Exports no client runtime API today (reserved client entrypoint)."
+                "summary": "Exports the phone native-source API (NO_NATIVE_SOURCE, configureNativeSource, createNativeSource, getNativeSource) and UploadsNativeSourceProvider, the client provider that configures the phone sources inside a phone app."
               },
               {
                 "subpath": "./server/types",
@@ -4127,6 +4222,11 @@
                 "method": "POST",
                 "path": "/api/settings/security/logout-others",
                 "summary": "Sign out from other active sessions."
+              },
+              {
+                "method": "DELETE",
+                "path": "/api/account",
+                "summary": "Delete the signed-in person's own account and its data."
               }
             ]
           }
@@ -4523,6 +4623,16 @@
               },
               {
                 "method": "GET",
+                "path": "/api/w/:workspaceSlug",
+                "summary": "Get workspace profile by workspace slug."
+              },
+              {
+                "method": "PATCH",
+                "path": "/api/w/:workspaceSlug",
+                "summary": "Update workspace profile by workspace slug."
+              },
+              {
+                "method": "GET",
                 "path": "/api/w/:workspaceSlug/settings",
                 "summary": "Get workspace settings and role catalog by workspace slug."
               },
@@ -4545,6 +4655,11 @@
                 "method": "PATCH",
                 "path": "/api/w/:workspaceSlug/members/:memberUserId/role",
                 "summary": "Update workspace member role by workspace slug."
+              },
+              {
+                "method": "DELETE",
+                "path": "/api/w/:workspaceSlug/members/:memberUserId",
+                "summary": "Remove workspace member by workspace slug."
               },
               {
                 "method": "GET",
@@ -5043,6 +5158,7 @@
       "documentPath": "patterns/own-design-sign-in/PATTERN.md",
       "examplePath": "patterns/own-design-sign-in/example",
       "files": [
+        "src/components/AppBrand.vue",
         "src/components/ConfirmItsYouDialog.vue",
         "src/theme/tokens.css",
         "src/views/auth/LoginView.vue"

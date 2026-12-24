@@ -120,7 +120,7 @@ function useScopeRuntime({
 
   return {
     normalizedOwnershipFilter,
-    requiresScopedRouteParams: requiresScopedRouteParams.value,
+    requiresScopedRouteParams,
     resolvedSurfaceId,
     accessMode: normalizedAccessMode,
     accessRequired,

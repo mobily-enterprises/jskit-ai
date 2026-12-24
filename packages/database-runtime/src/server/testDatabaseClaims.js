@@ -22,6 +22,43 @@ function isRunning(pid) {
 const lockOf = (directory, index) => path.join(directory, `${index}.lock`);
 const markerOf = (directory, index) => path.join(directory, `${index}.used`);
 
+/** The process id `file` holds, or 0 when it is missing or holds none yet. */
+function holderOf(file) {
+  try {
+    return Number.parseInt(readFileSync(file, "utf8"), 10) || 0;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    return 0;
+  }
+}
+
+/**
+ * Removes `lock`, read as held by `owner`, when `owner` is a process that died without releasing it. Two claimants can
+ * read the same dead owner, and by the time the slower one removes the lock the faster one has removed it and another
+ * file has taken the database with a lock of its own; so only the process holding `<lock>.stale` removes a lock, after
+ * reading it again: a lock no running process holds changes only by that removal. A `.stale` file whose holder died
+ * (killed in those few statements) is removed in turn, for the next try.
+ */
+function removeStaleLock(lock, owner) {
+  if (!owner || isRunning(owner)) return;
+  const remover = `${lock}.stale`;
+  try {
+    const descriptor = openSync(remover, "wx");
+    writeSync(descriptor, String(process.pid));
+    closeSync(descriptor);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    const holder = holderOf(remover);
+    if (holder && !isRunning(holder)) rmSync(remover, { force: true });
+    return;
+  }
+  try {
+    if (holderOf(lock) === owner) rmSync(lock, { force: true });
+  } finally {
+    rmSync(remover, { force: true });
+  }
+}
+
 /**
  * Takes database `index` for this process, unless a running process holds it; a lock left by a process that died
  * without releasing it is removed, to be taken next time.
@@ -36,13 +73,7 @@ function takeDatabase(directory, index) {
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
-  let owner = 0;
-  try {
-    owner = Number.parseInt(readFileSync(lock, "utf8"), 10);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  if (owner && !isRunning(owner)) rmSync(lock, { force: true });
+  removeStaleLock(lock, holderOf(lock));
   return false;
 }
 
@@ -125,4 +156,4 @@ function backgroundRestores(directory, databases, restore) {
   };
 }
 
-export { backgroundRestores, markUsed, needsRestore, recordClaim, releaseDatabase, takeDatabase };
+export { backgroundRestores, markUsed, needsRestore, recordClaim, releaseDatabase, removeStaleLock, takeDatabase };

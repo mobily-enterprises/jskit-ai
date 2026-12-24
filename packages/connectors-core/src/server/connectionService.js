@@ -145,21 +145,31 @@ function createConnectionService({
     // The host performs its own lifecycle operation after authorization; no provider action is executed here.
   }
 
-  function envSeedIsCurrent(connection, seed, registration) {
-    return connection?.seedFingerprint === seed.fingerprint && connection.clientId === registration.client.client_id &&
+  // Whether the stored connection was seeded from this Env value for the integration as configured now: a changed
+  // provider, client, settings, scopes or (for a provider that resends it on refresh) callback reseeds it from Env,
+  // as a replaced Env value does, since the app itself can neither reconnect nor disconnect it.
+  function envSeedIsCurrent(connection, seed, registration, integration, provider) {
+    return connection?.seedFingerprint === seed.fingerprint && connection.provider === provider.id &&
+      connection.clientId === registration.client.client_id &&
       connection.registrationRef === registration.registrationRef &&
-      connection.tokenEndpointAuthMethod === registration.tokenEndpointAuthMethod;
+      connection.tokenEndpointAuthMethod === registration.tokenEndpointAuthMethod &&
+      isDeepStrictEqual(connection.settings || {}, integration.settings) &&
+      isDeepStrictEqual(connection.requestedScopes, integration.scopes) &&
+      (!provider.refreshRequiresRedirectUri || connection.callbackUrl === registration.callbackUrl);
   }
 
-  function envSeededConnection(integrationId, integration, provider, registration, seed) {
+  // A connection seeded from the Env refresh token. Reseeding for a configuration change keeps the refresh token the
+  // provider rotated the same Env value to, since the provider may no longer accept the value itself.
+  function envSeededConnection(integrationId, integration, provider, registration, seed, previous) {
+    const refreshToken = (previous?.seedFingerprint === seed.fingerprint && previous.tokens?.refreshToken) || seed.refreshToken;
     return {
       integrationId, provider: provider.id, registrationRef: registration.registrationRef,
       grantType: registration.grantType, clientId: registration.client.client_id,
       tokenEndpointAuthMethod: registration.tokenEndpointAuthMethod, status: "connected", source: "env",
       seedFingerprint: seed.fingerprint, verifiedAt: now(), settings: structuredClone(integration.settings),
       ...(provider.refreshRequiresRedirectUri ? { callbackUrl: registration.callbackUrl } : {}),
-      tokens: { accessToken: null, refreshToken: seed.refreshToken, expiresAt: 0 },
-      grantedScopes: [...integration.scopes]
+      tokens: { accessToken: null, refreshToken, expiresAt: 0 },
+      requestedScopes: [...integration.scopes], grantedScopes: [...integration.scopes]
     };
   }
 
@@ -263,6 +273,11 @@ function createConnectionService({
     const registration = await connectionCredentials.registrationFor(integration, provider);
     if (registration.grantType !== "authorization_code") return null;
     return store.withConnection({ owner, integrationId }, async ({ latestAttempt }) => {
+      // readable-check: allow method-probe - input validation: an application's own store that honours readOnly must offer latestAttempt there
+      if (typeof latestAttempt !== "function") {
+        throw new TypeError("This connection store's readOnly work must offer latestAttempt({ after }): resumeAuthorization() " +
+          "reads the pending authorization attempt without a lock. Give its readOnly branch latestAttempt, or ignore readOnly.");
+      }
       const attempt = await latestAttempt({ after: now() });
       if (!attempt || attempt.provider !== provider.id ||
           attempt.clientId !== registration.client.client_id ||
@@ -272,7 +287,7 @@ function createConnectionService({
           !isDeepStrictEqual(attempt.scopes, integration.scopes) ||
           !isDeepStrictEqual(attempt.settings, integration.settings)) return null;
       return { authorizationUrl: attempt.authorizationUrl, expiresAt: attempt.expiresAt, callbackUrl: registration.callbackUrl };
-    });
+    }, { readOnly: true });
   }
 
   /** @param {import("./types.js").ProviderRequest & { callbackUrl: string }} request */
@@ -393,8 +408,8 @@ function createConnectionService({
     const registration = usesOAuth ? await connectionCredentials.registrationFor(integration, provider) : null;
     const seed = integration.authentication.refreshTokenRef ? await connectionCredentials.envRefreshTokenFor(integration) : null;
     const outcome = await store.withConnection({ owner, integrationId }, async ({ connection, save }) => {
-      if (seed && !envSeedIsCurrent(connection, seed, registration)) {
-        connection = envSeededConnection(integrationId, integration, provider, registration, seed);
+      if (seed && !envSeedIsCurrent(connection, seed, registration, integration, provider)) {
+        connection = envSeededConnection(integrationId, integration, provider, registration, seed, connection);
         await save(connection);
       }
       if (!connection || connection.status !== "connected" ||
@@ -478,7 +493,7 @@ function createConnectionService({
           if (integration.authentication.refreshTokenRef) {
             const seed = await connectionCredentials.envRefreshTokenFor(integration);
             // A new value is used on the next call; until then it reads as connected from Env.
-            if (!envSeedIsCurrent(connection, seed, resolved)) {
+            if (!envSeedIsCurrent(connection, seed, resolved, integration, provider)) {
               return { status: "connected", source: "env", provider: provider.id, integrationId, grantedScopes: [...integration.scopes], callbackUrl };
             }
           }

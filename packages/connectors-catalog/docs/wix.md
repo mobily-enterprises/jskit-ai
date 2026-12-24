@@ -1,9 +1,12 @@
 # Wix
 
 Import `wixProvider` from `@jskit-ai/connectors-catalog/server/wix`. The
-runtime reads account sites and business locations, manages site contacts and
-booking-service settings, queries availability, creates/cancels bookings, reads orders
-and reads/edits products in both Wix catalogue versions. Hosted-editor and CLI consumers
+runtime reads account sites, manages business locations, site contacts, booking
+services (with their locations, variants, add-on groups, categories and staff),
+queries availability, creates, cancels, confirms, declines and reschedules bookings,
+browses CMS collections and reads/patches CMS items, creates carts and hosted checkout
+URLs, reads orders and records or updates their fulfilments, and reads/edits products
+in both Wix catalogue versions. Hosted-editor and CLI consumers
 edit the same JSON and use shared validation, authorization and encrypted file
 storage. Provider acceptance is still in progress; see Verification status below.
 
@@ -100,6 +103,14 @@ provider key. API failures are sanitized; 401 requires reconnect, 403 indicates
 missing access, and 429 reports a rate limit without retrying. Malformed result
 fields and input values fail explicitly. Cancellation preserves a verified grant.
 
+Wix refusals that a retry does not fix have their own codes. A stale `revision`
+or a failed `conditionFilter` (409) is `connector_conflict`: reload the record
+and let the person decide again. A change the record's current state does not
+allow (428, such as a slot that is no longer available or too little stock) is
+`connector_precondition_failed`, also with HTTP status 409. A missing record (404)
+is `connector_resource_not_found`. Other failures keep the shared codes, so
+`connector_provider_failed` means Wix itself failed.
+
 ## Editors, hosting and automation
 
 For this account-key flow, the universal OAuth callback is **not applicable**.
@@ -130,14 +141,21 @@ selecting a capability in an application cannot grant a missing provider permiss
 |---|---|---|
 | Find account sites | `sites.list` | Read Site Data |
 | Select business locations | `locations.list/get` | Read Locations |
+| Create/edit/archive locations; set the default | `locations.create/update/archive/setDefault` | Manage Locations (`LOCATIONS.MANAGE`) |
 | Read contacts | `contacts.list/get` | Read Contacts |
 | Create/edit contacts | `contacts.create/update` | Manage Contacts |
-| Read booking offerings | `bookingServices.list/get` | Read Bookings - Public Data |
-| Create/edit services; create/cancel bookings | `bookingServices.create/update`, `bookings.create/cancel` | Manage Bookings |
+| Read booking offerings | `bookingServices.list/get`, `bookingServices.listAddOnGroups`, `bookingCategories.list`, `bookingStaff.list` | Read Bookings - Public Data |
+| Read service options and variants | `bookingServices.getVariants` | Service options read (`BOOKINGS.SERVICE_OPTIONS_AND_VARIANTS_READ`) |
+| Create/edit services and their locations; create, cancel, confirm, decline and reschedule bookings | `bookingServices.create/update/setLocations`, `bookings.create/cancel/confirm/confirmOrDecline/decline/reschedule` | Manage Bookings |
 | Inspect bookings | `bookings.list` | Read Bookings or applicable Manage Bookings access |
 | Check appointment/class availability | `availability.list/get`, `classAvailability.list/get` | Time Slots read permission |
 | Discover booking form fields | `forms.summary` | Get Form Summary |
-| Read orders | `orders.list/get` | Read Orders |
+| Read orders and their fulfilments | `orders.list/get`, `orderFulfillments.list` | Read Orders |
+| Record and update fulfilments | `orderFulfillments.create/update` | Manage Orders |
+| Create carts and hosted checkout URLs | `carts.create`, `carts.getCheckoutUrl` | Write Carts V2 (PII) / Read Carts V2 (PII) |
+| Browse CMS collections | `cmsCollections.list/get` | Manage Data Collections |
+| Read CMS items | `cmsItems.list/get` | Read Data Items |
+| Edit a CMS item | `cmsItems.patch` | `WIX_DATA.PATCH` |
 | Discover catalogue version | `catalog.version` | Read v3 catalog (PII) |
 | Read V1/V3 products | `productsV1.list/get`, `productsV3.list/get` | Read Products / Read products in v3 catalog |
 | Edit V1/V3 products | `productsV1.update`, `productsV3.update` | Manage Products / Product write in v3 catalog |
@@ -151,9 +169,10 @@ The editor owns editing this project configuration; no Wix gateway is added.
 ## Not implemented
 
 The following remain outside the implemented operations and need explicit scope
-reconciliation before acceptance: scheduled session management,
-variable-duration and service-variant/add-on booking choices, product creation,
-variant/inventory edits, checkout/fulfilment/refunds.
+reconciliation before acceptance: scheduled session management, product creation,
+variant/inventory edits, refunds, fulfilment deletion and custom fulfilment fields,
+cart price overrides, custom-price items, coupons and membership payment, and CMS
+draft/publication workflows.
 Do not infer support for them from a successful connection check.
 
 ## Site CRM queries
@@ -299,8 +318,9 @@ These calls require the Time Slots read permission
 The generated app owns the date picker, customer authorization and stale-slot
 message. CLI-created JSKIT apps invoke the same operations; other frameworks use
 these native endpoints with the same site/Env configuration. Current operations
-cover appointment defaults. Class/event slots are described below. Duration-range choices still need implementation; resource/location filters are
-described below.
+cover appointment defaults. Class/event slots are described below. Service choices and add-ons are described under
+[Apply service choices and add-ons](#apply-service-choices-and-add-ons); resource/location
+filters are described below.
 
 
 

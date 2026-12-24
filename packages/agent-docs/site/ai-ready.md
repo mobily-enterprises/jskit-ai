@@ -68,8 +68,10 @@ a hosted editor, another agent host, or a developer working directly in a termin
 
 Agents should use focused unit and integration tests, rebuild disposable
 databases from migrations, exercise relevant browser behavior, and run the
-application's normal verification script. JSKIT does not create a parallel
-receipt or evidence system.
+application's normal verification script. JSKIT keeps no provenance
+receipts: `jskit verify` only records, in
+`node_modules/.cache/jskit/verify-passes/`, that an exact tree passed, so a
+run on the same inputs can skip running it again.
 
 The result is deliberately boring: installed packages, inspectable source,
 documented patterns, explicit capabilities, ordinary Git, and tests.

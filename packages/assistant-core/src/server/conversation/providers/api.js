@@ -347,7 +347,9 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
         await say({ id: answer, role: "assistant", text: visible, complete: false });
       }
       async function onStep(result) {
-        step += 1;
+        // A step the provider's stream ended in an error (no finish reason, say) streamed words but never
+        // completed: it is not something done, so a reply with only that step fails with its error.
+        if (result.finishReason !== "error") step += 1;
         const id = label();
         try { return await settleStep(result, id); }
         finally {
@@ -378,9 +380,9 @@ export function createApiConversationDriver({ connections, apiClientFactory, fet
             signal: stopped, clean: text => stripNotes(unsaid(text)),
             // A long turn's old results give way within this model's window, not the largest one's.
             turnLimits: window.turn,
-            // With nothing done yet, a failed call is the reply's error, not an account; so is a final step
-            // that asks for tools again instead of answering.
-            throwIf: (error, steps) => error?.code === TOOL_CALL_LIMIT || (!step && !steps.length),
+            // With no step completed yet, a failed call is the reply's error, not an account; so is a final step
+            // that asks for tools again instead of answering. `step` counts completed steps only (onStep).
+            throwIf: error => error?.code === TOOL_CALL_LIMIT || !step,
             // An effort reaches every provider (reasoningAt); without one, each step reasons by default.
             ...(effort ? { effort } : {}),
             ...(limits.maxOutputTokens ? { maxOutputTokens: limits.maxOutputTokens } : {}) });

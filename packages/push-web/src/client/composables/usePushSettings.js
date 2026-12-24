@@ -13,7 +13,7 @@ const KIND_LABELS = Object.freeze({
  * skeleton: turning this device on or off and removing a device refresh the device list and leave the form as the
  * person left it.
  * @param {object} options
- * @param {{ available: boolean, current: () => Promise<unknown>, permission: () => Promise<string>, enable: () => Promise<unknown>, disable: () => Promise<unknown> }} options.push
+ * @param {{ available: boolean, current: () => Promise<unknown>, isCurrent: (device: object) => Promise<boolean>, permission: () => Promise<string>, enable: () => Promise<unknown>, disable: () => Promise<unknown> }} options.push
  * @param {(path: string, options?: object) => Promise<any>} options.request The page's HTTP client's request.
  * @param {string} options.timeZone The person's time zone, which quiet hours are kept in.
  * @param {(message: string) => void} options.report Shows a command's failure (the shell's snackbar); a refusal about
@@ -58,12 +58,18 @@ function usePushSettings({ push, request, timeZone, report }) {
     fieldErrors.value = {};
   }, { flush: "sync" });
 
-  /** The device list and whether this device is on, as the server and the device have them now. */
+  /**
+   * The device list and whether this device is on, as the server and the device have them now: on only while this
+   * device holds a registration, has permission, and the server still lists it (removing its own row turns it off).
+   */
   async function readDevices() {
     const overview = await request("/api/push", { method: "GET" });
     const current = await push.current();
     devices.value = overview.devices;
-    deviceOn.value = Boolean(current) && (await push.permission()) === "granted";
+    deviceOn.value =
+      Boolean(current) &&
+      (await push.permission()) === "granted" &&
+      (await Promise.all(overview.devices.map((device) => push.isCurrent(device)))).some(Boolean);
     return overview;
   }
 

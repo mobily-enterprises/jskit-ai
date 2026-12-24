@@ -43,8 +43,15 @@ it reports the call as exact instead of guessing from the method name.
 ### Feature files
 
 **A `defineFeature` lives in `<Name>Feature.js`, its keys in one order, one
-per line: `id, domain, owns, systemScope, requires, optional, late,
+per line: `id, domain, owns, systemScope, requires, optional, late, hints,
 provides, setup, actions, boot, shutdown`.** A `defineProvider` lives in `<Name>Provider.js`.
+
+- `hints`, when present, maps the id of a required or late capability to
+  the text boot prints when nothing provides it (what to register), so it
+  follows the dependencies it explains.
+- `defineFeature` also accepts `actionDefaults`; a feature does not use it:
+  the fields its actions share come from one frozen constant, as
+  [shared action fields](#shared-action-fields) says.
 
 - `setup` builds each provided value with a named `create<Name>` factory from
   a module of its own, never inline. It returns exactly the keys `provides`
@@ -434,21 +441,25 @@ export function putTicket(ticket, entry) {
 
 ### Shutdown mirrors setup
 
-**`shutdown()` takes the same early returns as `setup()` and releases exactly
-what `setup()` registered, with no `?.()` or `?? []` guard.**
+**`shutdown()` releases exactly what `setup()` registered, with no `?.()` or
+`?? []` guard, and returns early only where `setup()` returned without
+building anything.**
 
 - When a `register()` returns its release, keep it and call it at shutdown.
+- A feature whose capability can be switched off still returns the key
+  `provides` names, as its named disabled value (`DISABLED_REMINDERS`), so
+  boot accepts it and `shutdown()` stops it either way; an early return that
+  provides nothing belongs only to a feature whose `provides` is empty.
 
 Why: a guarded release hides a setup that never ran, or one that ran twice.
 
 ```js
 // good
 setup({ events }) {
-  if (!config.remindersEnabled) return {};
+  if (!config.remindersEnabled) return { reminders: DISABLED_REMINDERS };
   return { reminders: createReminders({ events }) };
 },
 shutdown(_capabilities, { outputs }) {
-  if (!config.remindersEnabled) return;
   return outputs.reminders.stop();
 }
 
@@ -1210,7 +1221,7 @@ the last run's largest app server reached.**
   `jskit test --databases`, and a scratch database beside it from
   `createPackageTestKnex()`; a run whose databases let fewer files run at
   once than the budget says why and fails
-  ([integration test databases](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/database-layer#integration-test-databases)).
+  ([integration test databases](database-layer.md#integration-test-databases)).
 - A test run never writes the files an app keeps in its own folder by default,
   its uploads (`JSKIT_STORAGE_FS_BASE_PATH`, `data/storage`) and sign-in's
   files (`AUTH_LOCAL_STORE_DIR` and `AUTH_OIDC_STORE_DIR`, `.jskit/auth`),
@@ -1274,7 +1285,7 @@ the last run's largest app server reached.**
   it says so, before its count of passed tests, and `jskit check` fails a
   config whose own `reporter` leaves it out in any case it chooses between, or
   whose own `globalTeardown` leaves out the harness's
-  (`test/playwright-time-reporter`): keep both,
+  (rule `test/playwright-time-reporter`): keep both,
   `reporter: [...harness.reporter, ["./mine.mjs"]]` and
   `globalTeardown: [...harness.globalTeardown, "./mine.mjs"]`. A test whose work truly
   needs longer gets its measured exception from a run that lets it finish,
@@ -1433,12 +1444,12 @@ included, checked by a digest of the migrations.**
   database, and every database a test migrated up or down, is restored from
   it. A browser run's fixture seed runs after each restore.
 - The full migration history runs once, in its own fresh-schema check
-  ([database verification](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/database-layer#verification)).
+  ([database verification](database-layer.md#verification)).
 - The harness reports each preparation phase and its duration, and those
   durations are read, so slow preparation shows instead of hiding inside the
   next test that waits for it.
 - The database layer guide's [integration test
-  databases](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/database-layer#integration-test-databases)
+  databases](database-layer.md#integration-test-databases)
   gives the snapshot's contents per engine.
 
 Why: an application's migrations include those of every installed package, so
@@ -1805,8 +1816,9 @@ its log went quiet; other commands may never stop one.
 
 ### Test-run rules
 
-`jskit check` reports these in every package script, and in the Playwright
-and Vitest configs those scripts use. No comment excuses them; a test file
+`jskit check` reports these in every package script, in the Playwright
+and Vitest configs those scripts use, and in the app's
+`server/lib/loggerOptions.js`. No comment excuses them; a test file
 that must run alone says so on its own first line instead.
 
 | Rule | Reports | Section |
@@ -1817,8 +1829,10 @@ that must run alone says so on its own first line instead.
 | `test/playwright-dev-server` | a Playwright webServer command that runs the development server (`npm run develop`, `npm run dev`, `bin/develop.js`, `vite`, `vite dev`) | [Test files run in parallel](#test-files-run-in-parallel) |
 | `test/playwright-isolation` | a Playwright webServer every worker shares, without `browserTestConfig()` | [Test files run in parallel](#test-files-run-in-parallel) |
 | `test/playwright-global-timeout` | a Playwright config without a `globalTimeout` (or `browserTestConfig()`), or with `globalTimeout: 0` | [Test files run in parallel](#test-files-run-in-parallel) |
+| `test/playwright-time-reporter` | a config built on `browserTestConfig()` whose own `reporter` leaves out the harness's time reporter in any case it chooses between, or whose own `globalTeardown` leaves out the harness's | [Test files run in parallel](#test-files-run-in-parallel) |
 | `test/vitest-workers` | `--maxWorkers`, `--minWorkers` or `--no-file-parallelism` passed to Vitest, or its config without `maxWorkers: testConcurrency()` or with `fileParallelism: false` | [Test files run in parallel](#test-files-run-in-parallel) |
 | `test/script-files` | a script that gives `jskit test` the files node's default pattern selects anyway (`jskit test --databases tests/**/*.test.js`), so `npm test -- <file>` runs every file and that one; drop them, as `jskit test` finds those files itself. While a `tests/` file named as a test ends in no `.test.js` (`x.integration.js`), which `jskit test` given no files refuses, the finding names it to rename first (a database test: `<name>.integration.test.js`). A script that runs some of them (`tests/server/*.test.js`) or files the pattern leaves out (`tests/bench/*.bench.js`) names them for a reason and is not reported | [Test files run in parallel](#test-files-run-in-parallel) |
+| `test/log-level` | an app's `server/lib/loggerOptions.js` that does not read `LOG_LEVEL`, so its `buildLoggerOptions()` takes no level from it and a test server logs every request at info; give its options `level: String(runtimeEnv.LOG_LEVEL \|\| "").trim() \|\| "info"` and pass it `server.js`'s `runtimeEnv` (`jskit test` and the browser test servers set `LOG_LEVEL=warn`) | [Each run takes the time its work needs](test-pass.md#each-run-takes-the-time-its-work-needs) |
 
 The rules see shapes, not intent. Feature files, owned state beyond
 registries, shutdown, loggers, shared action fields, strict inputs, the action

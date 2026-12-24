@@ -11,6 +11,8 @@ test("test:sqlite runs the package test files whose data tests take the run's Kn
     "packages/resource-runtime/test/lockPolicy.test.js",
     "packages/resource-runtime/test/lockWhereOrder.test.js",
     "packages/resource-runtime/test/policyTransaction.test.js",
+    // Its call's first argument has parentheses of its own: `{ after: (cleanup) => cleanups.push(cleanup) }`.
+    "packages/resource-runtime/test/transactionChecks.test.js",
     "packages/crud-core/test/crudOnHandles.test.js"
   ]) {
     assert.ok(files.includes(file), file);

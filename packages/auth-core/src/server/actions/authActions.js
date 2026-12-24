@@ -44,7 +44,8 @@ const authLogoutOutput = deepFreeze({
 
 /**
  * Refuses a registration confirmation without the fields of one of its two shapes: a link's code (`token`) needs the
- * registration's password; a 6-digit `code` needs the email and the pending-registration handle.
+ * registration's password; the 8-character `code` (confirmationCode.js) needs the email and the pending-registration
+ * handle.
  * @param {{ token?: string, password?: string, email?: string, pendingRegistration?: string, code?: string }} input
  */
 function checkRegisterConfirmInput(input) {

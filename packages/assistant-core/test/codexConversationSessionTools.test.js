@@ -1805,7 +1805,7 @@ async function completedCodexWireFixture(t, value, options = {}) {
   const context = { actor: { id: "owner" }, surface: "app", permissions: ["numbers.read"] };
   const f = await fixture(t, { ...options, actions, context, structuredResponse: value,
     configuration: { ...configuration, outputSchema: options.outputSchema || completedCodexWireSchema },
-    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670455, ...options.limits } });
+    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670605, ...options.limits } });
   await f.first.close();
   let runtime, conversation;
   async function reopen() {

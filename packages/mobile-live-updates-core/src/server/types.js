@@ -9,6 +9,7 @@
  * @typedef {object} BundleStorage
  * @property {(key: string, value: Uint8Array) => Promise<void>} setItemRaw
  * @property {(key: string) => Promise<Uint8Array | null>} getItemRaw
+ * @property {(key: string) => Promise<void>} removeItem
  */
 
 /** @typedef {ReturnType<typeof import("./liveUpdates.js").createLiveUpdates>} LiveUpdates */

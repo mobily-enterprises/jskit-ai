@@ -18,7 +18,7 @@ function createAvailabilityEngineActions({ availabilityEngine }) {
       id: ACTION_GET_AVAILABILITY_STATUS,
       input: emptyInputValidator,
       output: null,
-      execute: (input) => availabilityEngine.getStatus(input)
+      execute: (input, context) => availabilityEngine.getStatus(input, { context })
     })
   ]);
 }

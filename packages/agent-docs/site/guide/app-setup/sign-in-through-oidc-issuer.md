@@ -25,7 +25,7 @@ Replace the local provider; an app has exactly one `auth.service` provider.
 
 ```bash
 npm uninstall @jskit-ai/auth-provider-local-core
-npm install @jskit-ai/auth-provider-oidc-core @jskit-ai/auth-web
+npx jskit add @jskit-ai/auth-provider-oidc-core @jskit-ai/auth-web
 npm run db:migrate
 ```
 

@@ -134,3 +134,24 @@ test("generation repairs stale outputs before deciding versions, without creatin
   assert.equal((await fixtureVersions(f))[f.packages[catalog].name], "1.0.0");
   assert.equal((await f.calls()).some(call => call.args[0] === "install"), false);
 });
+
+// Entries of published releases piled up under "## Unreleased" (auth-core at 0.2.79 had only Unreleased and 0.2.0), so
+// a reversed change read as current beside its replacement: preparation closes the section of each package it releases.
+test("preparation closes each released package's CHANGELOG Unreleased entries as its new version, and again changes nothing", async t => {
+  const f = await publicationFixture(t, "jskit");
+  const [a, b] = f.packages;
+  await writeFile(path.join(a.dir, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n\n- The value is 2.\n\n## 1.0.0 - 2026-01-01\n\n- First.\n");
+  await writeFile(path.join(b.dir, "CHANGELOG.md"), "# Changelog\n\n## Unreleased\n");
+  await publishFixtureBaseline(f);
+  await writeFile(path.join(a.dir, "index.js"), "export const value = 2;\n");
+  const result = f.run(["prepare"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(await fixtureVersions(f), { "@jskit-ai/a": "1.0.1", "@jskit-ai/b": "1.0.1" });
+  assert.match(await readFile(path.join(a.dir, "CHANGELOG.md"), "utf8"),
+    /^# Changelog\n\n## Unreleased\n\n## 1\.0\.1 - \d{4}-\d{2}-\d{2}\n\n- The value is 2\.\n\n## 1\.0\.0 - 2026-01-01\n\n- First\.\n$/u);
+  assert.equal(await readFile(path.join(b.dir, "CHANGELOG.md"), "utf8"), "# Changelog\n\n## Unreleased\n", "an empty section stays open");
+  const after = await snapshotFiles(f.repo);
+  const repeat = f.run(["prepare"]);
+  assert.equal(repeat.status, 0, repeat.stderr);
+  assert.deepEqual(await snapshotFiles(f.repo), after);
+});

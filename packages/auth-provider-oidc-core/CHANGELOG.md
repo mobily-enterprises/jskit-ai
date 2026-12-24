@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- An absolute `returnTo` is kept only on the app's own address (the request's origin, or `APP_PUBLIC_URL`), as the local and Supabase providers keep it; any other site's address still falls back to `/`. Before, every absolute `returnTo` fell back to `/`.
+- **Breaking for apps without `APP_PUBLIC_URL`:** in staging and production an app with `AUTH_OIDC_REGISTRATION_TOKEN` signs in only at `APP_PUBLIC_URL`; without it, sign-in refuses with `auth.oidc.request.publicUrlRequired` ("Set APP_PUBLIC_URL ...") instead of registering a new issuer client for every Host header a request names. Set `APP_PUBLIC_URL`. A static client (`AUTH_OIDC_CLIENT_ID`) is unchanged.
+- Each new app session deletes the expired and revoked rows of `auth_oidc_sessions`; revoking a session now also sets its `expires_at` to the revocation time.
+- `adopt-oidc` reads and moves accounts 500 ids per query instead of one query per id, and counts an id the export lists twice once.
+
 - `getRegistrationStatus` and `inspectRegistrationConfirmation` answer `AUTH_OPERATION_UNSUPPORTED`, as registration confirmation does.
 
 - Two servers of an app that meet an address's first sign-in at once may each register a client at the issuer; the client stored first is the one both use, and the other server now deletes its own registration at the issuer (RFC 7592, `DELETE` on its `registration_client_uri` with its registration access token) instead of leaving it there unused, such as a second app waiting for the hub owner's approval. A failed delete is logged as a warning; sign-in goes on with the stored client.

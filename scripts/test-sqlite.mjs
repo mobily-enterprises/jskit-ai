@@ -15,8 +15,9 @@ const ROOT_DIR = fileURLToPath(new URL("..", import.meta.url));
 const JSKIT_CLI = path.join(ROOT_DIR, "tooling", "jskit-catalog", "scripts", "jskit.mjs");
 // The files a dialect of its own runs, or a browser.
 const OTHER_RUNS = /\.(?:mysql|postgres|browser)\.test\.js$/u;
-// A data test that takes its Knex for the run's own DB_CLIENT.
-const RUN_KNEX = /createPackageTestKnex\([^)]*environment: process\.env/u;
+// A data test that takes its Knex for the run's own DB_CLIENT: `environment: process.env` in the same statement as the
+// call, whose first argument may hold parentheses of its own (`{ after: (cleanup) => cleanups.push(cleanup) }`).
+const RUN_KNEX = /createPackageTestKnex\([^;]*?environment:\s*process\.env\b/u;
 
 /** The packages' test files (`packages/<name>/test/*.test.js`) that keep(fileName, file) keeps, relative to the repository, sorted. */
 function packageTestFiles(keep, rootDir = ROOT_DIR) {

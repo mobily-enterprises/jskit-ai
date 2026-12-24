@@ -487,7 +487,8 @@ use its default slot for application-owned avatar and voice preferences. The
 slot receives `{ voice }`; saved identity, scope, permissions and defaults remain
 the application's responsibility. With no slot, opening connects the existing
 voice object and lists installed voices, without recording. `compact` gives the
-cog the same small visual circle and 48-pixel target as the avatar voice tools.
+cog the same 32-pixel visual circle and the 40-pixel-wide, 44-pixel-tall target
+as the avatar voice tools; without it the cog keeps a 48-pixel target.
 Use `VoiceConversationControls`'s `settings-control` slot to put it after the
 microphone and speaker controls. A custom conversation body owns placement of
 its extracted settings menu.

@@ -95,3 +95,11 @@ test("a completed load's signal cannot cancel the warm worker used by an indepen
   assert.equal(worker.running, true, "the detached load signal cannot kill a later owner's native work");
   assert.equal((await worker.synthesize("Keep reusing the warm worker.")).cancelled, false);
 });
+
+test("a synthesis past the request timeout fails and ends its worker process", { timeout: 10_000 }, async t => {
+  const worker = await createSynthesisProcess({ standInSynthesisMs: 5_000 }, { workerUrl, requestTimeoutMs: 200 });
+  t.after(() => worker.close());
+  await assert.rejects(worker.synthesize("Too slow."), /Speech worker timed out/u);
+  assert.equal(worker.running, false);
+  assert.throws(() => process.kill(worker.pid, 0), { code: "ESRCH" }, "the timed-out worker process is gone");
+});

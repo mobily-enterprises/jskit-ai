@@ -2,8 +2,9 @@
 import ShellSectionTabLinkItem from "@jskit-ai/shell-web/client/components/ShellSectionTabLinkItem";
 
 const props = defineProps({
+  // A message key, { key, fallback } or plain text, as the shell link takes.
   label: {
-    type: String,
+    type: [String, Object],
     default: ""
   },
   to: {

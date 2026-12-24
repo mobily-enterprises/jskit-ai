@@ -11,6 +11,20 @@ import { adoptOidcAccounts, exportLocalAccounts } from "../src/server/lib/localA
 
 const execFileAsync = promisify(execFile);
 
+// The tables the commands read and write belong to users-core (users) and auth-provider-local-db-core
+// (auth_local_users): the tests run those packages' own migrations, as an app's db:migrate does, so a column either
+// owner renames or a constraint it adds reaches these tests.
+const OWNER_MIGRATION_DIRECTORIES = Object.freeze(["users-core", "auth-provider-local-db-core"]
+  .map((owner) => path.resolve(import.meta.dirname, "..", "..", owner, "migrations")));
+
+async function migrateOwners(knex) {
+  await knex.migrate.latest({ directory: [...OWNER_MIGRATION_DIRECTORIES], loadExtensions: [".cjs"], sortDirsSeparately: true });
+}
+
+function usersRow(authProvider, sid, email, displayName) {
+  return { auth_provider: authProvider, auth_provider_user_sid: sid, email, username: `${authProvider}-${sid}`, display_name: displayName };
+}
+
 async function fixtureApp(t) {
   const dir = await mkdtemp(path.join(tmpdir(), "jskit-oidc-accounts-"));
   const knex = createKnex({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
@@ -18,27 +32,7 @@ async function fixtureApp(t) {
     await knex.destroy();
     await rm(dir, { recursive: true, force: true });
   });
-  // The columns auth-provider-local-db-core keeps for each local account.
-  await knex.schema.createTable("auth_local_users", (table) => {
-    table.string("id", 80).primary();
-    table.string("email", 320).notNullable().unique();
-    table.string("display_name", 160).notNullable();
-    table.string("password_algorithm", 64).notNullable();
-    table.string("password_version", 32).notNullable();
-    table.string("password_salt", 256).notNullable();
-    table.string("password_hash", 512).notNullable();
-    table.boolean("disabled").notNullable().defaultTo(false);
-    table.timestamp("created_at").notNullable();
-    table.timestamp("updated_at").notNullable();
-  });
-  await knex.schema.createTable("users", (table) => {
-    table.increments("id").primary();
-    table.string("auth_provider").notNullable();
-    table.string("auth_provider_user_sid").notNullable();
-    table.string("email").notNullable();
-    table.string("display_name").notNullable();
-    table.unique(["auth_provider", "auth_provider_user_sid"]);
-  });
+  await migrateOwners(knex);
   const now = new Date();
   const accounts = [
     { id: "usr_ada", email: "ada@example.test", name: "Ada", password: "correct horse battery", disabled: false },
@@ -58,7 +52,7 @@ async function fixtureApp(t) {
       created_at: now,
       updated_at: now
     });
-    await knex("users").insert({ auth_provider: "local", auth_provider_user_sid: account.id, email: account.email, display_name: account.name });
+    await knex("users").insert(usersRow("local", account.id, account.email, account.name));
   }
   return { dir, knex, accounts };
 }
@@ -103,9 +97,25 @@ test("adopt leaves an account alone when the app already has an oidc row for it"
   const { dir, knex } = await fixtureApp(t);
   const file = path.join(dir, "accounts.jsonl");
   await exportLocalAccounts({ knex, out: file });
-  await knex("users").insert({ auth_provider: "oidc", auth_provider_user_sid: "usr_ada", email: "ada+hub@example.test", display_name: "Ada" });
+  await knex("users").insert(usersRow("oidc", "usr_ada", "ada+hub@example.test", "Ada"));
   assert.deepEqual(await adoptOidcAccounts({ knex, file, apply: true }), { adopt: 1, alreadyAdopted: 0, notFound: 0, conflicts: 1 });
   assert.equal((await knex("users").where({ auth_provider_user_sid: "usr_ada", auth_provider: "local" }).first()).email, "ada@example.test");
+});
+
+test("adopt reads and moves thousands of accounts in a bounded number of queries", async (t) => {
+  const { dir, knex } = await fixtureApp(t);
+  const file = path.join(dir, "accounts.jsonl");
+  await exportLocalAccounts({ knex, out: file });
+  const gone = Array.from({ length: 2998 }, (_, index) => `${JSON.stringify({ id: `usr_gone_${index}` })}\n`).join("");
+  await writeFile(file, `${await readFile(file, "utf8")}${gone}`);
+  let queries = 0;
+  const count = () => { queries += 1; };
+  knex.on("query", count);
+  t.after(() => knex.off("query", count));
+
+  assert.deepEqual(await adoptOidcAccounts({ knex, file, apply: true }), { adopt: 2, alreadyAdopted: 0, notFound: 2998, conflicts: 0 });
+  assert.ok(queries <= 20, `${queries} queries for 3000 accounts`);
+  assert.deepEqual(await knex("users").orderBy("id").pluck("auth_provider"), ["oidc", "oidc"]);
 });
 
 test("the command reads the app's knexfile and prints only counts", async (t) => {
@@ -115,18 +125,13 @@ test("the command reads the app's knexfile and prints only counts", async (t) =>
   await writeFile(path.join(dir, "knexfile.js"),
     `export default ${JSON.stringify({ client: "better-sqlite3", connection: { filename: database }, useNullAsDefault: true })};\n`);
   const knex = createKnex({ client: "better-sqlite3", connection: { filename: database }, useNullAsDefault: true });
-  await knex.schema.createTable("auth_local_users", (table) => {
-    for (const column of ["id", "email", "display_name", "password_algorithm", "password_version", "password_salt", "password_hash"]) table.string(column);
-    table.boolean("disabled");
-  });
-  await knex.schema.createTable("users", (table) => {
-    table.increments("id");
-    for (const column of ["auth_provider", "auth_provider_user_sid", "email", "display_name"]) table.string(column);
-  });
+  await migrateOwners(knex);
   const password = await hashPassword("correct horse battery");
+  const stamp = new Date();
   await knex("auth_local_users").insert({ id: "usr_ada", email: "ada@example.test", display_name: "Ada", disabled: false,
-    password_algorithm: password.algorithm, password_version: password.version, password_salt: password.salt, password_hash: password.hash });
-  await knex("users").insert({ auth_provider: "local", auth_provider_user_sid: "usr_ada", email: "ada@example.test", display_name: "Ada" });
+    password_algorithm: password.algorithm, password_version: password.version, password_salt: password.salt, password_hash: password.hash,
+    created_at: stamp, updated_at: stamp });
+  await knex("users").insert(usersRow("local", "usr_ada", "ada@example.test", "Ada"));
   await knex.destroy();
 
   const bin = path.resolve(import.meta.dirname, "../bin/jskit-oidc-sign-in.js");

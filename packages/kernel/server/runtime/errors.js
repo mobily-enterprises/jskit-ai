@@ -82,10 +82,11 @@ function isDriverError(error) {
     /^(ER_|SQLITE_)/u.test(code) || (typeof error.severity === "string" && typeof error.routine === "string");
 }
 
-function findDatabaseError(error) {
+// The first database driver's error in the error's cause chain. An AppError is an answer the code chose for a client,
+// such as a ConflictError for a duplicate key, whatever it wraps, so the walk stops there unless pastAppErrors.
+function findDatabaseError(error, { pastAppErrors = false } = {}) {
   const seen = new Set();
-  // An AppError is an answer the code chose for a client, such as a ConflictError for a duplicate key, whatever it wraps.
-  while (error && typeof error === "object" && !seen.has(error) && !(error instanceof AppError)) {
+  while (error && typeof error === "object" && !seen.has(error) && (pastAppErrors || !(error instanceof AppError))) {
     seen.add(error);
     if (isDriverError(error)) {
       return error;
@@ -117,13 +118,14 @@ function stackFrames(error) {
  * An error as a log line may hold it: its type, code, message and code locations, and its causes the same way. A
  * database error, and every error wrapping one (json-rest-api's RestApiWriteError copies its message), is logged by
  * its facts and code locations only, never a message: the driver's message, Knex's statement before it and the
- * detail carry the row's values (a duplicate key's email address). Any other message has its email addresses,
- * bearer tokens and long tokens replaced with [removed].
+ * detail carry the row's values (a duplicate key's email address). That holds below an AppError too, whose own
+ * message, which the code chose, is still logged. Any other message has its email addresses, bearer tokens and long
+ * tokens replaced with [removed].
  * @param {any} error
  * @returns {Record<string, unknown> | undefined}
  */
 export function loggableError(error) {
-  const valuesHidden = Boolean(findDatabaseError(error));
+  const valuesHidden = Boolean(findDatabaseError(error, { pastAppErrors: true }));
   const seen = new Set();
   const describe = (current, depth) => {
     if (!current || typeof current !== "object" || seen.has(current) || depth > LOGGED_CAUSES) {
@@ -139,7 +141,7 @@ export function loggableError(error) {
       if (current.code !== undefined) {
         logged.code = current.code;
       }
-      if (!valuesHidden) {
+      if (!valuesHidden || current instanceof AppError) {
         logged.message = scrubLoggedText(current.message ?? "");
       }
     }

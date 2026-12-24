@@ -7,6 +7,7 @@ const { t } = useJskitText();
 const {
   selectingWorkspaceSlug,
   inviteAction,
+  isRespondingToAnyInvite,
   createWorkspaceModel,
   workspaceItems,
   pendingInvites,
@@ -166,7 +167,7 @@ function isRespondingToInvite(invite, decision) {
                           <v-btn
                             variant="text"
                             color="error"
-                            :disabled="isRespondingToInvite(invite, 'refuse')"
+                            :disabled="isRespondingToAnyInvite"
                             @click="refuseInvite(invite)"
                           >
                             {{ t(isRespondingToInvite(invite, "refuse") ? "jskit.workspaces.common.refusing" : "jskit.workspaces.common.refuse") }}
@@ -174,7 +175,7 @@ function isRespondingToInvite(invite, decision) {
                           <v-btn
                             variant="tonal"
                             color="primary"
-                            :disabled="isRespondingToInvite(invite, 'accept')"
+                            :disabled="isRespondingToAnyInvite"
                             @click="acceptInvite(invite)"
                           >
                             {{ t(isRespondingToInvite(invite, "accept") ? "jskit.workspaces.common.joining" : "jskit.workspaces.common.join") }}

@@ -44,10 +44,10 @@ const AUTH_REGISTER_CONFIRM_MESSAGES = createCommandMessages({
 
 // A registration's confirmation, which creates the account and signs the person in, in one of two shapes. The code
 // from its link (`token`) with the password the registration was made with: the link proves the email, the password
-// that the registration is the confirming person's own. Or the 6-digit code its email carries (`code`) with the email
-// and the pending-registration handle the register answer gave the browser that registered: the code proves the
-// email, the handle the registration. Which fields a shape needs is the confirm action's checkInput: the schema has
-// no "one of".
+// that the registration is the confirming person's own. Or the 8-character code its email carries (`code`,
+// confirmationCode.js) with the email and the pending-registration handle the register answer gave the browser that
+// registered: the code proves the email, the handle the registration. Which fields a shape needs is the confirm
+// action's checkInput: the schema has no "one of".
 const authRegisterConfirmBodyValidator = deepFreeze({
   schema: createSchema({
     token: { ...authRecoveryTokenValidator, required: false },

@@ -122,6 +122,7 @@ Local functions
 
 ### `src/server/listFilterJsonRest.js`
 Exports
+- `buildCustomFilterApplyContext(filter, value)`
 - `normalizeColumnsMap(columns = {})`
 - `createCrudListFilterJsonRestSearchSchema(runtime = {}, { columns = {}, apply = {} } = {})`
 - `createCrudListFilterJsonRest(runtime, { columns = {}, apply = {} } = {})`

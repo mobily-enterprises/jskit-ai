@@ -27,10 +27,13 @@ const slotResource = defineTableResource({
 
 /**
  * A lettered copy of TEST_DB_NAME the test claims (createPackageTestKnex() on MySQL), with one slots table, dropped
- * after the test. Every connection runs with MariaDB's innodb_snapshot_isolation set to `snapshotIsolation` (default
- * off). A server without the setting (MySQL, older MariaDB) behaves as off, so asking it for on answers null.
+ * after the test; a run without TEST_DB_NAME fails with TestDatabaseMissingError first. Every connection runs with
+ * MariaDB's innodb_snapshot_isolation set to `snapshotIsolation` (default off). A server without the setting (MySQL,
+ * older MariaDB) behaves as off, so asking it for on answers null.
  */
 async function ownDatabase(context, { snapshotIsolation = false } = {}) {
+  // Before the admin connection, so a run without the database settings fails naming them, not with ECONNREFUSED.
+  requireTestDatabase(process.env);
   const server = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 3306, user: process.env.DB_USER, password: process.env.DB_PASSWORD };
   const admin = knexLib({ client: "mysql2", connection: server, pool: { min: 0, max: 1 } });
   let variables;
@@ -124,17 +127,14 @@ async function takeTwice(t, options) {
 }
 
 test("of two concurrent patchWhere calls whose filters both matched one row, exactly one writes it", async (t) => {
-  requireTestDatabase(process.env);
   await takeTwice(t);
 });
 
 test("with innodb_snapshot_isolation on, the waiting patchWhere fails as changed since its read and runs again, leaving the row out", async (t) => {
-  requireTestDatabase(process.env);
   await takeTwice(t, { snapshotIsolation: true });
 });
 
 test("a deleteWhere whose filter matched a row a concurrent patchWhere changed leaves it in place", async (t) => {
-  requireTestDatabase(process.env);
   const { knex, slots } = await ownDatabase(t);
   const [id] = await slots.createMany([{ status: "open" }], { context: WORKSPACE, returning: "ids" });
   const outcomes = await raceOnLockedRow(knex, id, [

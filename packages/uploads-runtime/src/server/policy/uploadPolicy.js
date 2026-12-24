@@ -83,8 +83,10 @@ function validateUploadMimeType(
   } = {}
 ) {
   const normalizedMimeType = normalizeMimeType(mimeType);
-  const resolvedPolicy = normalizeUploadPolicy(policy);
-  if (resolvedPolicy.allowedMimeTypes.length > 0 && !resolvedPolicy.allowedMimeTypes.includes(normalizedMimeType)) {
+  // A policy that names no allowedMimeTypes keeps the default image types, as the client's upload runtime does:
+  // an empty allow-list never means every type.
+  const resolvedPolicy = normalizeUploadPolicy(policy, DEFAULT_IMAGE_UPLOAD_POLICY);
+  if (!resolvedPolicy.allowedMimeTypes.includes(normalizedMimeType)) {
     const types = resolvedPolicy.allowedMimeTypes.join(", ");
     throw buildUploadFieldError(fieldName, `${label} must be one of: ${types}.`, {
       code: "uploads.file.typeNotAllowed",

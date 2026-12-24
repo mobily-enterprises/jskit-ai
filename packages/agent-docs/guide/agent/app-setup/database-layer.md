@@ -12,13 +12,13 @@ genuinely chooses a driver at runtime.
 For MySQL or MariaDB:
 
 ```bash
-npm install @jskit-ai/database-runtime @jskit-ai/database-runtime-mysql
+npx jskit add @jskit-ai/database-runtime @jskit-ai/database-runtime-mysql
 ```
 
 For PostgreSQL:
 
 ```bash
-npm install @jskit-ai/database-runtime @jskit-ai/database-runtime-postgres
+npx jskit add @jskit-ai/database-runtime @jskit-ai/database-runtime-postgres
 ```
 
 The application declares `@jskit-ai/database-runtime` itself: each driver takes
@@ -767,7 +767,7 @@ and verify the actual server identity before destructive requests.
 
 A host's browser test target, such as a Vibe64 Outputs target with
 ``- Data: `test` ``, runs `jskit browser-test-server <host> <port> <workers>`:
-`<workers>` servers of the app's own `browserTestConfig()` (1 to 64, else one),
+`<workers>` servers of the app's own `browserTestConfig()` (1 to 64; one when omitted, and any other value stops it with an error),
 worker *i* on `<port>`+*i*, on the production build, each with the database its
 `prepare` module gives that worker (`BROWSER_TEST_DB_NAME` itself for the first
 in the database patterns), its test-only `env` and `APP_ENV=test`, on the host's

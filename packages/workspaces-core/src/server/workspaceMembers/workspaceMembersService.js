@@ -37,11 +37,17 @@ function inviteIdRequiredError() {
   });
 }
 
+function invitationsDisabledError() {
+  return new AppError(403, "Workspace invitations are disabled.", { code: "workspaces.invite.disabled" });
+}
+
 /**
  * @param {object} dependencies
  * @param {import("../types.js").WorkspaceMembershipsRepository} dependencies.workspaceMembershipsRepository
  * @param {import("../types.js").WorkspaceMemberPagesRepository} dependencies.workspaceMemberPagesRepository
  * @param {import("../types.js").WorkspaceInvitesRepository} dependencies.workspaceInvitesRepository
+ * @param {import("../types.js").WorkspaceSettingsRepository} dependencies.workspaceSettingsRepository
+ *   The workspaces' settings, whose invitesEnabled a new invitation needs on.
  * @param {number} dependencies.inviteExpiresInMs
  * @param {import("../types.js").WorkspaceRoleCatalog} dependencies.roleCatalog
  * @param {boolean} dependencies.workspaceInvitationsEnabled
@@ -57,6 +63,7 @@ function createService({
   workspaceMembershipsRepository,
   workspaceMemberPagesRepository,
   workspaceInvitesRepository,
+  workspaceSettingsRepository,
   inviteExpiresInMs,
   roleCatalog,
   workspaceInvitationsEnabled,
@@ -74,7 +81,15 @@ function createService({
     if (workspaceInvitationsEnabled) {
       return;
     }
-    throw new AppError(403, "Workspace invitations are disabled.", { code: "workspaces.invite.disabled" });
+    throw invitationsDisabledError();
+  }
+
+  // A new invitation needs the app's invitations on and the workspace's own setting (invitesEnabled) too. Invitations
+  // already sent stay as they are: the workspace's invite list still shows and revokes them, and they can be accepted.
+  async function ensureWorkspaceInvitesEnabled(workspace, options) {
+    if (!(await workspaceSettingsRepository.findInvitesEnabled(workspace.id, options))) {
+      throw invitationsDisabledError();
+    }
   }
 
   function withRoleCatalog(payload) {
@@ -325,6 +340,7 @@ function createService({
     const expiresAt = new Date(Date.now() + inviteExpiresInMs).toISOString();
     // The caller's managed transaction: the lock refuses a call outside one.
     await workspaceInvitesRepository.lockWorkspaceForInvitations(workspace.id, options);
+    await ensureWorkspaceInvitesEnabled(workspace, options);
     await workspaceInvitesRepository.expirePendingByWorkspaceIdAndEmail(workspace.id, email, options);
     const createdInvite = await workspaceInvitesRepository.insert(
       {

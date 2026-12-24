@@ -110,7 +110,11 @@ function createSupabaseAccountFlows({ config, clients, sessions, profileMirror, 
       throw new Error("Supabase sign-up did not return a user.");
     }
 
-    const profile = await profileMirror.syncProfileFromSupabaseUser(response.data.user, parsed.email);
+    // With email confirmation on, Supabase answers a sign-up for an email that already has an account with a
+    // stand-in user (a random id and no identities) instead of an error; it is not mirrored into an app profile.
+    const identities = response.data.user.identities;
+    const standInUser = !response.data.session && Array.isArray(identities) && identities.length === 0;
+    const profile = standInUser ? null : await profileMirror.syncProfileFromSupabaseUser(response.data.user, parsed.email);
 
     if (!response.data.session) {
       return {

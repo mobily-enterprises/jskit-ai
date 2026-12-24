@@ -24,7 +24,7 @@ async function localCodex(t) {
   });
   const env = { PATH: process.env.PATH, HOME: path.join(root, "home"), CODEX_HOME: path.join(root, "codex"), FIXTURE_KEY: "local-test" };
   try { await execute("codex", ["--version"], { env }); }
-  catch (error) { if (error.code === "ENOENT") { t.skip("Codex is not installed."); return null; } throw error; }
+  catch (error) { if (error.code === "ENOENT") { t.skip("Codex is not installed, so this optional probe of Codex itself did not run."); return null; } throw error; }
   const requests = [];
   const server = createServer(async (request, response) => {
     let input = "";
@@ -93,6 +93,9 @@ async function localCodex(t) {
 const developerText = request => JSON.stringify(request.input.filter(item => item.role === "developer"));
 const conversationText = request => JSON.stringify(request.input.filter(item => item.role !== "developer"));
 
+// An optional probe of Codex's own behaviour: it drives Codex directly, not JSKIT code, and skips where Codex is not
+// installed. That JSKIT resumes a thread with the conversation's system prompt after a process restart is tested in
+// codexConversationSession.test.js ("Codex shutdown and reopen retain native identity, settings and accepted messages").
 test("Codex's next turn after compacting its context, and its next process start, carry the conversation's system prompt", { timeout: 120_000 }, async (t) => {
   const codex = await localCodex(t);
   if (!codex) return;

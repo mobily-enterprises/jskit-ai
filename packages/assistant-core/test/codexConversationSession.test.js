@@ -1197,7 +1197,9 @@ test("Codex shutdown and reopen retain native identity, settings and accepted me
   assert.equal((await reopened.send(input)).duplicate, true);
   await reopened.send({ messageId: "restart", text: "Continue" });
   assert.equal((await reopened.wait()).conversationLog.length, 2);
-  assert.equal((await f.trace()).find(row => row.method === "thread/resume").params.threadId, binding.threadId);
+  const resumed = (await f.trace()).find(row => row.method === "thread/resume");
+  assert.equal(resumed.params.threadId, binding.threadId);
+  assert.equal(resumed.params.developerInstructions, configuration.systemPrompt, "The new process resumes with the conversation's system prompt");
   // The production owner stops the service when its last consumer closes.
   // Reopening starts a service, while retaining the same native history.
   assert.equal((await f.trace()).filter(row => row.args).length, 2);

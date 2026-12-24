@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import Fastify from "fastify";
 
 import {
+  registerSurfaceRequestConstraint,
   resolveRuntimeProfileFromSurface,
   shouldServePathForSurface
 } from "./surfaceRuntime.js";
@@ -133,4 +135,41 @@ test("resolveRuntimeProfileFromSurface uses runtime default surface when default
     }),
     "home"
   );
+});
+
+test("registerSurfaceRequestConstraint answers 404 for a path another surface serves, and passes the rest on", async (context) => {
+  const fastify = Fastify();
+  context.after(() => fastify.close());
+  registerSurfaceRequestConstraint({
+    fastify,
+    surfaceRuntime: createFakeSurfaceRuntime(),
+    serverSurface: "admin",
+    globalUiPaths: ["/console/help"]
+  });
+  fastify.get("/*", async (request) => ({ served: request.url }));
+
+  for (const url of ["/admin/users?x=1", "/api/health", "/console/help/topics"]) {
+    const response = await fastify.inject({ method: "GET", url });
+    assert.equal(response.statusCode, 200, url);
+    assert.deepEqual(response.json(), { served: url });
+  }
+
+  const refused = await fastify.inject({ method: "GET", url: "/console/x?tab=1" });
+  assert.equal(refused.statusCode, 404);
+  assert.match(refused.headers["content-type"], /^application\/json/u);
+  assert.deepEqual(refused.json(), {
+    ok: false,
+    error: "Path /console/x is not served by admin surface server.",
+    code: "kernel.surface.pathNotServed",
+    params: { path: "/console/x", surface: "admin" }
+  });
+});
+
+test("registerSurfaceRequestConstraint refuses anything but a Fastify instance", () => {
+  for (const fastify of [undefined, {}, { route() {} }]) {
+    assert.throws(
+      () => registerSurfaceRequestConstraint({ fastify, surfaceRuntime: createFakeSurfaceRuntime(), serverSurface: "admin" }),
+      { name: "TypeError", message: "registerSurfaceRequestConstraint requires a Fastify instance." }
+    );
+  }
 });

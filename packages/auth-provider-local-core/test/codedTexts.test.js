@@ -38,6 +38,20 @@ async function createService(t, env = {}) {
   });
 }
 
+test("a password over 128 characters is refused as too long, naming the maximum; 128 characters is accepted", async (t) => {
+  const service = await createService(t);
+  await assert.rejects(() => service.register({ email: "ada@example.com", password: "a".repeat(129) }), (error) => {
+    assertCoded(error, "auth.local.password.tooLong");
+    assert.equal(error.message, "Password must be at most 128 characters.");
+    assert.deepEqual(error.details.fieldErrorCodes, { password: { code: "auth.local.password.tooLong", params: { max: 128 } } });
+    return true;
+  });
+  const { session } = await service.register({ email: "ada@example.com", password: "a".repeat(128) });
+  const request = { headers: {}, cookies: sessionCookies(session) };
+  await assert.rejects(() => service.changePassword(request, { currentPassword: "a".repeat(128), newPassword: "b".repeat(129) }),
+    (error) => assertCoded(error, "auth.local.password.tooLong"));
+});
+
 test("local auth errors carry codes whose English is the thrown message", async (t) => {
   const service = await createService(t);
   await assert.rejects(() => service.register({ email: "nope", password: "long enough" }),

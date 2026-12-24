@@ -14,6 +14,17 @@ addPlacement({
   componentToken: "mobile.web.update-required"
 });
 
+// The "Updating…" screen. It renders nothing until the server refuses this app's screens as too old (426 naming its
+// bundle); then it covers the app while the current bundle downloads and starts.
+addPlacement({
+  id: "mobile.updating",
+  target: "shell.status",
+  kind: "component",
+  surfaces: ["*"],
+  order: 1001,
+  componentToken: "mobile.web.updating"
+});
+
 export default function getPlacements() {
   return registry.build();
 }

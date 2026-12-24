@@ -27,6 +27,16 @@ test("leaked markup is spotted and taken out of what people see", () => {
   }
 });
 
+// Each of DeepSeek's tokens is judged on its own line: the junk after a second one goes too, not
+// only the first one's.
+test("the foreign-script junk after every leaked token is taken out, not only the first one's", () => {
+  const shown = withoutMarkup("Hi.\n<｜a｜> ab 中文\n<｜b｜>中\nBye.");
+  // The two lines go; the gap they leave closes to one blank line, as for a single token.
+  assert.equal(shown, "Hi.\n\nBye.");
+  assert.ok(!/[㐀-鿿]/u.test(shown), shown);
+  assert.ok(!LEAKED_MARKUP.test(shown), shown);
+});
+
 // A reply that ends by announcing its next step and stops is sent back once to finish; a finished
 // reply, an offer or a question is left alone.
 test("replies that stop at 'let me…' are caught; finished ones aren't", () => {

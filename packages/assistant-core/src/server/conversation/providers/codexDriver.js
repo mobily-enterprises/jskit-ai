@@ -16,6 +16,7 @@ import { createInertCodexConversationBinding } from "../runtimeStateUpgrade.js";
 import { createCodexDriverConnection } from "./codexDriverConnection.js";
 import { createCodexDriverTurns, goalValue } from "./codexDriverTurns.js";
 import { conversationStop } from "../conversationRefusals.js";
+import { applicationMessageTurn, submittedConversationTurn } from "../codexConversationStore.js";
 
 /**
  * The mutable state of one open driver conversation, shared by its connection and its turns.
@@ -363,15 +364,11 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
         if (identity?.threadId && identity.turnId && state.engine === "codex" &&
             state.binding.threadId === identity.threadId && run?.providerThreadId === identity.threadId &&
             run.providerTurnId === identity.turnId && run.outerTurnId) {
-          for (const turnId of (await transaction.listTurnIds()).reverse()) {
-            const turn = await transaction.readTurn(turnId);
-            if (turn?.system?.messageId !== run.outerTurnId) continue;
-            if (turn.system.origin === "application" && !turn.system.goal && isCompletedEnvelopeTurn(turn) &&
-                turn.metadata.runtime.engine === "codex" && turn.metadata.runtime.segmentId === state.segmentId &&
-                turn.metadata.runtime.nativeTurnId === identity.turnId) {
-              return nativeStore[name](id, input);
-            }
-            break;
+          const turn = await applicationMessageTurn(transaction, run.outerTurnId);
+          if (turn && turn.system.origin === "application" && !turn.system.goal && isCompletedEnvelopeTurn(turn) &&
+              turn.metadata.runtime.engine === "codex" && turn.metadata.runtime.segmentId === state.segmentId &&
+              turn.metadata.runtime.nativeTurnId === identity.turnId) {
+            return nativeStore[name](id, input);
           }
         }
         throw codexOutputTooLarge();
@@ -598,8 +595,14 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
         if (!acceptedTurn) return { accepted: false };
         const stored = await runtime.getSession(sessionId);
         const tracked = codexAppServerTurnState(stored);
-        const before = await runtime.store.readConversationLog(sessionId);
-        const request = JSON.parse(await runtime.store.readMetadataValue(sessionId, "assistant_delivery")).engines.codex.pending;
+        // Whether recovery wrote anything: the transcript's revision where the store keeps one, else its whole log.
+        // readable-check: allow method-probe - optional operation: a host's bound store may keep no transcript revision
+        const revision = typeof runtime.store.readConversationRevision === "function"
+          ? () => runtime.store.readConversationRevision(sessionId) : async () => undefined;
+        const before = await revision();
+        const beforeLog = before === undefined ? JSON.stringify(await runtime.store.readConversationLog(sessionId)) : "";
+        // A store with no saved delivery metadata has no pending request to write.
+        const request = JSON.parse(await runtime.store.readMetadataValue(sessionId, "assistant_delivery") || "null")?.engines?.codex?.pending;
         if (request?.messageId === messageId) await owner.writeDeliveredUserMessage(runtime, sessionId,
           request.displayMessage, messageId, request.turnMetadata, request.displayAttachments,
           { threadId: session.binding.threadId, turnId: acceptedTurn?.id || "" }, request.data);
@@ -619,10 +622,11 @@ export function createCodexConversationDriver({ connections, host = {}, limits =
           }
           await owner.notificationQueue.drain(sessionId);
         }
-        const after = await runtime.store.readConversationLog(sessionId);
-        const row = after.find(turn => (turn.user || turn.system)?.messageId === messageId);
+        const row = await submittedConversationTurn(runtime.store, sessionId, messageId);
+        const recovered = before === undefined
+          ? beforeLog !== JSON.stringify(await runtime.store.readConversationLog(sessionId)) : before !== await revision();
         const latest = codexAppServerTurnState(await runtime.getSession(sessionId));
-        return { accepted: true, conversationTurn: row, recovered: JSON.stringify(before) !== JSON.stringify(after),
+        return { accepted: true, conversationTurn: row, recovered,
           nativeTurnId: acceptedTurn?.id || latest.turnId, status: latest.active ? "interrupted" : latest.status,
           ...(recoveryLimitation ? { recoveryLimitation } : {}) };
       },

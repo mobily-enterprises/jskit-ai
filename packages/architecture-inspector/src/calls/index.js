@@ -35,8 +35,10 @@ function rangeOf(sourceFile, node) {
 // resolved calls and call sites, transport operation uses, named action entry
 // points and entry operation controllers. `reuse` holds
 // earlier call records of files whose own and directly imported sources are
-// unchanged; they are kept unless a target no longer exists or the sites
-// other files' arguments resolve in them have changed.
+// unchanged; they are kept unless a target no longer exists, or the sites
+// other files' arguments resolve in them, or what their member calls resolve
+// to, have changed. Cached calls are named by their index in the file's call
+// order, since calls that start together (`a.b().c()`) share a start offset.
 function inspectCalls({
   projectRoot,
   sources,
@@ -129,27 +131,28 @@ function inspectCalls({
   const reusable = new Set([...reuse].filter(([file, cached]) => callsByFile.has(file) &&
     targetsExist(cached.sites) && cached.calls.every((record) => record.targets.every((target) => functionIds.has(target))))
     .map(([file]) => file));
-  // Each file's checker targets per call position, in call order, so argument
+  // Each file's checker targets per call index, in call order, so argument
   // flow into closures that run later sees the same call sites whether a file
   // is reused or resolved. A reused file's checker sites depend only on its own
   // and directly imported sources, so they come from the cache.
   const sitesByFile = new Map();
   const candidatesByFile = new Map();
+  const indexOfCall = new Map();
   for (const [file, calls] of callsByFile) {
+    calls.forEach((call, index) => indexOfCall.set(call, index));
     if (reusable.has(file)) {
       const cached = reuse.get(file);
-      const callAt = new Map(calls.map((call) => [call.getStart(), call]));
-      for (const [position, targets] of cached.sites) {
-        resolver.indexSite(callAt.get(position), targets.map((target) => nodeById.get(target)));
+      for (const [index, targets] of cached.sites) {
+        resolver.indexSite(calls[index], targets.map((target) => nodeById.get(target)));
       }
       sitesByFile.set(file, cached.sites);
-      candidatesByFile.set(file, resolver.boundCandidates(cached.boundCandidates.map((position) => callAt.get(position))));
+      candidatesByFile.set(file, resolver.boundCandidates(cached.boundCandidates.map((index) => calls[index])));
       continue;
     }
     const sites = [];
     resolver.indexCalls(calls).forEach((targets, index) => {
       if (targets.length) {
-        sites.push([calls[index].getStart(), targets.map(functionId)]);
+        sites.push([index, targets.map(functionId)]);
       }
     });
     sitesByFile.set(file, sites);
@@ -160,18 +163,32 @@ function inspectCalls({
   // carries a third element when its targets are a guess.
   const candidates = [...candidatesByFile.values()].flat();
   const boundByFile = new Map([...callsByFile.keys()].map((file) => [file, []]));
-  resolver.indexBoundCalls(candidates).forEach(({ targets, probable }, index) => {
-    const call = candidates[index];
+  resolver.indexBoundCalls(candidates).forEach(({ targets, probable }, position) => {
+    const call = candidates[position];
     const file = fileOf(call);
+    const index = indexOfCall.get(call);
     const ids = targets.map(functionId);
-    if (ids.length && ids.every(Boolean) && !sitesByFile.get(file).some(([position]) => position === call.getStart())) {
-      boundByFile.get(file).push(probable ? [call.getStart(), ids, 1] : [call.getStart(), ids]);
+    if (ids.length && ids.every(Boolean) && !sitesByFile.get(file).some(([site]) => site === index)) {
+      boundByFile.get(file).push(probable ? [index, ids, 1] : [index, ids]);
     }
   });
-  // A reused file keeps its records while its bound sites are the ones they
-  // were resolved with, and while every file its records reach keeps its own.
+  // A member call the checker cannot resolve is decided by injection, by
+  // argument flow from other files and by the whole program's function names,
+  // so every file's such calls are resolved on every run; each keeps the
+  // result its records were made with.
+  const memberResults = new Map();
+  const membersByFile = new Map([...callsByFile].map(([file, calls]) => [file, resolver.memberCandidates(calls).map((call) => {
+    const result = resolver.resolve(call, file);
+    memberResults.set(call, result);
+    const index = indexOfCall.get(call);
+    return result ? [index, result.resolution, result.certainty, result.method, result.targets.map(functionId)] : [index];
+  })]));
+  // A reused file keeps its records while its bound sites and member results
+  // are the ones they were resolved with, and while every file its records
+  // reach keeps its own.
   const sameSites = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-  const reused = new Set([...reusable].filter((file) => sameSites(reuse.get(file).boundSites, boundByFile.get(file))));
+  const reused = new Set([...reusable].filter((file) => sameSites(reuse.get(file).boundSites, boundByFile.get(file)) &&
+    sameSites(reuse.get(file).memberSites, membersByFile.get(file))));
   const changedBound = new Set([...reusable].filter((file) => !reused.has(file)));
   for (let changed = changedBound.size > 0; changed;) {
     changed = false;
@@ -198,8 +215,9 @@ function inspectCalls({
   // What the cache keeps of a file's sites for the next run.
   const fileSites = (file) => ({
     sites: sitesByFile.get(file),
-    boundCandidates: candidatesByFile.get(file).map((call) => call.getStart()),
-    boundSites: boundByFile.get(file)
+    boundCandidates: candidatesByFile.get(file).map((call) => indexOfCall.get(call)),
+    boundSites: boundByFile.get(file),
+    memberSites: membersByFile.get(file)
   });
   const fileRecords = new Map();
   let truncated = false;
@@ -221,7 +239,9 @@ function inspectCalls({
     for (const call of calls) {
       const from = enclosingFunction(call);
       // The call itself, then what it reaches through the functions it passes.
-      const results = from ? [resolver.resolve(call, file), resolver.passedCall(call)].filter(Boolean) : [];
+      const results = from
+        ? [memberResults.has(call) ? memberResults.get(call) : resolver.resolve(call, file), resolver.passedCall(call)].filter(Boolean)
+        : [];
       if (count + results.length > MAX_CALLS_PER_FILE) {
         fileTruncated = true;
         truncated = true;

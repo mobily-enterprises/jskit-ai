@@ -186,3 +186,15 @@ test("runTestPool stops from outside a file whose process never yields past its 
     assert.match(stdout, /^✔ real \(/mu, said);
   });
 });
+
+test("runTestPool refuses a group that holds no test files, as `jskit test` in its directory does, naming it", async () => {
+  await withProject({
+    "a/test/one.test.js": "import test from \"node:test\";\ntest(\"one\", () => {});\n",
+    // A helper outside node's default pattern: b's `jskit test` would run nothing.
+    "b/lib/helper.js": "export const helper = 1;\n"
+  }, async (root) => {
+    const groups = ["a", "b"].map((name) => ({ name, cwd: path.join(root, name), args: [] }));
+    await assert.rejects(runTestPool(groups), /^Error: b: .* holds no test files, so this run would test nothing\./u);
+    assert.equal(existsSync(path.join(root, "a", FILE_TIMES)), false);
+  });
+});

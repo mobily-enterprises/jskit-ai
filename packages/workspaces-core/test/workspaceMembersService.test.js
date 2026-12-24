@@ -11,6 +11,9 @@ import { createWorkspaceInviteUrlBuilder } from "../src/server/workspaceMembers/
 import { renderDefaultWorkspaceInviteEmail } from "../src/server/workspaceMembers/defaultWorkspaceInviteEmail.js";
 import { unconfiguredWorkspaceInviteMailer } from "../src/server/workspaceMembers/unconfiguredWorkspaceInviteMailer.js";
 
+// Settings of a workspace that takes new invitations.
+const invitesOnSettings = { async findInvitesEnabled() { return true; } };
+
 function authorizedOptions(permissions = []) {
   return {
     context: {
@@ -59,6 +62,7 @@ function createFixture() {
 
   const service = createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
     workspaceMemberPagesRepository: {
       async listActivePage(workspaceId, page) {
@@ -144,6 +148,7 @@ test("workspaceMembersService.createInvite uses configured inviteExpiresInMs", a
   let savedInvite;
   const service = createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
     workspaceMemberPagesRepository: {
       async listActivePage() {
@@ -211,6 +216,7 @@ test("workspaceMembersService.createInvite without a provided mailer neither loo
   let savedInvite;
   const service = createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
     workspaceMemberPagesRepository: {
       async listActivePage() {
@@ -267,6 +273,7 @@ test("workspaceMembersService.createInvite sends generated invite URLs through t
   let savedInvite;
   const service = createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
     workspaceMemberPagesRepository: {
       async listActivePage() {
@@ -364,6 +371,7 @@ test("workspaceMembersService.revokeInvite returns the revoked invite id", async
   let revokedInviteId = 0;
   const service = createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
     workspaceMemberPagesRepository: {
       async listActivePage() {
@@ -444,6 +452,7 @@ test("workspaceMembersService rejects invite operations when invitations are dis
     inviteExpiresInMs: 30 * 60 * 1000,
     roleCatalog: createRoleCatalog(),
     workspaceInvitationsEnabled: false,
+    workspaceSettingsRepository: invitesOnSettings,
     inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
     workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
     workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail
@@ -570,6 +579,7 @@ test("workspaceMembersService.removeMember marks membership revoked and returns 
   };
   const service = createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
     workspaceMemberPagesRepository: {
       async listActivePage(workspaceId) {
@@ -653,6 +663,7 @@ test("workspaceMembersService.removeMember rejects removing the owner", async ()
   };
   const service = createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     i18n: createWorkspacesServerI18n(),
     workspaceMembershipsRepository: {
       async withTransaction(options, work) {
@@ -707,6 +718,7 @@ function createMailingService({ accounts = {}, appRoot = "", mailer } = {}) {
   let savedInvite;
   return createService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: invitesOnSettings,
     workspaceMemberPagesRepository: {
       async listActivePage() {
         return { members: [], next: null };

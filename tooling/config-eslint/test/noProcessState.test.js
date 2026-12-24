@@ -48,6 +48,18 @@ new RuleTester().run("jskit/no-process-state", noProcessState, {
       errors: [processState("tokens", "object")]
     },
     {
+      code: "const tokens = {};\nexport function forget(user) { delete tokens[user]; }",
+      errors: [processState("tokens", "object")]
+    },
+    {
+      code: "const seen = new Map();\nexport function drop(id) { seen.delete(id); }",
+      errors: [processState("seen", "Map")]
+    },
+    {
+      code: "const queue = [];\nexport function take() { return queue.splice(0, 1); }",
+      errors: [processState("queue", "array")]
+    },
+    {
       code: "const counts = { total: 0 };\nexport function count() { counts.total++; }",
       errors: [processState("counts", "object")]
     },

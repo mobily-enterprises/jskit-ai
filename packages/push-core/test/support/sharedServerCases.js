@@ -86,4 +86,59 @@ async function proveSlowDownPausesEveryServer(t) {
   assert.deepEqual(reached, ["busy-ada", "grace-phone"], "after the wait, sends reach FCM again");
 }
 
-export { proveConcurrentFailuresBothCount, proveFifthFailureOnEitherServerForgetsTheDevice, proveSlowDownPausesEveryServer };
+/**
+ * Server B reads push_pauses, then server A hears a two-minute wait and writes it, then B hears a ten-second one: the
+ * two-minute end holds.
+ * @param {import("node:test").TestContext} t
+ */
+async function proveShorterPauseNeverShortensALongerOne(t) {
+  const reached = [];
+  let first = null;
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === serviceAccount.token_uri) return answer(200, { access_token: "token", expires_in: 3600 });
+    const { message } = JSON.parse(init.body);
+    reached.push(message.token);
+    if (message.token.startsWith("busy-")) return answer(429, { error: { status: "RESOURCE_EXHAUSTED" } }, { "retry-after": "120" });
+    if (message.token.startsWith("slow-")) {
+      // While this server's send waits for FCM, the other server hears the two-minute wait and writes it.
+      await first.send({ userIds: ["1"], kind: "message", title: "Busy" });
+      return answer(429, { error: { status: "RESOURCE_EXHAUSTED" } }, { "retry-after": "10" });
+    }
+    return answer(200, {});
+  });
+  const servers = await startPushServers(t, { env: PRODUCTION });
+  first = servers.first;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-03T12:00:00Z") });
+  await first.registerDevice({ kind: "fcm", token: "busy-ada" }, as(1));
+  await first.registerDevice({ kind: "fcm", token: "slow-grace" }, as(2));
+  await first.registerDevice({ kind: "fcm", token: "linus-phone" }, as(3));
+
+  await servers.second.send({ userIds: ["2"], kind: "message", title: "Slow" });
+  assert.deepEqual(reached, ["slow-grace", "busy-ada"]);
+
+  t.mock.timers.tick(60_000);
+  await first.send({ userIds: ["3"], kind: "message", title: "After a minute" });
+  assert.deepEqual(reached, ["slow-grace", "busy-ada"], "the two-minute wait holds, though a ten-second one was heard after it");
+}
+
+/**
+ * A person's first settings, saved through both servers at once: both saves answer, and one row is left.
+ * @param {import("node:test").TestContext} t
+ */
+async function proveConcurrentFirstSettingsSavesBothAnswer(t) {
+  const { knex, first, second } = await startPushServers(t, { env: { APP_ENV: "test" } });
+  const saved = await Promise.all([
+    first.updateSettings({ kindsOff: ["mention"], showText: true }, as(1)),
+    second.updateSettings({ kindsOff: ["digest"], showText: false }, as(1))
+  ]);
+  assert.equal(saved.length, 2);
+  assert.equal(Number((await knex("push_settings").count({ count: "*" }))[0].count), 1, "one row a person");
+}
+
+export {
+  proveConcurrentFailuresBothCount,
+  proveConcurrentFirstSettingsSavesBothAnswer,
+  proveFifthFailureOnEitherServerForgetsTheDevice,
+  proveShorterPauseNeverShortensALongerOne,
+  proveSlowDownPausesEveryServer
+};

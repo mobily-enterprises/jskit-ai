@@ -199,6 +199,37 @@ function createService({
     return Number(totals?.granted || 0);
   }
 
+  /**
+   * How many more receipts the rule allows today (UTC), or null without a daily limit.
+   * @param {RewardedRepositoryOptions} repositoryOptions
+   */
+  async function resolveDailyLimitRemaining(rule, gateKey, now, repositoryOptions) {
+    if (rule.dailyLimit == null) {
+      return null;
+    }
+    const todaysCount = await countReceiptsGrantedSince(gateKey, startOfUtcDay(now), repositoryOptions);
+    return Math.max(0, Number(rule.dailyLimit) - todaysCount);
+  }
+
+  /**
+   * The rule's cooldown and daily limit at `now`: `reason` names the one that refuses another receipt
+   * ("cooldown-active" or "daily-limit-reached"), or is null when neither does.
+   * @param {RewardedRepositoryOptions} repositoryOptions
+   */
+  async function evaluateLimits(rule, gateKey, now, repositoryOptions) {
+    // Only a cooldown needs the latest receipt.
+    const latestReceipt = Number(rule.cooldownMinutes || 0) > 0 ? await resolveLatestUnlockReceipt(gateKey, repositoryOptions) : null;
+    const cooldownUntil = latestReceipt ? addMinutes(parseDate(latestReceipt.grantedAt) || now, rule.cooldownMinutes) : null;
+    const dailyLimitRemaining = await resolveDailyLimitRemaining(rule, gateKey, now, repositoryOptions);
+    if (cooldownUntil && cooldownUntil.getTime() > now.getTime()) {
+      return { reason: "cooldown-active", cooldownUntil: cooldownUntil.toISOString(), dailyLimitRemaining };
+    }
+    if (dailyLimitRemaining === 0) {
+      return { reason: "daily-limit-reached", cooldownUntil: null, dailyLimitRemaining };
+    }
+    return { reason: null, cooldownUntil: null, dailyLimitRemaining };
+  }
+
   async function evaluateGate(input, context) {
     requireActor(context, input);
     const workspaceSlug = requireWorkspaceSlug(input);
@@ -260,66 +291,25 @@ function createService({
         providerConfig,
         unlock: activeUnlock,
         cooldownUntil: null,
-        dailyLimitRemaining: rule.dailyLimit
+        dailyLimitRemaining: await resolveDailyLimitRemaining(rule, gateKey, now, { context })
       };
     }
 
-    // Only a cooldown needs the latest receipt.
-    const latestReceipt = Number(rule.cooldownMinutes || 0) > 0 ? await resolveLatestUnlockReceipt(gateKey, { context }) : null;
-    let cooldownUntil = null;
-    if (latestReceipt) {
-      cooldownUntil = addMinutes(parseDate(latestReceipt.grantedAt) || now, rule.cooldownMinutes);
-      if (cooldownUntil.getTime() > now.getTime()) {
-        return {
-          gateKey,
-          workspaceSlug,
-          surface,
-          enabled: true,
-          available: false,
-          blocked: false,
-          reason: "cooldown-active",
-          rule,
-          providerConfig,
-          unlock: null,
-          cooldownUntil: cooldownUntil.toISOString(),
-          dailyLimitRemaining: rule.dailyLimit
-        };
-      }
-    }
-
-    if (rule.dailyLimit != null) {
-      const todaysCount = await countReceiptsGrantedSince(gateKey, startOfUtcDay(now), { context });
-      const remaining = Math.max(0, Number(rule.dailyLimit) - todaysCount);
-      if (remaining < 1) {
-        return {
-          gateKey,
-          workspaceSlug,
-          surface,
-          enabled: true,
-          available: false,
-          blocked: false,
-          reason: "daily-limit-reached",
-          rule,
-          providerConfig,
-          unlock: null,
-          cooldownUntil: null,
-          dailyLimitRemaining: 0
-        };
-      }
-
+    const limits = await evaluateLimits(rule, gateKey, now, { context });
+    if (limits.reason) {
       return {
         gateKey,
         workspaceSlug,
         surface,
         enabled: true,
-        available: true,
-        blocked: true,
-        reason: "reward-required",
+        available: false,
+        blocked: false,
+        reason: limits.reason,
         rule,
         providerConfig,
         unlock: null,
-        cooldownUntil: null,
-        dailyLimitRemaining: remaining
+        cooldownUntil: limits.cooldownUntil,
+        dailyLimitRemaining: limits.dailyLimitRemaining
       };
     }
 
@@ -335,7 +325,7 @@ function createService({
       providerConfig,
       unlock: null,
       cooldownUntil: null,
-      dailyLimitRemaining: null
+      dailyLimitRemaining: limits.dailyLimitRemaining
     };
   }
 
@@ -393,9 +383,7 @@ function createService({
         throw new AppError(403, "Reward grant is not authorized.", { code: "rewarded.session.grantNotAuthorized" });
       }
 
-      if (normalizeText(sessionRecord.status).toLowerCase() === "closed") {
-        throw new AppError(409, "Watch session is already closed.", { code: "rewarded.session.closed" });
-      }
+      // A rewarded watch answers with its receipt even if a close marked it closed afterwards.
       if (sessionRecord.rewardedAt || normalizeText(sessionRecord.status).toLowerCase() === "rewarded") {
         const receiptRecord = await queryFirst(rewardedUnlockReceiptsRepository, { watchSessionId: sessionId }, "-grantedAt", txOptions);
         return {
@@ -406,6 +394,9 @@ function createService({
           session: formatWatchSession(sessionRecord)
         };
       }
+      if (normalizeText(sessionRecord.status).toLowerCase() === "closed") {
+        throw new AppError(409, "Watch session is already closed.", { code: "rewarded.session.closed" });
+      }
 
       const ruleRecord = await resolveRule(normalizeText(sessionRecord.gateKey), txOptions);
       if (!ruleRecord) {
@@ -415,6 +406,19 @@ function createService({
       }
 
       const now = new Date();
+      // A watch started while the gate was blocked is granted only if the rule still allows another receipt, so
+      // watches started together cannot pass the daily limit or the cooldown.
+      const limits = await evaluateLimits(formatRule(ruleRecord), normalizeText(sessionRecord.gateKey), now, txOptions);
+      if (limits.reason === "cooldown-active") {
+        throw new AppError(409, "Rewarded unlock is cooling down.", {
+          code: "rewarded.session.cooldownActive",
+          details: { cooldownUntil: limits.cooldownUntil }
+        });
+      }
+      if (limits.reason === "daily-limit-reached") {
+        throw new AppError(409, "Rewarded unlock limit reached for today.", { code: "rewarded.session.dailyLimitReached" });
+      }
+
       const nowIso = now.toISOString();
       const unlockedUntil = addMinutes(now, Number(ruleRecord.unlockMinutes || 0));
 
@@ -457,36 +461,40 @@ function createService({
       throw new AppError(400, "sessionId is required.", { code: "rewarded.request.sessionIdRequired" });
     }
 
-    const sessionRecord = await rewardedWatchSessionsRepository.get(sessionId, {}, { context, missing: "skip" });
-    if (!sessionRecord) {
-      throw new AppError(404, "Watch session not found.", { code: "rewarded.session.notFound" });
-    }
+    return rewardedWatchSessionsRepository.withTransaction({ context }, async (txOptions) => {
+      // The row lock grantReward takes too: a close waits for a grant of the watch in progress, and then leaves it
+      // rewarded, so a close never overwrites a grant.
+      const sessionRecord = await rewardedWatchSessionsRepository.lock(sessionId, { ...txOptions, missing: "skip" });
+      if (!sessionRecord) {
+        throw new AppError(404, "Watch session not found.", { code: "rewarded.session.notFound" });
+      }
 
-    if (sessionRecord.rewardedAt || normalizeText(sessionRecord.status).toLowerCase() === "rewarded") {
+      if (sessionRecord.rewardedAt || normalizeText(sessionRecord.status).toLowerCase() === "rewarded") {
+        return {
+          closed: false,
+          workspaceSlug,
+          gateKey: normalizeText(sessionRecord.gateKey),
+          session: formatWatchSession(sessionRecord),
+          reason: "already-rewarded"
+        };
+      }
+
+      const closedSession = await rewardedWatchSessionsRepository.patch(
+        sessionId,
+        {
+          status: "closed",
+          closedAt: new Date().toISOString()
+        },
+        txOptions
+      );
+
       return {
-        closed: false,
+        closed: true,
         workspaceSlug,
-        gateKey: normalizeText(sessionRecord.gateKey),
-        session: formatWatchSession(sessionRecord),
-        reason: "already-rewarded"
+        gateKey: normalizeText(closedSession?.gateKey || sessionRecord.gateKey),
+        session: formatWatchSession(closedSession)
       };
-    }
-
-    const closedSession = await rewardedWatchSessionsRepository.patch(
-      sessionId,
-      {
-        status: "closed",
-        closedAt: new Date().toISOString()
-      },
-      { context }
-    );
-
-    return {
-      closed: true,
-      workspaceSlug,
-      gateKey: normalizeText(closedSession?.gateKey || sessionRecord.gateKey),
-      session: formatWatchSession(closedSession)
-    };
+    });
   }
 
   return Object.freeze({

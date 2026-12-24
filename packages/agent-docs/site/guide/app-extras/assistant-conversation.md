@@ -1538,8 +1538,11 @@ client-supplied scope directly into storage. Apply the same authorization to
 history, sends, stops, deletion and attachment reads. The memory reference
 adapter requires a nonempty string; other adapters may use structured scopes.
 
-Each callback receives these asynchronous operations. The first eight serve the
-transcript service. All the others are mandatory for `createConversationRuntime()`:
+Each callback receives these asynchronous operations. `listTurnIds`, `readTurn`,
+`nextTurnId`, `hasMessage`, `appendMessage` and `replaceAssistant` serve the
+transcript service. `createConversationRuntime()` also requires the metadata
+operations, `readTurnsAfter` and the summary operations. Rows marked Optional are
+optional for both:
 
 | Transaction operation | Contract |
 | --- | --- |
@@ -2952,7 +2955,7 @@ does not run. A stopped task never makes its turn read as interrupted or failed.
 Claude's native turn lists its tasks in `read()` and the `background_tasks`
 diagnostic, and stops one with Claude's `stop_task` control; how a stopped task
 settles its turn is described with Claude's Stop, under
-[Stopped native SQLite inspection](#stopped-native-sqlite-inspection).
+[Claude delivery, steering, Stop and background tasks](#claude-delivery-steering-stop-and-background-tasks).
 Codex's provider keeps each background command it sees start (a
 `commandExecution` item with a `processId` and `source: "unifiedExecStartup"`)
 until Codex completes it. `readBackgroundTasks(threadId)` answers
@@ -3450,8 +3453,9 @@ runtime packs and managed stop authority while its Main conversation uses the
 same common runtime and original native owner.
 
 Codex's native `turn/start` response is the admission receipt. A lost response
-keeps the request uncertain; `inspectDelivery({ messageId })` searches the latest
-20 native turns for its exact client message ID. If it cannot find proof, delivery
+keeps the request uncertain; `inspectDelivery({ messageId })` reads the native
+turns newest first, in pages of 100, until it finds its exact client message ID or
+the history ends. If it cannot find proof, delivery
 remains uncertain and the runtime does not resend. The basic driver disables
 native tools unless the server grants `host.nativeTools`; hooks and ambient MCP integrations stay disabled through the shared policy
 used by isolated assistants. Application tools use the shared executor described
@@ -3497,8 +3501,9 @@ or unreadable. Without that registry, native tools remain denied. Application
 tools still require the current authorized catalog and shared executor.
 
 The native prompt response acknowledges admission. Lost acknowledgement remains
-uncertain; inspection searches the latest 100 native messages for the exact
-submitted ID and never resends. Event observation is established before dispatch;
+uncertain; inspection reads the native messages newest first, in pages of 100,
+until it finds the exact submitted ID or the history ends, refuses a repeated
+native history cursor, and never resends. Event observation is established before dispatch;
 losing it uses the original native interrupt/idle check for that exact session.
 If session stopping cannot be confirmed, the shared owner stops that exact server
 and fails its affected peers. Closing an ordinary conversation releases its own
@@ -4847,7 +4852,7 @@ excluding cosmetic reasoning-summary work. The host validates its session ID and
 keeps application preparation gates; it does not scan native entries itself.
 The shared runtime's internal observer retains production readiness, failure
 propagation and awaited closure; waiting for readiness preserves native event
-order. Its internal admission inspection uses the bounded native user-message lookup: a missing or unreadable receipt is
+order. Its internal admission inspection uses the native user-message lookup, which reads pages of 100 newest first until it finds the message or the history ends: a missing or unreadable receipt is
 unknown, never permission to resend. The shared runtime owns admitted-turn
 steering and the original one-attempt missing-answer recovery. Its existing
 monitor projection preserves completed reasoning before recovery advances the
@@ -5187,6 +5192,8 @@ leaves account authorization and historical-conversion policy to the host.
 provider/configuration/endpoint/key digest already used by the live driver;
 hosts may translate a verified historical pin without changing its caller or
 copying credentials. These functions do not authorize native continuation.
+
+## Claude delivery, steering, Stop and background tasks
 
 A Claude turn that ends before the native sender writes the prompt is a definite
 rejection. The sender reports `delivery: "not-sent"`, and the common runtime

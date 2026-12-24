@@ -22,8 +22,8 @@ import { settledWithin } from "../settledWithin.js";
 // or a folder every server mounts, in staging and production), under
 // agent-runs/<conversation>/<run>.log, before the command's row says it ended. outputDir is each
 // server's own copy: read_command_output fetches a missing file from storage, and before a command
-// runs, the server fetches the cut outputs of the conversation's newest `recentOutputs` commands,
-// so the path the model was given works on any server.
+// runs, the server fetches the conversation's newest `recentOutputs` cut outputs, however many
+// shorter commands came after them, so the path the model was given works on any server.
 //
 // Per process by nature: the command itself runs on the server that started it, so its live output,
 // its timeout and stopping it (stop(), on shutdown) belong to that server. A server that stops
@@ -34,6 +34,9 @@ import { settledWithin } from "../settledWithin.js";
 // done, failed, timed_out, stopped), exit_code, output, truncated, server, heartbeat_at,
 // started_at, ended_at.
 export const COMMAND_LIMITS = { foregroundSeconds: 120, maxSeconds: 1800, outputHead: 8000, outputTail: 8000, outputFull: 16 * 1024 * 1024, heartbeatSeconds: 20, staleSeconds: 90, recentOutputs: 50 };
+
+// A running command's row has no output yet (see above).
+const RUNNING_NOTE = "Its output shows in check_command once it ends.";
 
 const STORAGE_HINT =
   "a command's whole output is kept there, so read_command_output and the next commands find it on any server. " +
@@ -98,8 +101,7 @@ export function createCommands({
 
   /** Before a command runs: the conversation's newest cut outputs, where its result said they are. */
   async function fetchRecentOutputs(conversationId) {
-    const rows = await store.recent(conversationId, limits.recentOutputs);
-    const cut = rows.filter((row) => row.truncated && row.status !== "running");
+    const cut = await store.recentCut(conversationId, limits.recentOutputs);
     // A copy that can't be fetched now is left out; read_command_output says why.
     await Promise.all(cut.map((row) => localCopy(conversationId, row.id).catch(() => null)));
   }
@@ -133,7 +135,17 @@ export function createCommands({
       if (kept.length < shown) kept += text;
       tail = (tail + text).slice(-limits.outputTail);
     };
-    const child = await executor.spawn({ script, cwd, mounts: [{ source: path.dirname(log) }] });
+    let child;
+    try {
+      child = await executor.spawn({ script, cwd, mounts: [{ source: path.dirname(log) }] });
+    } catch (error) {
+      // The sandbox couldn't start (its bundle unwritable, runsc gone): the command ends failed, saying
+      // why, rather than stay running with no heartbeat until check_command calls its server stopped.
+      await new Promise((resolve) => whole.end(resolve));
+      const done = await store.end(row.id, { status: "failed", exitCode: null, output: `The command couldn't start: ${error?.message || error}`, truncated: false });
+      await Promise.resolve(onEnd(done)).catch(() => {});
+      return view(done);
+    }
     child.stdout.on("data", take);
     child.stderr.on("data", take);
     let timedOut = false;
@@ -174,13 +186,13 @@ export function createCommands({
       const stopped = await store.markStopped(row.id, `${row.output || ""}\n(The server running it stopped, so the command stopped too.)`);
       return view(stopped || row);
     }
-    return view(row);
+    return row.status === "running" ? { ...view(row), note: RUNNING_NOTE } : view(row);
   }
 
   async function wholeOutput(conversationId, id, fromLine = 1) {
     const row = await store.find(conversationId, id);
     if (!row) return { error: "There's no such command in this conversation." };
-    if (row.status === "running") return { error: "It's still running; check_command shows its output so far." };
+    if (row.status === "running") return { error: `It's still running. ${RUNNING_NOTE}` };
     if (!row.truncated) return { note: "Its output wasn't cut, so the result already showed all of it.", output: row.output };
     let log;
     try {
@@ -241,7 +253,7 @@ export function commandTools({ commands, conversationId, root }) {
     })),
     checkCommand: createTool(Object.freeze({
       id: "check_command",
-      description: "See how a command that went on in the background is doing: its status and output so far.",
+      description: "See how a command that went on in the background is doing: its status, and its output once it ends.",
       inputSchema: z.object({ run: z.string().min(1).max(30) }),
       execute: ({ run }) => commands.check(conversationId, run)
     })),

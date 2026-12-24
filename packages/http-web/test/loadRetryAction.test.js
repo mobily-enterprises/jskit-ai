@@ -3,6 +3,8 @@ import test from "node:test";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
 import { createRenderer, h, reactive } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { createI18n } from "vue-i18n";
+import { setJskitI18n } from "@jskit-ai/kernel/client/i18n";
 import { SHELL_WEB_ERROR_RUNTIME_KEY } from "@jskit-ai/shell-web/client/error";
 import { silentLogger } from "@jskit-ai/kernel/shared/support/silentLogger";
 import { createShellRequestRecoveryRuntime } from "../../shell-web/src/client/requestRecovery/runtime.js";
@@ -374,4 +376,20 @@ test("useList with requestRecovery: a network failure also shows as the shell's 
   const banner = mounted.reports.find((event) => event.intent === "app-recoverable");
   assert.equal(banner.message, "Contacts could not reach the server or network. Check the connection and try again.");
   assert.equal(banner.action.label, "Retry");
+});
+
+// The default load failure text is a message key rendered when shown, so a language switch after setup changes it.
+test("useAddEdit's default load failure text follows a language switch made after setup", async (t) => {
+  t.after(() => setJskitI18n(null));
+  const mounted = await mountFailingLoad(t, 503, (client) => {
+    const runtime = useAddEdit(REFUSAL_RUNTIMES_OPTIONS.addEdit(client));
+    setJskitI18n(createI18n({
+      legacy: false,
+      locale: "xx",
+      messages: { xx: { jskit: { http: { resource: { loadFailed: "[xx] Unable to load resource." } } } } }
+    }));
+    return runtime;
+  }, { message: "Request failed with status 503." });
+
+  assert.equal(mounted.runtime.loadError, "[xx] Unable to load resource.");
 });

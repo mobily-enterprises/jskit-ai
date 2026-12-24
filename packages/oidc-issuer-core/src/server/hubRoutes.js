@@ -1,4 +1,4 @@
-import { AccountError, isEmail, normalizeEmail } from "./accounts.js";
+import { AccountError, assertAcceptablePassword, isEmail, normalizeEmail } from "./accounts.js";
 import { DEV_AUTH_SECRET_HEADER } from "./config.js";
 import { constantEquals, randomToken } from "./crypto.js";
 import { HubError, appendCookie, clientIp, parseCookies, serializeCookie } from "./http.js";
@@ -135,12 +135,6 @@ function createHubRouteSupport(hub) {
     });
   }
 
-  /** Ends the account's hub and app sessions everywhere, including apps' own sessions through back-channel logout. */
-  async function endEverySession(accountId) {
-    await sessions.destroyAllForAccount(accountId);
-    await hub.backchannelLogout(accountId);
-  }
-
   async function guardSignInRate(request) {
     if (!(await rateLimiter.signIn(clientIp(request)))) throw hubError(HUB_ERRORS.tooManyAttempts);
   }
@@ -160,7 +154,8 @@ function createHubRouteSupport(hub) {
     requireOwner,
     signIn,
     sendEmail,
-    endEverySession,
+    // Ends the account's hub and app sessions everywhere, including apps' own sessions through back-channel logout.
+    endEverySession: hub.endEverySession,
     guardSignInRate,
     guardEmailRate
   });
@@ -379,8 +374,7 @@ function registerAccountRoutes(app, hub, support) {
 
   app.delete("/hub/api/account/sessions/:id", async (request) => {
     const { account } = await requireAccount(request);
-    const owned = (await sessions.listForAccount(account.id)).some((item) => item.id === request.params.id);
-    if (owned) await sessions.destroy(request.params.id);
+    await sessions.destroyForAccount(request.params.id, account.id);
     return { ok: true };
   });
 
@@ -524,13 +518,15 @@ function registerGoogleRoutes(app, hub, support) {
   });
 
   app.post("/hub/api/google/link/finish", async (request, reply) => {
+    const password = String(request.body?.password ?? "");
+    // A refused password leaves the link unspent and the old password in place, so the person can try another.
+    assertAcceptablePassword(password);
     const used = await emailTokens.consume(request.body?.token, "google-link");
     if (!used) throw hubError(HUB_ERRORS.googleLinkExpired);
     if (await accounts.findByGoogleSub(used.payload.googleSub)) {
       throw hubError(HUB_ERRORS.googleTaken);
     }
-    await accounts.clearPassword(used.accountId);
-    await accounts.setPassword(used.accountId, String(request.body?.password ?? ""));
+    await accounts.setPassword(used.accountId, password);
     await accounts.linkGoogle(used.accountId, used.payload.googleSub);
     const account = await accounts.markEmailVerified(used.accountId);
     await endEverySession(account.id);

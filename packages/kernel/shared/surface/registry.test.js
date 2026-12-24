@@ -42,3 +42,19 @@ test("createSurfaceRegistry keeps registered normalization with fallback", () =>
   assert.equal(registry.resolveSurfacePagesRoot("ADMIN"), "admin");
   assert.equal(registry.resolveSurfaceRouteBase("ADMIN"), "/admin");
 });
+
+test("createSurfaceRegistry never takes an Object.prototype key for a surface", () => {
+  const registry = createSurfaceRegistry({
+    surfaces: {
+      app: { id: "app", pagesRoot: "" },
+      admin: { id: "admin", pagesRoot: "admin" }
+    },
+    defaultSurfaceId: "constructor"
+  });
+
+  assert.equal(registry.DEFAULT_SURFACE_ID, "app");
+  for (const key of ["constructor", "__proto__", "toString", "hasOwnProperty"]) {
+    assert.equal(registry.resolveRegisteredSurfaceId(key), "app", key);
+    assert.equal(registry.resolveSurfaceRouteBase(key), "/", key);
+  }
+});

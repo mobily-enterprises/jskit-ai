@@ -168,6 +168,7 @@ Exports
 - `normalizePermissionList(value)`
 - `hasPermission(permissionSet = [], permission = "")`
 - `missingPermissionDetails(mode, requiredPermissions, actorPermissions)`
+- `uncheckedPermissionListMessage(mode, permissions, { listed, requireKey, listKey })`
 
 ### `shared/support/pickOwnProperties.js`
 Exports
@@ -396,6 +397,8 @@ Exports
 - `normalizeRequiredFieldList(value)`
 - `deriveRequiredFieldsFromSchema(schema)`
 - `deriveResourceRequiredMetadata(resourceSchema)`
+Local functions
+- `deriveRequiredFieldsFromBody(body, operationName)`
 
 ### `shared/validators/schemaDefinitions.js`
 Exports
@@ -527,6 +530,7 @@ Local functions
 - `isRouteComponent(value)`
 - `normalizeRoute(route, { packageId, index })`
 - `normalizeRouteList(routes, { packageId })`
+- `takenBy(owner)`
 - `toVueRouteRecord(route)`
 - `registerClientModuleRoutes({ packageId, routes, router, surfaceRuntime, surfaceMode, seenRoutePaths, seenRouteNames, logger, source, packageMetadataRouteDeclarations })`
 - `resolvePackageMetadataProviders(moduleNamespace, packageId, packageMetadataClientProviders = [])`
@@ -562,6 +566,7 @@ Local functions
 - `ignoreDebug()`
 - `ignoreBootstrapStep()`
 - `installAppPlugins(app, appPlugins = [])`
+- `listsPlugin(appPlugins, plugin)`
 - `isSurfaceRootRecord(record)`
 - `hostsChildViews(record)`
 - `hashScrollMargin(hash)`
@@ -1002,6 +1007,7 @@ Local functions
 - `toPolicyText(directives)`
 - `resolveFrameOptions(value)`
 - `resolveContentSecurityPolicyHeaders(settings)`
+- `assertKnownSettings(settings, known, key)`
 - `resolveApiCacheControl({ config })`
 
 ### `server/http/trustedProxies.js`
@@ -1138,7 +1144,7 @@ Exports
 - `NotFoundError`
 Local functions
 - `isDriverError(error)`
-- `findDatabaseError(error)`
+- `findDatabaseError(error, { pastAppErrors = false } = {})`
 - `scrubLoggedText(text)`
 - `stackFrames(error)`
 

@@ -70,3 +70,17 @@ test("jskit check passes an app whose pages reach the server only through code",
     assert.equal((await checkServerPaths({ projectRoot: root })).ok, true);
   });
 });
+
+test("jskit check names a server path in any srcset candidate, not only the first", async () => {
+  await withApp({
+    "index.html": [
+      "<!doctype html>",
+      "<img srcset=\"/a.png 1x, /api/img 2x\">",
+      "<img srcset='/api/img 1x'>",
+      "<img srcset=\"/a.png 1x, /b.png 2x\" src=\"/a.png\">",
+      ""
+    ].join("\n")
+  }, async (root) => {
+    assert.deepEqual(await findings(root), ["index.html:2 client/server-path-binding", "index.html:3 client/server-path-binding"]);
+  });
+});

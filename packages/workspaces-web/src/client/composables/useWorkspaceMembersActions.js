@@ -43,6 +43,7 @@ function useWorkspaceMembersActions({
   const teamFeedback = useUiFeedback();
   const revokeInviteId = ref("");
   const removeMemberUserId = ref("");
+  const updateRoleMemberUserId = ref("");
   const createdInviteUrl = ref("");
   const createdInviteDeliveryStatus = ref("");
   const isCopyingInviteLink = ref(false);
@@ -143,6 +144,7 @@ function useWorkspaceMembersActions({
   function clearProgress() {
     revokeInviteId.value = "";
     removeMemberUserId.value = "";
+    updateRoleMemberUserId.value = "";
     createdInviteUrl.value = "";
     createdInviteDeliveryStatus.value = "";
   }
@@ -240,12 +242,15 @@ function useWorkspaceMembersActions({
     }
   }
 
+  // The row shows the new role while it is saved; a refused change puts the member's role back. One change is saved
+  // at a time: another made meanwhile sends nothing and leaves its row as it was.
   async function submitMemberRoleUpdate(member, roleSid) {
-    if (!canManageMembers.value) {
+    if (memberRoleCommand.isRunning || !canManageMembers.value) {
       return;
     }
 
     membersFeedback.clear();
+    const previousRoleSid = member?.roleSid;
 
     try {
       const memberUserId = normalizeRecordId(member?.userId, { fallback: null });
@@ -253,6 +258,8 @@ function useWorkspaceMembersActions({
         throw new Error(t("jskit.workspaces.members.memberIdInvalid"));
       }
 
+      updateRoleMemberUserId.value = memberUserId;
+      member.roleSid = String(roleSid || "").trim().toLowerCase();
       await memberRoleCommand.run({
         memberUserId,
         roleSid
@@ -260,7 +267,12 @@ function useWorkspaceMembersActions({
       await workspaceMembersList.reload();
       membersFeedback.success(t("jskit.workspaces.members.roleUpdated"));
     } catch (error) {
+      if (member && typeof member === "object") {
+        member.roleSid = previousRoleSid;
+      }
       membersFeedback.error(error, t("jskit.workspaces.members.updateRoleFailed"));
+    } finally {
+      updateRoleMemberUserId.value = "";
     }
   }
 
@@ -293,9 +305,11 @@ function useWorkspaceMembersActions({
   return {
     inviteCreateCommand,
     revokeInviteCommand,
+    memberRoleCommand,
     memberRemoveCommand,
     revokeInviteId,
     removeMemberUserId,
+    updateRoleMemberUserId,
     createdInviteUrl,
     createdInviteDeliveryStatus,
     isCopyingInviteLink,

@@ -1,5 +1,5 @@
 import framework from "./ai-framework-models.json" with { type: "json" };
-import { aiAccessLabels, aiDefinition, byAccessThenKey, catalogueProvider, configurableProviders } from "./ai-definition.js";
+import { aiAccessLabels, aiDefinition, aiStatusLabels, byAccessThenKey, catalogueProvider, configurableProviders } from "./ai-definition.js";
 import snapshot from "./ai-models.json" with { type: "json" };
 
 // The whole model catalogue: the configurable providers and the framework-metadata ones (other upstream entries,
@@ -11,6 +11,8 @@ const models = new Map(aiCatalogue.providers.flatMap((provider) => provider.mode
 
 function getAiModel(key) { return models.get(key); }
 
+// Lists stable and beta models (a beta model keeps its status: "beta" for display, see aiStatusLabels); only a
+// deprecated model is left out unless includeDeprecated.
 function listAiModels({ providerId, access, includeDeprecated = false, configurableOnly = false } = {}) {
   return aiCatalogue.providers.filter((provider) => (!providerId || provider.id === providerId) &&
     (!configurableOnly || provider.connection === "api-key"))
@@ -19,4 +21,4 @@ function listAiModels({ providerId, access, includeDeprecated = false, configura
     .sort(byAccessThenKey);
 }
 
-export { aiCatalogue, aiAccessLabels, aiDefinition, getAiModel, listAiModels };
+export { aiCatalogue, aiAccessLabels, aiDefinition, aiStatusLabels, getAiModel, listAiModels };

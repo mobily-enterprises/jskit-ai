@@ -106,11 +106,13 @@ Exports
 - `needsRestore(directory, index)`
 - `recordClaim(directory, line)`
 - `releaseDatabase(directory, index)`
+- `removeStaleLock(lock, owner)`
 - `takeDatabase(directory, index)`
 Local functions
 - `isRunning(pid)`
 - `lockOf(directory, index)`
 - `markerOf(directory, index)`
+- `holderOf(file)`
 - `markRestored(directory, index)`
 - `readClaims(directory)`
 
@@ -180,6 +182,8 @@ Local functions
 Exports
 - `DIALECTS`
 - `MYSQL_AUTO_INCREMENT_KEYS`
+- `MYSQL_OBJECT_COUNTS`
+- `MYSQL_TABLE_TRIGGERS`
 - `POSTGRES_INSUFFICIENT_PRIVILEGE`
 - `POSTGRES_MAINTENANCE_DATABASE`
 - `dialectOf(knexConfig)`

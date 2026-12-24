@@ -30,6 +30,8 @@ Exports
 Exports
 - `createLogoDevImageUrl(input)`
 - `logoDevImageSchema`
+Local functions
+- `lookupError(message, field, fieldMessage)`
 
 ### `src/server/ai.js`
 Exports
@@ -212,6 +214,7 @@ Exports
 Exports
 - `contentfulProvider`
 Local functions
+- `pageOf(defaultLimit)`
 - `resource(type)`
 - `collection(type)`
 - `endpoint(settings, path)`
@@ -716,6 +719,11 @@ Local functions
 - `database(value)`
 - `sqlResult(value)`
 
+### `src/server/statusRefusals.js`
+Exports
+- `requestWithRefusals(request, address, options, refusals)`
+- `resourceUnavailable(provider)`
+
 ### `src/server/storyblok.js`
 Exports
 - `storyblokProvider`
@@ -959,6 +967,7 @@ Exports
 Exports
 - `aiAccessLabels`
 - `aiDefinition`
+- `aiStatusLabels`
 - `byAccessThenKey(a, b)`
 - `catalogueProvider(provider, connection)`
 - `configurableProviders`
@@ -968,6 +977,7 @@ Exports
 - `aiCatalogue`
 - `aiAccessLabels`
 - `aiDefinition`
+- `aiStatusLabels`
 - `getAiModel(key)`
 - `listAiModels({ providerId, access, includeDeprecated = false, configurableOnly = false } = {})`
 
@@ -1043,6 +1053,7 @@ Exports
 - `salesforceDefinition`
 - `firebaseCloudMessagingDefinition`
 - `dbtSemanticLayerDefinition`
+- `microsoftFabricDefinition`
 - `databricksDefinition`
 - `lightspeedDefinition`
 - `confidenceFlagsDefinition`
@@ -1057,6 +1068,7 @@ Exports
 - `awsS3Definition`
 - `awsAthenaDefinition`
 - `slackDefinition`
+- `amplitudeDefinition`
 - `connectorDefinitions`
 - `resendDefinition`
 - `firecrawlDefinition`

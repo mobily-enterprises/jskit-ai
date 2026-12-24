@@ -7,7 +7,7 @@ persistent application profile and settings model; `@jskit-ai/users-web`
 provides self-service account UI.
 
 ```bash
-npm install @jskit-ai/users-web
+npx jskit add @jskit-ai/users-web
 npm run db:migrate
 ```
 
@@ -156,7 +156,11 @@ People delete their own account from the account settings, as the App Store requ
 one (guideline 5.1.1(v)). Place `users-web`'s section, `users.web.account.delete`, at `account-settings:sections` with
 `value: "delete-account"`; it is two taps from the account screen, and it says that a subscription bought in the App
 Store or Google Play is the store's to cancel, linking the stores' subscription pages. An app that sells no
-subscriptions leaves that notice out with `storeSubscriptions: false` in the placement's `props`.
+subscriptions leaves that notice out with `storeSubscriptions: false` in the placement's `props`. The section shows
+each refusal beside the password or in the snackbar, and also emits it as `refused`
+(`{ status, code, message, field, error }`, `field` being `"password"` or `""`), which a function in the
+placement's `props` receives as `onRefused`, so the page can answer it (open the workspace's members on
+`workspaces.owner.deletionRefused`, say).
 
 `DELETE /api/account` (`settings.security.account.delete`, the signed-in person only) deletes the account once they
 prove it is them:
@@ -175,7 +179,12 @@ package or the application that must keep this account throws an error there (`c
 owner, 409 `console.owner.deletionRefused`, since the console would otherwise pass to the next person to sign in;
 `workspaces-core` refuses someone who owns a workspace other people are active in, 409
 `workspaces.owner.deletionRefused`, since the workspace would go with them: they hand it over or remove its members
-first, while one-person workspaces go with the account), and nothing is removed. Then it publishes `account.deleting` (`{ userId, email }`), so every
+first, while one-person workspaces go with the account), and nothing is removed. Listeners run in the order they
+were registered, and JSKIT's packages register before the application, so an application check that must run before
+every package's (to refuse in its own words, say) listens to `account.deletion-precheck` instead, which `users-core`
+publishes first with the same `{ userId, email }`. A refusal's text comes from its code's message key, so an app
+rewords `workspaces-core`'s refusal by defining `jskit.workspaces.owner.deletionRefused` in its own `en` messages
+([Translating a JSKIT app](/guide/framework/translation)). Then it publishes `account.deleting` (`{ userId, email }`), so every
 package and the application delete their own records of that user (`push-core` forgets the user's devices and
 settings), and deletes the user's profile and settings; then the provider deletes the sign-in account with its
 sessions, app tokens, identities and second factor, and the session's cookies are cleared. A refused proof deletes

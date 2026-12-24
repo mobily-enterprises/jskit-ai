@@ -177,6 +177,16 @@
           },
           {
             "method": "GET",
+            "path": "/api/w/:workspaceSlug",
+            "summary": "Get workspace profile by workspace slug."
+          },
+          {
+            "method": "PATCH",
+            "path": "/api/w/:workspaceSlug",
+            "summary": "Update workspace profile by workspace slug."
+          },
+          {
+            "method": "GET",
             "path": "/api/w/:workspaceSlug/settings",
             "summary": "Get workspace settings and role catalog by workspace slug."
           },
@@ -199,6 +209,11 @@
             "method": "PATCH",
             "path": "/api/w/:workspaceSlug/members/:memberUserId/role",
             "summary": "Update workspace member role by workspace slug."
+          },
+          {
+            "method": "DELETE",
+            "path": "/api/w/:workspaceSlug/members/:memberUserId",
+            "summary": "Remove workspace member by workspace slug."
           },
           {
             "method": "GET",

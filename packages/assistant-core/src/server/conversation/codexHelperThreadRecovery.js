@@ -149,20 +149,20 @@ export function createCodexHelperThreadRecovery(lifecycle, {
         }
       );
     }
-    const currentLedger = await ledger.readAll();
-    if (currentLedger.failures.length > 0) {
+    // Only this record's own file is read again; one that cannot be read refuses.
+    let currentDurable;
+    try {
+      currentDurable = await ledger.read(record);
+    } catch (error) {
       throw lifecycle.ownershipError(
         "Persisted Codex helper ownership could not be revalidated before restore.",
         {
-          failed: currentLedger.failures,
+          failed: [lifecycle.failure(record, error)],
           sessionId: record.sessionId,
           threadId: record.threadId
         }
       );
     }
-    const currentDurable = currentLedger.records.find((candidate) => (
-      lifecycle.key(candidate) === key
-    ));
     if (!currentDurable) {
       return { record: null, retiredThreadId: record.threadId };
     }

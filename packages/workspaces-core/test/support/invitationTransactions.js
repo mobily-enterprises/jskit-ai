@@ -96,6 +96,7 @@ export async function verifyInvitationTransactions(t, db) {
     let failDelivery = false;
     const members = membersService({
       workspaceInvitationsEnabled: true,
+      workspaceSettingsRepository: { async findInvitesEnabled() { return true; } },
       i18n: createWorkspacesServerI18n(),
       workspaceInvitesRepository: inviteRepository, workspaceMembershipsRepository: memberships,
       inviteExpiresInMs: 3600000, roleCatalog,

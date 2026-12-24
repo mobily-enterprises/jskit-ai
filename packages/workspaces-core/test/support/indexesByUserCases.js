@@ -6,11 +6,20 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import knexLib from "knex";
 import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
-import { startTestFeatures } from "@jskit-ai/resource-runtime/test";
+import { silentLogger } from "@jskit-ai/kernel/server/runtime/logger";
+import { createTestResourceRuntime, startTestFeatures } from "@jskit-ai/resource-runtime/test";
 import { UsersExtensionsProvider } from "@jskit-ai/users-core/server/UsersExtensionsProvider";
 import { UsersIdentityProvider } from "@jskit-ai/users-core/server/UsersIdentityProvider";
+import { createUsersExtensions } from "@jskit-ai/users-core/server/usersExtensions";
 import { WORKSPACES_TEST_MIGRATIONS } from "./workspacesMigrations.js";
 import indexesByUser from "../../migrations/workspaces_core_indexes_by_user.cjs";
+import invitesByEmail from "../../migrations/workspaces_core_invites_by_email.cjs";
+import { createWorkspaceRecords } from "../../src/server/WorkspacesFeature.js";
+import { createRepository as createInvitesRepository } from "../../src/server/common/repositories/workspaceInvitesRepository.js";
+import { workspaceInvitesResource } from "../../src/shared/resources/workspaceInvitesResource.js";
+import { workspaceMembershipsResource } from "../../src/shared/resources/workspaceMembershipsResource.js";
+import { workspaceResource } from "../../src/shared/resources/workspaceResource.js";
+import { workspaceSettingsResource } from "../../src/shared/resources/workspaceSettingsResource.js";
 import { WorkspaceRecordsFeature } from "../../src/test/WorkspaceRecordsFeature.js";
 
 // A person's workspaces are read through an index on every dialect: the statements workspaces.listForUserId (their
@@ -213,6 +222,73 @@ function migrationOrderCases(open, { dialect, database = true, skip = false }) {
   });
 }
 
+// Invitations sent to other people, whose rows a person's pending invitations must not read.
+const OTHER_INVITES = 300;
+const INVITES_BY_EMAIL = "ix_workspace_invites_email_status";
+
+/**
+ * Registers the test of workspaces_core_invites_by_email on the database `open(t)` answers: a person's pending
+ * invitations, read by their address on every bootstrap across all workspaces, are read through
+ * ix_workspace_invites_email_status, on every dialect, among many invitations to other addresses.
+ * @param {(t: import("node:test").TestContext) => Promise<import("knex").Knex>} open
+ * @param {{ dialect: "sqlite" | "postgres" | "mysql", database?: boolean, skip?: string | false }} options
+ */
+function invitesByEmailCases(open, { dialect, database = true, skip = false }) {
+  test(`a person's pending invitations are read by their address through an index (${dialect})`, { skip }, async (t) => {
+    if (database) requireTestDatabase(process.env);
+    const knex = await open(t);
+    for (const migration of WORKSPACES_TEST_MIGRATIONS) await migration.up(knex);
+    await invitesByEmail.up(knex);
+    await invitesByEmail.up(knex);
+    assert.deepEqual((await indexColumns(knex, dialect, "workspace_invites")).get(INVITES_BY_EMAIL), ["email", "status"],
+      `${INVITES_BY_EMAIL} indexes workspace_invites (email, status), once however often it runs`);
+
+    await knex("users").insert({
+      auth_provider: "local", auth_provider_user_sid: "invites-owner", email: "invites-owner@example.test",
+      username: "invites-owner", display_name: "invites-owner"
+    });
+    const { id: ownerId } = await knex("users").where({ username: "invites-owner" }).first("id");
+    await knex("workspaces").insert({ slug: "invites", name: "Invites", owner_user_id: ownerId });
+    const { id: workspaceId } = await knex("workspaces").where({ slug: "invites" }).first("id");
+    const statuses = ["pending", "accepted", "revoked", "expired"];
+    await knex.batchInsert("workspace_invites", Array.from({ length: OTHER_INVITES + 1 }, (_, number) => ({
+      workspace_id: workspaceId,
+      email: number === OTHER_INVITES ? "invited@example.test" : `other-${number}@example.test`,
+      status: number === OTHER_INVITES ? "pending" : statuses[number % statuses.length],
+      token_hash: `invite-token-${number}`
+    })), 100);
+    if (dialect === "postgres") await knex.raw("analyze");
+    if (dialect === "mysql") await knex.raw("analyze table workspace_invites");
+
+    const runtime = await createTestResourceRuntime({ knex, logger: silentLogger });
+    await UsersIdentityProvider.setup({
+      extensions: createUsersExtensions(),
+      actionCatalogue: { register() {} },
+      resourceRuntime: runtime
+    }, {});
+    const resources = await runtime.own("workspaces.core", [
+      workspaceResource,
+      workspaceMembershipsResource,
+      workspaceInvitesResource,
+      workspaceSettingsResource
+    ]);
+    const invites = createInvitesRepository({
+      workspaceInvites: resources.workspaceInvites,
+      workspaces: createWorkspaceRecords(resources).workspaces
+    });
+
+    const statement = await statementOf(knex, "workspace_invites", "email", async () => {
+      assert.deepEqual((await invites.listPendingByEmail("invited@example.test")).map(({ email }) => email), ["invited@example.test"]);
+    });
+    assert.ok((await indexesUsed(knex, dialect, statement)).includes(INVITES_BY_EMAIL), `${statement.sql} reads ${INVITES_BY_EMAIL}`);
+
+    // Taken back, the index goes, and taken back again nothing fails.
+    await invitesByEmail.down(knex);
+    await invitesByEmail.down(knex);
+    assert.equal((await indexColumns(knex, dialect, "workspace_invites")).has(INVITES_BY_EMAIL), false);
+  });
+}
+
 /** An in-memory SQLite database. */
 async function openSqlite(t) {
   const knex = knexLib({ client: "better-sqlite3", connection: { filename: ":memory:" }, useNullAsDefault: true });
@@ -256,4 +332,4 @@ const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "p
   ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
   : false;
 
-export { POSTGRES_ELSEWHERE, indexesByUserCases, migrationOrderCases, openMysql, openPostgres, openSqlite };
+export { POSTGRES_ELSEWHERE, indexesByUserCases, invitesByEmailCases, migrationOrderCases, openMysql, openPostgres, openSqlite };

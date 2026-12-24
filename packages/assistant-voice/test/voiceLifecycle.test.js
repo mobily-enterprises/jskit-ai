@@ -2592,12 +2592,7 @@ test("hands-free keeps new temporary words visible during admission and leaves t
   const view = mountVoice(t, { colleague: true, defaults: { readAloud: true } });
   let accept;
   const deliveries = [];
-  const typedDeliveries = [];
   view.colleagueProps.submit = (text, options) => {
-    if (options.messageId === "typed-during-voice") {
-      typedDeliveries.push({ text, ...options });
-      return Promise.resolve({ ok: true });
-    }
     deliveries.push({ text, ...options });
     return new Promise(resolve => { accept = resolve; });
   };
@@ -2624,13 +2619,14 @@ test("hands-free keeps new temporary words visible during admission and leaves t
   assert.equal(call.composerBlocked.value, false, "live hands-free admission leaves typed submission to the conversation owner");
   assert.equal(call.hasUnsentSpeech.value, true, "unresolved voice still protects target switching");
   const heldVoice = call.pendingTranscript.value;
-  assert.equal(await view.colleagueProps.submit("Typed steering while voice waits", {
-    messageId: "typed-during-voice", focus: { ...view.colleagueProps.focus }
-  }).then(result => result.ok), true);
-  assert.deepEqual(typedDeliveries, [{ text: "Typed steering while voice waits", messageId: "typed-during-voice",
-    focus: { projectSlug: "example", sessionId: "session-a" } }]);
-  assert.equal(call.pendingTranscript.value, heldVoice, "typed submission does not consume retained voice words");
+  // The conversation owner admits typed steering by itself; voice sees it only as a canonical user message of its own id.
+  view.colleagueProps.conversation.messages = [...view.colleagueProps.conversation.messages,
+    { id: "typed-during-voice", role: "user", text: "Typed steering while voice waits" }];
+  await flushVue();
+  assert.equal(call.pendingTranscript.value, heldVoice, "an admitted typed message does not consume retained voice words");
   assert.equal(call.sending.value, true);
+  assert.equal(view.voice.listening.value, true, "an admitted typed message leaves the live capture open");
+  assert.equal(deliveries.length, 1, "voice does not resend or replace its words for a typed message");
   const pcmBefore = socket.sent.filter(frame => typeof frame !== "string").length;
   view.worklets[0].emit(new Float32Array([0.2, -0.2]));
   assert.equal(socket.sent.filter(frame => typeof frame !== "string").length, pcmBefore + 1, "continuous PCM reaches the socket during admission");

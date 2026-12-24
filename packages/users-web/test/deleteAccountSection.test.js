@@ -16,7 +16,8 @@ const STUBS = Object.freeze({
   "@jskit-ai/http-web/client": "export const getHttpWebClient = () => ({});",
   "@jskit-ai/shell-web/client/directives/vPending": "export const vPending = { getSSRProps: ({ value }) => ({ 'data-pending': String(value) }) };",
   "@jskit-ai/shell-web/client/ui": "export const useShellUi = () => globalThis.__deleteAccountTest.ui;",
-  "../composables/useDeleteAccount.js": "export const useDeleteAccount = () => globalThis.__deleteAccountTest.state;"
+  "../composables/useDeleteAccount.js":
+    "export const useDeleteAccount = (options) => { globalThis.__deleteAccountTest.options = options; return globalThis.__deleteAccountTest.state; };"
 });
 
 const importView = () => importComponent(VIEW, STUBS);
@@ -33,6 +34,7 @@ const stand = (tag, props = []) => defineComponent({
 
 globalThis.__deleteAccountTest = {
   state: null,
+  options: null,
   // The app's kit: a Button that shows the emphasis and tone it is given.
   ui: { Button: stand("button", ["emphasis", "tone", "type"]) },
   SecondFactorDialog: defineComponent({ props: { open: Boolean }, setup: (props) => () => h("aside", { "data-second-factor": String(props.open) }) })
@@ -94,4 +96,12 @@ test("its buttons are the app's kit's: Delete account and the confirmation in th
   const html = await render(deletion(), VUETIFY);
   assert.match(html, /<button data-emphasis="high" data-tone="danger" data-type="submit"[^>]*>\s*Delete my account for good\s*<\/button>/u);
   assert.match(html, /<button data-emphasis="low"[^>]*>\s*Cancel\s*<\/button>/u);
+});
+
+test("a refusal is emitted to the page as refused, so the page placing the section can answer it", async () => {
+  const heard = [];
+  await render(deletion(), VUETIFY, { onRefused: (refusal) => heard.push(refusal) });
+  const refusal = { status: 409, code: "workspaces.owner.deletionRefused", message: "You own a workspace.", field: "", error: null };
+  globalThis.__deleteAccountTest.options.refused(refusal);
+  assert.deepEqual(heard, [refusal]);
 });

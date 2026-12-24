@@ -11,7 +11,7 @@ import { defineFeature } from "../features/defineFeature.js";
 import { createActionRouteScope } from "./lib/actionRouteScope.js";
 import { HttpProvider } from "./HttpProvider.js";
 
-// A signed-in route (auth "required" or "own") that names the action it runs (`actionId`) refuses a caller that action
+// A signed-in route (auth "required", "own" or "optional") that names the action it runs (`actionId`) refuses a caller that action
 // refuses before anything the request sends is validated or read: its query and path (which Fastify validates), its
 // body (which the route's input validates), a file it would read, its middleware and its handler. The action's
 // channel, surface and permission are checked in the context the request's action runs in, with the route's params as
@@ -119,6 +119,17 @@ function projectsApp(t) {
         reached.push("handler");
         reply.send(await request.executeAction({ actionId: "projects.signal", input: request.input.params }));
       });
+      // Open to anyone, the caller a session signs in known: its action refuses before validation too.
+      http.router.register("POST", "/api/projects/:projectId/drafts", {
+        auth: "optional",
+        surface: "app",
+        actionId: "projects.task.add",
+        params,
+        body
+      }, async function addDraft(request, reply) {
+        reached.push("handler");
+        reply.send(await request.executeAction({ actionId: "projects.task.add", input: { ...request.input.params, ...request.input.body } }));
+      });
       createActionRouteScope(http, { routeBase: "/projects/:projectId", surface: "app" }).actionRoute("POST", "/notes", {
         auth: "required",
         actionId: "projects.task.add",
@@ -197,6 +208,9 @@ test("a route's action refuses the caller before the route validates its query, 
   // The action's surface and authentication are its own too.
   assertRefused(await projects.send("editor", "/api/projects/7/archive", { title: "" }), 403, "ACTION_SURFACE_FORBIDDEN");
   assertRefused(await projects.send(null, "/api/projects/7/signals", { title: "" }), 401, "ACTION_AUTHENTICATION_REQUIRED");
+  // An optional route's action, for a signed-in caller and for one no session signs in.
+  assertRefused(await projects.send("viewer", "/api/projects/7/drafts", { title: "" }), 403, "ACTION_PERMISSION_DENIED");
+  assertRefused(await projects.send(null, "/api/projects/7/drafts", { title: "" }), 401, "ACTION_AUTHENTICATION_REQUIRED");
   assert.deepEqual(projects.reached, [], "nothing of a refused request was read, transformed or handled");
   assert.ok(projects.seen.every((input) => Object.keys(input).join() === "projectId"), JSON.stringify(projects.seen));
 });
@@ -212,6 +226,9 @@ test("a caller the route's action allows is answered with the route's field erro
   const badBody = await projects.send("editor", "/api/projects/7/notes", { title: "" });
   assert.equal(badBody.statusCode, 400, badBody.body);
   assert.ok(badBody.json().fieldErrors.title, badBody.body);
+  const badDraft = await projects.send("editor", "/api/projects/7/drafts", { title: "" });
+  assert.equal(badDraft.statusCode, 400, badDraft.body);
+  assert.ok(badDraft.json().fieldErrors.title, badDraft.body);
 
   const added = await projects.send("editor", "/api/projects/7/tasks?view=open", { title: "Plan" });
   assert.equal(added.statusCode, 200, added.body);

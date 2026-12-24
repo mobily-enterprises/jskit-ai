@@ -3,7 +3,7 @@ import test from "node:test";
 import { SUMMARY_LIMITS } from "@jskit-ai/agent/server";
 import { createSummaries } from "../src/server/index.js";
 import { createSummariesRepository } from "../src/server/repositories/summariesRepository.js";
-import { DATABASE, agentOwner, testDatabase } from "./support/database.js";
+import { OTHER_DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // Summarising conversations in the background: past a size, a conversation is queued; one server
 // summarises all but its latest turns, folding in the previous summary; replies read the summary
@@ -34,7 +34,7 @@ async function conversations(context) {
   return { knex, agent, say, history, inherited };
 }
 
-test("long conversations are summarised in the background, once, and replies read the summary", { skip: DATABASE }, async (context) => {
+test("long conversations are summarised in the background, once, and replies read the summary", { skip: OTHER_DATABASE }, async (context) => {
   const { knex, agent, say, history } = await conversations(context);
   const summaries = [];
   let summarizer = async ({ previous, text }) => {
@@ -115,7 +115,7 @@ test("long conversations are summarised in the background, once, and replies rea
   assert.equal(await knex("chat_messages").where({ conversation_id: 1 }).count("* as n").first().then((row) => Number(row.n)), 25, "no message is deleted");
 });
 
-test("a first summary takes in what the conversation inherited", { skip: DATABASE }, async (context) => {
+test("a first summary takes in what the conversation inherited", { skip: OTHER_DATABASE }, async (context) => {
   const { knex, agent, say, history, inherited } = await conversations(context);
   const captured = [];
   const store = createSummaries({ ...agent, history, limits: { ...limits, minTokens: 1 }, summarize: async ({ text }) => (captured.push(text), "ROOM SUMMARY") });
@@ -137,7 +137,7 @@ test("a first summary takes in what the conversation inherited", { skip: DATABAS
   assert.deepEqual(await createSummaries({ ...agent, history, limits: { ...limits, keepTurns: 1 } }).compact(4), { skipped: "too little to summarise" });
 });
 
-test("a reply summarises first, rather than dropping messages unseen, when summarising fell behind", { skip: DATABASE }, async (context) => {
+test("a reply summarises first, rather than dropping messages unseen, when summarising fell behind", { skip: OTHER_DATABASE }, async (context) => {
   const { agent, say, history } = await conversations(context);
   const filler = "We talked about the garden, the weather and the week ahead. ".repeat(14);
   for (let n = 0; n < 12; n += 1) {
@@ -161,7 +161,7 @@ test("a reply summarises first, rather than dropping messages unseen, when summa
   assert.ok((await history(5, { after })).messages.length < 24, "while fewer messages are read word for word");
 });
 
-test("a notice wakes every server's loop, which summarises what's queued", { skip: DATABASE }, async (context) => {
+test("a notice wakes every server's loop, which summarises what's queued", { skip: OTHER_DATABASE }, async (context) => {
   const { knex, agent, say, history } = await conversations(context);
   const listeners = [];
   const published = [];
@@ -189,7 +189,7 @@ test("a notice wakes every server's loop, which summarises what's queued", { ski
   assert.equal(listeners.length, 0, "drained, it stops listening");
 });
 
-test("two servers saving a summary of one conversation at once: the newest saved always covers the most", { skip: DATABASE }, async (context) => {
+test("two servers saving a summary of one conversation at once: the newest saved always covers the most", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const { resources, systemContext } = await agentOwner(knex);
   const options = Object.freeze({ context: systemContext("two servers save summaries at once") });

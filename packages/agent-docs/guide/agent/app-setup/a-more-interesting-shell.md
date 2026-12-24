@@ -7,7 +7,7 @@ semantic placements, settings sections, and a consistent application error
 host.
 
 ```bash
-npm install @jskit-ai/shell-web
+npx jskit add @jskit-ai/shell-web
 ```
 
 Installing the package supplies runtime APIs; it does not rewrite the app. Use

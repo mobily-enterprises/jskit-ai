@@ -129,7 +129,15 @@ test("jskit check fails an app that declares the catalog without its block or wi
     assert.equal(await report("# Reading room\n"), `AGENTS.md  agents/jskit-block  ${lacks}\n  ${link}\nJSKIT agent instructions: 1 error.`);
     const changed = `AGENTS.md  agents/jskit-block  ${differs}\n  ${link}\nJSKIT agent instructions: 1 error.`;
     assert.equal(await report(`# Reading room\n\n${block.replace("Never install", "Avoid installing")}\n`), changed);
-    assert.equal(await report(`${BEGIN}\n${END}\n${block}\n`), changed);
+    // Markers that are not one pair get the advice `jskit agents` prints, as it refuses such a file.
+    for (const [text, says] of [
+      [`${BEGIN}\n${END}\n${block}\n`, "AGENTS.md has 2 JSKIT begin marker(s) and 2 end marker(s)"],
+      [`${BEGIN}\nOwn rule.\n`, "AGENTS.md has 1 JSKIT begin marker(s) and 0 end marker(s)"],
+      [`${END}\nOwn rule.\n${BEGIN}\n`, "AGENTS.md has 1 JSKIT begin marker(s) and 1 end marker(s), the end first"]
+    ]) {
+      const advice = `${says}; leave one pair, the begin marker first, or none, and run npx jskit agents again.`;
+      assert.equal(await report(text), `AGENTS.md  agents/jskit-block  ${advice}\n  ${link}\nJSKIT agent instructions: 1 error.`);
+    }
     // The app's own text around the block is its own.
     assert.equal(
       await report(`# Reading room\n\n${block}\n\nOwn rule: shelves are sorted by author.\n`),

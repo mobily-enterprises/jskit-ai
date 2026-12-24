@@ -273,8 +273,11 @@ const attachmentState = computed(() => ({
   count: attachmentsEnabled.value ? props.adapter.attachments.queueItems?.length || 0 : 0,
   canSubmit: !attachmentsEnabled.value || props.adapter.attachments.canSubmit !== false
 }));
+// A cancelled attachment stays in the queue until removed, but no message sends it.
+const sendsAttachments = computed(() => attachmentsEnabled.value &&
+  (props.adapter.attachments.queueItems || []).some(item => item.phase !== "cancelled"));
 const canSend = computed(() => (
-  (!pending.value || (queueWhileSending.value && attachmentState.value.count === 0)) &&
+  (!pending.value || (queueWhileSending.value && !sendsAttachments.value)) &&
   props.adapter.composer?.canSend && attachmentState.value.canSubmit
 ));
 async function resend(id) {

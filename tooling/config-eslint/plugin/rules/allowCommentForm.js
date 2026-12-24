@@ -169,8 +169,8 @@ function allowLines(comment, opening = 2) {
   });
 }
 
-// What is wrong with a data-access rule's exception, or "": the four rules no comment excuses, and the infrastructure
-// excuse anywhere but a whole data-access file's first lines.
+// What is wrong with a data-access rule's exception, or "": the two rules no comment excuses (no-hand-context,
+// knex-reason), and the infrastructure excuse anywhere but a whole data-access file's first lines.
 function dataAccessProblem(rule, reason, inHeader) {
   const name = rule.replace(/^jskit\//u, "");
   if (UNEXCUSABLE_RULES.has(name)) {

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { setTimeout as delay } from "node:timers/promises";
+import { REALTIME_SOCKET_KEY } from "@jskit-ai/realtime/client/composables/useRealtimeEvent";
 import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "@jskit-ai/shell-web/client/placement";
 import { mountComposable } from "../../shell-web/test/support/mountComposable.js";
 
@@ -33,11 +35,18 @@ function staleRefusal() {
     { status: 409, code: "assistant.memory.stale", params: { revision: 2 } });
 }
 
-/** The composable on the "assistant" surface of the workspace "team", over a server the test answers: `answers` in order. */
-function mountMemory(t, answers) {
-  globalThis[APP_CONFIG_KEY] = {
+/**
+ * The composable on the "assistant" surface of the workspace "team", over a server the test answers: `answers` in
+ * order. `workspace: false` puts it on a surface without a workspace; `socket` is the realtime socket the
+ * application provides, and `open` whether the dialog is open.
+ */
+function mountMemory(t, answers, { workspace = true, socket = null, open = true } = {}) {
+  globalThis[APP_CONFIG_KEY] = workspace ? {
     surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: true } },
     assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "workspace" } }
+  } : {
+    surfaceDefinitions: { assistant: { enabled: true, requiresWorkspace: false } },
+    assistantSurfaces: { assistant: { settingsSurfaceId: "assistant", configScope: "global" } }
   };
   t.after(() => { delete globalThis[APP_CONFIG_KEY]; });
   const calls = [];
@@ -49,10 +58,11 @@ function mountMemory(t, answers) {
     return answer;
   }
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:path(.*)*", component: { render: () => null } }] });
-  const { app, result } = mountComposable(() => useAssistantMemory({ surfaceId: "assistant", request }), {
+  const { app, result } = mountComposable(() => useAssistantMemory({ surfaceId: "assistant", request, open: () => open }), {
     plugins: [router],
     provide: [[SHELL_WEB_PLACEMENT_RUNTIME_KEY, placementRuntime],
-      ["jskit.workspaces.web.scope-support", { available: true, readRouteScope: () => ({ workspaceSlug: "team" }) }]]
+      ["jskit.workspaces.web.scope-support", { available: workspace, readRouteScope: () => ({ workspaceSlug: workspace ? "team" : "" }) }],
+      ...(socket ? [[REALTIME_SOCKET_KEY, socket]] : [])]
   });
   t.after(() => app.unmount());
   return { memory: result, calls };
@@ -115,4 +125,59 @@ test("any other refusal is shown, and the draft is kept", async t => {
   assert.equal(await memory.save(), false);
   assert.equal(memory.error.value, "Workspace not found.");
   assert.equal(memory.draft.value, "Changed.");
+});
+
+/** A realtime socket the test sends events through, as the realtime runtime's. */
+function createSocket() {
+  const handlers = new Map();
+  return {
+    active: true, connected: true, connect() {}, disconnect() {}, emit() {}, timeout() { return this; }, onAny() {}, offAny() {},
+    on(event, handler) { handlers.set(event, handler); },
+    off(event) { handlers.delete(event); },
+    async send(event, payload) {
+      handlers.get(event)?.(payload);
+      await delay(5);
+    }
+  };
+}
+
+test("while the dialog is open, a change notice reads the note again: an untouched draft shows it, an edited one keeps the edit", async t => {
+  const socket = createSocket();
+  const { memory, calls } = mountMemory(t, [
+    note(1, "First.", "Ava Moretti"),
+    note(2, "Ben's.", "Ben Okafor"),
+    note(3, "Cleo's.", "Cleo Park")
+  ], { socket });
+  await memory.load();
+  await socket.send("assistant.memory.changed", { revision: 1 });
+  assert.equal(calls.length, 1, "A notice of the revision already read reads nothing");
+
+  await socket.send("assistant.memory.changed", { revision: 2 });
+  assert.equal(calls.length, 2, "A newer revision is read");
+  assert.equal(memory.draft.value, "Ben's.", "An untouched draft shows the new note");
+  assert.equal(memory.memory.value.revision, 2);
+  assert.equal(memory.conflict.value, null);
+
+  memory.draft.value = "Mine.";
+  await socket.send("assistant.memory.changed", { revision: 3 });
+  assert.equal(memory.draft.value, "Mine.", "The person's edit is kept");
+  assert.equal(memory.conflict.value.updatedByName, "Cleo Park", "and the dialog says someone else saved");
+  assert.equal(memory.memory.value.revision, 3, "Save then replaces the newest note");
+});
+
+test("a closed dialog follows no change notices", async t => {
+  const socket = createSocket();
+  const { calls } = mountMemory(t, [], { socket, open: false });
+  await socket.send("assistant.memory.changed", { revision: 4 });
+  assert.deepEqual(calls, []);
+});
+
+test("on a surface without a workspace the memory sends nothing and says it needs a workspace", async t => {
+  const { memory, calls } = mountMemory(t, [], { workspace: false });
+  assert.equal(memory.available.value, false);
+  await memory.load();
+  memory.draft.value = "Anything.";
+  assert.equal(await memory.save(), false);
+  assert.deepEqual(calls, [], "No request goes to an empty URL");
+  assert.equal(memory.error.value, "The assistant memory belongs to a workspace. Open this assistant in a workspace to use it.");
 });

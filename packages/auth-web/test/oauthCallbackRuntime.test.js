@@ -262,6 +262,33 @@ test("completeOAuthCallbackFromUrl forwards state and iss, and takes the page fr
   assert.equal(result.returnTo, "/reports");
 });
 
+test("completeOAuthCallbackFromUrl called with only a url sends no one to another site, from the address or the server", async () => {
+  const fromAddress = await completeOAuthCallbackFromUrl({
+    url: "/auth/login?oauthProvider=google&code=abc&oauthReturnTo=https%3A%2F%2Fevil.example%2F",
+    request: async () => ({ username: "Ada" }),
+    refreshSession: async () => ({ authenticated: true })
+  });
+  assert.equal(fromAddress.completed, true);
+  assert.equal(fromAddress.returnTo, "/");
+
+  const fromServer = await completeOAuthCallbackFromUrl({
+    url: "/auth/login?code=abc&state=st-1",
+    defaultProvider: "oidc",
+    request: async () => ({ username: "Ada", returnTo: "https://evil.example/" }),
+    refreshSession: async () => ({ authenticated: true })
+  });
+  assert.equal(fromServer.completed, true);
+  assert.equal(fromServer.returnTo, "/");
+
+  const allowed = await completeOAuthCallbackFromUrl({
+    url: "/auth/login?oauthProvider=google&code=abc&oauthReturnTo=https%3A%2F%2Fapp.example%2Fw%2Facme",
+    allowedReturnToOrigins: ["https://app.example"],
+    request: async () => ({ username: "Ada" }),
+    refreshSession: async () => ({ authenticated: true })
+  });
+  assert.equal(allowed.returnTo, "https://app.example/w/acme");
+});
+
 // Its own time limit: a completion that is never stopped fails here instead of hanging the run.
 test("completeOAuthCallbackFromUrl stops a completion that takes too long, the request or the session read, and says so", { timeout: 10_000 }, async () => {
   const never = (signal) => new Promise((_resolve, reject) => signal?.addEventListener("abort", () => reject(signal.reason)));

@@ -148,14 +148,16 @@ function createConversationReplacement({ storage, providers, events, entries, re
       let started = null;
       if (!destination && engine === "api") {
         const seenThrough = await storage.read(entry.id, transaction => keepsConversationRevisions(transaction) ? transaction.readRevision() : undefined);
-        started = { seenThrough, history: (await reads.readTranscript(entry)).filter(turn => !turn.metadata?.runtime?.supersededBy) };
+        const transcript = await reads.readTranscript(entry);
+        started = { seenThrough, history: transcript.filter(turn => !turn.metadata?.runtime?.supersededBy),
+          historyAfterTurnId: transcript.at(-1)?.turnId || "" };
       }
       const continuity = destination ? { text: destination.continuity, attachments: destination.continuityAttachments || [] }
         : started ? conversationContinuity({ history: started.history, briefing: input.briefing, maximumCharacters: maximumContinuity })
           : { text: undefined, attachments: [] };
       pending = createConversationRuntimeReplacement({ request, engine, configuration: structuredClone(configuration),
         reason: selection ? state.engine === engine ? "model-change" : "engine-change" : input.reason,
-        segmentId: destination?.segmentId || randomUUID(), continuity,
+        segmentId: destination?.segmentId || randomUUID(), continuity, historyAfterTurnId: started?.historyAfterTurnId,
         ...(destination ? { seen: destination.seen, seenThrough: destination.seenThrough }
           : started?.seenThrough !== undefined ? { seen: {}, seenThrough: started.seenThrough }
             : { seen: started ? conversationHistoryVersions(started.history) : {} }), destination });

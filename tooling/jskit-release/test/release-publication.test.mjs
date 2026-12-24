@@ -339,3 +339,44 @@ test("publish with an NPM_TOKEN npm refuses falls back to the maintainer's own n
   assert.deepEqual(calls.filter(call => call.args[0] === "publish" && call.args.includes("--userconfig")).map(call => call.args.join(" ")), []);
   assert.equal(calls.filter(call => call.args[0] === "publish").length, 1);
 });
+
+// A maintainer's publish waits for the commit's CI on GitHub (assertCiGreen); the fixture's origin sits at a path with
+// GitHub's URL shape and a stand-in gh answers for its Actions runs.
+const ciRun = (name, conclusion) => ({ name, event: "push", status: "completed", conclusion });
+
+test("publish refuses, before preparing or any npm call, a commit whose CI on push is red, asking GitHub for push runs only", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.published(0);
+  const origin = await f.githubOrigin("owner/project", { runs: { total_count: 2, workflow_runs: [ciRun("Verify", "failure"), ciRun("Docs", "success")] } });
+  const head = f.git("rev-parse", "HEAD").toString().trim();
+  const result = f.run(["publish"]);
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, new RegExp(`Publish refuses ${head.slice(0, 9)}: CI is failure in Verify\\. Wait for CI to pass`, "u"));
+  assert.deepEqual(await f.calls(), []);
+  assert.equal(execFileSync("git", ["rev-parse", "main"], { cwd: origin, encoding: "utf8" }).trim(), head);
+  const routes = (await f.ghCalls()).map(args => args[1]);
+  assert.deepEqual(routes, ["repos/owner/project/actions/workflows", `repos/owner/project/actions/runs?head_sha=${head}&event=push&per_page=100`]);
+});
+
+test("publish takes CI as not green when GitHub has more runs for the commit than its one page returned", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.published(0);
+  await f.githubOrigin("owner/project", { runs: { total_count: 150, workflow_runs: [ciRun("Verify", "success")] } });
+  const result = f.run(["publish"]);
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stderr, /CI has 150 runs on push for this commit, more than the 1 one request returned/u);
+  assert.deepEqual(await f.calls(), []);
+});
+
+test("publish --ci-override records its reason on the commit in origin's notes, then publishes", async t => {
+  const f = await publicationFixture(t, "jskit");
+  await f.published(0);
+  const origin = await f.githubOrigin("owner/project", { runs: { total_count: 1, workflow_runs: [ciRun("Verify", "failure")] } });
+  const head = f.git("rev-parse", "HEAD").toString().trim();
+  const result = f.run(["publish", "--ci-override", "Production is down; the red job is the unrelated list search"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /while CI is failure in Verify; the override is recorded in refs\/notes\/release-overrides/u);
+  assert.match(execFileSync("git", ["notes", "--ref=release-overrides", "show", head], { cwd: origin, encoding: "utf8" }),
+    /^Published while CI is failure in Verify, at .+: Production is down; the red job is the unrelated list search\n$/u);
+  assert.deepEqual((await f.calls()).filter(call => call.args[0] === "publish").map(call => path.basename(call.args[1])), ["jskit-ai-b-1.0.0.tgz"]);
+});

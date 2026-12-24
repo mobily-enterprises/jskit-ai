@@ -24,11 +24,7 @@ function createAssistantRepositories({ resources, systemContext }) {
   return Object.freeze({
     config: createConfigRepository({ assistantConfig: resources.assistantConfig, systemContext }),
     conversations: createConversationsRepository({ conversations: resources.assistantConversations, systemContext }),
-    messages: createMessagesRepository({
-      messages: resources.assistantMessages,
-      conversations: resources.assistantConversations,
-      systemContext
-    }),
+    messages: createMessagesRepository({ messages: resources.assistantMessages, systemContext }),
     turnRequests: createTurnRequestsRepository({ turnRequests: resources.assistantTurnRequests, systemContext }),
     turnLeases: createTurnLeasesRepository({ turnLeases: resources.assistantTurnLeases, systemContext }),
     memories: createMemoriesRepository({ memories: resources.assistantMemories, systemContext })
@@ -45,7 +41,24 @@ const AssistantStoreFeature = defineFeature({
   owns: [
     assistantConfigResource,
     assistantConversationsResource,
-    assistantMessagesResource,
+    {
+      resource: assistantMessagesResource,
+      searchSchema: {
+        // Messages of the conversations this user started, in the read's one statement: the conversations through
+        // this feature's own handle, tied to each message's conversation.
+        conversationUserId: {
+          type: "id",
+          joinSources: { c: ({ owned }) => owned.assistantConversations },
+          applyFilter(query, userId, { column, joinSource }) {
+            const conversation = joinSource("c");
+            query.whereExists(conversation.query
+              .select(conversation.column("id"))
+              .whereColumn(conversation.column("id"), column("conversationId"))
+              .where(conversation.column("userId"), userId));
+          }
+        }
+      }
+    },
     assistantTurnRequestsResource,
     assistantTurnLeasesResource,
     assistantMemoriesResource

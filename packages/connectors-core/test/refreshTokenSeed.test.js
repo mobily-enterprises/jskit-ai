@@ -5,19 +5,20 @@ import { createConnectionService, createEnvironmentReferenceResolver } from "../
 import { validateIntegrationConfiguration } from "../src/shared/configuration.js";
 
 const listScope = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+const eventsScope = "https://www.googleapis.com/auth/calendar.events.readonly";
 const owner = { applicationId: "app-1", subjectId: "app" };
 const integrationId = "calendar";
 
-function configuration({ accountMode = "shared", method = "oauth2", refreshTokenRef = "env:GOOGLE_REFRESH_TOKEN", grantType } = {}) {
+function configuration({ accountMode = "shared", method = "oauth2", refreshTokenRef = "env:GOOGLE_REFRESH_TOKEN", grantType, scopes = [listScope], settings = {} } = {}) {
   return {
     schemaVersion: 1,
     integrations: {
       calendar: {
-        provider: "google-calendar", accountMode, scopes: [listScope],
+        provider: "google-calendar", accountMode, scopes,
         authentication: method === "oauth2"
           ? { method, registrationRef: "google", ...(refreshTokenRef ? { refreshTokenRef } : {}) }
           : { method, secretRef: "env:KEY", refreshTokenRef },
-        settings: {}
+        settings
       }
     },
     registrations: {
@@ -49,16 +50,18 @@ function memoryStore() {
   };
 }
 
-function setup({ env = { GOOGLE_REFRESH_TOKEN: "seed-token-1" } } = {}) {
-  const variables = { GOOGLE_SECRET: "client-secret", CALLBACK: "http://127.0.0.1:8080/callback", ...env };
-  const store = memoryStore();
+// `store` and `variables`, when given, are an earlier setup's: the same application restarted with `config`.
+function setup({ env = { GOOGLE_REFRESH_TOKEN: "seed-token-1" }, config = configuration(), provider = googleCalendarProvider,
+  store = memoryStore(), variables = { GOOGLE_SECRET: "client-secret", CALLBACK: "http://127.0.0.1:8080/callback", ...env },
+  grantedScope = listScope } = {}) {
   const refreshes = [];
+  const redirects = [];
   const revoked = new Set();
   let time = 1_000_000;
   const service = createConnectionService({
     appEnv: "test",
-    configuration: configuration(),
-    providers: [googleCalendarProvider],
+    configuration: config,
+    providers: [provider],
     store,
     authorize: async (context) => context,
     resolveReference: createEnvironmentReferenceResolver(variables),
@@ -68,17 +71,18 @@ function setup({ env = { GOOGLE_REFRESH_TOKEN: "seed-token-1" } } = {}) {
         const body = new URLSearchParams(init.body);
         const refreshToken = body.get("refresh_token");
         refreshes.push(refreshToken);
+        redirects.push(body.get("redirect_uri"));
         if (revoked.has(refreshToken)) return Response.json({ error: "invalid_grant" }, { status: 400 });
         return Response.json({
           token_type: "Bearer", access_token: `access-${refreshes.length}`, refresh_token: `rotated-${refreshes.length}`,
-          expires_in: 3600, scope: listScope
+          expires_in: 3600, scope: grantedScope
         });
       }
-      return Response.json({ kind: "calendar#calendarList", items: [] });
+      return Response.json({ kind: String(url).includes("/events") ? "calendar#events" : "calendar#calendarList", items: [] });
     }
   });
-  const call = () => service.invoke({ context: owner, integrationId, operation: googleCalendarProvider.checkOperation });
-  return { service, store, variables, refreshes, revoked, call, advance: (ms) => { time += ms; } };
+  const call = (operation = googleCalendarProvider.checkOperation) => service.invoke({ context: owner, integrationId, operation });
+  return { service, store, variables, refreshes, redirects, revoked, call, advance: (ms) => { time += ms; } };
 }
 
 test("refreshTokenRef is accepted only on a shared OAuth integration with a browser registration", () => {
@@ -123,6 +127,40 @@ test("a replaced Env value reseeds on the next call", async () => {
   variables.GOOGLE_REFRESH_TOKEN = "seed-token-2";
   await call();
   assert.deepEqual(refreshes, ["seed-token-1", "seed-token-2"]);
+});
+
+test("changed settings or scopes reseed the Env connection on the next call, keeping its rotated token", async () => {
+  const first = setup();
+  await first.call();
+  for (const config of [
+    configuration({ settings: { calendarHint: "work" } }),
+    configuration({ settings: { calendarHint: "work" }, scopes: [listScope, eventsScope] })
+  ]) {
+    const restarted = setup({ config, store: first.store, variables: first.variables, grantedScope: `${listScope} ${eventsScope}` });
+    const status = await restarted.service.status({ context: owner, integrationId });
+    assert.equal(status.status, "connected");
+    assert.equal(status.source, "env");
+    await restarted.call();
+    await restarted.call(config.integrations.calendar.scopes.length > 1 ? "events.list" : undefined);
+    assert.equal(restarted.refreshes.length, 1, "the reseeded connection refreshes once");
+    assert.match(restarted.refreshes[0], /^rotated-/u, "with the token the provider rotated to, not the Env value it replaced");
+    const stored = first.store.connections.get(integrationId);
+    assert.deepEqual(stored.settings, { calendarHint: "work" });
+    assert.deepEqual(stored.grantedScopes, config.integrations.calendar.scopes);
+    assert.equal((await restarted.service.status({ context: owner, integrationId })).status, "connected");
+  }
+});
+
+test("a changed callback reseeds the Env connection of a provider that resends it on refresh", async () => {
+  const provider = { ...googleCalendarProvider, refreshRequiresRedirectUri: true };
+  const first = setup({ provider });
+  await first.call();
+  assert.deepEqual(first.redirects, ["http://127.0.0.1:8080/callback"]);
+  first.variables.CALLBACK = "http://127.0.0.1:9090/callback";
+  const restarted = setup({ provider, store: first.store, variables: first.variables });
+  assert.equal((await restarted.service.status({ context: owner, integrationId })).status, "connected");
+  await restarted.call();
+  assert.deepEqual(restarted.redirects, ["http://127.0.0.1:9090/callback"]);
 });
 
 test("a revoked Env token asks for a new value, and a new value recovers", async () => {

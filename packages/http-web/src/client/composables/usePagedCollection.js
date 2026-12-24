@@ -4,9 +4,6 @@ import { asPlainObject } from "./support/scopeHelpers.js";
 import { resolveEnabledRef } from "./support/refValueHelpers.js";
 import { toQueryErrorMessage } from "./support/errorMessageHelpers.js";
 import { mergeQueryMeta } from "./support/resourceLoadStateHelpers.js";
-import { useJskitText } from "../i18n.js";
-
-const { t } = useJskitText();
 
 function defaultSelectItems(page) {
   return Array.isArray(page?.items) ? page.items : [];
@@ -65,7 +62,7 @@ function usePagedCollection({
   selectItems = defaultSelectItems,
   dedupeBy,
   queryOptions = null,
-  fallbackLoadError = t("jskit.http.list.loadFailed")
+  fallbackLoadError = "jskit.http.list.loadFailed"
 }) {
   const queryClient = useQueryClient();
   const queryEnabled = computed(() => resolveEnabledRef(enabled));
@@ -129,7 +126,7 @@ function usePagedCollection({
   const isLoading = computed(() => Boolean(isInitialLoading.value || isFetching.value));
   const isLoadingMore = computed(() => Boolean(query.isFetchingNextPage.value));
   const hasMore = computed(() => Boolean(query.hasNextPage.value));
-  const loadError = computed(() => toQueryErrorMessage(query.error.value, fallbackLoadError, t("jskit.http.list.loadFailed")));
+  const loadError = computed(() => toQueryErrorMessage(query.error.value, fallbackLoadError, "jskit.http.list.loadFailed"));
 
   async function reload() {
     return query.refetch();

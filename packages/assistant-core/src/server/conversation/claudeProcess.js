@@ -62,7 +62,7 @@ async function fileRevision(file) {
  * @param {{ home: string, ok?: boolean, error?: string }} [options.credentialHome] The account's home; the environment's HOME when not given.
  * @param {string} [options.command]
  * @param {(request: Record<string, any>) => Promise<Record<string, any>>} options.commandRunner
- * @param {AbortSignal} [options.signal]
+ * @param {AbortSignal} [options.signal] Ends this caller's wait; the read other callers share runs on.
  */
 export async function readClaudeCodeAuthStatus({ env, credentialHome, command = "claude", commandRunner, signal }) {
   if (!env) throw new TypeError("readClaudeCodeAuthStatus requires the application's environment, such as process.env.");
@@ -81,10 +81,15 @@ export async function readClaudeCodeAuthStatus({ env, credentialHome, command = 
   const key = jsonHash([configRoot, accountHome.home, Object.entries(env).filter(([name, value]) =>
     value && (name === "CLAUDE_CODE_OAUTH_TOKEN" || name.startsWith("ANTHROPIC_"))).sort()]);
   const previous = statusReads.get(key);
-  if (previous?.revision === revision && (previous.pending || previous.expiresAt > Date.now())) return previous.value;
+  if (previous?.revision === revision && (previous.pending || previous.expiresAt > Date.now())) {
+    return untilAborted(previous.value, signal);
+  }
   const entry = { revision, pending: true, expiresAt: 0 };
   statusReads.set(key, entry);
-  entry.value = readNativeClaudeCodeAuthStatus({ env, credentialHome: accountHome, command, commandRunner, signal }).then(({ status, unfinished }) => {
+  // The read is shared by every caller for the account while it runs, so it runs
+  // under no one caller's signal (its own timeout bounds it): a caller that
+  // cancels stops waiting, and the others still get the status.
+  entry.value = readNativeClaudeCodeAuthStatus({ env, credentialHome: accountHome, command, commandRunner }).then(({ status, unfinished }) => {
     // Keychain changes cannot be observed with file metadata on macOS.
     if (process.platform !== "darwin") {
       // Claude's answer holds until its credentials change. A read the host timed
@@ -95,14 +100,25 @@ export async function readClaudeCodeAuthStatus({ env, credentialHome, command = 
     }
     return Object.freeze(status);
   }).finally(() => { entry.pending = false; });
-  return entry.value;
+  return untilAborted(entry.value, signal);
 }
 
-async function readNativeClaudeCodeAuthStatus({ env, credentialHome, command, commandRunner, signal }) {
+/** A shared read as one caller waits for it: rejected with the signal's reason once that caller cancels. */
+function untilAborted(value, signal) {
+  if (!signal) return value;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    value.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function readNativeClaudeCodeAuthStatus({ env, credentialHome, command, commandRunner }) {
   const result = await commandRunner({
     command, args: ["auth", "status", "--json"], baseEnv: env,
     credentialHome, cwd: credentialHome.home, mode: "capture",
-    timeout: 30_000, maxBuffer: 64 * 1024, ...(signal ? { signal } : {})
+    timeout: 30_000, maxBuffer: 64 * 1024
   });
   const status = claudeCodeAuthStatus(result);
   return { status, unfinished: Boolean(status.error) && result.ok !== true &&

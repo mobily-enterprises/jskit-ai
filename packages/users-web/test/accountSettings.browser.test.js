@@ -223,6 +223,50 @@ test("settings read again keep an unsaved display name, take the rest, and say w
   await finish(api);
 });
 
+// The settings are read again on every window focus while the person works in them: the read's progress bar lies over
+// the page, so nothing under it moves while the read runs or when it ends.
+test("a read of the settings again moves nothing on the page", options, async ({ browser, vite }) => {
+  let reads = 0;
+  let release = () => {};
+  const api = await openApp({ browser, vite }, {
+    routes: {
+      "GET /api/settings": () => {
+        reads += 1;
+        return reads === 1
+          ? document(settings())
+          : new Promise((resolve) => {
+              release = () => resolve(document(settings()));
+            });
+      }
+    }
+  });
+  const { page } = api;
+  await page.goto("/account/profile");
+  const name = page.getByLabel("Display name");
+  await expect(name).toHaveValue("Ada");
+  const before = await name.boundingBox();
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  // The panel's own bar is the body's direct child; a text field's hidden loader bar lies deeper in the page.
+  const bar = page.locator(".settings-panel__body > .v-progress-linear");
+  await expect(bar).toBeVisible();
+  assert.equal((await name.boundingBox()).y, before.y);
+  release();
+  await expect(bar).toBeHidden();
+  assert.equal((await name.boundingBox()).y, before.y);
+  await finish(api);
+});
+
+// Done shows where Up can't go back: a returnTo on another of the app's origins, which a wide window's close cannot
+// reach, gets a Done that links to that origin's page itself.
+test("a returnTo on another of the app's origins shows Done linking to it", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
+  const { page } = api;
+  await page.goto(`/account/profile?returnTo=${encodeURIComponent("https://admin.example.test/home")}`);
+  await expect(page.getByLabel("Display name")).toHaveValue("Ada");
+  await expect(page.getByRole("link", { name: "Done" })).toHaveAttribute("href", "https://admin.example.test/home");
+  await finish(api);
+});
+
 // Material 3's list-detail layout: a phone shows the section list or one section, and the bar's leading button (a
 // form section's close, X) returns from the section to the list and Up from the list to home; a wide window shows the
 // list beside the open section, with no way back to the list in the bar.

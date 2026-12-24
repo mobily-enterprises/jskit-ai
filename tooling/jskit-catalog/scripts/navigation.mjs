@@ -581,10 +581,16 @@ async function checkPageParents({ root, appFiles, pageFiles, report }) {
     && !routes.some((other) => patternServes(other, literal) && outranks(other, address));
   const scripts = appFiles.filter((file) => /\.(?:[cm]?[jt]s|vue)$/u.test(file));
   const navigation = readMainNavigation(await Promise.all(scripts.map(async (file) => ({ file, source: blankJsComments(await read(file)) }))));
-  for (const { file, source, offset, computed } of navigation.unreadable) {
-    if (!pageFiles.includes(file)) continue;
-    report({ rule: "nav/placement-data", file, ...lineIndex(source)(offset), message: `A main-navigation placement that isn't literal data: ${computed}. Declare each placement literally, with plain string suffixes and surface, so its destination can be read; until then no page is judged for nav/missing-parent.` });
-  }
+  // Each unreadable placement is a finding where its file is checked, and also, in a check of named files, once a page
+  // among them goes unjudged for nav/missing-parent because of it: that check would otherwise pass saying nothing.
+  const reportUnreadable = (wanted) => {
+    for (const { file, source, offset, computed } of navigation.unreadable) {
+      if (!wanted(file)) continue;
+      report({ rule: "nav/placement-data", file, ...lineIndex(source)(offset), message: `A main-navigation placement that isn't literal data: ${computed}. Declare each placement literally, with plain string suffixes and surface, so its destination can be read; until then no page is judged for nav/missing-parent.` });
+    }
+  };
+  reportUnreadable((file) => pageFiles.includes(file));
+  let unjudged = false;
   const surfacePath = (file, surface) => normalisePath(routePattern(routeOf(file).slice(surface.pagesRoot.length)));
   const addressOf = (relative, surface) => normalisePath(routePattern(`${surface.pagesRoot}${relative}`));
   const shownOn = (owners, surface) => owners.length === 0 || owners.includes(surface.id) || owners.includes("*");
@@ -647,16 +653,22 @@ async function checkPageParents({ root, appFiles, pageFiles, report }) {
     // A layout that also renders its pages without the shell (a shop device's sign-in) leaves which of them show Up
     // unreadable, so only a page that always renders under the bar needs a parent.
     const alwaysInShell = layouts.some((entry) => entry.shell === "all");
-    if (!topLevel && !page.parent && !inherited && alwaysInShell && navigation.unreadable.length === 0) {
-      const at = position(page.declarations[0]?.offset ?? 0);
-      report({ rule: "nav/missing-parent", file, ...at, message: `Inner page ${relative} of ${surface.id} has no parent. Declare it once in the page's route meta (or its layout's, for tabs), so Up works after a direct entry.` });
+    if (!topLevel && !page.parent && !inherited && alwaysInShell) {
+      if (navigation.unreadable.length > 0) {
+        unjudged = true;
+      } else {
+        const at = position(page.declarations[0]?.offset ?? 0);
+        report({ rule: "nav/missing-parent", file, ...at, message: `Inner page ${relative} of ${surface.id} has no parent. Declare it once in the page's route meta (or its layout's, for tabs), so Up works after a direct entry.` });
+      }
     }
   }
   for (const route of packageRoutes) {
     if (!pageFiles.includes(route.file) && !pageFiles.includes(route.manifest)) continue;
-    const verdict = await judgePackageRoute(route, { surfaces, appShell, drawsShellBar, isDestination, isAddress, readable: navigation.unreadable.length === 0, report });
+    const verdict = await judgePackageRoute(route, { surfaces, appShell, drawsShellBar, isDestination, isAddress, readable: navigation.unreadable.length === 0, report,
+      unjudged: () => { unjudged = true; } });
     if (verdict) judged.push(verdict);
   }
+  if (unjudged) reportUnreadable((file) => !pageFiles.includes(file));
   return judged;
 }
 
@@ -665,7 +677,7 @@ async function checkPageParents({ root, appFiles, pageFiles, report }) {
  * component (or App.vue) draws it, with the parent its package.json declares in meta.jskit.parent. Findings point at
  * the route's entry in package.json.
  */
-async function judgePackageRoute(route, { surfaces, appShell, drawsShellBar, isDestination, isAddress, readable, report }) {
+async function judgePackageRoute(route, { surfaces, appShell, drawsShellBar, isDestination, isAddress, readable, report, unjudged }) {
   const position = lineIndex(route.source);
   const at = (offset) => ({ file: route.manifest, ...position(offset) });
   const address = normalisePath(route.path);
@@ -695,8 +707,12 @@ async function judgePackageRoute(route, { surfaces, appShell, drawsShellBar, isD
     report({ rule: "nav/top-level-parent", ...at(route.parentOffset), message: `${name} is a main-navigation destination${where}, so it declares no parent: choosing it starts a fresh trail.` });
   }
   const topLevel = destination || relative === "/";
-  if (!topLevel && !route.parent && readable) {
-    report({ rule: "nav/missing-parent", ...at(route.offset), message: `Inner page ${name}${where} has no parent. Declare it in the route's meta, "meta": { "jskit": { "parent": ... } }, so Up works after a direct entry.` });
+  if (!topLevel && !route.parent) {
+    if (!readable) {
+      unjudged();
+    } else {
+      report({ rule: "nav/missing-parent", ...at(route.offset), message: `Inner page ${name}${where} has no parent. Declare it in the route's meta, "meta": { "jskit": { "parent": ... } }, so Up works after a direct entry.` });
+    }
   }
   return { file: route.file, route: relative, surface: surface.id || "global", topLevel, parent: route.parent ? "own" : null };
 }

@@ -357,3 +357,38 @@ test("normalizeActionSchema refuses oneOf on nested input fields and leaves outp
     "create"
   );
 });
+
+test("normalizeActionDefinition refuses a permission whose list nothing would check", () => {
+  const base = {
+    id: "demo.settings.update",
+    domain: "demo",
+    channels: ["api"],
+    surfaces: ["app"],
+    input: { schema: createSchema({}) },
+    execute: async () => ({})
+  };
+  // Without require, or with "none" or "authenticated", a list is never read: any signed-in caller would run it.
+  for (const permission of [
+    { permissions: ["workspace.settings.update"] },
+    { require: "authenticated", permissions: ["workspace.settings.update"] },
+    { require: "none", permissions: ["workspace.settings.update"] }
+  ]) {
+    assert.throws(() => normalizeActionDefinition({ ...base, permission }), {
+      message: /Action definition "demo\.settings\.update" permission lists permissions .*require: "all"/u
+    }, JSON.stringify(permission));
+  }
+  // "all" or "any" with no permission, a misspelled "permission" key included, would let any signed-in caller through.
+  for (const permission of [
+    { require: "all" },
+    { require: "any", permissions: [] },
+    { require: "all", permission: ["workspace.settings.update"] },
+    { require: "any", permissions: ["  "] }
+  ]) {
+    assert.throws(() => normalizeActionDefinition({ ...base, permission }), {
+      message: /Action definition "demo\.settings\.update" permission\.require ".*" needs at least one permission in permission\.permissions/u
+    }, JSON.stringify(permission));
+  }
+  assert.deepEqual(normalizeActionDefinition({ ...base, permission: { require: "all", permissions: ["x"] } }).permission.permissions, ["x"]);
+  assert.equal(normalizeActionDefinition({ ...base, permission: { require: "authenticated" } }).permission.require, "authenticated");
+  assert.equal(normalizeActionDefinition({ ...base, permission: {} }).permission.require, "authenticated");
+});

@@ -190,8 +190,8 @@ requires explicit host integration.
 ## Message operations
 
 - `channels.history`, `groups.history`, `directMessages.history` and
-  `groupMessages.history` take `channel`, optional `cursor`, `oldest`, `latest`
-  and `inclusive`. Each requires its matching `*:history` scope. A request reads
+  `groupMessages.history` take `channel`, optional `cursor`, `limit` (1–15,
+  default 15), `oldest`, `latest` and `inclusive`. Each requires its matching `*:history` scope. A request reads
   one page, at most 15 entries; callers explicitly request subsequent pages.
   This bound accommodates the restricted commercially distributed app allowance.
   Slack still enforces actual channel membership and method rate limits.
@@ -278,5 +278,6 @@ Add the corresponding read permission before using `groups.list`,
 An individually owned bot connection still acts as the installed workspace bot.
 It is not a personal account or an application login. Actor changes require
 reconnection and remove incompatible form scopes. Captured permission choices
-do not imply implemented operations: history, sends, events, organization-wide
-installs and Sign in with Slack remain outside this fragment. The application implements and registers its own callback.
+do not imply implemented operations; organization-wide installs and Sign in with
+Slack remain outside this fragment. History, `users.info`, `messages.send` and
+`verifySlackRequest` are described above. The application implements and registers its own callback.

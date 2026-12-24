@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { trimOldResults } from "../src/server/index.js";
+import { trimOldResults, withinBudget } from "../src/server/index.js";
 
 // Room inside one long turn: past a size, the oldest tool results give way to a note, never the
 // newest ones, until the request is back under the target; calls and the model's words stay, and
@@ -34,4 +34,19 @@ test("an attached picture does not make a turn's old results give way", () => {
   ];
   const limits = { trimAt: 300_000, trimTo: 200_000, keepRecent: 2 };
   assert.equal(trimOldResults(prompt, new Set(), limits), prompt);
+});
+
+// A message of 100 estimated tokens (400 characters), named so its place can be told.
+const said = (role, n) => ({ role, content: `${role} ${n} `.padEnd(400, ".") });
+
+// The last-resort cut: when summarising falls behind, the oldest messages give way, never starting
+// on a tool result whose call was cut, and the model is told.
+test("an over-long history loses its oldest messages, never starts on a tool result, and the model is told", () => {
+  const history = [said("user", 1), said("assistant", 2), said("tool", 3), said("user", 4), said("assistant", 5)];
+  const kept = withinBudget(history, 350);
+  assert.equal(kept[0].role, "system");
+  assert.match(kept[0].content, /earliest part of this conversation isn't shown/u, "the model is told");
+  assert.notEqual(kept[1].role, "tool", "the cut does not start on a tool result");
+  assert.deepEqual(kept.slice(1), history.slice(3), "the oldest messages go, the latest stay");
+  assert.equal(withinBudget(history, 500), history, "within the budget nothing is cut");
 });

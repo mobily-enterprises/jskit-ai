@@ -18,7 +18,7 @@
     "@capacitor/browser": "^9.0.2",
     "@capacitor/core": "^9.0.0"
   },
-  "description": "Thin Capacitor client integration for JSKIT mobile-shell launch routing and auth callback completion.",
+  "description": "Capacitor integration for JSKIT mobile apps: launch routing and sign-in callbacks, native interfaces (app shell, share-in, shared store, Live Activities, app shortcuts), self-hosted live updates, and the server's version floors and Universal Links and App Links files.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mobily-enterprises/jskit-ai.git",
@@ -66,6 +66,26 @@
           {
             "subpath": "./client",
             "summary": "Exports the Capacitor client provider, launch adapter helpers, and mobile-shell runtime."
+          },
+          {
+            "subpath": "./client/runtime/mobileCapacitorRuntime",
+            "summary": "Exports createMobileCapacitorRuntime: launch URL routing, the back button, foreground changes and tapped app shortcuts."
+          },
+          {
+            "subpath": "./client/runtime/globalCapacitorAppAdapter",
+            "summary": "Exports the adapter over the global Capacitor App plugin (launch URLs, back button, exit)."
+          },
+          {
+            "subpath": "./client/native/testing",
+            "summary": "Exports test fakes of the Capacitor bridge and a listener plugin, so tests load no real plugin."
+          },
+          {
+            "subpath": "./server/providers/MobileCapacitorServerProvider",
+            "summary": "Exports the server provider: version floors answering 426 (APP_MIN_VERSION_IOS, APP_MIN_VERSION_ANDROID, APP_MIN_BUNDLE_VERSION) and /.well-known/apple-app-site-association and assetlinks.json."
+          },
+          {
+            "subpath": "./shared/bundleManifest",
+            "summary": "Exports the signed live bundle manifest helpers: readBundleManifest, canonicalManifest, verifyBundleSignature, versionKey, compareVersions, isVersion."
           }
         ],
         "clientCapabilities": [

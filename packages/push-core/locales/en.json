@@ -7,6 +7,7 @@
         "taken": "Another account gets notifications in this browser. Sign in as that account and turn them off here, then try again."
       },
       "settings": {
+        "kindsOffTooLong": "Too many notification kinds are turned off to save. Turn some back on.",
         "quietHoursIncomplete": "Quiet hours need both a start and an end.",
         "quietFromRequired": "Choose when quiet hours start.",
         "quietToRequired": "Choose when quiet hours end.",

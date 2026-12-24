@@ -16,7 +16,7 @@
           {{ message }}
         </v-alert>
         <div v-if="status !== 'checking'" class="mt-4 d-flex justify-end">
-          <UiButton emphasis="low" href="/">
+          <UiButton emphasis="low" :href="continueTo">
             {{ t("jskit.auth.emailChange.continue") }}
           </UiButton>
         </div>
@@ -32,12 +32,17 @@ import AuthScreen from "./AuthScreen.vue";
 import { useEmailChangeView } from "../composables/useEmailChangeView.js";
 import { useJskitText } from "../i18n.js";
 
+const props = defineProps({
+  // Where Continue goes; by default the root of the app's default surface, as for a sign-in without a returnTo.
+  fallbackReturnTo: { type: String, default: "" }
+});
+
 // Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
 const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });
 const { t } = useJskitText();
 // The application's button and type classes, or Material 3's (shell-web's UI kit).
 const { Button: UiButton, text } = useShellUi();
-const { status, message } = useEmailChangeView();
+const { status, message, continueTo } = useEmailChangeView({ fallbackReturnTo: props.fallbackReturnTo });
 </script>
 
 <style scoped>

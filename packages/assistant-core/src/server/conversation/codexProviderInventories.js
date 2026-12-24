@@ -243,6 +243,13 @@ export function createCodexProviderInventories({ provider }) {
     } = {}) {
     const client = await provider.activeClient();
     const execution = await provider.currentHelperExecutionContext();
+    const errorCode = `${provider.errorPrefix}codex_helper_thread_inventory_invalid`;
+    // Helper recovery deletes every listed thread it does not own, so the listing must be of the helper workspace
+    // alone: without a directory, thread/list would list every thread of the home.
+    const cwd = normalizeAgentText(execution?.cwd);
+    if (!path.isAbsolute(cwd) || codexAppServerTextHasControlCharacters(cwd)) {
+      throw codexAppServerThreadInventoryError(errorCode, "helper", "has no exact helper workspace to list");
+    }
     const state = {
       entryCount: 0,
       threadIds: new Set()
@@ -251,8 +258,9 @@ export function createCodexProviderInventories({ provider }) {
       await listBoundedCodexAppServerThreadIds({
         archived,
         client,
-        cwd: execution.cwd,
-        errorCode: `${provider.errorPrefix}codex_helper_thread_inventory_invalid`,
+        cwd,
+        verifyCwd: true,
+        errorCode,
         label: "helper",
         requestLabel: "codex-app-server-helper-thread-list",
         runRequest: provider.runRequest.bind(provider),

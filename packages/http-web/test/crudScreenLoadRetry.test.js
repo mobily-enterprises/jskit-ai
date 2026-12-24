@@ -32,6 +32,22 @@ const hooks = registerHooks({
   },
   load(url, context, nextLoad) {
     if (!url.endsWith(".vue")) return nextLoad(url, context);
+    // The app bar's actions render as one marked link each, so a test can see which actions a screen offers.
+    if (url.endsWith("/ShellPageActions.vue")) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: "import { h } from 'vue'; export default { setup: (_props, { slots }) => () => h('div', slots.default?.()) };"
+      };
+    }
+    if (url.endsWith("/ShellPageAction.vue")) {
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: "import { h } from 'vue'; export default { props: ['label', 'icon', 'to'], " +
+          "setup: (props) => () => h('a', { 'data-page-action': props.label }) };"
+      };
+    }
     if (!screenUrls.has(url)) {
       return { format: "module", shortCircuit: true, source: "export default { render: () => null };" };
     }
@@ -212,4 +228,45 @@ test("CrudListScreen shows the plain sentence and no Retry after a 400 for a que
   const { text, retry } = await renderLoadError(SCREENS.list(400, { loadRefusalMessage: sentence }), screens.list);
   assert.equal(text, sentence);
   assert.equal(retry, false);
+});
+
+// A record the reader may not see, or whose read failed, offers no Edit: the edit page's read would fail the same way.
+for (const status of [403, 503]) {
+  test(`CrudViewScreen offers no Edit after a ${status} load failure`, async () => {
+    const screen = { ...SCREENS.view(status), editLocation: "/books/7/edit" };
+    const app = createSSRApp({ render: () => h(screens.view, { screen }) });
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: "/books/:recordId?", component: { render: () => null } }]
+    });
+    await router.push("/books/7");
+    app.use(router);
+    for (const name of ["VBtn", ...VUETIFY_STUBS]) {
+      app.component(name, defineComponent({ setup: (_props, { slots }) => () => h("div", slots.default?.()) }));
+    }
+    const html = await renderToString(app);
+
+    assert.doesNotMatch(html, /data-page-action="Edit"/u);
+  });
+}
+
+test("CrudViewScreen offers Edit for a record it read", async () => {
+  const screen = {
+    view: { loadError: "", isNotFound: false, isLoading: false, isFetching: false, refresh() {} },
+    editLocation: "/books/7/edit",
+    recordTitle: "Dune"
+  };
+  const app = createSSRApp({ render: () => h(screens.view, { screen }) });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/books/:recordId?", component: { render: () => null } }]
+  });
+  await router.push("/books/7");
+  app.use(router);
+  for (const name of ["VBtn", ...VUETIFY_STUBS]) {
+    app.component(name, defineComponent({ setup: (_props, { slots }) => () => h("div", slots.default?.()) }));
+  }
+  const html = await renderToString(app);
+
+  assert.match(html, /data-page-action="Edit"/u);
 });

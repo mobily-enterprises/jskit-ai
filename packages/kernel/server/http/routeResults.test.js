@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import Fastify from "fastify";
 import SerializerSelector from "@fastify/fast-json-stringify-compiler";
 
+import { AppError } from "../runtime/errors.js";
 import { registerApiErrorHandler } from "./errorHandling.js";
 import { createActionRouteScope } from "./lib/actionRouteScope.js";
 import { registerRoutes } from "./lib/routeRegistration.js";
@@ -112,4 +113,43 @@ test("a result its response schema refuses answers 500, returned or sent, and th
   // One log for each refusal, the serializer's, and nothing else.
   const codes = logs.map((entry) => entry.err?.code ?? entry.msg);
   assert.equal(logs.length, 2, codes.join(", "));
+});
+
+// A route's transport.response and output transform reshape its successful answers only; a failure goes out as the
+// error handler made it. Each must answer synchronously, as must a transport's error serializer: a promise is a
+// mistake in the route, answered 500 rather than sent as the reply's body.
+test("a route's response transforms reshape its successful answers only, and a promise from one answers 500", async (t) => {
+  const app = Fastify({ logger: false });
+  t.after(() => app.close());
+  registerApiErrorHandler(app);
+  const router = createRouter();
+  const reshaped = {
+    transport: { response: (payload) => ({ data: payload }) },
+    output: (payload, { statusCode }) => ({ ...payload, status: statusCode })
+  };
+  router.register("GET", "/api/reshaped", reshaped, async () => ({ answer: "yes" }));
+  router.register("GET", "/api/reshaped-failure", reshaped, async () => {
+    throw new AppError(409, "Already taken.", { code: "test.taken" });
+  });
+  router.register("GET", "/api/async-transport", { transport: { response: async (payload) => payload } }, async () => ({ answer: "yes" }));
+  router.register("GET", "/api/async-output", { output: async (payload) => payload }, async () => ({ answer: "yes" }));
+  router.register("GET", "/api/async-error", { transport: { error: async () => ({ errors: [] }) } }, async () => {
+    throw new AppError(409, "Already taken.", { code: "test.taken" });
+  });
+  registerRoutes(app, { routes: router.list(), actions: { getDefinition: () => ({ kind: "command" }) } });
+
+  const answered = await app.inject({ method: "GET", url: "/api/reshaped" });
+  assert.equal(answered.statusCode, 200, answered.body);
+  assert.deepEqual(answered.json(), { data: { answer: "yes" }, status: 200 });
+
+  const failed = await app.inject({ method: "GET", url: "/api/reshaped-failure" });
+  assert.equal(failed.statusCode, 409, failed.body);
+  assert.equal(failed.json().code, "test.taken");
+  assert.equal(Object.hasOwn(failed.json(), "data"), false, failed.body);
+  assert.equal(Object.hasOwn(failed.json(), "status"), false, failed.body);
+
+  for (const url of ["/api/async-transport", "/api/async-output", "/api/async-error"]) {
+    const response = await app.inject({ method: "GET", url });
+    assert.equal(response.statusCode, 500, `${url}: ${response.body}`);
+  }
 });

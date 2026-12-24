@@ -280,7 +280,8 @@ function recordRouterRoute(inspection, module, record) {
   }
   inspection.routeRegistrations.add(identity);
   const method = routeLiteral(module, node.arguments[0]);
-  const operation = routeLiteral(module, node.arguments[1]);
+  const resolved = { scoped: false };
+  const operation = routeLiteral(module, node.arguments[1], new Set(), resolved);
   const handler = node.arguments[3];
   if (typeof method !== "string" || !/^[A-Za-z]+$/u.test(method) || typeof operation !== "string" || !handler || !isFunctionNode(handler)) {
     warn(inspection, "CONTROLLER_UNRESOLVED", "A route's application handler or identity is dynamic.", module.path);
@@ -288,7 +289,7 @@ function recordRouterRoute(inspection, module, record) {
   }
   const entry = {
     id: `entry:${inspection.httpScope}:${module.path}:${node.start}`,
-    key: { protocol: "http", scope: inspection.httpScope, method: method.toUpperCase(), operation: `${inspection.apiBasePath}${operation}` },
+    key: { protocol: "http", scope: inspection.httpScope, method: method.toUpperCase(), operation: resolved.scoped ? operation : `${inspection.apiBasePath}${operation}` },
     controllerFile: module.path,
     resolution: "resolved",
     evidence: sourceEvidence(module, node, offset)
@@ -300,12 +301,14 @@ function recordRouterRoute(inspection, module, record) {
 // A route method or path, as staticValue reads it, where a call of the
 // kernel's resolveScopedApiBasePath with literal options (directly, through a
 // local binding or inside a template literal) stands for the path it returns.
-function routeLiteral(module, node, seen = new Set()) {
+// Such a path already carries the API base path, so `resolved.scoped` records
+// that one was used.
+function routeLiteral(module, node, seen = new Set(), resolved = { scoped: false }) {
   if (node?.type === "Identifier" && module.bindings.has(node.name) && !seen.has(node.name)) {
-    return routeLiteral(module, module.bindings.get(node.name), new Set([...seen, node.name]));
+    return routeLiteral(module, module.bindings.get(node.name), new Set([...seen, node.name]), resolved);
   }
   if (node?.type === "TemplateLiteral") {
-    const parts = node.expressions.map((entry) => routeLiteral(module, entry, seen));
+    const parts = node.expressions.map((entry) => routeLiteral(module, entry, seen, resolved));
     return parts.every((part) => typeof part === "string")
       ? node.quasis.map((entry, index) => entry.value.cooked + (parts[index] ?? "")).join("")
       : undefined;
@@ -318,7 +321,9 @@ function routeLiteral(module, node, seen = new Set()) {
       return undefined;
     }
     try {
-      return resolveScopedApiBasePath(options);
+      const scopedPath = resolveScopedApiBasePath(options);
+      resolved.scoped = true;
+      return scopedPath;
     } catch {
       return undefined;
     }

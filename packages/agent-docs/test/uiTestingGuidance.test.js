@@ -377,6 +377,18 @@ test("the single JSKIT skill is pattern-first and contains no generator or recei
   assert.ok(Buffer.byteLength([skill, uiReference, materialReference].join("\n")) <= 60 * 1024);
 });
 
+test("the skill's description names every pass its body routes to, so a host loads it for each", async () => {
+  const skill = await readFile(path.join(packageRoot, "skills/jskit/SKILL.md"), "utf8");
+  const description = /^description: (.+)$/mu.exec(skill)[1];
+  const routed = skill.slice(skill.indexOf("For another pass"), skill.indexOf("sanity checks"));
+  const passes = [...routed.matchAll(/\[([^\]]+?)(?: pass)?\]\(references\//gu)].map(([, name]) => name);
+  assert.ok(passes.includes("test"), "the body routes to the test pass");
+  const named = { "visual identity": "identity", "user experience": "UX" };
+  for (const pass of passes) {
+    assert.match(description, new RegExp(`\\b${named[pass] ?? pass}\\b`, "u"), `description names the ${pass} pass`);
+  }
+});
+
 test("the published JSKIT skill remains self-contained after relocation", async (t) => {
   const temporaryRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-skill-relocation-"));
   const relocatedSkillRoot = path.join(temporaryRoot, "jskit");

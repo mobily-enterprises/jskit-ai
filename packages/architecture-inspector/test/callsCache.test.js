@@ -122,6 +122,80 @@ test("a call resolved from another file's arguments follows a change to that fil
   assert.equal(callees(warm)["src/c.js"], "reused src/c.js");
 });
 
+// actions.js's member call on an untyped parameter is resolved from the values
+// provider.js passes, and a receiver-name call from every function named
+// alike; neither file is imported by actions.js, so its cache key stays.
+test("member calls resolved from other files' arguments or names follow a change to those files", async (t) => {
+  const actions = [
+    "export function useService(svc) { return svc.run(); }",
+    "export function useAny(thing) { return thing.uniqueTask(); }",
+    ""
+  ].join("\n");
+  const provider = (calls) => [
+    "import { useService } from \"./actions.js\";",
+    "const one = { run() { return 1; } };",
+    "const two = { run() { return 2; } };",
+    `export function setup() { ${calls} }`,
+    ""
+  ].join("\n");
+  const { root, input } = await project(t, {
+    ...SOURCE,
+    "src/actions.js": actions,
+    "src/provider.js": provider("useService(one);"),
+    "src/tasks.js": "export function uniqueTask() { return 1; }\n",
+    "src/other.js": "export const other = 1;\n"
+  });
+  const directory = await cacheDirectory(t);
+  const facts = (result, callee) => result.calls.filter((call) => call.callee === callee)
+    .map((call) => [call.resolution, call.certainty, call.method, call.targets]);
+  const before = await inspect(root, { ...input, cacheDirectory: directory });
+  assert.deepEqual(facts(before, "svc.run"), [["resolved", "exact", "argument-flow", ["fn:src/provider.js#2:15"]]]);
+  assert.deepEqual(facts(before, "thing.uniqueTask"), [["resolved", "probable", "receiver-name", ["fn:src/tasks.js#1:8"]]]);
+  let changed = await change(root, input, "src/provider.js", provider("useService(one); useService(two);"));
+  changed = await change(root, changed, "src/other.js", "export function uniqueTask() { return 2; }\n");
+  const warm = await inspect(root, { ...changed, cacheDirectory: directory });
+  const cold = await inspect(root, changed);
+  assert.deepEqual(facts(cold, "svc.run"), [["ambiguous", "probable", "argument-flow", ["fn:src/provider.js#2:15", "fn:src/provider.js#3:15"]]]);
+  assert.deepEqual(facts(cold, "thing.uniqueTask"), [["unresolved", "unresolved", "none", []]]);
+  assert.deepEqual(warm.calls, cold.calls);
+});
+
+// In `make().execute(first)` the outer and inner calls start together; a
+// reused file must keep each one's call site apart, or argument flow into
+// `execute` loses the outer call. actions.js is resolved again (its import
+// changed) while use.js, which imports only actions.js, is reused.
+test("a reused file keeps the call sites of calls that start together apart", async (t) => {
+  const actions = (tag) => [
+    "import { tag } from \"./tag.js\";",
+    "export function make() { return { execute(fn) { return () => fn(tag); } }; }",
+    ""
+  ].join("\n");
+  const { root, input } = await project(t, {
+    ...SOURCE,
+    "src/tag.js": "export const tag = 1;\n",
+    "src/actions.js": actions(),
+    "src/use.js": [
+      "import { make } from \"./actions.js\";",
+      "function first() { return 1; }",
+      "export function go() { return make().execute(first); }",
+      ""
+    ].join("\n")
+  });
+  const directory = await cacheDirectory(t);
+  const facts = (result) => result.calls.filter((call) => call.callee === "fn")
+    .map((call) => [call.resolution, call.certainty, call.method, call.targets]);
+  assert.deepEqual(facts(await inspect(root, { ...input, cacheDirectory: directory })),
+    [["resolved", "exact", "argument-flow", ["fn:src/use.js#2:1"]]]);
+  await mark(directory, ["src/use.js"]);
+  const changed = await change(root, input, "src/tag.js", "export const tag = 2;\n");
+  const warm = await inspect(root, { ...changed, cacheDirectory: directory });
+  assert.ok(warm.calls.filter((call) => call.evidence[0].path === "src/use.js").every((call) => call.callee === "reused src/use.js"));
+  const cold = await inspect(root, changed);
+  assert.deepEqual(warm.calls.filter((call) => call.evidence[0].path === "src/actions.js"),
+    cold.calls.filter((call) => call.evidence[0].path === "src/actions.js"));
+  assert.deepEqual(facts(warm), [["resolved", "exact", "argument-flow", ["fn:src/use.js#2:1"]]]);
+});
+
 test("a changed manifest, Stack hash or option rebuilds every file", async (t) => {
   const { root, input } = await project(t, SOURCE);
   const directory = await cacheDirectory(t);
@@ -151,7 +225,7 @@ test("an absent, relative, in-project or corrupt cache gives a cold run", async 
   assert.equal((await readdir(path.join(root, "src"))).includes(CACHE_FILE), false);
   await writeFile(path.join(directory, CACHE_FILE), "{not json");
   assert.deepEqual(await inspect(root, { ...input, cacheDirectory: directory }), cold);
-  assert.equal(JSON.parse(await readFile(path.join(directory, CACHE_FILE), "utf8")).schema, "jskit.architecture-calls-cache.v3");
+  assert.equal(JSON.parse(await readFile(path.join(directory, CACHE_FILE), "utf8")).schema, "jskit.architecture-calls-cache.v4");
 });
 
 test("a changed inspector source changes the cache key without a version bump", async (t) => {

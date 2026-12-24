@@ -5,6 +5,7 @@ import {
   messageWaitsForTheOtherServersTurn,
   stopFailsAStoppedServersTurn,
   stopReachesTheOtherServer,
+  stoppedMessageIsRefusedOnTheOtherServer,
   stoppedServersTurnIsTakenOver
 } from "./support/turnsAcrossServers.js";
 
@@ -30,3 +31,6 @@ test("on PostgreSQL, a turn whose server stopped beating is failed once its leas
 
 test("on PostgreSQL, Stop of a turn whose server stopped beating fails it", { skip: POSTGRES_ELSEWHERE },
   t => stopFailsAStoppedServersTurn(t, postgres));
+
+test("on PostgreSQL, a stopped message sent again to the other server is refused with its stop, never run", { skip: POSTGRES_ELSEWHERE },
+  t => stoppedMessageIsRefusedOnTheOtherServer(t, postgres));

@@ -37,6 +37,9 @@ async function clientFor(integrationId) {
   return connections ? createAiConnectionClient(await connections.resolve({ context, integrationId })) : null;
 }
 let active = null;
+// The model reads the last turns' messages (a user message and an answer each); suggestions read fewer.
+const modelContextTurns = 10;
+const suggestionContextTurns = 3;
 
 function configurationFor(input) {
   if (configurationMode !== "editable") return fixedConfiguration;
@@ -67,12 +70,15 @@ async function* reply(messages, configuration, integrationId, signal) {
 
 async function body(request) {
   if (!request.headers["content-type"]?.startsWith("application/json")) throw new Error("Expected JSON.");
-  let text = "";
+  // Decode once all bytes are in, so a character split across two chunks stays whole.
+  const chunks = [];
+  let size = 0;
   for await (const chunk of request) {
-    text += chunk;
-    if (Buffer.byteLength(text) > 16_384) throw new Error("Message is too large.");
+    size += chunk.length;
+    if (size > 16_384) throw new Error("Message is too large.");
+    chunks.push(chunk);
   }
-  return JSON.parse(text);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 function json(response, status, value) {
@@ -80,7 +86,7 @@ function json(response, status, value) {
   response.end(JSON.stringify(value));
 }
 
-createServer(async (request, response) => {
+const server = createServer(async (request, response) => {
   try {
     if (request.method === "GET" && request.url === "/api/conversation") {
       json(response, 200, { turns: await transcript.readConversationLog(scope), configurationMode,
@@ -99,12 +105,12 @@ createServer(async (request, response) => {
       const controller = new AbortController();
       response.on("close", () => controller.abort());
       const suggestionAgent = await clientFor(suggestionIntegrationId);
-      const history = await transcript.readConversationLog(scope);
+      const { conversationLog: recent } = await transcript.readConversationLogPage(scope, { limit: suggestionContextTurns });
       const result = suggestionAgent ? await suggestionAgent.createChatCompletion({
         signal: controller.signal,
         messages: [
           { role: "system", content: process.env.ASSISTANT_SUGGESTION_PROMPT || 'Suggest three useful next user messages. Return only a JSON array of {"label":"short label","prompt":"message"}. Do not execute tasks.' },
-          { role: "user", content: JSON.stringify({ draft: String(input.draft || "").slice(0, 4000), turns: history.slice(-3) }) }
+          { role: "user", content: JSON.stringify({ draft: String(input.draft || "").slice(0, 4000), turns: recent }) }
         ]
       }) : null;
       const suggestions = result ? JSON.parse(result.choices[0].message.content) : [
@@ -143,17 +149,19 @@ createServer(async (request, response) => {
       // A duplicate request returns saved state; it never launches the provider again.
       emit({ type: "accepted" });
       if (turn) {
-        const history = await transcript.readConversationLog(scope);
-        emit({ type: "snapshot", turns: history.map((entry) => entry.turnId === turn.turnId ? { ...entry, pending: true } : entry) });
-        const messages = history.flatMap((entry) => [entry.user, entry.assistant].filter(Boolean))
-          .slice(-20).map((entry) => ({ role: entry.role, content: entry.attachments?.length
+        // Only the last turns are read, and only the pending turn streams: the client merges it by turnId.
+        // The full history goes out once, when the answer is saved.
+        const { conversationLog: recent } = await transcript.readConversationLogPage(scope, { limit: modelContextTurns });
+        const current = recent.find((entry) => entry.turnId === turn.turnId) || turn;
+        emit({ type: "turn", turn: { ...current, pending: true } });
+        const messages = recent.flatMap((entry) => [entry.user, entry.assistant].filter(Boolean))
+          .map((entry) => ({ role: entry.role, content: entry.attachments?.length
             ? [{ type: "text", text: entry.text }, ...resolveFiles(entry.attachments.map(file => file.attachmentId)).map(contentFor)] : entry.text }));
         for await (const text of reply(messages, configuration, integrationId, controller.signal)) {
           answer += text;
           if (answer.length > 32_000) throw new Error("Response limit reached.");
-          emit({ type: "snapshot", turns: history.map((entry) => entry.turnId === turn.turnId
-            ? { ...entry, pending: true, assistant: { role: "assistant", text: answer }, messages: [...entry.messages, { role: "assistant", text: answer }] }
-            : entry) });
+          emit({ type: "turn", turn: { ...current, pending: true, assistant: { role: "assistant", text: answer },
+            messages: [...current.messages, { role: "assistant", text: answer }] } });
         }
         if (!answer.trim()) throw new Error("The provider returned an empty answer.");
       }
@@ -171,4 +179,7 @@ createServer(async (request, response) => {
       response.end();
     }
   } catch (failure) { json(response, 400, { error: failure.message }); }
-}).listen(3041, "127.0.0.1", () => { console.log("Assistant example API: http://127.0.0.1:3041"); });
+});
+server.listen(Number(process.env.PORT || 3041), "127.0.0.1", () => {
+  console.log(`Assistant example API: http://127.0.0.1:${server.address().port}`);
+});

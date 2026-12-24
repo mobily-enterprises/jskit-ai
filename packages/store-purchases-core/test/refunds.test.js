@@ -26,13 +26,16 @@ test("a refund after the credits are spent leaves a negative balance, announced 
   assert.equal(await balance("own-1"), 30, "the next purchase pays the deficit off first");
 });
 
-test("a refunded subscription loses its access", async (t) => {
+test("a refunded subscription loses its access and the renewal credits it granted", async (t) => {
   const apple = createTestAppStore();
-  const { storePurchases, features } = await startStore(t, { stores: { apple: apple.store, google: null } });
+  const { storePurchases, features, balance, published } = await startStore(t, { stores: { apple: apple.store, google: null } });
   const intent = await storePurchases.createIntent({ productId: "pro-monthly", subjectId: "own-1" }, as(1));
   const subscription = { transactionId: "20", originalTransactionId: "20", productId: "com.example.pro.monthly", type: "Auto-Renewable Subscription", expiresDate: Date.now() + 86_400_000, appAccountToken: intent.appAccountToken };
   await storePurchases.confirmAppleTransaction({ signedTransaction: apple.issue(subscription) });
   assert.deepEqual(await features("own-1"), ["export"]);
+  assert.equal(await balance("own-1"), 100);
   await storePurchases.receiveAppleNotification({ signedPayload: apple.notify("REFUND", { ...subscription, revocationDate: Date.now(), revocationReason: 1 }) });
   assert.deepEqual(await features("own-1"), []);
+  assert.equal(await balance("own-1"), 0, "the plan's renewal credits go back with the refund");
+  assert.deepEqual(published.filter((event) => event.type === "storePurchases.refunded").map((event) => [event.units, event.balanceAfter]), [[100, 0]]);
 });

@@ -59,6 +59,10 @@ actions' input and its outputs. A table whose owner keeps other ids with its
 contract's `recordId`, text rules merged over that default, such as
 `recordId: { pattern: "^(0|[1-9][0-9]*)$" }`; without it the record routes
 refuse such an id and the assistant's output check refuses the list it is in.
+A contract does not read its table's primary key type, so a table keyed by a
+`uuid` or `string` key sets `recordId` the same way, with its key's pattern,
+such as `recordId: { pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" }`
+for a lowercase uuid.
 A package with a CRUD feature lists `crud.contracts` in its descriptor's
 `capabilities.requires`. Do not duplicate their schema or serializers.
 Prefer `useCrudListScreen()`, `useCrudViewScreen()`, and
@@ -144,8 +148,9 @@ Import `defineTableResource` from `@jskit-ai/resource-core/shared/tableResource`
 and `defineCrudContract` from `@jskit-ai/resource-crud-core/shared/crudContract`.
 Its migration creates `books` with an integer `id` and non-null `title`; omit
 `userId` and its foreign key.
-`list` requires `view` in the CRUD contract, even when the UI has no detail
-page. A create response uses the CRUD contract's output. Keep operation names
+A CRUD contract may offer `list` without `view`, and the list screen links a
+record only when it is given a `viewUrlTemplate`; offer `view` when something
+reads one record, such as a detail page. A create response uses the CRUD contract's output. Keep operation names
 such as `list`, `view` and `create`; do not invent output-operation aliases.
 
 Bind `defineCrudFeature()` with `crud: bookCrud`, `relativePath: "/books"`
@@ -386,7 +391,7 @@ Migrations are immutable application source owned with their resource. Never
 make a live table or a generator the sole source of truth. Inspect schemas for
 adoption and diagnosis; inspection is optional.
 
-Read [ordering and recovery](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/database-layer#directory-order-comes-before-filenames)
+Read [ordering and recovery](../app-setup/database-layer.md#directory-order-comes-before-filenames)
 before schema work; check Knex configuration and ledger. Package table
 migrations run first, then root `migrations/`, then the constraints phases.
 Timestamps order only within directories. Root migrations may reference package

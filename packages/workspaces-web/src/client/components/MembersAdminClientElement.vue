@@ -127,14 +127,14 @@
                     <template #append>
                       <div class="d-flex align-center ga-2">
                         <SelectField
-                          v-model="member.roleSid"
+                          :model-value="member.roleSid"
                           :items="memberRoleOptions"
-                          :loading="isLoadingRoles"
+                          :loading="isLoadingRoles || isMemberRoleSaving(member.userId)"
                           density="compact"
                           variant="outlined"
                           hide-details
                           class="member-role-select"
-                          :disabled="showMembersRefreshingIndicator || isMemberRoleLocked(member)"
+                          :disabled="showMembersRefreshingIndicator || isUpdatingMemberRole || isMemberRoleLocked(member)"
                           @update:model-value="(value) => onMemberRoleUpdate(member, value)"
                         >
                           <template #selection="{ internalItem }">{{ memberRoleTitle(internalItem.value) }}</template>
@@ -267,6 +267,7 @@ const canRevokeInvites = computed(() => permissions.value.canRevokeInvites);
 const isCreatingInvite = computed(() => status.value.isCreatingInvite);
 const isRevokingInvite = computed(() => status.value.isRevokingInvite);
 const isRemovingMember = computed(() => status.value.isRemovingMember);
+const isUpdatingMemberRole = computed(() => status.value.isUpdatingMemberRole);
 const isCopyingInviteLink = computed(() => status.value.isCopyingInviteLink);
 const createdInviteUrl = computed(() => status.value.createdInviteUrl);
 const createdInviteDeliveryStatus = computed(() => status.value.createdInviteDeliveryStatus);
@@ -356,6 +357,10 @@ function isMemberRemoveLocked(member) {
 
 function isRevokeInviteLoading(inviteId) {
   return isRevokingInvite.value && revokeInviteId.value === normalizeRecordId(inviteId, { fallback: "" });
+}
+
+function isMemberRoleSaving(memberUserId) {
+  return isUpdatingMemberRole.value && status.value.updatingRoleMemberUserId === normalizeRecordId(memberUserId, { fallback: "" });
 }
 
 function isRemoveMemberLoading(memberUserId) {

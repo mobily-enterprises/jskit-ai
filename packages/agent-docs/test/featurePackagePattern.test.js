@@ -117,3 +117,53 @@ test("the feature package example shows each typed-features shape", async () => 
   assert.doesNotMatch(exampleSource, /actionDefaults/u, "Shared action fields come from a constant each definition spreads.");
   assert.doesNotMatch(exampleSource, /^\/\/ .*\n(?:async )?function /mu, "A description sits in a // line above a function.");
 });
+
+const variation = (name) => import(path.join(patternRoot, "example/variations", name));
+
+test("the invoice rollup reads its monthly totals one page of groups at a time, never every group at once", async () => {
+  const [{ createInvoiceRollup }, { createInvoiceRollupActions }] = await Promise.all([
+    variation("ownedTableRepository.js"),
+    variation("invoiceRollupActions.js")
+  ]);
+  const specs = [];
+  const answer = { rows: [], page: { size: 50, number: 2, hasMore: false, next: null } };
+  const invoices = { withTransaction: () => {}, aggregate: async (spec) => (specs.push(spec), answer) };
+  const rollup = createInvoiceRollup({ invoices });
+  const [action] = createInvoiceRollupActions({ invoiceRollup: rollup });
+  const context = { requestMeta: {} };
+
+  assert.equal(await action.execute({ page: 2 }, context), answer);
+  assert.ok(Number.isInteger(specs[0].page?.size) && specs[0].page.size > 0, "Each read names its page size.");
+  assert.equal(specs[0].page.number, 2);
+  assert.deepEqual(specs[0].sort, ["month", "status"], "Groups page in one fixed order.");
+
+  assert.deepEqual(action.input.schema.create({ page: 1 }).errors, {});
+  assert.notDeepEqual(action.input.schema.create({}).errors, {}, "The page is part of the input.");
+  assert.notDeepEqual(action.input.schema.create({ page: 0 }).errors, {}, "Pages count from 1.");
+});
+
+test("every example action forwards its context, and the availability engine has no generic execute", async () => {
+  const [{ createAvailabilityEngine }, { createAvailabilityEngineActions }] = await Promise.all([
+    variation("orchestratorService.js"),
+    variation("availabilityEngineActions.js")
+  ]);
+  const calls = [];
+  const [action] = createAvailabilityEngineActions({
+    availabilityEngine: { getStatus: async (...args) => (calls.push(args), "status") }
+  });
+  const context = { requestMeta: {} };
+  assert.equal(await action.execute({}, context), "status");
+  assert.deepEqual(calls, [[{}, { context }]]);
+  assert.deepEqual(Object.keys(createAvailabilityEngine()), ["getStatus"]);
+
+  const actionFiles = (await collectFiles(path.join(patternRoot, "example")))
+    .filter((file) => /Actions\.js$/u.test(file));
+  assert.ok(actionFiles.length >= 3);
+  for (const file of actionFiles) {
+    const executes = (await readFile(file, "utf8")).match(/^\s*execute:.*$/gmu) ?? [];
+    assert.ok(executes.length > 0, path.relative(patternRoot, file));
+    for (const line of executes) {
+      assert.match(line, /execute: \(input, context\) => \w+\.\w+\(input, \{ context \}\)/u, path.relative(patternRoot, file));
+    }
+  }
+});

@@ -26,7 +26,7 @@ test("Claude account checks use the supplied finite capture policy without start
       assert.deepEqual(request.args, ["auth", "status", "--json"]);
       assert.equal(request.timeout, 30_000);
       assert.equal(request.maxBuffer, 64 * 1024);
-      assert.equal(request.signal.aborted, false);
+      assert.equal(request.signal, undefined, "The shared status read runs under no caller's signal (readClaudeCodeAuthStatus)");
       return { ok: true, exitCode: 0, stdout: JSON.stringify({ loggedIn: true,
         authMethod: "claude.ai", email: "owner@example.test" }) };
     },
@@ -2614,7 +2614,7 @@ test("completed Claude retained wake exclusions cannot change on a same-ID retry
     assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, retained.runtime.request);
     assert.equal((await f.trace()).filter(row => row.frame?.type === "user").length, 1);
     await assert.rejects(f.conversation.wake({ messageId: "different-exclusions", text: "Read a number" }, { excludedMessageIds: ["batch-a"] }),
-      error => ["conversation_delivery_uncertain", "conversation_not_steerable"].includes(error.code));
+      error => error.code === "conversation_delivery_uncertain");
     assert.deepEqual((await f.storage.read("conversation", tx => tx.readMetadata())).runtime.request, retained.runtime.request);
     await f.storage.write("conversation", async tx => {
       const metadata = await tx.readMetadata();
@@ -2872,7 +2872,7 @@ test("completed Claude prepared reply checks live worker authority and account a
     await assert.rejects(prepared.publishReply({ turnId: plain.turnId }), error => error.code === "conversation_forbidden");
     eligible = true;
     await writeFile(f.account, "different@example.test");
-    await assert.rejects(prepared.publishReply({ turnId: plain.turnId }));
+    await assert.rejects(prepared.publishReply({ turnId: plain.turnId }), /different account or provider connection/);
     await writeFile(f.account, "owner@example.test");
     f.controller.abort(new Error("Original product worker stopped before reply"));
     await assert.rejects(prepared.publishReply({ turnId: plain.turnId }), /Original product worker stopped before reply/);
@@ -2945,7 +2945,7 @@ async function completedClaudeWireFixture(t, value, options = {}) {
   const context = { actor: { id: "owner" }, surface: "app", permissions: ["numbers.read"] };
   const f = await fixture(t, { ...options, actions, context, structuredResponse: value,
     configuration: { ...configuration, outputSchema: options.outputSchema || completedClaudeWireSchema },
-    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670455, ...options.limits } });
+    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670605, ...options.limits } });
   await f.first.close();
   let runtime, conversation;
   async function reopen() {

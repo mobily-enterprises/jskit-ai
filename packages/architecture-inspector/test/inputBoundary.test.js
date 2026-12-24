@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { symlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import test from "node:test";
+import { inspectVueArchitecture } from "../src/inspectVueArchitecture.js";
+import { hashText, project } from "./support/inspection.js";
+
+// The inspector reads only the declared snapshot: canonical, unique,
+// hash-matching files of at most 4 MiB, never through a symbolic link.
+const SOURCE = { "src/a.js": "export const a = 1;\n" };
+const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
+
+function inspect(root, input, options = {}) {
+  return inspectVueArchitecture({ projectRoot: root, input, calls: true, ...options });
+}
+
+function declare(input, file, text) {
+  return { ...input, files: [...input.files, { path: file, hash: hashText(text) }] };
+}
+
+test("the declared snapshot itself is inspected", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  const result = await inspect(root, input);
+  assert.deepEqual(result.inputs.map((file) => file.path), ["src/a.js"]);
+});
+
+test("non-canonical, duplicate and unhashed file entries are refused", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  const refusal = { name: "TypeError", message: /^Invalid indexed input file\.$/u };
+  await assert.rejects(inspect(root, declare(input, "../outside.js", "x")), refusal);
+  await assert.rejects(inspect(root, declare(input, "src/../src/a.js", "x")), refusal);
+  await assert.rejects(inspect(root, { ...input, files: [...input.files, ...input.files] }), refusal);
+  await assert.rejects(inspect(root, { ...input, files: [{ path: "src/a.js", hash: 1 }] }), refusal);
+});
+
+test("malformed package boundaries are refused", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  await assert.rejects(inspect(root, { ...input, packages: [{ id: 1 }] }), { name: "TypeError", message: /^Invalid package boundary input\.$/u });
+});
+
+test("a declared file whose bytes do not match its hash is refused", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  await writeFile(path.join(root, "src/a.js"), "export const a = 2;\n");
+  await assert.rejects(inspect(root, input), { message: "Source changed or exceeded inspection bounds: src/a.js" });
+});
+
+test("a declared file reached through a symbolic link is refused", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  const refusal = { message: "Architecture inspection cannot follow symbolic links." };
+  await symlink(path.join(root, "src"), path.join(root, "linked"));
+  await assert.rejects(inspect(root, declare(input, "linked/a.js", SOURCE["src/a.js"])), refusal);
+  await symlink(path.join(root, "src/a.js"), path.join(root, "src/b.js"));
+  await assert.rejects(inspect(root, declare(input, "src/b.js", SOURCE["src/a.js"])), refusal);
+});
+
+test("a declared script over 4 MiB is refused", async (t) => {
+  const { root, input } = await project(t, SOURCE);
+  const text = `//${"x".repeat(MAX_SOURCE_BYTES - 1)}`;
+  await writeFile(path.join(root, "src/large.js"), text);
+  await assert.rejects(inspect(root, declare(input, "src/large.js", text)), { message: "Source changed or exceeded inspection bounds: src/large.js" });
+});

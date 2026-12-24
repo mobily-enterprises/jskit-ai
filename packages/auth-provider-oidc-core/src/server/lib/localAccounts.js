@@ -4,6 +4,8 @@ import { open, readFile } from "node:fs/promises";
 import { AUTH_OIDC_PROVIDER_ID } from "../../shared/index.js";
 
 const LOCAL_PROVIDER_ID = "local";
+// Ids read and moved per query: well inside every supported database's bound-parameter limit.
+const ADOPT_CHUNK_SIZE = 500;
 
 function isTruthy(value) {
   return value === true || value === 1 || value === "1";
@@ -82,22 +84,32 @@ async function readExportedIds(file) {
  * @param {boolean} [input.apply] True to move the rows; otherwise only counts them.
  */
 async function adoptOidcAccounts({ knex, file, apply = false }) {
-  const ids = await readExportedIds(file);
+  const ids = [...new Set(await readExportedIds(file))];
   return knex.transaction(async (trx) => {
     const counts = { adopt: 0, alreadyAdopted: 0, notFound: 0, conflicts: 0 };
-    for (const id of ids) {
-      const rows = await trx("users").where({ auth_provider_user_sid: id })
-        .whereIn("auth_provider", [LOCAL_PROVIDER_ID, AUTH_OIDC_PROVIDER_ID]).select("id", "auth_provider");
-      const byProvider = new Map(rows.map((row) => [row.auth_provider, row]));
-      const local = byProvider.get(LOCAL_PROVIDER_ID);
-      const adopted = byProvider.get(AUTH_OIDC_PROVIDER_ID);
-      if (local && adopted) counts.conflicts += 1;
-      else if (adopted) counts.alreadyAdopted += 1;
-      else if (!local) counts.notFound += 1;
-      else {
-        counts.adopt += 1;
-        if (apply) await trx("users").where({ id: local.id }).update({ auth_provider: AUTH_OIDC_PROVIDER_ID });
+    for (let start = 0; start < ids.length; start += ADOPT_CHUNK_SIZE) {
+      const chunk = ids.slice(start, start + ADOPT_CHUNK_SIZE);
+      const rows = await trx("users").whereIn("auth_provider_user_sid", chunk)
+        .whereIn("auth_provider", [LOCAL_PROVIDER_ID, AUTH_OIDC_PROVIDER_ID])
+        .select("id", "auth_provider", "auth_provider_user_sid");
+      const bySubject = new Map();
+      for (const row of rows) {
+        const subject = String(row.auth_provider_user_sid);
+        if (!bySubject.has(subject)) bySubject.set(subject, new Map());
+        bySubject.get(subject).set(row.auth_provider, row);
       }
+      const adoptable = [];
+      for (const id of chunk) {
+        const byProvider = bySubject.get(id) || new Map();
+        const local = byProvider.get(LOCAL_PROVIDER_ID);
+        const adopted = byProvider.get(AUTH_OIDC_PROVIDER_ID);
+        if (local && adopted) counts.conflicts += 1;
+        else if (adopted) counts.alreadyAdopted += 1;
+        else if (!local) counts.notFound += 1;
+        else adoptable.push(local.id);
+      }
+      counts.adopt += adoptable.length;
+      if (apply && adoptable.length) await trx("users").whereIn("id", adoptable).update({ auth_provider: AUTH_OIDC_PROVIDER_ID });
     }
     return counts;
   });

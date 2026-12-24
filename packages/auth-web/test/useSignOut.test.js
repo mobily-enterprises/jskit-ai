@@ -120,3 +120,24 @@ test("a sign-out runs each added step first, while the session holds, and a fail
   await performSignOutRequest({ authGuardRuntime });
   assert.ok(!order.includes("step"), "a removed step no longer runs");
 });
+
+test("a sign-out that fails rejects with its reason, so the person is told, and goes nowhere", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) =>
+    createJsonResponse(String(url) === "/api/session" ? { authenticated: false, csrfToken: "c" } : { ok: true }));
+  const destinations = [];
+  const signOut = createSignOutAction({
+    goToEntry: async ({ resolvedRoute }) => destinations.push(resolvedRoute),
+    // The server session still holds after the request.
+    authGuardRuntime: { async refresh() { return { authenticated: true }; } }
+  });
+
+  await assert.rejects(signOut(), /still|signed in/iu);
+  assert.deepEqual(destinations, []);
+
+  const remove = addSignOutStep(async () => {
+    throw new Error("offline");
+  });
+  t.after(remove);
+  await assert.rejects(signOut(), /offline/u);
+  assert.deepEqual(destinations, []);
+});

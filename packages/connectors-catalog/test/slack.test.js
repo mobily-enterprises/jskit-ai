@@ -292,9 +292,9 @@ test("Slack useful history, user lookup and message posting retain actor authori
     assert.equal((await service.invoke({ ...input, operation: "users.info", input: { user: "U123" } })).user.name, "reception");
     assert.equal((await service.invoke({ ...input, operation: "messages.send", input: { channel: "C123", text: "Appointment confirmed", thread_ts: "1700000000.000001" } })).ts, "1700000001.000002");
     const before = requests.length;
-    await assert.rejects(service.invoke({ ...input, operation: "channels.history", input: { channel: "C123", limit: 16 } }));
-    await assert.rejects(service.invoke({ ...input, operation: "messages.send", input: { channel: "https://evil.test", text: "hello" } }));
-    await assert.rejects(service.invoke({ ...input, operation: "groups.history", input: { channel: "G123" } }));
+    await assert.rejects(service.invoke({ ...input, operation: "channels.history", input: { channel: "C123", limit: 16 } }), { code: "connector_input_invalid" });
+    await assert.rejects(service.invoke({ ...input, operation: "messages.send", input: { channel: "https://evil.test", text: "hello" } }), { code: "connector_input_invalid" });
+    await assert.rejects(service.invoke({ ...input, operation: "groups.history", input: { channel: "G123" } }), { code: "connector_scope_missing" });
     assert.equal(requests.length, before);
   }
 });

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { expect, expectMenuClosed, test } from "../../../tooling/testUtils/browserTest.mjs";
 
-// A test takes at most 14 s on a heavily loaded test host (most under 8 s); 60 s stops a hung one long before the file.
+// A test takes at most 14 s on a heavily loaded test host (most under 8 s); browserTestConfig's 30 s per-test limit,
+// about twice that, stops a hung one long before the file.
 const options = { tag: "@assistant-runtime-browser-integration" };
 // One server for the file (the worker's `fixtureApp`): each test resets the server's controlled API and opens its own page.
 test.use({ fixtureApp: { fixtureRoot: fileURLToPath(new URL("../fixtures/canonical-conversation/", import.meta.url)) } });
@@ -1071,7 +1072,7 @@ for (const status of ["uncertain", "pending", "accepted", "failed", "unrecognise
             canonical: saved.turns.value, messages: saved.delivery.state.messages,
             projected: saved.delivery.turns(saved.turns.value) };
         })));
-        await f.page.screenshot({ path: `/tmp/jskit-saved-delivery-reload-${status}-20261006.png` });
+        await test.info().attach(`saved-delivery-reload-${status}`, { body: await f.page.screenshot(), contentType: "image/png" });
         throw failure;
       }
       // Never resent or edited while unknown; only the server's Cancel is offered.

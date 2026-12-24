@@ -467,6 +467,32 @@ test("an unhandled error is logged with its message scrubbed of email addresses,
   assert.equal(loggedText(fastify.logged).includes(token), false);
 });
 
+test("an AppError 5xx around a write error logs its own message but no message of the write error or the driver's", () => {
+  const fastify = createFastifyStub();
+  registerApiErrorHandler(fastify);
+  // Postgres's error, whose code json-rest-api's wrapper copies, as it copies its message: only the driver error has
+  // the severity and routine that mark it.
+  const driver = Object.assign(new Error(`insert into "contacts" ("name", "phone") values ('Ada Lovelace', '+44 20 7946 0958') - null value in column "email" violates not-null constraint`), {
+    code: "23502",
+    severity: "ERROR",
+    routine: "ExecConstraints",
+    column: "email"
+  });
+  const thrown = new AppError(500, "Save failed.", { cause: writeErrorAround(driver) });
+  fastify.errorHandler(thrown, {}, createReplyStub());
+  assert.equal(fastify.logged[0].message, "AppError 5xx");
+  const logged = fastify.logged[0].fields.err;
+  assert.equal(logged.message, "Save failed.");
+  assert.equal(logged.cause.type, "RestApiWriteError");
+  assert.equal(logged.cause.message, undefined);
+  assert.equal(logged.cause.cause.database.code, "23502");
+  const text = loggedText(fastify.logged);
+  for (const value of ["Ada Lovelace", "+44 20 7946 0958", "insert into"]) {
+    assert.equal(text.includes(value), false, `${value} reached the log: ${text}`);
+  }
+  assertNoValueLogged(fastify.logged);
+});
+
 test("an AppError keeps its own answer whatever database error it wraps", () => {
   const fastify = createFastifyStub();
   registerApiErrorHandler(fastify);

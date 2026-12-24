@@ -59,3 +59,32 @@ test("a wrong current password changes nothing and signs out nothing", async (t)
   assert.equal(await signedIn(service, await signIn(service)), true, "the old password still signs in");
   await assert.rejects(signIn(service, "a new password"), /Invalid email or password/u);
 });
+
+test("the file backend keeps a custom strategy's password record of any shape, a string with colons included", async (t) => {
+  const storeDir = await fs.mkdtemp(path.join(os.tmpdir(), "jskit-auth-local-password-record-"));
+  t.after(() => fs.rm(storeDir, { recursive: true, force: true }));
+  // A PHC-style string, as bcrypt or argon2 libraries answer, with the separator the file uses.
+  const passwordStrategy = {
+    hashPassword: async (password) => `$custom$v=1:${Buffer.from(password).toString("hex")}`,
+    verifyPassword: async (password, record) => record === `$custom$v=1:${Buffer.from(password).toString("hex")}`
+  };
+  const options = (env) => ({
+    ...localServiceOptions({ env }),
+    passwordStrategy,
+    backend: createLocalFileBackend({ storeDir })
+  });
+
+  const direct = createLocalAuthService(options());
+  await direct.register({ email: EMAIL, password: PASSWORD });
+  assert.equal((await direct.login({ email: EMAIL, password: PASSWORD })).actor.email, EMAIL);
+  const cookies = await signIn(direct);
+  await direct.changePassword({ cookies }, { currentPassword: PASSWORD, newPassword: "a new password" });
+  assert.equal((await direct.login({ email: EMAIL, password: "a new password" })).actor.email, EMAIL);
+
+  // A registration waiting for its email keeps the record too, until its link creates the account.
+  const confirming = createLocalAuthService(options({ AUTH_LOCAL_EMAIL_CONFIRMATION: "" }));
+  const waiting = await confirming.register({ email: "grace@example.com", password: PASSWORD });
+  const token = new URL(waiting.confirmationUrl).searchParams.get("confirmation_token");
+  await confirming.confirmRegistration({ token, password: PASSWORD });
+  assert.equal((await confirming.login({ email: "grace@example.com", password: PASSWORD })).actor.email, "grace@example.com");
+});

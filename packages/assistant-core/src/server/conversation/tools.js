@@ -231,6 +231,8 @@ export function createConversationTools({ catalog, toolSet: retainedToolSet, con
         call.status = "not-executed";
         call.result = { ok: false, error: { code: "conversation_tool_not_executed", message: "Execution stopped before the action began." } };
         await save([...calls.values()]);
+        // Subscribers saw the call running; tell them it never ran, but throw the error that stopped it.
+        try { await emit({ type: "tool", call: structuredClone(call) }); } catch {}
         throw error;
       }
       if (refusal) {

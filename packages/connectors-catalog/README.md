@@ -40,9 +40,9 @@ use, and does not replace application authorization.
 
 Definitions can expose `verificationFields` with `name`, `label`, `hint` and `required` for
 non-secret text inputs used by a provider's check operation. Sheets, Docs and
-Slides expose their resource IDs this way. Excel supplies a workbook drive item
-ID, SharePoint a site-search term, PostHog a flag-evaluation identity, Maps an
-address and X a public username. Maps and X field hints identify provider usage
+Slides expose their resource IDs this way. SharePoint supplies a site-search
+term, PostHog a flag-evaluation identity, Maps an address and X a public
+username. Excel has none: its check lists the drive root. Maps and X field hints identify provider usage
 charges before the explicit check. A UI passes entered values through
 `verificationInput` on Connect; CLI callers supply the same operation input.
 These are check parameters, separate from source configuration and credentials.

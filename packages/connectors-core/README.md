@@ -105,6 +105,25 @@ shared or assistant ownership. It does not use a registration, client ID,
 callback URL or app-user identity. The provider validates its credential format;
 the portable file retains only the reference.
 
+### Env-seeded refresh tokens
+
+An OAuth integration can start from a refresh token kept in Env instead of a
+browser consent: `authentication: { method: "oauth2", registrationRef: "google",
+refreshTokenRef: "env:GOOGLE_REFRESH_TOKEN" }`. Validation accepts
+`refreshTokenRef` only with `method: "oauth2"`, only on a `shared` account mode,
+and only with a registration whose grant type is `authorization_code` (not
+`client_credentials`). The first `invoke` seeds the shared connection from that
+value and refreshes it; the provider's rotated refresh token is kept from then on,
+not the Env value. A replaced Env value, or a changed provider, client,
+`settings`, `scopes` or (for a provider with `refreshRequiresRedirectUri`)
+callback URL, reseeds the connection on the next call. `status()` reports
+`status: "connected"` with `source: "env"`. A refresh token the provider rejects
+makes `invoke` fail with `connector_reconnect_required` ("The refresh token in Env
+no longer works; replace that Env value.") and `status()` report
+`reconnect-required` until the value is replaced. The application cannot connect
+or disconnect such an integration: `beginAuthorization` and `disconnect` refuse it
+with `connector_env_managed` (409); unlink or replace the Env value instead.
+
 ## Runtime
 
 Import `createConnectionService`, `createConnectorsFeature` and
@@ -190,7 +209,7 @@ All methods take `{ context, integrationId }`:
 | `connectApiKey` | optional `verificationInput`, `signal` | API key verified through a provider read operation |
 | `status` | — | Safe metadata or disconnected |
 | `invoke` | named `operation`, `input`, optional `signal` | Provider operation result |
-| `disconnect` | — | Local connection and pending attempts removed |
+| `disconnect` | — | Local connection and pending attempts removed; refused with `connector_env_managed` (409) for an Env-seeded integration |
 
 HTTP callback handlers must recover the same authenticated owner context as the
 connect request. The runtime checks state, PKCE by default, exact callback destination,
@@ -523,10 +542,13 @@ consuming it. Consumption must
 affect only the current owner and slot. Removal also invalidates pending
 attempts. Failures returned by the runtime are thrown after commit so failed
 API requests do not roll back rotated refresh tokens or restore consumed codes.
-A status read calls `withConnection(slot, work, { readOnly: true })`: its work
-only reads `connection`, so a store may skip the lock and must not create the
-connection; the SQL store reads the row without a transaction, and a store that
-ignores the option still answers correctly.
+A status read and `resumeAuthorization` call `withConnection(slot, work, {
+readOnly: true })`: their work only reads `connection` and calls `latestAttempt`,
+so a store may skip the lock and must not create the connection; the SQL store
+reads the row and the newest attempt without a transaction. A store that honours
+the option offers both to that work (`resumeAuthorization` otherwise throws a
+TypeError naming the fix), and a store that ignores the option still answers
+correctly.
 
 ## Current limits and proof
 
@@ -586,7 +608,9 @@ with `configurationError` set to `connector_binding_missing` or
 `connector_callback_invalid`. For an existing matching connection they report
 `reconnect-required` without deleting or changing the stored grant. Restoring the
 binding can restore its previous status; status alone does not verify a new key.
-Explicit disconnect remains available without working provider credentials.
+Explicit disconnect remains available without working provider credentials,
+except for an Env-seeded integration (`authentication.refreshTokenRef`), which
+`disconnect` refuses with `connector_env_managed`.
 
 
 Provider definitions may select `tokenRequestEncoding: "json"` when the token

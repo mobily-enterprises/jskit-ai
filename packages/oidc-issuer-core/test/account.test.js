@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { createAccount, createBrowser } from "./support/browser.js";
+import { AccountError, createAccountStore } from "../src/server/accounts.js";
 import { startHub } from "./support/hub.js";
 
 const PASSWORD = "correct horse battery staple";
@@ -68,6 +69,40 @@ test("sessions are listed, can be ended one by one, or everywhere", async () => 
   await first.api(`${hub.url}/hub/api/account/sign-out-everywhere`, { body: {} });
   assert.equal((await get(first, "/hub/api/account")).status, 401);
   assert.equal((await get(second, "/hub/api/session")).body.account, null);
+});
+
+test("ending a session deletes only the account's own, in one statement", async () => {
+  const mine = createBrowser();
+  await createAccount(mine, hub.url, { email: "mary@example.test", password: PASSWORD });
+  const theirs = createBrowser();
+  await createAccount(theirs, hub.url, { email: "alan@example.test", password: PASSWORD });
+  const [theirSession] = (await get(theirs, "/hub/api/account")).body.sessions;
+
+  const statements = [];
+  const record = ({ sql }) => statements.push(sql);
+  hub.knex.on("query", record);
+  try {
+    assert.equal((await mine.api(`${hub.url}/hub/api/account/sessions/${theirSession.id}`, { method: "DELETE" })).status, 200);
+  } finally {
+    hub.knex.off("query", record);
+  }
+  assert.equal((await get(theirs, "/hub/api/session")).body.account?.email, "alan@example.test", "the other account's session is alive");
+  const byAccount = statements.filter((sql) => /oidc_issuer_models/u.test(sql) && /account_id/u.test(sql));
+  assert.equal(byAccount.length, 1, byAccount.join("\n"));
+  assert.match(byAccount[0], /^delete/iu);
+});
+
+test("two sign-ups with one email at once make one account and one email_taken refusal", async () => {
+  const store = createAccountStore({ knex: hub.knex, now: () => new Date() });
+  const results = await Promise.allSettled([
+    store.create({ email: "twin@example.test" }),
+    store.create({ email: "twin@example.test" })
+  ]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
+  const [refused] = results.filter((result) => result.status === "rejected");
+  assert.ok(refused.reason instanceof AccountError, String(refused.reason));
+  assert.equal(refused.reason.code, "email_taken");
+  assert.equal(refused.reason.status, 409);
 });
 
 test("an expired or unknown interaction explains itself in one sentence", async () => {

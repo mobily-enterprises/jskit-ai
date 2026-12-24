@@ -2,9 +2,13 @@ import { createSchema } from "json-rest-schema";
 import { validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
 import { contentfulDefinition } from "../shared/tokens.js";
 import { jsonOperation } from "./jsonOperation.js";
+import { requestWithRefusals, resourceUnavailable } from "./statusRefusals.js";
 
 const text = { type: "string", minLength: 1, maxLength: 256 };
-const page = { limit: { type: "integer", min: 1, max: 1000, defaultTo: 1 }, skip: { type: "integer", min: 0, defaultTo: 0 } };
+// The verification read (entries.list) defaults to one item; every other list defaults to Contentful's own page of 100,
+// so a caller that omits `limit` does not take one item for the whole list.
+const pageOf = defaultLimit => ({ limit: { type: "integer", min: 1, max: 1000, defaultTo: defaultLimit }, skip: { type: "integer", min: 0, defaultTo: 0 } });
+const page = pageOf(100);
 const localized = { locale: text };
 const resource = type => result => result?.sys?.type === type && typeof result.sys.id === "string" && result.sys.id.length > 0;
 const collection = type => result => result?.sys?.type === "Array" && Array.isArray(result.items) && result.items.every(resource(type)) &&
@@ -23,9 +27,11 @@ function getOperation(path, type, fields = {}) {
 const contentfulProvider = Object.freeze({
   ...contentfulDefinition, apiOrigins: ["https://cdn.contentful.com", "https://cdn.eu.contentful.com"],
   apiKey: { headers: key => ({ Authorization: `Bearer ${key}` }) }, checkOperation: "entries.list",
+  // A missing or unpublished entry is a 404 a retry does not change.
+  exchange: (address, options, { request }) => requestWithRefusals(request, address, options, { 404: () => resourceUnavailable("Contentful") }),
   operations: {
     "entries.list": jsonOperation(settings => endpoint(settings, "entries"), {
-      ...page, ...localized, content_type: { ...text, maxLength: 64 },
+      ...pageOf(1), ...localized, content_type: { ...text, maxLength: 64 },
       include: { type: "integer", min: 0, max: 10 }, order: text, query: { ...text, maxLength: 1000 },
       "sys.id": { ...text, maxLength: 64 }
     }, collection("Entry")),

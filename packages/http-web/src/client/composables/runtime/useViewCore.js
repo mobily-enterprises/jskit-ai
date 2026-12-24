@@ -4,7 +4,7 @@ import { resolveLoadErrorStatus } from "../support/resourceLoadStateHelpers.js";
 import { toLoadRefusalMessage } from "../support/errorMessageHelpers.js";
 import { useJskitText } from "../../i18n.js";
 
-const { t } = useJskitText();
+const { t, text } = useJskitText();
 
 function normalizeStatusList(value) {
   if (Array.isArray(value)) {
@@ -51,7 +51,8 @@ function useViewCore({
       return "";
     }
 
-    return String(notFoundMessage || t("jskit.http.crud.recordNotFound"));
+    // A message key renders here, when shown, so it follows a language switch.
+    return text(notFoundMessage) || t("jskit.http.crud.recordNotFound");
   });
 
   const loadError = computed(() => {

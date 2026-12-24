@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { codexAppServerErrorText } from "./codexEvents.js";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText as normalizeAgentText } from "./normalize.js";
+import { CodexRecentTurnMap } from "./codexTurnState.js";
 
 /** @typedef {import("./codexProvider.js").CodexAppServerAgentProvider} CodexAppServerAgentProvider */
 
@@ -185,8 +186,8 @@ export function codexAppServerDeliveredTurn(delivery) {
 export function createCodexProviderTurns({ provider }) {
   // Native commands a turn started, by thread, turn and item.
   const commandExecutions = new Map();
-  // How each interrupted turn ended, by thread and turn.
-  const interruptedTurns = new Map();
+  // How each recently interrupted turn ended, by thread and turn.
+  const interruptedTurns = new CodexRecentTurnMap();
   // Each thread's pending or verified environment probe.
   const threadControlProbes = new Map();
   let commandStopFailure = null;

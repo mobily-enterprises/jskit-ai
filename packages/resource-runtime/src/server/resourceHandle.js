@@ -71,6 +71,16 @@ function reportManyRow(resource, operation, rows, chunkSize) {
   }
 }
 
+// A many-row call's chunkSize, when given: a whole number of at least MIN_CHUNK_SIZE rows.
+function requireChunkSize(name, operation, chunkSize) {
+  if (chunkSize !== undefined && !(Number.isSafeInteger(chunkSize) && chunkSize >= MIN_CHUNK_SIZE)) {
+    throw new TypeError(
+      `${name}.${operation}() chunkSize is a whole number of at least ${MIN_CHUNK_SIZE} rows (${DEFAULT_CHUNK_SIZE} when left out): ` +
+      "a smaller chunk sends a statement every few rows."
+    );
+  }
+}
+
 // Opens a transaction for work. When work throws, json-rest-api rolls the transaction back and the caller gets the
 // error work threw, with its status and code, reporting the transaction's outcome ("rolledBack") as transactionOutcome
 // (not enumerable, so its serialized form is unchanged; a frozen error cannot carry it): a caller that retries a lost
@@ -193,11 +203,13 @@ function createResourceHandle({ api, resource, hooks, settings, resourceNamed, h
     return retry ? retryDeadlocks(run) : run();
   }
 
-  // With an afterWrite hook, the write and the hook share one transaction, in the caller's scope.
+  // With an afterWrite hook, the write and the hook share one transaction, in the caller's scope. A context the table's
+  // ownership refuses is refused before that transaction's BEGIN, as run() refuses it without a hook.
   async function hooked(operation, options, run, idsOf) {
     if (!hooks.afterWrite) {
       return write(options, () => run(options));
     }
+    requireOwners(name, resource.ownership, options.context);
     return withTransaction(options, async (txOptions) => {
       const result = await run(txOptions);
       await hooks.afterWrite({ operation, ids: idsOf(result), options: txOptions });
@@ -517,12 +529,7 @@ function createResourceHandle({ api, resource, hooks, settings, resourceNamed, h
   }
 
   function manyRowWrite(operation, rows, options, request) {
-    if (options.chunkSize !== undefined && !(Number.isSafeInteger(options.chunkSize) && options.chunkSize >= MIN_CHUNK_SIZE)) {
-      throw new TypeError(
-        `${name}.${operation}() chunkSize is a whole number of at least ${MIN_CHUNK_SIZE} rows (${DEFAULT_CHUNK_SIZE} when left out): ` +
-        "a smaller chunk sends a statement every few rows."
-      );
-    }
+    requireChunkSize(name, operation, options.chunkSize);
     const returning = pickReturning(MANY_RETURNING, options.returning, "none", `${name}.${operation}()`);
     const askFor = hooks.afterWrite && (returning === "none" || returning === "count") ? "ids" : returning;
     reportManyRow(name, operation, rows, options.chunkSize);

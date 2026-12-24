@@ -38,7 +38,7 @@ and project references; `projects` may be absent when `totalItems` is zero.
 
 The form also exposes broader documented scopes, including Cloud read-only
 and full access. Query operations require `bigquery` or `cloud-platform`. Compose
-the [connection pattern](../patterns/api-key-connection/PATTERN.md) with the
+the [OAuth connection pattern](../patterns/oauth-connection/PATTERN.md) with the
 file store and OAuth `beginAuthorization` / `completeAuthorization`; verification
 input is empty. The application owns callback routing and access policy.
 Service-account keys, ADC and workload identity are separate authentication

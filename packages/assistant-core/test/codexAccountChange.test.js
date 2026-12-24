@@ -8,7 +8,7 @@ import { CodexAppServerAgentProvider } from "../src/server/conversation/codexPro
 import { ensureCodexAppServerThread } from "../src/server/conversation/codexProviderThreads.js";
 import { writeCodexAppServerMetadata } from "../src/server/conversation/codexProcess.js";
 import { createCodexAppServerProviderOwner } from "../src/server/conversation/codexProviderOwner.js";
-import { codexAppServerOwnedRuntimeKey, releaseSupersededCodexRuntime } from "../src/server/conversation/codexRuntimeInventory.js";
+import { codexAppServerOwnedRuntimeKey, releaseSupersededCodexRuntime, runningNativeThreads } from "../src/server/conversation/codexRuntimeInventory.js";
 import { createCodexProviderSelection } from "../src/server/conversation/codexProviderSelection.js";
 import { createCodexRuntimeLifecycle } from "../src/server/conversation/codexRuntimeLifecycle.js";
 
@@ -177,6 +177,7 @@ test("a stale Codex runtime is retired after its turn completes and its paused g
   const provider = { subscribe(callback) { subscribers.add(callback); return () => subscribers.delete(callback); } };
   const stale = { runtimeKey: "runtime:/old", providerKeys: ["old-key"], threadIds: ["thread-1"], pausedGoals: ["thread-1"] };
   const calls = [];
+  const invalidations = [];
   let busy = true;
   const notificationTask = Promise.withResolvers();
   const lifecycle = createCodexRuntimeLifecycle({
@@ -188,6 +189,7 @@ test("a stale Codex runtime is retired after its turn completes and its paused g
         providers: new Map([["old-key", provider]]),
         async invalidateRuntimes(input) {
           calls.push(`invalidate:${input.deferBusy}`);
+          invalidations.push(input);
           return { deferred: [stale], failed: [], providerCount: 1, results: [], stopped: 0 };
         },
         async retireStaleRuntime(runtimeKey) {
@@ -206,6 +208,8 @@ test("a stale Codex runtime is retired after its turn completes and its paused g
 
   await lifecycle.invalidateRuntimes({ includeOwned: true, reason: "codex-connected" }, { enabled: true });
   assert.deepEqual(calls, ["invalidate:true"], "The account change returns without waiting for the running turn");
+  // The owner-level tests below pass ACCOUNT_CHANGE themselves: this ties it to what the lifecycle really asks for.
+  assert.deepEqual(invalidations, [{ ...ACCOUNT_CHANGE, reason: "codex-connected" }]);
 
   busy = false;
   notificationTask.resolve();
@@ -330,4 +334,57 @@ test("a stale Codex runtime its session no longer records keeps no exit proof wh
   assert.equal((await owner.retireStaleRuntime(keys.busy)).stopped, true);
   assert.deepEqual(busy.provider.stopOptions, [{ preserveProcessExitProof: false }],
     "Its verified stop removes the directory instead of keeping the proof");
+});
+
+test("a stale Codex runtime whose running turns cannot be read stays running until a later read shows it idle", async t => {
+  const busy = nativeRuntime({ threads: { "busy-thread": "active" } });
+  const { owner, keys } = ownerWith(t, { busy });
+  await owner.invalidateRuntimes(ACCOUNT_CHANGE);
+  const request = busy.provider.client.request;
+  busy.provider.client.request = async (method, params) => {
+    if (method === "thread/loaded/list") throw new Error("thread/loaded/list timed out");
+    return request(method, params);
+  };
+  const unread = await owner.retireStaleRuntime(keys.busy);
+  assert.equal(unread.busy, true, "An unreadable inventory is no proof that the turn ended");
+  assert.equal(busy.provider.stopped, 0, "The turn it may still run is not stopped");
+
+  busy.provider.client.request = request;
+  busy.threads["busy-thread"] = "idle";
+  assert.equal((await owner.retireStaleRuntime(keys.busy)).stopped, true);
+  assert.equal(busy.provider.stopped, 1);
+});
+
+// A runtime's control client whose loaded-thread pages list `pageCount` pages of 100 threads, `active` among them.
+function loadedThreadClient(pageCount, { active = [], endless = false } = {}) {
+  const reads = { inFlight: 0, most: 0, total: 0 };
+  const client = {
+    isOpen: () => true,
+    async request(method, params) {
+      if (method === "thread/loaded/list") {
+        const page = params.cursor ? Number(params.cursor) : 0;
+        const data = Array.from({ length: 100 }, (_, index) => `thread-${page}-${index}`);
+        return { data, nextCursor: endless || page + 1 < pageCount ? String(page + 1) : null };
+      }
+      assert.equal(method, "thread/read");
+      reads.total += 1;
+      reads.inFlight += 1;
+      reads.most = Math.max(reads.most, reads.inFlight);
+      await new Promise(resolve => setImmediate(resolve));
+      reads.inFlight -= 1;
+      return { thread: { id: params.threadId, status: { type: active.includes(params.threadId) ? "active" : "idle" } } };
+    }
+  };
+  return { peers: [{ provider: { client } }], reads };
+}
+
+test("the running-turn inventory reads a runtime's loaded threads several at a time, and refuses a listing that never ends", async () => {
+  const { peers, reads } = loadedThreadClient(3, { active: ["thread-1-7", "thread-2-99"] });
+  assert.deepEqual((await runningNativeThreads(peers)).sort(), ["thread-1-7", "thread-2-99"]);
+  assert.equal(reads.total, 300);
+  assert.ok(reads.most > 1, `${reads.most} thread read at a time: 300 loaded threads take 300 sequential reads`);
+  assert.ok(reads.most <= 8, `${reads.most} thread reads at once, more than the inventory's bound of 8`);
+
+  const endless = loadedThreadClient(0, { endless: true });
+  await assert.rejects(runningNativeThreads(endless.peers), /loaded-thread inventory did not finish/u);
 });

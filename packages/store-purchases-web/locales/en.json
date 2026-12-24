@@ -6,6 +6,9 @@
         "offersFailed": "The store's prices didn't load. Check the connection, then try again.",
         "purchaseUnfinished": "The store didn't finish the purchase. Try again.",
         "restoreFailed": "The store didn't restore your purchases. Check the connection, then try again."
+      },
+      "purchase": {
+        "productUnavailable": "This product can't be bought in the app."
       }
     }
   }

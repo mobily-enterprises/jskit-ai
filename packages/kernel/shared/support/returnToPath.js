@@ -92,6 +92,13 @@ function normalizeBlockedPathnames(blockedPathnames = []) {
   return normalizedPathnames;
 }
 
+/**
+ * Where to send someone back to: a path on the page's own origin, or an absolute http(s) URL whose origin
+ * `allowedOrigins` names. Anything else, an absolute URL when no origin is allowed included, gives `fallback`.
+ * @param {unknown} value
+ * @param {{ fallback?: string, allowedOrigins?: string | string[], blockedPathnames?: string | string[], pickFirstArrayValue?: boolean }} [options]
+ * @returns {string}
+ */
 function normalizeReturnToPath(
   value,
   {
@@ -131,8 +138,9 @@ function normalizeReturnToPath(
     return fallback;
   }
 
+  // An absolute URL must name an allowed origin; with none allowed, only a path on the page's own origin is kept.
   const normalizedAllowedOrigins = normalizeAllowedOrigins(allowedOrigins);
-  if (normalizedAllowedOrigins.length > 0 && !normalizedAllowedOrigins.includes(parsed.origin)) {
+  if (!normalizedAllowedOrigins.includes(parsed.origin)) {
     return fallback;
   }
 

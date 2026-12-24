@@ -1,6 +1,8 @@
 // A store purchase from start to grant: the server's intent, the store's purchase with it, the server's confirmation,
 // and only then the transaction finished on the phone. Restoring and the store's own transactions confirm the same way.
 
+import { createTextError } from "./i18n.js";
+
 const PATHS = Object.freeze({
   PRODUCTS: "/api/store-purchases/products",
   INTENTS: "/api/store-purchases/intents",
@@ -42,15 +44,31 @@ function createStorePurchase({ device, request }) {
    */
   async function buy({ productId, subjectId }) {
     const product = (await products()).find((item) => item.id === productId);
+    // Refused before the server opens an intent: a product the catalogue lacks, or one with no store id for this phone,
+    // can never be bought here, so "try again" would not help.
+    const storeId = device.platform === "ios" ? product?.appStoreProductId : product?.playProductId;
+    if (device.available && !storeId) throw createTextError("jskit.storePurchases.purchase.productUnavailable");
     const intent = await request(PATHS.INTENTS, { method: "POST", body: { productId, subjectId } });
     const transaction = await device.purchase(product, intent.appAccountToken);
     return transaction ? confirm(transaction) : Object.freeze({ status: "cancelled" });
   }
 
-  /** Restores the person's purchases: each confirmed again, which grants nothing twice. */
+  /**
+   * Restores the person's purchases: each confirmed again, which grants nothing twice. Every one is tried, so a
+   * transaction the server refuses never keeps the others from being confirmed and finished; the first refusal is
+   * then thrown.
+   */
   async function restore() {
     const results = [];
-    for (const transaction of await device.restore()) results.push(await confirm(transaction));
+    let refusal = null;
+    for (const transaction of await device.restore()) {
+      try {
+        results.push(await confirm(transaction));
+      } catch (error) {
+        refusal ??= error;
+      }
+    }
+    if (refusal) throw refusal;
     return Object.freeze(results);
   }
 

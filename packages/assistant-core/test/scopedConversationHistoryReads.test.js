@@ -124,3 +124,27 @@ test("a scoped conversation's AI change and a changeover's delivery check read w
       `The ${name} read ${reads[SMALL][name]} turns at ${SMALL} and ${reads[LARGE][name]} at ${LARGE}.`);
   }
 });
+
+test("a scoped conversation's delivery check reads its own conversation, not the session's main one with the same message id", async () => {
+  const at = new Date(Date.UTC(2026, 0, 1)).toISOString();
+  const messages = (text, messageId = "question") => [{ role: "user", text, messageId, at },
+    { role: "assistant", text: "Done.", messageId: `${text}-reply`, at }];
+  // The session's main conversation holds a message with the same id in another turn.
+  const main = { turns: new Map([["000001", { messages: messages("first", "first") }], ["000002", { messages: messages("main") }]]), metadata: {} };
+  const chat = { turns: new Map([["000001", { messages: messages("chat") }]]), metadata: {} };
+  const measured = measuredConversationStorage({ main, chat });
+  // A store keyed by scope: the bare session id reads the main conversation, a conversation's scope reads that one.
+  const named = scope => typeof scope === "string" ? "main" : scope.conversationId;
+  const transcript = createConversationTranscript({ storage: measured.storage });
+  const store = {
+    readConversationLog: scope => transcript.readConversationLog(named(scope)),
+    conversationStorage: { read: (scope, operation) => measured.storage.read(named(scope), operation) }
+  };
+  const receipt = await inspectPersistentConversationDelivery({
+    sessionId: "session", input: { messageId: "question" }, context: { session: {} }, store, prepare: {},
+    record: { conversationId: "chat" },
+    operations: { async inspectMessageAdmission() { return { admission: "unknown" }; } },
+    receipts: { pending: () => null }
+  });
+  assert.deepEqual(receipt, { status: "accepted", messageId: "question", turnId: "000001", duplicate: true });
+});

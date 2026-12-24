@@ -77,7 +77,7 @@ test("listActiveWorkspaceIdsByUserIds reads 1,000 users per query without includ
   assert.equal(queryCalls.length, 2, "No users need no query");
 });
 
-test("listActiveWorkspaceIdsByUserIdsAmong reads only the named workspaces' memberships, none for no workspace", async () => {
+test("listActiveWorkspaceIdsByUserIdsAmong reads the named workspaces' memberships in one query, none for no workspace", async () => {
   const queryCalls = [];
   const repository = createMembershipsRepository({
     workspaceMemberships: {
@@ -85,7 +85,7 @@ test("listActiveWorkspaceIdsByUserIdsAmong reads only the named workspaces' memb
         queryCalls.push(params);
         return params.filters.users
           .filter((userId) => userId === "1")
-          .map((userId) => ({ id: `m${userId}`, workspaceId: params.filters.workspace, userId, status: "active" }));
+          .flatMap((userId) => params.filters.workspaces.map((workspaceId) => ({ id: `m${userId}-${workspaceId}`, workspaceId, userId, status: "active" })));
       }
     }
   });
@@ -94,27 +94,29 @@ test("listActiveWorkspaceIdsByUserIdsAmong reads only the named workspaces' memb
 
   assert.deepEqual(workspaceIds, new Map([["1", ["7", "8"]], ["2", []]]));
   assert.deepEqual(queryCalls, [
-    { filters: { workspace: "7", users: ["1", "2"], status: "active" } },
-    { filters: { workspace: "8", users: ["1", "2"], status: "active" } }
-  ]);
+    { filters: { workspaces: ["7", "8"], users: ["1", "2"], status: "active" } }
+  ], "one query for both workspaces, not one per workspace");
   assert.deepEqual(await repository.listActiveWorkspaceIdsByUserIdsAmong(["1"], []), new Map([["1", []]]));
-  assert.equal(queryCalls.length, 2, "No workspace needs no query");
+  assert.equal(queryCalls.length, 1, "No workspace needs no query");
 });
 
-test("findPersonalByOwnerUserId answers the owner's personal workspace with the lowest id", async () => {
-  const workspace = (id) => ({ id, slug: `personal-${id}`, name: "Personal", ownerUserId: "9", isPersonal: true });
+test("findPersonalByOwnerUserId reads the owner's personal workspace with the lowest id as one row", async () => {
+  const reads = [];
   const repository = createWorkspacesRepository({
     workspaces: {
-      async queryAll({ filters }) {
-        assert.deepEqual(filters, { owner: "9", isPersonal: true });
-        return [workspace("12"), workspace("3"), workspace("10")];
+      async queryAll() { throw new Error("The first personal workspace is one ordered row, not every one sorted in code"); },
+      async query(params) {
+        reads.push(params);
+        return { records: [{ id: "3", slug: "personal-3", name: "Personal", ownerUserId: "9", isPersonal: true }] };
       }
     },
     workspaceMemberships: {}
   });
 
   assert.equal((await repository.findPersonalByOwnerUserId("9")).id, "3");
+  assert.deepEqual(reads, [{ filters: { owner: "9", isPersonal: true }, sort: ["id"], page: { size: 1 } }]);
   assert.equal(await repository.findPersonalByOwnerUserId(""), null);
+  assert.equal(reads.length, 1);
 });
 
 test("listForUserId answers a user's live workspaces with their membership, personal first, then by id", async () => {

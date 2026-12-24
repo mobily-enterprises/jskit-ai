@@ -69,6 +69,8 @@ function eventBody(body, creating) {
   const allowed = ["summary", "description", "location", "start", "end", "recurrence", "attendees", "transparency", "visibility"];
   if (!Object.keys(body).length || Object.keys(body).some(key => !allowed.includes(key))) invalid("Use supported event fields only.", { messageCode: "connectors.googleCalendar.useSupportedEventFields" });
   for (const key of ["summary", "description", "location"]) if (body[key] !== undefined && (typeof body[key] !== "string" || body[key].length > 16384)) invalid(`${key} must be text of at most 16384 characters.`, { messageCode: "connectors.googleCalendar.textTooLong", messageParams: { field: key } });
+  // A start or end that is given (null included) must be an event time, never a body Google would refuse.
+  for (const key of ["start", "end"]) if (body[key] !== undefined && (!body[key] || typeof body[key] !== "object" || Array.isArray(body[key]))) invalid("Use date or dateTime and optional timeZone.", { messageCode: "connectors.googleCalendar.useDateDatetimeOptionalTimezone" });
   if (creating && (!body.start || !body.end)) invalid("start and end are required.", { messageCode: "connectors.googleCalendar.startEndRequired" });
   if (Boolean(body.start) !== Boolean(body.end)) invalid("Supply start and end together when changing event times.", { messageCode: "connectors.googleCalendar.supplyStartEndTogetherChanging" });
   for (const point of [body.start, body.end].filter(Boolean)) validateEventTime(point);

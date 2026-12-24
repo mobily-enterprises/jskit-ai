@@ -80,6 +80,7 @@ export default defineConfig({
           streams.push(stream);
           res.on("close", () => { stream.closed = true; });
           if (realService) {
+            // A closed stream stops the scripted model's waits below; streamChat itself takes no abort signal.
             const controller = new AbortController();
             res.on("close", () => controller.abort());
             let release;
@@ -129,7 +130,7 @@ export default defineConfig({
               turnAdmission: createTurnAdmission({ turnGuard: NO_TURN_GUARD, logger: silentLogger }),
               turnLeases: createMemoryTurnLeases() });
             const streamWriter = Object.fromEntries(ASSISTANT_STREAM_WRITER_METHODS.map(method => [method, event => send(stream, event)]));
-            try { await service.streamChat({ ...payload, targetSurfaceId: "admin" }, { streamWriter, abortSignal: controller.signal, context: { actor: { id: "1" } } }); }
+            try { await service.streamChat({ ...payload, targetSurfaceId: "admin" }, { streamWriter, context: { actor: { id: "1" } } }); }
             catch (error) { if (!res.destroyed) send(stream, { type: "error", message: error.message }); }
             finally { res.end(); }
             return;

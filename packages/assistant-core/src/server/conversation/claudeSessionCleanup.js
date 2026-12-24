@@ -39,16 +39,22 @@ export function createClaudeSessionCleanup({
   // Reconciliation retires the work an earlier server left, as a session's
   // close does: it reopens only saved custody, then stops each of the
   // session's entries whose execution is unproven. Idle saved conversations
-  // stay closed and unwritten.
+  // stay closed and unwritten. Each session is reconciled on its own: one
+  // that fails is reported in `failed` and the next is still reconciled.
   async function reconcileSessions(sessions, options = {}, application) {
     const results = [];
     for (const session of sessions) {
-      const ctx = await application.readContext({ ...options, session, sessionId: session.sessionId });
-      await recoverSavedCustody(ctx);
-      await recover([...entries.values()].filter((entry) => entry.context.key === ctx.key));
-      results.push({ ok: true, sessionId: session.sessionId, resumed: false });
+      try {
+        const ctx = await application.readContext({ ...options, session, sessionId: session.sessionId });
+        await recoverSavedCustody(ctx);
+        await recover([...entries.values()].filter((entry) => entry.context.key === ctx.key));
+        results.push({ ok: true, sessionId: session.sessionId, resumed: false });
+      } catch (error) {
+        results.push({ ok: false, sessionId: session.sessionId, error: normalizeNullableText(error?.message) });
+      }
     }
-    return { ok: true, results, failed: [], sessionCount: results.length };
+    const failed = results.filter((result) => result.ok === false);
+    return { ok: failed.length === 0, results, failed, sessionCount: results.length };
   }
 
   // A session's close stops what this server runs for it, then reopens only
@@ -83,13 +89,17 @@ export function createClaudeSessionCleanup({
   // Saved custody an earlier server left: an execution whose exit is still
   // unproven, or a turn saved as active. Only those conversations are reopened,
   // so a verified stop can retire them; idle saved conversations stay closed.
+  // A listing that carries its conversations' saved `records` (read in the same
+  // query) is used as is; one with only `ids` is read one record at a time.
   async function recoverSavedCustody(ctx) {
     let saved = store.readSessionConversations(ctx);
     // readable-check: allow method-probe - data: a store lists a session's conversations synchronously or with a promise
     if (saved && typeof saved.then === "function") saved = await saved;
+    const listed = saved.records || null;
     for (const conversationId of saved.ids) {
       if (entries.has(`${ctx.key}\0${conversationId}`)) continue;
-      let record = store.read(saved.context, conversationId);
+      let record = listed && Object.hasOwn(listed, conversationId) ? listed[conversationId]
+        : store.read(saved.context, conversationId);
       // readable-check: allow method-probe - data: a store reads a saved record synchronously or with a promise
       if (record && typeof record.then === "function") record = await record;
       const state = savedState(record, conversationId);

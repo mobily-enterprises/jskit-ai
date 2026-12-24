@@ -12,6 +12,10 @@ const accountId = "01234567-89ab-cdef-0123-456789abcdef";
 const siteId = "12345678-9abc-def0-1234-56789abcdef0";
 const context = { applicationId: "app-one", subjectId: "team-one" };
 const input = { context, integrationId: "wix" };
+// What a person sees for Wix's stale revision (409), unmet precondition such as a taken slot or short stock (428) and missing record (404).
+const staleRevision = { code: "connector_conflict", statusCode: 409 };
+const unavailable = { code: "connector_precondition_failed", statusCode: 409 };
+const notFound = { code: "connector_resource_not_found", statusCode: 404 };
 const sites = { sites: [{ id: siteId, displayName: "Fixture site", published: false }], metadata: { count: 1, cursors: { next: "fixture +/cursor==" } } };
 
 test("Wix retrieves service choices without converting native prices or crossing service identities", async t => {
@@ -39,7 +43,7 @@ test("Wix retrieves service choices without converting native prices or crossing
   await assert.rejects(service.invoke(call), /Host denied/);
   assert.equal(requests.length, count);
   state.deny = false; state.status = 404; state.response = { message: "Not found" };
-  await assert.rejects(service.invoke(call));
+  await assert.rejects(service.invoke(call), notFound);
   assert.equal(requests.length, count + 1);
 });
 
@@ -139,7 +143,7 @@ test("Wix preserves owner isolation, host policy and account binding", async (t)
   for (const owner of [{ ...context, applicationId: "other-app" }, { ...context, subjectId: "other-team" }]) {
     await assert.rejects(service.invoke({ ...input, context: owner, operation: "sites.list" }), { code: "connector_reconnect_required" });
   }
-  state.deny = true; await assert.rejects(service.invoke({ ...input, operation: "sites.list" })); state.deny = false;
+  state.deny = true; await assert.rejects(service.invoke({ ...input, operation: "sites.list" }), /Host denied/); state.deny = false;
   const changed = structuredClone(configuration); changed.integrations.wix.settings.accountId = siteId;
   const moved = createConnectionService({ appEnv: "production", ...options, configuration: changed });
   assert.equal((await moved.status(input)).status, "reconnect-required");
@@ -223,7 +227,7 @@ test("Wix contact creation and revision updates preserve site ownership and deli
   await assert.rejects(service.invoke({ ...input, operation: "contacts.create", input: { info: { company: "X" } } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, before);
   state.status = 409; state.response = { message: "private-conflict" };
-  await assert.rejects(service.invoke({ ...input, operation: "contacts.update", input: { contactId: accountId, revision: 1, info: { company: "Y" } } }), error => !error.message.includes("private-conflict"));
+  await assert.rejects(service.invoke({ ...input, operation: "contacts.update", input: { contactId: accountId, revision: 1, info: { company: "Y" } } }), error => error.code === "connector_conflict" && !error.message.includes("private-conflict"));
   assert.equal(requests.length, before + 1);
   state.status = 200; state.response = { contact: { ...contact, id: siteId } };
   await assert.rejects(service.invoke({ ...input, operation: "contacts.get", input: { contactId: accountId } }), { code: "connector_response_invalid" });
@@ -252,7 +256,7 @@ test("Wix booking-service reads and edits retain exact revisions and the site bo
   await assert.rejects(service.invoke({ ...input, operation: "bookingServices.get", input: { serviceId: accountId } }), { code: "connector_response_invalid" });
   state.status = 409; state.response = { message: "private-revision-conflict" };
   const conflict = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "bookingServices.update", input: { serviceId: accountId, revision: "1", description: "Change" } }), error => !error.message.includes("private-revision-conflict"));
+  await assert.rejects(service.invoke({ ...input, operation: "bookingServices.update", input: { serviceId: accountId, revision: "1", description: "Change" } }), error => error.code === "connector_conflict" && !error.message.includes("private-revision-conflict"));
   assert.equal(requests.length, conflict + 1);
 });
 
@@ -274,7 +278,7 @@ test("Wix booking cancellation preserves policy, revisions and explicit charge d
   }
   assert.equal(requests.length, before);
   state.status = 409; state.response = { message: "private-conflict" };
-  await assert.rejects(service.invoke({ ...input, operation: "bookings.cancel", input: args }), error => !error.message.includes("private-conflict"));
+  await assert.rejects(service.invoke({ ...input, operation: "bookings.cancel", input: args }), error => error.code === "connector_conflict" && !error.message.includes("private-conflict"));
   assert.equal(requests.length, before + 1);
   state.status = 200;
   for (const booking of [{ id: siteId, revision: "2", status: "CANCELED" }, { id: accountId, revision: "2", status: "CONFIRMED" }]) {
@@ -497,7 +501,7 @@ test("Wix V3 product edits preserve omitted fields and reject stale or uncertain
   }
   assert.equal(requests.length, count);
   state.status = 409; state.response = { message: "Revision conflict" };
-  await assert.rejects(service.invoke({ ...input, operation: "productsV3.update", input: change }));
+  await assert.rejects(service.invoke({ ...input, operation: "productsV3.update", input: change }), staleRevision);
   assert.equal(requests.length, count + 1);
   state.status = 503; state.response = { message: "Unavailable" };
   await assert.rejects(service.invoke({ ...input, operation: "productsV3.update", input: change }));
@@ -609,7 +613,7 @@ test("Wix runtime site selection is bounded by project configuration and host au
   await assert.rejects(service.invoke({ ...input, operation: "sites.list", input: { siteId: accountId } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, before);
   state.deny = true;
-  await assert.rejects(service.invoke({ ...input, operation: "cmsCollections.list", input: { siteId: accountId } }));
+  await assert.rejects(service.invoke({ ...input, operation: "cmsCollections.list", input: { siteId: accountId } }), /Host denied/);
   assert.equal(requests.length, before);
   for (const selectableSiteIds of ["", "bad-id", `${accountId},${accountId}`, `${accountId},`]) {
     const bad = structuredClone(configuration); bad.integrations.wix.settings.selectableSiteIds = selectableSiteIds;
@@ -678,9 +682,9 @@ test("Wix CMS item reads and conditional patches retain item identity and never 
     await assert.rejects(service.invoke({ ...input, operation: "cmsItems.patch", input: { ...patch, fieldModifications } }), { code: "connector_input_invalid" });
   }
   assert.equal(requests.length, count);
-  for (const status of [409, 503]) {
+  for (const [status, code] of [[409, "connector_conflict"], [503, "connector_provider_failed"]]) {
     state.status = status; state.response = { message: "private-provider-error" }; count = requests.length;
-    await assert.rejects(service.invoke({ ...input, operation: "cmsItems.patch", input: patch }));
+    await assert.rejects(service.invoke({ ...input, operation: "cmsItems.patch", input: patch }), error => error.code === code && !error.message.includes("private-provider-error"));
     assert.equal(requests.length, count + 1);
   }
   state.status = 200;
@@ -690,7 +694,7 @@ test("Wix CMS item reads and conditional patches retain item identity and never 
     await assert.rejects(service.invoke({ ...input, operation: "cmsItems.patch", input: patch }), { code: "connector_response_invalid" });
   }
   state.deny = true; count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "cmsItems.patch", input: patch }));
+  await assert.rejects(service.invoke({ ...input, operation: "cmsItems.patch", input: patch }), /Host denied/);
   assert.equal(requests.length, count);
 });
 
@@ -719,7 +723,7 @@ test("Wix location writes use native bodies, exact revisions and site-scoped sin
   }
   assert.equal(requests.length, count);
   state.status = 409; state.response = { message: "private-revision-conflict" };
-  await assert.rejects(service.invoke({ ...input, operation: "locations.update", input: update }));
+  await assert.rejects(service.invoke({ ...input, operation: "locations.update", input: update }), staleRevision);
   assert.equal(requests.length, count + 1);
   state.status = 503; count = requests.length;
   await assert.rejects(service.invoke({ ...input, operation: "locations.create", input: values }));
@@ -747,10 +751,10 @@ test("Wix archive and default actions require explicit IDs and validate identity
   await assert.rejects(service.invoke({ ...input, operation: "locations.archive", input: { locationId: "bad" } }), { code: "connector_input_invalid" });
   assert.equal(requests.length, count);
   state.status = 400; state.response = { message: "Cannot archive default location" };
-  await assert.rejects(service.invoke({ ...input, operation: "locations.archive", input: { locationId: accountId } }));
+  await assert.rejects(service.invoke({ ...input, operation: "locations.archive", input: { locationId: accountId } }), { code: "connector_provider_failed" });
   assert.equal(requests.length, count + 1);
   state.deny = true; count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "locations.setDefault", input: { locationId: accountId } }));
+  await assert.rejects(service.invoke({ ...input, operation: "locations.setDefault", input: { locationId: accountId } }), /Host denied/);
   assert.equal(requests.length, count);
 });
 
@@ -784,10 +788,10 @@ test("Wix creates services with explicit payment and appointment prerequisites",
   }
   assert.equal(requests.length, count);
   state.status = 503; state.response = { message: "uncertain-create" };
-  await assert.rejects(connection.invoke({ ...input, operation: "bookingServices.create", input: { service } }));
+  await assert.rejects(connection.invoke({ ...input, operation: "bookingServices.create", input: { service } }), { code: "connector_provider_failed" });
   assert.equal(requests.length, count + 1);
   state.deny = true; count = requests.length;
-  await assert.rejects(connection.invoke({ ...input, operation: "bookingServices.create", input: { service } }));
+  await assert.rejects(connection.invoke({ ...input, operation: "bookingServices.create", input: { service } }), /Host denied/);
   assert.equal(requests.length, count);
 });
 
@@ -835,7 +839,7 @@ test("Wix service configuration updates preserve payment strings, false settings
   }
   assert.equal(requests.length, count);
   state.status = 409; state.response = { message: "Stale revision" };
-  await assert.rejects(service.invoke({ ...input, operation: "bookingServices.update", input: changes }));
+  await assert.rejects(service.invoke({ ...input, operation: "bookingServices.update", input: changes }), staleRevision);
   assert.equal(requests.length, count + 1);
 });
 
@@ -967,7 +971,7 @@ test("Wix custom-checkout confirmation distinguishes automatic checks from expli
   state.response.booking.id = accountId; state.response.booking.status = "CREATED";
   await assert.rejects(service.invoke({ ...input, operation: "bookings.confirmOrDecline", input: automatic }), { code: "connector_response_invalid" });
   state.status = 428; state.response = { message: "Booking cannot be confirmed" }; count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "bookings.confirm", input: decision }));
+  await assert.rejects(service.invoke({ ...input, operation: "bookings.confirm", input: decision }), unavailable);
   assert.equal(requests.length, count + 1);
 });
 
@@ -991,7 +995,7 @@ test("Wix rescheduling preserves selected appointment slots or class events with
   state.response.booking.id = siteId;
   await assert.rejects(service.invoke({ ...input, operation: "bookings.reschedule", input: args }), { code: "connector_response_invalid" });
   state.status = 428; state.response = { message: "Slot not available" }; count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "bookings.reschedule", input: args }));
+  await assert.rejects(service.invoke({ ...input, operation: "bookings.reschedule", input: args }), unavailable);
   assert.equal(requests.length, count + 1);
 });
 
@@ -1026,7 +1030,7 @@ test("Wix Cart V2 creates catalogue carts and returns HTTPS hosted checkout with
     await assert.rejects(service.invoke(urlCall), { code: "connector_response_invalid" });
   }
   state.status = 428; state.response = { message: "Insufficient inventory" }; count = requests.length;
-  await assert.rejects(service.invoke({ ...input, operation: "carts.create", input: { catalogItems } }));
+  await assert.rejects(service.invoke({ ...input, operation: "carts.create", input: { catalogItems } }), unavailable);
   assert.equal(requests.length, count + 1);
 });
 
@@ -1057,7 +1061,7 @@ test("Wix reads order fulfillments without mixing order identities or losing nat
   await assert.rejects(service.invoke(call), /Host denied/);
   assert.equal(requests.length, count);
   state.deny = false; state.status = 404; state.response = { message: "Order not found" };
-  await assert.rejects(service.invoke(call));
+  await assert.rejects(service.invoke(call), notFound);
   assert.equal(requests.length, count + 1);
 });
 
@@ -1096,7 +1100,7 @@ test("Wix fulfillment writes preserve explicit quantities and partial tracking u
   state.response.orderWithFulfillments.fulfillments = [{ id: siteId, lineItems: [{ id: accountId, quantity: 0 }] }];
   await assert.rejects(service.invoke(update), { code: "connector_response_invalid" });
   state.status = 409; state.response = { message: "Tracking number exists" }; count = requests.length;
-  await assert.rejects(service.invoke(call));
+  await assert.rejects(service.invoke(call), staleRevision);
   assert.equal(requests.length, count + 1);
 });
 

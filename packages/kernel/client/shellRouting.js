@@ -160,12 +160,18 @@ function normalizeWebRootAllowed(value) {
   return WEB_ROOT_ALLOW_YES;
 }
 
+/**
+ * The policy a navigation is guarded by. A route's own guard (`guard`, `meta.guard` or `meta.jskit.guard`, as a
+ * package's metadata.ui.routes entry declares one; the deepest matched record's first) decides over its surface's:
+ * the public policy opens it to anyone, and any other policy, a misspelled one included, needs authentication, so an
+ * unknown policy fails closed. Without one, a surface that requires authentication needs it.
+ */
 function resolveEffectiveRouteGuard({ to, surfaceRuntime, authenticatedPolicy, publicPolicy }) {
   const routeGuard = resolveRouteGuard(to);
   const routePolicy = normalizeGuardPolicy(routeGuard?.policy);
   if (routePolicy) {
     return {
-      policy: routePolicy
+      policy: routePolicy === normalizeGuardPolicy(publicPolicy) ? publicPolicy : authenticatedPolicy
     };
   }
 
@@ -248,7 +254,9 @@ function evaluateShellGuard({ guard, to, guardEvaluatorKey }) {
 
 /**
  * The shell's router guard: it redirects the web root an application disallows, and asks the application's guard
- * evaluator about routes that need authentication. An evaluator's `{ allow: false, notFound: true }` (an address naming
+ * evaluator about routes that need authentication: those of a surface with `requiresAuth`, unless the route's own
+ * guard policy is public, and any route whose own guard names another policy. An evaluator that throws refuses the
+ * navigation. An evaluator's `{ allow: false, notFound: true }` (an address naming
  * something that doesn't exist, or that the person may not see) opens the fallback route, the application's Not found
  * page, at that same address.
  * @param {{

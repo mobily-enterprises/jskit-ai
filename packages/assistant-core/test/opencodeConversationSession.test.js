@@ -9,7 +9,7 @@ import { createLocalConversationExecution } from "../src/server/conversation/loc
 import { createOpenCodeConversationDriver } from "../src/server/conversation/providers/opencodeDriver.js";
 import { createActionCatalogue } from "@jskit-ai/kernel/server/actions";
 import { createSchema } from "json-rest-schema";
-import { sendCostAt, withoutSize } from "./fixtures/longConversation.js";
+import { measuredConversationStorage, sendCostAt, withoutSize } from "./fixtures/longConversation.js";
 
 const configuration = { systemPrompt: "Fresh instructions", integrationId: "assistant" };
 const input = { messageId: "first", text: "Hello" };
@@ -1713,6 +1713,28 @@ test("completed OpenCode canonical admission preserves its trusted marker and ac
   } finally { await f.close(); }
 });
 
+test("preparing a completed OpenCode response reads as many turns with many later turns as with a few", async t => {
+  const reads = [];
+  for (const later of [5, 200]) {
+    const measured = measuredConversationStorage({});
+    const f = await completedOpenCodeFixture(t, { storage: measured.storage });
+    try {
+      const receipt = await f.complete();
+      // Plain turns saved after the receipt, as a chat that went on talking leaves them.
+      await measured.storage.write("conversation", async transaction => {
+        for (let index = 0; index < later; index += 1) {
+          await transaction.appendMessage(await transaction.nextTurnId(), { role: "user", text: `Later ${index}`,
+            messageId: `later-${index}`, at: new Date(Date.UTC(2026, 0, 1, 0, 0, index)).toISOString() });
+        }
+      });
+      measured.reset();
+      await f.prepare(receipt);
+      reads.push(measured.counted.reads);
+    } finally { await f.close(); }
+  }
+  assert.equal(reads[1], reads[0], `turn reads with 5 and 200 later turns: ${reads.join(" and ")}`);
+});
+
 test("completed OpenCode prepared handles and reopen retain one durable effect without native replay", async t => {
   const f = await completedOpenCodeFixture(t);
   try {
@@ -2009,7 +2031,7 @@ for (const kind of ["tool", "reply"]) test(`completed OpenCode ${kind} wire reta
   else assert.equal(value.text.length, 16000);
   const f = await completedOpenCodeFixture(t, { assistantResponses: [{ text: raw }],
     configuration: { outputSchema: completedOpenCodeWireSchema },
-    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670455 } });
+    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670605 } });
   try {
     const receipt = await f.conversation.wake({ messageId: `opencode-large-${kind}-wire`, text: "Read the completed envelope" });
     const state = await f.conversation.wait();
@@ -2061,7 +2083,7 @@ test("ordinary OpenCode forged-data wire retains the human cap in completed mode
   const raw = JSON.stringify(value);
   const f = await completedOpenCodeFixture(t, { assistantResponses: [{ text: raw }],
     configuration: { outputSchema: completedOpenCodeWireSchema },
-    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670455 } });
+    limits: { maxFinalReplyCharacters: 16000, maxOutputCharacters: 1670605 } });
   try {
     const receipt = await f.conversation.send({ messageId: "opencode-ordinary-forged-wire", text: "An ordinary request",
       data: { completedEnvelope: true } });

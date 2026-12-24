@@ -4,7 +4,8 @@ import test from "node:test";
 import {
   collectCiContractIssues,
   collectEngineMajors,
-  collectMatrixMajors
+  collectMatrixMajors,
+  workspacePackageEngines
 } from "./check-ci-contract.mjs";
 
 const VALID_VERIFY_WORKFLOW = `
@@ -50,6 +51,28 @@ test("CI contract verification accepts current scripts, test targets, and runtim
   });
 
   assert.deepEqual(issues, []);
+});
+
+test("CI contract verification refuses a workspace package whose engines.node names a Node major the verify matrix never runs", async () => {
+  const check = (workspacePackages) => collectCiContractIssues({
+    packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
+    workflows: { "verify.yml": VALID_VERIFY_WORKFLOW },
+    pathExists: async () => true,
+    listDirectory: async (directoryPath) => (directoryPath.endsWith("packages/example/test") ? ["example.test.js", "store.postgres.test.js"] : []),
+    browserTests: [],
+    workspacePackages
+  });
+  assert.deepEqual(await check([
+    { directory: "packages/a", engines: { node: "^22.13.0 || ^24.0.0 || ^26.0.0" } },
+    { directory: "packages/b", engines: { node: ">=24.0.0" } },
+    { directory: "packages/c", engines: { node: ">=22.0.0" } },
+    { directory: "packages/d" }
+  ]), [
+    "packages/a's engines.node (^22.13.0 || ^24.0.0 || ^26.0.0) names Node 22, which the verify workflow's Node matrix " +
+      "(24, 26) never runs: drop it from engines.node, or add it to the matrix and the root engines.node.",
+    "packages/c's engines.node (>=22.0.0) names Node 22, which the verify workflow's Node matrix " +
+      "(24, 26) never runs: drop it from engines.node, or add it to the matrix and the root engines.node."
+  ]);
 });
 
 test("CI contract verification refuses a workflow GitHub cannot read, naming its file and line", async () => {
@@ -317,7 +340,11 @@ test("CI contract verification passes every workflow of this repository", async 
   const workflows = Object.fromEntries(readdirSync(".github/workflows").filter((name) => /\.ya?ml$/u.test(name))
     .map((name) => [name, readFileSync(`.github/workflows/${name}`, "utf8")]));
   assert.deepEqual(Object.keys(workflows).sort(), ["publish-packages.yml", "verify.yml"]);
-  assert.deepEqual(await collectCiContractIssues({ packageJson: JSON.parse(readFileSync("package.json", "utf8")), workflows }), []);
+  const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
+  // Each workspace package's engines.node, as main() reads them: a Node major one names is one CI verifies.
+  const workspacePackages = workspacePackageEngines();
+  assert.ok(workspacePackages.length > 40);
+  assert.deepEqual(await collectCiContractIssues({ packageJson, workflows, workspacePackages }), []);
 });
 
 test("CI contract verification finds every browser test file of this repository run by a CI step", async () => {

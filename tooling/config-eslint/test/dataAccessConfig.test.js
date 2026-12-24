@@ -43,6 +43,8 @@ test("baseConfig reports the data-access rules as errors in every source but a p
     "src/pages/home/receivals.js",
     "src/ApplicationAiFeature.js",
     "src/jobs/nightlyCleanup.js",
+    // Only a package's src/client is client code: the app's own src/client/ is part of its src/, linted whole.
+    "src/client/loader.js",
     "packages/receivals/src/server/seedReceivals.js",
     "server/lib/seedService.js",
     // A test, migrations or seeds folder is told apart only at the root of the app or a package: deeper, it is server code.

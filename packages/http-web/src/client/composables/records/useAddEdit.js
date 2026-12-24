@@ -41,7 +41,7 @@ function useAddEdit({
   requestRecovery,
   requestRecoveryLabel,
   placementSource = "http-web.add-edit",
-  fallbackLoadError = t("jskit.http.resource.loadFailed"),
+  fallbackLoadError = "jskit.http.resource.loadFailed",
   fallbackSaveError = "",
   fieldErrorKeys,
   clearOnRouteChange = true,

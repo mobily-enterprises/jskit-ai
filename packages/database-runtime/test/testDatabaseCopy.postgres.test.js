@@ -129,7 +129,28 @@ test("on PostgreSQL resetTestDatabase() refuses mid-file, naming the ways a test
 });
 
 test("on PostgreSQL testDatabaseDefinitions() reads each table's definition, as the snapshot compares it", { skip: SKIP }, async (context) => {
-  const { name, knexConfig } = await runFile(context, "defs1");
-  const definitions = await testDatabaseDefinitions(knexConfig, `${name}_snapshot`);
-  assert.match(definitions.get("books"), /books/u);
+  const { name, file, knexConfig } = await runFile(context, "defs1");
+  const books = (await testDatabaseDefinitions(knexConfig, `${name}_snapshot`)).get("books");
+  // Its columns in order with their types and defaults, its constraints and its indexes, then its rows' digest.
+  assert.match(books, /^id integer NOT NULL DEFAULT nextval\('books_id_seq'::regclass\), title character varying\(255\)\n/u);
+  assert.match(books, /PRIMARY KEY \(id\)/u);
+  assert.match(books, /CREATE UNIQUE INDEX books_pkey ON public\.books USING btree \(id\)/u);
+  assert.match(books, /\n[0-9a-f]{32}$/u);
+
+  // A partitioned table is one entry, standing for its partitions (none has one of its own), its rows holding theirs.
+  const db = knexFactory({ client: "pg", connection: { ...knexConfig.connection, database: file }, pool: { min: 0, max: 1 } });
+  context.after(() => db.destroy());
+  await db.raw("CREATE TABLE usage (day date NOT NULL, count integer) PARTITION BY RANGE (day)");
+  await db.raw("CREATE TABLE usage_all PARTITION OF usage FOR VALUES FROM (MINVALUE) TO (MAXVALUE)");
+  const before = await testDatabaseDefinitions(knexConfig, file);
+  assert.equal(before.has("usage_all"), false, "a partition has no entry of its own");
+  assert.match(before.get("usage"), /^day date NOT NULL, count integer\n/u);
+  assert.equal(before.get("books"), books, "a copy of the snapshot reads as the snapshot");
+
+  await db("usage_all").insert({ day: "2026-01-01", count: 1 });
+  await db("books").insert({ title: "Added to the copy" });
+  const after = await testDatabaseDefinitions(knexConfig, file);
+  assert.notEqual(after.get("usage"), before.get("usage"), "a row written to a partition changes its table's digest");
+  assert.notEqual(after.get("books"), books, "a row written changes the table's digest");
+  assert.equal(after.get("books").split("\n")[0], books.split("\n")[0], "and not its definition");
 });

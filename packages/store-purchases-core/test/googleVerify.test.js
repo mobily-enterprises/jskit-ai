@@ -46,7 +46,7 @@ test("a notification whose push token does not check is refused; a voided purcha
 
 test("a voided Play order is the one taken back, even when the subscription's renewals share its purchase token", async (t) => {
   const play = createTestPlayStore();
-  const { storePurchases, knex } = await startStore(t, { stores: { apple: null, google: play.store } });
+  const { storePurchases, knex, features, balance } = await startStore(t, { stores: { apple: null, google: play.store } });
   const intent = await storePurchases.createIntent({ productId: "pro-monthly", subjectId: "own-1" }, as(1));
   const subscription = (latestOrderId) => ({
     latestOrderId,
@@ -69,4 +69,19 @@ test("a voided Play order is the one taken back, even when the subscription's re
   assert.equal((await storePurchases.receiveGoogleNotification("Bearer valid-push-token", voided)).status, "refunded");
   const refunded = Object.fromEntries((await knex("store_purchase_ledger")).map((row) => [row.transaction_id, row.refund_state || ""]));
   assert.deepEqual(refunded, { "GPA.9": "refunded", "GPA.9..0": "" });
+  assert.deepEqual(await features("own-1"), ["export"], "a past order's refund leaves the paid current period's access");
+  assert.equal(await balance("own-1"), 100, "the voided order's renewal credits are taken back, the current period's stay");
+
+  const current = play.push({ voidedPurchaseNotification: { purchaseToken: "sub-1", orderId: "GPA.9..0", productType: 1, refundType: 1 } }, "m4");
+  assert.equal((await storePurchases.receiveGoogleNotification("Bearer valid-push-token", current)).status, "refunded");
+  assert.deepEqual(await features("own-1"), [], "voiding the current order ends the access");
+});
+
+test("a verified Google notification whose data is not JSON is ignored, not a server error", async (t) => {
+  const play = createTestPlayStore();
+  const { storePurchases, logger } = await startStore(t, { stores: { apple: null, google: play.store } });
+  const body = { message: { messageId: "m9", data: Buffer.from("not json").toString("base64") } };
+  assert.equal((await storePurchases.receiveGoogleNotification("Bearer valid-push-token", body)).status, "ignored");
+  assert.equal(logger.warnings.length, 1);
+  assert.equal(await storePurchases.receiveGoogleNotification("Bearer forged", body), null, "an unverified one is still refused");
 });

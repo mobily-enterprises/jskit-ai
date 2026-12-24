@@ -61,8 +61,31 @@ function missingPermissionDetails(mode, requiredPermissions, actorPermissions) {
   return requiredPermissions.some((entry) => hasPermission(actorPermissions, entry)) ? null : { requiredPermissions };
 }
 
+/**
+ * Why a requirement's permission list would let every signed-in caller through, or "" when it would not: a list
+ * that a mode other than "all" or "any" never checks, or "all" or "any" with no permission to check.
+ * @param {string} mode
+ * @param {ReadonlyArray<string>} permissions
+ * @param {{ listed: string, requireKey: string, listKey: string }} names How the messages name the requirement's list
+ *   (`requireAuth options list`), its mode (`requireAuth options.require`) and its list's key (`options.permissions`).
+ * @returns {string}
+ */
+function uncheckedPermissionListMessage(mode, permissions, { listed, requireKey, listKey }) {
+  const listChecked = mode === "all" || mode === "any";
+  if (!listChecked && permissions.length > 0) {
+    return `${listed} permissions that require "${mode}" never checks: ` +
+      `set require: "all" or require: "any" to check them, or remove ${listKey}.`;
+  }
+  if (listChecked && permissions.length < 1) {
+    return `${requireKey} "${mode}" needs at least one permission in ${listKey}; ` +
+      'without one any signed-in caller would pass. Name the permissions, or use require: "authenticated".';
+  }
+  return "";
+}
+
 export {
   normalizePermissionList,
   hasPermission,
-  missingPermissionDetails
+  missingPermissionDetails,
+  uncheckedPermissionListMessage
 };

@@ -1,11 +1,13 @@
 import { createSchema } from "json-rest-schema";
-import { validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
+import { buildSchemaValidationError, validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
 
+const domainPattern = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const lookupError = (message, field, fieldMessage) => buildSchemaValidationError({ message, fieldErrors: { [field]: fieldMessage }, statusCode: 422 });
 const logoDevImageSchema = createSchema({
   publishableKey: { type: "string", required: true, minLength: 4, maxLength: 512,
     validator: (value) => /^pk_[A-Za-z0-9_-]+$/.test(value) || "Use a Logo.dev publishable key starting with pk_." },
   domain: { type: "string", minLength: 3, maxLength: 253,
-    validator: (value) => /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(value) || "Enter an ASCII domain without a URL, port or path." },
+    validator: (value) => domainPattern.test(value) || "Enter an ASCII domain without a URL, port or path." },
   ticker: { type: "string", minLength: 1, maxLength: 32,
     validator: value => /^[a-z0-9][a-z0-9.-]*$/iu.test(value) || "Enter a stock ticker, optionally with its exchange suffix." },
   email: { type: "string", minLength: 3, maxLength: 320,
@@ -21,11 +23,16 @@ const logoDevImageSchema = createSchema({
 function createLogoDevImageUrl(input) {
   const { publishableKey, domain, ticker, email, ...parameters } = validateSchemaPayload({ schema: logoDevImageSchema, mode: "replace" }, input, { statusCode: 422 });
   if ([domain, ticker, email].filter(value => value !== undefined).length !== 1) {
-    const error = new Error("Choose exactly one domain, stock ticker or email address.");
-    error.fieldErrors = { domain: "Choose exactly one lookup value." }; throw error;
+    throw lookupError("Choose exactly one domain, stock ticker or email address.", "domain", "Choose exactly one lookup value.");
   }
   // Resolve email locally: never transmit the address's local part to the CDN.
-  if (email !== undefined) return createLogoDevImageUrl({ publishableKey, domain: email.split("@")[1], ...parameters });
+  if (email !== undefined) {
+    const emailDomain = email.split("@")[1];
+    if (emailDomain.length > 253 || !domainPattern.test(emailDomain)) {
+      throw lookupError("Enter an email address whose domain is an ASCII domain.", "email", "Enter an email address whose domain is an ASCII domain.");
+    }
+    return createLogoDevImageUrl({ publishableKey, domain: emailDomain, ...parameters });
+  }
   const identifier = ticker === undefined ? domain.toLowerCase() : `ticker/${ticker.toUpperCase()}`;
   const url = new URL(`https://img.logo.dev/${identifier}`);
   url.searchParams.set("token", publishableKey);

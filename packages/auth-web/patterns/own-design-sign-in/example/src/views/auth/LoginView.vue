@@ -44,6 +44,7 @@ const {
   rememberedAccountMaskedEmail,
   rememberedAccountSwitchLabel,
   switchAccount,
+  forgetRememberedAccount,
   email,
   emailErrorMessages,
   emailTouched,
@@ -108,12 +109,14 @@ function providerName(providerId) {
       <form class="auth-form" novalidate @submit.prevent="submitAuth">
         <!-- Confirm your email: the sentence above says what happened; each step has one way on. -->
         <template v-if="isEmailConfirmationPending">
+          <!-- The code from the email: letters and digits, so a text keyboard; capitals, as the email shows it. -->
           <div v-if="confirmationStep === 'code'" class="auth-field">
             <label :for="`${id}-confirmation-code`">{{ t("jskit.auth.login.field.confirmationCode") }}</label>
             <input
               :id="`${id}-confirmation-code`"
               v-model="confirmationCode"
-              inputmode="numeric"
+              inputmode="text"
+              autocapitalize="characters"
               autocomplete="one-time-code"
               spellcheck="false"
               :aria-invalid="Boolean(confirmationFieldError)"
@@ -188,7 +191,13 @@ function providerName(providerId) {
               <p class="auth-strong">{{ t("jskit.auth.login.rememberedAccount.welcomeBack", { name: rememberedAccountDisplayName }) }}</p>
               <p class="auth-muted">{{ rememberedAccountMaskedEmail }}</p>
             </div>
-            <button class="auth-link" type="button" @click="switchAccount">{{ rememberedAccountSwitchLabel }}</button>
+            <div class="auth-row">
+              <!-- Use another account hides the card for this visit; Forget stops this device remembering the account. -->
+              <button class="auth-link" type="button" @click="switchAccount">{{ rememberedAccountSwitchLabel }}</button>
+              <button class="auth-link" type="button" @click="forgetRememberedAccount">
+                {{ t("jskit.auth.login.rememberedAccount.forget") }}
+              </button>
+            </div>
           </div>
 
           <div v-if="isRegister && needsFirstAccountSetupCode" class="auth-field">
@@ -263,10 +272,14 @@ function providerName(providerId) {
             <button v-if="canUseOtp" class="auth-link" type="button" @click="switchMode('otp')">{{ t("jskit.auth.login.useOtp") }}</button>
           </div>
 
-          <label v-if="(isLogin && canUsePasswordLogin) || isOtp" class="auth-check">
-            <input v-model="rememberAccountOnDevice" type="checkbox">
-            {{ t("jskit.auth.login.rememberedAccount.rememberDevice") }}
-          </label>
+          <!-- Remembering is the person's choice, offered wherever they sign in or register, provider buttons included. -->
+          <div v-if="isLogin || isOtp || isRegister" class="auth-remember">
+            <label class="auth-check">
+              <input v-model="rememberAccountOnDevice" type="checkbox" :aria-describedby="`${id}-remember-hint`">
+              {{ t("jskit.auth.login.rememberedAccount.rememberDevice") }}
+            </label>
+            <p :id="`${id}-remember-hint`" class="auth-field__line">{{ t("jskit.auth.login.rememberedAccount.rememberDeviceHint") }}</p>
+          </div>
 
           <!-- Password sign-in paused for this address: the ways forward this app offers besides waiting. -->
           <div v-if="isLogin && signInPausedMinutes > 0" class="auth-note" role="status">
@@ -474,6 +487,11 @@ function providerName(providerId) {
 .auth-providers {
   display: grid;
   gap: 8px;
+}
+
+.auth-remember {
+  display: grid;
+  gap: 4px;
 }
 
 .auth-check {

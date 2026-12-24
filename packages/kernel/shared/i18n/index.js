@@ -119,14 +119,15 @@ function parseMessage(template = "") {
 
 /**
  * vue-i18n's default plural rule: two choices are "one | other", three are
- * "zero | one | other".
+ * "zero | one | other". A count that is not a whole number, such as 1.5, takes
+ * the other choice of three (vue-i18n's rule would index between choices).
  */
 function pluralChoice(count, choices) {
   const value = Math.abs(Number(count));
   if (choices === 2) {
     return value ? (value > 1 ? 1 : 0) : 1;
   }
-  return value ? Math.min(value, 2) : 0;
+  return value === 0 ? 0 : value === 1 ? 1 : 2;
 }
 
 function formatMessage(template = "", params = {}) {

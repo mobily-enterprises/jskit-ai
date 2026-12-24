@@ -1,4 +1,4 @@
-import { buildHttpError, buildNetworkError } from "./errors.js";
+import { buildDecodeError, buildHttpError, buildNetworkError } from "./errors.js";
 import { hasHeader, setHeaderIfMissing } from "./headers.js";
 import { shouldRetryForCsrfFailure } from "./retry.js";
 import { appendQueryString, isRecord } from "@jskit-ai/kernel/shared/support";
@@ -79,6 +79,15 @@ function normalizeResolvedRequestUrl(value, fallback = "") {
   }
 
   return String(value);
+}
+
+function resolveRequestState(state) {
+  const resolvedState = state && typeof state === "object" ? state : {};
+  if (typeof resolvedState.csrfRetried !== "boolean") {
+    resolvedState.csrfRetried = false;
+  }
+
+  return resolvedState;
 }
 
 function isObjectBody(value) {
@@ -197,17 +206,25 @@ function signOutAppCredentials() {
   return pageAppCredentials.signOut();
 }
 
+// Resolves a server path as fetch would, to see whether it stays on the server it is sent to.
+const SERVER_PATH_BASE = "http://server-path.invalid";
+
 /**
- * Whether a request goes to the app's own server: a server path ("/api/notes", never "//host"), or an address on the
- * credentials' server origin. The token goes nowhere else: an address on another site gets neither it nor the app's
- * header.
+ * Whether a request goes to the app's own server: a server path ("/api/notes"), or an address on the credentials'
+ * server origin. The token goes nowhere else: an address on another site gets neither it nor the app's header. A path
+ * is judged by resolving it as fetch does, not by its first characters: "//host", "/\host" and "/<tab>/host" all
+ * leave the server.
  * @param {AppCredentials} appCredentials
  * @param {string} url
  */
 function goesToAppServer(appCredentials, url) {
   const text = String(url || "");
-  if (text.startsWith("/") && !text.startsWith("//")) {
-    return true;
+  if (text.startsWith("/")) {
+    try {
+      return new URL(text, SERVER_PATH_BASE).origin === SERVER_PATH_BASE;
+    } catch {
+      return false;
+    }
   }
   const serverOrigin = String(appCredentials.serverOrigin || "");
   try {
@@ -282,7 +299,8 @@ async function appFetch(url, init = {}) {
     return fetchWithGlobalFetch(url, { ...init, headers, credentials: "omit" });
   }
   const response = await send();
-  if (Number(response.status) === 401 && await PAGE_APP_CREDENTIALS.refresh()) {
+  // A 401 from another site never saw the token: refreshing it would spend a rotation for nothing.
+  if (Number(response.status) === 401 && goesToAppServer(PAGE_APP_CREDENTIALS, url) && await PAGE_APP_CREDENTIALS.refresh()) {
     return send();
   }
   return response;
@@ -450,15 +468,6 @@ function createHttpClient({
     return true;
   }
 
-  function resolveRequestState(state) {
-    const resolvedState = state && typeof state === "object" ? state : {};
-    if (typeof resolvedState.csrfRetried !== "boolean") {
-      resolvedState.csrfRetried = false;
-    }
-
-    return resolvedState;
-  }
-
   async function prepareRequestConfig(url, requestOptions, state, stream) {
     const resolvedState = resolveRequestState(state);
 
@@ -587,6 +596,7 @@ function createHttpClient({
 
   async function handleHttpFailure({
     url,
+    requestUrl,
     method,
     state,
     response,
@@ -597,8 +607,14 @@ function createHttpClient({
     csrfEnabled,
     retryRequest
   }) {
-    // An app's access token was refused: new tokens, then the same request once more.
-    if (appCredentials.active && Number(response.status) === 401 && !state.appTokensRefreshed) {
+    // An app's access token was refused by its own server: new tokens, then the same request once more. Another
+    // site's 401 never saw the token.
+    if (
+      appCredentials.active &&
+      Number(response.status) === 401 &&
+      !state.appTokensRefreshed &&
+      goesToAppServer(appCredentials, requestUrl)
+    ) {
       state.appTokensRefreshed = true;
       if (await appCredentials.refresh()) {
         return retryRequest();
@@ -669,6 +685,7 @@ function createHttpClient({
         handled: true,
         value: await handleHttpFailure({
           url,
+          requestUrl: requestContext.url,
           method,
           state: resolvedState,
           response: result.response,
@@ -769,8 +786,7 @@ function createHttpClient({
       try {
         responseData = decodeJsonApiResourceDocument(result.data, transport);
       } catch (cause) {
-        const error = buildNetworkError(cause);
-        error.message = "JSON:API response decoding failed.";
+        const error = buildDecodeError(cause);
         await onFailure({
           url,
           method,

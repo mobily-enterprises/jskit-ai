@@ -57,6 +57,7 @@ Exports
 Local functions
 - `contributeNoBootstrapRequest()`
 - `ignoreBootstrapError()`
+- `optionalHandlerFunction(entry, handlerId, name, fallback)`
 
 ### `src/client/bootstrap/index.js`
 Exports

@@ -990,8 +990,20 @@ test("explicit assistant exclusion wins over otherwise valid contracts", async (
   const context = { actor: { id: "7" }, surface: "admin" };
   const toolSet = catalog.resolveToolSet(context);
   assert.equal(toolSet.tools.length, 0);
-  const result = await catalog.executeToolCall({ toolName: "demo.books.list", context, toolSet });
+  const result = await catalog.executeToolCall({ toolName: "demo_books_list", argumentsText: "{}", context, toolSet });
   assert.equal(result.ok, false);
+  assert.equal(executed, false);
+
+  // Discovery neither lists the excluded action nor runs it; a second action keeps the discovery tools offered.
+  const discovering = createServiceToolCatalog(createActions([action({
+    extensions: { assistant: { exclude: "Use the authenticated password form." } },
+    execute: async () => { executed = true; return { ok: true }; }
+  }), action({ id: "demo.books.read" })]), { maxDirectTools: 0 });
+  const discoverySet = discovering.resolveToolSet(context);
+  const discover = (toolName, input) => discovering.executeToolCall({ toolName, argumentsText: JSON.stringify(input), context, toolSet: discoverySet });
+  assert.deepEqual((await discover("assistant_action_search", {})).result.items.map(item => item.actionId), ["demo.books.read"]);
+  assert.equal((await discover("assistant_action_contract", { actionId: "demo.books.list" })).ok, false);
+  assert.equal((await discover("assistant_action_execute", { actionId: "demo.books.list", version: 1, input: {} })).ok, false);
   assert.equal(executed, false);
 });
 
@@ -1106,6 +1118,18 @@ test("unsaved actions say so, are offered directly only to a caller that keeps t
     message: 'Action "demo.surveys.open" sets extensions.assistant.unsaved to "yes": it must be true or false.'
   }, "A malformed declaration stops the catalogue instead of dropping the action");
   assert.throws(() => catalog.resolveToolSet(context, { offerUnsaved: "yes" }), /offerUnsaved must be a boolean/);
+});
+
+test("a wrong transformResult or a legacy assistantTool field stops the catalogue instead of dropping the action", () => {
+  const actor = { actor: { id: "7" }, surface: "admin" };
+  const wrongTransform = createServiceToolCatalog(createActions([action({ id: "demo.surveys.list", extensions: { assistant: { transformResult: "x" } } })]));
+  assert.throws(() => wrongTransform.resolveToolSet(actor), {
+    name: "TypeError",
+    message: 'Action "demo.surveys.list" sets extensions.assistant.transformResult, which must be a function when provided.'
+  });
+  // The kernel's action catalogue drops unknown fields, so a runtime that lists raw definitions brings this one.
+  const legacy = createServiceToolCatalog({ listDefinitions: () => [{ ...action({ id: "demo.surveys.read" }), assistantTool: {} }], execute: async () => ({}) });
+  assert.throws(() => legacy.resolveToolSet(actor), /"demo\.surveys\.read" assistantTool is not supported\. Use extensions\.assistant instead\./u);
 });
 
 test("a tool call's server fault is logged with its tool, action and error, though the model is told only that it failed; a refusal is not", async () => {

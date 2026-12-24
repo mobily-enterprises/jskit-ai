@@ -7,6 +7,7 @@ export type ClientLogger = {
 };
 
 export * from "./asyncModuleRecovery";
+export * from "./i18n";
 
 export const DEFAULT_GUARD_EVALUATOR_KEY: "__JSKIT_WEB_SHELL_GUARD_EVALUATOR__";
 
@@ -15,6 +16,11 @@ export function isNotFoundRoute(
   route: { matched?: readonly { meta?: Record<string, any> }[] } | null | undefined
 ): boolean;
 
+/** The globalThis key the client app config is kept under. */
+export const CLIENT_APP_CONFIG_GLOBAL_KEY: "__JSKIT_CLIENT_APP_CONFIG__";
+
+/** Sets the client app config getClientAppConfig answers, as a test or the generated bootstrap does; anything but an object sets none. */
+export function setClientAppConfig(source?: Record<string, any>): Readonly<Record<string, any>>;
 export function getClientAppConfig(): Readonly<Record<string, any>>;
 export function resolveMobileConfig(appConfig?: Record<string, any>): Readonly<Record<string, any>>;
 export function resolveClientAssetMode(appConfig?: Record<string, any>): string;

@@ -94,6 +94,8 @@ function noReturnToPath() {
 }
 
 /**
+ * The sign-out a button runs: it signs out, then goes to sign-in with the page to come back to. One that fails (a
+ * sign-out step, the request, or a session that still holds) rejects with the reason and goes nowhere.
  * @param {{
  *   currentSurface?: import("vue").Ref<string>,
  *   goToEntry: (target: { resolvedRoute: string }) => unknown,
@@ -113,16 +115,10 @@ function createSignOutAction({ currentSurface, goToEntry, authGuardRuntime, retu
     });
     const redirectRoute = `/auth/login?${redirectParams.toString()}`;
 
-    try {
-      await performSignOutRequest({
-        authGuardRuntime
-      });
-      await goToEntry({ resolvedRoute: redirectRoute });
-    } catch (error) {
-      if (import.meta.env?.DEV) {
-        console.error("Sign out request failed.", error);
-      }
-    }
+    await performSignOutRequest({
+      authGuardRuntime
+    });
+    await goToEntry({ resolvedRoute: redirectRoute });
   };
 }
 

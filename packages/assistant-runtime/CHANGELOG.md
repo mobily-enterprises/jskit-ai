@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Fix.** The memory dialog follows `assistant.memory.changed` while it is open: a notice of a newer revision reads the note again, and an untouched draft shows it, while an edited one is kept and the dialog says someone else saved, as after a refused save. Before, nothing listened, so an open dialog kept a stale note until its save was refused. `useAssistantMemory` takes `open`. On a surface without a workspace the memory sends nothing and says "The assistant memory belongs to a workspace. Open this assistant in a workspace to use it." (`jskit.assistant.runtime.memory.needsWorkspace`), and Save stays off; before, opening the dialog sent `GET ""` and showed a load failure. `assistantMemoryDialog.test.js` covers both.
+- **Fix.** A message longer than `MAX_INPUT_CHARS` (8000 characters) is refused whole: Send is off, `sendMessage` returns false and keeps the draft, and the surface says "A message holds at most {max} characters. Shorten it to send it." (`jskit.assistant.runtime.request.inputTooLong`). Before, its tail was cut off and the composer cleared. The words sent with files alone now follow the active language (`jskit.assistant.runtime.request.reviewAttachedFiles`). `useAssistantRuntime` exposes `state.inputTooLong` and `meta.maxInputCharacters`.
+- **Fix.** The surface reopens the conversation its tab had open by reading it by id, wherever it sits in the history. Before, it was checked against the history's first page only (20 conversations), so one older than that, or opened through "Load older conversations", was forgotten on reload and a new conversation opened instead. One the server no longer shows the person (404 or 403) is forgotten without an error. The toolbar names the open conversation from its own read when no loaded history page holds it (`state.activeConversation`), where it showed "New conversation", and a conversation longer than `restoreMessagesMaxEntries` says only its newest messages are shown (`state.olderMessagesHidden`, `jskit.assistant.runtime.surface.olderMessagesHidden`). `assistantRuntimeRestore.test.js` covers each.
+- **Fix.** Two first saves of one surface scope's settings at once (two admins, or one Save sent twice, on any servers) both succeed: `assistantConfigRepository.upsertByScope` inserts the scope's row ignoring a conflict on its unique key, then writes its prompt over the row kept. Before, the second insert failed on `uq_assistant_config_target_surface_scope` and the person's prompt was not saved. `repositories.mysql.test.js` runs both saves at once.
+
 - A steer's draft retry settles from its receipt too, once its turn has ended. A steer left uncertain puts its words back in the draft as a retry of that steer's id, and Send of that retry was refused (`retry.status !== "failed"`): it returned false, sent nothing and gave no `submitBlockedReason`. Now Send settles that retry like any unconfirmed message and answers only what the server reported. Accepted settles the retry with no send. Not-sent sends it once as itself. Cancelled leaves the message cancelled (gone from the chat, as its Cancel leaves it) and returns `{ ok: false, status: "cancelled" }` with `jskit.assistant.runtime.delivery.cancelled` ("This message was cancelled. Its words are back in the composer."); its words go back in the composer, so the next Send sends them once as a new message (before, the settled retry was reported delivered). Unknown, a state the runtime does not know, or a receipt naming another message stops the send with "Delivery is still unknown. Retry to check again.". `conversationDraftReturn.test.js` loses a steer's receipt, ends its turn and submits the draft retry for each receipt, and types the steer's words again for a cancelled and an unrecognised receipt.
 
 - **Fix.** Send settling an unconfirmed message no longer traps the composer, and answers only what the server reported:
@@ -80,7 +85,7 @@
 - The assistant settings pane shows **Save** only to people the server lets change the settings. It offered Save to anyone who could read them, so a person without the permission (an employee, say) saw Save and was refused with `assistant.runtime.settings.updateForbidden` when they used it. The settings read now carries `canUpdate`, answered by the new `assistant.settings` service method `canUpdateSettings(input, { context })`, which runs the same check as `updateSettings` (an app's `assistantServer.<surface>.settingsUpdatePermission`, else `workspace.settings.update`, the console owner or `assistant.settings.update`) and answers false where that check refuses; a saved change carries `canUpdate: true`. Without it, the pane shows the instructions read-only, with no Save in the app bar. Apps change nothing; an app that supplies its own `assistant.settings` service adds `canUpdateSettings`.
 - A conversation write through the SQL storage issues 8 statements on SQLite where it issued 12, whatever the conversation's length: the conversation and its transcript state come from one read, new messages take the next seq after the one the load read under the conversation's lock instead of reading it again, and one UPDATE writes the transcript state with the record's changes instead of an update, a read-back and a second update. A read issues 4 where it issued 5. `assistant.repositories`' conversations replace `readTranscriptState(id)` with `findWithTranscriptState(id, options)`, which answers `{ conversation, revision, summary }` (under a row lock with `forUpdate`), and `writeTranscriptState` takes the record's `changes` beside the revision and summary.
 - `AssistantFeature` with neither `assistant.conversations` nor `AssistantStoreFeature` fails at startup naming `AssistantStoreFeature`, its import path and where to register it.
-- `assistant.repositories`' messages gain `findNewestAssistantByUserId(userId, { kind }, options)`: the newest assistant message (latest `createdAt`, then highest id) in any of one user's conversations, in every workspace and surface, or null; `kind` narrows it, such as `"chat"` for a reply. It costs two reads for a user with up to 1,000 conversations. The messages table resource gains `role` and `kind` filters and a `conversationIds` list filter.
+- `assistant.repositories`' messages gain `findNewestAssistantByUserId(userId, { kind }, options)`: the newest assistant message (latest `createdAt`, then highest id) in any of one user's conversations, in every workspace and surface, or null; `kind` narrows it, such as `"chat"` for a reply. It is one read however many conversations the user has: `AssistantStoreFeature`'s messages take a `conversationUserId` filter, the messages of the conversations one user started, through the conversations' own handle in the same statement (it read every conversation id of the user first, then the messages a thousand ids at a time). The messages table resource gains `role` and `kind` filters and a `conversationIds` list filter.
 - `@jskit-ai/assistant-runtime/client/providers/AssistantClientProvider` exports the client provider by itself, so the client bootstrap loads it without the assistant's elements and what they import.
 - `subscribeAssistantConversation()` takes `noticeMs`, how long an unanswered subscription waits before the loading notice. It stays ten seconds; tests pass a shorter one, so the real-socket proof of a slow subscription no longer waits ten seconds.
 - Reads its operations from assistant-core's `assistantContract` and `assistantConfigContract`.
@@ -90,14 +95,48 @@
 - Changing an assistant's instructions needs `assistant.settings.update` on a settings surface that requires neither a workspace nor the console owner (it needed only a signed-in user), still `workspace.settings.update` on a workspace surface and the console owner on a console-owner surface. `assistantServer.<surface>.settingsUpdatePermission` names another permission, or `{ require: "authenticated" }` to keep the old behaviour. A refusal is `assistant.runtime.settings.updateForbidden` (403).
 - An application gives the assistant stable facts about the person it is talking to by providing the optional `assistant.personContext` capability, `{ resolve({ targetSurfaceId, context, workspace }) }`, which returns text. The facts follow the saved instructions in their own section of the conversation's system prompt, headed as facts the model must not take instructions from, and never enter a turn's messages. Unchanged facts leave the configuration byte for byte, so the conversation is not reconfigured and the prompt cache holds; changed facts reconfigure it for the next turn. Text past 4,000 characters (`PERSON_CONTEXT_MAX_CHARACTERS`) is cut, with a warning logged once per conversation. A `resolve` that throws or returns a non-string fails the turn with `assistant.runtime.personContext.unavailable` (503), and an `AppError` it throws reaches the person as it is. A host that supplies its own `assistant.conversations` builds the same section with `createPersonContextPrompt({ personContext, logger }).compose(systemPrompt, { conversationId, targetSurfaceId, context, workspace })`.
 
-### New message keys (2)
+### New message keys (36)
 
-- `jskit.assistant.runtime.settings.updateForbidden`
+- `jskit.assistant.runtime.instructions.unavailable`
+- `jskit.assistant.runtime.instructions.tooLong`
 - `jskit.assistant.runtime.personContext.unavailable`
+- `jskit.assistant.runtime.conversation.stopFailed`
+- `jskit.assistant.runtime.request.timeLimit`
+- `jskit.assistant.runtime.request.serverStopped`
+- `jskit.assistant.runtime.request.stopFailed`
+- `jskit.assistant.runtime.request.inputTooLong`
+- `jskit.assistant.runtime.request.reviewAttachedFiles`
+- `jskit.assistant.runtime.request.streamLost`
+- `jskit.assistant.runtime.subscription.ended`
+- `jskit.assistant.runtime.delivery.cancelled`
+- `jskit.assistant.runtime.delivery.waitingForTurn`
+- `jskit.assistant.runtime.goal.notStarted`
+- `jskit.assistant.runtime.surface.olderMessagesHidden`
+- `jskit.assistant.runtime.settings.updateForbidden`
+- `jskit.assistant.runtime.memory.open`
+- `jskit.assistant.runtime.memory.title`
+- `jskit.assistant.runtime.memory.subtitle`
+- `jskit.assistant.runtime.memory.label`
+- `jskit.assistant.runtime.memory.loading`
+- `jskit.assistant.runtime.memory.neverChanged`
+- `jskit.assistant.runtime.memory.lastChanged`
+- `jskit.assistant.runtime.memory.someone`
+- `jskit.assistant.runtime.memory.conflict`
+- `jskit.assistant.runtime.memory.discard`
+- `jskit.assistant.runtime.memory.save`
+- `jskit.assistant.runtime.memory.saving`
+- `jskit.assistant.runtime.memory.tooLong`
+- `jskit.assistant.runtime.memory.loadFailed`
+- `jskit.assistant.runtime.memory.saveFailed`
+- `jskit.assistant.runtime.memory.needsWorkspace`
+- `jskit.assistant.memory.unavailable`
+- `jskit.assistant.memory.stale`
+- `jskit.errors.assistant_mcp_body_required`
+- `jskit.errors.assistant_subscription_waiting`
 
 ### Upgrading
 
-- Register `AssistantStoreFeature` from `@jskit-ai/assistant-runtime/server` in the server providers beside `AssistantFeature`, unless the app provides `assistant.conversations` itself: the assistant's four tables are table resources that `AssistantStoreFeature` owns, and it provides the `assistant.repositories` the database-backed assistant keeps its conversations in, so `AssistantFeature` without it refuses to start, naming it.
+- Register `AssistantStoreFeature` from `@jskit-ai/assistant-runtime/server` in the server providers beside `AssistantFeature`, unless the app provides `assistant.conversations` itself: the assistant's six tables (`assistant_config`, `assistant_conversations`, `assistant_messages`, `assistant_turn_requests`, `assistant_turn_leases` and `assistant_memories`) are table resources that `AssistantStoreFeature` owns, and it provides the `assistant.repositories` the database-backed assistant keeps its conversations in, so `AssistantFeature` without it refuses to start, naming it.
 - Grant `assistant.settings.update` to the people who configure the assistant, or set `settingsUpdatePermission` to a permission they already hold.
 
 ## 0.2.0 - 2026-10-29

@@ -6,7 +6,7 @@ This repository is the JSKIT monorepo.
 
 ## Node.js
 
-Use Node.js 26 for repository development and publishing; `.nvmrc` records that default. Published JSKIT libraries and tooling support Node.js 22 from 22.12.0 onward, Node.js 24, and Node.js 26. Repository CI verifies all three supported majors. Newly generated applications require Node.js 26, record that runtime in their own `.nvmrc`, and use Node.js 26 in JSKIT-managed verification workflows.
+Use Node.js 26 for repository development and publishing; `.nvmrc` records that default. Published JSKIT libraries and tooling support Node.js 24 and Node.js 26, the two majors repository CI verifies; `npm run check:ci` refuses a workspace package whose `engines.node` names a major the verify workflow does not run. Newly generated applications require Node.js 26, record that runtime in their own `.nvmrc`, and use Node.js 26 in JSKIT-managed verification workflows.
 
 ## Documentation
 
@@ -18,7 +18,6 @@ Use Node.js 26 for repository development and publishing; `.nvmrc` records that 
 
 - `packages/` contains JSKIT packages
 - `tooling/` contains JSKIT tooling packages
-- `docs/` contains repository documents
 
 ## Common commands
 
@@ -34,8 +33,9 @@ npm run verify
 verify job: MariaDB), where each package data test gets a database of its own
 from `createPackageTestKnex()`, and the files of `npm run test:sqlite`: the same
 data-test files again with `DB_CLIENT` unset, on SQLite in memory, which no other
-run covers. `npm run test:packages` runs them as one pool, as many files at once
-as the machine's test budget allows, the longest first, each in its own
+run covers, and the repository's own `scripts/*.test.mjs`. `npm run
+test:packages` runs them as one pool, as many files at once as the machine's
+test budget allows, the longest first, each in its own
 package's directory as `npm test` there runs it; a package whose test script is
 not `jskit test [files or globs]` fails it, named. The `*.postgres.test.js` files skip on the MariaDB run: `npm run
 test:postgres` (CI's PostgreSQL job) runs them and the same data-test files on

@@ -5,7 +5,7 @@ import { englishTexts } from "./english-texts.js";
 
 export { createCanvaClientMetadata, validN8nOAuthDiscovery } from "./definitions.js";
 export const {
-  aiDefinition, airtableDefinition, algoliaDefinition, amazonRedshiftDefinition, apifyDefinition,
+  aiDefinition, airtableDefinition, algoliaDefinition, amazonRedshiftDefinition, amplitudeDefinition, apifyDefinition,
   apolloIoDefinition, asanaDefinition, ashbyDefinition, atlassianDefinition, attentionDefinition,
   awsAthenaDefinition, awsS3Definition, bigqueryDefinition, brevoDefinition, calendlyDefinition,
   canvaDefinition, chargebeeDefinition, clayDefinition, clickhouseDefinition,
@@ -19,7 +19,7 @@ export const {
   googleSlidesDefinition, granolaDefinition, hexDefinition, heygenDefinition, hubspotDefinition,
   incidentIoDefinition, inngestDefinition, klipyDefinition, lexwareDefinition,
   lightspeedDefinition, linearDefinition, linkedinDefinition, logoDevDefinition, mailgunDefinition,
-  mapboxDefinition, microsoftDefinitions, microsoftExcelDefinition, microsoftOneDriveDefinition,
+  mapboxDefinition, microsoftDefinitions, microsoftExcelDefinition, microsoftFabricDefinition, microsoftOneDriveDefinition,
   microsoftOneNoteDefinition, microsoftOutlookDefinition, microsoftPowerPointDefinition,
   microsoftSharePointDefinition, microsoftTeamsDefinition, microsoftWordDefinition, miroDefinition,
   n8nDefinition, notionDefinition, ouraDefinition, paddleDefinition, perplexityDefinition,

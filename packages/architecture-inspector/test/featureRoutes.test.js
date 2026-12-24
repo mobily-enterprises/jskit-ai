@@ -282,3 +282,41 @@ test("CRUD custom action routes outside the literal forms are reported, not gues
     ["ACTION_ID_UNRESOLVED", "packages/receivals/src/server/receivalActions.js"]
   ]);
 });
+
+// Router flow follows a router at most four calls deep: the fourth helper's
+// registration is found, the fifth helper is not followed.
+test("router flow reaches a registration four helpers deep and not five", async (t) => {
+  const helper = (index) => index === 4
+    ? "function h4(router) { router.register(\"GET\", \"/api/four\", {}, () => 4); h5(router); }"
+    : index === 5
+      ? "function h5(router) { router.register(\"GET\", \"/api/five\", {}, () => 5); }"
+      : `function h${index}(router) { h${index + 1}(router); }`;
+  const { root, input } = await project(t, {
+    "packages/deep/src/server/DeepFeature.js": [
+      FEATURE,
+      ...[1, 2, 3, 4, 5].map(helper),
+      "export const DeepFeature = defineFeature({ setup({ http }) { h1(http.router); return {}; } });",
+      ""
+    ].join("\n")
+  });
+  const { inspectVueArchitecture } = await import("../src/inspectVueArchitecture.js");
+  const result = await inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo" });
+  assert.deepEqual(result.entryOperations.map((entry) => [entry.key.method, entry.key.operation]), [["GET", "/api/four"]]);
+  assert.deepEqual(result.diagnostics.filter((entry) => entry.code === "CONTROLLER_UNRESOLVED"), []);
+});
+
+// --api-base-path prefixes literal router paths; a path the kernel's
+// resolveScopedApiBasePath returns already carries the API base path.
+test("the API base path prefixes literal router paths and not resolved scoped paths", async (t) => {
+  const { root, input } = await project(t, ROUTES);
+  const { inspectVueArchitecture } = await import("../src/inspectVueArchitecture.js");
+  const result = await inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo", apiBasePath: "/v1" });
+  const entries = result.entryOperations.map((entry) => [entry.key.method, entry.key.operation]);
+  assert.deepEqual(entries.sort((left, right) => left[1].localeCompare(right[1]) || left[0].localeCompare(right[0])), [
+    ["POST", "/api/notes"],
+    ["GET", "/api/w/:workspaceSlug/notes/:noteId"],
+    ["DELETE", "/v1/api/notes"],
+    ["PUT", "/v1/api/notes/order"],
+    ["GET", "/v1/api/other"]
+  ]);
+});

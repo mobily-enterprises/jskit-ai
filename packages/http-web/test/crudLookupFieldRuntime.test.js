@@ -16,7 +16,8 @@ const hooks = registerHooks({
       format: "module",
       shortCircuit: true,
       source: "export const useList = (options) => { (globalThis.lookupUseListCalls ||= []).push(options); " +
-        "return { items: [{ id: 7, name: 'Bath' }] }; };"
+        "return globalThis.lookupUseListFactory ? globalThis.lookupUseListFactory(options) " +
+        ": { items: [{ id: 7, name: 'Bath' }] }; };"
     };
   }
 });
@@ -312,6 +313,93 @@ test("a lookup field's options read asks for the shell's request recovery", () =
   globalThis.lookupUseListCalls = [];
   createCrudLookupFieldRuntime({ formFields: serviceFormFields });
 
-  assert.equal(globalThis.lookupUseListCalls.length, 1);
-  assert.equal(globalThis.lookupUseListCalls[0].requestRecovery, true);
+  // Two reads: the options page and the by-id read of a selected value past it.
+  assert.deepEqual(
+    globalThis.lookupUseListCalls.map((call) => [call.placementSource, call.requestRecovery]),
+    [["lookup.serviceId", true], ["lookup.serviceId.selected", true]]
+  );
+});
+
+test("a lookup relation without valueKey reads its options by id, as every other lookup reader does", () => {
+  const { resolveLookupItems } = createCrudLookupFieldRuntime({
+    formFields: [{ key: "roomId", relation: { kind: "lookup", namespace: "rooms", labelKey: "name" } }]
+  });
+
+  assert.deepEqual(resolveLookupItems("roomId"), [
+    { value: "7", label: "Bath", record: { id: 7, name: "Bath" } }
+  ]);
+});
+
+// The options are one page: a selected record past it, with no hydrated label, is read by id before the field gives up
+// on it, and only an id the server does not return stays unlisted (the field's "Unavailable option").
+test("a selected lookup value past the first options page is read by id for its label", async () => {
+  const { nextTick } = await import("vue");
+  const serverRecords = [{ id: 53, name: "Daycare - One Day" }];
+  globalThis.lookupUseListFactory = (options) => {
+    if (!String(options.placementSource || "").endsWith(".selected")) {
+      return { items: [{ id: 7, name: "Bath" }] };
+    }
+    return {
+      get items() {
+        if (!options.readEnabled.value) {
+          return [];
+        }
+        const ids = options.requestQueryParams({}).id.map(String);
+        return serverRecords.filter((record) => ids.includes(String(record.id)));
+      }
+    };
+  };
+  try {
+    const { resolveLookupItems } = createCrudLookupFieldRuntime({ formFields: serviceFormFields });
+    const listed = { value: "7", label: "Bath", record: { id: 7, name: "Bath" } };
+    const read = () => resolveLookupItems("serviceId", { selectedValue: 53, selectedRecord: { serviceId: 53 } });
+
+    read();
+    await nextTick();
+    assert.deepEqual(read(), [
+      { value: "53", label: "Daycare - One Day", record: { id: 53, name: "Daycare - One Day" } },
+      listed
+    ]);
+
+    const missing = () => resolveLookupItems("serviceId", { selectedValue: 99, selectedRecord: { serviceId: 99 } });
+    missing();
+    await nextTick();
+    assert.deepEqual(missing(), [listed]);
+  } finally {
+    delete globalThis.lookupUseListFactory;
+  }
+});
+
+// While the by-id read of a selected value runs, the field is loading, so it does not call a valid record
+// "Unavailable option" before that read answers.
+test("a lookup field is loading while its selected value is read by id", () => {
+  let reading = true;
+  globalThis.lookupUseListFactory = (options) => {
+    if (!String(options.placementSource || "").endsWith(".selected")) {
+      return { items: [{ id: 7, name: "Bath" }], isInitialLoading: false, isFetching: false };
+    }
+    return {
+      get items() {
+        return reading ? [] : [{ id: 53, name: "Daycare - One Day" }];
+      },
+      isInitialLoading: false,
+      get isFetching() {
+        return options.readEnabled.value && reading;
+      }
+    };
+  };
+  try {
+    const { resolveLookupItems, resolveLookupLoading } = createCrudLookupFieldRuntime({ formFields: serviceFormFields });
+    const read = () => resolveLookupItems("serviceId", { selectedValue: 53, selectedRecord: { serviceId: 53 } });
+
+    assert.equal(resolveLookupLoading("serviceId"), false);
+    read();
+    assert.equal(resolveLookupLoading("serviceId"), true);
+
+    reading = false;
+    assert.equal(resolveLookupLoading("serviceId"), false);
+    assert.equal(read()[0].label, "Daycare - One Day");
+  } finally {
+    delete globalThis.lookupUseListFactory;
+  }
 });

@@ -16,6 +16,7 @@ import {
   SHELL_GUARD_EVALUATOR_KEY,
   WORKSPACE_BOOTSTRAP_STATUS_FORBIDDEN,
   WORKSPACE_BOOTSTRAP_STATUS_NOT_FOUND,
+  WORKSPACE_BOOTSTRAP_STATUS_RESOLVED,
   WORKSPACE_FORBIDDEN_GUARD_REASON,
   WORKSPACE_NOT_FOUND_GUARD_REASON
 } from "./bootstrapPlacementRuntimeConstants.js";
@@ -239,17 +240,24 @@ function createBootstrapPlacementRouteGuards({
 
   // A refusal that arrives once a page of the workspace is open (a move there from another page of the application,
   // which opens before its bootstrap answers) opens that address again, so the shell guard shows the Not found page.
-  function enforceWorkspaceRouteForStatusUpdate({ workspaceSlug = "", status = "" } = {}) {
+  // A workspace that was refused and now resolves (the person joined it in this tab) opens its Not found address
+  // again, so the page itself shows. That change happens once per refusal, so the reopen cannot repeat.
+  function enforceWorkspaceRouteForStatusUpdate({ workspaceSlug = "", status = "", previousStatus = "" } = {}) {
     const normalizedWorkspaceSlug = normalizeLowerText(workspaceSlug);
     const normalizedStatus = normalizeWorkspaceBootstrapStatus(status);
-    if (!normalizedWorkspaceSlug || !isRefusedWorkspaceStatus(normalizedStatus)) {
+    const refused = isRefusedWorkspaceStatus(normalizedStatus);
+    const resolvedAfterRefusal =
+      normalizedStatus === WORKSPACE_BOOTSTRAP_STATUS_RESOLVED &&
+      isRefusedWorkspaceStatus(normalizeWorkspaceBootstrapStatus(previousStatus));
+    if (!normalizedWorkspaceSlug || (!refused && !resolvedAfterRefusal)) {
       return;
     }
 
     const currentRoute = router.currentRoute.value;
-    // Before the opening navigation the guard has not run yet, and it will see the status; on the Not found page
-    // there is nothing left to do.
-    if (currentRoute === START_LOCATION || isNotFoundRoute(currentRoute)) {
+    // Before the opening navigation the guard has not run yet, and it will see the status. A refusal on the Not found
+    // page has nothing left to do, and neither has a resolved workspace anywhere else.
+    const onNotFoundPage = isNotFoundRoute(currentRoute);
+    if (currentRoute === START_LOCATION || (refused && onNotFoundPage) || (resolvedAfterRefusal && !onNotFoundPage)) {
       return;
     }
     const currentPath = resolveRuntimePathname(currentRoute.path || "/");

@@ -255,15 +255,19 @@ function wrapReplySend({ reply, request, route, outputTransform, transport }) {
   return sending;
 }
 
+// The route auth policies whose caller the auth policy signs in before validation: "optional" signs in a caller a
+// valid session names and lets anyone else through, whom the action then judges as signed out.
+const SIGNED_IN_BEFORE_VALIDATION = Object.freeze(["required", "own", "optional"]);
+
 /**
  * Whether the route's action is authorized before the route validates or reads anything the request sends: a route
- * that names its action and whose caller the auth policy signs in before validation (`auth` "required" or "own"). A
- * public route's caller is identified, if at all, by the application's own hooks or route handler wrapper, so its
- * action is authorized where the handler runs it, as it always is.
+ * that names its action and whose caller the auth policy signs in before validation (`auth` "required", "own" or
+ * "optional"). A public route's caller is identified, if at all, by the application's own hooks or route handler
+ * wrapper, so its action is authorized where the handler runs it, as it always is.
  * @param {{ actionId: string, auth?: unknown }} route
  */
 function authorizesActionFirst(route) {
-  return Boolean(route.actionId) && (route.auth === "required" || route.auth === "own");
+  return Boolean(route.actionId) && SIGNED_IN_BEFORE_VALIDATION.includes(/** @type {string} */ (route.auth));
 }
 
 /**
@@ -286,10 +290,10 @@ function registerRoutes(fastify, { routes, actions }) {
 
     fastify.route({
       ...routeOptions,
-      // A signed-in route that names its action (`actionId`) refuses a caller that action refuses before anything the
-      // request sends is validated or read: Fastify validates the query and path after the preValidation hooks, and
-      // the handler builds the body input. A route's own hooks run after the application's, so the auth policy's
-      // preValidation hook has signed the caller in.
+      // A signed-in or optional route that names its action (`actionId`) refuses a caller that action refuses before
+      // anything the request sends is validated or read: Fastify validates the query and path after the preValidation
+      // hooks, and the handler builds the body input. A route's own hooks run after the application's, so the auth
+      // policy's preValidation hook has signed the caller in.
       ...(authorizesActionFirst(route) ? {
         preValidation: async (request) => {
           await authorizeRouteAction({ actions, request, actionId: route.actionId, defaultSurfaceId: routeActionDefaultSurface });

@@ -6,9 +6,10 @@ const USAGE = [
   "                                --from <YYYY-MM-DD> --before <YYYY-MM-DD> [--environment production|sandbox]",
   "",
   "Sends a financial report downloaded from App Store Connect (Financial Reports) or the Play Console (earnings report)",
-  "to the app's server, which matches it with its store purchase ledger. The service key is read from",
-  "JSKIT_SERVICE_KEY; --as names the user it acts as, whom the app's authorize must let reconcile. It prints how many",
-  "rows were reconciled and each difference, and exits 1 when there is any."
+  "to the app's server (https, or plain http to localhost, 127.0.0.1 or [::1]), which matches it with its store",
+  "purchase ledger. The service key is read from JSKIT_SERVICE_KEY; --as names the user it acts as, whom the app's",
+  "authorize must let reconcile. It prints how many rows were reconciled and each difference, and exits 1 when there",
+  "is any."
 ].join("\n");
 
 function parseReconcileArgs(args) {
@@ -26,6 +27,20 @@ function parseReconcileArgs(args) {
     if (!options[name]) throw new Error(`--${name} is required.\n\n${USAGE}`);
   }
   if (!["app_store", "google_play"].includes(options.source)) throw new Error(`--source is app_store or google_play.\n\n${USAGE}`);
+  if (!["production", "sandbox"].includes(options.environment)) {
+    throw new Error(`--environment is production or sandbox.\n\n${USAGE}`);
+  }
+  // The server is sent the service key, which acts as any user, and the financial report: plain http only on this machine.
+  let server;
+  try {
+    server = new URL(options.server);
+  } catch {
+    throw new Error(`--server is a URL, such as https://app.example.com.\n\n${USAGE}`);
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(server.hostname);
+  if (server.protocol !== "https:" && !(server.protocol === "http:" && local)) {
+    throw new Error(`--server is https, as it is sent the service key; plain http only to localhost, 127.0.0.1 or [::1].\n\n${USAGE}`);
+  }
   return options;
 }
 

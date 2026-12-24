@@ -59,6 +59,10 @@ pass tokens as operation inputs or log full request URLs in application HTTP
 instrumentation. Preview content also needs application access controls; selecting
 `shared` makes the credential shared, not the resulting content public.
 
+A story that does not exist, or is not published when `version` is `published`,
+is refused with `connector_resource_not_found` (HTTP status 404), not a retryable
+provider failure.
+
 ## Automation and application ownership
 
 After an authorized human supplies Management API access, an AI can create

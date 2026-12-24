@@ -44,17 +44,13 @@ placement registry, topology, and adaptive smoke helper exported by
   content. Either way they never cover it. A full-viewport fixed screen on
   such a surface starts at `var(--shell-error-banners-inline-height, 0px)`, as
   `@jskit-ai/auth-web`'s login and reset views do.
-- Restyle shell chrome through its custom properties, not by overriding
-  Vuetify internals: `--shell-chrome-border-width` and
-  `--shell-chrome-border-color` for the shared dividers,
-  `--shell-app-bar-border-width`, `--shell-navigation-border-width` and
-  `--shell-bottom-navigation-border-width` per edge, and
-  `--shell-app-bar-background`, `--shell-navigation-background` and
-  `--shell-bottom-navigation-background` for the surfaces. The defaults keep
-  one thin divider on each separating edge, because Vuetify's default themes
-  define no Material 3 surface-container roles. A Material 3 restyle sets the
-  border widths to `0` and gives navigation a tonal surface, for example
-  `rgb(var(--v-theme-surface-container-low))` when the theme defines it.
+- The shell's chrome (app bar, drawer, rail, navigation bar and page title)
+  is Material 3 from `@jskit-ai/material-web`, in light and dark: an app adds
+  no CSS that restyles it and no `--shell-*` or `--shell-chrome-*` custom
+  property (the shell reads none for its chrome), and themes it through its
+  one seed colour, as the
+  [Material 3 migration guide](https://mobily-enterprises.github.io/jskit-ai/guide/app-setup/material-3-migration)
+  says.
 - `createShellRouter()` from `@jskit-ai/kernel/client` installs
   `shellScrollBehavior`: a new screen opens at the top (or its hash target,
   below the target's `scroll-margin-top`), Back/Forward restore the saved

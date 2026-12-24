@@ -56,11 +56,13 @@ Local functions
 ### `src/client/native/appShortcuts.js`
 Exports
 - `APP_SHORTCUTS`
-- `createAppShortcuts({ plugin })`
+- `createAppShortcuts({ plugin, storage = pageStorage() })`
 - `type AppShortcut`
 - `type AppShortcuts`
 Local functions
 - `ownPath(path)`
+- `pageStorage()`
+- `readKeptPaths(storage)`
 
 ### `src/client/native/liveActivities.js`
 Exports
@@ -202,6 +204,8 @@ Exports
 ### `src/server/MobileCapacitorServerProvider.js`
 Exports
 - `MobileCapacitorServerProvider`
+Local functions
+- `reachesLiveUpdates(request)`
 
 ### `src/server/versionFloor.js`
 Exports
@@ -248,7 +252,9 @@ Exports
 
 ### `patterns/ios-live-activity/example/src/deliveryActivity.js`
 Exports
-- `startDeliveryActivity(mobile, http, delivery)`
+- `startDeliveryActivity(mobile, mobileRuntime, http, delivery)`
+Local functions
+- `sendPushToken(mobile, http, deliveryId, activityId, sent)`
 
 ### `patterns/ios-widget/example/src/widgetSummary.js`
 Exports

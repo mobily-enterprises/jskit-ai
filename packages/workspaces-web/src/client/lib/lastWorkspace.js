@@ -37,7 +37,8 @@ function writeLastWorkspaceSlug(userId, workspaceSlug, { storage = pageLocalStor
 }
 
 // Pending invitations keep the person on the workspaces page; otherwise open the
-// last workspace used in this browser, or the only one they have.
+// last workspace used in this browser, or the only one they have. A workspace
+// unavailable on this surface is never opened: the list shows it disabled.
 function resolveWorkspaceLandingSlug({ workspaces = [], pendingInvites = [], lastWorkspaceSlug = "" } = {}) {
   if (pendingInvites.length > 0) {
     return "";
@@ -48,7 +49,8 @@ function resolveWorkspaceLandingSlug({ workspaces = [], pendingInvites = [], las
     return lastWorkspace.slug;
   }
 
-  return workspaces.length === 1 ? workspaces[0].slug : "";
+  const [onlyWorkspace] = workspaces;
+  return workspaces.length === 1 && onlyWorkspace.isAccessible !== false ? onlyWorkspace.slug : "";
 }
 
 export { readLastWorkspaceSlug, resolveWorkspaceLandingSlug, writeLastWorkspaceSlug };

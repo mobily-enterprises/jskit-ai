@@ -27,6 +27,31 @@ async function seenReplyVersion(transaction, runtime, assistantId, current) {
 }
 
 /**
+ * Whether a turn after `turnId` holds a completed response of the same segment. With the transaction's optional
+ * listTurnFacts() only the later turns that hold a completed envelope are read; without it, every later turn is.
+ * @param {object} transaction
+ * @param {string} turnId
+ * @param {string} segmentId
+ */
+async function newerCompletedResponse(transaction, turnId, segmentId) {
+  let later;
+  // readable-check: allow method-probe - optional operation: a storage transaction may list its turns' facts
+  if (typeof transaction.listTurnFacts === "function") {
+    const facts = await transaction.listTurnFacts();
+    later = facts.slice(facts.findIndex(fact => fact.turnId === turnId) + 1)
+      .filter(fact => fact.completedEnvelope).map(fact => fact.turnId);
+  } else {
+    const ids = await transaction.listTurnIds();
+    later = ids.slice(ids.indexOf(turnId) + 1);
+  }
+  for (const id of later) {
+    const turn = await transaction.readTurn(id);
+    if (turn?.metadata?.runtime?.segmentId === segmentId && turn.metadata.runtime.completedEnvelope === true) return true;
+  }
+  return false;
+}
+
+/**
  * A completed native response handed to the application worker: its verified text, and
  * either the plain reply it publishes or the one application operation it runs.
  * @param {object} dependencies
@@ -79,12 +104,8 @@ function createCompletedResponses({ storage, transcript, events, catalog, isClos
           typeof turn.assistant?.text !== "string" || !turn.assistant.text || !turn.assistant.messageId) {
         throw failure("The completed response has no current verified receipt.", "conversation_completed_response_no_receipt", 409, { messageCode: "assistant.conversation.completedResponseNoReceipt" });
       }
-      const turnIds = await transaction.listTurnIds();
-      for (const id of turnIds.slice(turnIds.indexOf(turnId) + 1)) {
-        const later = await transaction.readTurn(id);
-        if (later.metadata?.runtime?.segmentId === segmentId && later.metadata.runtime.completedEnvelope === true) {
-          throw failure("A newer completed response owns this worker.", "conversation_newer_response_owns_worker", 409, { messageCode: "assistant.conversation.newerResponseOwnsWorker" });
-        }
+      if (await newerCompletedResponse(transaction, turnId, segmentId)) {
+        throw failure("A newer completed response owns this worker.", "conversation_newer_response_owns_worker", 409, { messageCode: "assistant.conversation.newerResponseOwnsWorker" });
       }
       // These verified process references may refresh on cold inspection;
       // all native conversation, path and account custody remains exact.

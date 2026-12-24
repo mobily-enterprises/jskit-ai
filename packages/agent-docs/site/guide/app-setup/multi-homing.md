@@ -4,7 +4,7 @@ Use JSKIT workspaces when routes, records, or permissions belong to a selected
 workspace and membership or role changes access.
 
 ```bash
-npm install @jskit-ai/workspaces-web
+npx jskit add @jskit-ai/workspaces-web
 npm run db:migrate
 ```
 
@@ -62,8 +62,8 @@ config.tenancyPolicy = {
 ```
 
 Provisioning runs in the users profile-sync lifecycle after registration and
-sign-in, at each session refresh, and on a request whose identity's email or
-display name changed. The first run creates the personal workspace, its owner
+sign-in, at each session refresh, and on a request whose identity's email,
+email confirmation, display name or provider identity changed. The first run creates the personal workspace, its owner
 membership and its settings; later runs reuse it. An ordinary request only reads
 the existing profile, so a personal workspace, owner membership or settings row
 deleted while the person is signed in comes back at their next sign-in or
@@ -575,7 +575,7 @@ authorization and role checks. Do not pass arbitrary HTTP input as options.
 
 | Capability method | Contract |
 | --- | --- |
-| `workspaces.repositories.workspaceInvites.withTransaction(options, (txOptions) => …)` | The invitations handle's `withTransaction`: joins the caller's transaction or opens one and hands `work` the `txOptions` to pass on; awaits commit and completion hooks before resolving. Runs `work` again when the database aborts it as a deadlock victim (see [data access](https://mobily-enterprises.github.io/jskit-ai/guide/framework/data-access#transactions)). `{ ...options, outermost: true }` refuses a call that already runs inside one. |
+| `workspaces.repositories.workspaceInvites.withTransaction(options, (txOptions) => …)` | The invitations handle's `withTransaction`: joins the caller's transaction or opens one and hands `work` the `txOptions` to pass on; awaits commit and completion hooks before resolving. Runs `work` again when the database aborts it as a deadlock victim (see [data access](../framework/data-access.md#transactions)). `{ ...options, outermost: true }` refuses a call that already runs inside one. |
 | `workspaces.lock(workspaceId, txOptions)` (capability `workspaces`) | Locks the workspace before application receipt/draft rows when composing preparation. Requires an active transaction. |
 | `workspaces.services.members.prepareInvite(workspace, actor, payload, txOptions)` | Runs only inside a transaction, given its `txOptions`. Validates the invitation role, replaces pending invitations for that workspace/email, and returns `{ createdInviteId, inviteTokenPreview }`. Never sends. |
 | `workspaces.services.members.sendInvite(workspace, actor, prepared, options)` | Refuses to run inside a transaction: it delivers after the preparation's transaction commits. Reloads the committed pending invitation and workspace display data, validates expiry and token correspondence, and sends that invitation without replacement. |

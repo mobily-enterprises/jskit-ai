@@ -131,6 +131,29 @@ test("an API send reads and writes as much at 12,000 saved turns as at 500, in a
   assert.deepEqual(withoutSize(costs[1]), withoutSize(costs[0]), JSON.stringify(costs));
 });
 
+test("an API send after a renewal reads as many turns at 3,000 earlier turns as at 500", async t => {
+  const costs = await sendCostAt(async (measured, record) => {
+    const { runtime } = await (await fixture(t)).storage.read("one", transaction => transaction.readMetadata());
+    const { seenThrough: _kept, ...segment } = runtime;
+    record.metadata = { runtime: { ...segment, lastEngine: "api",
+      seen: conversationHistoryVersions([...record.turns].map(([turnId, turn]) => ({ turnId, ...turn }))) } };
+    const f = await fixture(t, { storage: measured.storage, resume: true });
+    // The renewal starts a new API segment: the earlier turns reach the model only through its briefing.
+    const { segmentId } = await f.conversation.read();
+    await f.conversation.replace({ operationId: "renew", expectedSegmentId: segmentId, reason: "renewal" });
+    return async messageId => {
+      await f.conversation.send({ messageId, text: `Question ${messageId}` });
+      const state = await f.conversation.wait({ limit: 1 });
+      assert.equal(state.conversationLog.at(-1).metadata.runtime.status, "complete", state.error);
+    };
+  }, [500, 3_000], "one");
+  for (const phase of ["joining", "returning"]) {
+    assert.equal(costs[1][phase].reads, costs[0][phase].reads, JSON.stringify(costs));
+    // The saved briefing counts the earlier messages it leaves out (omittedMessages), so its bytes differ by those digits alone.
+    assert.ok(Math.abs(costs[1][phase].bytes - costs[0][phase].bytes) < 64, JSON.stringify(costs));
+  }
+});
+
 test("a saved conversation's later opens read as many turns at 12,000 saved turns as at 500", async t => {
   const costs = [];
   for (const turns of [500, 12_000]) {

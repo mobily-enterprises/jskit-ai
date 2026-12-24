@@ -47,6 +47,37 @@ function emptyNativeHost() {
   return {};
 }
 
+/** Two provider keys name the same session runtime when every identity field matches. */
+function sameRuntimeIdentity(current, identity) {
+  return current.sessionId === identity.sessionId &&
+    current.executionMode === identity.executionMode &&
+    current.executionRoot === identity.executionRoot &&
+    current.runtimeInstanceId === identity.runtimeInstanceId &&
+    current.workdir === identity.workdir;
+}
+
+/**
+ * Re-establishes a provider's thread controls when the command socket bound into a thread's environment is replaced.
+ * @param {object} prepared
+ * @param {CodexAppServerAgentProvider} provider
+ * @returns {() => void}
+ */
+function subscribeThreadControls(prepared, provider) {
+  return prepared.controls.subscribe(event => {
+    if (!prepared.controls.available) return;
+    for (const [threadId, binding] of provider.threadEnvironments || []) {
+      const boundEnv = binding.params.config?.shell_environment_policy?.set || {};
+      if (!Object.entries(boundEnv).some(([key, value]) => key.endsWith("_COMMAND_SOCKET") && value === event.socketPath)) continue;
+      // Listener replacement and rejected command recovery stay on the
+      // provider's per-thread operation that is already running.
+      if (provider.threadEnvironmentTasks?.has(threadId)) continue;
+      void prepared.runInContext(() => provider.ensureThreadControls(threadId))
+        .catch(error => provider.failObservation(error))
+        .catch(() => null);
+    }
+  });
+}
+
 /**
  * Internal consumer view of the one native provider owner, not a server per view.
  * @param {object} [dependencies]
@@ -245,11 +276,7 @@ export function createCodexAppServerProviderOwner({
     const identity = context.keyFields(providerKey);
     for (const currentKey of [...providers.keys()]) {
       const current = context.keyFields(currentKey);
-      if (current.sessionId === identity.sessionId &&
-          current.executionMode === identity.executionMode &&
-          current.executionRoot === identity.executionRoot &&
-          current.runtimeInstanceId === identity.runtimeInstanceId &&
-          current.workdir === identity.workdir) {
+      if (sameRuntimeIdentity(current, identity)) {
         const record = records.get(currentKey);
         if (!record?.provider.stale) {
           await retireAndCloseProvider(currentKey);
@@ -301,19 +328,7 @@ export function createCodexAppServerProviderOwner({
         return createNativeProvider(parameters);
       }
     });
-    unsubscribeControls = prepared.controls.subscribe(event => {
-      if (!prepared.controls.available) return;
-      for (const [threadId, binding] of provider.threadEnvironments || []) {
-        const boundEnv = binding.params.config?.shell_environment_policy?.set || {};
-        if (!Object.entries(boundEnv).some(([key, value]) => key.endsWith("_COMMAND_SOCKET") && value === event.socketPath)) continue;
-        // Listener replacement and rejected command recovery stay on the
-        // provider's per-thread operation that is already running.
-        if (provider.threadEnvironmentTasks?.has(threadId)) continue;
-        void prepared.runInContext(() => provider.ensureThreadControls(threadId))
-          .catch(error => provider.failObservation(error))
-          .catch(() => null);
-      }
-    });
+    unsubscribeControls = subscribeThreadControls(prepared, provider);
     return provider;
   }
 
@@ -509,14 +524,26 @@ export function createCodexAppServerProviderOwner({
   }
 
   // Stops a stale runtime once no loaded thread is running, through the same
-  // verified stop an idle runtime gets at the account change.
+  // verified stop an idle runtime gets at the account change. The account change
+  // found it running a turn, so a read that fails while its control connection is
+  // open proves nothing: it stays, and the next turn end asks again. A runtime
+  // whose control connection closed shows no running turn and stops.
   function retireStaleRuntime(runtimeKey = "") {
     const stale = codexAppServerStaleRuntimes.get(runtimeKey);
     if (!stale) return Promise.resolve(null);
     if (stale.retiring) return stale.retiring;
     const retiring = withRuntimeLifecycle(runtimeKey, async () => {
       const peers = runtimePeers(runtimeKey);
-      const running = await runningNativeThreads(peers).catch(() => []);
+      let running;
+      try {
+        running = await runningNativeThreads(peers);
+      } catch (error) {
+        if (peers.some(peer => peer.provider.client?.isOpen())) {
+          debugLog("appServerRuntime.staleRetirement.unreadable", { error: debugError(error), runtimeKey });
+          return { ...stale, busy: true, stopped: false };
+        }
+        running = [];
+      }
       // A Temporary turn or goal holding a borrowed provider also keeps it.
       if (running.length || peers.some(peer => peer.scope.isHeld(peer.providerKey))) {
         return { ...stale, busy: true, stopped: false };

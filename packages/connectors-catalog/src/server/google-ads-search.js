@@ -67,6 +67,17 @@ function createGoogleAdsSearchService({ connections, configuration, context, int
   if (slot?.provider !== "google-ads") error("Choose a Google Ads integration.", { messageCode: "connectors.googleAdsSearch.chooseIntegration" });
   const invoke = (operation, input) => connections.invoke({ context, integrationId, operation, input });
   const query = async (customer, query) => (await invoke("reports.search", { customerId: customer, query })).results || [];
+  // Every row a query matches: Google returns a search in pages, each naming the next.
+  async function queryAll(customer, query) {
+    const rows = [];
+    let pageToken;
+    do {
+      const page = await invoke("reports.search", { customerId: customer, query, ...(pageToken ? { pageToken } : {}) });
+      rows.push(...(page.results || []));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
+    return rows;
+  }
   const customer = value => validateSchemaPayload({ schema: createSchema({ customerId }), mode: "replace" }, { customerId: value }, { statusCode: 422 }).customerId;
   const campaignId = value => validateSchemaPayload({ schema: createSchema({ id }), mode: "replace" }, { id: value }, { statusCode: 422 }).id;
   const plan = () => validateGoogleAdsSearchPlan(configuration.extensions?.googleAdsSearch?.[integrationId]);
@@ -109,8 +120,8 @@ function createGoogleAdsSearchService({ connections, configuration, context, int
     const selected = await account(id);
     return { account: selected,
       clients: selected.manager ? (await invoke("customers.listClients", { customerId: id })).results || [] : [],
-      conversions: await query(id, "SELECT conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.type, conversion_action.tag_snippets FROM conversion_action WHERE conversion_action.type = 'WEBPAGE' AND conversion_action.status = 'ENABLED' LIMIT 50"),
-      campaigns: await query(id, "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.advertising_channel_type = 'SEARCH' AND campaign.status != 'REMOVED' LIMIT 50") };
+      conversions: await queryAll(id, "SELECT conversion_action.id, conversion_action.name, conversion_action.status, conversion_action.type, conversion_action.tag_snippets FROM conversion_action WHERE conversion_action.type = 'WEBPAGE' AND conversion_action.status = 'ENABLED' ORDER BY conversion_action.id"),
+      campaigns: await queryAll(id, "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.advertising_channel_type = 'SEARCH' AND campaign.status != 'REMOVED' ORDER BY campaign.id") };
   }
   async function targets(id, name) {
     customer(id);
@@ -138,7 +149,7 @@ function createGoogleAdsSearchService({ connections, configuration, context, int
     return invoke("campaigns.setStatus", { customerId: current.customerId, campaignId, status: "ENABLED" });
   }
   const pause = id => invoke("campaigns.setStatus", { customerId: plan().customerId, campaignId: campaignId(id), status: "PAUSED" });
-  const report = async () => ({ campaigns: await query(plan().customerId, "SELECT campaign.id, campaign.name, campaign.status, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_30_DAYS AND campaign.advertising_channel_type = 'SEARCH' LIMIT 50") });
+  const report = async () => ({ campaigns: await queryAll(plan().customerId, "SELECT campaign.id, campaign.name, campaign.status, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM campaign WHERE segments.date DURING LAST_30_DAYS AND campaign.advertising_channel_type = 'SEARCH' ORDER BY campaign.id") });
   return Object.freeze({
     discover,
     targets,

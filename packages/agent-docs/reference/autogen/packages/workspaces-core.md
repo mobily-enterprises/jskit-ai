@@ -243,16 +243,17 @@ Exports
 Exports
 - `registerWorkspaceMembersRoutes(router, { config, workspaceInvitationsEnabled })`
 Local functions
-- `listPageActionInput({ params, query })`
+- `listPageActionInput({ params, query }, queryFields = ["cursor", "limit"])`
 
 ### `src/server/workspaceMembers/workspaceMembersService.js`
 Exports
-- `createService({ workspaceMembershipsRepository, workspaceMemberPagesRepository, workspaceInvitesRepository, inviteExpiresInMs, roleCatalog, workspaceInvitationsEnabled, inviteUrlBuilder, workspaceInviteMailer, workspaceInviteEmailTemplate, i18n, userProfilesRepository, userSettingsRepository })`
+- `createService({ workspaceMembershipsRepository, workspaceMemberPagesRepository, workspaceInvitesRepository, workspaceSettingsRepository, inviteExpiresInMs, roleCatalog, workspaceInvitationsEnabled, inviteUrlBuilder, workspaceInviteMailer, workspaceInviteEmailTemplate, i18n, userProfilesRepository, userSettingsRepository })`
 Local functions
 - `listPage({ cursor, limit } = {})`
 - `roleNotAssignableError()`
 - `memberUserIdRequiredError()`
 - `inviteIdRequiredError()`
+- `invitationsDisabledError()`
 
 ### `src/server/workspaceOwnerDeletionCheck.js`
 Exports
@@ -490,6 +491,12 @@ Exports
 ### `migrations/workspaces_core_initial.cjs`
 Exports
 - None
+
+### `migrations/workspaces_core_invites_by_email.cjs`
+Exports
+- None
+Local functions
+- `hasIndex(knex)`
 
 ### `migrations/workspaces_core_invites_declined.cjs`
 Exports

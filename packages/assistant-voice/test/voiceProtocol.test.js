@@ -190,7 +190,7 @@ test("speech text becomes a bounded phoneme-informed viseme timeline", () => {
   assert.ok(cues.at(-1).atMs <= 1_200);
 });
 
-test("voice proxy configuration is explicit and reads a private credential file or a token value", async (context) => {
+test("voice proxy configuration is explicit and reads a credential file or a token value", async (context) => {
   const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-config-"));
   context.after(async () => {
     const { rm } = await import("node:fs/promises");
@@ -345,6 +345,22 @@ test("incremental speech holds incomplete Markdown and starts on a natural claus
   const last = takeStreamingSpeech(buffer, true);
   if (last?.text) spoken.push(last.text);
   assert.equal(spoken.join(" "), prose.repeat(5).trim());
+});
+
+test("a long reply cut inside a code block says the code is on screen instead of reading it", () => {
+  const spoken = speechTextFromAssistant(`Intro.\n\`\`\`js\n${"x = 1;\n".repeat(2000)}\`\`\``);
+  assert.equal(spoken.includes("x = 1"), false, "no code reaches speech");
+  assert.match(spoken, /^Intro\.\s+I put the code on screen\.$/u);
+  const sql = speechTextFromAssistant(`Query:\n\`\`\`sql\n${"select 1;\n".repeat(2000)}\`\`\``);
+  assert.equal(sql.includes("select"), false);
+  assert.match(sql, /^Query:\s+\S/u);
+});
+
+test("the final flush of an unclosed code block keeps the prose between earlier blocks", () => {
+  const { text } = takeStreamingSpeech("```js\na\n``` then see below ```py\nb", true);
+  assert.match(text, /then see below/u);
+  assert.equal(/\bb\b/u.test(text.replaceAll("below", "")), false, "the unclosed block's code is not read");
+  assert.equal(text.match(/I put the code on screen\./gu)?.length, 2);
 });
 
 test("streaming speech holds long table rows and summarizes the whole table once", () => {

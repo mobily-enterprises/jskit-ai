@@ -1,6 +1,7 @@
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
 import { FORM_CONTENT_TYPE, parseForm } from "./formBody.js";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { formRouteRateLimitConfig } from "../authRateLimits.js";
 
 const MAX_FORM_BYTES = 8 * 1024;
 
@@ -17,14 +18,10 @@ const MAX_FORM_BYTES = 8 * 1024;
  * @param {{ max: number, timeWindow: string | number } | null} dependencies.rateLimit The `passSignIn` auth rate limit.
  */
 async function registerPassSignInRoutes(fastify, { service, rateLimit }) {
-  // runtime.http registers the limiter only while some route of its own has a limit; without it this one would be
-  // silently unlimited.
-  if (rateLimit && !fastify.hasDecorator("rateLimit")) {
-    throw new Error("config.auth.rateLimits.passSignIn limits one-time pass sign-in, and no route rate limiter is registered because no other route has a limit. Give another auth route a limit, or set passSignIn to false.");
-  }
+  const limited = formRouteRateLimitConfig(fastify, { name: "passSignIn", route: "one-time pass sign-in", rateLimit });
   await fastify.register(async (scope) => {
     scope.addContentTypeParser(FORM_CONTENT_TYPE, { parseAs: "string", bodyLimit: MAX_FORM_BYTES }, parseForm);
-    const config = { authPolicy: "public", csrfProtection: false, ...(rateLimit ? { rateLimit } : {}) };
+    const config = { authPolicy: "public", csrfProtection: false, ...limited };
     scope.post(AUTH_PATHS.LOGIN_PASS, { config }, async function signInWithPass(request, reply) {
       reply.header("Cache-Control", "no-store");
       const form = /** @type {{ pass?: unknown } | undefined} */ (request.body);

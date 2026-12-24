@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { sha256File, verifyVoiceModelContract } from '../src/voiceModelContract.js';
-import { createSherpaSpeechEngine, positiveActivePathCount } from '../src/sherpaSpeechEngine.js';
+import { createSherpaSpeechEngine } from '../src/sherpaSpeechEngine.js';
 import { createRecognitionSession, warmRecognizer } from '../src/recognitionSession.js';
 
 // The recognition process interface, run in this process on a stand-in native
@@ -81,8 +81,6 @@ test("streaming recognition uses bounded beam search and its installed technical
   assert.equal(recognizerConfig.hotwordsFile, path.join(modelsRoot, "stt", "hotwords.txt"));
   assert.equal(recognizerConfig.modelConfig.modelingUnit, "bpe");
   assert.equal(recognizerConfig.modelConfig.bpeVocab, path.join(modelsRoot, "stt", "bpe.vocab"));
-  assert.equal(positiveActivePathCount(0), 16);
-  assert.equal(positiveActivePathCount(65), 16);
   assert.equal(recognizerConfig.enableEndpoint, 1);
   const endpoints = [];
   const listening = engine.createListeningSession({ continuous: true, onEndpoint: text => endpoints.push(text) });
@@ -109,6 +107,31 @@ test("streaming recognition uses bounded beam search and its installed technical
   assert.equal(await engine.createListeningSession().finish(), "");
   assert.equal(waveforms.at(-1).samples.length, 12000, "default empty finalization still feeds native lookahead");
   assert.equal(finishes, 2);
+});
+
+test("thread and active path counts outside their limits are refused, naming the limit", async () => {
+  let started = 0;
+  const options = { ...singleWorkers, createRecognizer: async () => { started += 1; return inProcessRecognizer(new SilentRecognizer()); },
+    createSynthesizer: async () => ({ sampleRate: 22050, numSpeakers: 1, running: true, async close() {} }) };
+  for (const recognizerThreads of [0, 9, 12, 1.5, "2"]) {
+    await assert.rejects(createSherpaSpeechEngine({ ...options, recognizerThreads }), { name: "TypeError", message: /Recognizer threads must be a whole number from 1 to 8/u });
+  }
+  for (const synthesizerThreads of [0, 16]) {
+    await assert.rejects(createSherpaSpeechEngine({ ...options, synthesizerThreads }), { name: "TypeError", message: /Synthesizer threads must be a whole number from 1 to 8/u });
+  }
+  for (const recognizerActivePaths of [0, 65, 100]) {
+    await assert.rejects(createSherpaSpeechEngine({ ...options, recognizerActivePaths }), { name: "TypeError", message: /Recognizer active paths must be a whole number from 1 to 64/u });
+  }
+  assert.equal(started, 0, "no worker starts with a refused count");
+  let recognizerConfig;
+  let synthesizerConfig;
+  const engine = await createSherpaSpeechEngine({ ...options, recognizerThreads: 8, synthesizerThreads: 8, recognizerActivePaths: 64,
+    createRecognizer: async config => { recognizerConfig = config; return inProcessRecognizer(new SilentRecognizer()); },
+    createSynthesizer: async config => { synthesizerConfig = config; return options.createSynthesizer(); } });
+  await engine.close();
+  assert.equal(recognizerConfig.modelConfig.numThreads, 8);
+  assert.equal(recognizerConfig.maxActivePaths, 64);
+  assert.equal(synthesizerConfig.model.numThreads, 8);
 });
 
 // Ten seconds of exact zeros (a muted microphone) made the default pack's recognizer hear "And" and "I am"; one-step
@@ -340,6 +363,49 @@ test("a request waits for a busy synthesis worker instead of replacing it", asyn
   finishes[1]();
   assert.equal((await second).text, "Second.");
   assert.equal(closed, false);
+});
+
+test("a request waiting for a busy synthesis worker can be cancelled, leaving the queue, and the next request still runs", async t => {
+  const finishes = [];
+  let closes = 0;
+  const engine = await createSherpaSpeechEngine({ ...singleWorkers, createRecognizer: recognizerFrom(SilentRecognizer), createSynthesizer: async () => ({
+    running: true, sampleRate: 22050, numSpeakers: 1,
+    async close() { closes += 1; },
+    synthesize(text) { return new Promise(resolve => { finishes.push(() => resolve({ text, sampleRate: 22050 })); }); }
+  }) });
+  t.after(() => engine.close());
+  const first = engine.synthesize("First.");
+  await new Promise(resolve => setImmediate(resolve));
+  const controller = new AbortController();
+  const cancelled = engine.synthesize("Cancelled.", { signal: controller.signal });
+  const third = engine.synthesize("Third.");
+  await new Promise(resolve => setImmediate(resolve));
+  controller.abort();
+  assert.deepEqual(await cancelled, { cancelled: true, sampleRate: 22050, samples: 0 }, "a cancelled waiter answers at once");
+  assert.equal(finishes.length, 1, "the cancelled request never reached the worker");
+  assert.equal(closes, 0, "cancelling a waiter does not close the busy worker");
+  finishes[0]();
+  assert.equal((await first).text, "First.");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finishes.length, 2, "the request after the cancelled one runs next");
+  finishes[1]();
+  assert.equal((await third).text, "Third.");
+});
+
+test("closing the engine refuses every request waiting for a synthesis worker", async () => {
+  const finishes = [];
+  const engine = await createSherpaSpeechEngine({ ...singleWorkers, createRecognizer: recognizerFrom(SilentRecognizer), createSynthesizer: async () => ({
+    running: true, sampleRate: 22050, numSpeakers: 1,
+    async close() { for (const finish of finishes.splice(0)) finish(); },
+    synthesize(text) { return new Promise(resolve => { finishes.push(() => resolve({ text, sampleRate: 22050 })); }); }
+  }) });
+  const first = engine.synthesize("First.");
+  await new Promise(resolve => setImmediate(resolve));
+  const waiting = [engine.synthesize("Second."), engine.synthesize("Third.", { signal: new AbortController().signal })];
+  await new Promise(resolve => setImmediate(resolve));
+  await engine.close();
+  for (const request of waiting) await assert.rejects(request, /Speech engine is closed/u);
+  assert.equal((await first).text, "First.");
 });
 
 test("closing while a replacement loads waits for its native owner to exit", async () => {

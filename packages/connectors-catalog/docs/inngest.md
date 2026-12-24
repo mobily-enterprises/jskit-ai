@@ -100,6 +100,11 @@ objects are rejected before HTTP. Application policy receives the event input
 before credentials are resolved. It must authorize the event name, payload and
 tenant, not merely membership in the shared connection.
 
+`events.send` is a side effect: only production (`APP_ENV`) sends the event.
+In development, test and staging the connection service authorizes and checks it
+as for a real send, logs it, sends nothing and answers `{ simulated: true }`,
+which has no `ids`; branch on `simulated` before reading a receipt.
+
 A successful result requires status 200 and one nonempty event receipt ID.
 That receipt acknowledges delivery, not successful workflow execution. There
 are no automatic retries. A timeout or cancellation can occur after remote

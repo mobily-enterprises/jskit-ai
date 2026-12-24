@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createSocketIoClient } from "@jskit-ai/realtime/client/runtime";
+import { WebSocket, WebSocketServer } from "ws";
+import { createVoiceClientToken } from "../src/server/voiceCredentials.js";
 
 // Deny these modules before importing the actual example and its provider graph.
 // A database installed elsewhere in the monorepo must not mask this dependency.
 const forbiddenImports = [];
 registerHooks({ resolve(specifier, context, nextResolve) {
-  if (["@jskit-ai/database-runtime", "knex"].some(name => specifier === name || specifier.startsWith(`${name}/`))) {
+  if (specifier !== "@jskit-ai/database-runtime/shared" && ["@jskit-ai/database-runtime", "knex"].some(name => specifier === name || specifier.startsWith(`${name}/`))) {
     forbiddenImports.push(specifier);
     throw new Error(`The file-backed example must not import ${specifier}.`);
   }
@@ -24,7 +26,7 @@ const ids = ["planning", "notes", "research", "writing", "review"];
 const options = { timeout: 20_000 };
 const base = id => `/api/assistant/home/conversations/${encodeURIComponent(id)}`;
 
-async function fixture(t) {
+async function fixture(t, { env = {} } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "voice-example-server-"));
   const clients = [];
   let application;
@@ -40,8 +42,8 @@ async function fixture(t) {
     assert.deepEqual(forbiddenImports, []);
   });
   application = await createExampleServer({ env: {
-    APP_ORIGIN: origin, ASSISTANT_ENGINE: "api", ASSISTANT_STORAGE_DIRECTORY: directory,
-    ASSISTANT_WORKDIR: directory
+    APP_ENV: "test", APP_ORIGIN: origin, ASSISTANT_ENGINE: "api", ASSISTANT_STORAGE_DIRECTORY: directory,
+    ASSISTANT_WORKDIR: directory, ...env
   } });
   const url = await application.app.listen({ host: "127.0.0.1", port: 0 });
   application.app.server.on("connection", () => { connections++; });
@@ -59,7 +61,34 @@ async function fixture(t) {
   async function stored() {
     return Promise.all((await readdir(directory)).map(async name => JSON.parse(await readFile(join(directory, name), "utf8"))));
   }
-  return { ...application, connect, stored, connections: () => connections };
+  return { ...application, url, connect, stored, connections: () => connections };
+}
+
+// A stand-in speech service on a real port: it only counts the connections the example's voice proxy opens to it.
+async function speechService(t) {
+  const directory = await mkdtemp(join(tmpdir(), "voice-example-speech-"));
+  const tokenFile = join(directory, "token");
+  await writeFile(tokenFile, `${createVoiceClientToken()}\n`, { mode: 0o600 });
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
+  await once(server, "listening");
+  const upstream = [];
+  server.on("connection", socket => upstream.push(socket));
+  t.after(async () => {
+    for (const socket of server.clients) socket.terminate();
+    await new Promise(resolve => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  });
+  const connected = () => once(server, "connection", { signal: AbortSignal.timeout(5_000) });
+  return { upstream, connected, env: { SPEECH_ENDPOINT: `ws://127.0.0.1:${server.address().port}/v1/voice`, SPEECH_TOKEN_FILE: tokenFile } };
+}
+
+// Opens the example's voice route and reports how it ended: the first message it got and its close code.
+async function openVoice(url, id, suppliedOrigin) {
+  const socket = new WebSocket(`${url.replace(/^http/u, "ws")}/api/conversations/${encodeURIComponent(id)}/voice`,
+    suppliedOrigin ? { origin: suppliedOrigin } : {});
+  const messages = [];
+  socket.on("message", data => messages.push(JSON.parse(data.toString())));
+  return { socket, messages, closed: once(socket, "close", { signal: AbortSignal.timeout(5_000) }).then(([code]) => code) };
 }
 
 function command(socket, event, input) {
@@ -97,6 +126,23 @@ test("voice example serves its five file-backed identities without database or p
   const records = await f.stored();
   assert.deepEqual(records.map(record => record.scope).sort(), [...ids].sort());
   assert.ok(records.every(record => record.turns.length === 0));
+});
+
+test("voice example's speech route refuses a missing or foreign Origin and other conversations before reaching the speech service", options, async t => {
+  const speech = await speechService(t);
+  const f = await fixture(t, { env: speech.env });
+  for (const [id, suppliedOrigin] of [["planning", null], ["planning", "https://foreign.invalid"], ["headless", origin], ["unknown", origin]]) {
+    const voice = await openVoice(f.url, id, suppliedOrigin);
+    assert.equal(await voice.closed, 1008, `${id} from ${suppliedOrigin} closes as refused`);
+    assert.deepEqual(voice.messages.map(message => message.code), ["voice_session_failed"]);
+  }
+  assert.equal(speech.upstream.length, 0, "no refused speech connection reaches the speech service");
+  const reached = speech.connected();
+  const allowed = await openVoice(f.url, "planning", origin);
+  await reached;
+  assert.equal(speech.upstream.length, 1, "the configured origin opens Planning's speech connection");
+  allowed.socket.close(1000, "Test done");
+  assert.equal(await allowed.closed, 1000);
 });
 
 test("voice example applies its explicit Origin boundary to real HTTP and reconstructed socket requests", options, async t => {

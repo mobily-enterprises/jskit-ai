@@ -197,6 +197,9 @@
  * link), `pass` (a one-time pass) or `provider` (with `provider`, its id, such
  * as `google`). A refusal's `reason` is `invalidCredentials`, `locked` (the
  * email waits after its failures; the password was not checked),
+ * `rateLimited` (the email address went over its sign-in attempts,
+ * AUTH_LOCAL_SIGN_IN_ATTEMPTS_PER_ACCOUNT in
+ * AUTH_LOCAL_SIGN_IN_ATTEMPTS_WINDOW_SECONDS; the password was not checked),
  * `unconfirmed` (the right password of a registration still waiting for its
  * link) or `disabled` (the right password, provider or pass of a disabled
  * account). `userId` is the local account's id, "" when the email names none;

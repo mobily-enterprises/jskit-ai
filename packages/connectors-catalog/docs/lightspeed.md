@@ -1,7 +1,7 @@
 # Lightspeed Retail X-Series
 
 Import `lightspeedProvider` from `@jskit-ai/connectors-catalog/server/lightspeed`.
-This first fragment provides OAuth and three read operations through the existing
+This fragment provides OAuth and five read operations through the existing
 connection service and encrypted file store. CLI and editor users share the same
 configuration contract. Saving the file does not connect a store.
 
@@ -59,7 +59,9 @@ not raw secrets or a literal callback URL. The domain field accepts a lowercase
 DNS label, not a whole URL. It cannot select arbitrary external hosts.
 
 The initial form includes 49 permission choices and initially selects 16 reads.
-The JSON above narrows access to the three implemented operations. Retain
+The JSON above narrows access to the three product, customer and outlet
+reads; add `sales:read` for `sales.list` and `inventory:read` for
+`inventory.list` (described below). Retain
 `products:read` for connection verification. Other selectable permissions record
 an intended grant; they do not implement additional operations. Provider scopes
 are space-separated and the runtime respects the actual token grant.
@@ -171,8 +173,8 @@ in the returned sale with the app's authorized records. The app owns reporting,
 privacy and any aggregation; this connector installs no dashboard.
 
 `inventory.list` requires inventory:read and POSTs a read request to
-`/api/2026-07/inventory`. Input: after/before version bounds, size (local1–1000,
-default100), include_deleted, sort_direction (defaultasc), product_id and variants.
+`/api/2026-07/inventory`. Input: after/before version bounds, size (local 1–1000,
+default 100), include_deleted, sort_direction (default asc), product_id and variants.
 Request variants only with a product ID. It returns a flat array, not a data
 wrapper. Preserve current_inventory_level and quantity_to_procure separately.
 Advance an ascending scan explicitly using the maximum returned version; never

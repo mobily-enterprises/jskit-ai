@@ -1,4 +1,5 @@
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
+import { throwUnsupportedAuthOperation } from "@jskit-ai/auth-core/server/unsupportedOperation";
 import { AUTH_TEXTS, authFieldError } from "@jskit-ai/auth-core/server/authTexts";
 import { authPasswordResetRequestBodyValidator } from "@jskit-ai/auth-core/shared/commands/authPasswordResetRequestCommand";
 import { authPasswordRecoveryCompleteBodyValidator } from "@jskit-ai/auth-core/shared/commands/authPasswordRecoveryCompleteCommand";
@@ -192,7 +193,6 @@ function createSupabasePasswordFlows({ config, clients, sessions, profileMirror,
 
     const currentPassword = String(payload.currentPassword || "");
     const newPassword = String(payload.newPassword || "");
-    const requireCurrentPassword = payload.requireCurrentPassword !== false;
     const supabase = clients.createSupabaseClient();
     const sessionResponse = await sessions.setSessionFromRequestCookies(request, {
       supabaseClient: supabase
@@ -203,20 +203,20 @@ function createSupabasePasswordFlows({ config, clients, sessions, profileMirror,
       throw new Error("Authenticated user email could not be resolved.");
     }
 
-    if (requireCurrentPassword) {
-      const verificationClient = clients.createSupabaseClient();
-      let verifyResponse;
-      try {
-        verifyResponse = await verificationClient.auth.signInWithPassword({
-          email,
-          password: currentPassword
-        });
-      } catch (error) {
-        throw mapCurrentPasswordError(error);
-      }
-
-      requireAuthSession(verifyResponse, mapCurrentPasswordError);
+    // Verifying the current password is a sign-in of its own, so its session is ended at once.
+    const verificationClient = clients.createSupabaseClient();
+    let verifyResponse;
+    try {
+      verifyResponse = await verificationClient.auth.signInWithPassword({
+        email,
+        password: currentPassword
+      });
+    } catch (error) {
+      throw mapCurrentPasswordError(error);
     }
+
+    requireAuthSession(verifyResponse, mapCurrentPasswordError);
+    await verificationClient.auth.signOut({ scope: "local" });
 
     let updateResponse;
     try {
@@ -238,8 +238,26 @@ function createSupabasePasswordFlows({ config, clients, sessions, profileMirror,
     };
   }
 
+  /**
+   * Replaces the Supabase password with an unknown secret (Supabase cannot remove one), answering the updated user,
+   * or null when Supabase refused, for example when its secure password change asks for a recent sign-in.
+   */
+  async function rotateToUnknownPassword(supabase) {
+    try {
+      const response = await supabase.auth.updateUser({ password: buildDisabledPasswordSecret() });
+      return response?.error ? null : response?.data?.user || null;
+    } catch {
+      return null;
+    }
+  }
+
   async function setPasswordSignInEnabled(request, payload) {
     clients.ensureConfigured();
+
+    // Profile mode "provider" keeps no password settings (features.password.methodToggle is false).
+    if (config.profileMode !== "users") {
+      throwUnsupportedAuthOperation("setPasswordSignInEnabled");
+    }
 
     if (typeof payload.enabled !== "boolean") {
       throw validationError({
@@ -270,34 +288,30 @@ function createSupabasePasswordFlows({ config, clients, sessions, profileMirror,
       throw new AppError(409, "At least one sign-in method must remain enabled.", { code: "auth.supabase.methods.lastEnabled" });
     }
 
+    let updatedSettings;
     if (!payload.enabled && passwordMethod.configured) {
-      let updateResponse = null;
-      try {
-        updateResponse = await supabase.auth.updateUser({
-          // Supabase does not support null password removal; rotate to high-entropy unknown secret.
-          password: buildDisabledPasswordSecret()
+      // The setting is stored before the rotation, so a settings write that fails leaves the Supabase password unchanged.
+      updatedSettings = await profiles.userSettingsRepository.updatePasswordSignInEnabled(current.profile.id, false, {
+        passwordSetupRequired: true
+      });
+      const rotatedUser = await rotateToUnknownPassword(supabase);
+      if (!rotatedUser) {
+        // The old password still works at Supabase, so password sign-in stays on.
+        await profiles.userSettingsRepository.updatePasswordSignInEnabled(current.profile.id, true, {
+          passwordSetupRequired: current.passwordSetupRequired === true
         });
-      } catch {
-        // Some Supabase projects require re-authenticated password updates.
-        // Treat secret rotation as best-effort and still disable app-level password sign-in.
-        updateResponse = null;
+        throw new AppError(409, "Sign in again, then turn off password sign-in.", {
+          code: "auth.supabase.methods.reauthenticationRequired"
+        });
       }
-
-      if (!updateResponse || updateResponse.error || !updateResponse.data?.user) {
-        updateResponse = null;
-      }
-
-      if (updateResponse?.data?.user) {
-        await profileMirror.syncProfileFromSupabaseUser(updateResponse.data.user, updateResponse.data.user.email);
-      }
+      await profileMirror.syncProfileFromSupabaseUser(rotatedUser, rotatedUser.email);
+    } else {
+      updatedSettings = await profiles.userSettingsRepository.updatePasswordSignInEnabled(
+        current.profile.id,
+        payload.enabled,
+        {}
+      );
     }
-
-    const passwordSignInOptions = !payload.enabled && passwordMethod.configured ? { passwordSetupRequired: true } : {};
-    const updatedSettings = await profiles.userSettingsRepository.updatePasswordSignInEnabled(
-      current.profile.id,
-      payload.enabled,
-      passwordSignInOptions
-    );
     const nextAuthMethodsStatus = buildAuthMethodsStatusFromSupabaseUser(current.user, {
       passwordSignInEnabled: updatedSettings.passwordSignInEnabled !== false,
       passwordSetupRequired: updatedSettings.passwordSetupRequired === true,

@@ -55,7 +55,9 @@ function collectTransportSites({ calls, symbols, evaluator, fileOf }) {
       const built = build && isFunctionLike(build) ? unwrapExpression(evaluator.functionReturns(build)[0]) : null;
       const builtObject = built && ts.isObjectLiteralExpression(built) ? built : null;
       const builtPath = builtObject && evaluator.propertyInitializer(builtObject, "path");
-      const builtMethod = builtObject && literalMethods(evaluator, evaluator.propertyInitializer(builtObject, "method"));
+      // At runtime the built method overrides writeMethod, which overrides
+      // POST; a dynamic one (null) can be any method.
+      const builtMethod = builtObject ? literalMethods(evaluator, evaluator.propertyInitializer(builtObject, "method")) : undefined;
       const writeMethod = literalMethods(evaluator, option(call, "writeMethod"));
       sites.push({
         call,
@@ -63,7 +65,7 @@ function collectTransportSites({ calls, symbols, evaluator, fileOf }) {
         kind: "useCommand",
         path: builtPath || null,
         apiSuffix: builtPath ? null : option(call, "apiSuffix"),
-        methods: builtMethod || writeMethod || (writeMethod === null ? null : ["POST"])
+        methods: builtMethod !== undefined ? builtMethod : writeMethod !== undefined ? writeMethod : ["POST"]
       });
     } else if (ts.isPropertyAccessExpression(callee) && callee.name.text === "request" && isHttpClient(callee.expression)) {
       const method = option(call, "method", 1);

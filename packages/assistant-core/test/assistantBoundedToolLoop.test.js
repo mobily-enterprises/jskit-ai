@@ -256,12 +256,16 @@ test("bounded tools retain the original successful-operation abort versus exhaus
   }
 });
 
+// A string written at its longest: each UTF-16 code unit as a six-character \u escape.
+const escaped = text => text.split("").map(unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`).join("");
+
 test("bounded structured alternatives keep exact output bounds and reject open or ambiguous replies", () => {
   const branch = (kind, maxLength) => ({ type: "object", additionalProperties: false, required: ["kind", "value"],
     properties: { kind: { type: "string", enum: [kind] }, value: { type: "string", maxLength } } });
   const schema = { type: "object", additionalProperties: false, required: ["response"],
     properties: { response: { anyOf: [branch("first", 1), branch("second", 2)] } } };
-  const maximum = JSON.stringify({ response: { kind: "second", value: "\u0000\u0000" } }).length;
+  // Every string written at its longest.
+  const maximum = `{"${escaped("response")}":{"${escaped("kind")}":"${escaped("second")}","${escaped("value")}":"${escaped("\u0000\u0000")}"}}`.length;
   assert.doesNotThrow(() => validateConversationOutputSchema(schema, { maxOutputCharacters: maximum }));
   assert.throws(() => validateConversationOutputSchema(schema, { maxOutputCharacters: maximum - 1 }),
     /exceed the resolved output limit/u);
@@ -284,6 +288,16 @@ test("bounded structured alternatives keep exact output bounds and reject open o
   for (let index = 0; index < 8; index++) deep = { type: "object", additionalProperties: false,
     required: ["nested"], properties: { nested: deep } };
   assert.throws(() => validateConversationOutputSchema(deep, { maxOutputCharacters: 16_000 }), /nested too deeply/u);
+});
+
+test("an enum string and a property name are bounded at their longest JSON encoding, every code unit a six-character escape", () => {
+  const schema = { type: "object", additionalProperties: false, required: ["city"],
+    properties: { city: { type: "string", enum: ["Zürich", "Genève"] } } };
+  const longest = `{"${escaped("city")}":"${escaped("Zürich")}"}`;
+  assert.deepEqual(parseConversationOutput(longest, schema), { city: "Zürich" }, "a model may write every character as an escape");
+  assert.doesNotThrow(() => validateConversationOutputSchema(schema, { maxOutputCharacters: longest.length }));
+  assert.throws(() => validateConversationOutputSchema(schema, { maxOutputCharacters: longest.length - 1 }),
+    /exceed the resolved output limit/u);
 });
 
 // Original fixed-envelope policy: Public 869ebb69 protocol.js:7–39 and

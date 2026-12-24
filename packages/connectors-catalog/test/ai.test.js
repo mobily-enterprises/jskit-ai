@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
-import { aiCatalogue, aiDefinition, getAiModel, listAiModels } from "../src/shared/ai.js";
+import { aiAccessLabels, aiCatalogue, aiDefinition, aiStatusLabels, getAiModel, listAiModels } from "../src/shared/ai.js";
+import { catalogueProvider } from "../src/shared/ai-definition.js";
 import { createAiConnectionResolver } from "../src/server/ai.js";
 import { createEnvironmentReferenceResolver } from "../../connectors-core/src/server/environmentReferences.js";
 import { parseIntegrationConfiguration, validateIntegrationConfiguration } from "../../connectors-core/src/shared/configuration.js";
@@ -201,4 +202,76 @@ test("AI can hand parameters to an app-owned SDK without making that SDK a depen
   assert.deepEqual(createProvider(result).model(result.model), { endpoint: "https://api.z.ai/api/paas/v4", id: "glm-4.7-flash" });
   const pkg = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   assert.equal(Object.keys(pkg.dependencies).some((name) => name.startsWith("@ai-sdk/") || name.includes("opencode")), false);
+});
+
+// Each access value's locale key segment, as the picker subtitles and selected-model hints use it.
+const accessKeys = { "free-no-setup": "freeNoSetup", "free-with-connection": "freeWithConnection", paid: "paid", unknown: "unknown" };
+
+test("the model hint names the selected model's access and the catalogue date, fixed to UTC", () => {
+  const field = aiDefinition.settingsFields[0];
+  for (const access of Object.keys(accessKeys)) {
+    const model = listAiModels({ configurableOnly: true, includeDeprecated: true, access }).find((entry) => entry.status !== "beta");
+    if (!model) continue;
+    assert.deepEqual(field.hint({ model: model.key }),
+      { key: `jskit.connectors.ai.fields.model.selectedHint.${accessKeys[access]}`, params: { model: model.name, date: "10 September 2026" } });
+  }
+  assert.ok(listAiModels({ configurableOnly: true, access: "paid" }).length, "a paid configurable model is checked");
+  assert.ok(listAiModels({ configurableOnly: true, access: "free-no-setup" }).length, "a free configurable model is checked");
+  assert.deepEqual(field.hint({}), { key: "jskit.connectors.ai.fields.model.hint", params: { date: "10 September 2026" } });
+  // The app's own formatter gets the catalogue date and the UTC format, so the day never shifts west of UTC.
+  const formatted = JSON.parse(field.hint({}, { formatDate: (value, options) => JSON.stringify([value, options]) }).params.date);
+  assert.deepEqual(formatted, ["2026-09-10", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }]);
+});
+
+test("a beta model is listed beside every stable model and marked beta in the picker, its hint and aiStatusLabels", () => {
+  const field = aiDefinition.settingsFields[0];
+  const all = listAiModels({ includeDeprecated: true });
+  // Beta is available but pre-release: listAiModels hides only deprecated entries, so no stable or beta model is hidden.
+  assert.deepEqual(listAiModels().map((model) => model.key), all.filter((model) => model.status !== "deprecated").map((model) => model.key));
+  const frameworkProviders = new Set(aiCatalogue.providers.filter((provider) => provider.connection === "framework").map((provider) => provider.id));
+  assert.ok(listAiModels().some((model) => model.status === "beta" && frameworkProviders.has(model.providerId)), "a framework beta model is listed");
+  assert.deepEqual([...new Set(all.map((model) => model.status).filter(Boolean))].sort(), ["beta", "deprecated"]);
+  assert.equal(aiStatusLabels.beta, "jskit.connectors.ai.status.beta");
+  const beta = field.items.filter((item) => getAiModel(item.value).status === "beta");
+  assert.ok(beta.length, "a configurable beta model is checked");
+  for (const item of field.items) {
+    const model = getAiModel(item.value);
+    const marked = model.status === "beta";
+    assert.equal(item.props.subtitle, marked ? `jskit.connectors.ai.access.beta.${accessKeys[model.access]}` : aiAccessLabels[model.access], item.value);
+    assert.equal(field.hint({ model: item.value }).key,
+      `jskit.connectors.ai.fields.model.selectedHint.${marked ? "beta." : ""}${accessKeys[model.access]}`, item.value);
+  }
+  // A status the catalogue does not define fails loudly when the snapshot loads, rather than showing as stable.
+  assert.throws(() => catalogueProvider({ id: "example", models: [{ id: "next", name: "Next", status: "alpha" }] }, "framework"),
+    /example\/next has status "alpha"/u);
+});
+
+test("every catalogue model name is display text without surrounding whitespace", () => {
+  const untrimmed = listAiModels({ includeDeprecated: true }).filter((model) => typeof model.name !== "string" || !model.name.trim() || model.name !== model.name.trim());
+  assert.deepEqual(untrimmed.map((model) => model.key), []);
+  assert.equal(getAiModel("kilo/baidu/ernie-4.5-vl-424b-a47b").name, "Baidu: ERNIE 4.5 VL 424B A47B");
+  for (const item of aiDefinition.settingsFields[0].items) assert.equal(item.title, item.title.trim());
+});
+
+test("the catalogue keeps one record per provider and model key, with access that matches its declared cost", () => {
+  const keys = listAiModels({ includeDeprecated: true }).map((model) => model.key);
+  assert.equal(new Set(keys).size, keys.length, "model keys are unique, so getAiModel answers the one listed");
+  for (const key of keys) assert.equal(getAiModel(key)?.key, key);
+  const providerIds = aiCatalogue.providers.map((provider) => provider.id);
+  assert.equal(new Set(providerIds).size, providerIds.length, "a provider is in exactly one snapshot file");
+  // docs/ai.md's classification table: paid declares a positive input or output charge (or, for a reviewed
+  // entry without a fixed price, declares no cost), free declares zero for every cost field, and unknown is neither.
+  const declared = (cost) => {
+    if (!cost || typeof cost !== "object") return "none";
+    if (cost.input > 0 || cost.output > 0) return "paid";
+    const values = Object.values(cost);
+    return values.length && values.every((value) => value === 0) ? "free" : "none";
+  };
+  const allowed = { "free-no-setup": ["free"], "free-with-connection": ["free"], paid: ["paid", "none"], unknown: ["none"] };
+  const mismatched = listAiModels({ includeDeprecated: true })
+    .filter((model) => !Object.hasOwn(aiAccessLabels, model.access) || !allowed[model.access].includes(declared(model.cost)))
+    .map((model) => `${model.key}: ${model.access}`);
+  assert.deepEqual(mismatched, []);
+  assert.deepEqual(listAiModels({ includeDeprecated: true, access: "paid" }).filter((model) => !model.cost).map((model) => model.key).sort(),
+    ["deepseek/deepseek-flash", "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-flash-vision-exp"], "only the reviewed DeepSeek Flash entries are paid without a price");
 });

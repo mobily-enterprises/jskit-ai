@@ -8,7 +8,7 @@ import { isRecord, normalizeText } from "@jskit-ai/kernel/shared/support/normali
  * @param {object} dependencies.readiness
  * @param {(sessionId: string, context: object) => Promise<object>} dependencies.recoverSessionObservationLoss
  * @param {import("./codexProviderOwner.js").CodexProviderSessions} dependencies.providerSessions
- * @param {import("./codexRuntimeLifecycle.js").CodexHelperThreadLifecycle | null} dependencies.helperLifecycle
+ * @param {import("./codexRuntimeLifecycle.js").CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {import("./codexRuntimeLifecycle.js").CodexRuntimeLifecycle} dependencies.lifecycle
  * @param {() => Promise<object>} dependencies.createRuntime
  * @param {(sessionId: string) => string} dependencies.namespace

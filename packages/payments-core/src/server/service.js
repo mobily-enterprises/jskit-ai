@@ -48,7 +48,8 @@ async function grant(tx, { reference: id, units: quantity, expiresAt }, now) {
   if (expiresAt !== null) timestamp(expiresAt);
   return once(tx, `grant:${id}`, [quantity, expiresAt], async () => {
     if (!Number.isSafeInteger(available(tx.state.lots, now) + quantity)) fail("payment_balance_limit", "Credit balance exceeds the supported integer range.");
-    tx.state.lots = tx.state.lots.filter((lot) => unexpired(lot, now));
+    // An expired lot with units left stays, so revoking its grant later knows how much of it was spent.
+    tx.state.lots = tx.state.lots.filter((lot) => unexpired(lot, now) || lot.remaining > 0);
     const paidOff = Math.min(deficitOf(tx.state), quantity);
     tx.state.deficit = deficitOf(tx.state) - paidOff;
     tx.state.lots.push({ id, remaining: quantity - paidOff, expiresAt });
@@ -163,9 +164,11 @@ function createPaymentService({ store, configuration, clock = () => Date.now() }
       const now = timestamp(clock());
       const total = granted.result.granted;
       const lot = tx.state.lots.find((item) => item.id === id);
+      // A missing lot was fully spent: grant() prunes only expired lots with nothing left.
       const removed = lot ? lot.remaining : 0;
       tx.state.lots = tx.state.lots.filter((item) => item.id !== id);
-      const uncovered = takeFromLots(tx.state.lots, total - removed - Number(granted.result.paidOff || 0), now);
+      // The part that paid off a deficit counts as spent, so the debt it cleared is owed again.
+      const uncovered = takeFromLots(tx.state.lots, total - removed, now);
       tx.state.deficit = deficitOf(tx.state) + uncovered;
       return { revoked: total, removed, deficit: uncovered, balance: available(tx.state.lots, now) - deficitOf(tx.state) };
     }));

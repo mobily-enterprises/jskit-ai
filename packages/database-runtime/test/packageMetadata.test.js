@@ -14,3 +14,11 @@ test("database-runtime exposes migration configuration without authoring mutatio
     requires: ["runtime.database.driver", "runtime.env", "runtime.logger"]
   });
 });
+
+// runtime.database is createDatabase()'s { driver, knex }: a transaction's only way in is the table handle's
+// withTransaction, so the summary agents read from the catalog names no transaction manager.
+test("database-runtime's DatabaseProvider summary names only what runtime.database holds", () => {
+  const { summary } = packageJson.jskit.metadata.apiSummary.surfaces
+    .find(({ subpath }) => subpath === "./server/providers/DatabaseProvider");
+  assert.equal(summary, "Provides the runtime.database capability: the selected driver and its Knex client.");
+});

@@ -121,7 +121,8 @@ one:
 - **Billing page:** `PaymentAccount` from
   `@jskit-ai/payments-web/client/components/PaymentAccount`, fed by the
   account route, with display plans built on the server; it emits
-  `checkout`, `portal`, `refresh` and `history`. Navigate to a returned URL
+  `checkout`, `portal`, `refresh`, `history` and `retry-history` (its
+  **Retry billing history** button: refetch the failed history query). Navigate to a returned URL
   with `openPaymentPage(url)` from
   `@jskit-ai/payments-web/client/openPaymentPage`. The return page refreshes
   from the server: a redirect is not proof of payment.
@@ -167,7 +168,7 @@ and never against Stripe itself.
   through the adapter's `apiBaseUrl`, which only development and test accept,
   as payments-core's own tests do.
 - **Client tests:** the billing page's loading, error, free, active and
-  overdue states.
+  overdue states, and a failed history whose **Retry billing history** refetches it.
 - **Browser tests** (`npm run test:e2e`): a refused feature leads to the
   billing page; the checkout button navigates to the URL the stubbed route
   returns; the return page refreshes the plan.

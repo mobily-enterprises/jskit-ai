@@ -54,6 +54,8 @@ function refuseUndeclaredListQuery(request) {
     { code: "crud.query.undeclaredKeys", details: { reason, unknown, known } });
 }
 
+// The URL decides the record and the scope: its params and the scope input come after the query and body, so a body
+// or query that also names recordId or a scope key does not replace them.
 function buildCustomActionInput(scopeInput, route, request) {
   const scopedInput = buildScopeInput(scopeInput, request);
   if (route.input) {
@@ -64,10 +66,10 @@ function buildCustomActionInput(scopeInput, route, request) {
     return { ...scopedInput, ...input };
   }
   return {
-    ...scopedInput,
-    ...(request.input?.params || {}),
     ...(request.input?.query || {}),
-    ...(request.input?.body || {})
+    ...(request.input?.body || {}),
+    ...(request.input?.params || {}),
+    ...scopedInput
   };
 }
 
@@ -194,8 +196,8 @@ function createCrudJsonApiRoutes({
       const response = await request.executeAction({
         actionId: actionId("list"),
         input: {
-          ...buildScopeInput(scopeInput, request),
-          ...(request.input.query || {})
+          ...(request.input.query || {}),
+          ...buildScopeInput(scopeInput, request)
         }
       });
       reply.code(200).send(response);
@@ -216,9 +218,9 @@ function createCrudJsonApiRoutes({
       const response = await request.executeAction({
         actionId: actionId("view"),
         input: {
+          ...(request.input.query || {}),
           ...buildScopeInput(scopeInput, request),
-          recordId: request.input.params.recordId,
-          ...(request.input.query || {})
+          recordId: request.input.params.recordId
         }
       });
       reply.code(200).send(response);
@@ -239,8 +241,8 @@ function createCrudJsonApiRoutes({
       const response = await request.executeAction({
         actionId: actionId("create"),
         input: {
-          ...buildScopeInput(scopeInput, request),
-          ...(request.input.body || {})
+          ...(request.input.body || {}),
+          ...buildScopeInput(scopeInput, request)
         }
       });
       reply.code(201).send(response);
@@ -261,9 +263,9 @@ function createCrudJsonApiRoutes({
       const response = await request.executeAction({
         actionId: actionId("update"),
         input: {
+          ...(request.input.body || {}),
           ...buildScopeInput(scopeInput, request),
-          recordId: request.input.params.recordId,
-          ...(request.input.body || {})
+          recordId: request.input.params.recordId
         }
       });
       reply.code(200).send(response);

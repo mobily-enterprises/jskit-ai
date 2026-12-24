@@ -64,6 +64,12 @@ const MYSQL_AUTO_INCREMENT_KEYS = "SELECT c.TABLE_NAME AS name, c.COLUMN_NAME AS
   "c.TABLE_SCHEMA = ? AND c.COLUMN_KEY = 'PRI' AND c.EXTRA LIKE '%auto_increment%' AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS s " +
   "WHERE s.TABLE_SCHEMA = ? AND s.TABLE_NAME = c.TABLE_NAME AND s.INDEX_NAME = 'PRIMARY' AND s.COLUMN_NAME <> c.COLUMN_NAME) " +
   "AND NOT EXISTS (SELECT 1 FROM information_schema.TRIGGERS t WHERE t.EVENT_OBJECT_SCHEMA = ? AND t.EVENT_OBJECT_TABLE = c.TABLE_NAME)";
+// The tables of a database a trigger is on, and the counts of its triggers, routines and events, each schema named as a
+// constant and TRIGGERS by EVENT_OBJECT_SCHEMA, for the reason above.
+const MYSQL_TABLE_TRIGGERS = "SELECT EVENT_OBJECT_TABLE AS name FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA = ?";
+const MYSQL_OBJECT_COUNTS = "SELECT (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE EVENT_OBJECT_SCHEMA = ?) AS triggers, " +
+  "(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ?) AS routines, " +
+  "(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?) AS events";
 // The date and time columns whose values a PostgreSQL build can take from the clock, and how the bounds of a build's
 // window, in seconds since the epoch, read as each: in the session's time zone, as now() is stored in them, and for a
 // column without a zone also as this process's wall clock (localWallClock()), as a JavaScript Date written to it is.
@@ -315,8 +321,7 @@ const mysql = {
     const present = new Set(await mysql.tables(knex, database));
     const captured = new Set(definitions.map(({ name }) => name));
     const changed = new Set([...present, ...captured].filter((name) => !present.has(name) || !captured.has(name)));
-    const [triggers] = await knex.raw("SELECT EVENT_OBJECT_TABLE AS name FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?",
-      [database]);
+    const [triggers] = await knex.raw(MYSQL_TABLE_TRIGGERS, [database]);
     for (const { name } of triggers) changed.add(name);
     const differing = await mysql.differing(knex, database, definitions.filter(({ name }) => !changed.has(name)));
     return [...changed, ...differing].sort();
@@ -368,12 +373,7 @@ const mysql = {
   /** Each table of the snapshot database: its definition, the columns a copy fills, and its rows' checksum. */
   async describe(knex, database) {
     // SHOW CREATE TABLE carries neither, so a copy would silently lack them.
-    const [[{ triggers, routines, events }]] = await knex.raw(
-      "SELECT (SELECT COUNT(*) FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA = ?) AS triggers, " +
-        "(SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = ?) AS routines, " +
-        "(SELECT COUNT(*) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = ?) AS events",
-      [database, database, database]
-    );
+    const [[{ triggers, routines, events }]] = await knex.raw(MYSQL_OBJECT_COUNTS, [database, database, database]);
     if (Number(triggers) + Number(routines) + Number(events) > 0) {
       throw new Error(`${database} holds triggers, routines or events; MySQL test databases copied from a snapshot hold tables only.`);
     }
@@ -760,6 +760,8 @@ function postgresCopyStrategy({ version, fsync }) {
 export {
   DIALECTS,
   MYSQL_AUTO_INCREMENT_KEYS,
+  MYSQL_OBJECT_COUNTS,
+  MYSQL_TABLE_TRIGGERS,
   POSTGRES_INSUFFICIENT_PRIVILEGE,
   POSTGRES_MAINTENANCE_DATABASE,
   dialectOf,

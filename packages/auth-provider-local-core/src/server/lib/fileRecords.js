@@ -9,6 +9,36 @@ function decodeField(value) {
   return Buffer.from(String(value || ""), "base64url").toString("utf8");
 }
 
+const PASSWORD_FIELDS = Object.freeze(["algorithm", "version", "salt", "hash"]);
+
+/** True for a record of the four plain password fields alone, none holding the separator: scrypt's, or NO_PASSWORD. */
+function isPlainPasswordRecord(record) {
+  return Boolean(record) && typeof record === "object" && !Array.isArray(record) &&
+    Object.keys(record).every((key) => PASSWORD_FIELDS.includes(key)) &&
+    PASSWORD_FIELDS.every((key) => {
+      const value = record[key] ?? "";
+      return typeof value === "string" && !value.includes(":");
+    });
+}
+
+/**
+ * A password record as the file's fields: the four plain fields as they are, then "". Any other record a custom
+ * password strategy answers (a string such as a bcrypt or argon2 hash, or an object of its own) is kept whole, as
+ * encoded JSON in the fifth field, with the four left empty.
+ * @param {unknown} record
+ */
+function passwordFields(record) {
+  if (isPlainPasswordRecord(record)) {
+    return [...PASSWORD_FIELDS.map((key) => record[key] ?? ""), ""];
+  }
+  return ["", "", "", "", encodeField(JSON.stringify(record ?? null))];
+}
+
+/** The password record the file's fields hold: see passwordFields. */
+function passwordFromFields(algorithm, version, salt, hash, custom) {
+  return custom ? JSON.parse(decodeField(custom)) : { algorithm, version, salt, hash };
+}
+
 function splitLine(line, expectedType) {
   const parts = String(line || "").split(":");
   if (parts[0] !== expectedType || parts[1] !== "v1") {
@@ -22,20 +52,16 @@ function parseUsers(content) {
   for (const line of String(content || "").split("\n").filter(Boolean)) {
     const parts = splitLine(line, "user");
     // Twelve fields, thirteen since an account keeps its waiting email change, fifteen since it keeps when its
-    // password and email last changed, or sixteen since it keeps when its address was confirmed.
-    if (![12, 13, 15, 16].includes(parts.length)) {
+    // password and email last changed, sixteen since it keeps when its address was confirmed, or seventeen since it
+    // keeps a custom password strategy's record whole.
+    if (![12, 13, 15, 16, 17].includes(parts.length)) {
       throw new Error("Invalid user record field count.");
     }
     users.push({
       id: parts[2],
       email: decodeField(parts[3]),
       displayName: decodeField(parts[4]),
-      password: {
-        algorithm: parts[5],
-        version: parts[6],
-        salt: parts[7],
-        hash: parts[8]
-      },
+      password: passwordFromFields(parts[5], parts[6], parts[7], parts[8], parts[16]),
       createdAt: decodeField(parts[9]),
       updatedAt: decodeField(parts[10]),
       disabled: parts[11] === "1",
@@ -51,26 +77,28 @@ function parseUsers(content) {
 function serializeUsers(users) {
   return [...users]
     .sort((left, right) => String(left.id).localeCompare(String(right.id)))
-    .map((user) =>
-      [
+    .map((user) => {
+      const [algorithm, version, salt, hash, customPassword] = passwordFields(user.password);
+      return [
         "user",
         "v1",
         user.id,
         encodeField(user.email),
         encodeField(user.displayName),
-        user.password.algorithm,
-        user.password.version,
-        user.password.salt,
-        user.password.hash,
+        algorithm,
+        version,
+        salt,
+        hash,
         encodeField(user.createdAt),
         encodeField(user.updatedAt),
         user.disabled ? "1" : "0",
         encodeField(user.pendingEmail),
         encodeField(user.passwordChangedAt),
         encodeField(user.emailChangedAt),
-        encodeField(user.emailVerifiedAt)
-      ].join(":")
-    )
+        encodeField(user.emailVerifiedAt),
+        customPassword
+      ].join(":");
+    })
     .join("\n") + (users.length > 0 ? "\n" : "");
 }
 
@@ -340,24 +368,20 @@ function serializeSecondFactors(records) {
 // are empty when it came without one. Thirteen fields, sixteen since a
 // registration keeps the hashes of its pending-registration handle and
 // confirmation code, and the code's wrong guesses; a shorter line has neither,
-// so it confirms only by its link.
+// so it confirms only by its link. Seventeen since it keeps a custom password
+// strategy's record whole.
 function parseRegistrations(content) {
   const records = [];
   for (const line of String(content || "").split("\n").filter(Boolean)) {
     const parts = splitLine(line, "registration");
-    if (parts.length !== 13 && parts.length !== 16) {
+    if (![13, 16, 17].includes(parts.length)) {
       throw new Error("Invalid registration record field count.");
     }
     const invitationToken = decodeField(parts[8]);
     records.push({
       email: decodeField(parts[2]),
       displayName: decodeField(parts[3]),
-      password: {
-        algorithm: parts[4],
-        version: parts[5],
-        salt: parts[6],
-        hash: parts[7]
-      },
+      password: passwordFromFields(parts[4], parts[5], parts[6], parts[7], parts[16]),
       invitation: invitationToken ? { token: invitationToken, source: decodeField(parts[9]) } : null,
       tokenHash: parts[10],
       createdAt: decodeField(parts[11]),
@@ -373,16 +397,17 @@ function parseRegistrations(content) {
 function serializeRegistrations(records) {
   return [...records]
     .sort((left, right) => String(left.email).localeCompare(String(right.email)))
-    .map((record) =>
-      [
+    .map((record) => {
+      const [algorithm, version, salt, hash, customPassword] = passwordFields(record.password);
+      return [
         "registration",
         "v1",
         encodeField(record.email),
         encodeField(record.displayName),
-        record.password.algorithm,
-        record.password.version,
-        record.password.salt,
-        record.password.hash,
+        algorithm,
+        version,
+        salt,
+        hash,
         encodeField(record.invitation?.token || ""),
         encodeField(record.invitation?.source || ""),
         record.tokenHash,
@@ -390,9 +415,10 @@ function serializeRegistrations(records) {
         encodeField(record.expiresAt),
         record.handleHash || "",
         record.codeHash || "",
-        String(Number(record.codeFailures || 0))
-      ].join(":")
-    )
+        String(Number(record.codeFailures || 0)),
+        customPassword
+      ].join(":");
+    })
     .join("\n") + (records.length > 0 ? "\n" : "");
 }
 

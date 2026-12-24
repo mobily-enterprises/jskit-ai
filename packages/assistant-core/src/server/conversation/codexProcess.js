@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { chmod, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ const CODEX_APP_SERVER_METADATA_FILE = "runtime.json";
 const CODEX_APP_SERVER_LOCK_DIR = "runtime.lock";
 const CODEX_APP_SERVER_LOCK_TIMEOUT_MS = 10000;
 const CODEX_APP_SERVER_LOCK_STALE_MS = 120000;
+const CODEX_APP_SERVER_LOCK_OWNERLESS_GRACE_MS = 5000;
 export const CODEX_APP_SERVER_EXECUTION_MODES = Object.freeze({ HELPER: "helper", INTERACTIVE: "interactive" });
 const runtimeProcessIdentity = createConversationProcessIdentity();
 
@@ -164,12 +165,21 @@ export async function fileExists(filePath = "") {
   }
 }
 
+// The file's last `maxBytes` bytes as text, read without the rest: a log grows
+// for the life of its runtime. A character cut at the window's start is dropped.
 export async function tailTextFile(filePath = "", maxBytes = 4096) {
+  let handle;
   try {
-    const text = await readFile(filePath, "utf8");
-    return text.slice(-maxBytes);
+    handle = await open(filePath, "r");
+    const { size } = await handle.stat();
+    const length = Math.min(size, maxBytes);
+    const buffer = Buffer.alloc(length);
+    const { bytesRead } = await handle.read(buffer, 0, length, size - length);
+    return buffer.subarray(0, bytesRead).toString("utf8").replace(/^\uFFFD+/u, "");
   } catch {
     return "";
+  } finally {
+    await handle?.close().catch(() => null);
   }
 }
 
@@ -183,7 +193,17 @@ async function readLockOwner(lockDir = "") {
 
 async function lockIsStale(lockDir = "") {
   const owner = await readLockOwner(lockDir);
-  if (owner.pid && runtimeProcessIdentity.isProcessAlive(owner.pid)) {
+  if (!owner.pid) {
+    // Its owner creates the lock, then writes owner.json: a lock without one is
+    // still being taken unless it has stood that way past the grace period.
+    try {
+      return Date.now() - (await stat(lockDir)).mtimeMs > CODEX_APP_SERVER_LOCK_OWNERLESS_GRACE_MS;
+    } catch {
+      // Released meanwhile: the next attempt takes it.
+      return false;
+    }
+  }
+  if (runtimeProcessIdentity.isProcessAlive(owner.pid)) {
     const createdAtMs = Date.parse(owner.createdAt || "");
     return Number.isFinite(createdAtMs) && Date.now() - createdAtMs > CODEX_APP_SERVER_LOCK_STALE_MS;
   }

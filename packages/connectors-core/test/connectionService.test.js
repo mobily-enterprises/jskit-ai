@@ -1276,8 +1276,6 @@ test("placeholder environment bindings fail without exposing values", async () =
 test("OAuth placeholders from custom resolvers never create consent attempts", async () => {
   for (const value of [undefined, "", "  ", "MISSING", " MISSING "]) {
     const store = memoryStore();
-    let attempts = 0;
-    store.saveAttempt = async () => { attempts++; };
     const service = createConnectionService({
       appEnv: "test",
       configuration: configuration(), providers: [googleCalendarProvider], store,
@@ -1286,13 +1284,20 @@ test("OAuth placeholders from custom resolvers never create consent attempts", a
       fetchImpl: async () => { assert.fail("No provider request is permitted."); }
     });
     await assert.rejects(service.beginAuthorization({ context: owner, integrationId: "calendar" }), { code: "connector_binding_missing" });
-    assert.equal(attempts, 0);
+    assert.equal(store.attempts.size, 0);
   }
   const config = configuration();
   config.registrations.google.clientId = "MISSING";
-  const service = createConnectionService({ appEnv: "test", configuration: config, providers: [googleCalendarProvider], store: memoryStore(),
-    authorize: async () => owner, resolveReference: async () => { assert.fail("No binding resolution is needed."); } });
-  await assert.rejects(service.beginAuthorization({ context: owner, integrationId: "calendar" }), { code: "connector_binding_missing" });
+  const store = memoryStore();
+  // Every binding resolves to a valid value, so only the client ID guard can refuse.
+  const service = createConnectionService({ appEnv: "test", configuration: config, providers: [googleCalendarProvider], store,
+    authorize: async () => owner, resolveReference: async (reference) => reference === "env:CALLBACK" ? callback : "client-secret",
+    fetchImpl: async () => { assert.fail("No provider request is permitted."); } });
+  await assert.rejects(service.beginAuthorization({ context: owner, integrationId: "calendar" }), {
+    code: "connector_binding_missing",
+    messageCode: "connectors.connection.providerClientIdNotConfigured"
+  });
+  assert.equal(store.attempts.size, 0);
 });
 
 test("API-key placeholders from custom resolvers never reach the provider", async () => {

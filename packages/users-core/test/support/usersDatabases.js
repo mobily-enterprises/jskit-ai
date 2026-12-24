@@ -13,8 +13,9 @@ import { userProfileTableResource } from "../../src/shared/resources/userProfile
 import { userSettingsTableResource } from "../../src/shared/resources/userSettingsResource.js";
 
 // The migrated users tables in a database of the test file's own, made on first use and dropped when the file ends:
-// on MariaDB/MySQL a database named after TEST_DB_NAME with the file's suffix, on PostgreSQL a schema of that name in
-// TEST_DB_NAME. Each test keeps to its own users.
+// on MariaDB/MySQL a lettered copy of TEST_DB_NAME that createPackageTestKnex() claims (the file's suffix is not
+// used), on PostgreSQL a schema in TEST_DB_NAME named after TEST_DB_NAME, the file's suffix and the process id. Each
+// test keeps to its own users.
 const MIGRATIONS = [usersInitial, usersEmailVerified, usersUsername, usersUpdatedAt];
 
 // A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
@@ -92,10 +93,12 @@ function fileDatabase(openDatabase, suffix) {
 }
 
 /**
- * The file's MariaDB/MySQL database: call it at the file's top level, then `await open()` in each test after
- * requireTestDatabase(). The database is made by the first test that opens it and dropped after the file's tests.
- * Its `ownedWith({ rowPolicy })` owns the same tables again, narrowed.
- * @param {string} suffix A short name unique to the test file, such as "users_repos".
+ * The file's MariaDB/MySQL database, a lettered copy of TEST_DB_NAME claimed with createPackageTestKnex(): call it at
+ * the file's top level, then `await open()` in each test after requireTestDatabase(). The database is claimed,
+ * recreated empty, by the first test that opens it and dropped after the file's tests. Its `ownedWith({ rowPolicy })`
+ * owns the same tables again, narrowed.
+ * @param {string} suffix A short name for the test file, such as "users_repos"; on MariaDB/MySQL it names nothing, as
+ *   the lettered copy is the file's own.
  */
 function usersDatabase(suffix) {
   return fileDatabase(openMysqlDatabase, suffix);
@@ -104,7 +107,8 @@ function usersDatabase(suffix) {
 /**
  * The file's PostgreSQL schema in TEST_DB_NAME, used as usersDatabase() is. Its tests skip with
  * POSTGRES_ELSEWHERE on a run for another database.
- * @param {string} suffix A short name unique to the test file.
+ * @param {string} suffix A short name unique to the test file: the schema is named after TEST_DB_NAME, this suffix
+ *   and the process id.
  */
 function postgresUsersDatabase(suffix) {
   return fileDatabase(openPostgresSchema, suffix);

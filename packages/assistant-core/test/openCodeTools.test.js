@@ -106,6 +106,41 @@ test("native plugin definitions retain exact schemas and native identity without
   assert.deepEqual(calls, [{ sessionId: "session", messageId: "message", id: "call", name: "assistant_action_search", input: {} }]);
 });
 
+test("a native tool call the busy connection refuses with no body rejects with the refusal, not a parse error", async t => {
+  const release = Promise.withResolvers();
+  const entered = [];
+  const bridge = await createOpenCodeToolBridge({ schemas: [{ type: "function", function: {
+    name: "assistant_action_search", description: "Search operations", parameters: { type: "object", properties: {} }
+  } }], maxArgumentBytes: 1024, execute: async () => { entered.push(true); await release.promise; return { ok: true }; } });
+  const directory = await mkdtemp(path.join(tmpdir(), "jskit-opencode-tool-busy-"));
+  const file = path.join(directory, "environments.json");
+  const names = ["JSKIT_OPENCODE_ENV_REGISTRY", "JSKIT_OPENCODE_TOOL_SCHEMAS"];
+  const previous = names.map(name => process.env[name]);
+  process.env.JSKIT_OPENCODE_ENV_REGISTRY = file;
+  process.env.JSKIT_OPENCODE_TOOL_SCHEMAS = JSON.stringify(bridge.configuration.schemas);
+  await writeFile(file, JSON.stringify({ sessions: [{ upstreamSessionId: "session",
+    conversation: { tools: bridge.configuration, nativeTools: false } }] }));
+  t.after(async () => {
+    names.forEach((name, index) => { if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index]; });
+    await rm(directory, { recursive: true, force: true });
+  });
+  const { url, token } = bridge.configuration;
+  const pending = Array.from({ length: 32 }, () => fetch(url, { method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" }));
+  try {
+    while (entered.length < 32) await new Promise(resolve => setTimeout(resolve, 5));
+    const plugin = await conversationInstructions();
+    const refused = plugin.tool.assistant_action_search.execute({}, {
+      sessionID: "session", messageID: "message", callID: "call", abort: new AbortController().signal });
+    await assert.rejects(refused, error => !(error instanceof SyntaxError) &&
+      error.message === "The application tool request failed.");
+  } finally {
+    release.resolve();
+    await Promise.all(pending);
+    await bridge.close();
+  }
+});
+
 test("closing the private connection aborts native work and waits for the invoked operation", async () => {
   const entered = Promise.withResolvers(), complete = Promise.withResolvers();
   let signal;

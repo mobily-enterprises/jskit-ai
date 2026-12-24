@@ -5,6 +5,8 @@ import {
   OPENCODE_RESPONSE_LIMIT_BYTES,
   createOpenCodeServerClient
 } from "../src/server/conversation/openCodeClient.js";
+import { createOpenCodeSharedRuntime } from "../src/server/conversation/openCodeRuntime.js";
+import { openCodeMessageError, readOpenCodeMessagesUntil } from "../src/server/conversation/openCodeTurn.js";
 
 function jsonResponse(value, status = 200) {
   return new Response(JSON.stringify(value), {
@@ -474,7 +476,7 @@ test("OpenCode retained storage validates complete inventories and bounded cance
         return messageResponse(options);
       }
       if (new URL(url).pathname === "/experimental/session") {
-        assert.deepEqual(Object.fromEntries(new URL(url).searchParams), { directory: "/archived/source", limit: "1001" });
+        assert.deepEqual(Object.fromEntries(new URL(url).searchParams), { directory: "/archived/source", limit: "1000" });
       }
       if (new URL(url).pathname === "/session/ses_parent") {
         assert.equal(options.headers.authorization, `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`);
@@ -510,7 +512,7 @@ test("OpenCode retained storage validates complete inventories and bounded cance
   inventoryRows = [{ id: "ses_child", parentID: "ses_foreign", directory: "/archived/source" }];
   await assert.rejects(client.listConversationChildren("ses_parent"), /invalid child inventory/);
   inventoryRows = Array.from({ length: 1001 }, (_, index) => ({ id: `ses_${index}`, directory: "/archived/source" }));
-  await assert.rejects(client.listConversationsForDirectory("/archived/source"), /incomplete or invalid/);
+  await assert.rejects(client.listConversationsForDirectory("/archived/source"), /incomplete or invalid/, "a page over the requested 1000 rows is refused");
   assert.deepEqual(await client.readConversationStoragePage("ses_parent"), { data: [], nextCursor: null });
   messageResponse = () => new Response("[]", { headers: { "x-next-cursor": "opaque+/=" } });
   assert.equal((await client.readConversationStoragePage("ses_parent", { before: "opaque+/=" })).nextCursor, "opaque+/=");
@@ -545,6 +547,54 @@ test("OpenCode retained storage validates complete inventories and bounded cance
 
 });
 
+
+/**
+ * OpenCode 1.18.31's `GET /experimental/session`: newest `time.updated` first, `cursor` keeps rows updated strictly
+ * before it, and `x-next-cursor` is the last row's `time.updated` when more rows follow. `sessions` may hold rows of
+ * other directories, as a wider directory match would answer.
+ */
+function openCodeSessionInventory(sessions) {
+  const requests = [];
+  const sorted = [...sessions].sort((left, right) => right.time.updated - left.time.updated || (left.id < right.id ? 1 : -1));
+  return {
+    requests,
+    fetchImpl: async url => {
+      const query = new URL(url).searchParams;
+      assert.equal(new URL(url).pathname, "/experimental/session");
+      requests.push(Object.fromEntries(query));
+      const limit = Number(query.get("limit") || 100);
+      const cursor = query.get("cursor");
+      const rows = sorted.filter(row => !cursor || row.time.updated < Number(cursor)).slice(0, limit + 1);
+      const page = rows.slice(0, limit);
+      return new Response(JSON.stringify(page), {
+        headers: rows.length > limit && page.length ? { "x-next-cursor": String(page.at(-1).time.updated) } : {}
+      });
+    }
+  };
+}
+
+test("OpenCode directory inventory pages to the end, keeps only the exact directory and refuses past its named bound", async () => {
+  const directory = "/archived/source";
+  const client = fetchImpl => createOpenCodeServerClient({ baseUrl: "http://127.0.0.1:12345", password: "storage-proof", directory: "/deleted/worktree", fetchImpl });
+  // 2,400 sessions of the directory, three per update time so a page ends inside a run of equal times, and 1,000 of a sibling.
+  const own = Array.from({ length: 2400 }, (_, index) => ({ id: `ses_own${index}`, directory, time: { updated: 10_000 - Math.floor(index / 3) } }));
+  const sibling = Array.from({ length: 1000 }, (_, index) => ({ id: `ses_sibling${index}`, directory: `${directory}/child`, time: { updated: 20_000 + index } }));
+  const server = openCodeSessionInventory([...own, ...sibling]);
+  const listed = await client(server.fetchImpl).listConversationsForDirectory(directory);
+  assert.deepEqual(listed.map(row => row.id).sort(), own.map(row => row.id).sort(), "every session of the directory, each once, and none of its sibling");
+  assert.ok(server.requests.length > 3, `the inventory came in pages (${server.requests.length})`);
+  assert.deepEqual(server.requests[0], { directory, limit: "1000" });
+
+  const neighbours = openCodeSessionInventory([...sibling, ...own.slice(0, 2)]);
+  assert.deepEqual((await client(neighbours.fetchImpl).listConversationsForDirectory(directory)).map(row => row.id).sort(), ["ses_own0", "ses_own1"],
+    "a directory with few sessions is listed whatever its neighbours hold");
+
+  const sameTime = openCodeSessionInventory(Array.from({ length: 1001 }, (_, index) => ({ id: `ses_tie${index}`, directory, time: { updated: 5 } })));
+  await assert.rejects(client(sameTime.fetchImpl).listConversationsForDirectory(directory), /could not page past/u);
+
+  const tooMany = openCodeSessionInventory(Array.from({ length: 10_001 }, (_, index) => ({ id: `ses_many${index}`, directory, time: { updated: 100_000 - index } })));
+  await assert.rejects(client(tooMany.fetchImpl).listConversationsForDirectory(directory), /more than 10000 sessions/u);
+});
 
 test("stopped OpenCode native database retains the original MessageV2 projection without native writes", async t => {
   const { mkdtemp, readFile, lstat, readdir, rm } = await import("node:fs/promises");
@@ -749,4 +799,50 @@ test("OpenCode message reads continue with older native pages through the before
   assert.equal(older.data[0].id, "msg_old");
   assert.equal("nextCursor" in older, false);
   assert.deepEqual(requests, ["?limit=1", `?limit=1&before=${encodeURIComponent("opaque+/=")}`]);
+});
+
+// A long native history: 20 exchanges, each reply holding 140 KiB of output, so
+// the whole history is over 2 MiB. Pages run newest first; `pageCap` is the most
+// rows the fake server puts in one page, and a read with no limit returns every row.
+function largeOpenCodeHistory({ pageCap = Infinity } = {}) {
+  const rows = Array.from({ length: 40 }, (_, index) => {
+    const role = index % 2 ? "assistant" : "user";
+    return {
+      info: { id: `msg_${String(index).padStart(3, "0")}`, role, time: { created: index + 1, ...(role === "assistant" ? { completed: index + 1 } : {}) }, ...(role === "assistant" ? { finish: "stop" } : {}) },
+      parts: role === "assistant" ? [{ id: `prt_${index}`, type: "text", text: `${index}:${"x".repeat(140 * 1024)}` }] : []
+    };
+  });
+  const requests = [];
+  const fetchImpl = async (url) => {
+    const { pathname, searchParams } = new URL(url);
+    if (pathname === "/session/status") return jsonResponse({});
+    requests.push(searchParams.toString());
+    if (!searchParams.has("limit")) return jsonResponse(rows);
+    const end = searchParams.has("before") ? Number(searchParams.get("before")) : rows.length;
+    const start = Math.max(0, end - Math.min(Number(searchParams.get("limit")), pageCap));
+    return new Response(JSON.stringify(rows.slice(start, end)), { headers: start > 0 ? { "x-next-cursor": String(start) } : {} });
+  };
+  const client = createOpenCodeServerClient({ baseUrl: "http://127.0.0.1:4096", password: "private", fetchImpl })
+    .forDirectory("/work/selected");
+  return { rows, requests, client };
+}
+
+test("a persistent OpenCode conversation read with no cursor pages through a history over the response limit", async () => {
+  const history = largeOpenCodeHistory({ pageCap: 10 });
+  const runtime = createOpenCodeSharedRuntime({});
+  const read = await runtime.readPersistentConversation({ server: { client: history.client } }, "ses_large", null, {
+    readError: openCodeMessageError, messageId: (id, part) => `${id}:${part}`, inputMessageId: ""
+  });
+  assert.equal(read.messages.length, 20);
+  assert.ok(read.messages[0].text.startsWith("1:"));
+  assert.equal(read.runId, "msg_038");
+  assert.equal(read.status, "completed");
+  assert.ok(history.requests.every(query => new URLSearchParams(query).has("limit")), "every history read is paged");
+});
+
+test("a 100-row OpenCode history page larger than the default response limit is still read", async () => {
+  const history = largeOpenCodeHistory();
+  const { data } = await readOpenCodeMessagesUntil(history.client, "ses_large", () => false);
+  assert.equal(data.length, 40);
+  assert.deepEqual(data.map(row => row.id), history.rows.map(row => row.info.id));
 });

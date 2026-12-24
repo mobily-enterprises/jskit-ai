@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRuns, startResumer } from "../src/server/index.js";
-import { BOT_COLUMN, DATABASE, agentOwner, testDatabase } from "./support/database.js";
+import { BOT_COLUMN, OTHER_DATABASE, agentOwner, testDatabase } from "./support/database.js";
 
 // A reply saves its steps as each one finishes; one a stopped server left part-way is taken over
 // by another server, once, and carried on from them.
@@ -10,7 +10,7 @@ const result = { type: "tool-result", toolCallId: "c1", toolName: "list_files", 
 const steps = [{ role: "assistant", content: [call] }, { role: "tool", content: [result] }];
 const quiet = (knex) => knex.raw("now() - interval '5 minutes'");
 
-test("a reply claims its conversation, saves its steps while it runs, and is gone once it ends", { skip: DATABASE }, async (context) => {
+test("a reply claims its conversation, saves its steps while it runs, and is gone once it ends", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   await knex.schema.alterTable("agent_runs", (table) => table.bigInteger("bot_id"));
   const runs = createRuns(await agentOwner(knex, { columns: { runs: BOT_COLUMN } }));
@@ -29,7 +29,7 @@ test("a reply claims its conversation, saves its steps while it runs, and is gon
   assert.equal(await runs.claim(1), true, "free again");
 });
 
-test("a run whose server stopped beating is taken over once, with its steps", { skip: DATABASE }, async (context) => {
+test("a run whose server stopped beating is taken over once, with its steps", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const runs = createRuns(await agentOwner(knex));
   await knex("agent_runs").insert([
@@ -47,7 +47,7 @@ test("a run whose server stopped beating is taken over once, with its steps", { 
   assert.equal(await runs.claim(5), false);
 });
 
-test("the resumer carries on what stopped servers left, then drains", { skip: DATABASE }, async (context) => {
+test("the resumer carries on what stopped servers left, then drains", { skip: OTHER_DATABASE }, async (context) => {
   const knex = await testDatabase(context);
   const runs = createRuns(await agentOwner(knex));
   await knex("agent_runs").insert({ conversation_id: 6, heartbeat_at: quiet(knex), steps: JSON.stringify(steps), input: JSON.stringify({ human: true }) });

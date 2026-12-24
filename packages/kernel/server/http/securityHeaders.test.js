@@ -235,7 +235,13 @@ test("an invalid config.securityHeaders stops the server from starting", async (
     [{ permissionsPolicy: "camera=()\r\nx-injected: 1" }, /permissionsPolicy must be a header value or false/u],
     [{ permissionsPolicy: 42 }, /permissionsPolicy must be a header value or false/u],
     [{ frameOptions: "ALLOWALL" }, /frameOptions must be "DENY" or "SAMEORIGIN"/u],
-    [{ frameOptions: "ALLOW-FROM https://editor.example.com" }, /frameOptions must be "DENY" or "SAMEORIGIN"/u]
+    [{ frameOptions: "ALLOW-FROM https://editor.example.com" }, /frameOptions must be "DENY" or "SAMEORIGIN"/u],
+    [{ noSniff: "false" }, /config\.securityHeaders\.noSniff must be true or false/u],
+    [{ noSniff: 0 }, /config\.securityHeaders\.noSniff must be true or false/u],
+    [{ strictTransportSecurty: false }, /config\.securityHeaders has no setting "strictTransportSecurty"/u],
+    [{ frameAncestor: ["'self'"] }, /config\.securityHeaders has no setting "frameAncestor"/u],
+    [{ contentSecurityPolicy: { mode: "enforce", directive: {} } }, /config\.securityHeaders\.contentSecurityPolicy has no setting "directive"/u],
+    [{ contentSecurityPolicy: "enforce" }, /config\.securityHeaders\.contentSecurityPolicy must be an object/u]
   ]) {
     await assert.rejects(createAppServer(context, { env: PRODUCTION, config: { securityHeaders } }), { message });
   }

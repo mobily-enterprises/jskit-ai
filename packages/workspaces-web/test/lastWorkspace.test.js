@@ -59,6 +59,14 @@ test("workspace landing opens the last used workspace, then the only one", () =>
   assert.equal(resolveWorkspaceLandingSlug({ workspaces: [] }), "");
 });
 
+test("workspace landing stays on the list when the only workspace is inaccessible", () => {
+  assert.equal(resolveWorkspaceLandingSlug({ workspaces: [{ ...workspaces[1], isAccessible: false }] }), "");
+  assert.equal(
+    resolveWorkspaceLandingSlug({ workspaces: [{ ...workspaces[1], isAccessible: false }], lastWorkspaceSlug: "gone" }),
+    ""
+  );
+});
+
 test("workspace landing stays on the list for pending invitations or an inaccessible last workspace", () => {
   assert.equal(
     resolveWorkspaceLandingSlug({ workspaces, pendingInvites: [{ token: "a" }], lastWorkspaceSlug: "acme" }),

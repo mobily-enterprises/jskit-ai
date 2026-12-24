@@ -31,6 +31,7 @@ Exports
 - `validateEmailInput(email)`
 - `validatePasswordInput(password, minLength)`
 Local functions
+- `passwordFieldError({ code, params, message })`
 - `devLoginAsValidationError(fields = {})`
 - `devLoginAsUserNotFound({ email = "", userId = "" } = {})`
 - `normalizeInvitationInput(value)`
@@ -157,6 +158,9 @@ Exports
 Local functions
 - `encodeField(value)`
 - `decodeField(value)`
+- `isPlainPasswordRecord(record)`
+- `passwordFields(record)`
+- `passwordFromFields(algorithm, version, salt, hash, custom)`
 - `splitLine(line, expectedType)`
 
 ### `src/server/lib/firstAccountSetup.js`
@@ -429,7 +433,7 @@ Local functions
 ### `test-support/confirmationCodeScenario.js`
 Exports
 - `exerciseConfirmationCode(t, service, recorder, storedRegistrations)`
-- `exerciseConfirmationCodeAddressLimit(service)`
+- `exerciseConfirmationCodeAddressLimit(t, service)`
 - `recordingConfirmationSender()`
 Local functions
 - `linkToken(confirmationUrl)`

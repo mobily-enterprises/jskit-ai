@@ -56,12 +56,22 @@ function createHubSessionStore({ knex, now }) {
     return rows.map(toSession);
   }
 
-  async function destroy(id) {
-    await sessions().andWhere({ id }).delete();
+  /** Ends the session `id` when it is the account's own, in one statement: another account's session is left alone. */
+  async function destroyForAccount(id, accountId) {
+    await sessions().andWhere({ id: String(id ?? ""), account_id: accountId }).delete();
   }
 
   async function destroyToken(token) {
     if (token) await sessions().andWhere({ id: sha256(token) }).delete();
+  }
+
+  /**
+   * The ids of the apps the account holds a grant with, the apps it signed in to, read by account in one query. A grant
+   * lasts as long as the hub session it was given under.
+   */
+  async function grantedClientIds(accountId) {
+    const rows = await knex(MODELS_TABLE).where({ kind: "Grant", account_id: accountId }).select("payload");
+    return [...new Set(rows.map((row) => JSON.parse(row.payload).clientId).filter(Boolean))];
   }
 
   /** Ends every hub session and every oidc-provider session and grant of the account. */
@@ -74,8 +84,9 @@ function createHubSessionStore({ knex, now }) {
     create,
     find,
     listForAccount,
-    destroy,
+    destroyForAccount,
     destroyToken,
+    grantedClientIds,
     destroyAllForAccount
   });
 }

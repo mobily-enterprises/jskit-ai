@@ -34,3 +34,24 @@ test("other keys retain native link behavior", () => {
   });
   assert.equal(clicked, false);
 });
+
+test("a held Space activates the link only on its first keydown, and still keeps the page from scrolling", () => {
+  const calls = [];
+  activateShellNavigationLinkOnSpace({
+    key: " ",
+    repeat: true,
+    currentTarget: {
+      click() {
+        calls.push("click");
+      }
+    },
+    preventDefault() {
+      calls.push("preventDefault");
+    },
+    stopPropagation() {
+      calls.push("stopPropagation");
+    }
+  });
+
+  assert.deepEqual(calls, ["preventDefault", "stopPropagation"]);
+});

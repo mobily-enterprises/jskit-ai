@@ -413,6 +413,26 @@ test("account settings, their feedback and a refused field show only the pseudo-
   await finish(api);
 });
 
+// An app switches its language from the saved preference while the settings stay open: the next save's toast is in
+// the new language, not the one the page opened in.
+test("account settings feedback follows a language switch made while the settings stay open", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, {
+    session: SIGNED_IN,
+    routes: {
+      "GET /api/settings": settingsDocument(),
+      "PATCH /api/settings/preferences": settingsDocument("light")
+    }
+  });
+  const { page } = api;
+  await api.open("/account/preferences?returnTo=/home");
+  await expect(page.getByTestId("preferences-save")).toBeVisible();
+  await page.evaluate(() => window.translatedFixture.setLocale("en"));
+  await page.getByTestId("preferences-save").click();
+  await expect(page.getByText(englishOf("jskit.users.accountSettings.preferences.saved"))).toBeVisible();
+  await expect(page.getByText(shown("jskit.users.accountSettings.preferences.saved"))).toHaveCount(0);
+  await finish(api);
+});
+
 test("shell request recovery and http errors show only the pseudo-locale", options, async ({ browser, vite }) => {
   const api = await openApp({ browser, vite }, {
     session: SIGNED_IN,

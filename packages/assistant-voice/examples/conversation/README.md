@@ -26,6 +26,7 @@ dependency scanning and shared client dependencies.
 4. Start the server with your protected configuration paths:
 
 ```sh
+APP_ENV=development \
 ASSISTANT_INTEGRATIONS=/path/to/integrations.json \
 ASSISTANT_STORAGE_DIRECTORY=/path/to/private/conversations \
 SPEECH_ENDPOINT=ws://127.0.0.1:3092/v1/voice \
@@ -120,9 +121,11 @@ proxy.
 `main.js` uses `bootClientModules`, `ShellWebClientProvider` and
 `RealtimeClientProvider` for real placement, bootstrap and connection recovery.
 `main.js` also creates one application HTTP/API client using the local server's
-Origin policy. `Conversation.vue` renders `AssistantConversationClientElement`
-with that shared client, the subject key from bootstrap and
-`clear-draft-on="accepted"`. Its `composer-tools` slot receives the same retained
+Origin policy, and calls `configureAssistantConversations` with that client's
+`request`, the subject key from bootstrap as `actorKey` and
+`clearDraftOn: "accepted"`. `Conversation.vue` renders
+`AssistantConversationClientElement` with only the conversation id and the
+assistant label, and takes the rest from that application setting. Its `composer-tools` slot receives the same retained
 `runtime` used by the element and passes it to the voice button. The component
 owns loading, errors, draft and delivery state; the example has no polling,
 event parser, receipt map or adapter implementation.

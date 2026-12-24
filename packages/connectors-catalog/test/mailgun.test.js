@@ -48,8 +48,10 @@ async function fixture(t, region = "us") {
 
 for (const region of ["us", "eu"]) test(`Mailgun ${region}: verify key, send multipart, manage domain DNS, page delivery logs`, async t => {
   const { requests, invoke } = await fixture(t, region);
+  const origin = region === "eu" ? "https://api.eu.mailgun.net" : "https://api.mailgun.net";
   assert.equal(requests.length, 1);
   assert.equal(requests[0].init.method, "GET");
+  assert.equal(new URL(requests[0].url).origin, origin);
   const queued = await invoke("messages.send", message);
   assert.equal(queued.id, "<fixture@mail.example.com>");
   const sent = requests.at(-1);
@@ -66,10 +68,13 @@ for (const region of ["us", "eu"]) test(`Mailgun ${region}: verify key, send mul
     assert.deepEqual(await invoke(operation, { domain }), dns);
     assert.equal(requests.at(-1).init.method, method);
     assert.equal(new URL(requests.at(-1).url).pathname, `/v4/domains${suffix}`);
+    assert.equal(new URL(requests.at(-1).url).origin, origin, operation);
   }
   const logs = await invoke("logs.list", { domain });
+  assert.equal(new URL(requests.at(-1).url).origin, origin);
   assert.equal(logs.items[0].severity, "permanent");
   await invoke("logs.list", { domain, token: logs.pagination.next });
+  assert.equal(new URL(requests.at(-1).url).origin, origin);
   const body = JSON.parse(requests.at(-1).init.body);
   assert.equal(body.pagination.token, "next-fixture-token");
   assert.equal(body.filter.AND[0].values[0].value, domain);

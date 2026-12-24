@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- `i18nCatalog.test.js` checks that the owner's deletion refusal (409 `workspaces.owner.deletionRefused`) is sent in `jskit.workspaces.owner.deletionRefused`'s English, so the client renders it from that key and an app's own `en` message under the key rewords it.
+- **Security.** A workspace whose settings turn invitations off (`invitesEnabled: false`, the settings' `invitesEffective: false`) refuses a new invitation on the server with 403 `workspaces.invite.disabled` and saves none: `POST /api/w/:workspaceSlug/invites`, the `workspace.invite.create` action (assistant and automation included) and `services.members.prepareInvite`/`createInvite`. Before, only the members screen hid its form, and every other caller still created and emailed invitations. Invitations already sent stay as they are: the invite list still shows and revokes them, and they can still be accepted. `createService` of the members service now requires `workspaceSettingsRepository` (the runtime passes `repositories.workspaceSettings`) and throws a TypeError naming it when it is missing; the settings repository gains `findInvitesEnabled(workspaceId, options)`. `workspaceMemberListRoutes.test.js` proves it.
+- `GET /api/w/:workspaceSlug/invites?filter[includeDeclined]=true` lists the invitations declined in the last 30 days, as its query declares and the service does. The route validated `includeDeclined` and then dropped it, so the HTTP list never showed a declined invitation.
+- **Behaviour change.** Accepting an invitation as someone already an active member of its workspace keeps their role: the owner stays `owner` and an admin stays `admin`, whatever role the invitation names; the acceptance still records the invitation the membership came through. Before, the invitation's role was written over the membership, so the owner who accepted an invitation sent to them as `member` lost the owner's permissions for good, and a holder of `workspace.members.invite` alone could change a member's role. A new or revoked membership still takes the invitation's role.
+- **Behaviour change.** The workspace create body (`POST /api/workspaces`, the `workspace.workspaces.create` action and its assistant tool schema) no longer declares `ownerUserId`, which the server always ignored (the caller is the owner): a caller that sends it is refused with 400 instead of getting a workspace of its own.
+- The invites list, invite create and revoke outputs and the assistant's invitation answer accept `expiresAt: null`, an invitation without an expiry, as the invites table and the lists do; such an invitation failed the whole list's output validation.
+- The workspace action context contributor refuses, with a TypeError, a context that carries a workspace without its membership or permissions when the action's input names another workspace: it filled in the other workspace's membership and permissions, which would have authorized work scoped to the context's workspace.
+- New migration `workspaces_core_invites_by_email` adds `ix_workspace_invites_email_status` on `workspace_invites (email, status)` on every dialect, so a person's pending invitations, read by their address on every bootstrap, are read through an index instead of scanning every invitation ever sent. Run `npm run db:migrate` after updating.
+- `listActiveWorkspaceIdsByUserIdsAmong` reads all the named workspaces' memberships in one query per 1,000 users (the memberships' `workspaces` filter) instead of one query per workspace, and `findPersonalByOwnerUserId` reads the owner's first personal workspace as one row ordered by id instead of reading them all and sorting them in code. The answers are unchanged.
+- The package metadata's route list names `GET` and `PATCH /api/w/:workspaceSlug` and `DELETE /api/w/:workspaceSlug/members/:memberUserId`, which the feature registers, and `featureRuntime.test.js` checks it against the routes the feature registers.
 - Since 0.2.133, `workspace.invitation.resolve` answered `email: ""` to everyone, the invited account signed in with that address included: its route was public, so no caller was ever signed in, and the invite page offered the invited person Join as for their own invitation. The route is now `auth: "optional"`, so the invited account signed in reads its full `email`, and anyone else still gets `""` beside `maskedEmail`. `featureRuntime.test.js` checks the route's policy.
 - **Security.** Resolving an invitation by its token (`workspace.invitation.resolve`) answers the invited address in full only to a caller signed in with that address, who knows it already. Anyone else holding the token, signed out or signed in with another address, gets `email: ""` beside `maskedEmail`. Before, a forwarded or leaked link named the full address to whoever opened it. The auth provider's own lookup (`resolveInviteContextForAuth`) still reads the full address. `workspacePendingInvitationsService.test.js` proves it.
 - **Behaviour change.** Creating a workspace with a `slug` the caller names (`POST /api/workspaces`, `createWorkspaceForAuthenticatedUser`) refuses a taken one, a deleted workspace's included, with 409 `workspaces.workspace.slugTaken` (`params: { slug }`, "The workspace address {slug} is taken.") and creates nothing, as it does when another create takes it meanwhile. It gave the workspace the first free numbered slug (`<slug>-2`) instead, so someone who chose an address could silently get another one for good. A slug JSKIT makes itself, from the workspace's name or the user, still moves to the first free numbered one.
@@ -90,13 +100,24 @@
 - Tests that call `createWorkspacesRuntime({ ..., users })` own the four tables, `runtime.own("workspaces.core", [workspaceResource, workspaceMembershipsResource, workspaceInvitesResource, workspaceSettingsResource])` on a `createTestResourceRuntime` of `@jskit-ai/resource-runtime/test`, and pass the handles as `resources`, with `userProfiles`, `userSettings` and the `workspaces` and `memberships` of `createWorkspaceRecords(resources)`. Tests that called `installWorkspaceResources(api)` own the tables the same way.
 - `repository.withTransaction(async (trx) => …)` with `{ trx }` passed inside becomes `repository.withTransaction(options, async (txOptions) => …)` with `txOptions` passed inside.
 
-### New codes (21)
+### New codes (32)
+
+Codes this package sends that 0.2.0 did not, each with its English in `locales/en.json` under `jskit.<code>`.
 
 <details><summary>Code list</summary>
 
+- `workspaces.workspace.slugTaken`
 - `workspaces.workspace.avatarUrlInvalid`
+- `workspaces.member.userIdRequired`
+- `workspaces.member.newOwnerNotActive`
+- `workspaces.member.cursorInvalid`
+- `workspaces.invite.idRequired`
+- `workspaces.invite.addressUnconfirmed`
+- `workspaces.invite.simulated`
 - `workspaces.invite.decisionRequired`
 - `workspaces.invite.decisionInvalid`
+- `workspaces.invite.acceptAsInvalid`
+- `workspaces.invite.differentEmailUnconfirmed`
 - `workspaces.settings.lightPrimaryColor.required`
 - `workspaces.settings.lightPrimaryColor.invalid`
 - `workspaces.settings.lightSecondaryColor.required`
@@ -115,22 +136,45 @@
 - `workspaces.settings.darkSurfaceVariantColor.invalid`
 - `workspaces.settings.invitesEnabled.required`
 - `workspaces.settings.invitesEnabled.invalid`
+- `workspaces.settings.invitesRequireSameEmail.invalid`
+- `workspaces.owner.deletionRefused`
 
 </details>
 
-### New message keys (33)
+### Removed codes (3)
+
+Codes 0.2.0 sent that this package no longer sends, and whose keys left `locales/en.json`.
+
+<details><summary>Code list</summary>
+
+- `workspaces.workspace.slugUnavailable`
+- `workspaces.workspace.nameRequired`
+- `workspaces.workspace.accessDenied`
+
+</details>
+
+### New message keys (42)
+
+Keys in `locales/en.json` that 0.2.0 did not have.
 
 <details><summary>Key list</summary>
 
+- `jskit.workspaces.workspace.slugTaken`
 - `jskit.workspaces.workspace.avatarUrlInvalid`
+- `jskit.workspaces.member.userIdRequired`
+- `jskit.workspaces.member.newOwnerNotActive`
+- `jskit.workspaces.member.cursorInvalid`
+- `jskit.workspaces.invite.idRequired`
+- `jskit.workspaces.invite.addressUnconfirmed`
+- `jskit.workspaces.invite.simulated`
 - `jskit.workspaces.invite.decisionRequired`
 - `jskit.workspaces.invite.decisionInvalid`
+- `jskit.workspaces.invite.acceptAsInvalid`
+- `jskit.workspaces.invite.differentEmailUnconfirmed`
+- `jskit.workspaces.inviteAcceptedEmail.subject`
+- `jskit.workspaces.inviteAcceptedEmail.body`
+- `jskit.workspaces.inviteAcceptedEmail.review`
 - `jskit.workspaces.feedback.validationFailed`
-- `jskit.workspaces.feedback.fixInvalidValues`
-- `jskit.workspaces.feedback.recordSaved`
-- `jskit.workspaces.feedback.recordSaveFailed`
-- `jskit.workspaces.feedback.recordDeleted`
-- `jskit.workspaces.feedback.recordDeleteFailed`
 - `jskit.workspaces.feedback.workspaceInvalid`
 - `jskit.workspaces.feedback.workspaceUpdated`
 - `jskit.workspaces.feedback.workspaceUpdateFailed`
@@ -155,6 +199,20 @@
 - `jskit.workspaces.settings.darkSurfaceVariantColor.invalid`
 - `jskit.workspaces.settings.invitesEnabled.required`
 - `jskit.workspaces.settings.invitesEnabled.invalid`
+- `jskit.workspaces.settings.invitesRequireSameEmail.invalid`
+- `jskit.workspaces.owner.deletionRefused`
+
+</details>
+
+### Removed message keys (3)
+
+Keys 0.2.0's `locales/en.json` had that this version's does not.
+
+<details><summary>Key list</summary>
+
+- `jskit.workspaces.workspace.slugUnavailable`
+- `jskit.workspaces.workspace.nameRequired`
+- `jskit.workspaces.workspace.accessDenied`
 
 </details>
 

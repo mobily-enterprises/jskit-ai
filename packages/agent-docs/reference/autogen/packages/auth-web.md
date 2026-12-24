@@ -95,7 +95,6 @@ Exports
 Local functions
 - `readWindowSearchParam(name = "")`
 - `resolveInitialMode()`
-- `landingPath(placementContext, fallbackReturnTo)`
 
 ### `src/client/composables/loginView/useLoginViewValidation.js`
 Exports
@@ -124,7 +123,7 @@ Local functions
 
 ### `src/client/composables/useEmailChangeView.js`
 Exports
-- `useEmailChangeView()`
+- `useEmailChangeView({ fallbackReturnTo = "" } = {})`
 
 ### `src/client/composables/useLoginView.js`
 Exports
@@ -182,6 +181,10 @@ Exports
 - `namesAuthFields(icons)`
 - `resolveAuthFieldIcons(icons)`
 
+### `src/client/lib/landingPath.js`
+Exports
+- `landingPath(placementContext, fallbackReturnTo)`
+
 ### `src/client/lib/personInitials.js`
 Exports
 - `personInitials(name)`
@@ -201,10 +204,6 @@ Exports
 ### `src/client/lib/returnToPath.js`
 Exports
 - `normalizeAuthReturnToPath(value, fallback = "/", { allowedOrigins = [] } = {})`
-
-### `src/client/lib/surfaceLinkTarget.js`
-Exports
-- `resolveSurfaceLinkTarget({ context = null, surface = "", explicitTo = "", scopedSuffix = "", unscopedSuffix = "" } = {})`
 
 ### `src/client/native/secureStore.js`
 Exports
@@ -451,7 +450,10 @@ Local functions
 ### `src/server/authRateLimits.js`
 Exports
 - `DEFAULT_AUTH_RATE_LIMITS`
+- `formRouteRateLimitConfig(fastify, { name, route, rateLimit })`
 - `resolveAuthRateLimits(config)`
+Local functions
+- `assertRouteRateLimit(name, limit)`
 
 ### `src/server/authWeb.js`
 Exports
@@ -469,6 +471,10 @@ Exports
 Exports
 - `AuthController`
 - `AUTH_ACTION_IDS`
+
+### `src/server/loopbackHostname.js`
+Exports
+- `isLoopbackHostname(hostname)`
 
 ### `src/server/managedPreviewIdentity.js`
 Exports
@@ -498,7 +504,7 @@ Local functions
 
 ### `src/server/routes/appleRoutes.js`
 Exports
-- `registerAppleRoutes(fastify, { service })`
+- `registerAppleRoutes(fastify, { service, rateLimits = {} })`
 
 ### `src/server/routes/authRoutes.js`
 Exports
@@ -644,6 +650,10 @@ Exports
 - None
 
 ### `patterns/auth-surface/example/src/views/auth/SignOutView.vue`
+Exports
+- None
+
+### `patterns/own-design-sign-in/example/src/components/AppBrand.vue`
 Exports
 - None
 

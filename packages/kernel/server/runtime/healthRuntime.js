@@ -16,9 +16,11 @@ function createHealthRuntime({ logger, timeoutMs = DEFAULT_HEALTH_CHECK_TIMEOUT_
   /** @type {Map<string, () => unknown>} */
   const checks = new Map();
   /**
-   * The checks running now: requests that arrive while a check runs share its result, so a health
-   * route that anyone can call never runs more than one of each check at a time.
-   * @type {Map<string, Promise<boolean>>}
+   * The checks running now, until the check itself settles: requests that arrive while a check runs
+   * share its result, so a health route that anyone can call never runs more than one of each check
+   * at a time. A check that timed out stays here while it still runs, and calls meanwhile fail at
+   * once without starting another run (a hung database query is not joined by one more per call).
+   * @type {Map<string, { result: Promise<boolean>, timedOut: boolean }>}
    */
   const running = new Map();
 
@@ -42,17 +44,19 @@ function createHealthRuntime({ logger, timeoutMs = DEFAULT_HEALTH_CHECK_TIMEOUT_
 
   /**
    * @param {string} id
-   * @param {() => unknown} check
+   * @param {Promise<unknown>} attempt The check's own run.
+   * @param {{ timedOut: boolean }} entry
    */
-  async function runCheck(id, check) {
+  async function runCheck(id, attempt, entry) {
     let timer;
     /** @type {Promise<boolean>} */
     const timedOut = new Promise((resolve) => {
       timer = setTimeout(() => resolve(false), timeoutMs);
     });
     try {
-      const passed = await Promise.race([Promise.resolve().then(check).then(() => true), timedOut]);
+      const passed = await Promise.race([attempt.then(() => true), timedOut]);
       if (!passed) {
+        entry.timedOut = true;
         logger.warn({ healthCheck: id, timeoutMs }, "Health check timed out.");
       }
       return passed;
@@ -69,12 +73,24 @@ function createHealthRuntime({ logger, timeoutMs = DEFAULT_HEALTH_CHECK_TIMEOUT_
    * @param {() => unknown} check
    */
   function runShared(id, check) {
-    let run = running.get(id);
-    if (!run) {
-      run = runCheck(id, check).finally(() => running.delete(id));
-      running.set(id, run);
+    const current = running.get(id);
+    if (current) {
+      if (current.timedOut) {
+        logger.warn({ healthCheck: id, timeoutMs }, "Health check is still running.");
+      }
+      return current.result;
     }
-    return run;
+    const entry = { result: Promise.resolve(false), timedOut: false };
+    const attempt = Promise.resolve().then(check);
+    const settled = () => {
+      if (running.get(id) === entry) {
+        running.delete(id);
+      }
+    };
+    attempt.then(settled, settled);
+    entry.result = runCheck(id, attempt, entry);
+    running.set(id, entry);
+    return entry.result;
   }
 
   /**

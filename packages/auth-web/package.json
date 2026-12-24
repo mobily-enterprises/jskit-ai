@@ -114,7 +114,7 @@
           },
           {
             "subpath": "./server",
-            "summary": "Exports auth web server providers, controller/service classes, route builders, and HTTP schema modules."
+            "summary": "The server entrypoints under ./server/...: AuthWebFeature, which registers the auth routes, its controller, service and route builder (routes/authRoutes)."
           },
           {
             "subpath": "./test/playwright",
@@ -139,6 +139,11 @@
       },
       "server": {
         "routes": [
+          {
+            "method": "POST",
+            "path": "/api/dev-auth/login-as",
+            "summary": "Dev-only: create a local session for an existing user, when AUTH_DEV_BYPASS_ENABLED is on in development or test"
+          },
           {
             "method": "POST",
             "path": "/api/email-change",
@@ -175,6 +180,16 @@
             "summary": "Log out and clear session cookies"
           },
           {
+            "method": "POST",
+            "path": "/api/oauth/apple/callback",
+            "summary": "Sign in with Apple's form_post callback: carries its fields on to the sign-in page"
+          },
+          {
+            "method": "POST",
+            "path": "/api/oauth/apple/notifications",
+            "summary": "Sign in with Apple's server-to-server notifications"
+          },
+          {
             "method": "GET",
             "path": "/api/oauth/:provider/start",
             "summary": "Start OAuth login with configured provider"
@@ -203,6 +218,26 @@
             "method": "POST",
             "path": "/api/register",
             "summary": "Register a new user"
+          },
+          {
+            "method": "POST",
+            "path": "/api/register/confirm",
+            "summary": "Confirm a registration's email with its link and password, or its emailed code from the browser that registered"
+          },
+          {
+            "method": "POST",
+            "path": "/api/register/confirmation/inspect",
+            "summary": "Read which email a registration's confirmation link confirms, and whether it still can"
+          },
+          {
+            "method": "POST",
+            "path": "/api/register/confirmation/resend",
+            "summary": "Resend sign-up email confirmation"
+          },
+          {
+            "method": "POST",
+            "path": "/api/register/confirmation/status",
+            "summary": "Read whether the registration this browser made was confirmed"
           },
           {
             "method": "DELETE",
@@ -238,6 +273,46 @@
             "method": "GET",
             "path": "/api/session",
             "summary": "Get current session status and CSRF token"
+          },
+          {
+            "method": "POST",
+            "path": "/api/session/app/native-nonce",
+            "summary": "A nonce for one sign-in from the phone's own Apple or Google sheet"
+          },
+          {
+            "method": "POST",
+            "path": "/api/session/app/native-sign-in",
+            "summary": "Sign an app in with the identity token from the phone's own Apple or Google sheet"
+          },
+          {
+            "method": "POST",
+            "path": "/api/session/app/refresh",
+            "summary": "Give an app new tokens for its refresh token, which rotates"
+          },
+          {
+            "method": "POST",
+            "path": "/api/session/app/revoke",
+            "summary": "End an app's session (sign-out)"
+          },
+          {
+            "method": "GET",
+            "path": "/api/session/frame",
+            "summary": "Start a frame's own session from a signed link, then go on to its page"
+          },
+          {
+            "method": "POST",
+            "path": "/api/session/link",
+            "summary": "A link that opens one server path as this session for a few minutes"
+          },
+          {
+            "method": "POST",
+            "path": "/api/session/links",
+            "summary": "Links that each open one server path as this session for a few minutes"
+          },
+          {
+            "method": "POST",
+            "path": "/api/session/ticket",
+            "summary": "A ticket for one EventSource or WebSocket, signed in as this request"
           }
         ]
       },

@@ -67,6 +67,7 @@ test("Members and Invitations response validation preserves labels and saved rol
   let savedRole = "worker";
   const service = createMembersService({
     workspaceInvitationsEnabled: true,
+    workspaceSettingsRepository: { async findInvitesEnabled() { return true; } },
     i18n: createWorkspacesServerI18n(),
     roleCatalog: catalog,
     inviteExpiresInMs: 60_000,
@@ -138,7 +139,10 @@ test("pending and resolved invitation responses derive labels while acceptance s
       async withTransaction(options, work) { return work({ ...options, trx: {} }); },
       async markAcceptedById() {}
     },
-    workspaceMembershipsRepository: { async upsertMembership(_workspaceId, _userId, patch) { membership = patch; } },
+    workspaceMembershipsRepository: {
+      async lockByWorkspaceIdAndUserId() { return null; },
+      async upsertMembership(_workspaceId, _userId, patch) { membership = patch; }
+    },
     workspacesRepository: { async findById(workspaceId) { return { id: workspaceId, slug: "acme", name: "Acme", ownerUserId: "1" }; } },
     workspaceSettingsRepository: { async findInvitesRequireSameEmail() { return true; } },
     invitationsAnyAccount: false,

@@ -173,7 +173,9 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
           <p class="text-body-medium on-surface-variant mb-0">{{ t("jskit.users.accountSettings.noSections") }}</p>
         </template>
         <template v-else>
-          <v-progress-linear v-if="runtime.refreshingSettings.value" indeterminate class="mb-4" />
+          <!-- The settings are read again on focus and live updates while the person works: the bar lies over the top of
+          the page rather than above it, so nothing under it moves when it shows or goes. -->
+          <v-progress-linear :active="runtime.refreshingSettings.value" indeterminate absolute location="top" />
           <ShellListDetail :detail-open="detailOpen" in-place>
             <template #list>
               <AccountSettingsHeader
@@ -268,6 +270,7 @@ onBeforeUnmount(() => window.removeEventListener("beforeunload", warnBeforeUnloa
 
 /* The list starts at the page's margin, under the bar's Up arrow: no padding of its own. */
 .settings-panel__body {
+  position: relative;
   padding: 0;
 }
 

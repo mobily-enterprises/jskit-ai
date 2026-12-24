@@ -142,6 +142,15 @@ export async function runClaudeRenewalTurn(conversation, {
  */
 
 /**
+ * A session's saved conversations, as a store lists them for a close or a reconciliation.
+ * @typedef {object} ClaudeSessionConversations
+ * @property {Record<string, any>} context The context their records are read in.
+ * @property {string[]} ids
+ * @property {Record<string, string | null>} [records] Each listed conversation's saved record, read in the same query.
+ *   Without it, each record is read with `read`.
+ */
+
+/**
  * Where an owner keeps its conversations' records. A runtime binding's store
  * supplies releaseExecution; a store that retains entries supplies the rest.
  * @typedef {object} ClaudeConversationStore
@@ -151,7 +160,7 @@ export async function runClaudeRenewalTurn(conversation, {
  * @property {(context: Record<string, any>, conversationId: string) => unknown} [select]
  * @property {(context: Record<string, any>, messageId: string) => Promise<boolean>} [hasMessage]
  * @property {(entry: ClaudeConversationEntry) => Promise<unknown>} [remove]
- * @property {(context: Record<string, any>) => Record<string, any> | Promise<Record<string, any>>} [readSessionConversations]
+ * @property {(context: Record<string, any>) => ClaudeSessionConversations | Promise<ClaudeSessionConversations>} [readSessionConversations]
  * @property {(entry: ClaudeConversationEntry) => string} [projectContextRoot]
  * @property {(entry: ClaudeConversationEntry) => string} [modelProviderId]
  */

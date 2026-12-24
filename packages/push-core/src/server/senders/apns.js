@@ -1,6 +1,6 @@
-import { connect } from "node:http2";
+import { connect, constants } from "node:http2";
 import { sign } from "node:crypto";
-import { GONE, SENT, failed, throttled } from "./outcomes.js";
+import { GONE, SEND_TIMEOUT_MS, SENT, failed, failedAfterTimeout, throttled } from "./outcomes.js";
 
 const HOSTS = Object.freeze({
   production: "https://api.push.apple.com",
@@ -12,10 +12,12 @@ const TOKEN_LIFETIME_MS = 50 * 60 * 1000;
 const GONE_REASONS = Object.freeze(["BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered"]);
 
 /**
- * Sends over HTTP/2, one session per host kept open between sends.
+ * Sends over HTTP/2, one session per host kept open between sends. A request with no full answer within `timeoutMs`
+ * is cancelled and rejects with an error named TimeoutError.
+ * @param {{ timeoutMs?: number }} [options]
  * @returns {{ request: (origin: string, headers: Record<string, string>, body: string) => Promise<{ status: number, headers: Record<string, string>, body: string }>, close: () => void }}
  */
-function createHttp2Transport() {
+function createHttp2Transport({ timeoutMs = SEND_TIMEOUT_MS } = {}) {
   const sessions = new Map();
 
   function sessionFor(origin) {
@@ -42,8 +44,18 @@ function createHttp2Transport() {
       stream.on("data", (chunk) => {
         text += chunk;
       });
-      stream.on("end", () => resolve({ status, headers: answerHeaders, body: text }));
-      stream.on("error", reject);
+      const timer = setTimeout(() => {
+        stream.close(constants.NGHTTP2_CANCEL);
+        reject(Object.assign(new Error(`APNs did not answer within ${timeoutMs} ms`), { name: "TimeoutError" }));
+      }, timeoutMs);
+      stream.on("end", () => {
+        clearTimeout(timer);
+        resolve({ status, headers: answerHeaders, body: text });
+      });
+      stream.on("error", (error) => {
+        clearTimeout(timer);
+        reject(error);
+      });
       stream.end(body);
     });
   }
@@ -63,8 +75,9 @@ function createHttp2Transport() {
  * @param {{ key: string, keyId: string, teamId: string, topic: string }} options.credentials
  * @param {ReturnType<typeof createHttp2Transport>} options.transport
  * @param {() => number} options.now
+ * @param {number} [options.timeoutMs] The transport's time limit, named in the reason a timed-out send fails with.
  */
-function createApnsSender({ credentials, transport, now }) {
+function createApnsSender({ credentials, transport, now, timeoutMs = SEND_TIMEOUT_MS }) {
   let providerToken = null;
 
   function bearer() {
@@ -81,7 +94,11 @@ function createApnsSender({ credentials, transport, now }) {
    * @param {{ token: string, appId: string | null, environment: string | null }} device
    * @param {import("../types.js").PushMessage} message
    */
-  async function send(device, message) {
+  function send(device, message) {
+    return failedAfterTimeout("APNs", timeoutMs, () => sendAlert(device, message));
+  }
+
+  async function sendAlert(device, message) {
     const answer = await transport.request(HOSTS[device.environment === "sandbox" ? "sandbox" : "production"], {
       ":method": "POST",
       ":path": `/3/device/${encodeURIComponent(device.token)}`,
@@ -94,7 +111,8 @@ function createApnsSender({ credentials, transport, now }) {
     if (answer.status === 200) return SENT;
     const reason = readReason(answer.body);
     if (answer.status === 410 || GONE_REASONS.includes(reason)) return GONE;
-    if (answer.status === 429) return throttled(answer.headers["retry-after"], now());
+    // 503 is Apple's ServiceUnavailable or Shutdown: the service, not the device, so it waits as a 429 does.
+    if (answer.status === 429 || answer.status === 503) return throttled(answer.headers["retry-after"], now());
     if (reason === "ExpiredProviderToken") providerToken = null;
     return failed(`APNs answered ${answer.status}${reason ? ` ${reason}` : ""}`);
   }
@@ -105,7 +123,11 @@ function createApnsSender({ credentials, transport, now }) {
    * @param {{ token: string, environment: string }} activity
    * @param {{ event: "update" | "end", data: Record<string, unknown>, alert?: { title: string, body: string }, staleAt?: number, dismissAt?: number }} change
    */
-  async function sendLiveActivity(activity, change) {
+  function sendLiveActivity(activity, change) {
+    return failedAfterTimeout("APNs", timeoutMs, () => sendActivityChange(activity, change));
+  }
+
+  async function sendActivityChange(activity, change) {
     const seconds = (value) => Math.floor(value / 1000);
     const answer = await transport.request(HOSTS[activity.environment === "sandbox" ? "sandbox" : "production"], {
       ":method": "POST",
@@ -127,7 +149,8 @@ function createApnsSender({ credentials, transport, now }) {
     if (answer.status === 200) return SENT;
     const reason = readReason(answer.body);
     if (answer.status === 410 || GONE_REASONS.includes(reason)) return GONE;
-    if (answer.status === 429) return throttled(answer.headers["retry-after"], now());
+    // 503 is Apple's ServiceUnavailable or Shutdown: the service, not the device, so it waits as a 429 does.
+    if (answer.status === 429 || answer.status === 503) return throttled(answer.headers["retry-after"], now());
     if (reason === "ExpiredProviderToken") providerToken = null;
     return failed(`APNs answered ${answer.status}${reason ? ` ${reason}` : ""}`);
   }

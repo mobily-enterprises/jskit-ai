@@ -38,9 +38,9 @@ export function createConversationTranscript({ storage, clock = currentDate, app
     if (typeof presentation !== "boolean") throw new TypeError("Transcript presentation requires an explicit boolean.");
     if (!["turns", "messages"].includes(pageUnit)) throw new TypeError("Transcript pageUnit must be turns or messages.");
     return storage.read(scope, async (transaction) => {
-      // A message page and a presentation page count only the turns they can show.
-      const shown = presentation || pageUnit === "messages" ? await shownTurns(transaction, presentation) : null;
-      const ids = shown ? shown.facts.map(fact => fact.turnId) : await transaction.listTurnIds();
+      // Every page counts and cuts only the turns it can show, so a turn without messages never shortens a page.
+      const shown = await shownTurns(transaction, presentation);
+      const ids = shown.facts.map(fact => fact.turnId);
       const before = normalizeNullableText(beforeTurnId);
       const requestedLimit = Number.parseInt(String(limit || ""), 10);
       const pageLimit = Number.isFinite(requestedLimit) && requestedLimit > 0 ? Math.min(requestedLimit, 100) : 0;
@@ -57,8 +57,7 @@ export function createConversationTranscript({ storage, clock = currentDate, app
         const start = pageLimit ? Math.max(0, end - pageLimit) : 0;
         const selected = ids.slice(start, end);
         page = {
-          conversationLog: shown ? await shown.read(selected)
-            : (await Promise.all(selected.map(id => transaction.readTurn(id)))).filter(hasMessages),
+          conversationLog: await shown.read(selected),
           hasMoreBefore: start > 0,
           nextBeforeTurnId: start > 0 ? ids[start] : ""
         };
@@ -134,6 +133,25 @@ export function createConversationTranscript({ storage, clock = currentDate, app
     });
   }
 
+  // The turn whose reply (its first assistant message) has this ID.
+  async function findAssistantTurn(scope, messageId) {
+    const id = normalizeNullableText(messageId);
+    if (!id) return null;
+    return storage.read(scope, async (transaction) => {
+      const answered = turn => hasMessages(turn) && turn.assistant?.messageId === id ? turn : null;
+      // readable-check: allow method-probe - optional operation: a storage transaction may find a message's turn directly
+      if (typeof transaction.findMessageTurnId === "function") {
+        const turnId = await transaction.findMessageTurnId(id);
+        return turnId ? answered(await transaction.readTurn(turnId)) : null;
+      }
+      for (const turnId of await transaction.listTurnIds()) {
+        const turn = answered(await transaction.readTurn(turnId));
+        if (turn) return turn;
+      }
+      return null;
+    });
+  }
+
   const conversationMessageIdExists = (scope, messageId) => storage.read(scope, (transaction) => transaction.hasMessage(normalizeNullableText(messageId)));
 
   const writeConversationUserMessage = (scope, input) => append(scope, "user", input);
@@ -159,6 +177,7 @@ export function createConversationTranscript({ storage, clock = currentDate, app
   return Object.freeze({
     readConversationLog,
     findSubmittedTurn,
+    findAssistantTurn,
     readConversationLogPage,
     conversationMessageIdExists,
     writeConversationUserMessage,

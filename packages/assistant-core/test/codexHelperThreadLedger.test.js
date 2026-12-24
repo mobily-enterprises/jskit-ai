@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -479,5 +479,135 @@ test("helper ownership ledger bounds record inventory before parsing it", async 
     assert.equal(listed.records.length, 0);
     assert.equal(listed.failures.length, 1);
     assert.match(listed.failures[0].error, /exceeds 1024 records/u);
+  });
+});
+
+// A lifecycle over the real ledger whose project ledgers count their whole-ledger reads.
+function countingLifecycle(providerOwner = { providers: new Map() }) {
+  const ledgerOwner = createCodexHelperThreadLedgerOwner({
+    executionProfile: (value) => structuredClone(value),
+    errorPrefix: "vibe64_codex_helper_"
+  });
+  const counted = { readAll: 0 };
+  const lifecycle = createCodexHelperThreadLifecycle({
+    providerOwner,
+    ledgerOwner: { ...ledgerOwner, createCodexHelperThreadLedger(options) {
+      const ledger = ledgerOwner.createCodexHelperThreadLedger(options);
+      return { ...ledger, async readAll() { counted.readAll += 1; return ledger.readAll(); } };
+    } },
+    applicationName: "Vibe64",
+    errorPrefix: "vibe64_"
+  });
+  return { counted, lifecycle };
+}
+
+test("an ordinary conversation refuses a thread its project's helper ledger owns", async () => {
+  await withLedger(async ({ ledger, root }) => {
+    await ledger.write(ownershipRecord(root));
+    const { lifecycle } = countingLifecycle();
+    await assert.rejects(lifecycle.assertOrdinaryThreadAvailable(root, "thread-1"),
+      { code: "vibe64_codex_helper_thread_unavailable" });
+    await lifecycle.assertOrdinaryThreadAvailable(root, "ordinary-thread");
+  });
+});
+
+test("an ordinary conversation is refused while its project's helper ledger cannot be read in full", async () => {
+  await withLedger(async ({ ledger, root }) => {
+    await ledger.write(ownershipRecord(root));
+    // A record file that is not JSON could be the helper record of the thread asked for.
+    await writeFile(path.join(ledger.root, `${"f".repeat(64)}.json`), "not-json");
+    const { lifecycle } = countingLifecycle();
+    await assert.rejects(lifecycle.assertOrdinaryThreadAvailable(root, "ordinary-thread"), (error) => {
+      assert.equal(error.code, "vibe64_codex_helper_ownership_blocked");
+      assert.equal(error.details.failed.length, 1);
+      return true;
+    });
+  });
+});
+
+test("repeated ordinary conversation requests read an unchanged helper ledger once, and see a later helper record", async () => {
+  await withLedger(async ({ ledger, root }) => {
+    for (let index = 0; index < 40; index += 1) {
+      await ledger.write(ownershipRecord(root, { threadId: `helper-${index}` }));
+    }
+    // The ledger last changed a minute ago.
+    const settled = new Date(Date.now() - 60_000);
+    await utimes(ledger.root, settled, settled);
+    const { counted, lifecycle } = countingLifecycle();
+    for (let request = 0; request < 10; request += 1) {
+      await lifecycle.assertOrdinaryThreadAvailable(root, `ordinary-${request}`);
+    }
+    await assert.rejects(lifecycle.assertOrdinaryThreadAvailable(root, "helper-7"),
+      { code: "vibe64_codex_helper_thread_unavailable" });
+    assert.equal(counted.readAll, 1, `11 requests read the whole ledger ${counted.readAll} times`);
+
+    // A helper record written since, here or by another server, is seen at once.
+    await ledger.write(ownershipRecord(root, { threadId: "helper-new" }));
+    await assert.rejects(lifecycle.assertOrdinaryThreadAvailable(root, "helper-new"),
+      { code: "vibe64_codex_helper_thread_unavailable" });
+  });
+});
+
+test("restoring a project's helper threads reads the whole ledger once, not once per record", async () => {
+  await withLedger(async ({ ledger, root }) => {
+    const providerKey = "codex-helper:provider-key";
+    const fingerprint = `sha256:${crypto.createHash("sha256").update(providerKey).digest("hex")}`;
+    const records = [];
+    for (let index = 0; index < 30; index += 1) {
+      const record = ownershipRecord(root, { threadId: `helper-${index}` });
+      records.push(await ledger.write({ ...record,
+        identity: { ...record.identity, providerKeyFingerprint: fingerprint } }));
+    }
+    await mkdir(records[0].identity.runtime.runtimeDir, { recursive: true });
+    const provider = {
+      async currentRuntimeInfo() { return records[0].identity.runtime; },
+      currentServerInfo() { return records[0].identity.server; },
+      async ensureAvailable() {}
+    };
+    const { counted, lifecycle } = countingLifecycle({
+      providers: new Map([[providerKey, provider]]),
+      async acquireRuntime({ operation }) { return operation(); }
+    });
+
+    const restored = await lifecycle.restoreThreads(root, {
+      async prepareRecord(_record, recordLedger) {
+        return { ledger: recordLedger, prepareProvider: async () => ({ providerKey, providerOptions: {} }) };
+      },
+      async publish() {}
+    });
+
+    assert.deepEqual(restored.failed, []);
+    assert.equal(restored.recordCount, 30);
+    assert.equal(lifecycle.records({ provider }).length, 30, "every record was restored");
+    assert.equal(counted.readAll, 1, `restoring 30 records read the whole ledger ${counted.readAll} times`);
+  });
+});
+
+test("restoring a helper thread is refused when its own record cannot be read again", async () => {
+  await withLedger(async ({ ledger, root }) => {
+    const providerKey = "codex-helper:provider-key";
+    const fingerprint = `sha256:${crypto.createHash("sha256").update(providerKey).digest("hex")}`;
+    const base = ownershipRecord(root);
+    const record = await ledger.write({ ...base, identity: { ...base.identity, providerKeyFingerprint: fingerprint } });
+    await mkdir(record.identity.runtime.runtimeDir, { recursive: true });
+    const recordPath = path.join(ledger.root, `${codexHelperThreadRecordId(record)}.json`);
+    const provider = {
+      async currentRuntimeInfo() { return record.identity.runtime; },
+      currentServerInfo() { return record.identity.server; },
+      // The record becomes unreadable after it was listed.
+      async ensureAvailable() { await writeFile(recordPath, "not-json"); }
+    };
+    const { lifecycle } = countingLifecycle({
+      providers: new Map([[providerKey, provider]]),
+      async acquireRuntime({ operation }) { return operation(); }
+    });
+    const restored = await lifecycle.restoreThreads(root, {
+      async prepareRecord(_record, recordLedger) {
+        return { ledger: recordLedger, prepareProvider: async () => ({ providerKey, providerOptions: {} }) };
+      },
+      async publish() {}
+    });
+    assert.deepEqual(restored.failed.map((failure) => failure.code), ["vibe64_codex_helper_ownership_blocked"]);
+    assert.equal(lifecycle.records({ provider }).length, 0);
   });
 });

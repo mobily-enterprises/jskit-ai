@@ -127,7 +127,7 @@ Exports
 
 ### `src/client/composables/useDeleteAccount.js`
 Exports
-- `useDeleteAccount({ request, reauthorizeNatively, forgetAppCredentials, leave, report })`
+- `useDeleteAccount({ request, reauthorizeNatively, forgetAppCredentials, leave, report, refused })`
 
 ### `src/client/i18n.js`
 Exports

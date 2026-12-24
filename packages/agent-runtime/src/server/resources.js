@@ -88,7 +88,8 @@ const COMMAND_FIELDS = Object.freeze({
   status: TEXT,
   exit_code: Object.freeze({ type: "integer", nullable: true }),
   output: TEXT,
-  truncated: Object.freeze({ type: "boolean" }),
+  // Searched: the cut outputs a server brings in before a command (commandsRepository.recentCut).
+  truncated: Object.freeze({ type: "boolean", search: true }),
   server: TEXT,
   heartbeat_at: TIME,
   started_at: TIME,

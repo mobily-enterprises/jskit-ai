@@ -27,6 +27,7 @@ export { firebaseCloudMessagingDefinition } from "./firebase-cloud-messaging.js"
 import { dbtSemanticLayerDefinition } from "./dbt-semantic-layer.js";
 export { dbtSemanticLayerDefinition } from "./dbt-semantic-layer.js";
 import { microsoftFabricDefinition } from "./microsoft-fabric.js";
+export { microsoftFabricDefinition } from "./microsoft-fabric.js";
 import { databricksDefinition } from "./databricks.js";
 export { databricksDefinition } from "./databricks.js";
 import { lightspeedDefinition } from "./lightspeed.js";
@@ -68,6 +69,7 @@ export * from "./canva.js";
 import { atlassianDefinition } from "./atlassian.js";
 export * from "./atlassian.js";
 import { amplitudeDefinition } from "./amplitude.js";
+export { amplitudeDefinition } from "./amplitude.js";
 import { wordpressComDefinition } from "./wordpress-com.js";
 import { n8nDefinition, sanityDefinition } from "./mcp.js";
 import { inngestDefinition } from "./inngest.js";

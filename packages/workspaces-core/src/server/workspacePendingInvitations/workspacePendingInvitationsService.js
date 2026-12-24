@@ -4,6 +4,7 @@ import { returnJsonApiData } from "@jskit-ai/http-runtime/shared";
 import { resolveActor } from "@jskit-ai/kernel/server/actions/actionContributorHelpers";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { normalizeLowerText, normalizeRecordId, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
+import { OWNER_ROLE_ID } from "../../shared/roles.js";
 
 const ADDRESS_UNCONFIRMED_MESSAGE =
   "Confirm your email address to accept this invitation: your account settings' Security section sends you a confirmation link.";
@@ -385,13 +386,26 @@ function createService({
         return resolved;
       }
       const { resolvedInvite, workspaceId } = resolved;
+      const workspace = await workspacesRepository.findById(workspaceId, txOptions);
+      // The invitation's role is the role of someone joining: an active member, the owner included, keeps their own,
+      // and a role change stays updateMemberRole's (workspace.members.manage). The membership is locked first, so a
+      // role change or removal at the same time runs before or after the acceptance, never in between.
+      const existing = await workspaceMembershipsRepository.lockByWorkspaceIdAndUserId(
+        workspaceId,
+        resolvedInvite.user.id,
+        txOptions
+      );
+      const isOwner = normalizeRecordId(workspace?.ownerUserId, { fallback: null }) ===
+        normalizeRecordId(resolvedInvite.user.id, { fallback: null });
+      const roleSid = isOwner
+        ? OWNER_ROLE_ID
+        : existing?.status === "active" ? existing.roleSid : resolvedInvite.invite.roleSid;
       await workspaceMembershipsRepository.upsertMembership(
         workspaceId,
         resolvedInvite.user.id,
-        { roleSid: resolvedInvite.invite.roleSid, status: "active", acceptedInviteId: resolvedInvite.invite.id },
+        { roleSid, status: "active", acceptedInviteId: resolvedInvite.invite.id },
         transactionOptions
       );
-      const workspace = await workspacesRepository.findById(workspaceId, txOptions);
       const acceptance = describeAcceptance(resolvedInvite.invite, resolvedInvite.user, workspace);
       // Repository locking options stay internal to this service: the participant gets the transaction's own options.
       await acceptanceParticipant(acceptance, txOptions);

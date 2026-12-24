@@ -580,6 +580,8 @@ export function notSentDeliveryReceipt(messageId) {
 
 export async function inspectPersistentConversationDelivery(options) {
   const { sessionId, input, context, store, operations, prepare, receipts } = options;
+  // The temporary conversation's own transcript, as its sibling operations read it.
+  const scope = options.record ? { sessionId, conversationId: options.record.conversationId } : sessionId;
   let accepted = options.delivered === true;
   const pending = receipts.pending(context);
   if (pending?.messageId === input.messageId && pending.attempted) {
@@ -592,13 +594,13 @@ export async function inspectPersistentConversationDelivery(options) {
     if (result?.notSent) return notSentDeliveryReceipt(input.messageId);
     accepted = result?.delivered === true;
   } else if (!accepted) {
-    const row = await requestTurn(store, sessionId, input.messageId);
+    const row = await requestTurn(store, scope, input.messageId);
     if (row && row.user?.receipt !== false) return { status: "accepted", messageId: input.messageId, turnId: row.turnId, duplicate: true };
     const receipt = await operations.inspectMessageAdmission(sessionId, { messageId: input.messageId }, context).catch(() => null);
     accepted = receipt?.admission === "accepted";
   }
   if (!accepted) return { status: "unknown", messageId: input.messageId };
-  const row = await requestTurn(store, sessionId, input.messageId);
+  const row = await requestTurn(store, scope, input.messageId);
   return { status: "accepted", messageId: input.messageId, ...(row ? { turnId: row.turnId } : {}), duplicate: true };
 }
 

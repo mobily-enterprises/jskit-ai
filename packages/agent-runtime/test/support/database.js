@@ -1,23 +1,24 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import knexLib from "knex";
+import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { agentResources } from "../../src/server/index.js";
 
-// A disposable PostgreSQL schema with only this package's tables, in the test database: run with
-// DB_NAME set to TEST_DB_NAME (and the usual DB_HOST, DB_PORT, DB_USER and DB_PASSWORD).
-const name = process.env.TEST_DB_NAME?.trim();
-// A run whose DB_CLIENT names another database, such as CI's MariaDB run, leaves the PostgreSQL tests to the
-// PostgreSQL run; any other run without the test database fails the data tests.
+// A disposable PostgreSQL schema with only this package's tables, in the test database TEST_DB_NAME
+// (with the usual DB_HOST, DB_PORT, DB_USER and DB_PASSWORD). A data test never skips: a run whose
+// DB_CLIENT names another database, such as CI's MariaDB run, leaves the PostgreSQL tests to the
+// PostgreSQL run (`{ skip: OTHER_DATABASE }`); any other run without TEST_DB_NAME fails them, as
+// testDatabase() calls requireTestDatabase().
 export const OTHER_DATABASE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
   ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
   : false;
-export const DATABASE = OTHER_DATABASE || (name && process.env.DB_NAME === name ? false : "not on the test database (DB_NAME=$TEST_DB_NAME)");
 
 // The goal work each test database's tests left running in the background (createGoals' `background`).
 const backgroundWork = new WeakMap();
 
 export async function testDatabase(context) {
+  requireTestDatabase(process.env);
   const schema = `agent_test_${process.pid}_${Date.now()}`;
   const connection = { host: process.env.DB_HOST, port: Number(process.env.DB_PORT) || 5432, user: process.env.DB_USER, password: process.env.DB_PASSWORD, database: process.env.TEST_DB_NAME };
   const admin = knexLib({ client: "pg", connection });

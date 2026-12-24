@@ -1,7 +1,14 @@
-import { test, expect } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import { expect, test } from "../../../tooling/testUtils/browserTest.mjs";
+
+const TEST_ROOT = fileURLToPath(new URL(".", import.meta.url));
+const options = { tag: "@connectors-web-browser" };
+test.describe.configure({ timeout: 90_000 });
+// One fixture server for the file (the worker's `fixtureApp`), the same app selectTypeahead.browser.test.js serves.
+test.use({ fixtureApp: { fixtureRoot: TEST_ROOT, configFile: "vite.config.js" } });
 
 for (const width of [390, 820, 1440]) {
-  test(`Snowflake setting changes select required scopes without restoring optional choices at ${width}px`, async ({ page }) => {
+  test(`Snowflake setting changes select required scopes without restoring optional choices at ${width}px`, options, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 }); await page.goto("/");
     await page.getByRole("button", { name: "Edit Snowflake", exact: true }).click();
     const role = page.getByRole("textbox", { name: "Role", exact: true });
@@ -32,7 +39,7 @@ for (const width of [390, 820, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
-  test(`Databricks OAuth flow changes keep file fields, permissions and account identity consistent at ${width}px`, async ({ page }) => {
+  test(`Databricks OAuth flow changes keep file fields, permissions and account identity consistent at ${width}px`, options, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
     await page.getByRole("button", { name: "Edit Databricks", exact: true }).click();
@@ -92,7 +99,7 @@ for (const width of [390, 820, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
-  test(`Redshift deployment changes share CLI validation and remove inactive fields at ${width}px`, async ({ page }) => {
+  test(`Redshift deployment changes share CLI validation and remove inactive fields at ${width}px`, options, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
     await page.getByRole("button", { name: "Edit Redshift", exact: true }).click();
@@ -136,7 +143,7 @@ for (const width of [390, 820, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await expect(page.locator(".v-progress-circular")).toHaveCount(0);
   });
-  test(`Slack actor changes retain applicable permissions and reject invalid imports at ${width}px`, async ({ page }) => {
+  test(`Slack actor changes retain applicable permissions and reject invalid imports at ${width}px`, options, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
     await page.getByRole("button", { name: "Edit Slack", exact: true }).click();
@@ -189,7 +196,7 @@ for (const width of [390, 820, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
-  test(`ClickHouse authentication modes preserve portable configuration at ${width}px`, async ({ page }) => {
+  test(`ClickHouse authentication modes preserve portable configuration at ${width}px`, options, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
     await page.getByRole("button", { name: "Edit ClickHouse", exact: true }).click();
@@ -237,7 +244,7 @@ for (const width of [390, 820, 1440]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 
-  test(`configuration remains portable and usable at ${width}px`, async ({ page }) => {
+  test(`configuration remains portable and usable at ${width}px`, options, async ({ page }) => {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto("/");
     await page.getByLabel("Display name").fill("My calendar");
@@ -345,7 +352,7 @@ for (const width of [390, 820, 1440]) {
 }
 
 
-test("Contentful delivery fields preserve UI and CLI configuration", async ({ page }) => {
+test("Contentful delivery fields preserve UI and CLI configuration", options, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.goto("/");
   await page.getByRole("button", { name: "Edit Contentful", exact: true }).click();
@@ -383,7 +390,7 @@ test("Contentful delivery fields preserve UI and CLI configuration", async ({ pa
 });
 
 
-test("Analytics public setting round-trips without credentials", async ({ page }) => {
+test("Analytics public setting round-trips without credentials", options, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.goto("/");
   await page.getByRole("button", { name: "Edit Analytics", exact: true }).click();
@@ -417,7 +424,7 @@ test("Analytics public setting round-trips without credentials", async ({ page }
 });
 
 
-test("Drive captured permissions retain required file access and optional choices", async ({ page }) => {
+test("Drive captured permissions retain required file access and optional choices", options, async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Edit Drive", exact: true }).click();
   const required = page.getByRole("checkbox", { name: "Manage files selected for this application", exact: true });
@@ -439,7 +446,7 @@ test("Drive captured permissions retain required file access and optional choice
   await expect(page.getByRole("checkbox", { name: "Read and download files", exact: true })).not.toBeChecked();
 });
 
-test("Gmail captured permissions allow optional sending permissions to be removed", async ({ page }) => {
+test("Gmail captured permissions allow optional sending permissions to be removed", options, async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Edit Gmail", exact: true }).click();
   const required = page.getByRole("checkbox", { name: "Read messages", exact: true });
@@ -462,7 +469,7 @@ test("Gmail captured permissions allow optional sending permissions to be remove
 });
 
 
-test("BigQuery query project validates and round-trips through CLI configuration", async ({ page }) => {
+test("BigQuery query project validates and round-trips through CLI configuration", options, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.goto("/");
   await page.getByRole("button", { name: "Edit BigQuery", exact: true }).click();
@@ -492,7 +499,7 @@ test("BigQuery query project validates and round-trips through CLI configuration
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
-test("a client-credentials-first provider gets its own flow's permissions, setting hints and account modes", async ({ page }) => {
+test("a client-credentials-first provider gets its own flow's permissions, setting hints and account modes", options, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 1000 });
   await page.goto("/");
   await page.getByRole("button", { name: "Edit Probe", exact: true }).click();

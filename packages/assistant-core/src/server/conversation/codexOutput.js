@@ -1,6 +1,6 @@
 import { createCodexAppServerReasoning } from "./codexReasoning.js";
 import { createCodexAppServerLiveItems, codexAppServerLiveProgressCandidate } from "./codexLiveItems.js";
-import { codexAppServerProcessedResultEvent, codexAppServerTurnCanReceiveProviderCompletion, codexAppServerTurnAwaitsProviderIdentity, codexAppServerTurnCanReceiveProviderActivity, codexAppServerTurnKey, CODEX_APP_SERVER_AGENT_RUN_ID, codexAppServerRunInputSource, codexAppServerConversationMessageId } from "./codexTurnState.js";
+import { codexAppServerProcessedResultEvent, codexAppServerTurnCanReceiveProviderCompletion, codexAppServerTurnAwaitsProviderIdentity, codexAppServerTurnCanReceiveProviderActivity, codexAppServerTurnKey, CODEX_APP_SERVER_AGENT_RUN_ID, codexAppServerRunInputSource, codexAppServerConversationMessageId, CodexRecentTurnKeys } from "./codexTurnState.js";
 import { isRecord, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import {
   codexAppServerAssistantItemText,
@@ -8,6 +8,10 @@ import {
   codexAppServerNotificationTurnId
 } from "./codexEvents.js";
 import { codexAppServerProviderThreadAssistantSegments } from "./codexThreadSnapshot.js";
+import { assistantConversationTurn } from "./codexConversationStore.js";
+
+// How many of a thread's newest turns provider recovery reads to find a turn.
+const CODEX_PROVIDER_RECOVERY_TURN_LIMIT = 20;
 
 /**
  * Native output, reasoning persistence and exact-result identity. One instance belongs to each retained run owner;
@@ -42,7 +46,7 @@ export function createCodexAppServerOutput({
   messageMetadata,
   snapshotRecoveryItemLimit
 }) {
-  const codexAppServerFinalizedTurns = new Set();
+  const codexAppServerFinalizedTurns = new CodexRecentTurnKeys();
   const codexAppServerFinalAssistantResults = new Map();
   const {
     reasoningTurns: codexAppServerReasoningTurns,
@@ -130,8 +134,7 @@ export function createCodexAppServerOutput({
     });
     if (!written) {
       // A replay or correction belongs to its original row, including after restart.
-      written = (await runtime.store.readConversationLog(sessionId))
-        .find((turn) => turn.assistant?.messageId === messageId);
+      written = await assistantConversationTurn(runtime.store, sessionId, messageId);
       if (!written) {
         throw new Error("The saved Codex reply could not be found.");
       }
@@ -353,10 +356,24 @@ export function createCodexAppServerOutput({
       return [];
     }
     // Page from the newest turn instead of hydrating the entire conversation.
-    // A goal may already have started its successor when completion arrives.
+    // A goal may already have started its successor when completion arrives,
+    // so the turn is among the newest few; a turn the thread no longer holds
+    // (a retired or forked thread, a stale observation) is given up on after
+    // that many, never by reading the whole thread one turn at a time.
     let cursor;
     let assistantSegments = [];
+    let turnsRead = 0;
     do {
+      if (turnsRead >= CODEX_PROVIDER_RECOVERY_TURN_LIMIT) {
+        debugLog("appServerAgentResult.recoveryTurnNotFound", {
+          sessionId: normalizedSessionId,
+          threadId: normalizedThreadId,
+          turnId: normalizedTurnId,
+          turnsRead
+        });
+        break;
+      }
+      turnsRead += 1;
       const page = await provider.listThreadTurns(normalizedThreadId, {
         limit: 1, itemsView: "full", sortDirection: "desc", ...(cursor ? { cursor } : {})
       });

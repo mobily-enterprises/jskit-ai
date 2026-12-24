@@ -351,7 +351,8 @@ export function createCodexAppServerRuntime({ execution, credentials, configurat
   async function ensureCodexAppServerRuntime(options = {}) {
     const runtimeDir = path.resolve(options.runtimeDir);
     while (codexAppServerRuntimePreparations.has(runtimeDir)) {
-      await codexAppServerRuntimePreparations.get(runtimeDir);
+      // Another caller's failure is its own (its credentials, its options): the waiter then prepares for itself.
+      await codexAppServerRuntimePreparations.get(runtimeDir).catch(() => null);
     }
     // Each waiter rechecks its own auth and runtime configuration after startup.
     const operation = prepareCodexAppServerRuntime({ ...options, runtimeDir });

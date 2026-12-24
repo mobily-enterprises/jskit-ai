@@ -5,7 +5,7 @@ const SERVER_SOURCE_FILES = "**/*.{js,mjs}";
 // the rules cover every module a capability value is built from.
 const NOT_SERVER_SOURCE = Object.freeze([
   "**/{test,tests,client,components,pages}/**",
-  "**/*.test.*"
+  "**/*.{test,spec,vitest}.*"
 ]);
 const HAND_WRITTEN_FILES = "**/*.{js,mjs,cjs,vue}";
 const TEST_FILES = Object.freeze([

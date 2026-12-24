@@ -65,6 +65,10 @@ function createFixture({
       }
     },
     workspaceMembershipsRepository: {
+      // The accepting user is no member yet.
+      async lockByWorkspaceIdAndUserId() {
+        return null;
+      },
       async upsertMembership(workspaceId, userId, payload) {
         upsertCalls.push({
           workspaceId: Number(workspaceId),

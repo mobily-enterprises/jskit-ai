@@ -73,8 +73,18 @@ const receipt = await connections.invoke({
     data: { reportRequestId }
   }
 });
-// Record receipt.ids[0] as delivered; track workflow completion separately.
+// Outside production (APP_ENV) the event is logged, not sent, and the receipt
+// is { simulated: true } with no ids.
+if (receipt.simulated) {
+  // Nothing reached Inngest: do not record a delivery.
+} else {
+  // Record receipt.ids[0] as delivered; track workflow completion separately.
+}
 ```
+
+`events.send` is a side effect: in development, test and staging the connection
+service checks and authorizes it like a real send, logs it and answers
+`{ simulated: true }`; only production sends the event and answers its receipt.
 
 The application supplies `reportRequestId` from its validated business request.
 Inngest's deduplication window is finite; a stable ID is not a permanent

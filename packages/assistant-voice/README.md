@@ -179,9 +179,17 @@ registerVoiceProxyRoute(fastify, {
 ```
 
 The route's authorization is mandatory and runs before upstream connection.
+`authorize` admits by returning nothing (or `true`) and refuses by throwing,
+which closes the browser socket with 1008 for an error whose `statusCode` is
+401 or 403 and 1011 otherwise, or by returning `false` (1008). Any other result,
+such as `{ ok: false }` or `null`, also refuses with 1008 and logs an error
+naming this rule, so a result shape never opens the speech connection.
 Keep the endpoint and token server-side: `resolveVoiceProxyConfig` takes the
-token as `accessTokenFile` (a protected file) or as `accessToken` (its value, for
-example from a secret environment variable), one or the other. The token grants
+token as `accessTokenFile` (a file path) or as `accessToken` (its value, for
+example from a secret environment variable), one or the other. Keep that file
+readable only by the application's account: `resolveVoiceProxyConfig` checks
+that it is a regular file of 32 to 4096 bytes holding a well-formed token, not
+its permissions. The token grants
 speech-service use, not access to a conversation or permission to run an agent.
 Browsers need a secure origin (HTTPS or a browser-recognized localhost origin)
 and microphone permission.
@@ -196,7 +204,7 @@ credentialsFile, ... })` runs the bounded protocol service on a speech engine
 | Route | Token | Answers |
 | --- | --- | --- |
 | `GET /health` | none | `ok`, `connections`, `queueDepth`, `startedAt`, `protocolVersion`, `versions` (package and native runtime versions by name) and `credentialsSha256` |
-| `GET /v1/catalogue` | yes | `protocolVersion`, `inputSampleRate`, `outputSampleRate`, `recognitionModels` (`id`, `hotwords`), `voices` and `defaultVoice` |
+| `GET /v1/catalogue` | yes | `protocolVersion`, `inputSampleRate`, `outputSampleRate`, `recognitionModels` (each its `id`, its `language` when the engine gives one, and the counts `hotwords` and `spellings` when the engine gives them), `voices` and `defaultVoice` |
 | `GET /voices` | yes | `voices` and `defaultVoice` |
 | `/v1/voice` WebSocket | yes | the voice protocol; the voice is chosen per reply |
 

@@ -2,6 +2,7 @@ import { normalizeNullableText } from "./normalize.js";
 import { createReentrantConversationStorage } from "./storage.js";
 import { isCompletedEnvelopeTurn } from "./transcript.js";
 import { conversationAgentRunRecord, conversationAgentRunEvent } from "./agentRun.js";
+import { keepsConversationRevisions } from "./continuity.js";
 
 /** @typedef {import("../types.js").ConversationTranscript} ConversationTranscript */
 /** @typedef {import("../types.js").ConversationStreams} ConversationStreams */
@@ -76,6 +77,74 @@ export function createCodexConversationRunStore({ storage, scope, segmentId, isC
 }
 
 /**
+ * The turn a submitted (user or application) message started, or undefined. A store with the transcript's message
+ * index (the Codex store's `findSubmittedTurn`) reads that one turn; a host's bound store without it is searched whole.
+ * @param {{ findSubmittedTurn?: Function, readConversationLog: Function }} store
+ * @param {string} sessionId
+ * @param {string} messageId
+ */
+export async function submittedConversationTurn(store, sessionId, messageId) {
+  // readable-check: allow method-probe - optional operation: a host's bound store may keep no message index
+  if (typeof store.findSubmittedTurn === "function") return await store.findSubmittedTurn(sessionId, messageId) || undefined;
+  return (await store.readConversationLog(sessionId)).find(turn => (turn.user || turn.system)?.messageId === messageId);
+}
+
+/**
+ * The turn whose reply has this message id, or undefined. A store with the transcript's message index (the Codex
+ * store's `findAssistantTurn`) reads that one turn; a host's bound store without it is searched whole.
+ * @param {{ findAssistantTurn?: Function, readConversationLog: Function }} store
+ * @param {string} sessionId
+ * @param {string} messageId
+ */
+export async function assistantConversationTurn(store, sessionId, messageId) {
+  // readable-check: allow method-probe - optional operation: a host's bound store may keep no message index
+  if (typeof store.findAssistantTurn === "function") return await store.findAssistantTurn(sessionId, messageId) || undefined;
+  return (await store.readConversationLog(sessionId)).find(turn => turn.assistant?.messageId === messageId);
+}
+
+/**
+ * In a storage transaction, the turn holding this message that `matches`, or null: one turn read through the
+ * transcript's message index where its storage keeps one, else the turns from the latest back.
+ * @param {object} transaction
+ * @param {string} messageId
+ * @param {(turn: object | null) => boolean} matches
+ */
+async function messageTurn(transaction, messageId, matches) {
+  // readable-check: allow method-probe - optional operation: a storage transaction may find a message's turn directly
+  if (typeof transaction.findMessageTurnId === "function") {
+    const turnId = await transaction.findMessageTurnId(messageId);
+    const turn = turnId ? await transaction.readTurn(turnId) : null;
+    return matches(turn) ? turn : null;
+  }
+  for (const turnId of (await transaction.listTurnIds()).reverse()) {
+    const turn = await transaction.readTurn(turnId);
+    if (matches(turn)) return turn;
+  }
+  return null;
+}
+
+/**
+ * In a storage transaction, the turn whose application (system) message has this id, or null.
+ * @param {object} transaction
+ * @param {string} messageId
+ */
+export function applicationMessageTurn(transaction, messageId) {
+  return messageTurn(transaction, messageId, turn => turn?.system?.messageId === messageId);
+}
+
+/**
+ * In a storage transaction, the turn of this segment whose user or application message is a run's outer message, or
+ * null. Each native write asks, so its cost must not grow with history.
+ * @param {object} transaction
+ * @param {string} messageId
+ * @param {string} segmentId
+ */
+function segmentOuterTurn(transaction, messageId, segmentId) {
+  return messageTurn(transaction, messageId, turn => turn?.metadata?.runtime?.segmentId === segmentId &&
+    (turn.user?.messageId === messageId || turn.system?.messageId === messageId && turn.system.origin === "application"));
+}
+
+/**
  * The native owner uses the transcript and transient streams through the same fenced transaction as its run. Its
  * private delivery read is a projection of the one authored request, never another stored journal.
  * @param {object} dependencies
@@ -101,14 +170,11 @@ export function createCodexConversationStore({ storage, scope, segmentId, isCurr
     const run = runtime.binding?.codexAppServerRun;
     if (runtime.segmentId !== segmentId || runtime.binding.threadId !== identity.threadId ||
         run?.providerThreadId !== identity.threadId || run.providerTurnId !== identity.turnId || !run.outerTurnId) return undefined;
-    for (const turnId of (await transaction.listTurnIds()).reverse()) {
-      const turn = await transaction.readTurn(turnId);
-      if (turn?.metadata?.runtime?.segmentId !== segmentId) continue;
-      if (turn.user?.messageId === run.outerTurnId) return { origin: "user", messageId: run.outerTurnId, turnId };
-      if (turn.system?.messageId === run.outerTurnId && turn.system.origin === "application") {
-        return { origin: "application", messageId: run.outerTurnId, turnId,
-          ...(isCompletedEnvelopeTurn(turn) ? { completedEnvelope: true } : {}) };
-      }
+    const turn = await segmentOuterTurn(transaction, run.outerTurnId, segmentId);
+    if (turn?.user?.messageId === run.outerTurnId) return { origin: "user", messageId: run.outerTurnId, turnId: turn.turnId };
+    if (turn) {
+      return { origin: "application", messageId: run.outerTurnId, turnId: turn.turnId,
+        ...(isCompletedEnvelopeTurn(turn) ? { completedEnvelope: true } : {}) };
     }
     const request = runtime.request;
     if (request?.messageId === run.outerTurnId && ["user", "application"].includes(request.origin)) {
@@ -169,6 +235,12 @@ export function createCodexConversationStore({ storage, scope, segmentId, isCurr
     });
   }
 
+  // The transcript's revision, which each change to a turn moves on; undefined for a storage that keeps none.
+  function readConversationRevision(sessionId) {
+    assertCurrent(sessionId);
+    return storage.read(scope, transaction => keepsConversationRevisions(transaction) ? transaction.readRevision() : undefined);
+  }
+
   function readMetadataValue(sessionId, key) {
     assertCurrent(sessionId);
     if (key !== "assistant_delivery") throw new Error("The native conversation requested unknown delivery metadata.");
@@ -209,6 +281,9 @@ export function createCodexConversationStore({ storage, scope, segmentId, isCurr
     getSession: runStore.getSession,
     writeAgentRunEvent: runStore.writeAgentRunEvent,
     readConversationLog: reader("readConversationLog"),
+    findSubmittedTurn: reader("findSubmittedTurn"),
+    findAssistantTurn: reader("findAssistantTurn"),
+    readConversationRevision,
     conversationMessageIdExists: reader("conversationMessageIdExists"),
     writeConversationAssistantMessage: writer("writeConversationAssistantMessage"),
     writeConversationCommentaryMessage: writer("writeConversationCommentaryMessage"),

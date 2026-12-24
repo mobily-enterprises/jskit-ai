@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Turning password sign-in off is refused with 409 `auth.supabase.methods.reauthenticationRequired` (new message key), and the setting stays on, when Supabase does not replace the password (for example its secure password change asks for a recent sign-in); before, the setting went off while the old password still worked at Supabase.
+- `setPasswordSignInEnabled` stores the setting before replacing the Supabase password, so a failed settings write leaves the password unchanged; in profile mode `provider` it answers `AUTH_OPERATION_UNSUPPORTED` (`features.password.methodToggle` is false there) instead of replacing the password and then failing with a 500.
+- Dev auth ends the session (`clearSession`) of an app user who no longer exists, instead of authenticating them from the token's claims and issuing fresh dev tokens.
+- `changePassword` signs out the Supabase session its current-password check opens, and always checks the current password: the unused `requireCurrentPassword` option is gone.
+- Registering an email that already has an account, with email confirmation on, no longer mirrors Supabase's stand-in user (no identities, no session) into an app profile; the answer is still `requiresEmailConfirmation: true`.
+
 - `getRegistrationStatus` and `inspectRegistrationConfirmation` answer `AUTH_OPERATION_UNSUPPORTED`, as registration confirmation does.
 
 - Profiles carry `emailVerified` from Supabase's `email_confirmed_at` (or `confirmed_at`).

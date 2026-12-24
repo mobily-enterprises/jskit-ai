@@ -56,7 +56,6 @@ onMounted(() => {
     window.removeEventListener("resize", syncPageOffset);
   });
 });
-const selectedConversation = computed(() => state.conversationHistory.find((entry) => String(entry.id) === state.activeConversationId));
 const turns = computed(() => mapAssistantConversationTurns(state.messages, state.pendingToolEvents,
   { showToolActivity: props.showToolActivity, readerId: runtime.viewer.value.id }));
 const adapter = computed(() => ({
@@ -88,7 +87,7 @@ const adapter = computed(() => ({
   composer: {
     draft: state.input,
     canSend: state.canSend || Boolean(props.attachments?.enabled !== false && props.attachments?.attachments?.length &&
-      !state.isStreaming && !state.isRestoringConversation && state.hasRuntimeScope),
+      !state.isStreaming && !state.isRestoringConversation && state.hasRuntimeScope && !state.inputTooLong),
     disabled: !state.hasRuntimeScope,
     canStop: state.isStreaming,
     stopPending: state.isCanceling,
@@ -146,7 +145,7 @@ defineExpose({ focus: () => conversation.value?.focus() });
 <template>
   <section ref="root" class="assistant-surface" :class="`assistant-surface--${layout}`" :aria-label="assistantLabelText">
     <div class="assistant-surface__toolbar">
-      <span class="assistant-surface__title">{{ conversationTitle(selectedConversation, "jskit.assistant.runtime.surface.newConversation") }}</span>
+      <span class="assistant-surface__title">{{ conversationTitle(state.activeConversation, "jskit.assistant.runtime.surface.newConversation") }}</span>
       <v-btn variant="text" @click="historyOpen = true">{{ t("jskit.assistant.runtime.surface.conversations") }}</v-btn>
       <v-btn v-if="memory" variant="text" :disabled="!state.hasRuntimeScope" @click="memoryOpen = true">{{ t("jskit.assistant.runtime.memory.open") }}</v-btn>
       <v-menu v-if="showToolActivity && state.pendingToolEvents.length" location="bottom end">
@@ -158,6 +157,7 @@ defineExpose({ focus: () => conversation.value?.focus() });
         </v-list>
       </v-menu>
     </div>
+    <p v-if="state.olderMessagesHidden" class="assistant-surface__notice" role="status">{{ t("jskit.assistant.runtime.surface.olderMessagesHidden") }}</p>
     <AssistantConversationElement ref="conversation" :adapter="adapter" :label="t('jskit.assistant.runtime.surface.conversation')" class="assistant-surface__conversation">
       <template v-if="$slots.activity" #activity="scope"><slot name="activity" v-bind="scope" /></template>
       <template v-if="$slots.attachments" #attachments="scope"><slot name="attachments" v-bind="scope" /></template>
@@ -167,6 +167,9 @@ defineExpose({ focus: () => conversation.value?.focus() });
         <slot name="message-actions" :message="message" />
       </template>
       <template #composer-feedback>
+        <p v-if="state.inputTooLong" class="assistant-surface__message-error" role="status">
+          {{ t("jskit.assistant.runtime.request.inputTooLong", { max: runtime.meta.maxInputCharacters }) }}
+        </p>
         <p v-if="state.error && !state.messages.some((message) => message.error === state.error)" class="assistant-surface__message-error" role="status">{{ state.error }}</p>
       </template>
       <template #composer-tools><slot name="composer-tools" :runtime="runtime" /></template>

@@ -79,18 +79,13 @@ function createHiddenFieldReads({ resource, scopedQuery, column }) {
   }
 
   /**
-   * The records, each with the hidden fields added. A record whose row the added statement no longer sees (deleted
-   * since, outside a transaction) is left out.
-   * @param {Array<Record<string, any>>} records
+   * The stored hidden values of the records' rows, by id, read through scopedQuery() 1,000 records a statement.
+   * @param {unknown[]} ids
    * @param {string[]} hidden
    * @param {{ context?: object | null, trx?: object | null }} options
    */
-  async function add(records, hidden, options) {
-    if (hidden.length < 1 || records.length < 1) {
-      return records;
-    }
+  async function scopedRows(ids, hidden, options) {
     const rows = new Map();
-    const ids = records.map(({ id }) => id);
     for (let start = 0; start < ids.length; start += RECORDS_PER_READ) {
       const { query } = await scopedQuery({ filters: { id: ids.slice(start, start + RECORDS_PER_READ) } }, options);
       const read = await query.select({ id: column("id"), ...Object.fromEntries(hidden.map((field) => [field, column(field)])) });
@@ -98,6 +93,23 @@ function createHiddenFieldReads({ resource, scopedQuery, column }) {
         rows.set(String(row.id), row);
       }
     }
+    return rows;
+  }
+
+  /**
+   * The records, each with the hidden fields added. A record whose row the added statement no longer sees (deleted
+   * since, outside a transaction) is left out. `readRows` reads the stored values by id instead of scopedQuery(): a
+   * lock passes its own read of the rows it holds (see handleLocks.js), which sees them as locked.
+   * @param {Array<Record<string, any>>} records
+   * @param {string[]} hidden
+   * @param {{ context?: object | null, trx?: object | null }} options
+   * @param {(ids: unknown[], hidden: string[], options: object) => Promise<Map<string, Record<string, unknown>>>} [readRows]
+   */
+  async function add(records, hidden, options, readRows = scopedRows) {
+    if (hidden.length < 1 || records.length < 1) {
+      return records;
+    }
+    const rows = await readRows(records.map(({ id }) => id), hidden, options);
     return records.flatMap((record) => {
       const row = rows.get(String(record.id));
       return row

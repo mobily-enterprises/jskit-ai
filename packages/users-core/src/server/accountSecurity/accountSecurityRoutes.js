@@ -1,28 +1,17 @@
 import { createSchema } from "json-rest-schema";
+import { deepFreeze } from "@jskit-ai/kernel/shared/support/deepFreeze";
 import { createJsonApiResourceRouteContract } from "@jskit-ai/http-runtime/shared/validators/jsonApiRouteTransport";
 import { withStandardErrorResponses } from "@jskit-ai/http-runtime/shared/validators/errorResponses";
-import { deepFreeze } from "@jskit-ai/kernel/shared/support/deepFreeze";
 import { userSettingsContract } from "../../shared/resources/userSettingsResource.js";
 import { deleteAccountInputValidator } from "./accountSecurityActions.js";
 import { resolveAccountSettingsResourceId } from "../common/support/accountSettingsJsonApiTransport.js";
 
-const passwordChangeMetaOutputValidator = deepFreeze({
+// The answer to an account deletion: its message, with the code a client shows it from in the user's language.
+const accountDeletedOutputValidator = deepFreeze({
   schema: createSchema({
-    message: {
-      type: "string",
-      required: true,
-      minLength: 1
-    },
-    // The English message's code, so a client can show it in the user's language.
-    messageCode: {
-      type: "string",
-      required: false,
-      minLength: 1
-    },
-    messageParams: {
-      type: "object",
-      required: false
-    }
+    message: { type: "string", required: true, minLength: 1 },
+    messageCode: { type: "string", required: false, minLength: 1 },
+    messageParams: { type: "object", required: false }
   }),
   mode: "replace"
 });
@@ -45,7 +34,7 @@ function registerAccountSecurityRoutes(router, { authService }) {
       ...createJsonApiResourceRouteContract({
         requestType: "user-password-changes",
         body: userSettingsContract.operations.passwordChange.body,
-        output: passwordChangeMetaOutputValidator,
+        output: userSettingsContract.operations.passwordChange.output,
         outputKind: "meta",
         includeValidation400: true
       }),
@@ -224,7 +213,7 @@ function registerAccountSecurityRoutes(router, { authService }) {
         summary: "Delete the signed-in person's own account and its data"
       },
       body: deleteAccountInputValidator,
-      responses: withStandardErrorResponses({ 200: passwordChangeMetaOutputValidator }, { includeValidation400: true }),
+      responses: withStandardErrorResponses({ 200: accountDeletedOutputValidator }, { includeValidation400: true }),
       rateLimit: {
         max: 5,
         timeWindow: "1 minute"

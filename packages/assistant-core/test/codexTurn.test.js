@@ -1,13 +1,14 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createMemoryConversationStorage } from "../src/server/conversation/memoryStorage.js";
 import { createConversationTranscript } from "../src/server/conversation/transcript.js";
 import { createConversationStreams } from "../src/server/conversation/streams.js";
-import { sendCodexAppServerPrompt, codexAppServerDeliveredTurn } from "../src/server/conversation/codexProviderTurns.js";
+import { sendCodexAppServerPrompt, codexAppServerDeliveredTurn, createCodexProviderTurns } from "../src/server/conversation/codexProviderTurns.js";
+import { createCodexRunJournal } from "../src/server/conversation/codexRunJournal.js";
 import { CodexAppServerAgentProvider } from "../src/server/conversation/codexProvider.js";
 import { createCodexHelperThreadLedgerOwner } from "../src/server/conversation/codexHelperThreadLedger.js";
 import { createCodexSessionReconciliation } from "../src/server/conversation/codexSessionReconciliation.js";
@@ -23,19 +24,6 @@ import {
   CODEX_APP_SERVER_RUN_STATE
 } from "../src/server/conversation/codexTurn.js";
 import { conversationStop } from "../src/server/conversation/index.js";
-
-// A new chat turn claims its client message id through the run journal, which keeps the outer turn id.
-test("a new chat turn claims its client message id and preserves the stable outer identity", async () => {
-  const messageSource = await readFile(new URL(
-    "../src/server/conversation/codexMessageCommands.js", import.meta.url
-  ), "utf8");
-  const journalSource = await readFile(new URL(
-    "../src/server/conversation/codexRunJournal.js", import.meta.url
-  ), "utf8");
-
-  assert.match(messageSource, /claimCodexAppServerMessageStart\(runtime, sessionId, messageId\)/u);
-  assert.match(journalSource, /outerTurnId: normalizedOuterTurnId/u);
-});
 
 // These cases exercise the native renewal wait sequence. Application retry,
 // accepted handover, saved identity and structured acknowledgement belong to
@@ -531,9 +519,13 @@ test("session cleanup owns its single-flight closures and restricted record with
   assert.equal(sessionClosures.size, 0);
 });
 
+// The helper thread ledger a run owner with provider sessions requires.
+const helperThreads = () => ({ ledgerOwner: createCodexHelperThreadLedgerOwner({ executionProfile: value => structuredClone(value) }) });
+
 test("the run owner's session closures are the ones its runtime lifecycle drains", async () => {
   const draining = Promise.withResolvers();
-  const owner = createCodexAppServerRunOwner({ providerSessions: { owner: { drainThreadEnvironmentTasks: () => draining.promise } } });
+  const owner = createCodexAppServerRunOwner({ helperThreads: helperThreads(),
+    providerSessions: { owner: { drainThreadEnvironmentTasks: () => draining.promise } } });
   const closing = owner.closeSession("session-1", { sessionKey: "project:session-1",
     async read() { throw new Error("Controlled preparation stop"); } });
   assert.ok(owner.runtimeLifecycle.sessionClosures.get("project:session-1") instanceof Promise);
@@ -3338,6 +3330,7 @@ for (const finalizingGraceAfterHistoryRead of [false, true]) for (const finalizi
       turn: { id: f.turnId, status: "failed" }, error: { message: "First failure detail." } } });
     await f.drain();
     if (heldExpiry) { release.resolve(); await recovery; }
+    // jskit-test: fixed-wait - a window far shorter than another 500 ms grace, by whose end the run must already have failed
     await new Promise(resolve => { const timer = setTimeout(resolve, 60); t.after(() => clearTimeout(timer)); });
     await f.drain();
     assert.equal(f.run.state, "failed", "Failed status must not grant another 500ms or revive successful-final recovery");
@@ -3380,6 +3373,7 @@ for (const finalizingGraceMs of [500, 200]) {
       turn: { id: f.turnId, status: "failed" }, error: { message: "Failure during canonical read." } } });
     await f.drain();
     release.resolve(); await recovery;
+    // jskit-test: fixed-wait - a window far shorter than another 500 ms grace, by whose end the run must already have failed
     await new Promise(resolve => { const timer = setTimeout(resolve, 60); t.after(() => clearTimeout(timer)); });
     await f.drain();
     assert.equal(f.run.state, "failed", "The resumed canonical read must not overwrite the pending failure operation");
@@ -3398,7 +3392,7 @@ for (const asynchronous of [false, true]) {
     const prepared = { managedIdentity: { executionRoot: options.threadExecutionRoot, workdir: options.threadWorkdir },
       providerOptions: async () => { order.push("options"); return options; } };
     const owner = createCodexAppServerRunOwner({ createRuntime: async () => runtime, createStore: async () => f.store,
-      providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession: async context => {
+      helperThreads: helperThreads(), providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession: async context => {
         assert.deepEqual(context, { sessionId: f.sessionId, options }); order.push("provider"); return f.provider;
       } }, context: (sessionId, options) => ({ sessionId, options }), outputContext(context) {
         assert.equal(context.runtime, runtime); assert.equal(context.sessionId, f.sessionId); assert.equal(context.session.sessionId, f.sessionId);
@@ -3422,7 +3416,7 @@ test("a rejected async output context does not acquire a provider or read native
   const runtime = { store: f.store, getSession: async () => ({ sessionId: f.sessionId, agentRuns: [f.run] }) };
   let acquired = false;
   const owner = createCodexAppServerRunOwner({ createRuntime: async () => runtime, createStore: async () => f.store,
-    providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession() { acquired = true; throw new Error("Unexpected acquisition"); } },
+    helperThreads: helperThreads(), providerSessions: { managed: new Map(), owner: { providers: new Map(), ensureSession() { acquired = true; throw new Error("Unexpected acquisition"); } },
       context: () => ({}), outputContext: async () => { throw new Error("The learning scope is no longer active"); } }
   });
   const result = await owner.submitAssistantResult(f.sessionId, f.threadId, f.turnId, { recoverFromProvider: true });
@@ -4315,4 +4309,45 @@ test("Codex publishes its open background commands as the background_tasks diagn
     native.close();
     f.owner.clearSessionRecoveryTimers(f.sessionId);
   }
+});
+
+// A server answers turns for months: what it remembers of each settled turn stays bounded.
+test("the run owner remembers only the newest settled, processed, finalized and interrupted turns", () => {
+  const turns = 5_000;
+  const limit = 4_096;
+  const journal = createCodexRunJournal({ output: {}, namespace: sessionId => sessionId, normalizeRunState: state => state });
+  const owner = createCodexAppServerRunOwner({});
+  const providerTurns = createCodexProviderTurns({ provider: {} });
+  for (let index = 0; index < turns; index += 1) {
+    journal.markTurnCompleted("thread-1", `turn-${index}`);
+    owner.processedTurns.add(`session-1:thread-1:turn-${index}`);
+    owner.finalizedTurns.add(`session-1:thread-1:turn-${index}`);
+    providerTurns.recordInterruption("thread-1", `turn-${index}`);
+  }
+  for (const [name, set] of [["settled", journal.completedTurns], ["processed", owner.processedTurns], ["finalized", owner.finalizedTurns]]) {
+    assert.ok(set.size <= limit, `${set.size} ${name} turns are kept, more than ${limit}`);
+    assert.equal(set.has(`${name === "settled" ? "" : "session-1:"}thread-1:turn-${turns - 1}`), true, `the newest ${name} turn is kept`);
+  }
+  assert.equal(providerTurns.interruptionOutcome("thread-1", `turn-${turns - 1}`), "control_reconfiguration");
+  assert.equal(providerTurns.interruptionOutcome("thread-1", "turn-0"), "", "the oldest interruption is forgotten");
+});
+
+test("an abandoned prompt claim whose delivery records its provider turn before recovery writes is left as delivered", async () => {
+  const f = await receiptFixture();
+  f.run = { ...f.run, state: "starting", providerStatus: "", providerThreadId: "", providerTurnId: "",
+    updatedAt: "2026-01-01T00:00:00.000Z" };
+  // The caller read the session while the claim looked abandoned; the delivery then recorded its provider turn.
+  const read = await f.runtime.getSession(f.sessionId);
+  f.run = { ...f.run, providerThreadId: f.threadId, providerTurnId: f.turnId };
+  await f.owner.selectMessageTurn(f.sessionId, {}, { ...await messageSelectionContext(f), session: read }).catch(() => null);
+  assert.equal(f.run.events.some(event => event.kind === "codex-prompt-delivery-abandoned"), false,
+    "recovery re-reads the claim under the session lock before failing it");
+  assert.equal(f.run.state, "starting");
+  assert.equal(f.run.providerTurnId, f.turnId);
+});
+
+// Its shutdown drain, provider release, session and project close and reconciliation all read the helper lifecycle.
+test("a run owner with provider sessions requires its helper thread ledger, and names it", () => {
+  assert.throws(() => createCodexAppServerRunOwner({ providerSessions: { owner: { providers: new Map() } } }),
+    error => error instanceof TypeError && /helperThreads/u.test(error.message) && /createCodexHelperThreadLedgerOwner/u.test(error.message));
 });

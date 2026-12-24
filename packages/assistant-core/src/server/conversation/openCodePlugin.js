@@ -76,9 +76,12 @@ export default async function conversationInstructions({ client, registryPath = 
         const response = await fetch(connection.url, { method: "POST", signal: context.abort,
           headers: { authorization: `Bearer ${connection.token}`, "content-type": "application/json" },
           body: JSON.stringify({ sessionId: context.sessionID, messageId: context.messageID, id: context.callID, name, input }) });
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || "The application tool request failed.");
-        return JSON.stringify(result);
+        if (!response.ok) {
+          // The connection refuses a busy or closed call with no body; only a body it wrote names its error.
+          const refusal = await response.json().catch(() => ({}));
+          throw new Error(refusal?.error || "The application tool request failed.");
+        }
+        return JSON.stringify(await response.json());
       }
     }]))
   };

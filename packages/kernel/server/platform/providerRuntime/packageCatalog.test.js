@@ -8,6 +8,7 @@ import {
   assertManifestMatchesProviders,
   manifestCapabilityDrift,
   packageCapabilityDrift,
+  resolvePackageLoadOrder,
   validatePackageCapabilities
 } from "./packageCatalog.js";
 
@@ -266,5 +267,25 @@ test("installed packages provide and require a capability across spellings of it
       { packageId: "@fixture/auth-two", packageMetadata: { capabilities: { provides: ["auth.service"] } } }
     ]),
     { message: "Capability auth.service is exclusive, but multiple installed packages provide it: @fixture/auth-one, @fixture/auth-two." }
+  );
+});
+
+test("resolvePackageLoadOrder puts each package after the installed packages it depends on", () => {
+  const entries = [
+    { packageId: "@a", dependencyIds: ["@b", "@not-installed"] },
+    { packageId: "@b", dependencyIds: ["@c"] },
+    { packageId: "@c", dependencyIds: [] }
+  ];
+  assert.deepEqual(resolvePackageLoadOrder(entries).map((entry) => entry.packageId), ["@c", "@b", "@a"]);
+  assert.deepEqual(resolvePackageLoadOrder([...entries].reverse()).map((entry) => entry.packageId), ["@c", "@b", "@a"]);
+});
+
+test("resolvePackageLoadOrder refuses a dependency cycle, naming it", () => {
+  assert.throws(
+    () => resolvePackageLoadOrder([
+      { packageId: "@a", dependencyIds: ["@b"] },
+      { packageId: "@b", dependencyIds: ["@a"] }
+    ]),
+    { message: "Package dependency cycle detected: @a -> @b -> @a" }
   );
 });

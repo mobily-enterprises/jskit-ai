@@ -501,8 +501,117 @@ test("bootClientModules builds route debug payloads only when the logger's debug
     });
 
     assert.equal(router.routes.length, 1);
-    assert.equal(routeTableReads > 0, isDebugEnabled);
+    // Boot reads the route table once without debug, for the routes the application already holds.
+    assert.equal(routeTableReads > 1, isDebugEnabled);
     assert.equal(messages.includes("Added client route to router."), isDebugEnabled);
     assert.equal(messages.includes("JSKIT client bootstrap final route table."), isDebugEnabled);
   }
+});
+
+// A package route that took a path or a name another route holds would replace it (vue-router's addRoute drops a route
+// of the same name first) or never be reached (the first of two routes at one path wins): boot refuses it instead.
+function globalAuthModule(packageId, route) {
+  return {
+    packageId,
+    packageMetadataUiRoutes: [{ id: route.id, path: route.path, scope: "global", autoRegister: false }],
+    module: { clientRoutes: [{ scope: "global", component: {}, ...route }] }
+  };
+}
+
+function bootModules(clientModules, router = createRouterStub()) {
+  return bootClientModules({
+    clientModules,
+    router,
+    surfaceRuntime: createSurfaceRuntimeFixture(),
+    surfaceMode: "all",
+    logger: silentLogger
+  });
+}
+
+test("bootClientModules refuses a package route at a path or with a name another package's route took", async () => {
+  await assert.rejects(
+    bootModules([
+      globalAuthModule("@example/one", { id: "one.login", name: "one-login", path: "/auth/login" }),
+      globalAuthModule("@example/two", { id: "two.login", name: "two-login", path: "/auth/login" })
+    ]),
+    { message: 'Client route path "/auth/login" is duplicated (package @example/two).' }
+  );
+  await assert.rejects(
+    bootModules([
+      globalAuthModule("@example/one", { id: "one.login", name: "auth-login", path: "/auth/one" }),
+      globalAuthModule("@example/two", { id: "two.login", name: "auth-login", path: "/auth/two" })
+    ]),
+    { message: 'Client route name "auth-login" is duplicated (package @example/two).' }
+  );
+});
+
+test("bootClientModules refuses a package route at a path or with a name an application route holds", async () => {
+  // vue-router's addRoute replaces a route of the same name.
+  function routerWithApplicationRoutes(...applicationRoutes) {
+    const router = createRouterStub();
+    router.routes.push(...applicationRoutes);
+    router.addRoute = (route) => {
+      const sameName = router.routes.findIndex((existing) => route.name && existing.name === route.name);
+      if (sameName >= 0) {
+        router.routes.splice(sameName, 1);
+      }
+      router.routes.push(route);
+    };
+    return router;
+  }
+  const applicationLogin = { name: "auth-login", path: "/auth/login", component: {} };
+  const named = routerWithApplicationRoutes(applicationLogin);
+  await assert.rejects(
+    bootModules([globalAuthModule("@example/auth", { id: "auth.login", name: "auth-login", path: "/auth/sign-in" })], named),
+    { message: /^Client route name "auth-login" is duplicated \(package @example\/auth\)/u }
+  );
+  assert.deepEqual(named.routes, [applicationLogin], "the application's route is kept");
+
+  const atPath = routerWithApplicationRoutes(applicationLogin);
+  await assert.rejects(
+    bootModules([globalAuthModule("@example/auth", { id: "auth.login", name: "package-login", path: "/auth/login" })], atPath),
+    { message: /^Client route path "\/auth\/login" is duplicated \(package @example\/auth\)/u }
+  );
+
+  const beside = routerWithApplicationRoutes(applicationLogin);
+  await bootModules([globalAuthModule("@example/auth", { id: "auth.signout", name: "auth-signout", path: "/auth/signout" })], beside);
+  assert.deepEqual(beside.routes.map((route) => route.name), ["auth-login", "auth-signout"]);
+});
+
+test("bootClientModules refuses two packages' client providers with one id", async () => {
+  const provider = defineProvider({ id: "example.shared", setup() {} });
+  const withProvider = (packageId) => ({
+    packageId,
+    packageMetadataClientProviders: [{ entrypoint: "src/client/providers/Shared.js", export: "Shared" }],
+    module: { Shared: provider }
+  });
+  await assert.rejects(
+    bootModules([withProvider("@example/one"), withProvider("@example/two")]),
+    { message: 'Client provider id "example.shared" is duplicated.' }
+  );
+});
+
+test("bootClientModules refuses a package's route declarations that contradict each other", async () => {
+  await assert.rejects(
+    bootModules([{
+      packageId: "@example/auth",
+      packageMetadataUiRoutes: [
+        { id: "auth.login", path: "/auth/login", scope: "global", autoRegister: false },
+        { id: "auth.login", path: "/auth/sign-in", scope: "global", autoRegister: false }
+      ],
+      module: {}
+    }]),
+    { message: 'PackageMetadata ui routes for @example/auth define duplicate id "auth.login" with conflicting declarations.' }
+  );
+  await assert.rejects(
+    bootModules([{
+      packageId: "@example/auth",
+      packageMetadataUiRoutes: [{ id: "auth.login", path: "/auth/login", scope: "global", autoRegister: false }],
+      module: { clientRoutes: [{ id: "auth.login", name: "auth-login", path: "/auth/sign-in", scope: "global", component: {} }] }
+    }]),
+    {
+      message: 'Global client route "auth.login" from @example/auth (clientRoutes) path "/auth/sign-in" does not match ' +
+        'packageMetadata metadata.ui.routes path "/auth/login".'
+    }
+  );
 });

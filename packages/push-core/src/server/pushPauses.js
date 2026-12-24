@@ -13,15 +13,16 @@ function createPushPauses({ pushPauses }) {
   }
 
   /**
-   * Holds every server's sends of these kinds until each one's end: one statement per kind, three kinds at most.
+   * Holds every server's sends of these kinds until each one's end, never moving an end another server wrote earlier:
+   * the row is inserted if missing, then its end moved only when the new one is later. Two statements per kind, three
+   * kinds at most.
    * @param {Map<string, number>} untilByKind
    */
   async function pause(untilByKind, options) {
     for (const [kind, until] of untilByKind) {
-      await pushPauses.createMany([{ kind, pausedUntil: new Date(until).toISOString() }], {
-        ...options,
-        onConflict: { keys: ["kind"], action: "merge", merge: ["pausedUntil"] }
-      });
+      const pausedUntil = new Date(until).toISOString();
+      await pushPauses.createMany([{ kind, pausedUntil }], { ...options, onConflict: { keys: ["kind"], action: "ignore" } });
+      await pushPauses.patchWhere({ kind, pausedBefore: pausedUntil }, { pausedUntil }, options);
     }
   }
 

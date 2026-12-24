@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { checkDataAccess, formatDataAccessReport } from "../scripts/data-access.mjs";
+import { usage } from "../scripts/jskit.mjs";
 
 const execFileAsync = promisify(execFile);
 const CLI_PATH = fileURLToPath(new URL("../scripts/jskit.mjs", import.meta.url));
@@ -383,6 +384,9 @@ test("a new exception or system scope fails until the baseline lists it, as do r
       "/* eslint no-console: \"off\" */",
       "// A line comment quoting /* eslint jskit/sql-literal: 0 */ sets nothing, nor does a string:",
       "export const text = \"/* eslint jskit/sql-literal: 0 */\";",
+      // A directive in a string, or quoted inside a comment, disables nothing.
+      "export const header = \"/* eslint-disable */\\n\" + '// eslint-disable-next-line jskit/no-direct-knex' + `/* eslint-disable */`;",
+      "// A generated file starts with /* eslint-disable */, which this comment only quotes.",
       ""
     ].join("\n"),
     // The capabilities that hand out power past the owners: each one a module requires is reviewed in systemScopes,
@@ -697,4 +701,12 @@ test("plain jskit check reports the data rules and fails on a second table resou
     assert.equal(failure?.code, 1);
     assert.match(failure.stderr, /^ {2}packages\/archive\/src\/shared\/archivedReceivalResource\.js:1 {2}table "receivals" has another table resource at packages\/receivals\/src\/shared\/receivalResource\.js:1;/mu);
   });
+});
+
+test("jskit --help names every data rule that fails plain jskit check", () => {
+  const text = usage().replace(/\s+/gu, " ");
+  for (const rule of ["data/one-resource-per-table", "data/system-scope", "data/baseline", "data/runtime-capability",
+    "data/lint-disabled", "data/lint-config", "data/search-q"]) {
+    assert.ok(text.includes(`(${rule})`), rule);
+  }
 });

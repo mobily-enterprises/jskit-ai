@@ -113,7 +113,7 @@ function createBootstrapPlacementRuntime({
         listener(payload);
       } catch {}
     }
-    routeGuards.enforceWorkspaceRouteForStatusUpdate(payload);
+    routeGuards.enforceWorkspaceRouteForStatusUpdate({ ...payload, previousStatus });
     syncPermissionsPending();
   }
 

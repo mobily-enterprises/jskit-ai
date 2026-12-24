@@ -214,3 +214,70 @@ test("createShellBeforeEachGuard opens the Not found page at an address the eval
     globalThis[DEFAULT_GUARD_EVALUATOR_KEY] = previousEvaluator;
   }
 });
+
+// A route's own guard (`guard`, `meta.guard` or `meta.jskit.guard`, the deepest matched record's first), as a package's
+// metadata.ui.routes entry declares one, sets its policy over its surface's: "public" opens a sign-in page on a
+// surface that requires authentication. Any other policy, a misspelled one included, asks the guard evaluator.
+test("createShellBeforeEachGuard lets a route's own guard policy decide over its surface's, failing closed", () => {
+  const surfaceRuntime = createSurfaceRuntime({
+    defaultSurfaceId: "app",
+    surfaces: {
+      home: { pagesRoot: "" },
+      app: { pagesRoot: "app", requiresAuth: true }
+    }
+  });
+  const evaluations = [];
+  const previousEvaluator = globalThis[DEFAULT_GUARD_EVALUATOR_KEY];
+  globalThis[DEFAULT_GUARD_EVALUATOR_KEY] = ({ guard, context }) => {
+    evaluations.push(`${guard.policy} ${context.location.pathname}`);
+    return { allow: false, redirectTo: "/auth/login" };
+  };
+  const navigate = (path, ...matched) => guard({ path, fullPath: path, matched });
+  const guard = createShellBeforeEachGuard({ surfaceRuntime });
+
+  try {
+    assert.equal(navigate("/app/welcome", { meta: { jskit: { guard: { policy: "public" } } } }), true);
+    assert.equal(navigate("/app/welcome", { meta: { guard: { policy: " Public " } } }), true);
+    assert.equal(navigate("/app/welcome", { guard: { policy: "public" } }), true);
+    assert.deepEqual(evaluations, [], "a public route asks no evaluator");
+
+    assert.equal(navigate("/about", { guard: { policy: "authenticated" } }), "/auth/login");
+    assert.equal(
+      navigate("/app/projects", { meta: { guard: { policy: "public" } } }, { meta: { guard: { policy: "authenticated" } } }),
+      "/auth/login",
+      "the deepest matched record's guard wins"
+    );
+    assert.equal(navigate("/about", { meta: { guard: { policy: "authenticated" } } }, { meta: { guard: { policy: "public" } } }), true);
+    assert.equal(navigate("/about", { meta: { guard: { policy: "authenticate" } } }), "/auth/login", "a misspelled policy");
+    assert.equal(navigate("/about", { meta: { guard: { policy: "" } } }), true, "an empty policy leaves the surface's");
+    assert.deepEqual(evaluations, ["authenticated /about", "authenticated /app/projects", "authenticated /about"]);
+  } finally {
+    globalThis[DEFAULT_GUARD_EVALUATOR_KEY] = previousEvaluator;
+  }
+});
+
+test("createShellBeforeEachGuard refuses a route that needs authentication when the guard evaluator throws", () => {
+  const surfaceRuntime = createSurfaceRuntime({
+    defaultSurfaceId: "app",
+    surfaces: {
+      home: { pagesRoot: "" },
+      app: { pagesRoot: "app", requiresAuth: true }
+    }
+  });
+  const previousEvaluator = globalThis[DEFAULT_GUARD_EVALUATOR_KEY];
+  let asked = 0;
+  globalThis[DEFAULT_GUARD_EVALUATOR_KEY] = () => {
+    asked += 1;
+    throw new Error("The session could not be read.");
+  };
+
+  try {
+    const guard = createShellBeforeEachGuard({ surfaceRuntime });
+    assert.equal(guard({ path: "/app/projects", fullPath: "/app/projects", matched: [] }), false);
+    assert.equal(asked, 1);
+    assert.equal(guard({ path: "/about", fullPath: "/about", matched: [] }), true);
+    assert.equal(asked, 1, "a public page asks no evaluator");
+  } finally {
+    globalThis[DEFAULT_GUARD_EVALUATOR_KEY] = previousEvaluator;
+  }
+});

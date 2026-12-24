@@ -98,7 +98,7 @@ Local functions
 
 ### `src/client/composables/useAssistantMemory.js`
 Exports
-- `useAssistantMemory({ surfaceId, request = assistantHttpClient.request })`
+- `useAssistantMemory({ surfaceId, open = false, request = assistantHttpClient.request })`
 
 ### `src/client/composables/useAssistantRuntime.js`
 Exports
@@ -415,12 +415,11 @@ Local functions
 
 ### `src/server/repositories/messagesRepository.js`
 Exports
-- `createRepository({ messages, conversations, systemContext })`
+- `createRepository({ messages, systemContext })`
 Local functions
 - `metadataColumns(metadata)`
 - `mapMessageRecord(record = {})`
 - `normalizePagination(pagination = {}, { defaultPage = 1, defaultPageSize = 200, maxPageSize = 500 } = {})`
-- `isNewer(a, b)`
 
 ### `src/server/repositories/repositoryPersistenceUtils.js`
 Exports

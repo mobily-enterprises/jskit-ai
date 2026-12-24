@@ -26,6 +26,7 @@ function servicesOf(db, acceptanceParticipant = noInviteAcceptanceParticipant, {
       inviteExpiresInMs: 86400000,
       roleCatalog: db.roleCatalog,
       workspaceInvitationsEnabled: true,
+      workspaceSettingsRepository: db.settings,
       inviteUrlBuilder: createWorkspaceInviteUrlBuilder({ appConfig: {}, env: {} }),
       workspaceInviteMailer: unconfiguredWorkspaceInviteMailer,
       workspaceInviteEmailTemplate: renderDefaultWorkspaceInviteEmail,
@@ -533,4 +534,31 @@ test("an account that confirmed the invited address sees the invitation and acce
     assert.deepEqual({ roleSid: membership.roleSid, status: membership.status }, { roleSid: "admin", status: "active" });
   }
   assert.deepEqual(await services.pending.listPendingInvitesForUser(user), []);
+});
+
+// An invitation to someone already an active member, the owner included, is accepted without touching their role: an
+// invitation's role is the role of a person joining. Before, accepting wrote the invitation's role over the membership,
+// so an owner who accepted an invitation sent to them as member lost the owner's permissions for good.
+test("accepting an invitation as an active member keeps the member's role, the owner's included", async () => {
+  requireTestDatabase(process.env);
+  const db = await database.open();
+  const services = servicesOf(db);
+  const team = await teamOf(db, "keep-role");
+  const admin = await db.createProfile("keep-role-ada");
+  await db.memberships.addMember({ workspaceId: team.workspace.id, userId: admin.id, roleSid: "admin" });
+
+  const toOwner = await inviteTo(services, team, team.owner.email, "member");
+  assert.deepEqual(await services.pending.acceptInviteByToken({ user: team.owner, token: toOwner.token }), {
+    decision: "accepted",
+    workspaceId: team.workspace.id
+  });
+  const owner = await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, team.owner.id);
+  assert.deepEqual({ roleSid: owner.roleSid, status: owner.status }, { roleSid: "owner", status: "active" });
+  assert.equal((await db.invites.findById(toOwner.id)).status, "accepted");
+
+  const toAdmin = await inviteTo(services, team, admin.email, "member");
+  await services.pending.acceptInviteByToken({ user: admin, token: toAdmin.token });
+  const kept = await db.memberships.findByWorkspaceIdAndUserId(team.workspace.id, admin.id);
+  assert.deepEqual({ roleSid: kept.roleSid, status: kept.status, acceptedInviteId: kept.acceptedInviteId },
+    { roleSid: "admin", status: "active", acceptedInviteId: toAdmin.id });
 });

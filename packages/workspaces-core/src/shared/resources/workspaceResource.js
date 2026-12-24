@@ -48,10 +48,10 @@ const workspaceListItemSchema = createSchema({
   isAccessible: { type: "boolean", required: true }
 });
 
+// A new workspace's name and slug. Its owner is always the caller, so the body names none.
 const workspaceCreateBodySchema = createSchema({
   name: { type: "string", required: true, minLength: 1, maxLength: 160 },
-  slug: { type: "string", required: false, lowercase: true, minLength: 1, maxLength: 120 },
-  ownerUserId: { type: "id", required: false }
+  slug: { type: "string", required: false, lowercase: true, minLength: 1, maxLength: 120 }
 });
 
 const workspacePatchBodySchema = createSchema({

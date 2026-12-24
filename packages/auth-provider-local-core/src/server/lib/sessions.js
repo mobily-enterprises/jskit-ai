@@ -659,12 +659,10 @@ function createLocalSessions({ appProfileProjection, backend, config, deliveries
     if (authResult.authenticated !== true) {
       throw createAuthError(AUTH_TEXTS.sessionRequired);
     }
-    const cookies = safeRequestCookies(request);
-    const refreshToken = String(cookies[REFRESH_TOKEN_COOKIE] || "").trim();
-    const currentSession = refreshToken ? await resolveValidSessionByRefreshToken(refreshToken, request) : null;
+    // The session that asked stays, however it signed this request in: cookies, an app's access token or a link.
     const count = await backend.withTransaction((tx) =>
       tx.sessions.revokeForUser(authResult.actor.providerUserId, {
-        exceptSessionId: currentSession?.session?.id
+        exceptSessionId: authResult.sessionId
       })
     );
     forgetRequestAuthentication(request);

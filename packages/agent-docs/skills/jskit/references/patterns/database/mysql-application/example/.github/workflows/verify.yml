@@ -28,12 +28,18 @@ jobs:
       DB_NAME: app_test
       DB_USER: app_test
       DB_PASSWORD: app_test_password
+      TEST_DB_NAME: app_test_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
+      - name: Grant the test databases and their copies
+        run: |
+          docker exec -i ${{ job.services.mariadb.id }} mariadb -uroot -proot_test_password <<'SQL'
+          GRANT ALL PRIVILEGES ON `app\_test\_%`.* TO 'app_test'@'%';
+          SQL
       - run: npm ci
       - run: npm run db:migrate
       - run: npm run verify

@@ -47,7 +47,11 @@ also an environment variable:
 | `--max-queued-speech N` | `JSKIT_VOICE_MAX_QUEUED_SPEECH` | 4 per synthesis worker |
 | `--host ADDRESS`, `--port NUMBER` | `JSKIT_VOICE_HOST`, `JSKIT_VOICE_PORT` | `127.0.0.1`, `3092` |
 | `--config FILE` | `JSKIT_VOICE_CONFIG` | the pack's `speech.json` |
-| `--stt-threads N`, `--stt-active-paths N`, `--tts-threads N` | `JSKIT_VOICE_STT_THREADS`, `JSKIT_VOICE_STT_ACTIVE_PATHS`, `JSKIT_VOICE_TTS_THREADS` | 1, 16, 1 |
+| `--stt-threads N`, `--stt-active-paths N`, `--tts-threads N` | `JSKIT_VOICE_STT_THREADS`, `JSKIT_VOICE_STT_ACTIVE_PATHS`, `JSKIT_VOICE_TTS_THREADS` | 1, 16, 1 (threads 1 to 8, active paths 1 to 64) |
+
+Each count is a whole number of at least 1, and worker counts are at most 64.
+`serve` refuses a count it cannot use, naming its option, before it loads any
+model; it never quietly replaces one with its default.
 
 Recognition runs in a pool of processes, each with one recognizer, and a
 recording stays on the process it started on. Synthesis runs in a pool of
@@ -85,7 +89,11 @@ commands from code. `createEngine(options)` receives what
 real service with no model. For `serve` it resolves to `{ address, close() }`.
 
 Preparation verifies archive hashes, stages exact model files/configuration,
-records file hashes and atomically replaces the model directory. Repeating the
+records file hashes, and only after the new pack verifies replaces the model
+directory: it moves the old directory aside, moves the new one into place, then
+deletes the old one. The replacement is two renames, not one atomic step, so for
+a moment the directory does not exist, and if the second rename fails the old
+pack is left at `<models root>.previous`. Repeating the
 same preparation reuses a verified pack. Stop the service before replacing its
 pack, verify, then restart. Normal serving loads models without rehashing them on
 every restart. `--download-cache PATH` and `--retain-downloads 1` permit offline
@@ -247,7 +255,7 @@ and authenticate that download. The optional `onnxMetadata` object maps staged
 `.onnx` paths to string metadata entries, appended after the unchanged source
 bytes. `textFiles` maps staged paths to literal native configuration text;
 it cannot overwrite a mapped source file. These outputs are covered by the
-same prepared-file integrity manifest and atomic replacement as archived models.
+same prepared-file integrity manifest and replacement as archived models.
 Paths in mappings must stay inside their extracted/staged roots. Model compatibility
 still needs native inference validation; a matching hash is only integrity proof.
 

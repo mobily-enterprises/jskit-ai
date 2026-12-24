@@ -20,7 +20,8 @@ const SERVER_PATH = String.raw`/api(?:[/?#"'\s)]|$)`;
 const RULES = Object.freeze([
   {
     rule: "server-path-binding",
-    pattern: new RegExp(String.raw`\b(?:src|href|action|poster|data|formaction|srcset)\s*=\s*["']?${SERVER_PATH}`, "giu"),
+    // An attribute whose value starts with a server path, or a srcset with one in a later candidate (after a comma).
+    pattern: new RegExp(String.raw`\b(?:(?:src|href|action|poster|data|formaction|srcset)\s*=\s*["']?|srcset\s*=\s*(?:"[^"]*,\s*|'[^']*,\s*))${SERVER_PATH}`, "giu"),
     markdown: new RegExp(String.raw`\]\(\s*<?${SERVER_PATH}`, "gu"),
     message: "names a server path the browser loads as it is: inside an app it reaches the app, not the server. Give " +
       "the page its address from code, through serverUrl(), or signedUrl() / frameUrl() when the server checks who asks.",

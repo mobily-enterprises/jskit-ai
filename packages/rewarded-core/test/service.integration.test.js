@@ -249,4 +249,141 @@ test(`rewarded grants use real resources and atomic transactions (${databaseUrl 
     assert.equal(reached.reason, "daily-limit-reached");
     assert.equal(reached.dailyLimitRemaining, 0);
   });
+
+  await t.test("start on an unlocked gate answers no session and stores none", async () => {
+    const before = (await knex("rewarded_watch_sessions").select("id")).length;
+    const started = await service.startGate(gate, { context });
+    assert.equal(started.reason, "already-unlocked");
+    assert.equal(started.session, null);
+    assert.equal((await knex("rewarded_watch_sessions").select("id")).length, before);
+  });
+
+  await t.test("the gate is the action context's workspace's, whatever workspaceSlug names", async () => {
+    const other = await service.getCurrentState({ workspaceSlug: "other", gateKey: "progress" }, { context });
+    assert.equal(other.reason, "already-unlocked");
+    assert.equal(other.workspaceSlug, "other");
+    const secondWorkspace = await service.getCurrentState(gate, { context: actorContext("2", "7") });
+    assert.equal(secondWorkspace.reason, "rule-not-configured");
+  });
+
+  await t.test("a daily limit of one refuses the second of two watches started while blocked", async () => {
+    await repositories.rewardedRules.create({
+      gateKey: "once-a-day", surface: "app", enabled: true,
+      unlockMinutes: 30, cooldownMinutes: 0, dailyLimit: 1,
+      title: "Once a day", description: "Daily limit at grant test"
+    }, { context });
+    const onceGate = { workspaceSlug: "alpha", gateKey: "once-a-day" };
+    const first = await service.startGate(onceGate, { context });
+    const second = await service.startGate(onceGate, { context });
+    assert.ok(first.session && second.session);
+    await service.grantReward({ ...onceGate, sessionId: first.session.id }, { context });
+    await assert.rejects(service.grantReward({ ...onceGate, sessionId: second.session.id }, { context }), {
+      statusCode: 409, code: "rewarded.session.dailyLimitReached"
+    });
+    assert.equal((await knex("rewarded_unlock_receipts").where({ gate_key: "once-a-day" }).select("id")).length, 1);
+    assert.equal((await knex("rewarded_watch_sessions").where({ id: second.session.id }).first()).status, "started");
+  });
+
+  await t.test("a cooldown refuses a watch started before it began", async () => {
+    await repositories.rewardedRules.create({
+      gateKey: "cooling", surface: "app", enabled: true,
+      unlockMinutes: 0, cooldownMinutes: 60, dailyLimit: null,
+      title: "Cooling", description: "Cooldown at grant test"
+    }, { context });
+    const coolingGate = { workspaceSlug: "alpha", gateKey: "cooling" };
+    const first = await service.startGate(coolingGate, { context });
+    const second = await service.startGate(coolingGate, { context });
+    await service.grantReward({ ...coolingGate, sessionId: first.session.id }, { context });
+    await assert.rejects(service.grantReward({ ...coolingGate, sessionId: second.session.id }, { context }), {
+      statusCode: 409, code: "rewarded.session.cooldownActive"
+    });
+    assert.equal((await knex("rewarded_unlock_receipts").where({ gate_key: "cooling" }).select("id")).length, 1);
+  });
+
+  await t.test("an expired receipt inside the cooldown cools the gate down until the cooldown ends", async () => {
+    await repositories.rewardedRules.create({
+      gateKey: "cooldown", surface: "app", enabled: true,
+      unlockMinutes: 5, cooldownMinutes: 60, dailyLimit: 3,
+      title: "Cooldown", description: "Cooldown state test"
+    }, { context });
+    // Whole seconds, as MySQL stores them.
+    const now = Math.floor(Date.now() / 1000) * 1000;
+    // Ten minutes ago, or the start of the UTC day when that was yesterday, so the receipt counts today.
+    const grantedAt = new Date(Math.max(now - 600000, new Date(now).setUTCHours(0, 0, 0, 0)));
+    await repositories.rewardedUnlockReceipts.create({
+      gateKey: "cooldown", grantedAt: grantedAt.toISOString(), unlockedUntil: new Date(now - 1000).toISOString()
+    }, { context });
+
+    const state = await service.getCurrentState({ workspaceSlug: "alpha", gateKey: "cooldown" }, { context });
+    assert.equal(state.reason, "cooldown-active");
+    assert.equal(state.blocked, false);
+    assert.equal(state.cooldownUntil, new Date(grantedAt.getTime() + 3600000).toISOString());
+    assert.equal(state.dailyLimitRemaining, 2);
+  });
+
+  await t.test("an unlocked gate reports the receipts left today, not the rule's limit", async () => {
+    await repositories.rewardedRules.create({
+      gateKey: "remaining", surface: "app", enabled: true,
+      unlockMinutes: 30, cooldownMinutes: 0, dailyLimit: 3,
+      title: "Remaining", description: "Remaining count test"
+    }, { context });
+    const now = Date.now();
+    const dayStart = new Date(new Date(now).setUTCHours(0, 0, 0, 0));
+    await repositories.rewardedUnlockReceipts.createMany([
+      { gateKey: "remaining", grantedAt: dayStart.toISOString(), unlockedUntil: dayStart.toISOString() },
+      { gateKey: "remaining", grantedAt: new Date(now).toISOString(), unlockedUntil: new Date(now + 3600000).toISOString() }
+    ], { context });
+
+    const state = await service.getCurrentState({ workspaceSlug: "alpha", gateKey: "remaining" }, { context });
+    assert.equal(state.reason, "already-unlocked");
+    assert.equal(state.dailyLimitRemaining, 1);
+  });
+
+  await t.test("close closes the owner's started watch, which then cannot be granted", async () => {
+    await repositories.rewardedRules.create({
+      gateKey: "closing", surface: "app", enabled: true,
+      unlockMinutes: 30, cooldownMinutes: 0, dailyLimit: null,
+      title: "Closing", description: "Close test"
+    }, { context });
+    const closingGate = { workspaceSlug: "alpha", gateKey: "closing" };
+    const { session } = await service.startGate(closingGate, { context });
+    for (const [workspaceId, userId] of [["1", "8"], ["2", "7"]]) {
+      await assert.rejects(service.closeSession({ ...closingGate, sessionId: session.id }, {
+        context: actorContext(workspaceId, userId)
+      }), { statusCode: 404, code: "rewarded.session.notFound" });
+    }
+    assert.equal((await knex("rewarded_watch_sessions").where({ id: session.id }).first()).status, "started");
+
+    const result = await service.closeSession({ ...closingGate, sessionId: session.id }, { context });
+    assert.equal(result.closed, true);
+    assert.equal(result.gateKey, "closing");
+    assert.equal(result.session.status, "closed");
+    assert.ok(Date.parse(result.session.closedAt) > 0);
+    assert.equal((await knex("rewarded_watch_sessions").where({ id: session.id }).first()).status, "closed");
+    await assert.rejects(service.grantReward({ ...closingGate, sessionId: session.id }, { context }), {
+      statusCode: 409, code: "rewarded.session.closed"
+    });
+  });
+
+  await t.test("close leaves a rewarded watch rewarded", async () => {
+    const result = await service.closeSession({ ...gate, sessionId: successfulSession }, { context });
+    assert.equal(result.closed, false);
+    assert.equal(result.reason, "already-rewarded");
+    assert.equal(result.session.status, "rewarded");
+    assert.equal((await knex("rewarded_watch_sessions").where({ id: successfulSession }).first()).status, "rewarded");
+  });
+
+  await t.test("a grant of a rewarded watch that was later marked closed answers with its receipt", async () => {
+    const now = new Date().toISOString();
+    const session = await repositories.rewardedWatchSessions.create({
+      gateKey: "closing", providerConfigId: provider.id, status: "closed",
+      startedAt: now, rewardedAt: now, completedAt: now, closedAt: now
+    }, { context });
+    const receipt = await repositories.rewardedUnlockReceipts.create({
+      gateKey: "closing", watchSessionId: session.id, grantedAt: now, unlockedUntil: now
+    }, { context });
+    const replay = await service.grantReward({ workspaceSlug: "alpha", gateKey: "closing", sessionId: session.id }, { context });
+    assert.equal(replay.unlocked, true);
+    assert.equal(String(replay.unlock.id), String(receipt.id));
+  });
 });

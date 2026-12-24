@@ -10,13 +10,21 @@ test("cursorPaginationQueryValidator normalizes numeric strings through schema c
   });
 });
 
-test("cursorPaginationQueryValidator schema rejects opaque cursor strings", () => {
+test("cursorPaginationQueryValidator rejects opaque and non-positive cursor strings", () => {
+  for (const cursor of ["abc", "0", "-3", "1.5", "eyJpZCI6MTJ9"]) {
+    assert.throws(
+      () => validateSchemaPayload(cursorPaginationQueryValidator, { cursor }),
+      (error) => {
+        assert.equal(typeof error.fieldErrors?.cursor, "string", cursor);
+        assert.deepEqual(Object.keys(error.fieldErrors), ["cursor"], cursor);
+        return true;
+      },
+      cursor
+    );
+  }
   const transportSchema = cursorPaginationQueryValidator.schema.toJsonSchema({ mode: "patch" });
-  assert.equal(
-    Array.isArray(transportSchema.properties.cursor.type) &&
-      transportSchema.properties.cursor.pattern === "^[1-9][0-9]*$",
-    true
-  );
+  assert.equal(Array.isArray(transportSchema.properties.cursor.type), true);
+  assert.equal(transportSchema.properties.cursor.pattern, "^[1-9][0-9]*$");
 });
 
 test("cursorPaginationQueryValidator keeps absent keys absent", () => {

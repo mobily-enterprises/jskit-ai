@@ -47,6 +47,7 @@ Local functions
 - `isMemberRoleLocked(member)`
 - `isMemberRemoveLocked(member)`
 - `isRevokeInviteLoading(inviteId)`
+- `isMemberRoleSaving(memberUserId)`
 - `isRemoveMemberLoading(memberUserId)`
 - `onSubmitInvite()`
 - `onCopyInviteLink()`

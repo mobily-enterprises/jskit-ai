@@ -29,5 +29,53 @@ test("jskit store-purchases reconcile sends the report with the service key and 
   assert.deepEqual({ ...sent[0].body, report: undefined }, { source: "google_play", environment: "production", reportName: "earnings_202611.csv", report: undefined, from: "2026-11-01", before: "2026-12-01" });
   assert.match(output.join(""), /Reconciled 1 ledger row\(s\)[\s\S]*missing_in_ledger: GPA\.2/u);
   await assert.rejects(runStorePurchases(["reconcile", "--source", "google_play", "--report", report, "--server", "https://a", "--as", "7", "--from", "x", "--before", "y"], { env: {} }), /JSKIT_SERVICE_KEY/u);
-  await assert.rejects(runStorePurchases(["reconcile", "--source", "itunes"], { env: {} }), /--report is required|--source is app_store/u);
+  await assert.rejects(runStorePurchases(["reconcile", "--source", "itunes"], { env: {} }), /--report is required/u);
+});
+
+test("jskit store-purchases reconcile refuses an unknown source, environment or a plain http server before sending anything", async () => {
+  const sent = [];
+  const fetchImpl = async (url) => {
+    sent.push(String(url));
+    return new Response(JSON.stringify({ reconciled: 0, differences: [] }), { status: 200 });
+  };
+  const env = { JSKIT_SERVICE_KEY: "svk_test" };
+  const args = (overrides) => {
+    const options = { source: "google_play", report: "earnings.csv", server: "https://app.example.com", as: "7", from: "2026-11-01", before: "2026-12-01", ...overrides };
+    return ["reconcile", ...Object.entries(options).flatMap(([name, value]) => [`--${name}`, value])];
+  };
+  await assert.rejects(runStorePurchases(args({ source: "itunes" }), { env, fetchImpl }), /^Error: --source is app_store or google_play\./u);
+  await assert.rejects(runStorePurchases(args({ environment: "staging" }), { env, fetchImpl }), /^Error: --environment is production or sandbox\./u);
+  await assert.rejects(
+    runStorePurchases(args({ server: "http://shop.example" }), { env, fetchImpl }),
+    /^Error: --server is https, as it is sent the service key; plain http only to localhost, 127\.0\.0\.1 or \[::1\]\./u
+  );
+  await assert.rejects(runStorePurchases(args({ server: "not a url" }), { env, fetchImpl }), /^Error: --server is a URL/u);
+  assert.deepEqual(sent, []);
+});
+
+test("jskit store-purchases reconcile sends to a plain http server on this machine", async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "jskit-store-reconcile-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const report = path.join(dir, "financial.csv");
+  await writeFile(report, "Vendor Identifier\n");
+  const sent = [];
+  for (const server of ["http://localhost:3000", "http://127.0.0.1:3000", "http://[::1]:3000"]) {
+    const code = await runStorePurchases(
+      ["reconcile", "--source", "app_store", "--report", report, "--server", server, "--as", "7", "--from", "2026-11-01", "--before", "2026-12-01", "--environment", "sandbox"],
+      {
+        env: { JSKIT_SERVICE_KEY: "svk_test" },
+        write: () => {},
+        fetchImpl: async (url, init) => {
+          sent.push([String(url), JSON.parse(init.body).environment]);
+          return new Response(JSON.stringify({ reconciled: 0, differences: [] }), { status: 200 });
+        }
+      }
+    );
+    assert.equal(code, 0);
+  }
+  assert.deepEqual(sent, [
+    ["http://localhost:3000/api/store-purchases/reconcile", "sandbox"],
+    ["http://127.0.0.1:3000/api/store-purchases/reconcile", "sandbox"],
+    ["http://[::1]:3000/api/store-purchases/reconcile", "sandbox"]
+  ]);
 });

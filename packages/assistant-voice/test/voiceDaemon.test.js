@@ -9,6 +9,7 @@ import { WebSocket } from "ws";
 
 import {
   VOICE_INPUT_SAMPLE_RATE,
+  VOICE_MAX_UTTERANCE_SECONDS,
   speechTextFromAssistant,
   takeStreamingSpeech
 } from "../src/shared/protocol.js";
@@ -322,6 +323,153 @@ test("replies to four clients synthesize at once on an engine with four synthesi
   const fourMs = performance.now() - started;
   t.diagnostic(JSON.stringify({ oneMs: Math.round(oneMs), fourMs: Math.round(fourMs) }));
   assert.ok(fourMs < 2 * oneMs, `four replies took ${Math.round(fourMs)} ms, one took ${Math.round(oneMs)} ms`);
+});
+
+test("the service-wide connection limit refuses a further client once the service is full", async t => {
+  const tokens = ["first", "second", "third"].map(() => createVoiceClientToken());
+  const service = await startDaemon(t, { maximumConnections: 2,
+    clients: { first: [tokens[0]], second: [tokens[1]], third: [tokens[2]] } });
+  assert.equal(await upgradeStatus(t, service.socketUrl, tokens[0]), 101);
+  assert.equal(await upgradeStatus(t, service.socketUrl, tokens[1]), 101);
+  assert.equal(await upgradeStatus(t, service.socketUrl, tokens[2]), 429, "a client under its own limit is refused when the service is full");
+  assert.deepEqual(service.records.filter(record => record.closed === "capacity").map(record => record.client), ["third"]);
+});
+
+/** An engine whose phrases each wait for the test to release them. */
+function gatedSpeechEngine() {
+  const engine = fakeSpeechEngine();
+  const phrases = [];
+  engine.synthesize = async (text, { onAudio, signal }) => {
+    const gate = Promise.withResolvers();
+    const phrase = { text, release: gate.resolve, signal };
+    phrases.push(phrase);
+    signal.addEventListener("abort", () => gate.resolve(), { once: true });
+    await gate.promise;
+    if (!signal.aborted) onAudio(Buffer.from([1, 0, 2, 0]));
+    return { cancelled: signal.aborted, sampleRate: 22_050, samples: 2 };
+  };
+  return { engine, phrases };
+}
+
+async function openSpeechSocket(t, engine) {
+  const { socketUrl } = await startDaemon(t, { engine });
+  const socket = new WebSocket(socketUrl, { headers: { authorization: `Bearer ${TOKEN}` } });
+  t.after(() => socket.terminate());
+  const seen = [];
+  socket.on("message", (raw, isBinary) => { if (!isBinary) seen.push(JSON.parse(raw.toString())); });
+  const messages = createSocketMessageCollector(socket);
+  await messages.next(value => value?.type === "voice.ready");
+  // A ping's pong proves the daemon has handled every earlier control.
+  const settled = async (turnId) => {
+    socket.send(JSON.stringify({ type: "ping", turnId }));
+    await messages.next(value => value?.type === "pong" && value.turnId === turnId);
+  };
+  return { socket, messages, seen, settled };
+}
+
+test("speak.stop-after while its segment synthesizes finishes that phrase and drops the rest", async t => {
+  const { engine, phrases } = gatedSpeechEngine();
+  const { socket, messages, seen, settled } = await openSpeechSocket(t, engine);
+  socket.send(JSON.stringify({ type: "speak.start", turnId: "reply", text: "First phrase. Second phrase. Third phrase." }));
+  await messages.next(value => value?.type === "speech.segment.start" && value.segmentIndex === 0);
+  await waitFor(() => phrases.length === 1);
+  socket.send(JSON.stringify({ type: "speak.stop-after", turnId: "reply", segmentIndex: 0 }));
+  await settled("after-stop");
+  assert.equal(phrases[0].signal.aborted, false, "the phrase being synthesized is kept");
+  phrases[0].release();
+  await messages.next(value => value?.type === "speech.end" && value.turnId === "reply");
+  await settled("after-end");
+  assert.equal(phrases.length, 1, "no phrase after the stop point is synthesized");
+  assert.deepEqual(seen.filter(value => value.type === "speech.segment").map(value => value.segmentIndex), [0]);
+  assert.deepEqual(seen.filter(value => value.type === "speech.segment.start").map(value => value.segmentIndex), [0]);
+  assert.ok(seen.findIndex(value => value.type === "speech.segment") < seen.findIndex(value => value.type === "speech.end"));
+});
+
+test("speak.stop-after an earlier segment cancels the phrase already synthesizing and ends the speech", async t => {
+  const { engine, phrases } = gatedSpeechEngine();
+  const { socket, messages, seen, settled } = await openSpeechSocket(t, engine);
+  socket.send(JSON.stringify({ type: "speak.start", turnId: "reply", text: "First phrase. Second phrase. Third phrase." }));
+  await waitFor(() => phrases.length === 1);
+  phrases[0].release();
+  await messages.next(value => value?.type === "speech.segment.start" && value.segmentIndex === 1);
+  await waitFor(() => phrases.length === 2);
+  socket.send(JSON.stringify({ type: "speak.stop-after", turnId: "reply", segmentIndex: 0 }));
+  await messages.next(value => value?.type === "speech.end" && value.turnId === "reply");
+  await settled("after-end");
+  assert.equal(phrases[1].signal.aborted, true, "the later phrase's synthesis is cancelled");
+  assert.equal(phrases.length, 2);
+  assert.deepEqual(seen.filter(value => value.type === "speech.segment").map(value => value.segmentIndex), [0]);
+});
+
+test("a recording longer than the limit is refused and cancelled", async t => {
+  const engine = fakeSpeechEngine();
+  let cancelled = false;
+  let accepted = 0;
+  engine.createListeningSession = () => ({
+    acceptedSamples: 0,
+    acceptPcm(frame) { this.acceptedSamples += frame.byteLength / 2; accepted += 1; },
+    finish() { return "too long"; },
+    cancel() { cancelled = true; }
+  });
+  const { socketUrl } = await startDaemon(t, { engine });
+  const socket = new WebSocket(socketUrl, { headers: { authorization: `Bearer ${TOKEN}` } });
+  t.after(() => socket.terminate());
+  const messages = createSocketMessageCollector(socket);
+  await messages.next(value => value?.type === "voice.ready");
+  socket.send(JSON.stringify({ type: "listen.start", sampleRate: VOICE_INPUT_SAMPLE_RATE, turnId: "long" }));
+  await messages.next(value => value?.type === "listen.started");
+  // Two seconds per frame, each heard before the next so no backlog builds.
+  const twoSeconds = Buffer.alloc(VOICE_INPUT_SAMPLE_RATE * 2 * 2);
+  const slicesPerFrame = 20;
+  for (let frame = 0; frame < VOICE_MAX_UTTERANCE_SECONDS / 2; frame += 1) {
+    socket.send(twoSeconds);
+    await waitFor(() => accepted === (frame + 1) * slicesPerFrame);
+  }
+  assert.equal(cancelled, false, "exactly the limit is heard");
+  socket.send(twoSeconds);
+  const refused = await messages.next(value => value?.type === "error" && value.code === "voice_utterance_too_long");
+  assert.match(refused.value.message, new RegExp(`${VOICE_MAX_UTTERANCE_SECONDS} seconds`, "u"));
+  assert.equal(cancelled, true, "the recording is cancelled");
+  assert.equal(accepted, VOICE_MAX_UTTERANCE_SECONDS / 2 * slicesPerFrame, "nothing past the limit reaches recognition");
+  socket.send(JSON.stringify({ type: "listen.stop", turnId: "long" }));
+  await messages.next(value => value?.type === "error" && value.code === "voice_listen_not_active");
+});
+
+test("speech stops with voice_playback_backpressure when the client stops reading", async t => {
+  const descriptor = Object.getOwnPropertyDescriptor(WebSocket.prototype, "bufferedAmount");
+  let full = false;
+  // The service's own socket reports a full send buffer, as when a peer stops reading.
+  Object.defineProperty(WebSocket.prototype, "bufferedAmount", {
+    ...descriptor,
+    get() { return full && this._isServer ? 1024 * 1024 : descriptor.get.call(this); }
+  });
+  t.after(() => Object.defineProperty(WebSocket.prototype, "bufferedAmount", descriptor));
+  const engine = fakeSpeechEngine();
+  let aborted = false;
+  engine.synthesize = async (_text, { onAudio, signal }) => {
+    full = true;
+    onAudio(Buffer.from([1, 0, 2, 0]));
+    onAudio(Buffer.from([3, 0, 4, 0]));
+    aborted = signal.aborted;
+    full = false;
+    return { cancelled: signal.aborted, sampleRate: 22_050, samples: 4 };
+  };
+  const { socketUrl } = await startDaemon(t, { engine });
+  const socket = new WebSocket(socketUrl, { headers: { authorization: `Bearer ${TOKEN}` } });
+  t.after(() => socket.terminate());
+  const seen = [];
+  socket.on("message", (raw, isBinary) => seen.push(isBinary ? "pcm" : JSON.parse(raw.toString()).type));
+  const messages = createSocketMessageCollector(socket);
+  await messages.next(value => value?.type === "voice.ready");
+  socket.send(JSON.stringify({ type: "speak.start", turnId: "behind", text: "A reply." }));
+  const error = await messages.next(value => value?.type === "error" && value.code === "voice_playback_backpressure");
+  assert.equal(error.value.turnId, "behind");
+  socket.send(JSON.stringify({ type: "ping", turnId: "after" }));
+  await messages.next(value => value?.type === "pong");
+  assert.equal(aborted, true, "synthesis is cancelled");
+  assert.equal(seen.includes("pcm"), false, "no audio is sent past the full buffer");
+  assert.equal(seen.includes("speech.segment"), false);
+  assert.equal(seen.includes("speech.end"), false);
 });
 
 async function upgradeStatus(t, url, token) {

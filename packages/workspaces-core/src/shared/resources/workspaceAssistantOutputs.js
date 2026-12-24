@@ -11,7 +11,7 @@ const workspaceInviteAssistantOutput = createSchemaDefinition(createSchema({
       email: { type: "string", required: true },
       roleSid: { type: "string", required: true },
       status: { type: "string", required: true },
-      expiresAt: { type: "string", required: true }
+      expiresAt: { type: "string", required: false, nullable: true }
     })
   },
   deliveryStatus: { type: "string", required: true, minLength: 1 }

@@ -356,8 +356,9 @@ test("generated CRUD actions expose truthful assistant contracts without changin
       async patch() {
         return returnJsonApiDocument(document("1", "Kindred (updated)"));
       },
-      async delete() {
-        return null;
+      // The CRUD service's delete answers the deleted id, and null when the record is missing or out of scope.
+      async delete(recordId) {
+        return recordId === "1" ? "1" : null;
       }
     },
     surface: "admin",
@@ -408,6 +409,14 @@ test("generated CRUD actions expose truthful assistant contracts without changin
     id: "1",
     deleted: true
   });
+  // Nothing was deleted: the assistant is not told it was, and no record-changed event announces it.
+  assert.deepEqual(await transform("delete", { recordId: "999" }), {
+    id: "999",
+    deleted: false
+  });
+  const [deletedEvent] = byOperation.get("delete").events;
+  assert.equal(deletedEvent({ input: { recordId: "1" }, result: "1", context: {} }).entityId, "1");
+  assert.equal(deletedEvent({ input: { recordId: "999" }, result: null, context: {} }), null);
 
   assert.deepEqual(await byOperation.get("view").execute({ recordId: "1" }, {}),
     returnJsonApiDocument(document("1", "Kindred")));
@@ -925,6 +934,29 @@ test("CRUD operation lifecycle wraps a mutation transaction and runs afterCommit
   assert.equal(calls[1][4].context, context);
 });
 
+test("a delete's lifecycle result is the deleted record's id, or null when it was already gone", async () => {
+  const results = [];
+  const actions = createCrudJsonApiActions(crudJsonApiActionOptions({
+    namespace: "books",
+    resource: createBookResource(),
+    repository: { withTransaction: (options, work) => work(options) },
+    service: { async delete(recordId) { return recordId === "8" ? "8" : null; } },
+    surface: "app",
+    operations: ["delete"],
+    permissionForOperation: () => ({ require: "authenticated" }),
+    operationLifecycle: {
+      delete: {
+        after({ result }) { results.push(["after", result]); },
+        afterCommit({ result }) { results.push(["afterCommit", result]); }
+      }
+    }
+  }));
+
+  assert.equal(await actions[0].execute({ recordId: "8" }, {}), "8");
+  assert.equal(await actions[0].execute({ recordId: "999" }, {}), null);
+  assert.deepEqual(results, [["after", "8"], ["afterCommit", "8"], ["after", null], ["afterCommit", null]]);
+});
+
 test("a CRUD lifecycle hook reading trx fails, naming options", async () => {
   const actions = createCrudJsonApiActions(crudJsonApiActionOptions({
     namespace: "books",
@@ -1344,24 +1376,48 @@ test("registerCrudJsonApiRoutes forwards scope, record, query, and body values t
     code(statusCode) { this.statusCode = statusCode; return this; },
     send(payload) { this.payload = payload; return this; }
   };
-  await routes[3].handler({
+  const byAction = Object.fromEntries(routes.map((route) => [route.contract.actionId.split(".").at(-1), route]));
+  const executeAction = (call) => {
+    actionCalls.push(call);
+    return { data: { id: "42" } };
+  };
+  await byAction.list.handler({
+    url: "/w/library/books?q=dark",
+    query: { q: "dark" },
+    input: { params: { workspaceSlug: "library" }, query: { q: "dark" } },
+    log: { warn() {} },
+    executeAction
+  }, reply);
+  await byAction.view.handler({
+    input: { params: { workspaceSlug: "library", recordId: "42" }, query: { include: "author" } },
+    executeAction
+  }, reply);
+  // The URL decides the record and the scope: a body or query that also names them does not replace them.
+  await byAction.update.handler({
     input: {
       params: { workspaceSlug: "library", recordId: "42" },
-      body: { title: "The Left Hand of Darkness" }
+      body: { title: "The Left Hand of Darkness", recordId: "99", workspaceSlug: "other" }
     },
-    executeAction(call) {
-      actionCalls.push(call);
-      return { data: { id: "42" } };
-    }
+    executeAction
+  }, reply);
+  await byAction.view.handler({
+    input: { params: { workspaceSlug: "library", recordId: "42" }, query: { recordId: "99", workspaceSlug: "other" } },
+    executeAction
+  }, reply);
+  await byAction.create.handler({
+    input: { params: { workspaceSlug: "library" }, body: { title: "Kindred", workspaceSlug: "other" } },
+    executeAction
   }, reply);
 
-  assert.deepEqual(actionCalls, [{
-    actionId: "crud.books.update",
-    input: {
-      workspaceSlug: "library",
-      recordId: "42",
-      title: "The Left Hand of Darkness"
-    }
-  }]);
-  assert.equal(reply.statusCode, 200);
+  assert.deepEqual(actionCalls, [
+    { actionId: "crud.books.list", input: { workspaceSlug: "library", q: "dark" } },
+    { actionId: "crud.books.view", input: { workspaceSlug: "library", recordId: "42", include: "author" } },
+    {
+      actionId: "crud.books.update",
+      input: { workspaceSlug: "library", recordId: "42", title: "The Left Hand of Darkness" }
+    },
+    { actionId: "crud.books.view", input: { workspaceSlug: "library", recordId: "42" } },
+    { actionId: "crud.books.create", input: { workspaceSlug: "library", title: "Kindred" } }
+  ]);
+  assert.equal(reply.statusCode, 201);
 });

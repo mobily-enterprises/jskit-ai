@@ -329,8 +329,8 @@ The generated app owns the product editor and the decision to save.
 
 Grant product write access (and product read for updates). When selecting
 account/tax references, also grant the corresponding account/sales-tax read
-permissions. Before writing, the runtime verifies each referenced record belongs
-to the selected business. Choose permitted income/expense account subtypes from
+permissions. Before writing, the runtime verifies in one query that each
+referenced record belongs to the selected business. Choose permitted income/expense account subtypes from
 `accounts.list`; Wave enforces which account types can be associated. There is
 no automatic retry after a mutation failure or uncertain result.
 
@@ -387,7 +387,8 @@ per line and 100 distinct referenced records per request.
 The application must deliberately choose valid accounting categories and balance
 the lines against the anchor. Wave validates the accounting result; the adapter
 does not guess debit/credit treatment. It verifies that the referenced accounts,
-customers and taxes belong to the selected business before submitting once.
+customers and taxes belong to the selected business, in one query, before
+submitting once.
 Grant transaction write and the relevant record-read permissions.
 
 Save `externalId` with the application's source event and submission outcome.

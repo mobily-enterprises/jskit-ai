@@ -4,6 +4,9 @@ import { QueryClient, QueryObserver, VueQueryPlugin } from "@tanstack/vue-query"
 import { createSSRApp, effectScope, h, nextTick, ref, watch } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { createMemoryHistory, createRouter } from "vue-router";
+import { createI18n } from "vue-i18n";
+import { setJskitI18n } from "@jskit-ai/kernel/client/i18n";
+import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "@jskit-ai/shell-web/client/placement";
 import { configureHttpWebClient } from "../src/client/lib/httpClient.js";
 import {
   requireCrudDeleteOperation,
@@ -44,7 +47,13 @@ function createScreen() {
   });
 }
 
-async function renderDeleteAction({ client, resource = deleteResource, queryClient = new QueryClient() } = {}) {
+async function renderDeleteAction({
+  client,
+  resource = deleteResource,
+  queryClient = new QueryClient(),
+  placementContext = null,
+  options = {}
+} = {}) {
   const router = createTestRouter();
   await router.push("/notes/42");
   await router.isReady();
@@ -57,13 +66,23 @@ async function renderDeleteAction({ client, resource = deleteResource, queryClie
         resource,
         resourceNamespace: "notes",
         apiUrlTemplate: "/notes/:noteId",
-        client
+        client,
+        ...options
       });
       return () => h("div");
     }
   });
   app.use(router);
   app.use(VueQueryPlugin, { queryClient });
+  if (placementContext) {
+    app.provide(SHELL_WEB_PLACEMENT_RUNTIME_KEY, {
+      getContext: () => placementContext,
+      getPlacements: () => [],
+      setContext: () => placementContext,
+      subscribe: () => () => {},
+      getRevision: () => 0
+    });
+  }
   await renderToString(app);
 
   return { deleteAction, queryClient, router };
@@ -260,4 +279,54 @@ test("useCrudDeleteAction rejects resources without the canonical DELETE operati
     () => requireCrudDeleteOperation({ operations: { delete: { method: "POST" } } }),
     /method to be DELETE/
   );
+});
+
+test("useCrudDeleteAction offers Delete only to a person holding one of deletePermissions", async () => {
+  const requests = [];
+  const client = {
+    async request(path) {
+      requests.push(path);
+      return null;
+    }
+  };
+  const { deleteAction } = await renderDeleteAction({
+    client,
+    placementContext: { permissions: ["notes.view"] },
+    options: { deletePermissions: ["notes.delete"] }
+  });
+
+  assert.equal(deleteAction.canDelete, false);
+  assert.equal(deleteAction.request(), false);
+  assert.equal(deleteAction.isOpen, false);
+  assert.deepEqual(requests, []);
+
+  const { deleteAction: permittedDeleteAction } = await renderDeleteAction({
+    client,
+    placementContext: { permissions: ["notes.view", "notes.delete"] },
+    options: { deletePermissions: ["notes.delete"] }
+  });
+  assert.equal(permittedDeleteAction.canDelete, true);
+});
+
+// The default failure text is a message key rendered when shown, so a language switch after setup changes it.
+test("useCrudDeleteAction's default failure text follows a language switch made after setup", async () => {
+  const client = {
+    async request() {
+      throw new Error("");
+    }
+  };
+  const { deleteAction } = await renderDeleteAction({ client });
+
+  setJskitI18n(createI18n({
+    legacy: false,
+    locale: "xx",
+    messages: { xx: { jskit: { http: { crud: { delete: { failed: "[xx] Unable to delete record." } } } } } }
+  }));
+  try {
+    deleteAction.request();
+    await deleteAction.confirm();
+    assert.equal(deleteAction.error, "[xx] Unable to delete record.");
+  } finally {
+    setJskitI18n(null);
+  }
 });

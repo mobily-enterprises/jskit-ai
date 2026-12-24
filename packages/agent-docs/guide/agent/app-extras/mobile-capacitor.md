@@ -13,8 +13,8 @@ every Capacitor package of the app is on the same major. Install them by range,
 so that a later Capacitor major never joins them unasked.
 
 ```bash
-npm install @jskit-ai/mobile-capacitor \
-  @capacitor/android@^9.0.0 @capacitor/app@^9.0.2 @capacitor/browser@^9.0.2 \
+npx jskit add @jskit-ai/mobile-capacitor
+npm install @capacitor/android@^9.0.0 @capacitor/app@^9.0.2 @capacitor/browser@^9.0.2 \
   @capacitor/cli@^9.0.0
 ```
 
@@ -106,7 +106,7 @@ serves the two files the systems check, at their paths, as JSON, never through a
 redirect:
 
 - `/.well-known/apple-app-site-association`, from `APP_IOS_TEAM_ID` and
-  `config.mobile.ios.bundleId`: every path of the site but `/api/*`;
+  `config.mobile.ios.bundleId`: every path of the site but `/api/*` and `/.well-known/*`;
 - `/.well-known/assetlinks.json`, from `config.mobile.android.packageName` and
   `APP_ANDROID_CERT_SHA256`, the comma-separated SHA-256 fingerprints of the
   signing certificates (the upload key's and, with Play App Signing, the one

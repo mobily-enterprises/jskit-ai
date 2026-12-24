@@ -40,7 +40,7 @@ const storeLedgerResource = defineTableResource({
     purchaseToken: { type: "string", nullable: true, maxLength: 1000 },
     purchaseTokenHash: { type: "string", nullable: true, maxLength: 64, search: true },
     productId: { type: "string", nullable: true, maxLength: 120, search: true },
-    storeProductId: { type: "string", required: true, maxLength: 200 },
+    storeProductId: { type: "string", required: true, maxLength: 200, search: true },
     storefront: { type: "string", nullable: true, maxLength: 16 },
     buyerUserId: { type: "string", nullable: true, maxLength: 64 },
     subjectId: { type: "string", nullable: true, maxLength: 200 },
@@ -55,7 +55,7 @@ const storeLedgerResource = defineTableResource({
     purchasedAt: { ...dateTime, required: true, search: true },
     expiresAt: { ...dateTime, nullable: true },
     refundState: { type: "string", nullable: true, maxLength: 16, search: true },
-    refundedAt: { ...dateTime, nullable: true },
+    refundedAt: { ...dateTime, nullable: true, search: true },
     refundReason: { type: "string", nullable: true, maxLength: 64 },
     grantReference: { type: "string", nullable: true, maxLength: 150 },
     takeBackReference: { type: "string", nullable: true, maxLength: 150 },
@@ -72,7 +72,9 @@ const storeLedgerResource = defineTableResource({
     ids: { type: "array", oneOf: ["id"], filterOperator: "in" },
     transactionIds: { type: "array", oneOf: ["transactionId"], filterOperator: "in" },
     purchasedFrom: { type: "dateTime", oneOf: ["purchasedAt"], filterOperator: ">=" },
-    purchasedBefore: { type: "dateTime", oneOf: ["purchasedAt"], filterOperator: "<" }
+    purchasedBefore: { type: "dateTime", oneOf: ["purchasedAt"], filterOperator: "<" },
+    refundedFrom: { type: "dateTime", oneOf: ["refundedAt"], filterOperator: ">=" },
+    refundedBefore: { type: "dateTime", oneOf: ["refundedAt"], filterOperator: "<" }
   }
 });
 

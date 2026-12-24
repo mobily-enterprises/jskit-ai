@@ -617,7 +617,8 @@ test("bootstrapClientShellApp installs the app's vue-i18n once and translates JS
   const { registerJskitMessages, useJskitText } = await import("./i18n.js");
   registerJskitMessages({ jskit: { shell: { back: "Back" } } });
   const i18n = createI18n({ legacy: false, locale: "it", messages: { it: { jskit: { shell: { back: "Indietro" } } } } });
-  for (const appPlugins of [[], [i18n]]) {
+  // appPlugins lists it bare or with its options, or not at all; an absent list installs nothing else.
+  for (const [label, appPlugins] of Object.entries({ none: [], bare: [i18n], withOptions: [[i18n, {}]], absent: null })) {
     const used = [];
     await bootstrapClientShellApp({
       createApp: () => ({ use(plugin) { used.push(plugin); }, mount() {} }),
@@ -628,7 +629,7 @@ test("bootstrapClientShellApp installs the app's vue-i18n once and translates JS
       i18n,
       bootClientModules: async () => ({})
     });
-    assert.equal(used.filter((plugin) => plugin === i18n).length, 1);
+    assert.equal(used.filter((plugin) => plugin === i18n).length, 1, label);
   }
   assert.equal(useJskitText().t("jskit.shell.back"), "Indietro");
   assert.equal(i18n.global.getLocaleMessage("en").jskit.shell.back, "Back");

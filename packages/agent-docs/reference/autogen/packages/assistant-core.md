@@ -275,6 +275,8 @@ Local functions
 ### `src/client/conversation/useAssistantQuestions.js`
 Exports
 - `useAssistantQuestions({ message = "", extraChoice = null } = {})`
+Local functions
+- `selectChoice(extra)`
 
 ### `src/client/conversation/useAssistantSuggestions.js`
 Exports
@@ -496,7 +498,8 @@ Local functions
 - `noOwnedProcesses()`
 - `neverClosing()`
 - `fileRevision(file)`
-- `readNativeClaudeCodeAuthStatus({ env, credentialHome, command, commandRunner, signal })`
+- `untilAborted(value, signal)`
+- `readNativeClaudeCodeAuthStatus({ env, credentialHome, command, commandRunner })`
 - `claudeCodeAuthStatus(result)`
 - `claudePlanUsageVerified(value)`
 - `presentPlanUsage(reading)`
@@ -535,6 +538,7 @@ Exports
 - `runClaudeRenewalTurn(conversation, { clientMessageId, prompt, outputSchema, expectedThreadId, forbiddenThreadId, requireFreshHistory = false, timeoutMs = 180_000 }, { createError = claudeTurnFailure, unreadableCode = "assistant_claude_turn_unreadable", failedCode = "assistant_claude_turn_failed", acceptedField = "inputAccepted" } = {})`
 - `createClaudeConversationOwner({ configRoot, store, preparation, process, onEvent, createError = claudeTurnFailure, disconnectedMessage = "Claude was interrupted when the application disconnected.", interruptTimeoutMs, goalAttachmentPollMs = 250, afterCompaction, logger = silentLogger })`
 - `type ClaudeConversationEntry`
+- `type ClaudeSessionConversations`
 - `type ClaudeConversationStore`
 - `type ClaudeConversationPreparation`
 - `type ClaudeConversationProcessHost`
@@ -632,9 +636,15 @@ Exports
 ### `src/server/conversation/codexConversationStore.js`
 Exports
 - `createCodexConversationRunStore({ storage, scope, segmentId, isCurrent, clock = () => new Date() })`
+- `submittedConversationTurn(store, sessionId, messageId)`
+- `assistantConversationTurn(store, sessionId, messageId)`
+- `applicationMessageTurn(transaction, messageId)`
 - `createCodexConversationStore({ storage, scope, segmentId, isCurrent, transcript, streams })`
 - `type ConversationTranscript`
 - `type ConversationStreams`
+Local functions
+- `messageTurn(transaction, messageId, matches)`
+- `segmentOuterTurn(transaction, messageId, segmentId)`
 
 ### `src/server/conversation/codexConversationTurns.js`
 Exports
@@ -950,6 +960,8 @@ Local functions
 - `ignoreRecoveryEvent()`
 - `ignoreDebugEvent()`
 - `emptyNativeHost()`
+- `sameRuntimeIdentity(current, identity)`
+- `subscribeThreadControls(prepared, provider)`
 
 ### `src/server/conversation/codexProviderRelease.js`
 Exports
@@ -1040,6 +1052,7 @@ Local functions
 - `codexAppServerDateValueMs(value = "")`
 - `createCodexAppServerTurnStarts(completedTurns)`
 - `createRequestedStops()`
+- `writeAbandonedPromptClaimFailure(runtime, sessionId, error)`
 
 ### `src/server/conversation/codexRuntime.js`
 Exports
@@ -1252,6 +1265,9 @@ Exports
 - `codexAppServerMessageText(input = {})`
 - `codexAppServerMessageDisplayText(input = {}, fallback = "")`
 - `CODEX_APP_SERVER_RUN_STATE`
+- `CODEX_APP_SERVER_RECENT_TURN_LIMIT`
+- `CodexRecentTurnKeys`
+- `CodexRecentTurnMap`
 - `codexAppServerRunInputSource(run)`
 - `codexAppServerThreadStatus(thread = {})`
 - `codexAppServerObservedTurnFinished(thread = null, turnId = "")`
@@ -1290,6 +1306,7 @@ Exports
 - `type CompletedResponses`
 Local functions
 - `seenReplyVersion(transaction, runtime, assistantId, current)`
+- `newerCompletedResponse(transaction, turnId, segmentId)`
 
 ### `src/server/conversation/configuration.js`
 Exports
@@ -1852,7 +1869,7 @@ Exports
 - `hasUnfinishedConversationRewind(runtime)`
 - `conversationNativeIdentity(segment)`
 - `conversationNativeBinding(engine, id)`
-- `createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, seenThrough, destination })`
+- `createConversationRuntimeReplacement({ request, engine, configuration, reason, segmentId, continuity, seen, seenThrough, historyAfterTurnId, destination })`
 - `releaseConversationRuntimeBinding(state, pending, request, engine)`
 - `finishConversationRuntimeReplacement(state, { engine, selection, retireNative, pending, value })`
 - `createInertCodexConversationBinding({ workdir, configRoot })`
@@ -1866,6 +1883,7 @@ Local functions
 - `validateSegment(segment)`
 - `nativeIdentityField(engine)`
 - `inspectRequest(request, segment, version, warnings)`
+- `historyStartOf(value)`
 - `retireCodexBinding(runtime, retirement)`
 - `validateConversationRuntimeState(runtime, warnings)`
 
@@ -1896,6 +1914,7 @@ Exports
 - `parseConversationOutput(text, schema)`
 Local functions
 - `outputSchemaTypeError(message, details)`
+- `escapedStringCharacters(value)`
 
 ### `src/server/conversation/systemPrompt.js`
 Exports
@@ -2280,7 +2299,7 @@ Exports
 - `normalizePermissionSpec(permission)`
 - `resolveActionToolEntries(actions, { barredActionIds = [], skipActionPrefixes = [], includeActionsWithoutOutput = false } = {})`
 Local functions
-- `normalizeAssistantExtension(value)`
+- `normalizeAssistantExtension(value, actionId = "")`
 - `normalizeAssistantActionExtension(action = {})`
 - `normalizeBarredEntry(value)`
 - `normalizeBarredActionSet(value)`

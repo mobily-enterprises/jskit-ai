@@ -21,8 +21,8 @@ Exports
 Local functions
 - `mergeVoiceModelSources([base, kitten, kokoro])`
 - `requiredOption(options, key, environmentKey = "")`
-- `positiveInteger(value, fallback)`
 - `setting(options, key, environmentKey)`
+- `countSetting(options, key, environmentKey, fallback)`
 - `readRecognitionFile(filePath, parse, none)`
 - `usage()`
 
@@ -34,7 +34,7 @@ Exports
 
 ### `src/recognitionProcess.js`
 Exports
-- `createRecognitionProcess(configuration, { options = {}, runtimeModule = "", workerUrl = new URL("./recognitionWorker.js", import.meta.url) } = {})`
+- `createRecognitionProcess(configuration, { options = {}, runtimeModule = "", requestTimeoutMs = RECOGNITION_REQUEST_TIMEOUT_MS, workerUrl = new URL("./recognitionWorker.js", import.meta.url) } = {})`
 - `RECOGNITION_LOAD_TIMEOUT_MS`
 - `RECOGNITION_REQUEST_TIMEOUT_MS`
 Local functions
@@ -61,9 +61,8 @@ Local functions
 Exports
 - `createSherpaSpeechEngine({ modelsRoot = "", configuration = {}, hotwords = [], spellings = {}, recognitionWorkers = defaultWorkerCount(), synthesisWorkers = defaultWorkerCount(), recognizerActivePaths = 16, recognizerThreads = 1, createRecognizer = createRecognitionProcess, createSynthesizer = createSynthesisProcess, synthesizerThreads = 1 } = {})`
 - `defaultWorkerCount()`
-- `positiveActivePathCount(value, fallback = 16)`
-- `positiveThreadCount(value, fallback = 1)`
 Local functions
+- `boundedCount(value, name, maximum)`
 - `workerCount(value, name)`
 - `installedVersion(packageName)`
 - `hotwordLines(baseFile, added)`
@@ -72,7 +71,7 @@ Local functions
 
 ### `src/synthesisProcess.js`
 Exports
-- `createSynthesisProcess(configuration, { outputSampleRate, signal = null, workerUrl = new URL("./synthesisWorker.js", import.meta.url) } = {})`
+- `createSynthesisProcess(configuration, { outputSampleRate, requestTimeoutMs = SYNTHESIS_REQUEST_TIMEOUT_MS, signal = null, workerUrl = new URL("./synthesisWorker.js", import.meta.url) } = {})`
 - `SYNTHESIS_REQUEST_TIMEOUT_MS`
 Local functions
 - `ignoreAudio()`

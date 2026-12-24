@@ -19,7 +19,7 @@ async function leaveNoTurns() {}
  * @param {CodexNotificationObserver} dependencies.observer
  * @param {(providerKey: string, managed: object) => Promise<unknown>} dependencies.checkManagedConnection
  * @param {import("./codexProviderOwner.js").CodexProviderSessions} dependencies.providerSessions
- * @param {CodexHelperThreadLifecycle | null} dependencies.helperLifecycle
+ * @param {CodexHelperThreadLifecycle} dependencies.helperLifecycle
  * @param {() => unknown} dependencies.captureContext
  * @param {<T>(context: unknown, operation: () => T) => T} dependencies.runInContext
  * @param {((sessionId: string, options: { threadId: string }) => Promise<unknown>) | null} [dependencies.continueGoalAfterAccountChange]

@@ -69,6 +69,9 @@ const BROWSER_SPEC = /\.browser\.test\.[cm]?[jt]s$/u;
 // Those files as the command's messages name them.
 const DEFAULT_FILES = "test.js, test-*.js, *.test.js, *_test.js, *-test.js, or any file under a test/ folder; jskit test " +
   "leaves out the helpers under a support/ or fixtures/ folder and src/test/";
+// A run of no files would test nothing and pass, so `jskit test` and each runTestPool group refuse it, saying where.
+const noTestFiles = (label, cwd, fix) => new Error(`${label}: ${cwd} holds no test files, so this run would test nothing. ` +
+  `Given no files, jskit test runs the files node --test's default pattern matches (${DEFAULT_FILES}). ${fix}`);
 // Files under a tests/ folder named as tests that the default leaves out (`x.integration.js`, `x.spec.js`, `x.tests.js`);
 // every file under a test/ folder already matches it, or is set apart as a helper. Files in Playwright's e2e and browser
 // folders, and files that import Vitest or Playwright, belong to those runners.
@@ -499,9 +502,7 @@ async function runTests(args) {
   let plan = planTestRuns(nodeArgs);
   // A run of no files would test nothing and pass: it fails, before it prepares a test database for nothing.
   if (plan.paths.length < 1) {
-    throw new Error(`jskit test: ${process.cwd()} holds no test files, so this run would test nothing. Given no files, ` +
-      `jskit test runs the files node --test's default pattern matches (${DEFAULT_FILES}). ` +
-      "Add the tests, or name the files to run.");
+    throw noTestFiles("jskit test", process.cwd(), "Add the tests, or name the files to run.");
   }
   const source = process.env[BUDGET_VARIABLE] ? BUDGET_VARIABLE : "half of this machine";
   // A database for each file that can run at once: a focused run of one file prepares one.
@@ -532,9 +533,18 @@ async function runTests(args) {
   const started = performance.now();
   let exitCode = 0;
   let interrupted = false;
+  // A signal to this process ends the command: runNode passes it to the run's runner, which stops its files and exits
+  // as a run that failed, with no signal of its own, so the command keeps the signal here (as runTestPool does).
+  let received = null;
+  const receive = (signal) => {
+    received = signal;
+  };
+  process.on("SIGINT", receive);
+  process.on("SIGTERM", receive);
   const stopWatching = watchFileStops([{ directory: timesDirectory }]);
   try {
     for (const [index, run] of plan.runs.entries()) {
+      if (received) break;
       const env = {
         NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE || path.resolve(COMPILE_CACHE),
         [STOPS_VARIABLE]: stops,
@@ -553,9 +563,12 @@ async function runTests(args) {
       const { code, signal } = await runNode([...preload, ...nodeOptions, RUN_FILES, settingsFile], env);
       if (exitCode === 0) exitCode = code;
       // An interrupted run ends the whole command.
-      interrupted = Boolean(signal);
-      if (interrupted) break;
+      received ??= signal;
+      if (received) break;
     }
+    // An interrupted command ends with the signal's code, and records no times: its files did not all run.
+    interrupted = Boolean(received);
+    if (interrupted) exitCode = 128 + (os.constants.signals[received] ?? 0);
     // The watch ends, timing the last files' exits, before the report reads its records.
     stopWatching();
     const times = interrupted
@@ -570,6 +583,8 @@ async function runTests(args) {
     }
   } finally {
     stopWatching();
+    process.off("SIGINT", receive);
+    process.off("SIGTERM", receive);
     // However the run ended, its settings and its copies of TEST_DB_NAME go; TEST_DB_NAME and its snapshot stay for the
     // next run, which restores TEST_DB_NAME. A restore of the run's own that failed fails it.
     const ended = await databases?.cleanup();
@@ -600,6 +615,9 @@ function planTestPool(groups, { concurrency = testConcurrency() } = {}) {
       throw new Error(`${group.name}: runTestPool takes test files and globs, not node options (${options.join(", ")}).`);
     }
     const plan = planTestRuns(args, { cwd: group.cwd, concurrency });
+    if (plan.paths.length < 1) {
+      throw noTestFiles(group.name, group.cwd, "Add the tests, name the files to run, or remove the group's test script.");
+    }
     const alone = new Map(plan.alone.map(({ file, reason }) => [file, reason]));
     const network = new Map(plan.network.map(({ file, reason }) => [file, reason]));
     const recorded = readRecordedTimes(group.cwd);

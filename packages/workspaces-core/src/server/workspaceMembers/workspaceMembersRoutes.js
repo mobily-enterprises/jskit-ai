@@ -16,17 +16,20 @@ import {
 import { resolveDefaultWorkspaceRouteSurfaceIdFromAppConfig } from "../support/workspaceActionSurfaces.js";
 
 /**
- * A members or invites list request's action input: its workspace, and the cursor and limit its query sends, each only
- * when sent. An action's input refuses a field that is present but undefined, so naming an absent one refused every
- * first page with 400.
- * @param {{ params: { workspaceSlug: string }, query: { cursor?: string, limit?: number } }} input The request's input.
+ * A members or invites list request's action input: its workspace, and the query fields it names (the cursor and
+ * limit, and the invites list's includeDeclined), each only when sent. An action's input refuses a field that is
+ * present but undefined, so naming an absent one refused every first page with 400.
+ * @param {{ params: { workspaceSlug: string }, query: Record<string, unknown> }} input The request's input.
+ * @param {string[]} [queryFields] The query fields the list's action takes.
  */
-function listPageActionInput({ params, query }) {
-  return {
-    workspaceSlug: params.workspaceSlug,
-    ...(Object.hasOwn(query, "cursor") ? { cursor: query.cursor } : {}),
-    ...(Object.hasOwn(query, "limit") ? { limit: query.limit } : {})
-  };
+function listPageActionInput({ params, query }, queryFields = ["cursor", "limit"]) {
+  const input = { workspaceSlug: params.workspaceSlug };
+  for (const field of queryFields) {
+    if (Object.hasOwn(query, field)) {
+      input[field] = query[field];
+    }
+  }
+  return input;
 }
 
 /**
@@ -194,7 +197,7 @@ function registerWorkspaceMembersRoutes(router, { config, workspaceInvitationsEn
       async function (request, reply) {
         const response = await request.executeAction({
           actionId: "workspace.invites.list",
-          input: listPageActionInput(request.input)
+          input: listPageActionInput(request.input, ["cursor", "limit", "includeDeclined"])
         });
         reply.code(200).send(response);
       }

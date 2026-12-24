@@ -271,3 +271,126 @@ test("createTransientRetryHttpClient exposes no request path that bypasses trans
     "requestStream"
   ]);
 });
+
+test("createTransientRetryHttpClient does not retry a read whose answer cannot be decoded, nor a statusless failure", async () => {
+  await withImmediateTimers(async () => {
+    let callCount = 0;
+    const client = createTransientRetryHttpClient({
+      fetchImpl: async () => {
+        callCount += 1;
+        return mockResponse({
+          contentType: "application/vnd.api+json",
+          data: { data: { type: "user-settings", id: "2", attributes: { name: "ddd" } } }
+        });
+      }
+    });
+
+    await assert.rejects(
+      client.request("/api/contacts/2", {
+        method: "GET",
+        transport: { kind: "jsonapi-resource", responseType: "contacts", responseKind: "record" }
+      }),
+      (error) => {
+        assert.equal(error?.message, "JSON:API response decoding failed.");
+        return true;
+      }
+    );
+    assert.equal(callCount, 1, "a 200 that cannot decode fails the same way every time");
+
+    callCount = 0;
+    const hookFailure = new TypeError("onSuccess hook bug");
+    const hooked = createTransientRetryHttpClient({
+      fetchImpl: async () => {
+        callCount += 1;
+        return mockResponse({ data: { ok: true } });
+      },
+      hooks: {
+        onSuccess() {
+          throw hookFailure;
+        }
+      }
+    });
+    await assert.rejects(hooked.request("/api/demo"), (error) => error === hookFailure);
+    assert.equal(callCount, 1, "a programming error is not a network failure");
+  });
+});
+
+test("createTransientRetryHttpClient still retries a read whose fetch rejected", async () => {
+  await withImmediateTimers(async () => {
+    let callCount = 0;
+    const client = createTransientRetryHttpClient({
+      fetchImpl: async () => {
+        callCount += 1;
+        if (callCount < 3) {
+          throw new TypeError("Failed to fetch");
+        }
+        return mockResponse({ data: { ok: true } });
+      }
+    });
+
+    assert.deepEqual(await client.request("/api/demo"), { ok: true });
+    assert.equal(callCount, 3);
+  });
+});
+
+test("createTransientRetryHttpClient does not replay a stream's delivered events after it fails mid-body", async () => {
+  await withImmediateTimers(async () => {
+    const encoder = new TextEncoder();
+    let callCount = 0;
+    const client = createTransientRetryHttpClient({
+      fetchImpl: async () => {
+        callCount += 1;
+        let reads = 0;
+        return {
+          ...mockResponse({ contentType: "application/x-ndjson" }),
+          body: {
+            getReader() {
+              return {
+                async read() {
+                  reads += 1;
+                  if (reads === 1) {
+                    return { value: encoder.encode('{"n":1}\n'), done: false };
+                  }
+                  throw new TypeError("network");
+                }
+              };
+            }
+          }
+        };
+      }
+    });
+
+    const events = [];
+    await assert.rejects(
+      client.requestStream("/api/demo-stream", { method: "GET" }, { onEvent: (event) => events.push(event) }),
+      (error) => error instanceof TypeError && error.message === "network"
+    );
+    assert.deepEqual(events, [{ n: 1 }]);
+    assert.equal(callCount, 1);
+
+    // An onEvent that fails with another request's network failure (a retryable shape) still is not sent again.
+    callCount = 0;
+    const nested = createTransientRetryHttpClient({
+      fetchImpl: async () => {
+        callCount += 1;
+        return mockResponse({ contentType: "application/x-ndjson", text: '{"n":2}\n' });
+      }
+    });
+    const nestedFailure = Object.assign(new Error("Network request failed."), {
+      status: 0,
+      messageCode: "http.request.networkFailed"
+    });
+    const delivered = [];
+    await assert.rejects(
+      nested.requestStream("/api/demo-stream", { method: "GET" }, {
+        onEvent(event) {
+          delivered.push(event);
+          throw nestedFailure;
+        }
+      }),
+      (error) => error === nestedFailure
+    );
+    assert.deepEqual(delivered, [{ n: 2 }]);
+    assert.equal(callCount, 1, "a delivered event is never delivered again");
+  });
+});

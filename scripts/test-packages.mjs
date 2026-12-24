@@ -3,9 +3,10 @@
 // time over the budget instead of one package's run after another (a package of five long files ran alone for minutes
 // while the other slots idled). A workspace whose `test` script is `jskit test [files or globs]` gives the files that
 // script would run, each run in the workspace's directory with npm's PATH for it, as `npm test` there runs them;
-// test:sqlite's files run from the repository with DB_CLIENT unset, as `npm run test:sqlite` runs them. A workspace whose
-// test script is anything else fails the run before any file runs, since the pool cannot run its tests as its script
-// does and leaving them out would drop them. A workspace with no test script has none to run, as for
+// test:sqlite's files run from the repository with DB_CLIENT unset, as `npm run test:sqlite` runs them, and the
+// repository's own scripts/*.test.mjs run from the repository, by that pattern, so a new one runs with no list to add it
+// to. A workspace whose test script is anything else fails the run before any file runs, since the pool cannot run its
+// tests as its script does and leaving them out would drop them. A workspace with no test script has none to run, as for
 // `npm --workspaces --if-present test`.
 //
 // `npm run test:packages -- <file>...` runs only those test files, each in every group that takes it, as the whole run
@@ -93,6 +94,12 @@ function sqliteTestGroup(rootDir = ROOT_DIR) {
   return { name: "test:sqlite", cwd: path.resolve(rootDir), args: runKnexTestFiles(rootDir), env: { DB_CLIENT: "" } };
 }
 
+/** The repository's own scripts' tests: every scripts/*.test.mjs, run from the repository with its npm PATH. */
+function scriptsTestGroup(rootDir = ROOT_DIR, env = process.env) {
+  const root = path.resolve(rootDir);
+  return { name: "scripts", cwd: root, args: ["scripts/*.test.mjs"], env: { PATH: workspacePath(root, root, env.PATH) } };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
   const args = process.argv.slice(2);
   const list = args[0] === "--list";
@@ -102,7 +109,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
     process.stderr.write(`test:packages takes test files, after --list or alone, never ${option}.\n`);
     process.exitCode = 2;
   } else {
-    const named = namedTestGroups([...workspaceTestGroups(), sqliteTestGroup()], names);
+    const named = namedTestGroups([...workspaceTestGroups(), sqliteTestGroup(), scriptsTestGroup()], names);
     if (list) {
       process.stdout.write(`${[...named.files, `Total: ${named.files.length} ${named.files.length === 1 ? "file" : "files"}`].join("\n")}\n`);
     } else if (named.untaken.length > 0) {
@@ -114,4 +121,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
   }
 }
 
-export { namedTestGroups, sqliteTestGroup, workspaceTestGroups };
+export { namedTestGroups, scriptsTestGroup, sqliteTestGroup, workspaceTestGroups };

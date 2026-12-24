@@ -322,3 +322,25 @@ test("a refused Codex inventory entry names the check and the thread", async () 
   await assert.rejects(createCodexProviderInventories({ provider: unnamed.inventory }).listNativeThreadsForCwd("/source"),
     /listed a thread without an id/u);
 });
+
+test("the helper inventory refuses a thread outside the helper workspace, and a workspace it cannot name", async () => {
+  const { createCodexProviderInventories } = await import("../src/server/conversation/codexProviderInventories.js");
+  const helperListing = (pages, cwd) => {
+    const listing = codexThreadListing(pages);
+    listing.inventory.currentHelperExecutionContext = async () => ({ cwd });
+    return listing;
+  };
+  const outside = helperListing([[nativeThread("helper-a", { cwd: "/helpers" }), nativeThread("main-b", { cwd: "/source" })]], "/helpers");
+  await assert.rejects(createCodexProviderInventories({ provider: outside.inventory }).listHelperThreads(), (error) => {
+    assert.equal(error.code, "vibe64_codex_helper_thread_inventory_invalid");
+    assert.match(error.message, /thread main-b .*outside the requested directory/u);
+    return true;
+  });
+  // Without a directory the request would list every thread of the home, and recovery deletes what it lists.
+  const unnamed = helperListing([[nativeThread("main-b", { cwd: "/source" })]], "");
+  await assert.rejects(createCodexProviderInventories({ provider: unnamed.inventory }).listHelperThreads(),
+    { code: "vibe64_codex_helper_thread_inventory_invalid" });
+  assert.deepEqual(unnamed.requests, [], "no listing is asked for without the helper workspace");
+  const inside = helperListing([[nativeThread("helper-a", { cwd: "/helpers" })]], "/helpers");
+  assert.deepEqual((await createCodexProviderInventories({ provider: inside.inventory }).listHelperThreads()).threadIds, ["helper-a"]);
+});

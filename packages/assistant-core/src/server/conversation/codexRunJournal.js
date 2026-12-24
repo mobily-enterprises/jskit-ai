@@ -1,4 +1,4 @@
-import { codexAppServerRunStateIsActive, codexAppServerAgentRun, codexAppServerPendingUserMessageClientIds, codexAppServerProcessedResultEvent, codexAppServerTurnCanReceiveProviderActivity, codexAppServerTurnKey, codexAppServerAgentRunPatch, codexAppServerRunIdentityForPatch, codexAppServerRunPatchIsStaleAfterTerminalState, codexAppServerRunPatchSettlesOtherActiveTurn, CODEX_APP_SERVER_AGENT_RUN_ID, CODEX_AGENT_PROVIDER, CODEX_APP_SERVER_RUN_STATE, codexAppServerRunInputSource, codexAppServerTurnStateFromAgentRun } from "./codexTurnState.js";
+import { codexAppServerRunStateIsActive, codexAppServerAgentRun, codexAppServerPendingUserMessageClientIds, codexAppServerProcessedResultEvent, codexAppServerTurnCanReceiveProviderActivity, codexAppServerTurnKey, codexAppServerAgentRunPatch, codexAppServerRunIdentityForPatch, codexAppServerRunPatchIsStaleAfterTerminalState, codexAppServerRunPatchSettlesOtherActiveTurn, CODEX_APP_SERVER_AGENT_RUN_ID, CODEX_AGENT_PROVIDER, CODEX_APP_SERVER_RUN_STATE, codexAppServerRunInputSource, codexAppServerTurnStateFromAgentRun, CodexRecentTurnKeys } from "./codexTurnState.js";
 import crypto from "node:crypto";
 import { isRecord, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 
@@ -121,6 +121,27 @@ function createRequestedStops() {
   });
 }
 
+/** Records a prompt claim whose delivery ended before a provider turn was created as a failed run. */
+function writeAbandonedPromptClaimFailure(runtime, sessionId, error) {
+  return runtime.store.writeAgentRunEvent(sessionId, CODEX_APP_SERVER_AGENT_RUN_ID, {
+    event: {
+      kind: "codex-prompt-delivery-abandoned",
+      message: error,
+      state: CODEX_APP_SERVER_RUN_STATE.FAILED
+    },
+    patch: {
+      error,
+      provider: CODEX_AGENT_PROVIDER,
+      providerInterface: "codex_app_server",
+      providerStatus: "delivery_failed",
+      providerThreadId: "",
+      providerTurnId: "",
+      state: CODEX_APP_SERVER_RUN_STATE.FAILED,
+      updatedAt: new Date().toISOString()
+    }
+  });
+}
+
 /**
  * Native run claims, guarded journal writes and status retirement. The containing run owner shares these exact Sets
  * and Maps by reference.
@@ -163,9 +184,9 @@ export function createCodexRunJournal({
   isClosing
 }) {
   const requestedStops = createRequestedStops();
-  const codexAppServerCompletedTurns = new Set();
+  const codexAppServerCompletedTurns = new CodexRecentTurnKeys();
   const turnStarts = createCodexAppServerTurnStarts(codexAppServerCompletedTurns);
-  const codexAppServerProcessedTurns = new Set();
+  const codexAppServerProcessedTurns = new CodexRecentTurnKeys();
   const codexAppServerActiveTimers = new Map();
   const codexAppServerFinalizingTimers = new Map();
   const agentRunPatch = input => codexAppServerAgentRunPatch(input, normalizeRunState);
@@ -669,31 +690,29 @@ export function createCodexRunJournal({
   }
 
   async function recoverAbandonedCodexAppServerPromptClaim(runtime, session = {}, options = {}) {
-    const run = abandonedCodexAppServerPromptClaim(session, options);
-    if (!run || !session.sessionId) {
+    if (!abandonedCodexAppServerPromptClaim(session, options) || !session.sessionId) {
       return {
         recovered: false,
         session
       };
     }
+    // The caller's session may be older than the claim: a delivery may have recorded its provider turn since. The
+    // claim is read again under the session lock, and failed only if it is still abandoned.
     const error = "Codex app-server prompt delivery ended before a provider turn was created.";
-    await runtime.store.writeAgentRunEvent(session.sessionId, CODEX_APP_SERVER_AGENT_RUN_ID, {
-      event: {
-        kind: "codex-prompt-delivery-abandoned",
-        message: error,
-        state: CODEX_APP_SERVER_RUN_STATE.FAILED
-      },
-      patch: {
-        error,
-        provider: CODEX_AGENT_PROVIDER,
-        providerInterface: "codex_app_server",
-        providerStatus: "delivery_failed",
-        providerThreadId: "",
-        providerTurnId: "",
-        state: CODEX_APP_SERVER_RUN_STATE.FAILED,
-        updatedAt: new Date().toISOString()
-      }
+    let run = null;
+    let current = session;
+    await runtime.store.mutateSession(session.sessionId, async () => {
+      current = await runtime.getSession(session.sessionId);
+      run = abandonedCodexAppServerPromptClaim(current, options);
+      if (!run) return;
+      await writeAbandonedPromptClaimFailure(runtime, session.sessionId, error);
     });
+    if (!run) {
+      return {
+        recovered: false,
+        session: current
+      };
+    }
     debugLog("appServerPrompt.abandoned", {
       runUpdatedAt: normalizeText(run.updatedAt),
       sessionId: session.sessionId

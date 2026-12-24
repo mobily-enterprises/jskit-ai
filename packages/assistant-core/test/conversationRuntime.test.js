@@ -762,7 +762,7 @@ test("a deleted logical conversation retires its open entry without opening anot
   }
 });
 
-test("retiring a logical conversation keeps the live stream of the conversation that shares its id", { timeout: 15_000 }, async () => {
+test("retiring a logical conversation keeps the live stream of the conversation that shares its id", async () => {
   const source = new TransformStream();
   const writer = source.writable.getWriter();
   const frame = (content, finish = false) => new TextEncoder().encode(`data: ${JSON.stringify({ choices: [{ index: 0,

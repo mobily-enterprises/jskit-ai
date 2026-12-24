@@ -107,25 +107,33 @@ function useWorkspaceMembersPage() {
     options.roleLabels = Object.create(null);
   }
 
+  // The invite role the form was last set to without the admin choosing it.
+  let appliedInviteRoleDefault = "member";
+
   function applyRoleCatalog(payload) {
     const normalizedCatalog = normalizeRoleCatalog(payload);
     options.roleLabels = normalizedCatalog.roleLabels;
     options.inviteRoleOptions = [...normalizedCatalog.roleOptions];
     options.memberRoleOptions = [...normalizedCatalog.roleOptions];
 
+    // Every members and invites page carries the catalogue, so this runs on each reload: the invite form follows the
+    // default invite role only while the admin has not chosen another, and leaves a chosen role that is still
+    // assignable.
     const selectedInviteRole = String(forms.invite.roleSid || "").trim().toLowerCase();
     const hasSelectedInviteRole = normalizedCatalog.roleOptions.some((entry) => entry.value === selectedInviteRole);
-
-    if (
-      normalizedCatalog.defaultInviteRole &&
-      normalizedCatalog.roleOptions.some((entry) => entry.value === normalizedCatalog.defaultInviteRole)
-    ) {
-      forms.invite.roleSid = normalizedCatalog.defaultInviteRole;
+    if (hasSelectedInviteRole && selectedInviteRole !== appliedInviteRoleDefault) {
       return;
     }
 
-    if (!hasSelectedInviteRole && normalizedCatalog.roleOptions.length > 0) {
-      forms.invite.roleSid = normalizedCatalog.roleOptions[0].value;
+    let nextInviteRole = "";
+    if (normalizedCatalog.roleOptions.some((entry) => entry.value === normalizedCatalog.defaultInviteRole)) {
+      nextInviteRole = normalizedCatalog.defaultInviteRole;
+    } else if (!hasSelectedInviteRole && normalizedCatalog.roleOptions.length > 0) {
+      nextInviteRole = normalizedCatalog.roleOptions[0].value;
+    }
+    if (nextInviteRole) {
+      forms.invite.roleSid = nextInviteRole;
+      appliedInviteRoleDefault = nextInviteRole;
     }
   }
 
@@ -191,9 +199,11 @@ function useWorkspaceMembersPage() {
   const {
     inviteCreateCommand,
     revokeInviteCommand,
+    memberRoleCommand,
     memberRemoveCommand,
     revokeInviteId,
     removeMemberUserId,
+    updateRoleMemberUserId,
     createdInviteUrl,
     createdInviteDeliveryStatus,
     isCopyingInviteLink,
@@ -215,6 +225,7 @@ function useWorkspaceMembersPage() {
     clearMessages();
     forms.invite.email = "";
     forms.invite.roleSid = "member";
+    appliedInviteRoleDefault = "member";
     forms.workspace.invitesEnabled = false;
     forms.workspace.invitesAvailable = false;
     collections.members = [];
@@ -228,6 +239,8 @@ function useWorkspaceMembersPage() {
       isCreatingInvite: Boolean(inviteCreateCommand.isRunning),
       isRevokingInvite: Boolean(revokeInviteCommand.isRunning),
       isRemovingMember: Boolean(memberRemoveCommand.isRunning),
+      isUpdatingMemberRole: Boolean(memberRoleCommand.isRunning),
+      updatingRoleMemberUserId: updateRoleMemberUserId.value,
       isCopyingInviteLink: Boolean(isCopyingInviteLink.value),
       createdInviteUrl: createdInviteUrl.value,
       createdInviteDeliveryStatus: createdInviteDeliveryStatus.value,

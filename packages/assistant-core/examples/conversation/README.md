@@ -48,15 +48,21 @@ offline when `ASSISTANT_INTEGRATIONS` is unset.
 | `ASSISTANT_SUGGESTION_INTEGRATION_ID` | Separate suggestion agent integration; `suggestions` by default. |
 | `ASSISTANT_SUGGESTION_PROMPT` | Server-owned suggestion instructions; returns an array of `{label,prompt}`. |
 | `ASSISTANT_CONFIGURATION_MODE` | `hidden`, `readonly`, or `editable`; default `editable`. |
+| `PORT` | The API server's port; `3041` by default (the Vite proxy expects it). |
 | `ASSISTANT_STORAGE_MODULE` | Path to an app module exporting async `createStorage()`. Otherwise history is held in memory and disappears on restart. |
 
 The shared chooser selects the configured chat integrations; suggestions keep
 their independent connection. The shared row shows suggestions and working status,
-and responses stream incrementally. Messages appear immediately through
+and responses stream incrementally: each streamed event carries only the
+pending turn, and the whole history is sent once, when the answer is saved. The
+model reads the last 10 turns and the suggestion agent the last 3, through
+`readConversationLogPage`. Messages appear immediately through
 `createAssistantMessageDelivery`; the shared element submits the draft, clears
 accepted files and supplies failed-message Resend, Edit and Cancel actions. Resend preserves the request identity and any
-newer composer draft. The example accepts text, JSON and common
-web images up to 2 MB each. Uploads use opaque IDs, preview through app URLs,
+newer composer draft. The example accepts plain text, Markdown, CSV, JSON and
+PNG, JPEG, WebP and GIF images up to 2 MB each, and serves every file that is
+not an image as `text/plain`, so an uploaded file never runs as a page on the
+app's origin. Uploads use opaque IDs, preview through app URLs,
 and preserve files accepted by a message. Both uploaded bytes and default history
 are transient. When replacing history storage, also replace `attachments.js`
 with storage that preserves referenced files across restart.

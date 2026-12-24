@@ -47,8 +47,30 @@ test("a check that hangs fails after the timeout, and calls during a run share i
   assert.deepEqual(results.map((result) => result.ok), [false, false, false]);
   assert.equal(runs, 1);
   assert.equal(warnings[0].message, "Health check timed out.");
+});
 
-  await health.check();
+test("a check that timed out is not started again while it still runs, and runs again once it settles", async () => {
+  const { logger, warnings } = createRecordingLogger();
+  const health = createHealthRuntime({ logger, timeoutMs: 30 });
+  let runs = 0;
+  let settle;
+  health.register("database", () => {
+    runs += 1;
+    return new Promise((resolve) => {
+      settle = resolve;
+    });
+  });
+  assert.equal((await health.check()).ok, false);
+  assert.equal((await health.check()).ok, false);
+  assert.equal(runs, 1, "the hung run is still the only one");
+  assert.deepEqual(warnings.map(({ message }) => message), ["Health check timed out.", "Health check is still running."]);
+
+  settle();
+  await new Promise((resolve) => setImmediate(resolve));
+  const next = health.check();
+  await new Promise((resolve) => setImmediate(resolve));
+  settle();
+  assert.deepEqual(await next, { ok: true, checks: { database: { ok: true } } });
   assert.equal(runs, 2);
 });
 

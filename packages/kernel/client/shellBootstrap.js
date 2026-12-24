@@ -76,6 +76,12 @@ function installAppPlugins(app, appPlugins = []) {
   }
 }
 
+// Whether appPlugins installs the plugin, given bare or as [plugin, ...options].
+function listsPlugin(appPlugins, plugin) {
+  return Array.isArray(appPlugins) &&
+    appPlugins.some((entry) => entry === plugin || (Array.isArray(entry) && entry[0] === plugin));
+}
+
 function isSurfaceRootRecord(record) {
   return Boolean(record?.meta?.jskit?.surface);
 }
@@ -355,7 +361,7 @@ async function bootstrapClientShellApp({
   // The app's vue-i18n instance: JSKIT merges its English into it and translates
   // through it; switching the language stays the app's job.
   if (i18n) {
-    if (!appPlugins.includes(i18n)) {
+    if (!listsPlugin(appPlugins, i18n)) {
       app.use(i18n);
     }
     setJskitI18n(i18n);

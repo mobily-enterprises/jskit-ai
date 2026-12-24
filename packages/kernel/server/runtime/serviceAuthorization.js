@@ -4,7 +4,11 @@ import {
   normalizeText,
   isRecord
 } from "../../shared/support/normalize.js";
-import { missingPermissionDetails, normalizePermissionList } from "../../shared/support/permissions.js";
+import {
+  missingPermissionDetails,
+  normalizePermissionList,
+  uncheckedPermissionListMessage
+} from "../../shared/support/permissions.js";
 import { AppError } from "./errors.js";
 import { resolveActor } from "../actions/actionContributorHelpers.js";
 
@@ -36,6 +40,14 @@ function normalizeRequireAuthOptions(options = {}) {
   const source = normalizeObject(options);
   const mode = resolveRequireMode(source.require);
   const permissions = normalizePermissionList(source.permissions);
+  const uncheckedList = uncheckedPermissionListMessage(mode, permissions, {
+    listed: "requireAuth options list",
+    requireKey: "requireAuth options.require",
+    listKey: "options.permissions"
+  });
+  if (uncheckedList) {
+    throw new TypeError(uncheckedList);
+  }
 
   return Object.freeze({
     require: mode,

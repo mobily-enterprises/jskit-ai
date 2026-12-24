@@ -201,6 +201,10 @@ export function createCodexConversationStops({
       codexAppServerConversationControl(sessionId, input, options, "delete", dispatch));
   }
 
+  function temporaryConversationClosedError() {
+    return Object.assign(new Error("Temporary AI conversation was closed."), { messageCode: "assistant.codex.temporaryConversationClosed", messageParams: {} });
+  }
+
   async function deleteCodexAppServerConversation(conversation, operation) {
     const result = await operation(async ({ provider, threadId }) => {
       try {
@@ -228,7 +232,7 @@ export function createCodexConversationStops({
     if (result.ok !== false && conversation) {
       const { conversationId, sessionKey, conversations } = conversation;
       const state = conversations?.get(conversationId);
-      state?.watcher?.failNow(Object.assign(new Error("Temporary AI conversation was closed."), { messageCode: "assistant.codex.temporaryConversationClosed", messageParams: {} }));
+      state?.watcher?.failNow(temporaryConversationClosedError());
       if (state) forgetObservation(state);
       conversations?.delete(conversationId);
       if (conversations?.size === 0) {
@@ -354,7 +358,12 @@ export function createCodexConversationStops({
     const failed = [];
     for (const state of [...(conversations?.values() || [])]) {
       if (!state.persistent) {
+        // A temporary thread lives only in its Codex process, which the session's
+        // release stops, so a failed delete is not retried. Its running turn's
+        // waiter still learns the conversation closed.
         await deleteScopedCodexAppServerConversation(sessionId, { conversationId: state.conversationId }).catch(() => null);
+        state.watcher?.failNow(temporaryConversationClosedError());
+        forgetObservation(state);
         conversations.delete(state.conversationId);
         continue;
       }

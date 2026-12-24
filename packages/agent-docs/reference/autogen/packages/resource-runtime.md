@@ -230,6 +230,7 @@ Exports
 - `createResourceHandle({ api, resource, hooks, settings, resourceNamed, handleNamed })`
 Local functions
 - `reportManyRow(resource, operation, rows, chunkSize)`
+- `requireChunkSize(name, operation, chunkSize)`
 - `openTransaction(api, options, work)`
 - `formatSetting(options)`
 - `inTransaction(options)`

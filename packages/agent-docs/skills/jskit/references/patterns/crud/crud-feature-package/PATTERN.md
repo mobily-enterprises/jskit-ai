@@ -173,7 +173,9 @@ options carrying the action context and that transaction, to pass on to every
 repository or service call it makes. An `execute` hook receives
 `standard(nextInput)` so it can retain the framework write while adjusting its
 input or coordinating other repository work, and returns what `standard()`
-returns: the operation's tagged JSON:API result (null for delete). A create's
+returns: the operation's tagged JSON:API result (for delete, the deleted
+record's id, or null when it was already gone, which reports nothing deleted
+and announces no record-changed event). A create's
 `execute` returns the created record with its id, as the document result
 `standard()` returns or as `returnJsonApiData(record)`, because the create's
 events read its id; a create that returns anything else fails inside its

@@ -70,6 +70,9 @@ const pushPauseResource = defineTableResource({
     pausedUntil: { ...dateTime, required: true },
     createdAt: dateTime,
     updatedAt: dateTime
+  },
+  searchSchema: {
+    pausedBefore: { type: "dateTime", actualField: "pausedUntil", filterOperator: "<" }
   }
 });
 

@@ -6,15 +6,17 @@
  */
 function createInvoiceRollup({ invoices }) {
   /**
-   * How many invoices of each status the workspace issued each month, and their total.
-   * @param {Record<string, never>} input
+   * One page of how many invoices of each status the workspace issued each month, and their total.
+   * The groups grow with the months, so they are read a page at a time: read the next while `page.hasMore`.
+   * @param {{ page: number }} input
    * @param {import("@jskit-ai/resource-runtime/server/types").ResourceCallOptions} options
    */
   function totalsByMonth(input, options) {
     return invoices.aggregate({
       groupBy: ["status", { field: "issuedAt", bucket: "month", as: "month" }],
       measures: { invoices: { count: "*" }, amount: { sum: "amount" } },
-      sort: ["month"]
+      sort: ["month", "status"],
+      page: { size: 50, number: input.page }
     }, options);
   }
 

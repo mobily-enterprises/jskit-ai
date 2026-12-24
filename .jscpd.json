@@ -8,8 +8,6 @@
     "**/.artifacts/**",
     "**/dist/**",
     "**/build/**",
-    "**/coverage/**",
-    "**/packages/tooling/**/templates/**",
-    "**/apps/base-app/**"
+    "**/coverage/**"
   ]
 }

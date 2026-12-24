@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { validateOperationSection } from "@jskit-ai/http-runtime/shared/validators/operationValidation";
 import {
   USER_SETTINGS_ALL_KEYS,
-  userSettingsContract
+  userSettingsContract,
+  userSettingsCrud
 } from "../src/shared/resources/userSettingsResource.js";
 
 function parseBody(operation, payload = {}) {
@@ -45,4 +46,16 @@ test("user settings key exports stay stable across module identities", async () 
   assert.deepEqual(userA.USER_SETTINGS_ALL_KEYS, userB.USER_SETTINGS_ALL_KEYS);
   assert.deepEqual(userA.USER_SETTINGS_ALL_KEYS, USER_SETTINGS_ALL_KEYS);
   assert.ok(Object.isFrozen(userA.USER_SETTINGS_ALL_KEYS));
+});
+
+test("the avatar size is a whole number of pixels, at most Gravatar's 2048", async () => {
+  for (const operation of [userSettingsContract.operations.preferencesUpdate, userSettingsCrud.operations.patch]) {
+    for (const avatarSize of [64.5, 100000, 0]) {
+      const parsed = await parseBody(operation, { avatarSize });
+      assert.equal(parsed.ok, false, `avatarSize ${avatarSize} is refused`);
+      assert.equal(typeof parsed.fieldErrors.avatarSize, "string", `avatarSize ${avatarSize} names its field`);
+    }
+    const accepted = await parseBody(operation, { avatarSize: 2048 });
+    assert.equal(accepted.fieldErrors?.avatarSize, undefined);
+  }
 });

@@ -802,7 +802,6 @@ test("long goal objectives keep Start reachable on short phone, tablet and deskt
         element.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
     })).toBe(true);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    await page.screenshot({ path: `/tmp/jskit-goal-long-objective-${width}.png` });
     await start.click();
     const running = page.getByRole("button", { name: "Goal running", exact: true });
     // Start closes the menu; reopen it once it has left the page (expectMenuClosed says why).
@@ -1340,7 +1339,6 @@ test("connection warnings keep avatar controls and Reload reachable without repl
       const wordsBox = await banner.locator(".assistant-transcript__error-content > span").boundingBox();
       const reloadBox = await reload.boundingBox();
       assert.ok(reloadBox.x + reloadBox.width <= wordsBox.x, "Reload stays left of the status text");
-      if (size === "standard") await page.screenshot({ path: `/tmp/sas25-connection-${width}.png` });
       assert.ok(bannerBox.height < (width === 320 ? 150 : 75), `The row wraps compactly instead of reserving avatar height: width=${width}, height=${bannerBox.height}`);
       const controls = size === "hidden"
         ? [page.getByRole("button", { name: "Retained avatar control", exact: true }), page.getByRole("button", { name: "Show avatar", exact: true })]

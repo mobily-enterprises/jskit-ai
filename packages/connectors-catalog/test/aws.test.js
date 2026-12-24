@@ -248,6 +248,24 @@ test("S3 application composition transfers exact binary bytes through signed GET
   assert.deepEqual(transfers, ["PUT", "GET"]);
 });
 
+test("the example S3 slot is read-only, so the paired transfer module downloads and its upload is refused until write is added", async (t) => {
+  const { options } = await fixture(t);
+  const text = await readFile(new URL("../patterns/aws-storage-queries/example/integrations.json", import.meta.url), "utf8");
+  const configuration = parseIntegrationConfiguration(text, { providers: [awsS3Provider, awsAthenaProvider] });
+  assert.deepEqual(configuration.integrations.files.scopes, ["read"]);
+  const files = { context, integrationId: "files" };
+  const exampleListXml = listXml.replace("app-files", "my-app-files");
+  const example = createConnectionService({ appEnv: "test", ...options, configuration, providers: [awsS3Provider, awsAthenaProvider],
+    fetchImpl: async () => new Response(exampleListXml, { status: 200, headers: { "content-type": "application/xml" } }) });
+  assert.equal((await example.connectApiKey(files)).status, "connected");
+  const args = { service: example, ...files, key: "report.csv", signal: AbortSignal.timeout(5000) };
+  let transfers = 0;
+  const fetchImpl = async () => { transfers++; return new Response("bytes"); };
+  assert.equal(await (await transferS3Object({ ...args, direction: "download", fetchImpl })).text(), "bytes");
+  await assert.rejects(transferS3Object({ ...args, direction: "upload", body: new Uint8Array([1]), fetchImpl }), { code: "connector_scope_missing" });
+  assert.equal(transfers, 1);
+});
+
 test("S3 transfer composition preserves denial, HTTP failures and uncertain writes without replay", async (t) => {
   const { service, options } = await fixture(t);
   await service.connectApiKey(input);

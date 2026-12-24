@@ -649,3 +649,26 @@ for (const ticked of [true, false]) {
     assert.deepEqual(preferences.map(({ email, shouldRemember }) => [email, shouldRemember]), [["ada@example.com", ticked]]);
   });
 }
+
+test("a failed Sign in with Apple leaves no name or email of the person in the address", async (t) => {
+  const appleUser = JSON.stringify({ name: { firstName: "Ada", lastName: "Lovelace" }, email: "ada@example.com" });
+  openPage(t, `https://example.com/auth/login?oauthProvider=apple&code=abc&state=s1&user=${encodeURIComponent(appleUser)}`, memorySessionStorage());
+  t.mock.method(globalThis, "fetch", async (url, options = {}) => {
+    if (url === "/api/session") return createJsonResponse({ authenticated: false, csrfToken: "csrf-a" });
+    assert.equal(`${options.method} ${url}`, "POST /api/oauth/complete");
+    return createJsonResponse({ error: "Sign-in with Apple failed." }, { status: 400 });
+  });
+  const state = createMinimalLoginViewState("/");
+  const actions = useLoginViewActions({
+    state,
+    validation: {},
+    queryClient: { fetchQuery: ({ queryFn }) => queryFn() },
+    errorRuntime: { report() {} },
+    oauthLaunchClient: launchRecorder().client
+  });
+
+  await actions.initializeOnMounted();
+
+  assert.notEqual(state.errorMessage.value, "");
+  assert.equal(globalThis.window.location.href, "https://example.com/auth/login");
+});

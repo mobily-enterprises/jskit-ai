@@ -60,8 +60,12 @@ Google login session for the application; keep login and API grants distinct.
     form. Use encrypted file storage for grants/attempts outside source; there
     is no database requirement.
 11. The application's trusted owner policy authorizes `beginAuthorization`.
-    For Sheets/Docs/Slides, include the resource ID in `verificationInput` as
-    documented below. Display/open the returned URL in a normal browser.
+    For Sheets/Docs/Slides the resource ID in `verificationInput` is optional:
+    leave it out (`verificationInput: {}`) for the recommended `drive.file`
+    create-first flow, and supply it only with `spreadsheets.readonly`,
+    `documents.readonly` or `presentations.readonly` (see
+    [Sheets](google-sheets.md), [Docs](google-docs.md) and
+    [Slides](google-slides.md)). Display/open the returned URL in a normal browser.
 12. Recover the initiating authenticated context at the callback and call
     `completeAuthorization` with the full returned callback URL. The library
     checks state, PKCE, identity, registration, expiry, granted scopes and a

@@ -437,6 +437,16 @@ function createResolver({ program, checker, symbols, evaluator, bindings, action
     });
   }
 
+  // Member calls the checker cannot resolve: injection, argument flow and the
+  // whole program's function names decide them, so their result depends on
+  // other files.
+  function memberCandidates(calls) {
+    return calls.filter((call) => {
+      checkerTargets(call);
+      return direct.get(call).kind === "member" || direct.get(call).kind === "computed";
+    });
+  }
+
   // Calls the checker cannot resolve but injection or argument flow can are
   // call sites too, so argument flow and the callbacks a call passes reach
   // through them. Each round can expose more; the targets and guesses only
@@ -652,7 +662,7 @@ function createResolver({ program, checker, symbols, evaluator, bindings, action
     }
   }
 
-  return { indexCalls, indexSite, boundCandidates, indexBoundCalls, resolve, passedCall, builtinMembers };
+  return { indexCalls, indexSite, boundCandidates, memberCandidates, indexBoundCalls, resolve, passedCall, builtinMembers };
 }
 
 export { codeSide, createResolver };

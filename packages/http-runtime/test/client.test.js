@@ -1298,3 +1298,116 @@ test("inside an app, the token goes only to the app's own server: a request to a
     configureAppCredentials(NO_APP_CREDENTIALS);
   }
 });
+
+test("requestStream rejects with the error a stream's onEvent throws, which is not a malformed line", async () => {
+  const handlerFailure = new Error("onEvent bug");
+  const malformed = [];
+  let succeeded = false;
+  const client = createHttpClient({
+    fetchImpl: async () => mockResponse({ contentType: "application/x-ndjson", text: '{"a":1}\n' }),
+    hooks: {
+      onSuccess() {
+        succeeded = true;
+      }
+    }
+  });
+
+  await assert.rejects(
+    client.requestStream("/api/stream", { method: "GET" }, {
+      onEvent() {
+        throw handlerFailure;
+      },
+      onMalformedLine(line) {
+        malformed.push(line);
+      }
+    }),
+    (error) => error === handlerFailure
+  );
+  assert.deepEqual(malformed, []);
+  assert.equal(succeeded, false);
+
+  // A line that is not JSON still goes to onMalformedLine.
+  const events = [];
+  await createHttpClient({
+    fetchImpl: async () => mockResponse({ contentType: "application/x-ndjson", text: 'not json\n{"b":2}\n' })
+  }).requestStream("/api/stream", { method: "GET" }, {
+    onEvent: (event) => events.push(event),
+    onMalformedLine: (line) => malformed.push(line)
+  });
+  assert.deepEqual(malformed, ["not json"]);
+  assert.deepEqual(events, [{ b: 2 }]);
+});
+
+test("inside an app, a 401 from another site does not refresh the app's tokens", async () => {
+  const { NO_APP_CREDENTIALS, appFetch, configureAppCredentials } = await import("../src/client/index.js");
+  const sent = [];
+  let refreshes = 0;
+  const fetchImpl = async (url) => {
+    sent.push(url);
+    return new Response("{}", { status: 401, headers: { "content-type": "application/json" } });
+  };
+  const appCredentials = {
+    active: true,
+    serverOrigin: "https://app.test",
+    authorization: async () => "Bearer secret",
+    refresh: async () => {
+      refreshes += 1;
+      return true;
+    },
+    save: async () => {},
+    signOut: async () => {}
+  };
+
+  await assert.rejects(createHttpClient({ appCredentials, fetchImpl }).request("https://storage.example/x"), { status: 401 });
+  assert.equal(refreshes, 0);
+  assert.deepEqual(sent, ["https://storage.example/x"]);
+
+  configureAppCredentials(appCredentials);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchImpl;
+  try {
+    sent.length = 0;
+    const response = await appFetch("https://storage.example/x");
+    assert.equal(response.status, 401);
+    assert.equal(refreshes, 0);
+    assert.deepEqual(sent, ["https://storage.example/x"]);
+
+    sent.length = 0;
+    await appFetch("/api/session");
+    assert.equal(refreshes, 1, "a 401 from the app's own server still refreshes");
+  } finally {
+    globalThis.fetch = originalFetch;
+    configureAppCredentials(NO_APP_CREDENTIALS);
+  }
+});
+
+test("inside an app, a path that leaves the server (\"//host\", \"/\\\\host\", \"/\\t/host\") carries neither the token nor the app's header", async () => {
+  const { NO_APP_CREDENTIALS, appFetch, appRequestHeaders, configureAppCredentials } = await import("../src/client/index.js");
+  const sent = [];
+  const fetchImpl = async (url, config) => {
+    sent.push([url, config.headers.authorization, config.headers["x-jskit-client"]]);
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const appCredentials = { active: true, serverOrigin: "https://api.example.com", authorization: async () => "Bearer secret", refresh: async () => false, save: async () => {}, signOut: async () => {} };
+  const client = createHttpClient({ appCredentials, fetchImpl });
+  const leaving = ["/\\elsewhere.example/collect", "//elsewhere.example/collect", "/\t/elsewhere.example/collect"];
+  for (const url of leaving) {
+    await client.request(url);
+  }
+  assert.deepEqual(sent, leaving.map((url) => [url, undefined, undefined]));
+
+  configureAppCredentials(appCredentials);
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = fetchImpl;
+  try {
+    sent.length = 0;
+    await appFetch("/\\elsewhere.example/x");
+    assert.deepEqual(sent, [["/\\elsewhere.example/x", undefined, undefined]]);
+    assert.deepEqual(await appRequestHeaders("/\\elsewhere.example/x"), {});
+    assert.deepEqual(await appRequestHeaders("//elsewhere.example/x"), {});
+    assert.deepEqual(await appRequestHeaders("/api/uploads?next=//elsewhere.example"), { "x-jskit-client": "app", authorization: "Bearer secret" });
+  } finally {
+    globalThis.fetch = originalFetch;
+    configureAppCredentials(NO_APP_CREDENTIALS);
+  }
+});

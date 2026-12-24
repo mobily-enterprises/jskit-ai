@@ -303,6 +303,25 @@ test("closing a session stops each Temporary chat through the provider that obse
   await commands.closeCodexAppServerConversations("session-without-conversations");
 });
 
+test("closing a session tells a running Temporary turn's waiter it closed even when its thread could not be deleted", async () => {
+  // The default context refuses: the session is closing, so the delete reports ok: false.
+  const commands = conversationCommands();
+  const failures = [];
+  const conversations = new Map([["temp-1", {
+    conversationId: "temp-1", provider: { isAvailable: () => true }, runId: "turn-1", status: "inProgress",
+    watcher: { failNow: (error) => failures.push(error.messageCode) }
+  }]]);
+  commands.codexAppServerConversations.set("codex:session-1", conversations);
+
+  // A temporary thread lives only in its Codex process, which the session's release stops.
+  await commands.closeCodexAppServerConversations("session-1");
+
+  assert.deepEqual(failures, ["assistant.codex.temporaryConversationClosed"],
+    "a waiter on the temporary turn is not left waiting for a conversation that was closed");
+  assert.equal(commands.codexAppServerConversation("session-1", "temp-1"), null);
+  assert.equal(commands.codexAppServerConversations.has("codex:session-1"), false);
+});
+
 test("deleting an expired ephemeral helper receipt starts no Codex app-server and still requires verified exit", async () => {
   const calls = [];
   let failRetainedStop = false;

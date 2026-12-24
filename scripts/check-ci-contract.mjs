@@ -1,3 +1,4 @@
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { access, readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,24 @@ function collectEngineMajors(engineRange = "") {
     .map((match) => Number(match[1]))
     .filter(Number.isInteger)
     .sort((left, right) => left - right);
+}
+
+// The Node majors a package's engines.node names: each `^N` and each `>=N` floor.
+function namedEngineMajors(engineRange = "") {
+  return [...new Set([...String(engineRange).matchAll(/(?:\^|>=\s*)(\d+)/gu)].map((match) => Number(match[1])))]
+    .sort((left, right) => left - right);
+}
+
+// Each workspace package (the root package.json's workspaces patterns, without node_modules) with its engines.
+function workspacePackageEngines(repoRoot = REPO_ROOT) {
+  const { workspaces = [] } = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  return [...new Set(workspaces.flatMap((pattern) => globSync(pattern, { cwd: repoRoot })))]
+    .filter((directory) => !directory.split(path.sep).includes("node_modules") && existsSync(path.join(repoRoot, directory, "package.json")))
+    .sort()
+    .map((directory) => ({
+      directory: directory.split(path.sep).join("/"),
+      engines: JSON.parse(readFileSync(path.join(repoRoot, directory, "package.json"), "utf8")).engines
+    }));
 }
 
 function collectMatrixMajors(workflowSource = "") {
@@ -193,7 +212,9 @@ async function collectCiContractIssues({
   listDirectory = async (directoryPath) => readdir(directoryPath).catch(() => []),
   pickedDataTestFiles = new Set(postgresTestFiles(repoRoot)),
   browserTests = browserTestFiles(repoRoot),
-  switchedOtherTests = switchedOtherTestFiles(repoRoot)
+  switchedOtherTests = switchedOtherTestFiles(repoRoot),
+  // The workspace packages whose engines.node is checked against the matrix; main() passes every one.
+  workspacePackages = []
 } = {}) {
   const issues = [];
   const scripts = packageJson?.scripts && typeof packageJson.scripts === "object"
@@ -281,6 +302,17 @@ async function collectCiContractIssues({
       `(${supportedMajors.join(", ")}).`
     );
   }
+  // Each Node major a workspace package says it supports is one CI verifies.
+  for (const { directory, engines } of workspacePackages) {
+    const range = engines?.node;
+    const unverified = namedEngineMajors(range).filter((major) => !matrixMajors.includes(major));
+    if (range && unverified.length > 0) {
+      issues.push(
+        `${directory}'s engines.node (${range}) names Node ${unverified.join(" and ")}, which the verify workflow's Node ` +
+        `matrix (${matrixMajors.join(", ") || "none"}) never runs: drop it from engines.node, or add it to the matrix and the root engines.node.`
+      );
+    }
+  }
   if (!/\bnpm_config_engine_strict:\s*["']?true["']?\s*$/mu.test(verifyWorkflow)) {
     issues.push("verify workflow must enable npm_config_engine_strict.");
   }
@@ -309,7 +341,7 @@ async function loadWorkflows() {
 async function main() {
   const packageJson = JSON.parse(await readFile(path.join(REPO_ROOT, "package.json"), "utf8"));
   const workflows = await loadWorkflows();
-  const issues = await collectCiContractIssues({ packageJson, workflows });
+  const issues = await collectCiContractIssues({ packageJson, workflows, workspacePackages: workspacePackageEngines() });
   if (issues.length > 0) {
     throw new Error(`CI contract verification failed:\n- ${issues.join("\n- ")}`);
   }
@@ -326,5 +358,6 @@ export {
   collectMatrixMajors,
   collectTestRuns,
   collectNpmScriptReferences,
-  main
+  main,
+  workspacePackageEngines
 };

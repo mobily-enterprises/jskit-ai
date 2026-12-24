@@ -124,7 +124,7 @@ above. This section documents that existing surface's behavior and migration
 constraints, not a second engine/tool implementation.
 
 ```bash
-npm install @jskit-ai/assistant-runtime @jskit-ai/resource-runtime
+npx jskit add @jskit-ai/assistant-runtime @jskit-ai/resource-runtime
 npm run db:migrate
 ```
 
@@ -1006,12 +1006,14 @@ IDs or provider delivery messages. Pending invitation lists omit raw tokens.
 Output validation rejects unexpected fields, including nested fields, instead
 of passing arbitrary server state into model results.
 
-Nine actions are explicitly excluded from assistant discovery and execution:
+Eleven actions are explicitly excluded from assistant discovery and execution:
 
 | Actions | Reason / existing alternative |
 | --- | --- |
 | `settings.profile.avatar.upload` | Use the authenticated account file picker; no upload streams in tool arguments. |
 | `settings.security.password.change` | Use the authenticated account security form; no passwords in tool arguments. |
+| `settings.security.account.delete` | Use the authenticated account security screen; deleting an account is the person's own irreversible decision, and passwords and Apple authorization codes must not enter tool arguments. |
+| `settings.security.email.confirm` | Use the authenticated account security screen; the confirmation link goes to the person's own address at their own request. |
 | `settings.security.oauth.link.start` | Use the authenticated account security screen; authorization URLs contain transient state. |
 | `workspace.invitation.resolve`, `workspace.invite.redeem` | Use the invitation screen; no raw invitation tokens in tool arguments. |
 | `assistant.settings.read`, `assistant.settings.update` | Assistant self-configuration stays disabled. Use the existing assistant settings screen. |
@@ -1220,7 +1222,8 @@ streams its own provisional answer; a step that also calls actions is kept as
 commentary, separately from the chat rows, and the last step becomes the completed
 answer in the existing chat rows.
 
-Replies run on the agent engine (`@jskit-ai/agent`), up to 40 steps by default, so
+Replies run on the agent engine (`@jskit-ai/agent`), up to the surface's tool-call
+limit plus one step (33 by default, from `maxToolCalls`' 32), so
 catalog search, contract lookup and execution can complete in one turn. A failed
 action reaches the model as its error: a refusal the application raised with its
 message and, for a validation error, the field errors a person would see on screen,

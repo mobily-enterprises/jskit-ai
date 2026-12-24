@@ -15,8 +15,6 @@ data/
 *.swp
 .jscpd/*
 !.jscpd/baseline.json
-docs/.vitepress/cache/
-docs/.vitepress/dist/
 packages/agent-docs/site/.vitepress/cache/
 packages/agent-docs/site/.vitepress/dist/
 .aider*
@@ -28,3 +26,6 @@ packages/agent-docs/site/.vitepress/dist/
 /.agents/skills/.genesis-managed.json
 /.claude/skills/genesis-*
 /.opencode/plugins/genesis-project-guidance.js
+
+# Python bytecode caches
+__pycache__/

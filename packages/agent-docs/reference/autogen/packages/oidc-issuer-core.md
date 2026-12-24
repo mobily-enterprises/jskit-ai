@@ -19,6 +19,7 @@ Exports
 - `ACCOUNTS_TABLE`
 - `AccountError`
 - `LOCK_AFTER_FAILURES`
+- `assertAcceptablePassword(password)`
 - `createAccountStore({ knex, now })`
 - `isEmail(value)`
 - `normalizeEmail(value)`
@@ -174,6 +175,7 @@ Exports
 - `createOidcIssuer({ knex, env, logger, mailer, now = systemClock, appRoot = "", catalogs, googleEndpoints = GOOGLE_ENDPOINTS, fetchImpl = globalThis.fetch })`
 Local functions
 - `isHubPath(url)`
+- `isRegistrationPath(url)`
 - `bearerToken(request)`
 - `sendRegistrationError(reply, error)`
 - `parseJsonBody(buffer)`
@@ -211,6 +213,9 @@ Exports
 Exports
 - `RATE_LIMITS_TABLE`
 - `createRateLimiter({ knex, now, sharedAddress = false })`
+Local functions
+- `ipv6Groups(address)`
+- `addressBucket(ip)`
 
 ### `src/server/signingKeys.js`
 Exports

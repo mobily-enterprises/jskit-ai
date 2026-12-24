@@ -155,9 +155,12 @@
 - Manifest: `packages/kernel/package.json`
 - Manifest: `packages/material-web/package.json`
 - Manifest: `packages/mobile-capacitor/package.json`
+- Manifest: `packages/mobile-live-updates-core/package.json`
 - Manifest: `packages/oidc-issuer-core/package.json`
 - Manifest: `packages/payments-core/package.json`
 - Manifest: `packages/payments-web/package.json`
+- Manifest: `packages/push-core/package.json`
+- Manifest: `packages/push-web/package.json`
 - Manifest: `packages/realtime/package.json`
 - Manifest: `packages/resource-core/package.json`
 - Manifest: `packages/resource-crud-core/package.json`
@@ -165,6 +168,8 @@
 - Manifest: `packages/rewarded-web/package.json`
 - Manifest: `packages/shell-web/package.json`
 - Manifest: `packages/storage-runtime/package.json`
+- Manifest: `packages/store-purchases-core/package.json`
+- Manifest: `packages/store-purchases-web/package.json`
 - Manifest: `packages/uploads-image-web/package.json`
 - Manifest: `packages/uploads-runtime/package.json`
 - Manifest: `packages/users-core/package.json`

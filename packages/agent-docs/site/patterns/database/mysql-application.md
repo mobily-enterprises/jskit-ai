@@ -59,7 +59,10 @@ databases without a secret.
 
 `example/.github/workflows/verify.yml` is a normal app-owned CI workflow with
 exactly one database service: `mariadb` (`mariadb:11.4`, `MARIADB_*`
-variables, port `3306`, a `healthcheck.sh` health check). Copy it whole from
+variables, port `3306`, a `healthcheck.sh` health check). Its job sets
+`TEST_DB_NAME` (`app_test_test`, not `DB_NAME`), and a step grants the
+`app_test` account every `app\_test\_%` database as root, so the test run can
+create `TEST_DB_NAME`'s numbered and lettered copies. Copy it whole from
 this pattern and adapt it as source rather than generating it from package
 metadata. Do not combine it with the PostgreSQL pattern's workflow: a MySQL
 application's workflow has no `postgres` service, `POSTGRES_*` variables, port

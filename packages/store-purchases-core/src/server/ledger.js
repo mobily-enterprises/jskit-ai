@@ -35,9 +35,29 @@ function createStoreLedger({ storePurchaseLedger, storePurchaseIntents }) {
       : Promise.resolve([]);
   }
 
-  /** Every row of one source and environment purchased in a period, a page at a time. */
-  function pagesInPeriod({ source, environment, from, before }, options) {
-    return storePurchaseLedger.queryPages({ filters: { source, environment, purchasedFrom: from, purchasedBefore: before }, sort: ["purchasedAt"] }, options);
+  /**
+   * One source and environment's net units per store product in a period, as Apple's report counts them: rows
+   * purchased in it less rows refunded in it. Two grouped counts, whatever the period's size.
+   */
+  async function unitsInPeriod({ source, environment, from, before }, options) {
+    const measures = { units: { count: "*" } };
+    const groupBy = ["storeProductId"];
+    const sold = await storePurchaseLedger.aggregate({ measures, groupBy, filters: { source, environment, purchasedFrom: from, purchasedBefore: before } }, options);
+    const returned = await storePurchaseLedger.aggregate({ measures, groupBy, filters: { source, environment, refundedFrom: from, refundedBefore: before } }, options);
+    const units = new Map(sold.map((row) => [row.storeProductId, Number(row.units)]));
+    for (const row of returned) units.set(row.storeProductId, (units.get(row.storeProductId) || 0) - Number(row.units));
+    return [...units].map(([storeProductId, count]) => ({ storeProductId, units: count }));
+  }
+
+  /**
+   * Marks a product's rows purchased in the period reconciled with `changes`; those refunded in the same period kept
+   * no proceeds. Answers how many rows it marked.
+   */
+  async function markReconciled({ source, environment, from, before }, storeProductId, changes, options) {
+    const filters = { source, environment, storeProductId, purchasedFrom: from, purchasedBefore: before };
+    const marked = await storePurchaseLedger.patchWhere(filters, changes, { ...options, returning: "count" });
+    await storePurchaseLedger.patchWhere({ ...filters, refundedFrom: from, refundedBefore: before }, { reportProceedsMilli: 0 }, options);
+    return Number(marked);
   }
 
   function createIntent(intent, options) {
@@ -56,7 +76,8 @@ function createStoreLedger({ storePurchaseLedger, storePurchaseIntents }) {
     updateMany,
     findByPurchaseToken,
     findTransactions,
-    pagesInPeriod,
+    unitsInPeriod,
+    markReconciled,
     createIntent,
     findIntent
   });

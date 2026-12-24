@@ -8,10 +8,18 @@ import { fileURLToPath } from "node:url";
 // `jskit.migrations.after`, so a package migration that creates a key to users in the same statement as its table
 // (MySQL and PostgreSQL refuse a key to a table that doesn't exist yet) runs after users-core: it names users-core in
 // its `after`, keeps the key in its constraints/ folder, which runs after every package's and the app's migrations,
-// or is a package whose name sorts after users-core's, as workspaces-core does.
+// or is a package whose name sorts after users-core's, as workspaces-core does. A key to users is written either way
+// knex takes it: `.references("id").inTable("users")` or `.references("users.id")`.
 
 const PACKAGES = fileURLToPath(new URL("../../../packages/", import.meta.url));
-const USERS_KEY = /\.inTable\(\s*["']users["']\s*\)/u;
+const USERS_KEY = /\.inTable\(\s*["']users["']\s*\)|\.references\(\s*\[?\s*["']users\.\w+["']/u;
+
+test("a key to users is recognised in both of knex's forms", () => {
+  assert.match('table.bigInteger("user_id").references("id").inTable("users");', USERS_KEY);
+  assert.match('table.bigInteger("user_id").references("users.id");', USERS_KEY);
+  assert.match("table.bigInteger('user_id').references( 'users.id' ).onDelete('CASCADE');", USERS_KEY);
+  assert.doesNotMatch('table.bigInteger("member_id").references("members.id");', USERS_KEY);
+});
 
 test("each package migration with a key to users runs after users-core creates it", () => {
   const late = [];

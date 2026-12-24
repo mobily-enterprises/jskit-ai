@@ -173,16 +173,46 @@ function buildJsonRestPresenceFilterSearchSchemaEntry(filter = {}, { actualField
   };
 }
 
+const CUSTOM_FILTER_PROTOCOL_KEYS = new Set(["toJSON", "then"]);
+
+/**
+ * What a custom filter apply receives besides its query builder and value, on both paths (applyQuery and
+ * json-rest-api's applyFilter): its filter and `filters`, which holds only its own value. json-rest-api hands an
+ * applyFilter its own value alone, so an apply cannot see a sibling filter there; reading one throws on both paths
+ * rather than answering undefined on one and the value on the other. JSON.stringify's `toJSON` and await's `then`
+ * probes are no filter reads, so they answer undefined.
+ * @param {{ key: string }} filter
+ * @param {unknown} value
+ */
+function buildCustomFilterApplyContext(filter, value) {
+  const own = Object.freeze({ [filter.key]: value });
+  const filters = new Proxy(own, {
+    get(target, key, receiver) {
+      if (
+        typeof key === "string" &&
+        !Object.hasOwn(target, key) &&
+        !(key in Object.prototype) &&
+        !CUSTOM_FILTER_PROTOCOL_KEYS.has(key)
+      ) {
+        throw new TypeError(
+          `The list filter apply "${filter.key}" receives only its own filter value, not "${key}": json-rest-api ` +
+            "hands an applyFilter its own value alone. Combine the two into one filter whose value carries both."
+        );
+      }
+      return Reflect.get(target, key, receiver);
+    }
+  });
+  return Object.freeze({
+    filter,
+    filters
+  });
+}
+
 function buildJsonRestCustomFilterSearchSchemaEntry(filter, customApply) {
   return {
     type: "none",
     applyFilter(queryBuilder, value) {
-      customApply(queryBuilder, value, {
-        filter,
-        filters: Object.freeze({
-          [filter.key]: value
-        })
-      });
+      customApply(queryBuilder, value, buildCustomFilterApplyContext(filter, value));
     }
   };
 }
@@ -314,6 +344,7 @@ function createCrudListFilterJsonRest(runtime, { columns = {}, apply = {} } = {}
 }
 
 export {
+  buildCustomFilterApplyContext,
   normalizeColumnsMap,
   createCrudListFilterJsonRestSearchSchema,
   createCrudListFilterJsonRest

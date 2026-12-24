@@ -120,6 +120,14 @@ function validateProviderExport(value, label) {
   return providers.length;
 }
 
+// Whether a path the manifest gives, read from the package's folder, stays in it: judged where it resolves, so
+// src/../../outside.js and ./.. are outside as ../outside.js is.
+function staysInside(packageRoot, relativePath) {
+  if (path.isAbsolute(relativePath)) return false;
+  const relative = path.relative(packageRoot, path.resolve(packageRoot, relativePath));
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
 async function validateProviderList(packageRecord, side) {
   const { packageJson, packageRoot } = packageRecord;
   const label = `${packageJson.name}#jskit.runtime.${side}.providers`;
@@ -134,7 +142,7 @@ async function validateProviderList(packageRecord, side) {
     if (!entrypoint || !exportName) {
       throw new Error(`${label}[${index}] requires entrypoint and export.`);
     }
-    if (path.isAbsolute(entrypoint) || entrypoint.startsWith("../")) {
+    if (!staysInside(packageRoot, entrypoint)) {
       throw new Error(`${label}[${index}].entrypoint must stay inside its package.`);
     }
     const absoluteEntrypoint = path.resolve(packageRoot, entrypoint);
@@ -174,7 +182,7 @@ async function validateMigrations(packageRecord, migrationOwners) {
     directories,
     `${packageJson.name}#jskit.migrations.directories`
   )) {
-    if (path.isAbsolute(relativeDirectory) || relativeDirectory === ".." || relativeDirectory.startsWith("../")) {
+    if (!staysInside(packageRoot, relativeDirectory)) {
       throw new Error(`${packageJson.name} migration directory must stay inside its package.`);
     }
     const absoluteDirectory = path.resolve(packageRoot, relativeDirectory);

@@ -108,26 +108,47 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
   }
 
   /**
-   * Takes a purchase's grant back, as the store's refund or revocation says: credits through revokeGrant (a deficit
-   * when spent), a subscription's or plan's access ended. Once per transaction.
+   * Takes back the renewal credits a subscription period granted (`<reference>:credits`), when its plan grants them.
+   * A grant made before the plan gave renewal credits is not there to take back.
    */
-  async function takeBack(row, product, { at, reason }) {
+  async function revokeRenewalCredits(scope, row, product) {
+    if (product.kind !== "subscription" || !billing.configuration.plans[product.grant.plan]?.renewalCredits) return { units: 0, fresh: false };
+    try {
+      const revoked = await billing.payments.revokeGrant(scope, { reference: `${row.grantReference}:credits` });
+      return { units: revoked.revoked, fresh: !revoked.duplicate };
+    } catch (error) {
+      if (error?.code === "payment_grant_missing") return { units: 0, fresh: false };
+      throw error;
+    }
+  }
+
+  /**
+   * Takes a purchase's grant back, as the store's refund or revocation says: credits through revokeGrant (a deficit
+   * when spent), a subscription period's renewal credits the same way, and a subscription's or plan's access ended
+   * unless `endAccess` is false (a past period's refund, while a later period stands). Once per transaction.
+   */
+  async function takeBack(row, product, { at, reason, endAccess = true }) {
     const scope = scopeOf(row.environment, row.subjectId);
     let units = 0;
-    let fresh;
+    let fresh = false;
     if (product.grant.credits) {
       const revoked = await billing.payments.revokeGrant(scope, { reference: row.grantReference });
       units = revoked.revoked;
       fresh = !revoked.duplicate;
     } else {
-      const ended = await billing.payments.applyStoreSubscription(scope, {
-        id: `${row.source}:${row.originalTransactionId}`,
-        planId: product.grant.plan,
-        status: "revoked",
-        periodEnd: Date.parse(at),
-        reference: `${row.grantReference}:revoked`
-      });
-      fresh = !ended.duplicate;
+      if (endAccess) {
+        const ended = await billing.payments.applyStoreSubscription(scope, {
+          id: `${row.source}:${row.originalTransactionId}`,
+          planId: product.grant.plan,
+          status: "revoked",
+          periodEnd: Date.parse(at),
+          reference: `${row.grantReference}:revoked`
+        });
+        fresh = !ended.duplicate;
+      }
+      const credits = await revokeRenewalCredits(scope, row, product);
+      units = credits.units;
+      fresh = fresh || credits.fresh;
     }
     await ledger.update(row.id, { refundState: "refunded", refundedAt: at, refundReason: reason, takeBackReference: `${row.grantReference}:revoked` }, systemOptions);
     if (fresh) {
@@ -215,7 +236,10 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
 
   /** A subscription that stopped granting (expired, or in the store's billing retry), recorded and announced once. */
   async function updateSubscription(purchase, status, periodEnd, eventId) {
-    const row = await ledger.read(`${purchase.source}:${purchase.environment}:${purchase.transactionId}`, systemOptions);
+    const read = (transactionId) => ledger.read(`${purchase.source}:${purchase.environment}:${transactionId}`, systemOptions);
+    // The latest renewal may never have been recorded (its notification missed): the subscription's first row attributes it.
+    const row = await read(purchase.transactionId) ||
+      (purchase.originalTransactionId && purchase.originalTransactionId !== purchase.transactionId ? await read(purchase.originalTransactionId) : null);
     const product = catalogue.byStoreId(purchase.source, purchase.storeProductId);
     if (!row?.attributed || !product?.grant.plan) return Object.freeze({ status: "ignored" });
     const applied = await billing.payments.applyStoreSubscription(scopeOf(row.environment, row.subjectId), {
@@ -252,6 +276,10 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
   async function receiveGoogleNotification(authorization, body) {
     const notification = await requireStore(google).readNotification(authorization, body);
     if (!notification) return null;
+    if (notification.malformed) {
+      logger.warn({ messageId: notification.id }, "A verified Google Play notification's data is not JSON: ignored.");
+      return Object.freeze({ status: "ignored" });
+    }
     const { message } = notification;
     if (message.voidedPurchaseNotification) {
       // A subscription's renewals share its purchase token; the notification names the voided order.
@@ -259,7 +287,9 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
       const [row] = await ledger.findByPurchaseToken(tokenHash(purchaseToken), { orderId: String(orderId || "") }, systemOptions);
       const product = row ? catalogue.byStoreId("google_play", row.storeProductId) : null;
       if (!row?.attributed || !product || !row.grantReference || row.refundState) return Object.freeze({ status: "ignored" });
-      return takeBack(row, product, { at: new Date(now()).toISOString(), reason: String(message.voidedPurchaseNotification.refundType ?? "voided") });
+      // A past order's refund leaves the current period's access: Google revokes access with a subscription notification.
+      const endAccess = product.kind !== "subscription" || (await google.readSubscription(purchaseToken)).transactionId === row.transactionId;
+      return takeBack(row, product, { at: new Date(now()).toISOString(), reason: String(message.voidedPurchaseNotification.refundType ?? "voided"), endAccess });
     }
     if (message.subscriptionNotification) {
       const purchase = await google.readSubscription(message.subscriptionNotification.purchaseToken);
@@ -284,22 +314,24 @@ function createStorePurchases({ ledger, catalogue, billing, apple, google, appEn
     if (await billing.authorize(options.context?.actor || null, { subjectId: "", action: "reconcile" }) !== true) {
       throw new AppError(403, "You can't reconcile store purchases.", { code: "storePurchases.reconcile.forbidden" });
     }
-    let matched;
     if (source === "google_play") {
       const orders = parseGoogleEarnings(report);
       const rows = await ledger.findTransactions({ source, environment, transactionIds: orders.map((order) => order.orderId) }, systemOptions);
-      matched = matchGoogle(orders, rows, reportName);
-    } else {
-      const rows = [];
-      if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(before))) {
-        throw new AppError(400, "The report's period needs two dates, such as 2026-11-01.", { code: "storePurchases.reconcile.periodInvalid" });
-      }
-      const period = { source, environment, from: new Date(from).toISOString(), before: new Date(before).toISOString() };
-      for await (const page of ledger.pagesInPeriod(period, systemOptions)) rows.push(...page);
-      matched = matchApple(parseAppleFinancial(report), rows, reportName);
+      const matched = matchGoogle(orders, rows, reportName);
+      await ledger.updateMany(matched.changes, systemOptions);
+      return Object.freeze({ reconciled: matched.changes.length, differences: Object.freeze(matched.differences) });
     }
-    await ledger.updateMany(matched.changes, systemOptions);
-    return Object.freeze({ reconciled: matched.changes.length, differences: Object.freeze(matched.differences) });
+    if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(before))) {
+      throw new AppError(400, "The report's period needs two dates, such as 2026-11-01.", { code: "storePurchases.reconcile.periodInvalid" });
+    }
+    const period = { source, environment, from: new Date(from).toISOString(), before: new Date(before).toISOString() };
+    const { matched, differences } = matchApple(parseAppleFinancial(report), await ledger.unitsInPeriod(period, systemOptions));
+    let reconciled = 0;
+    for (const { productId, share, period: reportPeriod } of matched) {
+      reconciled += await ledger.markReconciled(period, productId,
+        { reportProceedsMilli: share, moneyStatus: "reconciled", reportName, reportPeriod, payoutPeriod: reportPeriod }, systemOptions);
+    }
+    return Object.freeze({ reconciled, differences: Object.freeze(differences) });
   }
 
   /** The products for sale, with their store ids and kinds, for the app to show and buy. */

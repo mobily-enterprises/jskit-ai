@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createNativeSource } from "@jskit-ai/uploads-runtime/client";
 import { createImageUploadRuntime } from "../src/client/composables/createImageUploadRuntime.js";
+import { createManagedImageAssetRuntime } from "../src/client/composables/createManagedImageAssetRuntime.js";
 
 /** An Uppy that enforces the field's restrictions on addFile, as Uppy does, and records the dashboard opening. */
 class RestrictingUppy {
@@ -120,4 +121,38 @@ test("a phone source that fails, other than the person cancelling, says so in th
   await assert.rejects(source.pick("photos"), { message: "Your photos didn't open. Allow this app to use them in the device's settings, then try again." });
   await assert.rejects(source.pick("scan"), { message: "The document scanner didn't open. Try again." });
   await assert.rejects(source.pick("files"), { message: "Your files didn't open. Try again." });
+});
+
+test("a managed image, such as an avatar, offers the phone's sources and adds the picked file to its upload", async (t) => {
+  withWindow(t);
+  const nativeSource = createNativeSource({
+    plugins: plugins({ camera: { takePhoto: async () => ({ webPath: "capacitor://localhost/_capacitor_file_/tmp/photo.jpg" }), chooseFromGallery: async () => ({ results: [] }) } }),
+    fileUrl: (path) => `capacitor://localhost/_capacitor_file_${path}`,
+    fetchImpl: read,
+    now: () => 3
+  });
+  let uppy = null;
+  const feedback = [];
+  const managed = (uploadEndpoint) => createManagedImageAssetRuntime({
+    uploadEndpoint,
+    resolveRequestHeaders: async () => ({}),
+    onUploadSuccess() {},
+    reportFeedback: (event) => feedback.push(event.message),
+    messages: { endpointUnavailable: "No upload address." },
+    uploadOptions: {
+      maxUploadBytes: 1024,
+      allowedMimeTypes: ["image/jpeg"],
+      nativeSource,
+      dependencies: { UppyClass: class extends RestrictingUppy { constructor(o) { super(o); uppy = this; } }, DashboardPlugin: {}, ImageEditorPlugin: {}, CompressorPlugin: {}, XHRUploadPlugin: {} }
+    }
+  });
+
+  const runtime = managed("/api/settings/profile/avatar");
+  assert.deepEqual(runtime.nativeSources, ["camera", "photos"]);
+  assert.equal(await runtime.pickFrom("camera"), 1);
+  assert.deepEqual(uppy.files.map((file) => [file.name, file.source]), [["photo-3.jpg", "native"]]);
+  assert.equal(uppy.dashboard.opened, 1, "the same editor and upload follow");
+
+  assert.equal(await managed("").pickFrom("camera"), 0, "no upload address, nothing picked");
+  assert.deepEqual(feedback, ["No upload address."]);
 });

@@ -7,6 +7,7 @@ import { createVoiceClientToken, readVoiceServiceCatalogue, voiceTokenSha256 } f
 import { createStandInSpeechEngine } from "@jskit-ai/assistant-voice/stand-in";
 import { freePort } from "../../../tooling/testUtils/ports.mjs";
 import { runVoiceCli } from "../src/cli.js";
+import { defaultWorkerCount } from "../src/sherpaSpeechEngine.js";
 
 async function captureStdout(work) {
   const write = process.stdout.write;
@@ -20,6 +21,9 @@ test("the voice CLI has no signing key or token command", async () => {
   const help = await captureStdout(() => runVoiceCli(["help"]));
   assert.match(help, /serve --models-root PATH --credentials-file PATH \[--hotwords-file PATH\] \[--spellings-file PATH\]/u);
   assert.match(help, /--workers N/u);
+  for (const option of ["--stt-threads N", "--stt-active-paths N", "--tts-threads N", "--retain-downloads 1", "--archive-seed-root PATH"]) {
+    assert.ok(help.includes(option), `help lists ${option}`);
+  }
   assert.doesNotMatch(help, /key-file|token|tenant/u);
   await assert.rejects(runVoiceCli(["token", "--key-file", "/run/key", "--tenant", "app"]), /Unknown voice command: token/u);
 });
@@ -53,6 +57,40 @@ test("serve refuses a hotwords or spellings file it cannot read, naming the file
   });
   assert.throws(() => createStandInSpeechEngine({ hotwords: ["Vibe64.com"] }), /^TypeError: Hotword "Vibe64\.com": "\." is not allowed/u,
     "the stand-in refuses a hotword as the native engine does");
+});
+
+test("serve refuses a count that is not a whole number of at least 1, naming its option, before it loads an engine", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
+  t.after(() => rm(root, { force: true, recursive: true }));
+  const serve = extra => runVoiceCli(["serve", "--models-root", root, "--credentials-file", path.join(root, "credentials.json"), ...extra], {
+    createEngine: () => assert.fail("No engine loads with a refused count.")
+  });
+  for (const [option, value] of [["--workers", "0"], ["--stt-threads", "abc"], ["--tts-threads", "2.5"], ["--port", "80x"], ["--max-connections", "-1"]]) {
+    await assert.rejects(serve([option, value]), { name: "TypeError", message: `${option} must be a whole number of at least 1, not "${value}".` });
+  }
+});
+
+test("serve treats an empty count environment variable as unset, and refuses a malformed one, naming its option", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "jskit-voice-cli-"));
+  const saved = { ...process.env };
+  t.after(async () => {
+    for (const name of ["JSKIT_VOICE_PORT", "JSKIT_VOICE_WORKERS", "JSKIT_VOICE_STT_THREADS", "JSKIT_VOICE_TTS_THREADS"]) {
+      if (saved[name] === undefined) delete process.env[name];
+      else process.env[name] = saved[name];
+    }
+    await rm(root, { force: true, recursive: true });
+  });
+  let engineOptions;
+  const serve = () => runVoiceCli(["serve", "--models-root", root, "--credentials-file", path.join(root, "credentials.json")], {
+    createEngine: options => { engineOptions = options; throw new Error("Engine options captured."); }
+  });
+  Object.assign(process.env, { JSKIT_VOICE_PORT: "", JSKIT_VOICE_WORKERS: "", JSKIT_VOICE_STT_THREADS: "", JSKIT_VOICE_TTS_THREADS: "" });
+  await assert.rejects(serve(), /Engine options captured/u);
+  assert.equal(engineOptions.recognizerThreads, 1);
+  assert.equal(engineOptions.synthesizerThreads, 1);
+  assert.equal(engineOptions.recognitionWorkers, defaultWorkerCount());
+  process.env.JSKIT_VOICE_TTS_THREADS = "abc";
+  await assert.rejects(serve(), { name: "TypeError", message: '--tts-threads must be a whole number of at least 1, not "abc".' });
 });
 
 test("serve runs the real daemon on a host's engine, with its credentials file, hotwords, spellings and worker counts", async t => {

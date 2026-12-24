@@ -285,3 +285,22 @@ test("kernel is always treated as shared client infrastructure", () => {
     /@jskit-ai\/kernel owns shared client runtime state/u
   );
 });
+
+test("a provider entrypoint and a migration directory must stay inside their package, however the path reaches out", async () => {
+  await withTempPackage(async (packageRoot) => {
+    for (const entrypoint of ["src/../../outside.js", "./../outside.js", "../outside.js"]) {
+      await assert.rejects(
+        validateProviderList(packageRecord(packageRoot, { serverProviders: [{ entrypoint, export: "OutsideProvider" }] }), "server"),
+        /@jskit-ai\/example#jskit\.runtime\.server\.providers\[0\]\.entrypoint must stay inside its package\./u,
+        entrypoint
+      );
+    }
+    for (const directory of ["db/../../m", "./..", ".."]) {
+      await assert.rejects(
+        validateMigrations(packageRecord(packageRoot, { migrationDirectories: [directory] }), new Map()),
+        /@jskit-ai\/example migration directory must stay inside its package\./u,
+        directory
+      );
+    }
+  });
+});

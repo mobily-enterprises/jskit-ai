@@ -34,28 +34,43 @@ function hasPassword(user) {
   return record && typeof record === "object" ? Boolean(record.hash) : Boolean(record);
 }
 
+/** A refusal of the typed password, named on the `password` field. */
+function passwordFieldError({ code, params, message }) {
+  return new AppError(400, message, {
+    code,
+    params,
+    details: {
+      fieldErrors: {
+        password: message
+      },
+      fieldErrorCodes: {
+        password: { code, params }
+      }
+    }
+  });
+}
+
 /**
  * Refuses a password shorter than `minLength` (the configured
- * AUTH_LOCAL_PASSWORD_MIN_LENGTH) or longer than local auth stores.
+ * AUTH_LOCAL_PASSWORD_MIN_LENGTH) as too short, or longer than local auth
+ * stores (AUTH_PASSWORD_MAX_LENGTH) as too long.
  * @param {unknown} password
  * @param {number} minLength
  */
 function validatePasswordInput(password, minLength) {
   const normalizedPassword = String(password || "");
-  if (normalizedPassword.length < minLength || normalizedPassword.length > AUTH_PASSWORD_MAX_LENGTH) {
-    const params = { min: minLength };
-    const message = `Password must be at least ${minLength} characters.`;
-    throw new AppError(400, message, {
+  if (normalizedPassword.length < minLength) {
+    throw passwordFieldError({
       code: "auth.local.password.tooShort",
-      params,
-      details: {
-        fieldErrors: {
-          password: message
-        },
-        fieldErrorCodes: {
-          password: { code: "auth.local.password.tooShort", params }
-        }
-      }
+      params: { min: minLength },
+      message: `Password must be at least ${minLength} characters.`
+    });
+  }
+  if (normalizedPassword.length > AUTH_PASSWORD_MAX_LENGTH) {
+    throw passwordFieldError({
+      code: "auth.local.password.tooLong",
+      params: { max: AUTH_PASSWORD_MAX_LENGTH },
+      message: `Password must be at most ${AUTH_PASSWORD_MAX_LENGTH} characters.`
     });
   }
 }

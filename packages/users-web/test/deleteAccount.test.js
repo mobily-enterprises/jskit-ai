@@ -14,12 +14,14 @@ const WRONG_PASSWORD = refusal({
   message: "That password isn't right.",
   details: { fieldErrors: { password: "That password isn't right." } }
 });
+const OWNER = refusal({ status: 409, code: "workspaces.owner.deletionRefused", message: "You own a workspace other people are in. Hand it over, or remove its members, before deleting your account." });
 const APPLE = refusal({ status: 409, code: "auth.local.account.appleReauthRequired", message: "This account signs in with Apple. Sign in with Apple again to delete it." });
 
 /** The section over a server answering each DELETE with the next of `answers` (a refusal throws), and what it did. */
 function section(answers, { reauthorizeNatively = async () => "" } = {}) {
   const sent = [];
   const reported = [];
+  const refused = [];
   let left = 0;
   const deletion = useDeleteAccount({
     request: async (body) => {
@@ -31,9 +33,10 @@ function section(answers, { reauthorizeNatively = async () => "" } = {}) {
     reauthorizeNatively,
     forgetAppCredentials: async () => {},
     leave: () => { left += 1; },
-    report: (message) => reported.push(message)
+    report: (message) => reported.push(message),
+    refused: (answer) => refused.push(answer)
   });
-  return { sent, reported, deletion, left: () => left };
+  return { sent, reported, refused, deletion, left: () => left };
 }
 
 test("Confirm pressed twice while the account is being deleted sends one request", async () => {
@@ -90,4 +93,29 @@ test("Cancel forgets the password and the refusal, so opening it again starts cl
   deletion.cancel();
   deletion.start();
   assert.deepEqual([deletion.password.value, deletion.passwordError.value], ["", ""]);
+});
+
+test("a refusal is told to the page with its code and the words shown, a wrong password's included", async () => {
+  const owner = section([OWNER]);
+  owner.deletion.start();
+  await owner.deletion.deleteAccount();
+  assert.deepEqual(owner.refused, [{
+    status: 409,
+    code: "workspaces.owner.deletionRefused",
+    message: "You own a workspace other people are in. Hand it over, or remove its members, before deleting your account.",
+    field: "",
+    error: OWNER
+  }]);
+  assert.deepEqual(owner.reported, [owner.refused[0].message], "the snackbar still says it");
+
+  const wrong = section([WRONG_PASSWORD]);
+  wrong.deletion.start();
+  wrong.deletion.password.value = "wrong";
+  await wrong.deletion.deleteAccount();
+  assert.deepEqual(wrong.refused.map(({ code, field, message }) => [code, field, message]), [["auth.local.account.passwordInvalid", "password", "That password isn't right."]]);
+
+  const deleted = section([{ ok: true }]);
+  deleted.deletion.start();
+  await deleted.deletion.deleteAccount();
+  assert.deepEqual(deleted.refused, [], "a deletion that goes through tells no refusal");
 });

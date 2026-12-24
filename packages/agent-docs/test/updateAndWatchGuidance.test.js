@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -44,4 +44,19 @@ test("an app's agent watches a long run's log and stops a stalled process by the
     assert.match(source, /Watch a long run's log \(a test run, build, migration or CI job\) as it runs/u, relativePath);
     assert.match(source, /A process quiet far longer than its work needs has stalled: stop it by the process id you started, never by name, find out why and report what its log showed; never wait on it\./u, relativePath);
   }
+});
+
+// A JSKIT package goes into an application with `npx jskit add`, which pins the installed catalog's version; a guide
+// command that runs `npm install @jskit-ai/...` installs the latest release instead, which `jskit check` refuses.
+// Only upgrading-jskit.md quotes that command, as the thing never to run.
+test("no guide page installs a JSKIT package with npm install", async () => {
+  const guideRoot = path.join(packageRoot, "site/guide");
+  const pages = (await readdir(guideRoot, { recursive: true })).filter((file) => file.endsWith(".md"));
+  const offenders = [];
+  for (const page of pages) {
+    if (page === path.join("app-setup", "upgrading-jskit.md")) continue;
+    const source = await readFile(path.join(guideRoot, page), "utf8");
+    if (/npm (?:install|i) (?:[^\n`]*\s)?@jskit-ai\//u.test(source)) offenders.push(page);
+  }
+  assert.deepEqual(offenders, []);
 });

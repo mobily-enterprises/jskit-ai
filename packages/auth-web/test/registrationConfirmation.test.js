@@ -442,3 +442,20 @@ test("Use a different email forgets the waiting registration and opens a fresh s
   assert.equal(page.state.password.value, "");
   assert.equal(page.storage.getItem(PENDING_KEY), null);
 });
+
+test("Create account's confirm password matches only the same password, spaces included", async (t) => {
+  const page = openSignInPage(t);
+  await page.actions.initializeOnMounted();
+  page.state.switchMode("register");
+  const validation = useLoginViewValidation({ state: page.state });
+  page.state.email.value = "sam@example.com";
+  page.state.password.value = "Correct-horse-1 ";
+  page.state.confirmPassword.value = "Correct-horse-1";
+  page.state.submitAttempted.value = true;
+
+  assert.deepEqual(validation.confirmPasswordErrorMessages.value, ["Passwords do not match."]);
+  assert.equal(validation.canSubmit.value, false);
+  page.state.confirmPassword.value = "Correct-horse-1 ";
+  assert.deepEqual(validation.confirmPasswordErrorMessages.value, []);
+  assert.equal(validation.canSubmit.value, true);
+});

@@ -189,8 +189,9 @@ Use `linkedinProvider` from `@jskit-ai/connectors-catalog/server/linkedin` and
 this guide. Both `openid` and `profile` are required; request `email`
 only when needed. `profile.read` accepts no input and reads the connected
 member's userinfo. Optional email fields may be absent. The fragment discards
-ID tokens and does not implement app login or member posting; preserving
-`w_member_social` in configuration does not provide a publishing operation.
+ID tokens and does not implement app login. `posts.create` publishes text as
+the connected member when `w_member_social` (the Share on LinkedIn product) is
+granted; see Text publishing above.
 Ordinary expiry requires reconnect unless LinkedIn approved programmatic
 refresh. Keep the confidential client secret on the backend, including when
 composing a CLI; the separately enabled native flow is not implemented.

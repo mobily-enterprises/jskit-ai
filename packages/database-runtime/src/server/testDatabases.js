@@ -759,10 +759,11 @@ async function tableNames(knex) {
 }
 
 /**
- * Each table, view and sequence of a PostgreSQL `database`, by name, with the definition a snapshot compares (its
- * columns, constraints, indexes and partitions) and a digest of its rows; dates and times inside `window`, a build's
- * [start, end] in seconds since the epoch, read as "clock". For an app's test of what its migrations define, such as a
- * table's partitions. Refuses any other database.
+ * Each table, view and sequence of a PostgreSQL `database`, by name, with the definition a snapshot compares (a
+ * table's columns, constraints and indexes) and a digest of its rows; dates and times inside `window`, a build's
+ * [start, end] in seconds since the epoch, read as "clock". A partitioned table's entry stands for its partitions, which
+ * have none of their own: its rows hold theirs. For an app's test of what its migrations define, such as a partitioned
+ * table. Refuses any other database.
  * @param {import("knex").Knex.Config} knexConfig
  * @param {string} database
  * @param {[number, number]} [window]

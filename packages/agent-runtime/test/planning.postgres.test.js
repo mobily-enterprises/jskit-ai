@@ -3,7 +3,7 @@ import test from "node:test";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { planningNotes, planningTools } from "../src/server/index.js";
-import { DATABASE, testDatabase } from "./support/database.js";
+import { OTHER_DATABASE, testDatabase } from "./support/database.js";
 
 // The app's chat tables, as an app keeps them, and its planning store on their table resources.
 const PLANNING_TABLES = { messages: "agent_messages", conversations: "agent_conversations" };
@@ -66,7 +66,7 @@ async function chat(context) {
   return { knex, planning: await planningStore(knex), conversationId: id, post, told };
 }
 
-test("the to-do card is made, ticked off in place, remembered, and replaced for the next job", { skip: DATABASE }, async (context) => {
+test("the to-do card is made, ticked off in place, remembered, and replaced for the next job", { skip: OTHER_DATABASE }, async (context) => {
   const { knex, planning, conversationId, post, told } = await chat(context);
   const tools = planningTools({ planning, conversationId, post });
   const cards = () => knex(PLANNING_TABLES.messages).where({ kind: "todos" }).orderBy("id");
@@ -91,7 +91,7 @@ test("the to-do card is made, ticked off in place, remembered, and replaced for 
   assert.equal(planningTools({ planning, conversationId }).updateTodos, undefined, "no card without a chat to show it");
 });
 
-test("job notes are kept for the model, shown at the next turn, and cleared", { skip: DATABASE }, async (context) => {
+test("job notes are kept for the model, shown at the next turn, and cleared", { skip: OTHER_DATABASE }, async (context) => {
   const { knex, planning, conversationId } = await chat(context);
   const tools = planningTools({ planning, conversationId });
   assert.deepEqual(await planningNotes(planning, conversationId), []);

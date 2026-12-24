@@ -14,7 +14,8 @@ Two hosting modes share that runtime:
   database conversations, per-surface settings and the request-streaming chat
   route. The application registers `AssistantStoreFeature` in its server
   feature list and installs `@jskit-ai/resource-runtime`: the feature owns the
-  assistant's four tables as table resources and provides their repositories as
+  assistant's six tables (settings, conversations, messages, request receipts,
+  turn leases and workspace memories) as table resources and provides their repositories as
   `assistant.repositories`, which `AssistantFeature` uses. It needs
   `npm run db:migrate` and is composed by the `assistant/assistant-surface` pattern.
 

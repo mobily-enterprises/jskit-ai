@@ -26,3 +26,15 @@ test("CrudListBulkActionSurface stays adaptive and runtime-owned", async () => {
   assert.doesNotMatch(source, /useCrudList\(/);
   assert.doesNotMatch(source, /apiSuffix|repository|server/);
 });
+
+test("CrudListBulkActionSurface confirms an action with confirmLabel in a dialog before it runs", async () => {
+  const source = await readFile(
+    path.join(PACKAGE_DIR, "src", "client", "components", "CrudListBulkActionSurface.vue"),
+    "utf8"
+  );
+
+  assert.match(source, /<v-dialog[\s\S]*:model-value="Boolean\(pendingAction\)"/u);
+  assert.match(source, /props\.runtime\.confirmPending\(\)/u);
+  assert.match(source, /props\.runtime\.cancelPending\(\)/u);
+  assert.match(source, /text\(pendingAction\.confirmLabel\)/u);
+});

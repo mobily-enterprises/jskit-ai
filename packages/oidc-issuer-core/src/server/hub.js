@@ -9,6 +9,9 @@ import { ACTIVE_STATUSES, createOidcProvider } from "./oidcProvider.js";
 import { createRateLimiter } from "./rateLimits.js";
 import { createSigningKeyStore } from "./signingKeys.js";
 
+// The most back-channel logout requests one account's sign-out sends at once.
+const BACKCHANNEL_LOGOUTS_AT_ONCE = 8;
+
 /**
  * The collaborators the hub's protocol routes and its own API share: its
  * stores, mailer, Google sign-in and signing keys, and the OpenID Connect
@@ -116,24 +119,54 @@ async function createHub({ knex, config, devAuth, logger, mailer, now, googleEnd
     return kid;
   }
 
+  // Back-channel logouts still being sent, after the request that asked for them has answered.
+  const backgroundWork = new Set();
+
+  /** Runs `work` after the current request, which does not wait for it; whenIdle() does. */
+  function runInBackground(work) {
+    const running = work()
+      .catch((error) => logger.error({ err: error }, "Accounts hub background work failed."))
+      .finally(() => backgroundWork.delete(running));
+    backgroundWork.add(running);
+  }
+
+  /** Resolves once the background work started so far has finished. */
+  async function whenIdle() {
+    await Promise.all(backgroundWork);
+  }
+
+  /** Sends a signed logout token to one app when it asked for back-channel logout; a refusal is logged. */
+  async function backchannelLogoutOne(provider, clientId, accountId) {
+    const client = await provider.Client.find(clientId);
+    if (!client?.backchannelLogoutUri) return;
+    try {
+      await client.backchannelLogout(accountId);
+    } catch (error) {
+      logger.warn({ clientId, err: error }, "Back-channel logout was not accepted.");
+    }
+  }
+
   /**
-   * Sends a signed logout token to every approved app that asked for back-channel logout, all at once: one slow app
-   * does not hold the others back.
+   * Sends a signed logout token to each approved app among `clientIds` that asked for back-channel logout, up to
+   * BACKCHANNEL_LOGOUTS_AT_ONCE at a time: one slow app does not hold the others back.
    */
-  async function backchannelLogout(accountId) {
+  async function backchannelLogout(accountId, clientIds) {
     const provider = current.provider;
-    const results = await Promise.all((await clients.listIdsWithStatus(ACTIVE_STATUSES)).map(async (clientId) => {
-      const client = await provider.Client.find(clientId);
-      if (!client?.backchannelLogoutUri) return null;
-      try {
-        await client.backchannelLogout(accountId);
-        return { clientId, ok: true };
-      } catch (error) {
-        logger.warn({ clientId, err: error }, "Back-channel logout was not accepted.");
-        return { clientId, ok: false };
-      }
-    }));
-    return results.filter(Boolean);
+    const waiting = await clients.listIdsWithStatus(ACTIVE_STATUSES, clientIds);
+    async function sendNext() {
+      while (waiting.length) await backchannelLogoutOne(provider, waiting.shift(), accountId);
+    }
+    await Promise.all(Array.from({ length: Math.min(BACKCHANNEL_LOGOUTS_AT_ONCE, waiting.length) }, sendNext));
+  }
+
+  /**
+   * Ends the account's hub and app sessions everywhere. The apps it signed in to, read from its grants before they are
+   * deleted, are told through back-channel logout as background work: the request answers without waiting for them.
+   */
+  async function endEverySession(accountId) {
+    const clientIds = await sessions.grantedClientIds(accountId);
+    await sessions.destroyAllForAccount(accountId);
+    if (clientIds.length) runInBackground(() => backchannelLogout(accountId, clientIds));
   }
 
   async function maintain() {
@@ -167,7 +200,8 @@ async function createHub({ knex, config, devAuth, logger, mailer, now, googleEnd
     oidcProvider,
     handleProtocolRequest,
     rotateSigningKey,
-    backchannelLogout,
+    endEverySession,
+    whenIdle,
     maintain
   });
 }

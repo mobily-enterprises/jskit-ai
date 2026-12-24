@@ -83,3 +83,48 @@ test("a server whose / answers no page sends no web build to check", async () =>
     assert.match(formatWebBuildServingReport(result), /answers no page at \//u);
   });
 });
+
+// A page served against a newer dist/ names a file the build no longer has.
+test("a hashed file the page names but the server cannot send is reported with the server's answer", async () => {
+  const page = PAGE.replace("</head>", "<script type=\"module\" src=\"/assets/missing-Zz9_ab12.js\"></script></head>");
+  await withServer((app, distRoot) => {
+    const webBuild = createWebBuildResponses({ distRoot });
+    app.setNotFoundHandler((request, reply) => {
+      const pathname = new URL(request.url, "http://app").pathname;
+      return pathname === "/" ? webBuild.sendDocument(reply, page) : webBuild.sendFile(reply, pathname.slice(1));
+    });
+  }, async (baseUrl) => {
+    const result = await checkWebBuildServing({ baseUrl });
+    assert.equal(result.files, 3);
+    assert.deepEqual(result.findings, [
+      { path: "/assets/missing-Zz9_ab12.js", rule: "kept-for-good", problem: "answers 404, though the page names it." }
+    ]);
+  });
+});
+
+// The page may be revalidated by no-store or by max-age=0 with must-revalidate, as well as by no-cache.
+for (const pageCacheControl of ["max-age=0, must-revalidate", "no-store"]) {
+  test(`a page sent with "${pageCacheControl}" passes`, async () => {
+    await withServer((app) => {
+      app.get("/", (request, reply) => reply.header("cache-control", pageCacheControl).type("text/html; charset=utf-8")
+        .send("<!doctype html><html><head></head><body></body></html>"));
+    }, async (baseUrl) => {
+      assert.deepEqual(await checkWebBuildServing({ baseUrl }), { checked: true, files: 0, findings: [] });
+    });
+  });
+}
+
+test("a hashed text file under 1 KB may be sent uncompressed", async () => {
+  const small = "export const small = true;\n";
+  const page = "<!doctype html><html><head><script type=\"module\" src=\"/assets/small-Ab12Cd34.js\"></script></head><body></body></html>";
+  await withServer((app, distRoot) => {
+    const webBuild = createWebBuildResponses({ distRoot });
+    app.setNotFoundHandler((request, reply) => {
+      const pathname = new URL(request.url, "http://app").pathname;
+      if (pathname === "/") return webBuild.sendDocument(reply, page);
+      return reply.header("cache-control", "public, max-age=31536000, immutable").type("text/javascript").send(small);
+    });
+  }, async (baseUrl) => {
+    assert.deepEqual(await checkWebBuildServing({ baseUrl }), { checked: true, files: 1, findings: [] });
+  });
+});

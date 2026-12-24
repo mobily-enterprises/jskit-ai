@@ -127,5 +127,9 @@ documents and examples, but no agent host is required to install it.
 There are no source-generator chapters. Package-owned patterns replace their
 useful source examples; questionnaire, mutation, and provenance machinery is
 not part of JSKIT. The supported `jskit update`, `jskit add` and `jskit check`
-commands own only dependency manifests, lockfile conformance and the JSKIT block
-of the app's `AGENTS.md`.
+commands write only dependency manifests, the lockfile and the JSKIT block of
+the app's `AGENTS.md`. `jskit check` also checks application source against
+the guide's rules (navigation, Material 3 and component rules, the test
+budget and fixed waits, one resource per table and system-scope reasons,
+manifest capabilities, the server's `trustProxy` and web build caching, and
+`package.nix` currency) and writes none of it.

@@ -21,8 +21,8 @@ function useCrudViewScreen({
   readEnabled = true,
   queryKeyFactory = null,
   requestRecoveryLabel,
-  fallbackLoadError = t("jskit.http.crud.view.loadFailed"),
-  notFoundMessage = t("jskit.http.crud.recordNotFound")
+  fallbackLoadError = "jskit.http.crud.view.loadFailed",
+  notFoundMessage = "jskit.http.crud.recordNotFound"
 }) {
   const route = useRoute();
   const normalizedResourceNamespace = String(resourceNamespace || "resource").trim() || "resource";

@@ -145,3 +145,37 @@ test("without --calls action routes still give entry operations, without control
   assert.ok(result.entryOperations.every((entry) => !("controllerFunctionId" in entry)));
   assert.deepEqual(result.entryOperations.map((entry) => entry.actionId).filter(Boolean).sort(), ["demo.graph.refresh", "demo.graph.status.read"]);
 });
+
+// A literal array of at most 64 elements unrolls into one route each; a longer
+// one is reported, never guessed.
+function unrolled(count) {
+  const rows = Array.from({ length: count }, (_, index) => `    ["GET", "/p${index}", "demo.p${index}"]`);
+  return {
+    "src/server/routes.js": [
+      "import { createActionRouteScope } from \"@jskit-ai/kernel/server/http\";",
+      "export function register(http) {",
+      "  const routes = createActionRouteScope(http, { relativePath: \"many\" });",
+      "  for (const [method, suffix, actionId] of [",
+      rows.join(",\n"),
+      "  ]) routes.actionRoute(method, suffix, { actionId });",
+      "}",
+      ""
+    ].join("\n")
+  };
+}
+
+test("a literal for...of unrolls at most 64 elements; 65 are reported as unresolved", async (t) => {
+  const { inspectVueArchitecture } = await import("../src/inspectVueArchitecture.js");
+  const inspect = async (count) => {
+    const { root, input } = await project(t, unrolled(count));
+    return inspectVueArchitecture({ projectRoot: root, input, httpScope: "demo" });
+  };
+  const within = await inspect(64);
+  assert.equal(within.entryOperations.length, 64);
+  assert.deepEqual([within.entryOperations[63].key.operation, within.entryOperations[63].actionId], ["/api/many/p63", "demo.p63"]);
+  assert.deepEqual(within.diagnostics.filter((entry) => entry.code.startsWith("ACTION_")), []);
+  const beyond = await inspect(65);
+  assert.deepEqual(beyond.entryOperations, []);
+  assert.deepEqual(beyond.diagnostics.filter((entry) => entry.code.startsWith("ACTION_")).map((entry) => [entry.code, entry.path]),
+    [["ACTION_ROUTE_UNRESOLVED", "src/server/routes.js"]]);
+});

@@ -93,3 +93,13 @@ test("normalizeReturnToPath refuses paths a browser reads as another site", () =
   }
   assert.equal(normalizeReturnToPath("/a/b?c=1#d", { fallback: "/home" }), "/a/b?c=1#d");
 });
+
+test("normalizeReturnToPath refuses every absolute url when no origin is allowed, and keeps relative paths", () => {
+  for (const allowedOrigins of [undefined, [], [""], ["mailto:x@example.com"]]) {
+    const options = allowedOrigins === undefined ? { fallback: "/" } : { fallback: "/", allowedOrigins };
+    const label = String(JSON.stringify(allowedOrigins));
+    assert.equal(normalizeReturnToPath("https://evil.example/x", options), "/", label);
+    assert.equal(normalizeReturnToPath("http://localhost:3000/w/acme", options), "/", label);
+    assert.equal(normalizeReturnToPath("/w/acme?tab=1", options), "/w/acme?tab=1", label);
+  }
+});

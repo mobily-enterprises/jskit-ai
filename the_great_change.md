@@ -638,7 +638,8 @@ JSKIT's action architecture is more important in an AI-first framework, not
 less. Actions are the canonical application API used by HTTP, the UI,
 assistants, automation, internal callers, and tests. An agent should be able to
 inspect one action and understand its identifier, input, output, access,
-idempotency, transactional expectations, and implementation.
+transactional expectations, and implementation. An action declares no
+idempotency; one that must handle a repeated request does so in its own domain.
 
 The existing Laravel-like separation remains available when a domain earns it,
 but JSKIT will not require a controller, service, repository, action file,
@@ -989,7 +990,7 @@ It will verify:
 
 - dependency and capability closure
 - supported runtime versions
-- provider and token composition
+- provider and capability composition (declared `requires` capability ids resolve)
 - required environment inputs without exposing values
 - resource and operation validity
 - ownership and access rules

@@ -189,6 +189,29 @@ async function lockfileNeedsUpdate(records, repoRoot) {
   return false;
 }
 
+// Renames a package's CHANGELOG.md "## Unreleased" section, when it holds entries, to "## <version> - <date>" and opens
+// an empty "## Unreleased" above it. Entries of published releases left under "Unreleased" read as the current contract
+// beside the later entries that replace them. A package with no CHANGELOG.md, no such section or an empty one is left
+// as it is, so preparing a prepared release again changes nothing.
+async function closeUnreleasedChangelog(dir, version, date) {
+  const file = path.join(dir, "CHANGELOG.md");
+  let text;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  const lines = text.split("\n");
+  const start = lines.findIndex(line => /^## Unreleased\s*$/iu.test(line));
+  if (start < 0) return false;
+  const next = lines.findIndex((line, index) => index > start && /^## /u.test(line));
+  if (!lines.slice(start + 1, next < 0 ? lines.length : next).some(line => line.trim())) return false;
+  lines.splice(start, 1, "## Unreleased", "", `## ${version} - ${date}`);
+  await writeFile(file, lines.join("\n"));
+  return true;
+}
+
 // Runs the repository's declared prepare command in the staged source and
 // returns the files it changed.
 async function runPrepareCommand(source, config) {
@@ -301,6 +324,11 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
       if (!await selectChanged(changes, generated)) break;
       if (pass === staged.length) throw new Error("Selective release preparation did not converge.");
       changes = await prepareManifests(staged, versions, source, config);
+    }
+    // Each package this release publishes closes its CHANGELOG.md's "## Unreleased" entries as the version it releases.
+    const today = new Date().toISOString().slice(0, 10);
+    for (const record of staged) {
+      if (selected.has(record.name)) await closeUnreleasedChangelog(record.dir, versions.get(record.name), today);
     }
     await validateReleaseState(staged, source);
     // The lockfile is refreshed on the staged source, before its packages are packed, so every planned tarball,
@@ -504,6 +532,18 @@ function ciVerdict(runs) {
 }
 
 /**
+ * What one page of GitHub's runs for a commit says: ciVerdict of its runs, unless GitHub has more runs than the page
+ * returned, whose verdict it cannot know (a red or running run may be past the page).
+ * @param {{ total_count?: number, workflow_runs?: object[] }} response
+ */
+function ciRunsVerdict(response) {
+  const runs = response?.workflow_runs || [];
+  const total = Number(response?.total_count ?? runs.length);
+  if (total > runs.length) return `CI has ${total} runs on push for this commit, more than the ${runs.length} one request returned`;
+  return ciVerdict(runs);
+}
+
+/**
  * Publication refuses a commit whose CI is not green: main's GitHub Actions runs for HEAD must all have passed. A
  * repository with no workflows, or not on GitHub, has no CI to wait for. `override`, a reason in words, publishes
  * anyway and is recorded first as a Git note on HEAD (refs/notes/release-overrides), pushed to origin.
@@ -514,7 +554,7 @@ function assertCiGreen(repoRoot, { override = "" } = {}) {
   const gh = (route) => JSON.parse(execFileSync("gh", ["api", route], { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 120_000 }));
   if (!gh(`repos/${repository}/actions/workflows`).total_count) return;
   const head = git(repoRoot, ["rev-parse", "HEAD"]);
-  const verdict = ciVerdict(gh(`repos/${repository}/actions/runs?head_sha=${head}&per_page=100`).workflow_runs || []);
+  const verdict = ciRunsVerdict(gh(`repos/${repository}/actions/runs?head_sha=${head}&event=push&per_page=100`));
   if (verdict === "green") return;
   if (!override) {
     throw new Error(`Publish refuses ${head.slice(0, 9)}: ${verdict}. Wait for CI to pass, or publish anyway with ` +

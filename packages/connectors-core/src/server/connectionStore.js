@@ -32,10 +32,21 @@ function createConnectionStore({ resources, systemContext, protection }) {
   async function withConnection({ owner, integrationId }, work, { readOnly = false } = {}) {
     const connectionKey = hash(JSON.stringify([owner.applicationId, owner.subjectId, integrationId]));
     const connectionBinding = `connection:${connectionKey}`;
+    const latestAttempt = (options) => async ({ after }) => {
+      const { records: [attempt] } = await attempts.query({
+        filters: { connectionKey, expiresAfter: after },
+        sort: "-expiresAt",
+        page: { size: 1 }
+      }, options);
+      return attempt ? protection.open(attempt.payload, `attempt:${connectionKey}:${attempt.id}`) : null;
+    };
     if (readOnly) {
       // Work that only reads takes no lock and creates no row.
       const row = await connections.get(connectionKey, {}, { ...connectionOptions, missing: "skip" });
-      return work({ connection: row?.payload ? await protection.open(row.payload, connectionBinding) : null });
+      return work({
+        connection: row?.payload ? await protection.open(row.payload, connectionBinding) : null,
+        latestAttempt: latestAttempt(connectionOptions)
+      });
     }
     // Retain this row on disconnect so other processes continue to lock the same identity.
     return connections.lockOrCreate({ id: connectionKey, payload: null }, connectionOptions, async (row, txOptions) => {
@@ -59,14 +70,7 @@ function createConnectionStore({ resources, systemContext, protection }) {
             payload: await protection.seal(attempt, `attempt:${connectionKey}:${attemptKey}`)
           }, writeOptions);
         },
-        latestAttempt: async ({ after }) => {
-          const { records: [attempt] } = await attempts.query({
-            filters: { connectionKey, expiresAfter: after },
-            sort: "-expiresAt",
-            page: { size: 1 }
-          }, txOptions);
-          return attempt ? protection.open(attempt.payload, `attempt:${connectionKey}:${attempt.id}`) : null;
-        },
+        latestAttempt: latestAttempt(txOptions),
         consumeAttempt: async (state) => {
           const attemptKey = hash(state);
           // A locking read sees an attempt another transaction consumed while this one waited for the connection.

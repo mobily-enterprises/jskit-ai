@@ -521,8 +521,9 @@
  * @property {string} [resourceNamespace]
  * @property {import("vue").MaybeRef<string>} [apiUrlTemplate]
  * @property {string} [access]
+ * @property {string | string[]} [deletePermissions] Delete shows only to a person holding one of these.
  * @property {HttpClient} [client]
- * @property {string} [fallbackDeleteError]
+ * @property {string} [fallbackDeleteError] A message key or text, rendered when shown.
  */
 
 /** @typedef {ReturnType<typeof import("./composables/useCrudDeleteAction.js").useCrudDeleteAction>} CrudDeleteAction */

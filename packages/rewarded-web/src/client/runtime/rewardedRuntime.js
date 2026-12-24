@@ -282,6 +282,11 @@ function createRewardedRuntime({ launchReward }) {
         }
       });
     } catch (error) {
+      // onUnavailable already set the translated "ad unavailable" message; the
+      // delivery's rejection that follows it must not replace that text.
+      if (state.phase === "error") {
+        return;
+      }
       applyState(state, {
         ...state,
         phase: "error",

@@ -176,7 +176,7 @@ export function createOpenCodeTemporaryConversations({ processes, temporaryConve
    * whose message OpenCode no longer holds reads every row.
    */
   async function readPersistentRows(client, conversationId, projection, after) {
-    if (!after?.lastId) return openCodeMessageRows(await client.messages(conversationId));
+    if (!after?.lastId) return openCodeMessageRows(await readOpenCodeMessagesUntil(client, conversationId, () => false));
     return openCodeMessageRows(await readOpenCodeMessagesUntil(client, conversationId, rows => rows.some(row => row.type === "user") &&
       openCodePersistentConversationMessages(rows, projection.messageId).some(message => nativeOutputKey(message) === after.lastId)));
   }

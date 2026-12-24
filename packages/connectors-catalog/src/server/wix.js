@@ -7,6 +7,7 @@ import { wixBookingOperations } from "./wixBookings.js";
 import { wixCmsOperations } from "./wixCms.js";
 import { wixStoreOperations } from "./wixStores.js";
 import { isUuid } from "../shared/uuid.js";
+import { requestWithRefusals, resourceUnavailable } from "./statusRefusals.js";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 
 // The Wix provider: its API-key headers, site addressing and the site and contact
@@ -50,6 +51,13 @@ function contactOperation(action) {
       sameRecord(value.contact.id === requestPath(request, -1), "Wix returned a different contact. Check the operation outcome before retrying.", { messageCode: "connectors.wix.returnedDifferentContactCheckOperation" }))
   };
 }
+// Wix answers a stale revision with 409 and an unmet precondition (a slot no longer available, too little stock)
+// with 428: each needs a fresh read and the person's decision, never a plain retry.
+const wixRefusals = {
+  404: () => resourceUnavailable("Wix"),
+  409: () => new ConnectorError("connector_conflict", "Wix has a newer version of this record. Reload it and decide again before changing it.", { statusCode: 409, messageCode: "connectors.wix.recordChangedReload" }),
+  428: () => new ConnectorError("connector_precondition_failed", "Wix refused this change in the record's current state, for example a slot that is no longer available or too little stock. Check it before trying again.", { statusCode: 409, messageCode: "connectors.wix.currentStateRefusesChange" })
+};
 const wixRuntime = {
   ...wixDefinition, apiOrigins: ["https://www.wixapis.com"],
   apiKey: { headers: (key, settings) => ({ Authorization: key, "wix-account-id": settings.accountId }) },
@@ -58,7 +66,7 @@ const wixRuntime = {
   async exchange(address, options, { request }) {
     const headers = { ...options.headers };
     if (headers["wix-site-id"]) delete headers["wix-account-id"];
-    return request(address, { ...options, headers });
+    return requestWithRefusals(request, address, { ...options, headers }, wixRefusals);
   },
   operations: {
     ...wixStoreOperations,

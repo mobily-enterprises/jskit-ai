@@ -107,7 +107,8 @@ anything; the report compares them.
 ## Tests at realistic sizes
 
 - Each list, batch and write path keeps a one-line `expectFlatQueries()` test
-  whose `seed` builds the realistic size; each scoped path keeps an
+  whose `sizes` end at the realistic count and whose `seed(size)` builds that
+  many rows, so each size differs; each scoped path keeps an
   `expectScoped()` test proving another owner's rows stay unseen and unchanged
   ([Tests](data-access.md#tests)).
 - A capped read keeps a test that seeds past its cap and finds the row it

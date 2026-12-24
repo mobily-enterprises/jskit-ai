@@ -145,6 +145,49 @@ test("a system table answers only a system context: a request's, a derived job's
   assert.deepEqual((await knex("leases").orderBy("id")).map(({ holder }) => holder), ["a", "c"]);
 });
 
+// A table with an afterWrite hook runs each write and the hook in one transaction: a context the table refuses is
+// refused before that transaction takes a connection, as it is on a table without one.
+test("a write to a table with an afterWrite hook refuses a context its ownership does not take before it takes a connection", async (t) => {
+  const written = [];
+  const afterWrite = ({ operation }) => { written.push(operation); };
+  const leaseResource = defineTableResource({
+    name: "leases",
+    tableName: "leases",
+    ownership: "system",
+    schema: { id: { type: "id", primary: true }, holder: { type: "string", required: true, search: true } }
+  });
+  const { knex, resources: { leases, notes }, systemContext } = await createFixture(t, {
+    owns: [{ resource: noteResource(), hooks: { afterWrite } }, { resource: leaseResource, hooks: { afterWrite } }]
+  });
+  await knex.schema.createTable("leases", (table) => {
+    table.increments("id");
+    table.string("holder").notNullable();
+  });
+  const first = await leases.create({ holder: "a" }, { context: systemContext, returning: "id" });
+  const writes = (handle, row, options) => [
+    () => handle.create(row, options),
+    () => handle.createMany([row], options),
+    () => handle.patch(first, row, options),
+    () => handle.patchMany([{ id: first, ...row }], options),
+    () => handle.patchWhere({ id: [first] }, row, options),
+    () => handle.delete(first, options),
+    () => handle.deleteWhere({ id: [first] }, options)
+  ];
+  const cases = [
+    [writes(leases, { holder: "x" }, { context: WORKSPACE_A }), SystemContextRequiredError],
+    [writes(notes, { title: "x" }, { context: {} }), MissingScopeError]
+  ];
+  written.length = 0;
+  const acquired = t.mock.method(knex.client, "acquireConnection");
+  for (const [calls, refusal] of cases) {
+    for (const call of calls) {
+      await assert.rejects(call, refusal);
+    }
+  }
+  assert.equal(acquired.mock.callCount(), 0, "no refused write took a connection, so none sent BEGIN");
+  assert.deepEqual(written, []);
+});
+
 test("reads and single writes stay in the context's workspace", async (t) => {
   const { notes, knex } = await createFixture(t);
   const mine = await notes.create({ title: "mine" }, { context: WORKSPACE_A });
@@ -423,7 +466,10 @@ test("an upsert on a table with no owners may key on the id alone; an owned tabl
     /onConflict merge takes rows without an id/u
   );
   // On a workspace table the conflict keys must hold the owner, so json-rest-api refuses the id alone.
-  await assert.rejects(notes.createMany([{ id: 1, title: "a" }], { context: WORKSPACE_A, onConflict: { keys: ["id"], action: "merge" } }));
+  await assert.rejects(
+    notes.createMany([{ id: 1, title: "a" }], { context: WORKSPACE_A, onConflict: { keys: ["id"], action: "merge" } }),
+    /onConflict on the id needs a resource without ownership fields/u
+  );
   assert.equal(Number((await knex("notes").count({ count: "*" }).first()).count), 0);
 });
 
@@ -1116,7 +1162,8 @@ test("workspace_or_shared without a workspace reads only the shared rows and wri
   await knex("notes").insert([{ workspace_id: null, title: "shared" }, { workspace_id: 2, title: "theirs" }]);
   const { records } = await notes.query({ page: { size: 10 } }, { context: {} });
   assert.deepEqual(records.map(({ title }) => title), ["shared"]);
-  await assert.rejects(notes.create({ title: "stray" }, { context: {} }));
+  await assert.rejects(notes.create({ title: "stray" }, { context: {} }),
+    (error) => error.code === "REST_API_RESOURCE" && error.subtype === "forbidden" && /can only be created in a system context/u.test(error.message));
   assert.equal((await knex("notes").where({ title: "stray" })).length, 0);
 });
 
@@ -1127,7 +1174,8 @@ test("a shared row is written in the owner's system context, naming its empty ow
   await assert.rejects(notes.create({ title: "stray" }, { context: systemContext.forUser("7") }), forbidden);
   await assert.rejects(notes.create({ title: "stray", workspaceId: null }, { context: systemContext.forUser("7") }), forbidden);
   // A workspace request stamps its own workspace and refuses another owner, the empty one included.
-  await assert.rejects(notes.create({ title: "stray", workspaceId: null }, { context: WORKSPACE_A }));
+  await assert.rejects(notes.create({ title: "stray", workspaceId: null }, { context: WORKSPACE_A }),
+    (error) => error.code === "REST_API_VALIDATION" && error.details.violations.some(({ rule }) => rule === "autofilter_consistency"));
   assert.equal((await knex("notes").where({ title: "stray" })).length, 0);
   // The system context names the owner: an empty one is the shared row, and leaving it out is refused.
   await assert.rejects(notes.create({ title: "stray" }, { context: systemContext }), /needs explicit ownership values/u);
@@ -1777,7 +1825,7 @@ test("a context that names no owner a linked table needs is refused there too, n
     }
     return false;
   };
-  await assert.rejects(handles.profiles.query({ page: { size: 10 } }, options));
+  await assert.rejects(handles.profiles.query({ page: { size: 10 } }, options), MissingScopeError);
   await assert.rejects(handles.cards.query({ include: ["profile"], page: { size: 10 } }, options), noUser);
   await assert.rejects(handles.cards.get("1", { include: ["profile"] }, options), noUser);
   await assert.rejects(handles.cards.create({ title: "linked", profileId: "1" }, options), noUser);

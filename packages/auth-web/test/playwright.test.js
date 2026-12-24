@@ -214,3 +214,38 @@ test("local Playwright login requires one explicit existing-user identity", asyn
   );
   assert.equal(requestCount, 0);
 });
+
+test("local Playwright login refuses a DNS name that only starts with 127., given or as PLAYWRIGHT_BASE_URL, before any request", async (context) => {
+  let requestCount = 0;
+  const page = { context: () => ({ request: { async get() { requestCount += 1; } } }) };
+
+  setPlaywrightEnv(context, {});
+  await assert.rejects(
+    loginAsExistingUser(page, { email: "ada@example.com", secret: "private-test-secret", baseURL: "http://127.evil.example" }),
+    /only sends the dev-auth secret to a local app URL/u
+  );
+  process.env.PLAYWRIGHT_BASE_URL = "http://127.evil.example:4173";
+  await assert.rejects(
+    loginAsExistingUser(page, { email: "ada@example.com", secret: "private-test-secret" }),
+    /only sends the dev-auth secret to a local app URL/u
+  );
+  assert.equal(requestCount, 0);
+});
+
+test("local Playwright login accepts every loopback address: another 127.x.y.z, ::1 and a name under localhost", async (context) => {
+  setPlaywrightEnv(context, {});
+  for (const baseURL of ["http://127.0.0.2:4173", "http://[::1]:4173", "http://app.localhost:4173"]) {
+    const posts = [];
+    const request = {
+      async get(url) {
+        return createResponse({ body: { csrfToken: "csrf-test" }, url });
+      },
+      async post(url) {
+        posts.push(url);
+        return createResponse({ body: { ok: true } });
+      }
+    };
+    await loginRequestAsExistingUser(request, { email: "ada@example.com", secret: "private-test-secret", baseURL });
+    assert.deepEqual(posts, [`${baseURL}/api/dev-auth/login-as`], baseURL);
+  }
+});

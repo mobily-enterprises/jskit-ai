@@ -459,6 +459,23 @@ test("reconciling a Claude session reopens only the saved custody an earlier ser
   assert.equal(records.get(IDLE_ID), idle, "an idle saved chat was not rewritten");
 });
 
+test("reconciling Claude sessions goes on past a session that fails, and reports which one failed", async t => {
+  const f = await lifecycleFixture(t);
+  // Session a's saved record cannot be read; session b holds an execution an earlier server left.
+  f.session("a").records.set(IDLE_ID, "{");
+  const records = f.session("b").records;
+  records.set(MAIN_IDS.b, JSON.stringify({ state: "completed", turnId: "done", main: true }));
+  records.set(TEMPORARY_ID, JSON.stringify({ executionId: "execution-before-restart", state: "active", turnId: "turn", main: false }));
+  const result = await f.owner.reconcileSessions([{ sessionId: "a" }, { sessionId: "b" }], {}, f.application);
+  assert.equal(result.ok, false);
+  assert.equal(result.sessionCount, 2);
+  assert.deepEqual(result.results.map(({ ok, sessionId }) => [sessionId, ok]), [["a", false], ["b", true]]);
+  assert.deepEqual(result.failed.map(({ sessionId }) => sessionId), ["a"]);
+  assert.match(result.failed[0].error, new RegExp(`saved Claude conversation ${IDLE_ID} is unreadable`));
+  assert.deepEqual(f.calls.stops, ["execution-before-restart"], "the later session's saved execution was still stopped");
+  assert.equal(JSON.parse(records.get(TEMPORARY_ID)).state, "interrupted");
+});
+
 test("after shutdown invalidation a Claude session close reopens nothing", async t => {
   const f = await lifecycleFixture(t);
   await f.idle("a");

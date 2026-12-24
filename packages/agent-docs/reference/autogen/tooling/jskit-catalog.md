@@ -24,6 +24,7 @@ Local functions
 - `readOptional(file)`
 - `catalogBlock()`
 - `locateBlock(text)`
+- `markersAdvice(malformed)`
 
 ### `scripts/browser-test-build.mjs`
 Exports
@@ -195,7 +196,7 @@ Local functions
 - `readSystemScopes(file, { source, code, masked, position })`
 - `readInfrastructureExcuses(file, source)`
 - `isDataAccessRule(rule)`
-- `blockComments(source)`
+- `comments(source)`
 - `readLintDisables(file, source, position)`
 - `readRuntimeCapabilities(file, { code, masked, position })`
 - `isError(setting)`
@@ -399,7 +400,7 @@ Local functions
 - `createShellBarReader(appFiles, read, tag = SHELL_UP_TAG)`
 - `shellPlacement(file, source, drawsShellBar, known, barTag = SHELL_UP_TAG)`
 - `rendersOutsideLayouts(code, name)`
-- `judgePackageRoute(route, { surfaces, appShell, drawsShellBar, isDestination, isAddress, readable, report })`
+- `judgePackageRoute(route, { surfaces, appShell, drawsShellBar, isDestination, isAddress, readable, report, unjudged })`
 - `pageKey(file)`
 
 ### `scripts/nix-app.mjs`
@@ -576,6 +577,7 @@ Exports
 - `runnerInvocation(options)`
 - `withTimeReporter(run, destination)`
 Local functions
+- `noTestFiles(label, cwd, fix)`
 - `otherRunnersFile(file, cwd)`
 - `byNameFile(file, cwd)`
 - `readMarkedFiles(files, cwd)`
@@ -794,6 +796,7 @@ Local functions
 - `requireArchitectureId(value, label)`
 - `validateCapabilityMap(value, label)`
 - `validateProviderDefinition(value, label)`
+- `staysInside(packageRoot, relativePath)`
 - `validateMigrationsAfter(packageJson)`
 - `validateMigrationDirectory(packageName, absoluteDirectory, relativeDirectory, migrationOwners)`
 - `validatePackage(packageRecord, localVersions, migrationOwners)`

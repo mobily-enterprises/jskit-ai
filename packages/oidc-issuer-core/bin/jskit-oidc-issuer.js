@@ -59,7 +59,7 @@ async function main(argv) {
   if (command === "keys" && rest[0] === "rotate") {
     const config = resolveHubConfig(process.env, { appRoot: process.cwd() });
     const kid = await withKnex((knex) => createSigningKeyStore({ knex, secret: config.secret, now: systemClock }).rotate());
-    console.log(`New signing key ${kid} is active. The previous key keeps verifying for two hours. A running hub picks it up within a minute.`);
+    console.log(`New signing key ${kid} is active. The previous key keeps verifying for two hours. Every running hub serves the new key from its next protocol request.`);
     return 0;
   }
   if (command === "import-accounts") {

@@ -113,7 +113,6 @@ Exports
 Local functions
 - `normalizePositiveInteger(value, fallback)`
 - `stripDevAuthTokenPrefix(token)`
-- `buildProfileFromTokenClaims(payload)`
 - `resolveProfileFromTokenClaims(payload, { userProfilesRepository })`
 - `signDevAuthToken(kind, profile, config)`
 - `verifyDevAuthToken(token, kind, config)`

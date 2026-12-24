@@ -137,6 +137,8 @@ test("formatterConfig's autofix output is formatted: braced blocks and broken ca
 
 test("formatterConfig leaves tests and the ignored files alone", async () => {
   assert.deepEqual(await findings("const a = 'x'\n", "packages/billing/test/invoices.test.js"), []);
+  assert.deepEqual(await findings("const a = 'x'\n", "packages/billing/src/server/invoices.spec.js"), []);
+  assert.deepEqual(await findings("const a = 'x'\n", "packages/billing/src/server/invoices.vitest.js"), []);
   const eslint = new ESLint({
     overrideConfigFile: true,
     overrideConfig: formatterConfig(["packages/*/src/server/**"], { ignores: ["packages/billing/src/server/upgrades/**"] })

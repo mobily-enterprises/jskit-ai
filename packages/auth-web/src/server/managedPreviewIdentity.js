@@ -4,6 +4,7 @@ import {
   resolveDevAuthPolicyFromEnv
 } from "@jskit-ai/auth-core/server/devAuth";
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
+import { isLoopbackHostname } from "./loopbackHostname.js";
 
 /**
  * The protocol id the command speaks when the application names none. A preview
@@ -84,11 +85,7 @@ function localTargetOrigin(value, localHostnames) {
     );
   }
   const hostname = target.hostname.toLowerCase().replace(/^\[|\]$/gu, "");
-  const local = hostname === "localhost" ||
-    hostname.endsWith(".localhost") ||
-    /^127(?:\.\d{1,3}){3}$/u.test(hostname) ||
-    hostname === "::1" ||
-    localHostnames.some((pattern) => pattern.test(hostname));
+  const local = isLoopbackHostname(hostname) || localHostnames.some((pattern) => pattern.test(hostname));
   if (target.protocol !== "http:" || !local) {
     throw commandError(
       "Managed preview identity target must be a local application.",

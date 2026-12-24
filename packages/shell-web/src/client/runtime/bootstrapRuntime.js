@@ -147,10 +147,13 @@ function createShellBootstrapRuntime({
       }
 
       const payload = await response.json();
-      return await applyBootstrapPayload(payload, reason, request);
+      return Object.freeze({
+        ok: true,
+        payload: await applyBootstrapPayload(payload, reason, request)
+      });
     } catch (error) {
       await applyBootstrapError(error, reason, request);
-      requestRecoveryRuntime.report(error, {
+      const presented = requestRecoveryRuntime.report(error, {
         label: t("jskit.shell.recovery.appDataLabel"),
         retry: () => refresh(reason),
         source: "shell-web.bootstrap",
@@ -163,7 +166,12 @@ function createShellBootstrapRuntime({
         },
         "shell-web bootstrap refresh failed."
       );
-      return null;
+      return Object.freeze({
+        ok: false,
+        payload: null,
+        error,
+        presented: Boolean(presented)
+      });
     }
   }
 
@@ -175,8 +183,11 @@ function createShellBootstrapRuntime({
   }
 
   // One refresh runs and at most one waits: everyone asking while one waits
-  // shares it, since it resolves its request only when it starts.
-  function refresh(reason = "manual") {
+  // shares it, since it resolves its request only when it starts. It resolves
+  // { ok: true, payload } once the payload is applied, or { ok: false, error,
+  // presented } when the read failed, `presented` saying whether request
+  // recovery already showed the person the failure.
+  function refreshWithOutcome(reason = "manual") {
     if (pendingRefresh) {
       return pendingRefresh;
     }
@@ -190,6 +201,12 @@ function createShellBootstrapRuntime({
     return pendingRefresh;
   }
 
+  // The applied payload, or null when the read failed.
+  async function refresh(reason = "manual") {
+    const outcome = await refreshWithOutcome(reason);
+    return outcome.ok ? outcome.payload : null;
+  }
+
   async function initialize() {
     if (initialized) {
       return null;
@@ -200,7 +217,8 @@ function createShellBootstrapRuntime({
 
   return Object.freeze({
     initialize,
-    refresh
+    refresh,
+    refreshWithOutcome
   });
 }
 

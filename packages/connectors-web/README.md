@@ -108,10 +108,9 @@ editor supplies those itself. Account connection and consent
 controls are still pending. The browser fixture is a focused round-trip test,
 not a complete application.
 
-Run `npm exec --no -- playwright test --config
-packages/connectors-web/test/playwright.config.js` from the JSKIT checkout.
-Tests cover compact, medium and expanded layouts. The config respects managed
-runner base URLs and temporary authentication state when supplied.
+Its browser tests, `test/configuration.browser.test.js`, run with JSKIT's other
+browser tests (`npm run test:browser`, and CI's `@connectors-web-browser`
+step). They cover compact, medium and expanded layouts.
 
 Definitions can set `permissionsHint` when permissions represent local operation
 limits rather than an OAuth consent grant, as for S3 read/write choices. These

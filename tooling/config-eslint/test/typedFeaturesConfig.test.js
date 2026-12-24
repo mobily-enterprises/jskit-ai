@@ -24,6 +24,8 @@ test("baseConfig warns about the typed-features rules in server source only", as
   assert.deepEqual(await typedFeatureFindings(baseConfig, "packages/booking/src/client/reader.js"), []);
   assert.deepEqual(await typedFeatureFindings(baseConfig, "packages/booking/src/server/test/reader.js"), []);
   assert.deepEqual(await typedFeatureFindings(baseConfig, "packages/booking/src/server/reader.test.js"), []);
+  assert.deepEqual(await typedFeatureFindings(baseConfig, "packages/booking/src/server/reader.spec.js"), []);
+  assert.deepEqual(await typedFeatureFindings(baseConfig, "packages/booking/src/server/reader.vitest.js"), []);
 });
 
 test("typedFeaturesConfig makes the rules errors for the globs an application lists", async () => {
@@ -33,6 +35,7 @@ test("typedFeaturesConfig makes the rules errors for the globs an application li
     "error jskit/required-collaborators",
     "error jskit/required-collaborators"
   ]);
+  assert.deepEqual(await typedFeatureFindings(config, "packages/booking/src/server/reader.spec.js"), []);
   assert.deepEqual(await typedFeatureFindings(config, "packages/invoices/src/server/reader.js"), [
     "warn jskit/typed-dependencies",
     "warn jskit/required-collaborators",

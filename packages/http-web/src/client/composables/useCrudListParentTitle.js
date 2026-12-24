@@ -12,9 +12,6 @@ import {
   resolveCrudListParentRecordTitle,
   resolveCrudListParentTitleFromItems
 } from "./internal/crudListParentTitleSupport.js";
-import { useJskitText } from "../i18n.js";
-
-const { t } = useJskitText();
 
 function normalizeQueryKeyPrefix(value = []) {
   if (Array.isArray(value)) {
@@ -34,8 +31,8 @@ function useCrudListParentTitle({
   recordIdParam = "recordId",
   queryKeyPrefix = ["http-web", "crud-list-parent-title"],
   placementSource = "http-web.crud-list-parent-title",
-  fallbackLoadError = t("jskit.http.crud.parent.loadFailed"),
-  notFoundMessage = t("jskit.http.crud.parent.notFound"),
+  fallbackLoadError = "jskit.http.crud.parent.loadFailed",
+  notFoundMessage = "jskit.http.crud.parent.notFound",
   route = null,
   viewRuntimeFactory = useView
 }) {

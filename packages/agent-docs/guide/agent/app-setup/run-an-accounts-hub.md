@@ -9,7 +9,7 @@ hub shows its sign-in page, the app receives an ID token, and the app keeps its
 own session.
 
 ```bash
-npm install @jskit-ai/oidc-issuer-core @jskit-ai/database-runtime @jskit-ai/database-runtime-mysql
+npx jskit add @jskit-ai/oidc-issuer-core @jskit-ai/database-runtime @jskit-ai/database-runtime-mysql
 ```
 
 Start from the "JSKIT · Accounts hub" template (the `accounts-hub`

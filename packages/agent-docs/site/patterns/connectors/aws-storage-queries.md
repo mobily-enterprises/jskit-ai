@@ -73,11 +73,15 @@ operations. IAM and bucket policies still decide access.
 ## Example files
 
 [example/integrations.json](example/integrations.json) contains both resource slots.
-The [transfer module](example/s3-transfer.js) composes signed GET/PUT with native
-Fetch. Optional [format composition](example/formats/data-formats.js) uses ordinary
+Its `files` slot grants only `read`. The [transfer module](example/s3-transfer.js)
+composes signed GET/PUT with native Fetch; its `direction: "upload"` path is refused
+with `connector_scope_missing` until `write` is added to the slot's `scopes`.
+Optional [format composition](example/formats/data-formats.js) uses ordinary
 JSON, CSV and Parquet libraries. Its own package manifest, lockfile and focused
 verification command make those optional application dependencies explicit; they
-are not installed for every connector consumer. See the S3 guide for composition.
+are not installed for every connector consumer, and the repository's checks do
+not run that verification: run it by hand after changing the example or its
+pinned libraries. See the S3 guide for composition.
 Keep the resource slots in `integrations.json` and these calls in an application-owned server module or CLI command.
 
 For S3, authorize the requested prefix/key against the authenticated user before
@@ -88,10 +92,11 @@ const page = await service.invoke({
   context, integrationId: "files", operation: "objects.list",
   input: { prefix: allowedPrefix, maxKeys: 100 }
 });
-const objects = (page.Contents || []).map((object) => ({
-  ...object,
-  Key: page.EncodingType === "url" ? decodeURIComponent(object.Key) : object.Key
-}));
+// S3's URL encoding may write a space as "+"; a literal plus is "%2B".
+const decodeKey = (value) => page.EncodingType === "url"
+  ? decodeURIComponent(value.replace(/\+/g, "%20")) : value;
+const objects = (page.Contents || []).map((object) => ({ ...object, Key: decodeKey(object.Key) }));
+const folders = (page.CommonPrefixes || []).map((folder) => ({ ...folder, Prefix: decodeKey(folder.Prefix) }));
 // NextContinuationToken is opaque: pass it unchanged to the next list call.
 // Authorize the selected decoded key through the same policy before signing.
 const download = await service.invoke({

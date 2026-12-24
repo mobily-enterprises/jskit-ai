@@ -92,6 +92,10 @@ export function nativeRequest(client, method, params) {
   return client.request(method, params, { signal: AbortSignal.timeout(5_000) });
 }
 
+// How many loaded threads one inventory read reads at once, and how many pages of 100 it reads at most.
+const RUNNING_THREAD_READS_AT_ONCE = 8;
+const RUNNING_THREAD_MAX_PAGES = 100;
+
 // The loaded threads of one native runtime that have a running turn, read from
 // the runtime itself so Temporary, Main and native terminal turns all count.
 export async function runningNativeThreads(peers) {
@@ -100,15 +104,25 @@ export async function runningNativeThreads(peers) {
   const running = [];
   const seen = new Set();
   let cursor;
-  do {
-    const page = await nativeRequest(client, "thread/loaded/list", { limit: 100, ...(cursor ? { cursor } : {}) });
-    for (const threadId of Array.isArray(page?.data) ? page.data : []) {
-      const { thread } = await nativeRequest(client, "thread/read", { threadId, includeTurns: false });
-      if ((typeof thread?.status === "string" ? thread.status : thread?.status?.type) === "active") running.push(threadId);
-    }
-    cursor = page?.nextCursor;
-    if (cursor && seen.has(cursor)) throw new Error("Codex's loaded-thread inventory did not finish.");
-    if (cursor) seen.add(cursor);
-  } while (cursor);
-  return running;
+  for (let page = 0; ; page += 1) {
+    if (page >= RUNNING_THREAD_MAX_PAGES) throw new Error("Codex's loaded-thread inventory did not finish.");
+    const listed = await nativeRequest(client, "thread/loaded/list", { limit: 100, ...(cursor ? { cursor } : {}) });
+    const threadIds = Array.isArray(listed?.data) ? listed.data : [];
+    // Read several at a time, kept in the listing's order.
+    const active = new Array(threadIds.length).fill(false);
+    let next = 0;
+    const readers = Array.from({ length: Math.min(RUNNING_THREAD_READS_AT_ONCE, threadIds.length) }, async () => {
+      while (next < threadIds.length) {
+        const index = next++;
+        const { thread } = await nativeRequest(client, "thread/read", { threadId: threadIds[index], includeTurns: false });
+        active[index] = (typeof thread?.status === "string" ? thread.status : thread?.status?.type) === "active";
+      }
+    });
+    await Promise.all(readers);
+    running.push(...threadIds.filter((_threadId, index) => active[index]));
+    cursor = listed?.nextCursor;
+    if (!cursor) return running;
+    if (seen.has(cursor)) throw new Error("Codex's loaded-thread inventory did not finish.");
+    seen.add(cursor);
+  }
 }
