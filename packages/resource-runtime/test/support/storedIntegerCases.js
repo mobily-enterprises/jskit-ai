@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import knexLib from "knex";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
-import { createPackageTestKnex, requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, requireTestDatabase, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "../../src/test/index.js";
 
 // Whole numbers stored in BIGINT columns that are not ids (a counter, a byte count, a read position), read through a
@@ -14,11 +14,6 @@ const WORKSPACE = Object.freeze({ workspace: { id: "1" } });
 // The largest whole number a JavaScript number holds exactly (2^53 - 1), and the next odd one past it.
 const LARGEST_SAFE = "9007199254740991";
 const PAST_SAFE = "9007199254740993";
-
-// A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
-const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
-  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
-  : false;
 
 const counterResource = defineTableResource({
   name: "counters",
@@ -68,7 +63,7 @@ const typed = (record) => Object.fromEntries(
  * @param {"mysql" | "postgres"} dialect
  */
 function storedIntegerCases(dialect) {
-  const skip = dialect === "postgres" ? POSTGRES_ELSEWHERE : false;
+  const skip = dialect === "postgres" ? skipUnlessDialect("pg", process.env) : false;
   const openKnex = dialect === "postgres" ? postgresKnex : mysqlKnex;
 
   async function counters(context) {

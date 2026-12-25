@@ -7,6 +7,10 @@
 - `createTransientRetryHttpClient` retries only a failure on the way: a 502, 503 or 504, or a fetch that rejected. A 200 whose JSON:API document cannot be decoded (its error now has `code: "transport_decode_error"`), and an error with no status (a hook's or a handler's own exception), fail at once instead of being sent three times over 3 s. A `requestStream` that fails after delivering an event is no longer sent again, so no event reaches `onEvent` twice.
 - An exception thrown by a stream's `onEvent` rejects `requestStream` (reported to `onFailure` as `stream_error`) instead of going to `onMalformedLine`, whose default dropped it while the stream still reported success. A line that is not JSON still goes to `onMalformedLine`.
 
+## 0.2.67 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.67. Those releases did not date their entries, so they are not split by version.
+
 - A body sent to a JSON:API route declared without `requestType` (one that takes no body, such as users-core's `POST /api/settings/security/logout-others`) is refused as the client's mistake: 400, `jsonapi_request_body_unexpected`, "This request takes no body.". It answered 500 (`jsonapi_request_type_missing`), logged as a server failure with a failure reference, which a security scanner sending `{}` reports as an error-handling finding. Every JSON:API route without `requestType` answers the same way. `jsonApiRouteTransport.test.js` sends such a route `{}` and a resource document.
 
 - **Security.** Inside a Capacitor app the app's token and `x-jskit-client: app` header go only to the app's own server: a server path, or an address on the app credentials' `serverOrigin` (auth-web sets `config.mobile.apiBaseUrl`'s). A request to another site through an HTTP client, `appFetch` or `appRequestHeaders` carried the person's bearer token there. **Behaviour change:** `appRequestHeaders(url)` takes the address the request goes to, and refuses without it.

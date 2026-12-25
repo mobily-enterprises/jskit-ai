@@ -178,6 +178,17 @@ async function catalogFixture(t) {
   return f;
 }
 
+// How many npm calls of each kind the fixture's npm logged: a pack of a directory ("pack"), a download of a published
+// tarball ("download"), a lookup ("view"), and the others by their command.
+function callKinds(calls) {
+  const kinds = {};
+  for (const { args } of calls) {
+    const kind = args[0] === "pack" ? (args[1].startsWith("--") ? "pack" : "download") : args[0];
+    kinds[kind] = (kinds[kind] || 0) + 1;
+  }
+  return kinds;
+}
+
 function uploadsIn(calls) {
   return calls.flatMap((call, index) => call.args[0] === "publish"
     ? [{ file: path.basename(call.args[1]), tag: call.args[call.args.indexOf("--tag") + 1], index }] : []);
@@ -211,11 +222,18 @@ test("publish leaves latest on the previous catalog while npm does not serve a v
   assert.deepEqual(uploadsIn(calls).map(({ file, tag }) => [file, tag]),
     [["jskit-ai-a-1.0.1.tgz", "latest"], ["jskit-ai-b-1.0.1.tgz", "latest"], ["jskit-ai-jskit-catalog-1.0.1.tgz", "next"]]);
   assert.equal(calls.some(call => call.args[0] === "dist-tag"), false);
+  // The catalog, whose only change since its first pack matched npm is the file the prepare command regenerated, is
+  // bumped without a second pack and download, and the catalog this publish just uploaded under next is not asked
+  // whether it is latest: before, { download: 2, pack: 3, view: 17 }. The views are each package's version history and
+  // its next version, read by preparation and again by publish, and what npm serves of a and b, twice.
+  assert.deepEqual(callKinds(calls), { download: 1, install: 1, pack: 2, publish: 3, view: 16, whoami: 1 });
+  assert.match(result.stdout, /prepare command \d+ ms in 3 runs\./u);
 
   const rerun = f.run(["publish"], { JSKIT_RELEASE_RETRY_DELAY_MS: "0" });
   assert.equal(rerun.status, 0, rerun.stderr);
   const more = (await f.calls()).slice(calls.length);
   assert.deepEqual(uploadsIn(more), [], "nothing is uploaded again");
+  assert.deepEqual(callKinds(more), { "dist-tag": 1, pack: 1, view: 11, whoami: 1 });
   assert.deepEqual(more.filter(call => call.args[0] === "dist-tag").map(call => call.args.slice(0, 4)),
     [["dist-tag", "add", "@jskit-ai/jskit-catalog@1.0.1", "latest"]]);
 });

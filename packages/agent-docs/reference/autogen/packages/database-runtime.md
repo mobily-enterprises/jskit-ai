@@ -162,6 +162,7 @@ Exports
 - `requireTestDatabase(environment)`
 - `resetTestDatabase({ environment })`
 - `restoreTestDatabase(knexConfig, database, snapshot, databasesAtOnce = 1)`
+- `skipUnlessDialect(client, environment)`
 - `tableNames(knex)`
 - `testDatabaseDefinitions(knexConfig, database, window)`
 - `testDatabaseNames(name, count)`

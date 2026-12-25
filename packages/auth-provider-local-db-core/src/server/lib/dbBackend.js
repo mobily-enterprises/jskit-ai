@@ -73,7 +73,25 @@ function storedDisabledMessage(message) {
   return message.trim() ? message : null;
 }
 
+const PASSWORD_FIELDS = Object.freeze(["algorithm", "version", "salt", "hash"]);
+// A password record that is not scrypt's four fields (a custom strategy's string, such as a bcrypt or argon2 hash, or
+// an object of its own) is kept whole as JSON in password_hash, its algorithm and version marking it so.
+const RECORD_ALGORITHM = "jskit-record";
+const RECORD_VERSION = "json";
+const PASSWORD_HASH_MAX_LENGTH = 512;
+
+/** True for a record of the four password fields alone, each text: scrypt's, or NO_PASSWORD. */
+function isFieldsRecord(password) {
+  return Boolean(password) && typeof password === "object" && !Array.isArray(password) &&
+    Object.keys(password).every((key) => PASSWORD_FIELDS.includes(key)) &&
+    PASSWORD_FIELDS.every((key) => typeof (password[key] ?? "") === "string") &&
+    password.algorithm !== RECORD_ALGORITHM;
+}
+
 function readPassword(record) {
+  if (record.passwordAlgorithm === RECORD_ALGORITHM && record.passwordVersion === RECORD_VERSION) {
+    return JSON.parse(text(record.passwordHash));
+  }
   return {
     algorithm: text(record.passwordAlgorithm),
     version: text(record.passwordVersion),
@@ -83,12 +101,22 @@ function readPassword(record) {
 }
 
 function writePassword(password = {}) {
-  return {
-    passwordAlgorithm: text(password.algorithm),
-    passwordVersion: text(password.version),
-    passwordSalt: text(password.salt),
-    passwordHash: text(password.hash)
-  };
+  if (isFieldsRecord(password)) {
+    return {
+      passwordAlgorithm: text(password.algorithm),
+      passwordVersion: text(password.version),
+      passwordSalt: text(password.salt),
+      passwordHash: text(password.hash)
+    };
+  }
+  const json = JSON.stringify(password ?? null);
+  if (json.length > PASSWORD_HASH_MAX_LENGTH) {
+    throw new TypeError(
+      `Local auth's database backend keeps a password record of at most ${PASSWORD_HASH_MAX_LENGTH} characters as JSON; ` +
+        `the password strategy's hashPassword() answered one of ${json.length}.`
+    );
+  }
+  return { passwordAlgorithm: RECORD_ALGORITHM, passwordVersion: RECORD_VERSION, passwordSalt: "", passwordHash: json };
 }
 
 function mapUser(record) {

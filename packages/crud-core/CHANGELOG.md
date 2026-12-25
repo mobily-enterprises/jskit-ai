@@ -6,6 +6,11 @@
 - A generated delete that found no record (missing, or out of the caller's scope, where the CRUD service's `delete` answers null) now tells the assistant `{ id, deleted: false }`, where it said `deleted: true`, and publishes no `<namespace>.record.changed` event. A delete lifecycle `execute` that returns null is read the same way; one that returns nothing (undefined) still reports and announces the delete.
 - The lifecycle types and the `crud/crud-feature-package` pattern say a delete's `result` (and what its `execute` returns) is the deleted record's id, or null when it was already gone; they said null.
 - A custom list filter `apply` receives, through `applyQuery` as through `jsonRestSearchSchema`/`toJsonRestQuery`, only its own value in `filters`: reading another filter there throws a TypeError naming the apply and the key. Before, `applyQuery` handed it every parsed filter while json-rest-api's path handed it its own value alone, so a sibling read answered differently by path; an apply that needs two values takes one filter whose value carries both. `JSON.stringify(filters)` and awaiting `filters` read no sibling and still work.
+
+## 0.2.112 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.112. Those releases did not date their entries, so they are not split by version.
+
 - Depends on json-rest-api 3.7.0 exactly (from 3.6.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).
 - Depends on json-rest-api 3.6.0 exactly (from 3.5.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).
 - Depends on json-rest-api 3.5.0 exactly (from 3.4.0), the version resource-runtime takes (details in `@jskit-ai/resource-runtime`'s changelog).

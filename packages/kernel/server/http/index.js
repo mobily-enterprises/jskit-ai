@@ -4,6 +4,7 @@ export { attachDirectRequestActionExecutor } from "./directRequestActionExecutor
 export { createCachedResponseSerializerFactory } from "./responseSerializerFactory.js";
 export { createActionRouteScope } from "./lib/actionRouteScope.js";
 export { createProcessRateLimits } from "./processRateLimits.js";
+export { normalizeRouteRateLimit, rateLimitRouteConfig } from "./lib/routeRateLimits.js";
 export { registerRedirectHosts } from "./redirectHosts.js";
 export { registerSecurityHeaders, resolveSecurityHeaders } from "./securityHeaders.js";
 export { resolveTrustedProxies } from "./trustedProxies.js";

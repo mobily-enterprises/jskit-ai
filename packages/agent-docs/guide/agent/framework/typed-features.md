@@ -590,6 +590,27 @@ defineFeature({ actionDefaults: { channels: ["api"] }, … });
 Object.freeze({ id: ACTION_LIST_INVOICES, kind: "query", … });
 ```
 
+### Action permission
+
+**An action's `permission.require` is `"none"`, `"authenticated"`, `"all"` or
+`"any"`. A `permission` object without `require` means `"authenticated"`; an
+action with no `permission` at all requires nothing (`"none"`). A list of
+permissions needs `require: "all"` or `"any"`.**
+
+- The kernel refuses at startup a list with any other `require`, and `"all"`
+  or `"any"` with an empty list, since either would let every signed-in caller
+  run the action.
+
+Why: a list nothing reads looks like a check and checks nothing.
+
+```js
+// good
+permission: { require: "all", permissions: ["invoices.write"] }
+
+// bad: refused at startup; without "all" or "any" the list would not be read
+permission: { permissions: ["invoices.write"] }
+```
+
 ### Strict action inputs
 
 **An action's input is validated in create mode, the default: `required` is

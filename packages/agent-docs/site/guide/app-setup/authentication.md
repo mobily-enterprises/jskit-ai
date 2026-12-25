@@ -114,9 +114,10 @@ or `kernel.http.rateLimitedHours`. The
 defaults, per minute: `login`, `register`, `registerConfirm`,
 `loginOtpRequest`, `loginOtpVerify` and `emailChangeConfirm` 10;
 `registerConfirmationResend`, `passwordForgot` and `emailChange` 5;
-`oauthStart`, `oauthComplete`, `passSignIn`, `passwordRecovery`, `passwordReset` and
-`registerConfirmationInspect` 20; `devLoginAs`, `appSessionRefresh`, `appSessionRevoke` and
-`registerConfirmationStatus` 30; `sessionTicket` and `sessionLink` 60. Change one in the application's server configuration;
+`oauthStart`, `oauthComplete`, `appleCallback` (Sign in with Apple's form post), `passSignIn`,
+`passwordRecovery`, `passwordReset` and `registerConfirmationInspect` 20; `devLoginAs`,
+`appSessionRefresh`, `appSessionRevoke` and `registerConfirmationStatus` 30; `sessionTicket`,
+`sessionLink` and `appleNotifications` (Apple's servers' account notifications) 60. Change one in the application's server configuration;
 `false` removes it:
 
 ```js
@@ -131,8 +132,9 @@ config.auth = {
 ```
 
 A route name auth does not have, or a value that is neither
-`{ max, timeWindow }` nor `false`, stops startup. `timeWindow` is milliseconds
-or text such as `"30 seconds"` or `"1 hour"`.
+`{ max, timeWindow }` nor `false`, stops startup. `max` must be a positive
+integer, and `timeWindow` a positive number of milliseconds or text such as
+`"30 seconds"` or `"1 hour"`; anything else stops startup too.
 
 The address is Fastify's `request.ip`. Behind a reverse proxy every request
 comes from the proxy, so all clients would share one count. The app's
@@ -1508,6 +1510,21 @@ views. An app with its own design system writes its own views instead (below).
 Initial load errors stay inside the affected surface. Failed login, reset, and
 other transient mutations use the application toast and do not shift the form.
 Loading uses skeletons when content geometry is known.
+
+### Which pages need sign-in
+
+Every page of a surface with `requiresAuth` needs sign-in, and a page of any
+other surface does not, unless the route declares its own guard policy: `guard:
+{ policy: "public" }` or `guard: { policy: "authenticated" }` in a package's
+`metadata.ui.routes` entry, or the same object as a route's `meta.guard` or
+`meta.jskit.guard`. Of the matched route records, the deepest one with a guard
+decides, over its parents and over its surface. `"public"` opens the page to
+anyone; any other policy, a misspelt one included, needs sign-in, so an unknown
+policy fails closed. A page that needs sign-in is checked by the application's
+guard evaluator, which may let it open, open the Not found page at the same
+address, or redirect; an evaluator that throws refuses the navigation
+(`resolveEffectiveRouteGuard` and `createShellBeforeEachGuard` in
+`@jskit-ai/kernel`'s `client/shellRouting.js`).
 
 ## Sign-in screens in an app's own design
 

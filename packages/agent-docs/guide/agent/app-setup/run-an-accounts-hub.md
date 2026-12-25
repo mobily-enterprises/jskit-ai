@@ -51,8 +51,8 @@ ready.
   token. Loopback and development addresses are approved automatically; every
   other address waits until the owner clicks Approve on the hub's Apps page.
 - **Admin pages.** Apps (approve, block, remove, rotate the signing key), People
-  (turn accounts off, which signs them out of every app through back-channel
-  logout) and Setup (a checklist of what is ready).
+  (turn accounts off, which signs them out of every app they signed in to,
+  through back-channel logout) and Setup (a checklist of what is ready).
 
 ## Environment
 

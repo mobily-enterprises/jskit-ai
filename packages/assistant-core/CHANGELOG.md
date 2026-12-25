@@ -75,6 +75,27 @@
 - Codex finds the outer turn of a native write (`nativeAuthorship`) and a replayed reply's saved row (the Codex store's new `findAssistantTurn`, used by `codexOutput.js`) through the transcript's message index; each read every turn before. A host's bound store without the index is still searched whole. Recovering a reply from Codex reads at most the thread's 20 newest turns, one per request, instead of every turn of a thread that no longer holds it. `codexMessageIndexReads.test.js` and `codexOutputReads.test.js` cover them.
 
 - **Fix.** A Codex runtime lock whose owner has created it but not yet written `owner.json` is busy, not stale; a second server used to delete it and take it, so both could start or stop the shared runtime at once. An ownerless lock is stale only after standing 5 seconds. The app-server log's tail (`tailTextFile`) reads only the file's last bytes, and returns at most `maxBytes` bytes rather than that many characters, instead of the whole log on every Codex request. `codexProcess.test.js` covers both.
+- The OpenCode bridge client accepts a server on any loopback host (`http://127.0.0.2:4096`, `http://app.localhost:4096`), where only `127.0.0.1`, `localhost` and `[::1]` were; `127.attacker.example` and https are still refused. `test/openCodeClient.test.js` covers it.
+
+### New message keys (1)
+
+<details><summary>Key list</summary>
+
+- `jskit.assistant.conversation.steerAttachmentsUnverified`
+
+</details>
+
+### Codes (1)
+
+Error, field-error and message codes this package sends that 0.2.174 did not, with their English.
+
+| Code | English |
+| --- | --- |
+| `assistant.conversation.steerAttachmentsUnverified` | Files can be added to an answer running on another server only by its author. Send them when it finishes. |
+
+## 0.2.174 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.174. Those releases did not date their entries, so they are not split by version.
 
 - **Fix.** A steer Claude never acknowledged still stopped Claude's process when its turn then completed normally: retiring it as uncertain failed the run (`claudeCommandRun.js`) or stopped the process (`claudePromptDelivery.js`), and the turn read failed. The retirement's error now carries `steerOnly`, and neither sender stops the process or fails the turn for it; the steer alone is reported uncertain (`delivery: "uncertain"`). Three related gaps in Claude's acknowledgement window (`claudeAdmissionWindows.js`) are closed: a late acknowledgement already read reclaims its steer at once, so a settling frame read before it no longer retires the steer as uncertain; only a queued lifecycle or a user echo counts as an acknowledgement, the same frames that settle an admission, so a started or completed lifecycle alone can no longer close a window and leave `send()` waiting forever; and a Stop rejects a steer already marked uncertain with its uncertain failure. A steer whose late receipt its engine recorded (Codex) now leaves no error on its turn (`conversationTurns.js`). `claudeConversationSession.test.js`, `claudeTurn.test.js` and `codexConversationSession.test.js` cover each case.
 
@@ -215,7 +236,7 @@
 - Custom model endpoints: `customAiProvider({ engineId, baseUrl, model, contextWindow })` (with `CUSTOM_AI_PROVIDER_ID`, `CUSTOM_AI_MINIMUM_CONTEXT`, `CUSTOM_AI_PLACEHOLDER_TOKEN` and `connectionAiProvider`) in `shared/native-providers` describes a model server the host's user runs, such as Ollama, LM Studio, `llama-server` or vLLM, in the native provider shape, so Codex, Claude Code and the Colleague drivers connect to it. Codex gets no bearer token without a key, no freeform `apply_patch` and no parallel tool calls; Claude Code always gets a token (the key, or `local`) so a saved claude.ai login never reaches the endpoint, its model in every slot and an output limit of a quarter of the context. The Codex history adapter routes `custom~<base64url(baseUrl)>` to plain `http(s)` upstreams only and ends a turn whose server is down with `assistant_custom_endpoint_unreachable`. `readCodexCustomModels(codexHome)` reads a custom Codex home's catalogue.
 - `server/custom-endpoint` adds `checkCustomEndpoint` (one bounded request on the engine's own API, up to 2 minutes, then Ollama's loaded context from `/api/ps`, refusing one smaller than entered), `verifyCustomEndpoint`, `readOllamaLoadedContext` and `probeCustomEndpoint` (one model-list read for health). Errors carry `custom_endpoint_*` codes and say what to fix.
 
-### New message keys (208)
+### New message keys (207)
 
 <details><summary>Key list</summary>
 
@@ -403,7 +424,6 @@
 - `jskit.assistant.conversation.messageCancelled`
 - `jskit.assistant.conversation.waitForAnswerOrStop`
 - `jskit.assistant.conversation.steerOtherAuthor`
-- `jskit.assistant.conversation.steerAttachmentsUnverified`
 - `jskit.assistant.conversation.serverStopped`
 - `jskit.assistant.conversation.steerUnconfirmed`
 - `jskit.assistant.conversation.rewriteEmpty`
@@ -430,7 +450,7 @@
 
 </details>
 
-### Codes (208)
+### Codes (207)
 
 Error, field-error and message codes this package now sends, with their English. Undotted codes kept their existing values and render from `jskit.errors.<code>`.
 
@@ -620,7 +640,6 @@ Error, field-error and message codes this package now sends, with their English.
 | `assistant.conversation.messageCancelled` | This message was cancelled. Send it again as a new message. |
 | `assistant.conversation.waitForAnswerOrStop` | Wait for this answer, or stop it, before sending another message. |
 | `assistant.conversation.steerOtherAuthor` | Another person's answer is running. Send your message when it finishes. |
-| `assistant.conversation.steerAttachmentsUnverified` | Files can be added to an answer running on another server only by its author. Send them when it finishes. |
 | `assistant.conversation.serverStopped` | The server running this answer stopped before it completed. The request was not replayed. |
 | `assistant.conversation.steerUnconfirmed` | The server running this answer stopped before it confirmed this instruction. |
 | `assistant.conversation.rewriteEmpty` | The answer a check sent back was rewritten without any words to show. |

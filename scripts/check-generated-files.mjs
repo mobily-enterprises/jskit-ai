@@ -62,6 +62,68 @@ function changedGeneratedPaths(before, after) {
     .sort();
 }
 
+// A release closes a package's "## Unreleased" entries as "## <version> - <date>" (tooling/jskit-release's
+// closeUnreleasedChangelog), so between releases a package's version is its newest heading and Unreleased holds only what
+// is not released yet. A version newer than the newest heading while Unreleased holds entries means a release left
+// them open: they would read as the next release's notes beside the entries that replaced them.
+const VERSION_HEADING = /^## (\d+)\.(\d+)\.(\d+)(?:\s|$)/u;
+
+function compareVersions(left, right) {
+  for (let index = 0; index < 3; index++) {
+    if (left[index] !== right[index]) return left[index] - right[index];
+  }
+  return 0;
+}
+
+function changelogVersionProblem({ name, version, changelog }) {
+  const lines = changelog.split("\n");
+  const start = lines.findIndex((line) => /^## Unreleased\s*$/iu.test(line));
+  if (start < 0) return null;
+  const next = lines.findIndex((line, index) => index > start && /^## /u.test(line));
+  if (!lines.slice(start + 1, next < 0 ? lines.length : next).some((line) => line.trim())) return null;
+  const current = /^(\d+)\.(\d+)\.(\d+)/u.exec(String(version || ""));
+  if (!current) return null;
+  const newest = lines
+    .map((line) => VERSION_HEADING.exec(line))
+    .filter(Boolean)
+    .map((match) => match.slice(1, 4).map(Number))
+    .sort(compareVersions)
+    .at(-1);
+  const released = current.slice(1, 4).map(Number);
+  if (newest && compareVersions(released, newest) <= 0) return null;
+  return `${name}: version ${version} is newer than its newest CHANGELOG heading, ${newest ? newest.join(".") : "none"}, ` +
+    `while "## Unreleased" holds entries. Move the entries ${version} already released under "## ${version} - <date>" ` +
+    `below "## Unreleased", and keep only the entries not released yet under "## Unreleased".`;
+}
+
+async function changelogProblems(repoRoot = REPO_ROOT) {
+  const problems = [];
+  for (const parent of ["packages", "tooling"]) {
+    let entries;
+    try {
+      entries = await readdir(path.join(repoRoot, parent), { withFileTypes: true });
+    } catch (error) {
+      if (error?.code === "ENOENT") continue;
+      throw error;
+    }
+    for (const entry of entries.filter((item) => item.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
+      const directory = path.join(repoRoot, parent, entry.name);
+      let changelog;
+      let manifest;
+      try {
+        changelog = await readFile(path.join(directory, "CHANGELOG.md"), "utf8");
+        manifest = JSON.parse(await readFile(path.join(directory, "package.json"), "utf8"));
+      } catch (error) {
+        if (error?.code === "ENOENT") continue;
+        throw error;
+      }
+      const problem = changelogVersionProblem({ name: `${parent}/${entry.name}`, version: manifest.version, changelog });
+      if (problem) problems.push(problem);
+    }
+  }
+  return problems;
+}
+
 function runGenerators(repoRoot = REPO_ROOT, { quiet = false } = {}) {
   for (const scriptPath of GENERATORS) {
     const result = spawnSync(process.execPath, [scriptPath], {
@@ -83,6 +145,14 @@ async function main() {
   runGenerators();
   await validateGeneratedReferencePaths({ repoRoot: REPO_ROOT });
   const changedPaths = changedGeneratedPaths(before, await snapshotGeneratedFiles());
+  const changelogs = await changelogProblems();
+  if (changelogs.length > 0) {
+    process.stderr.write("CHANGELOG entries a release left under \"## Unreleased\":\n");
+    for (const problem of changelogs) {
+      process.stderr.write(`- ${problem}\n`);
+    }
+    process.exitCode = 1;
+  }
 
   if (changedPaths.length === 0) {
     process.stdout.write("Generated files are deterministic and current.\n");
@@ -106,6 +176,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
 
 export {
   changedGeneratedPaths,
+  changelogProblems,
+  changelogVersionProblem,
   runGenerators,
   snapshotGeneratedFiles
 };

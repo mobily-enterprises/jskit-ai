@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url";
 import { Buffer } from "node:buffer";
 import path from "node:path";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 import { normalizeObject } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeNullableText } from "./normalize.js";
 
@@ -284,7 +285,7 @@ function createOpenCodeServerClient({
   username = "opencode"
 } = {}) {
   const origin = new URL(baseUrl);
-  if (origin.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(origin.hostname)) {
+  if (origin.protocol !== "http:" || !isLoopbackHostname(origin.hostname)) {
     throw new TypeError("OpenCode bridge clients require a loopback HTTP server.");
   }
   // readable-check: allow method-probe - input validation: the fetch implementation a host hands the OpenCode client

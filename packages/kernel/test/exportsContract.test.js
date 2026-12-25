@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import * as kernelHttp from "@jskit-ai/kernel/server/http";
+import * as kernelSupport from "@jskit-ai/kernel/shared/support";
 
 const TEST_DIRECTORY = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(TEST_DIRECTORY, "..", "..", "..");
@@ -157,6 +159,21 @@ function describeMissingExports(usages, exportsMap) {
 
   return missing;
 }
+
+test("the route rate-limit helpers are public from @jskit-ai/kernel/server/http, for a route outside runtime.http's router", () => {
+  const { normalizeRouteRateLimit, rateLimitRouteConfig } = kernelHttp;
+  assert.equal(typeof normalizeRouteRateLimit, "function");
+  assert.equal(typeof rateLimitRouteConfig, "function");
+  const limit = normalizeRouteRateLimit({ max: 5, timeWindow: "30 seconds" }, "POST /api/form");
+  assert.deepEqual(rateLimitRouteConfig(limit), { rateLimit: { max: 5, timeWindow: 30_000 } });
+  assert.throws(() => normalizeRouteRateLimit({ max: 5, keyGenerator: () => "everyone" }, "POST /api/form"),
+    /Route POST \/api\/form rateLimit must be \{ max, timeWindow \}/u);
+});
+
+test("the loopback checks are public from @jskit-ai/kernel/shared/support", () => {
+  assert.equal(kernelSupport.isLoopbackHostname("127.attacker.example"), false);
+  assert.equal(kernelSupport.isLoopbackAddress("127.0.0.2"), true);
+});
 
 test("kernel exports are explicit and aligned with repository usage", () => {
   const packageJson = JSON.parse(fs.readFileSync(KERNEL_PACKAGE_JSON_PATH, "utf8"));

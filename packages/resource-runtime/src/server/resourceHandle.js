@@ -1,4 +1,3 @@
-import diagnosticsChannel from "node:diagnostics_channel";
 import { retryDeadlocks } from "@jskit-ai/database-runtime/shared";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 import { readChangeHorizon } from "./changeHorizon.js";
@@ -7,7 +6,8 @@ import { checkBlobReads, checkBlobValues, namedBlobs, refuseBlobsInJson } from "
 import { createDistinctValues } from "./handleDistinctValues.js";
 import { createEveryRowReads } from "./handleEveryRow.js";
 import { createHiddenFieldReads, createJoinSource, markHandleFunctions } from "./handleHidden.js";
-import { aggregateTransactionOf, createLockReads, lockModeOf } from "./handleLocks.js";
+import { aggregateTransactionOf, createLockReads } from "./handleLocks.js";
+import { createManyRowWrites } from "./handleManyRowWrites.js";
 import { withCallOptions } from "./filterJoinSources.js";
 import { requireHandleTransaction, trackHandleTransaction } from "./handleTransactions.js";
 import { MANY_ROW_CHANNEL } from "./manyRowChannel.js";
@@ -15,12 +15,11 @@ import { findOrCreateRecord, lockOrCreate } from "./lockOrCreate.js";
 import { valueOnlyRaw } from "./rawExpression.js";
 import { GroupLimitError, PageSizeError, StaleRecordError, UnpagedQueryError } from "./errors.js";
 import {
-  formatOf, matchesNoRow, missingOf, passedOn, refuseConditions, refuseTransactionPlace, requireConditionValues, requireDefinedFilters, requireOwners,
-  requireOnlyIfValue, requirePatchConditions, requireReadParams, requireUpsertRows, whereSelection
+  formatOf, matchesNoRow, missingOf, passedOn, refuseConditions, refuseTransactionPlace, requireDefinedFilters, requireOwners,
+  requireOnlyIfValue, requirePatchConditions, requireReadParams
 } from "./handleGuards.js";
 import {
   aggregateMeasures,
-  MANY_RETURNING,
   SINGLE_RETURNING,
   handleRecords,
   handleResult,
@@ -34,52 +33,12 @@ import {
   quietCollections,
   readQueryParams,
   requestedFields,
-  textList,
-  upsertConflict
+  textList
 } from "./handleRecords.js";
 import {
   returnBadRequestWhenJsonRestFieldsetInvalid,
   returnNullWhenJsonRestResourceMissing
 } from "./resourceHost.js";
-
-const DEFAULT_CHUNK_SIZE = 500;
-// The fewest rows a many-row call's chunk holds. A smaller chunk sends a statement every few rows, as a loop of
-// single-row writes does, and a flat-query check allows a many-row call's later chunks.
-const MIN_CHUNK_SIZE = 100;
-// Why a many-row patch refuses lockVersion: one version does not hold for many records.
-const ONE_VERSION = "To change only the rows still at one version, give onlyIf the lock version field and that version; " +
-  "to compare each record's own version, patch() it with its lockVersion.";
-
-/**
- * Reports one many-row call while a flat-query test listens: its rows and chunk
- * size tell the test how many statements chunking adds, so a call over more rows
- * is not taken for N+1.
- * @param {string} resource
- * @param {string} operation
- * @param {number} rows
- * @param {number | undefined} chunkSize
- */
-function reportManyRow(resource, operation, rows, chunkSize) {
-  const channel = diagnosticsChannel.channel(MANY_ROW_CHANNEL);
-  if (channel.hasSubscribers) {
-    channel.publish(Object.freeze({
-      resource,
-      operation,
-      rows,
-      chunkSize: chunkSize || DEFAULT_CHUNK_SIZE
-    }));
-  }
-}
-
-// A many-row call's chunkSize, when given: a whole number of at least MIN_CHUNK_SIZE rows.
-function requireChunkSize(name, operation, chunkSize) {
-  if (chunkSize !== undefined && !(Number.isSafeInteger(chunkSize) && chunkSize >= MIN_CHUNK_SIZE)) {
-    throw new TypeError(
-      `${name}.${operation}() chunkSize is a whole number of at least ${MIN_CHUNK_SIZE} rows (${DEFAULT_CHUNK_SIZE} when left out): ` +
-      "a smaller chunk sends a statement every few rows."
-    );
-  }
-}
 
 // Opens a transaction for work. When work throws, json-rest-api rolls the transaction back and the caller gets the
 // error work threw, with its status and code, reporting the transaction's outcome ("rolledBack") as transactionOutcome
@@ -528,117 +487,8 @@ function createResourceHandle({ api, resource, hooks, settings, resourceNamed, h
     return id;
   }
 
-  function manyRowWrite(operation, rows, options, request) {
-    requireChunkSize(name, operation, options.chunkSize);
-    const returning = pickReturning(MANY_RETURNING, options.returning, "none", `${name}.${operation}()`);
-    const askFor = hooks.afterWrite && (returning === "none" || returning === "count") ? "ids" : returning;
-    reportManyRow(name, operation, rows, options.chunkSize);
-    return hooked(operation, options, (callOptions) => request(
-      {
-        returning: MANY_RETURNING[askFor],
-        ...(options.chunkSize === undefined ? {} : { chunkSize: options.chunkSize }),
-        transaction: callOptions.trx || undefined,
-        ...(askFor === "records" ? { format: "plain" } : {})
-      },
-      contextOf(callOptions)
-    ), (result) => manyResult(resource, result, "ids")).then((result) => manyResult(resource, result, returning));
-  }
-
-  /**
-   * Creates every row with one INSERT per chunk, all or nothing. `onConflict:
-   * { keys, action: "ignore" | "merge", merge? }` upserts; the keys must include
-   * the ownership fields, and merge is refused under a row policy. A table with
-   * no owners and no row policy may key it on the id alone (`keys: ["id"]`).
-   * `returning`: "none" (default), "ids", "records" or "count". lockVersion and onlyIf, which compare a stored
-   * record, are refused.
-   * @param {Array<Record<string, unknown>>} rows
-   * @param {{ context?: object | null, trx?: object | null, returning?: "none" | "ids" | "records" | "count", onConflict?: object, chunkSize?: number }} [options]
-   */
-  async function createMany(rows, options = {}) {
-    if (!Array.isArray(rows)) {
-      throw new TypeError(`${name}.createMany() takes an array of rows.`);
-    }
-    checkBlobValues(resource, rows);
-    refuseConditions(name, "createMany", options, ["lockVersion", "onlyIf"],
-      "A create has no stored record to compare; onConflict says what happens to a record that exists.");
-    if (options.onConflict) {
-      requireUpsertRows(name, rows, options.onConflict, resource.idProperty);
-    }
-    return manyRowWrite("createMany", rows.length, options, (params, context) => jsonRest().postMany(
-      { ...params, data: rows.map((row) => inputData(resource, row, "create", options.context)),
-        ...(options.onConflict ? { onConflict: upsertConflict(resource, rows, options.onConflict, options.context, jsonRest().vars.schemaInfo.ownershipFields ?? []) } : {}) },
-      context
-    ));
-  }
-
-  /**
-   * Patches each row's own changes into the record with its id: `[{ id, ...changes }]`,
-   * one UPDATE per chunk. Ids the caller cannot see throw unless `missing: "skip"`;
-   * `onlyIf` changes only rows whose stored values still equal it. lockVersion is refused (see ONE_VERSION).
-   * @param {Array<Record<string, unknown> & { id: unknown }>} rows
-   * @param {{ context?: object | null, trx?: object | null, returning?: "none" | "ids" | "records", onlyIf?: object, missing?: "throw" | "skip", chunkSize?: number }} [options]
-   */
-  async function patchMany(rows, options = {}) {
-    if (!Array.isArray(rows)) {
-      throw new TypeError(`${name}.patchMany() takes an array of { id, ...changes } rows.`);
-    }
-    checkBlobValues(resource, rows);
-    refuseConditions(name, "patchMany", options, ["lockVersion"], ONE_VERSION);
-    requireConditionValues(name, "patchMany", options, ["onlyIf"]);
-    return manyRowWrite("patchMany", rows.length, options, (params, context) => jsonRest().patchMany(
-      {
-        ...params,
-        data: rows.map(({ id, ...changes }) => ({ id, ...inputData(resource, changes, "update", options.context) })),
-        ...(options.onlyIf ? { onlyIf: options.onlyIf } : {}),
-        ...(options.missing ? { missing: options.missing } : {})
-      },
-      context
-    ));
-  }
-
-  /**
-   * The same changes to every record the filters select (the caller's own rows only), in one statement
-   * that carries the scope and filters, so a row gone meanwhile is skipped. Empty filters change every
-   * row the caller owns, so they need `all: true`. `returning: "count"` answers how many changed. lockVersion is
-   * refused (see ONE_VERSION). `lockMode` is the row lock its selection takes before the write, as the locks take it
-   * (see handleLocks.js).
-   * @param {object} filters
-   * @param {Record<string, unknown>} attributes
-   * @param {{ context?: object | null, trx?: object | null, returning?: "none" | "ids" | "records" | "count", onlyIf?: object, all?: boolean, chunkSize?: number, lockMode?: "update" | "noKeyUpdate" }} [options]
-   */
-  async function patchWhere(filters, attributes, options = {}) {
-    checkBlobValues(resource, [attributes]);
-    refuseConditions(name, "patchWhere", options, ["lockVersion"], ONE_VERSION);
-    requireConditionValues(name, "patchWhere", options, ["onlyIf"]);
-    const selection = whereSelection(name, "patchWhere", filters, options);
-    const mode = lockModeOf(name, "patchWhere", options.lockMode);
-    return manyRowWrite("patchWhere", 0, options, (params, context) => jsonRest().patchWhere(
-      { ...params, ...selection, ...mode, data: inputData(resource, attributes, "update", options.context),
-        ...(options.onlyIf ? { onlyIf: options.onlyIf } : {}) },
-      context
-    ));
-  }
-
-  /**
-   * Deletes every record the filters select (the caller's own rows only), as patchWhere selects them.
-   * Empty filters delete every row the caller owns, so they need `all: true`. `returning: "count"`
-   * answers how many it deleted, with no ids read back. lockVersion and onlyIf are refused: the filters are what
-   * it compares, on each row once it holds the row's lock.
-   * @param {object} filters
-   * @param {{ context?: object | null, trx?: object | null, returning?: "none" | "ids" | "count", all?: boolean, chunkSize?: number }} [options]
-   */
-  async function deleteWhere(filters, options = {}) {
-    refuseConditions(name, "deleteWhere", options, ["lockVersion", "onlyIf"],
-      "Put the values the rows must hold in its filters: it compares them on each row it deletes.");
-    if (options.returning === "records") {
-      throw new TypeError(`${name}.deleteWhere() returning is "none", "ids" or "count".`);
-    }
-    const selection = whereSelection(name, "deleteWhere", filters, options);
-    return manyRowWrite("deleteWhere", 0, options, ({ format: _format, ...params }, context) => jsonRest().deleteWhere(
-      { ...params, ...selection },
-      context
-    ));
-  }
+  // createMany, patchMany, patchWhere and deleteWhere (see handleManyRowWrites.js).
+  const { createMany, patchMany, patchWhere, deleteWhere } = createManyRowWrites({ api, name, resource, hooks, jsonRest, contextOf, hooked });
 
   // Runs work on the record with row.id, locked, creating it first when missing (see lockOrCreate.js).
   async function lockOrCreateRecord(row, options, work) {

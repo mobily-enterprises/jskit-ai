@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { isStagingOrProduction } from "@jskit-ai/kernel/shared/support/appEnvironment";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const MIN_SECRET_BYTES = 32;
 const DEV_SECRET_FILE = ".jskit/oidc-hub/secret";
 /** The header an editor's preview sends the dev sign-in secret in. */
@@ -19,11 +19,6 @@ class HubConfigError extends Error {
 
 function text(value) {
   return String(value ?? "").trim();
-}
-
-function isLoopbackHostname(hostname) {
-  const host = text(hostname).toLowerCase();
-  return LOOPBACK_HOSTS.has(host) || host.endsWith(".localhost") || /^127(?:\.\d{1,3}){3}$/u.test(host);
 }
 
 function resolveIssuer(env, stagingOrProduction) {

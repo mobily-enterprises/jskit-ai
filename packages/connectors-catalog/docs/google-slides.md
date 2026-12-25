@@ -35,7 +35,7 @@ file storage. No live Google presentation, consent or generated app was exercise
 Import `googleSlidesProvider` from `@jskit-ai/connectors-catalog/server/google-slides`.
 Register it with the existing connection service/file store. The application owns
 subject authorization, backend callbacks, consent and credentials. Compose the
-[connection pattern](../patterns/api-key-connection/PATTERN.md) with OAuth and a
+[OAuth connection pattern](../patterns/oauth-connection/PATTERN.md) with a
 registrationRef, then `beginAuthorization` / `completeAuthorization`; use empty
 verificationInput for create-first or `{ presentationId }` for an existing deck.
 Other frameworks use native Google SDK/HTTP with the same project JSON/Env contract;

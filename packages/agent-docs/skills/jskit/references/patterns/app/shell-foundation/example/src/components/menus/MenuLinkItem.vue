@@ -2,8 +2,9 @@
 import ShellMenuLinkItem from "@jskit-ai/shell-web/client/components/ShellMenuLinkItem";
 
 const props = defineProps({
+  // A message key, { key, fallback } or plain text, as the shell link takes.
   label: {
-    type: String,
+    type: [String, Object],
     default: ""
   },
   to: {

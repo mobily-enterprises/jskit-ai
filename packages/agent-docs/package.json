@@ -18,7 +18,7 @@
     "test": "jskit test test/*.test.js patterns/minimal-foundation/example/tests/server/*.test.js patterns/shell-foundation/example/tests/server/*.test.js"
   },
   "engines": {
-    "node": "^22.13.0 || ^24.0.0 || ^26.0.0"
+    "node": "^24.0.0 || ^26.0.0"
   },
   "publishConfig": {
     "access": "public"

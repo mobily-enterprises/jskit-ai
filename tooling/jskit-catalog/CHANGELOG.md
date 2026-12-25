@@ -11,6 +11,13 @@
 - `client/server-path-binding` names a server path in any `srcset` candidate, not only the first: `<img srcset="/a.png 1x, /api/img 2x">` is a finding. `serverPathsCheck.test.js` covers it.
 - Package verification (`catalog:build`) refuses a provider entrypoint or migration directory that resolves outside its package however it is written (`src/../../outside.js`, `./..`), where it checked only a leading `../`. `packageVerification.test.js` covers it.
 - `jskit --help` names every data rule that fails plain `jskit check`: data/baseline, data/runtime-capability, data/lint-disabled, data/lint-config and data/search-q beside data/one-resource-per-table and data/system-scope.
+- `jskit check`'s `test/fixed-sleep` rule now also reports a promise that resolves on a timer kept in a name, such as `new Promise((resolve) => { const timer = setTimeout(resolve, 60); t.after(() => clearTimeout(timer)); })`. Before, it reported only a timer started directly in the executor. A wait that really needs this window says so on the line before with `// jskit-test: fixed-wait - <reason>`.
+- `jskit check` has a new test-source rule, `test/data-test-skip`. It names a data test whose `skip` reads the environment itself (for example `skip: !process.env.TEST_DB_NAME`, or a `DB_CLIENT` comparison) and points to `skipUnlessDialect()` from `@jskit-ai/database-runtime/server/testDatabases`.
+- Node 22 is no longer supported: `engines.node` is now `^24.0.0 || ^26.0.0`, the Node versions the verify workflow runs.
+
+## 0.2.245 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.245. Those releases did not date their entries, so they are not split by version.
 
 - A test file whose first line is `// jskit-test: by-name - <reason>` is one `jskit test` takes when a run names it (or a glob matches it), whatever its name or folder, and the default run leaves it out without reporting it as a file it would miss. An app's group of Node tests that only a script of its own runs (Mercbot's toolbox files, `tests/server/toolbox/*.toolbox.js`, which drive real sandboxes) failed from 0.2.235 with "are not its test files": that release took a named file only when it matched JSKIT's test-file patterns, and a test-like name put it in the never-run report instead. `testBudget.test.js` covers it.
 

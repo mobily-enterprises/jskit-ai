@@ -35,6 +35,8 @@ function providerStatusError(status) {
     return new ConnectorError("connector_reconnect_required", "Connect this account again.", { statusCode: 401, messageCode: "connectors.connection.connectAccountAgain" });
   }
   if (status === 403) return new ConnectorError("connector_permission_denied", "The provider denied this operation.", { statusCode: 403, messageCode: "connectors.connection.providerDeniedOperation" });
+  if (status === 404) return new ConnectorError("connector_resource_not_found", "The provider could not find this resource.", { statusCode: 404, messageCode: "connectors.connection.providerResourceNotFound" });
+  if (status === 409) return new ConnectorError("connector_conflict", "The provider reported a conflicting change. Reload and try again.", { statusCode: 409, messageCode: "connectors.connection.providerConflict" });
   if (status === 429) return new ConnectorError("connector_rate_limited", "The provider's request limit was reached.", { statusCode: 429, messageCode: "connectors.connection.providerRequestLimitReached" });
   return new ConnectorError("connector_provider_failed", "The provider request failed. Try again.", { statusCode: 502, messageCode: "connectors.connection.providerRequestFailedTryAgain" });
 }

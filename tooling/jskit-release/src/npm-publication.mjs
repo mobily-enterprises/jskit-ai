@@ -246,6 +246,11 @@ function createPublicationInspection({ directory, registry, configPath = "", env
     return result;
   }
 
+  // The files npm reports it packed, by their paths in the package's directory; null when it reports none.
+  function packedFiles(packed) {
+    return Array.isArray(packed?.files) ? new Set(packed.files.map(entry => String(entry?.path || ""))) : null;
+  }
+
   function packedRecord(packed, record, destination) {
     const candidate = packed?.[0];
     if (packed?.length !== 1 || candidate?.name !== record.name || candidate?.version !== record.packageJson.version ||
@@ -268,6 +273,7 @@ function createPublicationInspection({ directory, registry, configPath = "", env
     const destination = await mkdtemp(path.join(directory, "candidate-"));
     const started = performance.now();
     let tarball;
+    let files = null;
     if (record.packageJson.jskitRelease?.pack) {
       const built = await runPackCommand(record, env);
       const manifest = await archiveManifest(built);
@@ -276,10 +282,11 @@ function createPublicationInspection({ directory, registry, configPath = "", env
     } else {
       const packed = await npmJson(["pack", "--json", "--pack-destination", destination, ...registryArgs], { cwd: record.dir, env });
       tarball = packedRecord(packed, record, destination);
+      files = packedFiles(packed[0]);
     }
     stats.packMs += performance.now() - started;
     stats.packed++;
-    candidates.set(record.dir, { snapshot: await snapshotFiles(record.dir), tarball });
+    candidates.set(record.dir, { snapshot: await snapshotFiles(record.dir), tarball, files });
     return tarball;
   }
 
@@ -306,7 +313,8 @@ function createPublicationInspection({ directory, registry, configPath = "", env
     for (const [index, record] of pending.entries()) {
       stats.packed++;
       candidates.set(record.dir, {
-        snapshot: await snapshotFiles(record.dir), tarball: packedRecord([packed[index]], record, destination), batched: true
+        snapshot: await snapshotFiles(record.dir), tarball: packedRecord([packed[index]], record, destination),
+        files: packedFiles(packed[index]), batched: true
       });
     }
   }
@@ -315,7 +323,7 @@ function createPublicationInspection({ directory, registry, configPath = "", env
     const spec = `${record.name}@${record.packageJson.version}`;
     const value = await version(record);
     if (value === null) return { state: "publish", difference: "" };
-    if (matchesIntegrity(await readFile(tarball), value.dist.integrity)) return { state: "skip", difference: "" };
+    if (matchesIntegrity(await readFile(tarball), value.dist.integrity)) return matched(record, tarball, spec);
     let baseline = published.get(spec);
     if (!baseline) {
       const destination = await mkdtemp(path.join(directory, "published-"));
@@ -336,7 +344,33 @@ function createPublicationInspection({ directory, registry, configPath = "", env
     const candidate = await archiveContents(tarball);
     const difference = [...new Set([...candidate.keys(), ...baseline.keys()])].sort()
       .find(name => JSON.stringify(candidate.get(name)) !== JSON.stringify(baseline.get(name))) || "";
-    return { state: difference ? "conflict" : "skip", difference };
+    return difference ? { state: "conflict", difference } : matched(record, tarball, spec);
+  }
+
+  // A comparison that found `tarball` holds what npm has for `spec`: its pack remembers that, for pinDifference().
+  function matched(record, tarball, spec) {
+    const candidate = candidates.get(record.dir);
+    if (candidate?.tarball === tarball) candidate.matches = spec;
+    return { state: "skip", difference: "" };
+  }
+
+  // What the package's next pack would differ in from what npm has for its current version, told without packing it
+  // again, or "" when that needs a pack: its last pack held exactly what npm has (compare() found it so), and since then
+  // only files of `rewritten` (the files a release rewrote, by path: the package.json files whose pins it moved and the
+  // files its prepare command regenerated) changed, each of them still there and at least one of them a file that pack
+  // held. That file's new contents or mode then differ from the published ones, so the package differs from npm, at
+  // that file or at another of `rewritten`. A package with its own pack command reports no files, so it is packed.
+  async function pinDifference(record, rewritten) {
+    const candidate = candidates.get(record.dir);
+    if (!candidate?.files || candidate.matches !== `${record.name}@${record.packageJson.version}`) return "";
+    if (gitModes) await withGitModes(record.dir);
+    const snapshot = await snapshotFiles(record.dir);
+    const changed = [...new Set([...candidate.snapshot.keys(), ...snapshot.keys()])]
+      .filter(name => candidate.snapshot.get(name) !== snapshot.get(name)).sort();
+    if (!changed.length || changed.some(name => !candidate.snapshot.has(name) || !snapshot.has(name) ||
+        !rewritten.has(path.join(record.dir, name)))) return "";
+    const packed = changed.find(name => candidate.files.has(name.split(path.sep).join("/")));
+    return packed ? `package/${packed.split(path.sep).join("/")}` : "";
   }
 
   // What the registry serves for a package now: its versions and the version its latest tag names, read through a new
@@ -348,19 +382,28 @@ function createPublicationInspection({ directory, registry, configPath = "", env
   }
   let servingReads = 0;
 
-  return { version, versions, pack, packAll, compare, serving, stats };
+  return { version, versions, pack, packAll, compare, pinDifference, serving, stats };
 }
 
 // Each record's tarball, checked against npm: `tarballs` (package name -> file) supplies ones already packed from
 // exactly these files, and the others are packed here. Packing runs one package at a time (a pack command builds in
-// the shared tree); the registry comparisons run several at a time.
+// the shared tree); the registry comparisons run several at a time. `packUnpublished: false` (a preparation, which
+// uploads nothing) packs only the packages whose version npm has, the ones a tarball is compared for: a version npm
+// lacks is published whatever its tarball holds, and its entry's tarball is null.
 async function planPublication(records, options) {
   const inspection = options.inspection || createPublicationInspection(options);
   const tarballs = options.tarballs || new Map();
-  await inspection.packAll(records.filter(record => !tarballs.has(record.name)));
+  const unpublished = new Set();
+  if (options.packUnpublished === false) {
+    const metadata = await inParallel(records, record => inspection.version(record));
+    for (const [index, record] of records.entries()) if (metadata[index] === null) unpublished.add(record);
+  }
+  const packing = records.filter(record => !unpublished.has(record));
+  await inspection.packAll(packing.filter(record => !tarballs.has(record.name)));
   const packed = [];
-  for (const record of records) packed.push(tarballs.get(record.name) ?? await inspection.pack(record));
-  const compared = await inParallel(records, (record, index) => inspection.compare(record, packed[index]));
+  for (const record of records) packed.push(unpublished.has(record) ? null : tarballs.get(record.name) ?? await inspection.pack(record));
+  const compared = await inParallel(records, (record, index) => unpublished.has(record)
+    ? { state: "publish", difference: "" } : inspection.compare(record, packed[index]));
   const plan = [];
   for (const [index, record] of records.entries()) {
     const { state, difference } = compared[index];

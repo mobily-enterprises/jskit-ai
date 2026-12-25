@@ -49,7 +49,7 @@ function buildPasswordResetRedirectUrl(options) {
 
 function buildOtpLoginRedirectUrl(options) {
   const appPublicUrl = String(options.appPublicUrl || "").trim();
-  const returnTo = normalizeReturnToPath(options.returnTo, { fallback: "" });
+  const returnTo = normalizeReturnToPath(options.returnTo, { fallback: "", allowedOrigins: options.allowedOrigins });
 
   if (!appPublicUrl) {
     throw new Error("APP_PUBLIC_URL is required to build OTP login redirects.");
@@ -71,7 +71,7 @@ function buildOAuthRedirectUrl(options) {
   });
   const intent = normalizeOAuthIntent(options.intent, { fallback: OAUTH_LOGIN_INTENT });
   const callbackPath = String(options.callbackPath || OAUTH_LOGIN_PATH).trim();
-  const returnTo = normalizeReturnToPath(options.returnTo, { fallback: "/" });
+  const returnTo = normalizeReturnToPath(options.returnTo, { fallback: "/", allowedOrigins: options.allowedOrigins });
 
   if (!appPublicUrl) {
     throw new Error("APP_PUBLIC_URL is required to build OAuth login redirects.");

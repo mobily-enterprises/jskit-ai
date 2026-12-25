@@ -256,3 +256,13 @@ test('only production takes real payments: staging, development and test refuse 
     });
   }
 });
+
+test('a plain-http return URL is taken on any loopback address, and refused on a DNS name that only starts with 127.', () => {
+  const options = { appEnv: 'development', adapter: {}, store: {}, payments: {}, merchantScope: scope, authorize: async () => true };
+  for (const returnUrl of ['http://127.0.0.2:3000/billing', 'http://app.localhost:3000/billing', 'http://[::1]:3000/billing']) {
+    assert.doesNotThrow(() => createPaymentCheckoutService({ ...options, returnUrl }), returnUrl);
+  }
+  assert.throws(() => createPaymentCheckoutService({ ...options, returnUrl: 'http://127.attacker.example/billing' }), {
+    name: 'TypeError', message: 'Configure an HTTPS application return/checkout URL (HTTP is allowed only for local development).'
+  });
+});

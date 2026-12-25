@@ -54,6 +54,8 @@ Exports
 - `isRecord`
 - `pickOwnProperties`
 - `formatDateTime`
+- `isLoopbackAddress`
+- `isLoopbackHostname`
 - `appendQueryString`
 - `splitPathQueryAndHash`
 - `normalizePermissionList`
@@ -82,6 +84,13 @@ Exports
 Exports
 - `subscribeListener(listeners, listener)`
 - `createListenerSubscription(listeners)`
+
+### `support/loopback.js`
+Exports
+- `isLoopbackAddress(address)`
+- `isLoopbackHostname(hostname)`
+Local functions
+- `bareHost(value)`
 
 ### `support/mobileConfig.js`
 Exports

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.1.309 - 2026-12-23
+
+Entries of the releases up to 0.1.309. Those releases did not date their entries, so they are not split by version.
+
 - `JSKIT_STORAGE_S3_PREFIX` puts every `runtime.storage` key under a folder in the S3 bucket, such as `jskit`, so JSKIT can share a bucket with another application. It is normalised to no leading slash and exactly one trailing `/`. Reads, writes and deletes go to `<prefix>/<key>`. `getKeys` and `clear` list with S3's `prefix` parameter, so they never return or remove objects outside the prefix; before this, unstorage's `s3` driver listed the whole bucket. A key, or a prefix, with a `.` or `..` part refuses, because the URL would resolve it outside the prefix. Unset, or only slashes, keeps keys at the bucket's root as before.
 
 - In staging and production (`APP_ENV=staging` or `APP_ENV=production`), `runtime.storage` no longer quietly keeps files in a folder on each machine, where an upload, profile picture or mobile live-update bundle one instance saved is missing on the others. Startup refuses unless `JSKIT_STORAGE_DRIVER=s3` with its `JSKIT_STORAGE_S3_*` settings, or `JSKIT_STORAGE_DRIVER=fs` with `JSKIT_STORAGE_FS_STAGING_OR_PRODUCTION_ACK=true`, the operator's word that `JSKIT_STORAGE_FS_BASE_PATH` is a folder every instance shares or that the app runs as one instance only. The error says which setting is missing and names both fixes. Only `true` acknowledges. Development and test keep `fs` as the default. Breaking for a staging or production deployment that relied on the default: set one of the two before upgrading.

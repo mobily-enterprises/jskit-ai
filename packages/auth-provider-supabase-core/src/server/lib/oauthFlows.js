@@ -78,7 +78,8 @@ function createSupabaseOAuthFlows({ config, clients, sessions, profileMirror, se
       appPublicUrl: config.appPublicUrl,
       providerIds: config.oauth.providerIds,
       provider,
-      returnTo
+      returnTo,
+      allowedOrigins: config.allowedReturnToOrigins
     });
     const supabase = clients.createSupabaseClient();
     const url = await requestOAuthRedirectUrl(supabase, provider, redirectTo, (input) =>
@@ -120,7 +121,8 @@ function createSupabaseOAuthFlows({ config, clients, sessions, profileMirror, se
       appPublicUrl: config.appPublicUrl,
       providerIds: config.oauth.providerIds,
       provider,
-      returnTo
+      returnTo,
+      allowedOrigins: config.allowedReturnToOrigins
     });
     const url = await requestOAuthRedirectUrl(supabase, provider, redirectTo, (input) =>
       supabase.auth.linkIdentity(input)

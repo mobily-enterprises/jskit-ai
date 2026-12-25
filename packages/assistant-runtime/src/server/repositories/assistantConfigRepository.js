@@ -1,4 +1,3 @@
-import { isLostDuplicateInsertRace } from "@jskit-ai/database-runtime/shared";
 import { normalizeSurfaceId } from "@jskit-ai/kernel/shared/surface/registry";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { normalizeInputRecordId, toWrittenDateTime } from "./repositoryPersistenceUtils.js";
@@ -106,6 +105,9 @@ function createRepository({ assistantConfig, systemContext }) {
           updatedAt: now
         }, scoped(defaultRecord.workspaceId, options)));
       } catch (error) {
+        // @jskit-ai/database-runtime is an optional peer that a file-backed application leaves out, and ./server loads this
+        // file there too (AssistantStoreFeature), so it is imported only here, where a database reported the error.
+        const { isLostDuplicateInsertRace } = await import("@jskit-ai/database-runtime/shared");
         if (!isLostDuplicateInsertRace(error, options)) throw error;
       }
       existing = await findRecord(defaultRecord, options);

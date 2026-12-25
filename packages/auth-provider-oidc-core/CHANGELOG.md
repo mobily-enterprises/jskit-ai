@@ -7,6 +7,10 @@
 - Each new app session deletes the expired and revoked rows of `auth_oidc_sessions`; revoking a session now also sets its `expires_at` to the revocation time.
 - `adopt-oidc` reads and moves accounts 500 ids per query instead of one query per id, and counts an id the export lists twice once.
 
+## 0.2.147 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.147. Those releases did not date their entries, so they are not split by version.
+
 - `getRegistrationStatus` and `inspectRegistrationConfirmation` answer `AUTH_OPERATION_UNSUPPORTED`, as registration confirmation does.
 
 - Two servers of an app that meet an address's first sign-in at once may each register a client at the issuer; the client stored first is the one both use, and the other server now deletes its own registration at the issuer (RFC 7592, `DELETE` on its `registration_client_uri` with its registration access token) instead of leaving it there unused, such as a second app waiting for the hub owner's approval. A failed delete is logged as a warning; sign-in goes on with the stored client.

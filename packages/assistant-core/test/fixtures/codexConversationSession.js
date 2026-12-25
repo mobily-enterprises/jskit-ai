@@ -471,7 +471,12 @@ export async function fixture(t, options = {}) {
       // Restore application persistence while retaining native history.
       await writeFile(storageFile, JSON.stringify(checkpoint));
     },
-    async trace() { return (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line)); } };
+    // The fake Codex appends each row while a test may poll the trace: a last line without its newline is still
+    // being written, so only ended lines are rows.
+    async trace() {
+      const text = await readFile(trace, "utf8");
+      return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map(line => JSON.parse(line));
+    } };
 }
 
 // `kind`: "command" for an action whose failure may have changed something (an uncertain effect); a query's failure

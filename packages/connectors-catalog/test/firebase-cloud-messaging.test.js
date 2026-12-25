@@ -236,7 +236,7 @@ test("Firebase distinguishes expired recipients from malformed payloads without 
   f.state.status = 400; f.state.response = { error: { details: [{ "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode: "INVALID_ARGUMENT" }] } };
   await assert.rejects(f.service.invoke({ ...input, operation: "messages.send", input: { message } }), { code: "connector_message_invalid" });
   f.state.status = 404; f.state.response = { error: { status: "NOT_FOUND" } };
-  await assert.rejects(f.service.invoke({ ...input, operation: "messages.send", input: { message } }), { code: "connector_provider_failed" });
+  await assert.rejects(f.service.invoke({ ...input, operation: "messages.send", input: { message } }), { code: "connector_resource_not_found" });
   f.state.status = 200; f.state.response = undefined;
   assert.equal((await f.service.invoke({ ...input, operation: "messages.send", input: { message } })).name, "projects/target-project/messages/fixture-receipt");
 });

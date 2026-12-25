@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.134 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.134. Those releases did not date their entries, so they are not split by version.
+
 - The console's owner can't delete their account (409 `console.owner.deletionRefused`, on users-core's `account.deletion-check`): the console's owner key is set to null when its user goes, and the next person to sign in would then become the owner. `ConsoleFeature` now requires `runtime.events`.
 - The console settings routes name the action they run (`actionId`), so the action's checks come before the route validates its body (#497).
 - `console_core_generic_initial-collation`, a migration Knex runs just before `console_core_generic_initial` (run `npm run db:migrate`): on MySQL and MariaDB it creates `console_settings`, where it does not exist yet, in the collation of the existing tables (`console_settings`, then `users`, then `auth_local_users`) rather than the database's default, and converts it when recorded in another collation and no character can be lost. It changes nothing where it matches.

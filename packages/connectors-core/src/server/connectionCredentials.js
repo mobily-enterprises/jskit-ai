@@ -1,12 +1,13 @@
 import * as oauth from "oauth4webapi";
 import { createHash } from "node:crypto";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 import { registrationClientAuthentication, registrationGrantType } from "../shared/configuration.js";
 import { ConnectorError } from "./errors.js";
 
 function validateCallbackUrl(value) {
   let url;
   try { url = new URL(value); } catch { /* reported below */ }
-  const localHttp = url?.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const localHttp = url?.protocol === "http:" && isLoopbackHostname(url.hostname);
   if (!url || (!localHttp && url.protocol !== "https:") || url.username || url.password || url.hash || url.search) {
     throw new ConnectorError("connector_callback_invalid", "Configure an HTTPS callback URL, or a local development callback.", { messageCode: "connectors.connection.configureHttpsCallbackUrlLocal" });
   }

@@ -30,7 +30,7 @@
 // A database test that guards a path's cost counts the statements the path sends with countQueries(), or, for a route
 // of a server the test booted, countRuntimeQueries(); expectFlatQueries() in @jskit-ai/resource-runtime/test compares
 // those counts at a few rows and at many. A data test never skips: requireTestDatabase() fails it when TEST_DB_NAME is
-// not set.
+// not set, and one written for a single database skips only through skipUnlessDialect(), on a run for another.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import diagnosticsChannel from "node:diagnostics_channel";
@@ -553,6 +553,30 @@ function requireTestDatabase(environment) {
   return name;
 }
 
+// The database each DB_CLIENT a data test may be written for runs on, as its skip names it.
+const DIALECT_TESTS = Object.freeze({ pg: "a PostgreSQL test", mysql2: "a MySQL or MariaDB test" });
+
+/**
+ * The `skip` of a data test written for one database, the one shared form: on a run whose DB_CLIENT names another
+ * database (CI's MariaDB run leaves the PostgreSQL tests to the PostgreSQL run), the reason it is skipped there; on
+ * its own database's run, or a run that names none, false, and then without TEST_DB_NAME it throws
+ * TestDatabaseMissingError, so a run without a database fails instead of skipping what it never ran.
+ * `test("...", { skip: skipUnlessDialect("pg", process.env) }, ...)`.
+ * @param {"pg" | "mysql2"} client The DB_CLIENT the test runs on.
+ * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} environment The test's environment, such as
+ *   `process.env`, which the test file passes.
+ * @returns {string | false}
+ */
+function skipUnlessDialect(client, environment) {
+  if (!Object.hasOwn(DIALECT_TESTS, client)) {
+    throw new Error(`skipUnlessDialect() takes the DB_CLIENT a data test runs on, pg or mysql2, and was given ${client}.`);
+  }
+  const runClient = String(environment.DB_CLIENT || "").trim();
+  if (runClient && runClient !== client) return `${DIALECT_TESTS[client]}, on a ${runClient} run`;
+  requireTestDatabase(environment);
+  return false;
+}
+
 // A package test's connections: enough for the concurrent transactions a lock or race test opens at once.
 const PACKAGE_TEST_POOL = Object.freeze({ min: 0, max: 8 });
 
@@ -792,6 +816,7 @@ export {
   requireTestDatabase,
   resetTestDatabase,
   restoreTestDatabase,
+  skipUnlessDialect,
   tableNames,
   testDatabaseDefinitions,
   testDatabaseNames,

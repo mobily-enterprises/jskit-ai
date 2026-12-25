@@ -87,6 +87,7 @@ Local functions
 - `actorId({ context })`
 - `workspaceId(execution = {})`
 - `workspaceSlugPayload(execution = {})`
+- `eventScopeWorkspaceId(scope)`
 - `createActorEvent({ source, entity, realtimeEvent })`
 - `createWorkspaceAudienceEvent({ entity, realtimeEvent })`
 - `onlyAccepted(builder)`

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
+import { skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createPackageTestKnex, createTestResourceRuntime } from "../src/test/index.js";
 
 // What changed since a horizon, on PostgreSQL, with real concurrent transactions. Each row carries the transaction
@@ -11,7 +12,9 @@ import { createPackageTestKnex, createTestResourceRuntime } from "../src/test/in
 // TEST_DB_NAME (createPackageTestKnex); other sessions on the server may hold the horizon lower, never higher, so the
 // tests check what a read must include and what it must leave out.
 
-const skip = process.env.DB_CLIENT === "pg" ? false : "a PostgreSQL test: it runs on a DB_CLIENT=pg run, with TEST_DB_NAME";
+// A PostgreSQL test: skipped on a run for another database, and on PostgreSQL on a run that names none.
+const skip = skipUnlessDialect("pg", process.env);
+const POSTGRES = Object.freeze({ ...process.env, DB_CLIENT: "pg" });
 const WORKSPACE = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "1" }) }) });
 
 const messageResource = defineTableResource({
@@ -33,7 +36,7 @@ const messageResource = defineTableResource({
 });
 
 async function database(t) {
-  const knex = await createPackageTestKnex(t, { environment: process.env });
+  const knex = await createPackageTestKnex(t, { environment: POSTGRES });
   await knex.schema.createTable("messages", (table) => {
     table.increments("id");
     table.integer("workspace_id").nullable();
@@ -144,7 +147,7 @@ test("changeHorizon() reads in the caller's transaction and checks the call's co
 // every reader's horizon back, since transaction ids are the server's. With DB_CHANGE_HORIZON=database the horizon
 // leaves out the transactions of other databases, which can't write this one's rows; by default it waits on them.
 test("with the database scope a horizon passes another database's open transaction, which the server scope waits on", { skip }, async (t) => {
-  const knex = await createPackageTestKnex(t, { environment: process.env });
+  const knex = await createPackageTestKnex(t, { environment: POSTGRES });
   const other = `${process.env.TEST_DB_NAME}_horizon`;
   await knex.raw("drop database if exists ??", [other]);
   await knex.raw("create database ??", [other]);

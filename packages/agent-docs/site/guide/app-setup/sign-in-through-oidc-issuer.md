@@ -42,7 +42,7 @@ accounts first (below) if the app already has people.
 | `AUTH_OIDC_CLIENT_ID` / `AUTH_OIDC_CLIENT_SECRET` | For issuers without self-registration. Use these **instead of** the token, never both. |
 | `AUTH_OIDC_LABEL` | Button label. Default "Continue with your account". |
 | `AUTH_OIDC_SESSION_SECRET` | Required in staging and production, at least 32 characters. In development it is generated in `.jskit/auth/oidc-session.secret`. |
-| `APP_PUBLIC_URL` | The address people use. With it the app registers at start; without it, on the first sign-in from a new address. Required in staging and production behind a proxy that is not on the same machine. |
+| `APP_PUBLIC_URL` | The address people use. With it the app registers at start; without it, on the first sign-in from a new address. Required in staging and production with `AUTH_OIDC_REGISTRATION_TOKEN` (the app registers one client for every new address, so it never takes the address from a request), and in staging and production behind a proxy that is not on the same machine. Without it there, sign-in is refused with "Set APP_PUBLIC_URL so sign-in returns to this app's https address." |
 
 Addresses must be `https`, or `http` on `localhost`/loopback. Without
 `AUTH_OIDC_ISSUER` the app still starts; pressing the button brings the person

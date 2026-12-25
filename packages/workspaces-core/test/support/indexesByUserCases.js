@@ -327,9 +327,5 @@ function openPostgres(suffix) {
   };
 }
 
-// A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
-const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
-  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
-  : false;
 
-export { POSTGRES_ELSEWHERE, indexesByUserCases, invitesByEmailCases, migrationOrderCases, openMysql, openPostgres, openSqlite };
+export { indexesByUserCases, invitesByEmailCases, migrationOrderCases, openMysql, openPostgres, openSqlite };

@@ -2,13 +2,14 @@
 import ShellTabLinkItem from "@jskit-ai/shell-web/client/components/ShellTabLinkItem";
 
 const props = defineProps({
+  // A message key, { key, fallback } or plain text, as the shell link takes.
   label: {
-    type: String,
+    type: [String, Object],
     default: ""
   },
   // The navigation bar's label when `label` is wider than a phone's slot.
   shortLabel: {
-    type: String,
+    type: [String, Object],
     default: ""
   },
   to: {

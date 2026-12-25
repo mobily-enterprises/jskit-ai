@@ -129,7 +129,11 @@ test("workspace invite actions reach the invite's recipient through the members 
   assert.equal(created[1].realtime.audience.preset, "event_scope");
   const options = { context: { visibilityContext: { visibility: "workspace", scopeKind: "workspace", scopeOwnerId: "11" } } };
   assert.deepEqual(await created[1].realtime.audience.audienceUsers({ event: created[1], options }), ["55"]);
-  assert.deepEqual(lookups, [{ inviteId: "91", options }]);
+  // The lookup reads the invite only in the workspace the event's scope names.
+  assert.deepEqual(created[1].scope, { kind: "workspace", id: "11" });
+  assert.deepEqual(lookups, [{ inviteId: "91", options: { ...options, workspaceId: "11" } }]);
+  await created[1].realtime.audience.audienceUsers({ event: { ...created[1], scope: { kind: "workspace", id: "12" } }, options });
+  assert.deepEqual(lookups.at(-1), { inviteId: "91", options: { ...options, workspaceId: "12" } });
 
   const revoked = await Promise.all(revoke.events.map((builder) => builder({
     input: { workspaceSlug: "acme", inviteId: "92" },

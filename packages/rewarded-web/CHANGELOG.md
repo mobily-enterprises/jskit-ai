@@ -3,6 +3,11 @@
 ## Unreleased
 
 - When no rewarded ad is available, the gate keeps showing the translated `jskit.rewarded.gate.adUnavailable` message; the delivery's English rejection that follows `onUnavailable()` no longer replaces it.
+
+## 0.2.158 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.158. Those releases did not date their entries, so they are not split by version.
+
 - The rewarded gate is a Material 3 basic dialog (Vuetify `v-dialog` and `v-card`, theme colour roles and type, text buttons) instead of hand-coloured HTML; it still waits for the person's choice.
 
 ## 0.2.0 - 2026-10-29

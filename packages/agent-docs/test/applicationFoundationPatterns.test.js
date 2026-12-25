@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
+import { compileScript, compileTemplate, parse } from "@vue/compiler-sfc";
 import { ESLint } from "eslint";
+import { createSSRApp, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { createMemoryHistory, createRouter } from "vue-router";
 
 const execFileAsync = promisify(execFile);
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -269,18 +275,93 @@ test("application foundation guidance keeps service workers away from developmen
   }
 });
 
-test("shell foundation demonstrates skeleton loading and public adaptive-shell verification", async () => {
+test("shell foundation demonstrates public adaptive-shell verification", async () => {
   const shellRoot = path.join(PATTERNS_ROOT, "shell-foundation", "example");
-  const homeSource = await readFile(path.join(shellRoot, "src", "pages", "home", "index.vue"), "utf8");
   const adaptiveTestSource = await readFile(
     path.join(shellRoot, "tests", "e2e", "adaptive-shell.spec.ts"),
     "utf8"
   );
 
-  assert.match(homeSource, /v-skeleton-loader/u);
-  assert.doesNotMatch(homeSource, /loading\.\.\.|v-progress-circular/u);
   assert.match(adaptiveTestSource, /runAdaptiveShellSmokeCase/u);
   assert.doesNotMatch(adaptiveTestSource, /scrim|coordinates/u);
+});
+
+const SHELL_PATHS_STUB = `data:text/javascript,${encodeURIComponent(
+  "export const usePaths = () => ({ page: (relativePath) => \"/home\" + relativePath });"
+)}`;
+let vuetifyLoad = null;
+
+/** Vuetify with every component, and material-web's options, loaded once for the home page renders. */
+function loadVuetify() {
+  vuetifyLoad ??= (async () => {
+    // Vuetify's components import their stylesheets, which Node does not load: each is an empty module here.
+    registerHooks({
+      load: (url, context, nextLoad) => (url.endsWith(".css")
+        ? { format: "module", source: "", shortCircuit: true }
+        : nextLoad(url, context))
+    });
+    const [{ createVuetify }, components, directives, { createMaterialVuetifyOptions }] = await Promise.all([
+      import("vuetify"), import("vuetify/components"), import("vuetify/directives"), import("@jskit-ai/material-web/client")
+    ]);
+    return (theme) => createVuetify({ ...createMaterialVuetifyOptions(theme), components, directives });
+  })();
+  return vuetifyLoad;
+}
+
+/**
+ * A foundation's home page as its app first shows it: the page compiled, rendered at /home with a router and with
+ * Vuetify built from the app's own theme as its main.js builds it, shell-web's usePaths answering /home paths.
+ */
+async function renderHomePage(exampleRoot) {
+  const pageUrl = pathToFileURL(path.join(exampleRoot, "src", "pages", "home", "index.vue")).href;
+  const hooks = registerHooks({
+    resolve(specifier, context, nextResolve) {
+      if (context.parentURL === pageUrl && specifier === "@jskit-ai/shell-web/client/navigation/usePaths") {
+        return { url: SHELL_PATHS_STUB, shortCircuit: true };
+      }
+      return nextResolve(specifier, context);
+    },
+    load(url, context, nextLoad) {
+      if (url !== pageUrl) return nextLoad(url, context);
+      const { descriptor } = parse(readFileSync(new URL(url), "utf8"));
+      // The minimal foundation's page is a template alone, which compileScript refuses.
+      const source = descriptor.script || descriptor.scriptSetup
+        ? compileScript(descriptor, { id: url, inlineTemplate: true }).content
+        : `${compileTemplate({ source: descriptor.template.content, filename: url, id: url }).code}\nexport default { render };`;
+      return { format: "module", shortCircuit: true, source };
+    }
+  });
+  let page;
+  try {
+    page = (await import(pageUrl)).default;
+  } finally {
+    hooks.deregister();
+  }
+  const createAppVuetify = await loadVuetify();
+  const { theme } = await import(pathToFileURL(path.join(exampleRoot, "src", "theme", "index.js")).href);
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:path(.*)*", component: { render: () => null } }] });
+  await router.push("/home");
+  const app = createSSRApp({ render: () => h(page) });
+  app.use(router).use(createAppVuetify(theme));
+  return renderToString(app);
+}
+
+// A home page reads nothing itself: a read goes through http-web's composables, whose failures the app's
+// screens show with Retry (client-features.md). Each foundation's first screen is the product's empty state.
+test("both foundations' home pages render the product's empty state and read nothing themselves", async () => {
+  for (const patternName of FOUNDATION_NAMES) {
+    const exampleRoot = path.join(PATTERNS_ROOT, patternName, "example");
+    const source = await readFile(path.join(exampleRoot, "src", "pages", "home", "index.vue"), "utf8");
+    assert.doesNotMatch(source, /\bappFetch\b|\bfetch\s*\(|useQuery/u, `${patternName}'s home page reads by itself.`);
+    assert.doesNotMatch(source, /loading\.\.\.|v-progress-circular/u, patternName);
+
+    const html = await renderHomePage(exampleRoot);
+    assert.match(html, /will appear here once this app has data\./u, patternName);
+    assert.match(html, /class="v-icon /u, `${patternName}: Vuetify draws the empty state's icon.`);
+    if (patternName === "shell-foundation") {
+      assert.match(html, /<a[^>]*href="\/home\/settings"[^>]*>[\s\S]*Settings/u, "the shell foundation's home page leads to Settings.");
+    }
+  }
 });
 
 // The app's name is spelt where a person sees it: index.html's <title> and, once the app adds sign-in, the

@@ -141,3 +141,30 @@ test("a sign-out that fails rejects with its reason, so the person is told, and 
   await assert.rejects(signOut(), /offline/u);
   assert.deepEqual(destinations, []);
 });
+
+test("a sign-out keeps an absolute returnTo on an allowed origin and drops one on any other", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) =>
+    createJsonResponse(String(url) === "/api/session" ? { authenticated: false, csrfToken: "c" } : { ok: true }));
+  const authGuardRuntime = { async refresh() { return { authenticated: false }; } };
+  const destinations = [];
+  const goToEntry = async ({ resolvedRoute }) => destinations.push(resolvedRoute);
+  const resolveAllowedOrigins = () => ["https://app.example.com", "https://admin.example.com"];
+
+  await createSignOutAction({
+    goToEntry,
+    authGuardRuntime,
+    resolveAllowedOrigins,
+    returnTo: "https://admin.example.com/w/acme/settings?tab=team"
+  })();
+  await createSignOutAction({
+    goToEntry,
+    authGuardRuntime,
+    resolveAllowedOrigins,
+    returnTo: "https://evil.example.net/phish"
+  })();
+
+  assert.deepEqual(destinations, [
+    `/auth/login?${new URLSearchParams({ returnTo: "https://admin.example.com/w/acme/settings?tab=team" })}`,
+    "/auth/login?returnTo=%2F"
+  ]);
+});

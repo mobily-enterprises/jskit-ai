@@ -12,6 +12,7 @@ import { defineFeature } from "../features/defineFeature.js";
 import { HttpProvider } from "./HttpProvider.js";
 import { createProcessRateLimits } from "./processRateLimits.js";
 import { createRouter } from "./lib/router.js";
+import { normalizeRouteRateLimit } from "./lib/routeRateLimits.js";
 import { resolveTrustedProxies } from "./trustedProxies.js";
 import { resolveClientIpAddress } from "../runtime/requestUrl.js";
 
@@ -257,4 +258,20 @@ test("a malformed rateLimit, or one hidden in config, stops the route's definiti
   assert.throws(() => router.post("/d", { config: { rateLimit: { max: 3, timeWindow: "1 minute" } } }, handler),
     /declare rateLimit on the route instead/u);
   assert.equal(router.list().length, 0);
+});
+
+test("a rate limit checked for a caller other than a route names that caller's subject in each refusal", () => {
+  const subject = "config.auth.rateLimits.login";
+  for (const [value, message] of [
+    [{ max: 3, timeWindow: "1 minute", keyGenerator: () => "everyone" }, "config.auth.rateLimits.login must be { max, timeWindow }."],
+    [{ max: 0, timeWindow: "1 minute" }, "config.auth.rateLimits.login.max must be a positive integer."],
+    [{ max: 3, timeWindow: "soon" }, 'config.auth.rateLimits.login.timeWindow must be milliseconds or text such as "1 minute".'],
+    [{ max: 3, timeWindow: ["1 minute"] }, 'config.auth.rateLimits.login.timeWindow must be milliseconds or text such as "1 minute".']
+  ]) {
+    assert.throws(() => normalizeRouteRateLimit(value, "POST /api/login", subject), { message });
+  }
+  assert.throws(() => normalizeRouteRateLimit({ max: 0, timeWindow: "1 minute" }, "POST /api/login"),
+    { message: "Route POST /api/login rateLimit.max must be a positive integer." });
+  assert.deepEqual(normalizeRouteRateLimit({ max: 3, timeWindow: "30 seconds" }, "POST /api/login", subject),
+    { max: 3, timeWindowMs: 30_000 });
 });

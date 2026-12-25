@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { assertDevAuthPolicy, resolveDevAuthPolicyFromEnv } from "@jskit-ai/auth-core/server/devAuth";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 import { AUTH_OIDC_DEFAULT_LABEL } from "../../shared/index.js";
 
 const DEFAULT_STORE_DIR = ".jskit/auth";
@@ -9,12 +10,6 @@ const SESSION_SECRET_FILE = "oidc-session.secret";
 
 function text(value) {
   return String(value ?? "").trim();
-}
-
-function isLoopbackHostname(hostname) {
-  const normalized = String(hostname || "").toLowerCase().replace(/^\[|\]$/gu, "");
-  return normalized === "localhost" || normalized.endsWith(".localhost") ||
-    normalized === "::1" || /^127(?:\.\d{1,3}){3}$/u.test(normalized);
 }
 
 function parseAddress(value, name) {

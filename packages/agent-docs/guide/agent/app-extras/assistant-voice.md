@@ -350,7 +350,12 @@ Import `registerVoiceProxyRoute` and `resolveVoiceProxyConfig` from that server
 entrypoint. The endpoint and token are operator inputs: a protected
 `accessTokenFile`, or the value as `accessToken`, never both. The
 application supplies the illustrated origin and conversation checks; authorization
-runs before connecting upstream. No service key or token belongs in browser code.
+runs before connecting upstream. `authorize` admits by returning nothing (or
+`true`) and refuses by throwing, which closes the browser socket with 1008 for
+an error whose `statusCode` is 401 or 403 and 1011 otherwise, or by returning
+`false` (1008). Any other result, such as `{ ok: false }` or `null`, also
+refuses with 1008 and logs an error naming this rule, so a result shape never
+opens the speech connection. No service key or token belongs in browser code.
 A speech grant does not authorize access to a conversation or execution of tools.
 
 Register the WebSocket plugin before starting the supplied realtime provider.

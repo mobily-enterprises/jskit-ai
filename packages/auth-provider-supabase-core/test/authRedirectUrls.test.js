@@ -45,3 +45,49 @@ test("buildOtpLoginRedirectUrl targets /auth/login", () => {
   assert.equal(url.pathname, "/auth/login");
   assert.equal(url.searchParams.get("returnTo"), "/app");
 });
+
+test("buildOtpLoginRedirectUrl keeps an absolute returnTo on an allowed origin and drops any other", () => {
+  const allowedOrigins = ["https://app.example.com"];
+  const kept = new URL(
+    buildOtpLoginRedirectUrl({
+      appPublicUrl: "https://app.example.com",
+      returnTo: "https://app.example.com/w/acme",
+      allowedOrigins
+    })
+  );
+  assert.equal(kept.searchParams.get("returnTo"), "https://app.example.com/w/acme");
+
+  const dropped = new URL(
+    buildOtpLoginRedirectUrl({
+      appPublicUrl: "https://app.example.com",
+      returnTo: "https://attacker.example/steal",
+      allowedOrigins
+    })
+  );
+  assert.equal(dropped.searchParams.has("returnTo"), false);
+});
+
+test("buildOAuthLoginRedirectUrl keeps an absolute returnTo on an allowed origin and drops any other", () => {
+  const allowedOrigins = ["https://app.example.com"];
+  const kept = new URL(
+    buildOAuthLoginRedirectUrl({
+      appPublicUrl: "https://app.example.com",
+      provider: "google",
+      providerIds: ["google"],
+      returnTo: "https://app.example.com/w/acme",
+      allowedOrigins
+    })
+  );
+  assert.equal(kept.searchParams.get("oauthReturnTo"), "https://app.example.com/w/acme");
+
+  const dropped = new URL(
+    buildOAuthLoginRedirectUrl({
+      appPublicUrl: "https://app.example.com",
+      provider: "google",
+      providerIds: ["google"],
+      returnTo: "https://attacker.example/steal",
+      allowedOrigins
+    })
+  );
+  assert.equal(dropped.searchParams.get("oauthReturnTo"), "/");
+});

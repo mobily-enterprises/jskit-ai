@@ -123,9 +123,6 @@ Exports
 - `resolveDevAuthPolicyFromEnv(env)`
 Local functions
 - `normalizeRequestHostname(request)`
-- `normalizeLoopbackIp(value)`
-- `isLoopbackIp(value)`
-- `isLoopbackHostname(value)`
 - `requestHeader(request, name = "")`
 - `secretMatches(value = "", expected = "")`
 

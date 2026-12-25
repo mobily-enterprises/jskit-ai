@@ -133,7 +133,7 @@ async function fixture(t, { diagnostics = false, onSetup } = {}) {
     setup(dependencies) { ({ realtime, events } = dependencies); return {}; }
   });
   const transport = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider, probe], inputs: {
-    "runtime.config": {}, "runtime.env": {}, "runtime.fastify": { server: http }, "runtime.logger": logger,
+    "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": { server: http }, "runtime.logger": logger,
     "auth.service": {
       realtime: { requireAuthentication: true },
       async authenticateRequest(request) {
@@ -981,7 +981,7 @@ async function hostSubscriptionFixture(t, authService = null, conversationRuntim
   const probe = defineProvider({ id: "test.host.realtime", requires: { realtime: "runtime.realtime", events: "runtime.events" },
     setup(dependencies) { ({ realtime, events } = dependencies); return {}; } });
   const transport = createCapabilityRuntime({ providers: [EventProvider, RealtimeProvider, probe], inputs: {
-    "runtime.config": {}, "runtime.env": {}, "runtime.fastify": { server: http }, "runtime.logger": logger,
+    "runtime.config": {}, "runtime.env": { APP_ENV: "test" }, "runtime.fastify": { server: http }, "runtime.logger": logger,
     ...(authService ? { "auth.service": authService } : {})
   } });
   await transport.start();

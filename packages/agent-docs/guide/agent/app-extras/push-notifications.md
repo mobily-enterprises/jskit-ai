@@ -45,10 +45,14 @@ whose build points at it.
 
 ## Sending
 
-A feature that requires `push.core` sends one notification to the people it is for:
+A feature that requires `push.core` sends one notification to the people it is for. Sending runs as background work
+([Data access: Background work](/guide/framework/data-access#background-work)), never inside one person's request: the
+request saves what happened (a new message) and answers, and the job that picks it up sends. Each request to a push
+service may take at most 10 seconds (`SEND_TIMEOUT_MS`); one that takes longer counts as failed for that device, so a
+stalled service never holds a send.
 
 ```js
-// requires: { push: "push.core" }
+// requires: { push: "push.core" }; called from the feature's background job, never from a request
 await push.send({
   userIds: recipients,
   kind: "message",          // one of config.push.kinds, which people turn on or off
@@ -76,8 +80,8 @@ It answers `{ devices, sent, gone, failed, skipped, logged }`.
 
 `push.sendEach(notifications)` sends several notifications, each to its own people with its own fields (a new
 message's unread count differs from one person to the next), in the same few statements as one send, and answers their
-outcomes summed: `sent` counts deliveries, `gone` and `failed` count devices. Work that sends to many people runs as background work
-([Data access: Background work](/guide/framework/data-access#background-work)), never inside one person's request.
+outcomes summed: `sent` counts deliveries, `gone` and `failed` count devices. It runs in background work too, as
+`push.send` does.
 
 ### Live Activities
 

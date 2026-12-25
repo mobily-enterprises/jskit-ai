@@ -1,6 +1,10 @@
 import { runAuthSignOutFlow } from "@jskit-ai/auth-core/client/signOutFlow";
 import { AUTH_PATHS } from "@jskit-ai/auth-core/shared/authPaths";
 import { signOutAppCredentials } from "@jskit-ai/http-runtime/client";
+import {
+  useWebPlacementContext,
+  resolveAllowedOriginsFromPlacementContext
+} from "@jskit-ai/shell-web/client/placement";
 import { authHttpRequest, clearAuthCsrfTokenCache } from "./authHttpClient.js";
 import { useRequiredAuthGuardRuntime } from "./inject.js";
 import { normalizeAuthReturnToPath } from "../lib/returnToPath.js";
@@ -93,22 +97,38 @@ function noReturnToPath() {
   return "";
 }
 
+/** @returns {string[]} */
+function noAllowedOrigins() {
+  return [];
+}
+
 /**
  * The sign-out a button runs: it signs out, then goes to sign-in with the page to come back to. One that fails (a
- * sign-out step, the request, or a session that still holds) rejects with the reason and goes nowhere.
+ * sign-out step, the request, or a session that still holds) rejects with the reason and goes nowhere. The page to
+ * come back to is a path on this origin or an absolute URL on an origin `resolveAllowedOrigins` returns; any other is
+ * dropped.
  * @param {{
  *   currentSurface?: import("vue").Ref<string>,
  *   goToEntry: (target: { resolvedRoute: string }) => unknown,
  *   authGuardRuntime: import("../types.js").AuthGuardRuntime,
  *   returnTo?: string,
- *   resolveReturnToPath?: () => string
+ *   resolveReturnToPath?: () => string,
+ *   resolveAllowedOrigins?: () => string[]
  * }} options
  */
-function createSignOutAction({ currentSurface, goToEntry, authGuardRuntime, returnTo = "", resolveReturnToPath = noReturnToPath }) {
+function createSignOutAction({
+  currentSurface,
+  goToEntry,
+  authGuardRuntime,
+  returnTo = "",
+  resolveReturnToPath = noReturnToPath,
+  resolveAllowedOrigins = noAllowedOrigins
+}) {
   return async function signOut() {
-    const resolvedByCallback = normalizeAuthReturnToPath(resolveReturnToPath(), "");
-    const resolvedByOption = normalizeAuthReturnToPath(returnTo, "");
-    const resolvedByCurrentSurface = normalizeAuthReturnToPath(currentSurface?.value, "");
+    const allowedOrigins = resolveAllowedOrigins();
+    const resolvedByCallback = normalizeAuthReturnToPath(resolveReturnToPath(), "", { allowedOrigins });
+    const resolvedByOption = normalizeAuthReturnToPath(returnTo, "", { allowedOrigins });
+    const resolvedByCurrentSurface = normalizeAuthReturnToPath(currentSurface?.value, "", { allowedOrigins });
     const resolvedReturnToPath = resolvedByCallback || resolvedByOption || resolvedByCurrentSurface || "/";
     const redirectParams = new URLSearchParams({
       returnTo: resolvedReturnToPath
@@ -123,6 +143,8 @@ function createSignOutAction({ currentSurface, goToEntry, authGuardRuntime, retu
 }
 
 /**
+ * `createSignOutAction` for a component: an absolute returnTo is kept on this page's origin or any surface's origin,
+ * as the sign-out and sign-in pages keep it.
  * @param {{
  *   currentSurface?: import("vue").Ref<string>,
  *   goToEntry: (target: { resolvedRoute: string }) => unknown,
@@ -132,13 +154,15 @@ function createSignOutAction({ currentSurface, goToEntry, authGuardRuntime, retu
  * }} options
  */
 function useSignOut({ currentSurface, goToEntry, authGuardRuntime = useRequiredAuthGuardRuntime(), returnTo, resolveReturnToPath }) {
+  const { context: placementContext } = useWebPlacementContext();
   return {
     signOut: createSignOutAction({
       currentSurface,
       goToEntry,
       authGuardRuntime,
       returnTo,
-      resolveReturnToPath
+      resolveReturnToPath,
+      resolveAllowedOrigins: () => resolveAllowedOriginsFromPlacementContext(placementContext.value)
     })
   };
 }

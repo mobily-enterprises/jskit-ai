@@ -1,6 +1,7 @@
 import { jsonApiResultValue } from "@jskit-ai/http-runtime/shared";
 import { createEntityChangedActionEvent } from "@jskit-ai/kernel/server/actions";
 import { resolveActorId } from "@jskit-ai/kernel/server/actions/actionContributorHelpers";
+import { normalizeRecordId, normalizeText } from "@jskit-ai/kernel/shared/support/normalize";
 import { resolveWorkspace } from "../../support/resolveWorkspace.js";
 
 function actorId({ context }) {
@@ -20,14 +21,27 @@ function workspaceSlugPayload(execution = {}) {
 }
 
 /**
+ * The workspace an event's scope names (`workspace` or `workspace_user`), or null for a user scope or none.
+ * @param {object | null | undefined} scope
+ */
+function eventScopeWorkspaceId(scope) {
+  const kind = normalizeText(scope?.kind).toLowerCase();
+  if (kind === "workspace") return normalizeRecordId(scope.id, { fallback: null });
+  if (kind === "workspace_user") return normalizeRecordId(scope.workspaceId || scope.id, { fallback: null });
+  return null;
+}
+
+/**
  * The audience of an invite's bootstrap change: the event's scope and the
  * user the invite's email belongs to, when one has signed up.
  * @param {Pick<import("../../types.js").WorkspaceMembersService, "inviteRecipientUserIds">} dependencies
  */
 function createInviteRecipientBootstrapAudience({ inviteRecipientUserIds }) {
-  /** @param {{ event: { entityId?: unknown }, options: { context?: object } }} input */
+  /** @param {{ event: { entityId?: unknown, scope?: object | null }, options: { context?: object } }} input */
   function audienceUsers({ event, options }) {
-    return inviteRecipientUserIds(event.entityId, options);
+    // An event scoped to a workspace reaches the recipient only of an invite to that workspace.
+    const scopeWorkspaceId = eventScopeWorkspaceId(event.scope);
+    return inviteRecipientUserIds(event.entityId, scopeWorkspaceId ? { ...options, workspaceId: scopeWorkspaceId } : options);
   }
 
   return Object.freeze({

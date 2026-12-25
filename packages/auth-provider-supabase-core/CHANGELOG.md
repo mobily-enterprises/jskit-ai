@@ -7,6 +7,11 @@
 - Dev auth ends the session (`clearSession`) of an app user who no longer exists, instead of authenticating them from the token's claims and issuing fresh dev tokens.
 - `changePassword` signs out the Supabase session its current-password check opens, and always checks the current password: the unused `requireCurrentPassword` option is gone.
 - Registering an email that already has an account, with email confirmation on, no longer mirrors Supabase's stand-in user (no identities, no session) into an app profile; the answer is still `requiresEmailConfirmation: true`.
+- An absolute `returnTo` on an allowed origin (`allowedReturnToOrigins`) now survives into the OTP email link and the OAuth sign-in and link redirects. Before, the redirect builders dropped it: the OTP link lost `returnTo`, and OAuth fell back to `/`. `buildOtpLoginRedirectUrl`, `buildOAuthLoginRedirectUrl` and `buildOAuthLinkRedirectUrl` accept an `allowedOrigins` option. Any other origin still gets the fallback.
+
+## 0.2.83 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.83. Those releases did not date their entries, so they are not split by version.
 
 - `getRegistrationStatus` and `inspectRegistrationConfirmation` answer `AUTH_OPERATION_UNSUPPORTED`, as registration confirmation does.
 

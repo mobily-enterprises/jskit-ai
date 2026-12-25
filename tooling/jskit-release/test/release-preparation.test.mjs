@@ -5,6 +5,17 @@ import path from "node:path";
 import { fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
 
+// How many npm calls of each kind the fixture's npm logged: a pack of a directory ("pack"), a download of a published
+// tarball ("download"), a lookup ("view"), a lockfile refresh ("install").
+function callKinds(calls) {
+  const kinds = {};
+  for (const { args } of calls) {
+    const kind = args[0] === "pack" ? (args[1].startsWith("--") ? "pack" : "download") : args[0];
+    kinds[kind] = (kinds[kind] || 0) + 1;
+  }
+  return kinds;
+}
+
 // The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
 // to the first test).
 await publicationTemplate("jskit");
@@ -48,12 +59,19 @@ test("a publishable source change propagates through all exact dependency fields
   assert.equal(JSON.parse(await readFile(exampleManifest, "utf8")).dependencies["@jskit-ai/a"], "1.0.1");
   assert.match(result.stdout, /@jskit-ai\/a@1\.0\.0 -> 1\.0\.1 \(direct content change\)/u);
   assert.match(result.stdout, /@jskit-ai\/b@1\.0\.0 -> 1\.0\.1 \(dependency update\)/u);
+  // A dependent whose pins alone changed differs from npm without a pack: the seven bumped packages cost one npm pack
+  // (the first comparison's) and one download (a's), and the prepare command runs again only once the pins settle. A
+  // preparation uploads nothing, so it packs none of the versions npm lacks.
+  assert.deepEqual(callKinds(await f.calls()), { download: 1, install: 1, pack: 1, view: 15 });
+  assert.match(result.stdout, /prepare command \d+ ms in 2 runs\./u);
   const after = await snapshotFiles(f.repo);
   const repeat = f.run(["prepare"]);
   assert.equal(repeat.status, 0, repeat.stderr);
   assert.deepEqual(await snapshotFiles(f.repo), after);
   assert.deepEqual(await fixtureVersions(f), versions);
   assert.match(repeat.stdout, /Keep unpublished: @jskit-ai\/a@1\.0\.1/u);
+  // The repeat packs the one package npm has (independent), and nothing it does not.
+  assert.equal(callKinds(await f.calls()).pack, 2);
 });
 
 test("included README and ignored built output count as changes; a sibling remains unchanged", async t => {

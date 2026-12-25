@@ -14,6 +14,7 @@ import {
   prepareTestDatabases,
   requireDisposableDatabase,
   requireTestDatabase,
+  skipUnlessDialect,
   tableNames,
   testDatabaseNames,
   testDatabaseRun,
@@ -277,6 +278,33 @@ test("a data test without a test database fails instead of skipping", () => {
       error instanceof TestDatabaseMissingError && error.message === "TEST_DB_NAME is not set; data tests never skip.");
   }
   assert.equal(requireTestDatabase({ TEST_DB_NAME: " catalogue_test " }), "catalogue_test");
+});
+
+test("skipUnlessDialect() skips a data test only on a run for another explicit DB_CLIENT, and fails one without TEST_DB_NAME", () => {
+  const run = (dialect, environment) => skipUnlessDialect(dialect, environment);
+  // Its own database's run, or a run that names none: the test runs.
+  for (const [dialect, environment] of [
+    ["pg", { DB_CLIENT: "pg", TEST_DB_NAME: "catalogue_test" }],
+    ["pg", { TEST_DB_NAME: "catalogue_test" }],
+    ["pg", { DB_CLIENT: " ", TEST_DB_NAME: "catalogue_test" }],
+    ["mysql2", { DB_CLIENT: "mysql2", TEST_DB_NAME: "catalogue_test" }],
+    ["mysql2", { TEST_DB_NAME: "catalogue_test" }]
+  ]) {
+    assert.equal(run(dialect, environment), false, JSON.stringify([dialect, environment]));
+  }
+  // Another explicit database's run, with or without TEST_DB_NAME: skipped, saying which test on which run.
+  assert.equal(run("pg", { DB_CLIENT: "mysql2", TEST_DB_NAME: "catalogue_test" }), "a PostgreSQL test, on a mysql2 run");
+  assert.equal(run("pg", { DB_CLIENT: "mysql2" }), "a PostgreSQL test, on a mysql2 run");
+  assert.equal(run("pg", { DB_CLIENT: "better-sqlite3" }), "a PostgreSQL test, on a better-sqlite3 run");
+  assert.equal(run("mysql2", { DB_CLIENT: "pg" }), "a MySQL or MariaDB test, on a pg run");
+  // A test that would run, with no test database: it fails, never skips.
+  for (const [dialect, environment] of [["pg", {}], ["pg", { DB_CLIENT: "pg" }], ["mysql2", { DB_CLIENT: "mysql2", TEST_DB_NAME: " " }]]) {
+    assert.throws(() => run(dialect, environment), (error) => error instanceof TestDatabaseMissingError,
+      JSON.stringify([dialect, environment]));
+  }
+  // A dialect it does not know is a mistake in the test, never a skip.
+  assert.throws(() => run("postgres", { DB_CLIENT: "pg", TEST_DB_NAME: "catalogue_test" }),
+    { message: "skipUnlessDialect() takes the DB_CLIENT a data test runs on, pg or mysql2, and was given postgres." });
 });
 
 test("tableNames() reads PostgreSQL's tables under each name Knex gives its client", async () => {

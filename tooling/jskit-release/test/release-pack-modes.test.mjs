@@ -85,4 +85,8 @@ test("publish refuses, uploading nothing of it, a package packed again from a ch
   assert.match(result.stdout, /@jskit-ai\/a@1\.0\.1: the release commit's packages\/a\/index\.js differs from what preparation packed/u);
   assert.match(result.stderr, /@jskit-ai\/a@1\.0\.1: package\/README\.md would be published with mode 640, not 644 or 755/u);
   assert.deepEqual((await f.calls()).filter(call => call.args[0] === "publish"), []);
+  // Three npm packs: preparation's first comparison, the tarballs it carries to the publish, and a's again from the
+  // checkout; b, bumped for its pin alone, is not packed to be compared, and the prepare command runs twice.
+  assert.equal((await f.calls()).filter(call => call.args[0] === "pack" && call.args[1].startsWith("--")).length, 3);
+  assert.match(result.stdout, /prepare command \d+ ms in 2 runs\./u);
 });

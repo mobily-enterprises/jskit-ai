@@ -20,7 +20,10 @@ function toTimeWindowMs(timeWindow) {
   if (Number.isInteger(timeWindow) && Number(timeWindow) > 0) {
     return Number(timeWindow);
   }
-  const match = TIME_WINDOW_PATTERN.exec(String(timeWindow ?? "").trim().toLowerCase());
+  if (typeof timeWindow !== "string") {
+    return 0;
+  }
+  const match = TIME_WINDOW_PATTERN.exec(timeWindow.trim().toLowerCase());
   return match ? Number(match[1]) * TIME_WINDOW_UNITS_MS[match[2]] : 0;
 }
 
@@ -31,23 +34,23 @@ function toTimeWindowMs(timeWindow) {
  * and an IPv4-mapped address as its IPv4 address (@fastify/rate-limit's own key).
  * @param {unknown} value `{ max, timeWindow }`, or nothing for a route without a limit.
  * @param {string} routeLabel
+ * @param {string} [subject] What each refusal names: the route's `rateLimit` unless a caller checking a limit of its
+ *   own (a config entry) names that instead.
  * @returns {Readonly<{ max: number, timeWindowMs: number }> | null}
  */
-function normalizeRouteRateLimit(value, routeLabel) {
+function normalizeRouteRateLimit(value, routeLabel, subject = `Route ${routeLabel} rateLimit`) {
   if (value == null) {
     return null;
   }
   if (!isRecord(value) || Object.keys(value).some((key) => !RATE_LIMIT_KEYS.includes(key))) {
-    throw new RouteDefinitionError(`Route ${routeLabel} rateLimit must be { max, timeWindow }.`);
+    throw new RouteDefinitionError(`${subject} must be { max, timeWindow }.`);
   }
   if (!Number.isInteger(value.max) || value.max < 1) {
-    throw new RouteDefinitionError(`Route ${routeLabel} rateLimit.max must be a positive integer.`);
+    throw new RouteDefinitionError(`${subject}.max must be a positive integer.`);
   }
   const timeWindowMs = toTimeWindowMs(value.timeWindow);
   if (timeWindowMs < 1) {
-    throw new RouteDefinitionError(
-      `Route ${routeLabel} rateLimit.timeWindow must be milliseconds or text such as "1 minute".`
-    );
+    throw new RouteDefinitionError(`${subject}.timeWindow must be milliseconds or text such as "1 minute".`);
   }
   return Object.freeze({
     max: value.max,

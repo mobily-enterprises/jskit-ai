@@ -48,6 +48,12 @@ the 2.2 MB snapshot. `./shared/ai` and `./server/ai` load both files and see the
 whole catalogue. When the snapshot is refreshed, keep each provider in the file
 that matches whether it is configurable.
 
+One display name differs from the extraction: Vercel's `openai/gpt-5.2-pro`
+is named "GPT 5.2 Pro", where the extraction has the truncated "GPT 5.2 ".
+When the snapshot is refreshed, keep that correction. Some providers in the
+extraction also give two models one display name; `test/sharedCatalogModels.test.js`
+lists each with its reason and fails when a refresh adds or removes one.
+
 The reviewed catalogue adds the exact `deepseek/deepseek-flash` identity for
 DeepSeek V4.1 Flash. It retains `deepseek/deepseek-v4-flash` and
 `deepseek/deepseek-v4-flash-vision-exp` for saved selections: DeepSeek still

@@ -1,12 +1,13 @@
 import { ConnectorError } from "@jskit-ai/connectors-core/server";
 import { registerClient } from "@modelcontextprotocol/sdk/client/auth.js";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 
 const mcpRegistrationFields = {
   clientName: { type: "string", required: true, minLength: 1, maxLength: 200 },
   callbackUrl: { type: "string", required: true, validator(value) {
     try {
       const url = new URL(value);
-      return (url.protocol === "https:" || url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) &&
+      return (url.protocol === "https:" || url.protocol === "http:" && isLoopbackHostname(url.hostname)) &&
         !url.username && !url.password && !url.search && !url.hash || "Use an HTTPS callback or local loopback URL, without credentials, query or fragment.";
     } catch { return "Enter the callback URL served by the assistant host."; }
   } }

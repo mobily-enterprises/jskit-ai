@@ -284,20 +284,31 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     // The staged copy packs with Git's modes, so a checkout's umask neither changes a package nor what it publishes.
     const inspection = createPublicationInspection({ directory, registry, configPath, gitModes: true });
 
-    await assertNoNewerVersions(staged, inspection);
+    // The version histories are read while the first regeneration runs (it reads no registry); a refusal of theirs
+    // comes before any failure of the prepare command.
+    const histories = assertNoNewerVersions(staged, inspection);
+    histories.catch(() => {});
 
-    // Registry reads run several at a time; packing stays one package at a time.
-    async function selectChanged(dependencyChanges, generatedChanges) {
+    // Registry reads run several at a time; packing stays one package at a time. A package whose difference from npm
+    // pinDifference() tells without a pack (only files the release rewrote changed since a pack that matched npm: its
+    // pins, or files the prepare command regenerated) is not packed. `pinsOnly` selects only those and packs nothing.
+    async function selectChanged(dependencyChanges, generatedChanges, { pinsOnly = false } = {}) {
       const pending = staged.filter(record => !selected.has(record.name));
       const metadata = await inParallel(pending, record => inspection.version(record));
       const published = pending.filter((record, index) => {
         if (metadata[index] === null) selected.set(record.name, "unpublished current version");
         return metadata[index] !== null;
       });
-      await inspection.packAll(published);
+      const pinned = [];
+      const rewritten = new Set([...dependencyChanges, ...generatedChanges]);
+      for (const record of published) pinned.push(await inspection.pinDifference(record, rewritten));
+      const packing = pinsOnly ? [] : published.filter((record, index) => !pinned[index]);
+      await inspection.packAll(packing);
       const tarballs = [];
-      for (const record of published) tarballs.push(await inspection.pack(record));
-      const compared = await inParallel(published, (record, index) => inspection.compare(record, tarballs[index]));
+      for (const record of packing) tarballs.push(await inspection.pack(record));
+      const packed = await inParallel(packing, (record, index) => inspection.compare(record, tarballs[index]));
+      const compared = published.map((record, index) => pinned[index] ? { state: "conflict", difference: pinned[index] }
+        : packing.includes(record) ? packed[packing.indexOf(record)] : { state: "skip", difference: "" });
       const changed = published.filter((record, index) => compared[index].state !== "skip");
       const next = changed.map(record => bumpPatch(current.get(record.name)));
       const occupied = await inParallel(changed, (record, index) => inspection.version(record, next[index]));
@@ -315,15 +326,29 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
       return changed.length;
     }
 
-    let changes = await prepareManifests(staged, versions, source, config);
-    // Selection only grows, and each published package can be bumped once.
-    // Regeneration (for JSKIT: catalog self-version and pattern-owner versions)
-    // runs through the repository's declared prepare command.
-    for (let pass = 0; pass <= staged.length; pass++) {
+    // The repository's declared prepare command (for JSKIT: catalog self-version and pattern-owner versions), timed.
+    const prepareCommand = { runs: 0, ms: 0 };
+    async function regenerate() {
+      const started = performance.now();
       const generated = await runPrepareCommand(source, config);
+      if (config.prepare) { prepareCommand.runs++; prepareCommand.ms += performance.now() - started; }
+      return generated;
+    }
+
+    // Selection only grows, and each published package can be bumped once. Each round regenerates, then selects the
+    // packages that now differ from npm. A bump rewrites its dependents' pins, and a pin's change alone makes a dependent
+    // differ from npm: those are bumped, without packing or regenerating, until the pins settle (the manifest files
+    // changed since the round's selection then count as dependency updates), and the next round regenerates once.
+    let changes = await prepareManifests(staged, versions, source, config);
+    for (let round = 0; round <= staged.length; round++) {
+      const generated = await regenerate().catch(async error => { await histories; throw error; });
+      if (round === 0) await histories;
       if (!await selectChanged(changes, generated)) break;
-      if (pass === staged.length) throw new Error("Selective release preparation did not converge.");
-      changes = await prepareManifests(staged, versions, source, config);
+      if (round === staged.length) throw new Error("Selective release preparation did not converge.");
+      changes = new Set();
+      do {
+        for (const file of await prepareManifests(staged, versions, source, config)) changes.add(file);
+      } while (await selectChanged(changes, new Set(), { pinsOnly: true }));
     }
     // Each package this release publishes closes its CHANGELOG.md's "## Unreleased" entries as the version it releases.
     const today = new Date().toISOString().slice(0, 10);
@@ -340,7 +365,8 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     }
     const order = topologicalPublishOrder(staged);
     const byName = new Map(staged.map(record => [record.name, record]));
-    const plan = await planPublication(order.map(name => byName.get(name)), { inspection, report });
+    // A preparation that carries no tarballs to a publish packs only what it compares with npm.
+    const plan = await planPublication(order.map(name => byName.get(name)), { inspection, report, packUnpublished: carry });
     const after = await snapshotFiles(source);
     const changedFiles = withoutIgnored(repoRoot, [...new Set([...before.keys(), ...after.keys()])]
       .filter(file => before.get(file) !== after.get(file)));
@@ -384,7 +410,8 @@ async function prepareRelease({ cwd: repoRoot, dryRun, registry, report = false,
     process.stdout.write(`${dryRun ? "Prepare dry-run complete" : apply ? "Release source prepared" : "Release source checked"}. ${(performance.now() - started).toFixed(0)} ms; ` +
       `${inspection.stats.packed} packs, ${inspection.stats.lookups} registry lookups, ${inspection.stats.downloaded} downloads; ` +
       `${inspection.stats.packReused} packs, ${inspection.stats.metadataReused} lookups, ${inspection.stats.downloadReused} downloads reused.\n`);
-    process.stdout.write(`Subprocess time: packing ${inspection.stats.packMs.toFixed(0)} ms, registry metadata ${inspection.stats.lookupMs.toFixed(0)} ms, verified downloads ${inspection.stats.downloadMs.toFixed(0)} ms.\n`);
+    process.stdout.write(`Subprocess time: packing ${inspection.stats.packMs.toFixed(0)} ms, registry metadata ${inspection.stats.lookupMs.toFixed(0)} ms, verified downloads ${inspection.stats.downloadMs.toFixed(0)} ms, ` +
+      `prepare command ${prepareCommand.ms.toFixed(0)} ms in ${prepareCommand.runs} runs.\n`);
     const result = { plan: plan.filter(entry => entry.state === "publish"), changedFiles, updateLockfile };
     if (!carry) return result;
     // Each planned tarball, with its package's directory, and the staged files it was packed from.
@@ -701,9 +728,10 @@ async function waitUntilServedAsLatest(pins, inspection, catalog, {
 // `jskit update` installs the catalog npm calls latest, so latest names a catalog only once the registry serves every
 // version it pins as that package's latest: the catalog goes up under next with the packages, and npm serves it by the
 // time a consumer pins its exact version, while latest moves to it only after that wait. A publish whose wait failed
-// left the catalog under next; a rerun, which uploads nothing, moves latest to it.
+// left the catalog under next; a rerun, which uploads nothing, moves latest to it. A catalog this publish just uploaded
+// under next is not yet latest, so only a rerun's asks npm first.
 async function moveLatestToCatalog(entry, record, inspection, npmArgs) {
-  if ((await inspection.serving(entry.name)).latest === entry.version) return;
+  if (entry.state === "skip" && (await inspection.serving(entry.name)).latest === entry.version) return;
   await waitUntilServedAsLatest(await catalogPins(record, entry), inspection, entry);
   await runNpm(["dist-tag", "add", `${entry.name}@${entry.version}`, "latest", ...npmArgs]);
 }

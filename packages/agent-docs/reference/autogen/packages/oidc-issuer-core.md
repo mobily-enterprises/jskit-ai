@@ -64,7 +64,7 @@ Exports
 Exports
 - `DEV_AUTH_SECRET_HEADER`
 - `HubConfigError`
-- `isLoopbackHostname(hostname)`
+- `isLoopbackHostname`
 - `resolveHubConfig(env = {}, { appRoot = "" } = {})`
 - `resolveHubDevAuth(env)`
 Local functions
@@ -126,7 +126,6 @@ Local functions
 - `requestLocale(texts, request)`
 - `accountView(account)`
 - `appView(row)`
-- `isLoopbackRequest(request)`
 - `createHubRouteSupport(hub)`
 - `registerInteractionRoutes(app, hub, support)`
 - `registerSignInRoutes(app, hub, support)`

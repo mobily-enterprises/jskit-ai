@@ -705,6 +705,18 @@ test("wrong callback destination and expired consent never connect an account", 
   assert.equal(requests.length, 0);
 });
 
+test("a plain-http callback is configured on any loopback address, and refused on a DNS name that only starts with 127.", async () => {
+  const { options } = setup();
+  const serviceFor = (callbackUrl) => createConnectionService({ appEnv: "test", ...options,
+    resolveReference: createEnvironmentReferenceResolver({ GOOGLE_SECRET: "never-return-this-secret", CALLBACK: callbackUrl }) });
+  for (const callbackUrl of ["http://127.0.0.2:8080/connections/callback", "http://app.localhost:8080/connections/callback"]) {
+    const start = await serviceFor(callbackUrl).beginAuthorization({ context: owner, integrationId: "calendar" });
+    assert.equal(new URL(start.authorizationUrl).searchParams.get("redirect_uri"), callbackUrl);
+  }
+  await assert.rejects(serviceFor("http://127.attacker.example:8080/connections/callback").beginAuthorization({ context: owner, integrationId: "calendar" }),
+    { code: "connector_callback_invalid" });
+});
+
 test("denied or insufficient consent never records Connected", async () => {
   const { service, requests } = setup();
   const start = await service.beginAuthorization({ context: owner, integrationId: "calendar" });

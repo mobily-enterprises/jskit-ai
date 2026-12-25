@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   collectCiContractIssues,
   collectEngineMajors,
   collectMatrixMajors,
+  repositoryTestSelection,
   workspacePackageEngines
 } from "./check-ci-contract.mjs";
 
@@ -368,4 +371,86 @@ test("CI contract verification finds every Playwright spec of this repository se
   assert.deepEqual(issues, ["assistantScroll", "messageDelivery", "transcriptTheme"].map((name) =>
     `No CI step runs browser test file "packages/assistant-core/test/${name}.browser.test.js"'s @assistant-core-browser-integration ` +
     "tests: run `npx playwright test --grep @assistant-core-browser-integration` on a step."));
+});
+
+const unselectedIssue = (file) => `Test file "${file}" is selected by no run (test:packages, test:sqlite, test:postgres or ` +
+  "test:browser), so it never runs: name it as its package's `jskit test` script takes it (`test/<name>.test.js`), " +
+  "as a Playwright spec `test/<name>.browser.test.js`, or add it to UNSELECTED_TEST_FILES in " +
+  "scripts/check-ci-contract.mjs with the reason no run takes it.";
+
+test("CI contract verification refuses a test-shaped file that no run selects, naming it", async () => {
+  const issues = await collectCiContractIssues({
+    packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
+    workflows: { "verify.yml": VALID_VERIFY_WORKFLOW },
+    pathExists: async () => true,
+    listDirectory: async (directoryPath) => (directoryPath.endsWith("packages/example/test") ? ["store.postgres.test.js"] : []),
+    browserTests: [],
+    testSelection: {
+      testFiles: ["packages/x/test/a.spec.js", "packages/x/test/a.test.js", "scripts/new.test.mjs", "scripts/tools/new.test.mjs"],
+      selectedFiles: new Set(["packages/x/test/a.test.js", "scripts/new.test.mjs"])
+    }
+  });
+  assert.deepEqual(issues, [unselectedIssue("packages/x/test/a.spec.js"), unselectedIssue("scripts/tools/new.test.mjs")]);
+});
+
+test("CI contract verification lists a repository's test-shaped files against what its runs select", async (t) => {
+  const root = mkdtempSync(path.join(os.tmpdir(), "jskit-ci-test-selection-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const files = {
+    "package.json": JSON.stringify({ name: "fixture", workspaces: ["packages/*"] }),
+    "packages/x/package.json": JSON.stringify({ name: "@fixture/x", scripts: { test: "jskit test test/*.test.js" } }),
+    "packages/x/test/a.test.js": "",
+    // A spec beside a `test/*.test.js` script: no run takes it.
+    "packages/x/test/a.spec.js": "",
+    "packages/x/test/store.postgres.test.js": "",
+    "packages/x/test/page.browser.test.js": "",
+    "packages/x/patterns/app/example/tests/e2e/shell.spec.ts": "",
+    "packages/x/patterns/app/example/tests/server/smoke.test.js": "",
+    // scripts/*.test.mjs is test:packages' scripts group; a test in a folder below it is in none.
+    "scripts/new.test.mjs": "",
+    "scripts/tools/new.test.mjs": "",
+    "tooling/node_modules/dependency/index.test.js": ""
+  };
+  for (const [file, source] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), source);
+  }
+
+  const selection = repositoryTestSelection(root);
+  assert.deepEqual(selection.testFiles, [
+    "packages/x/patterns/app/example/tests/e2e/shell.spec.ts",
+    "packages/x/patterns/app/example/tests/server/smoke.test.js",
+    "packages/x/test/a.spec.js",
+    "packages/x/test/a.test.js",
+    "packages/x/test/page.browser.test.js",
+    "packages/x/test/store.postgres.test.js",
+    "scripts/new.test.mjs",
+    "scripts/tools/new.test.mjs"
+  ]);
+  const issues = await collectCiContractIssues({
+    packageJson: { engines: { node: "^24.0.0 || ^26.0.0" }, scripts: { verify: "node verify.mjs" } },
+    workflows: { "verify.yml": VALID_VERIFY_WORKFLOW },
+    pathExists: async () => true,
+    listDirectory: async (directoryPath) => (directoryPath.endsWith("packages/example/test") ? ["store.postgres.test.js"] : []),
+    browserTests: [],
+    testSelection: selection
+  });
+  // The pattern example's Playwright spec is excused (its application runs it); its server test, which no script
+  // names here, is not.
+  assert.deepEqual(issues, [
+    unselectedIssue("packages/x/patterns/app/example/tests/server/smoke.test.js"),
+    unselectedIssue("packages/x/test/a.spec.js"),
+    unselectedIssue("scripts/tools/new.test.mjs")
+  ]);
+});
+
+test("CI contract verification finds every test-shaped file of this repository selected by some run, or excused", async () => {
+  const selection = repositoryTestSelection();
+  assert.ok(selection.testFiles.length > 1000);
+  const issues = await collectCiContractIssues({
+    packageJson: JSON.parse(readFileSync("package.json", "utf8")),
+    workflows: { "verify.yml": readFileSync(".github/workflows/verify.yml", "utf8") },
+    testSelection: selection
+  });
+  assert.deepEqual(issues, []);
 });

@@ -21,3 +21,17 @@ test("MySQL application pattern is driver-fixed and questionnaire-free", async (
   assert.match(knexfile, /client: "mysql2"/u);
   assert.doesNotMatch(`${document}\n${knexfile}`, /promptLabel|promptHint|\$\{option:/u);
 });
+
+test("MySQL application pattern's .env.example names the test database names its scripts need", async () => {
+  const environmentExample = await readFile(new URL("example/.env.example", patternUrl), "utf8");
+  const names = environmentExample
+    .split("\n")
+    .map((line) => line.split("=")[0].trim())
+    .filter(Boolean);
+
+  assert.ok(names.includes("TEST_DB_NAME"), "example/.env.example must name TEST_DB_NAME for `jskit test --databases`");
+  assert.ok(
+    names.includes("BROWSER_TEST_DB_NAME"),
+    "example/.env.example must name BROWSER_TEST_DB_NAME for tests/e2e/databases.js"
+  );
+});

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { appendFile } from "node:fs/promises";
+import path from "node:path";
 import test from "node:test";
 import { applicationMessageTurn, assistantConversationTurn, createCodexConversationStore, submittedConversationTurn }
   from "../src/server/conversation/codexConversationStore.js";
@@ -54,6 +56,18 @@ test("the Codex output writer finds its outer application turn reading the same 
   }
   assert.ok(reads[LARGE] <= 1, `Finding the outer turn read ${reads[LARGE]} turns of ${LARGE}.`);
   assert.equal(reads[LARGE], reads[SMALL], `It read ${reads[SMALL]} turns at ${SMALL} and ${reads[LARGE]} at ${LARGE}.`);
+});
+
+// The fake Codex appends each trace row while the test polls the trace (nativeReceived): a row whose line has not ended
+// is still being written, so the poll neither parses nor counts it.
+test("a native trace row the fake Codex is still writing is read only once its line ends", async t => {
+  const f = await fixture(t);
+  const trace = path.join(f.directory, "trace.jsonl");
+  const row = JSON.stringify({ method: "turn/start", params: { clientUserMessageId: "lost" } });
+  await appendFile(trace, row.slice(0, 20));
+  assert.equal(await nativeReceived(f, "turn/start", "lost"), false);
+  await appendFile(trace, `${row.slice(20)}\n`);
+  assert.equal(await nativeReceived(f, "turn/start", "lost"), true);
 });
 
 test("inspecting a lost Codex acknowledgement reads the same turns at 50 saved turns as at 5,000", async t => {

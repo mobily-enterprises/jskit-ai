@@ -35,6 +35,7 @@ Local functions
 - `requireIdPrefix(idPrefix)`
 - `requireUserId(userId, method)`
 - `storedDisabledMessage(message)`
+- `isFieldsRecord(password)`
 - `readPassword(record)`
 - `writePassword(password = {})`
 - `mapUser(record)`

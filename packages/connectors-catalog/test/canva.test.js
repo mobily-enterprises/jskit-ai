@@ -229,6 +229,13 @@ test("Canva client metadata is a portable secret-free document with an exact ide
   }
 });
 
+test("Canva client metadata takes a plain-http callback on any loopback address, and refuses a DNS name that only starts with 127.", () => {
+  for (const callbackUrl of ["http://127.0.0.2:4919/canva/callback", "http://app.localhost:4919/canva/callback", "http://[::1]:4919/canva/callback"]) {
+    assert.deepEqual(createCanvaClientMetadata({ clientId, clientName: "Client", callbackUrl }).redirect_uris, [callbackUrl]);
+  }
+  assert.throws(() => createCanvaClientMetadata({ clientId, clientName: "Client", callbackUrl: "http://127.attacker.example/canva/callback" }));
+});
+
 
 test("Canva design creation and editing preserve draft versus committed results and exact host approval", async t => {
   const { service, complete, state, requests } = await fixture(t, [...scopes, "design:content:write"]);

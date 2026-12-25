@@ -3,6 +3,11 @@
 ## Unreleased
 
 - A `useRealtimeEvent` handler or `matches` that throws synchronously is logged as `Realtime event handler failed.`, as a rejected handler already was, and the socket's other listeners for the same event still receive it. Before, the throw escaped into Socket.IO's emit, skipping the listeners after it (another component's `useRealtimeEvent` on the same event missed the payload). `realtimeEvent.test.js` proves both.
+
+## 0.2.123 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.123. Those releases did not date their entries, so they are not split by version.
+
 - **Breaking. Security.** A WebSocket upgrade that no listener takes is refused at once, unless the application declared its path. Before, while the application had an `upgrade` listener of its own, every upgrade no listener took, to `/` or the bare `/socket.io` among them, was held open 30 seconds before its 404, so anyone could hold connections open with upgrades nobody serves (a DAST scan found it). The application now lists the paths its own listeners serve in `config.realtime.upgradePaths` (`createSocketIoServer({ upgradePaths })`), such as `["/vnc"]`, each covering itself and what lies under it; only an upgrade to one of them waits `destroyUpgradeTimeout` (30 seconds) for its listener, and the bare `/socket.io` is refused at once. A server with `upgrade` listeners of the application's own and no `upgradePaths` fails as it starts listening, with an error naming the setting; `@fastify/websocket`'s listener needs none. `serverRuntime.test.js` proves each.
 - Engine.IO's answers (`/socket.io/`: the 400 a long-polling request gets, and the 101 of an upgrade) carry the application's security headers, as every other answer does: in staging and production HSTS, the Content-Security-Policy's `frame-ancestors`, and `X-Frame-Options` and `Permissions-Policy` when the app sets them, beside nosniff and no-store. They answer on the HTTP server itself, outside Fastify's hooks, and had only nosniff and Cache-Control (OWASP ZAP rule 10035 flagged the missing HSTS on a staging app). `createSocketIoServer({ securityHeaders })` takes them; `RealtimeProvider` passes the kernel's. `serverRuntime.test.js` checks both answers in production.
 

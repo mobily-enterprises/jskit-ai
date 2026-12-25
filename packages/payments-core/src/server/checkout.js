@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { APP_ENVIRONMENTS } from "@jskit-ai/kernel/shared/support/appEnvironment";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 import { PaymentError, fingerprint } from "./errors.js";
 import { SETTLED_TOP_UP, checkTopUpAmount, composedTopUps, nextTopUpStatus, topUpReturnUrl, topUpView } from "./topUps.js";
 
@@ -40,7 +41,7 @@ function createPaymentCheckoutService({ adapter, store, payments, merchantScope,
   if (typeof authorize !== "function") throw new TypeError("Supply the application's billable-subject authorization function.");
   if (!APP_ENVIRONMENTS.includes(appEnv)) throw new TypeError("Supply appEnv, the application's APP_ENV: appEnvironment(env).");
   const target = new URL(returnUrl);
-  if ((target.protocol !== "https:" && !(target.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname))) || target.username || target.password || target.hash) {
+  if ((target.protocol !== "https:" && !(target.protocol === "http:" && isLoopbackHostname(target.hostname))) || target.username || target.password || target.hash) {
     throw new TypeError("Configure an HTTPS application return/checkout URL (HTTP is allowed only for local development).");
   }
   const merchant = structuredClone(merchantScope);

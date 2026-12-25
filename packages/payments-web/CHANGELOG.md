@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.64 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.64. Those releases did not date their entries, so they are not split by version.
+
 - `PaymentTopUp` (`./client/components/PaymentTopUp`): choose a top-up amount within the offer's limits (emitted in the currency's smallest unit), then each state of the top-up: waiting for the payment tab on a framed page (checking again when the page regains focus), a blocked tab, an unfinished payment on the return page, processing, paid, failed and expired. New messages `jskit.payments.topUp.*` (22).
 - `openPaymentPage(url, page?)` (`./client/openPaymentPage`): goes to a Checkout URL in this tab, or, on a framed page (a Preview pane), opens it with `window.open(url, "_blank")` and cuts the new tab's opener itself, answering `"redirected"`, `"opened"` or `"blocked"`.
 

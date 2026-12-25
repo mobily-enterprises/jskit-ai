@@ -13,7 +13,7 @@ import { ownMysqlDatabase } from "./support/mysqlDatabase.js";
 // json-rest-api's scoped-reads guide says, so the lockWhere case below asserts MariaDB's holding set and skips, naming
 // why, on a MySQL server (CI's mysql2 runs use MariaDB 11.4). Workspace 1 and workspace 2 each have 1,200 records with
 // revisions 1 to 4 and a current one (10 for an even record, 11 for an odd one), and 1,200 tasks, each naming a stage
-// of its own.
+// of its own; each test makes only the tables it locks.
 
 const RECORDS = 1200;
 const WORKSPACE = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "1" }) }) });
@@ -52,61 +52,72 @@ const taskResource = defineTableResource({
   }
 });
 
-async function database(t, suffix) {
-  const knex = await ownMysqlDatabase(t, suffix);
-  await knex.schema.createTable("revisions", (table) => {
-    table.increments("id");
-    table.integer("workspace_id").nullable();
-    table.integer("record_id").notNullable();
-    table.integer("number").notNullable();
-    table.string("name").notNullable();
-    table.unique(["workspace_id", "record_id", "number"], { indexName: "revisions_current" });
-  });
-  await knex.schema.createTable("stages", (table) => {
-    table.increments("id");
-    table.integer("workspace_id").nullable().index();
-    table.string("name").notNullable();
-  });
-  await knex.schema.createTable("tasks", (table) => {
-    table.increments("id");
-    table.integer("workspace_id").nullable().index();
-    table.integer("stage_id").nullable();
-    table.string("name").notNullable();
-  });
-  const insert = async (tableName, rows) => {
-    for (let start = 0; start < rows.length; start += 500) {
-      await knex(tableName).insert(rows.slice(start, start + 500));
-    }
-  };
-  const revisions = [];
-  const stages = [];
-  for (let record = 1; record <= RECORDS; record++) {
-    for (const workspace of [1, 2]) {
-      for (const number of [1, 2, 3, 4, currentOf(record)]) {
-        revisions.push({ workspace_id: workspace, record_id: record, number, name: `R${record}.${number}` });
+// The test's own database with the tables `owned` names ("revisions", or "stages" and "tasks") and their rows, inserted
+// in one transaction: a commit per statement made filling them the slowest part of each test on a loaded server.
+async function database(t, owned) {
+  const knex = await ownMysqlDatabase(t);
+  const rows = {};
+  if (owned === "revisions") {
+    await knex.schema.createTable("revisions", (table) => {
+      table.increments("id");
+      table.integer("workspace_id").nullable();
+      table.integer("record_id").notNullable();
+      table.integer("number").notNullable();
+      table.string("name").notNullable();
+      table.unique(["workspace_id", "record_id", "number"], { indexName: "revisions_current" });
+    });
+    rows.revisions = [];
+    for (let record = 1; record <= RECORDS; record++) {
+      for (const workspace of [1, 2]) {
+        for (const number of [1, 2, 3, 4, currentOf(record)]) {
+          rows.revisions.push({ workspace_id: workspace, record_id: record, number, name: `R${record}.${number}` });
+        }
       }
-      stages.push({ workspace_id: workspace, name: `S${record}` });
+    }
+  } else {
+    await knex.schema.createTable("stages", (table) => {
+      table.increments("id");
+      table.integer("workspace_id").nullable().index();
+      table.string("name").notNullable();
+    });
+    await knex.schema.createTable("tasks", (table) => {
+      table.increments("id");
+      table.integer("workspace_id").nullable().index();
+      table.integer("stage_id").nullable();
+      table.string("name").notNullable();
+    });
+    rows.stages = [];
+    for (let record = 1; record <= RECORDS; record++) {
+      for (const workspace of [1, 2]) rows.stages.push({ workspace_id: workspace, name: `S${record}` });
     }
   }
-  await insert("revisions", revisions);
-  await insert("stages", stages);
-  await knex.raw("INSERT INTO tasks (workspace_id, stage_id, name) SELECT workspace_id, id, concat('T', name) FROM stages ORDER BY id");
-  await knex.raw("ANALYZE TABLE revisions, stages, tasks");
+  await knex.transaction(async (trx) => {
+    for (const [tableName, tableRows] of Object.entries(rows)) {
+      for (let start = 0; start < tableRows.length; start += 500) {
+        await trx(tableName).insert(tableRows.slice(start, start + 500));
+      }
+    }
+    if (rows.stages) {
+      await trx.raw("INSERT INTO tasks (workspace_id, stage_id, name) SELECT workspace_id, id, concat('T', name) FROM stages ORDER BY id");
+    }
+  });
+  await knex.raw(`ANALYZE TABLE ${rows.stages ? "stages, tasks" : "revisions"}`);
   const runtime = await createTestResourceRuntime({ knex });
-  const handles = await runtime.own("history.feature", [revisionResource, stageResource, taskResource]);
+  const handles = await runtime.own("history.feature", rows.stages ? [stageResource, taskResource] : [revisionResource]);
   const idOf = async (tableName, where) => String((await knex(tableName).where(where).first("id")).id);
   return { knex, ...handles, idOf };
 }
 
 /**
  * Whether another transaction can delete the row (a delete takes every index entry of it, as a lock read through a
- * secondary index holds the entry) without waiting. It never commits.
+ * secondary index holds the entry) without waiting. It never commits. MariaDB answers a held row at once (a lock wait
+ * timeout of 0); MySQL, whose least is 1 s, takes the 0 as 1 and waits that second.
  */
 async function free(knex, tableName, id) {
   const rolledBack = new Error("rolled back");
   try {
     await knex.transaction(async (probe) => {
-      await probe.raw("SET SESSION innodb_lock_wait_timeout = 1");
+      await probe.raw("SET SESSION innodb_lock_wait_timeout = 0");
       await probe(tableName).where({ id }).delete();
       throw rolledBack;
     });
@@ -125,7 +136,7 @@ async function free(knex, tableName, id) {
 // 1,000 records' current revisions; and 1,200 records' revisions numbered 10, the even records' current ones, as
 // lockWhere locks 1,000 rows at most.
 test("lockWhere of 1,000 and 1,200 records' current revisions, the records given as numbers, holds those revisions alone", async (t) => {
-  const { knex, revisions, idOf } = await database(t, "da_ll_where");
+  const { knex, revisions, idOf } = await database(t, "revisions");
   const [[{ version }]] = await knex.raw("SELECT VERSION() AS version");
   if (!/mariadb/iu.test(String(version))) {
     t.skip(`MySQL ${version} reads a list this long through its whole primary key and holds every row; the holding set asserted here is MariaDB's`);
@@ -156,7 +167,7 @@ test("lockWhere of 1,000 and 1,200 records' current revisions, the records given
 });
 
 test("a lock of 1,000 tasks with their stages reads the tasks' links through the primary key, holding those tasks and stages alone", async (t) => {
-  const { knex, tasks, idOf } = await database(t, "da_ll_include");
+  const { knex, tasks, idOf } = await database(t, "tasks");
   const ids = (await knex("tasks").where({ workspace_id: 1 }).orderBy("id").limit(1000).pluck("id")).map(String);
   const rows = {
     task: ids[3],

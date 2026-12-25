@@ -79,14 +79,18 @@ function createRepository({ workspaceInvites, workspaces }) {
     }
   }
 
-  // An invite in any status, or null.
-  async function findById(inviteId, options = {}) {
+  // An invite in any status, or null; with options.workspaceId, only an invite to that workspace.
+  async function findById(inviteId, { workspaceId, ...options } = {}) {
     const id = normalizeRecordId(inviteId, { fallback: null });
     if (!id) {
       return null;
     }
 
-    const rows = await queryInvites({ id }, options);
+    const workspace = workspaceId === undefined ? undefined : normalizeRecordId(workspaceId, { fallback: null });
+    if (workspace === null) {
+      return null;
+    }
+    const rows = await queryInvites(workspace ? { id, workspace } : { id }, options);
     return normalizeInviteRecord(rows[0] || null);
   }
 

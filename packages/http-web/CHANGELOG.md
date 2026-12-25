@@ -10,6 +10,11 @@
 - The default load, not-found and delete failure texts of `useList`, `useView`, `useAddEdit`, `useListCore`, `usePagedCollection`, `useCrudListScreen`, `useCrudViewScreen`, `useCrudListParentTitle` and `useCrudDeleteAction` are message keys rendered when shown, so they follow a language switch made after setup. They were rendered once at setup and stayed in that language. `useViewCore` renders a `notFoundMessage` key the same way.
 - A bulk action with `confirmLabel` runs only after the person confirms it: `useCrudListBulkActions().execute()` holds it in `pendingConfirmation` until `confirmPending()` (or `cancelPending()`), and `CrudListBulkActionSurface` shows a Material 3 dialog with the action's label, "This applies to the {count} selected records." (`jskit.http.crud.bulk.confirmDescription`), Cancel and a button labelled `confirmLabel`. `confirmLabel` was declared but ignored, so one click ran the action over every selected record.
 - `CrudViewScreen` offers Edit only for a record it read: not after a 403 or a failed load, where the edit page's read fails the same way. It hid Edit only for a record not found.
+
+## 0.2.132 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.132. Those releases did not date their entries, so they are not split by version.
+
 - `useAccess` also awaits placement permissions (`awaitingPlacementPermissions` true, `permissions` empty, `permissionsUnavailableError` set) while the placement context says `permissionsPending: true`: the permissions it holds are another page's. workspaces-web says so on a workspace page whose bootstrap has not answered while the context holds an account page's or another workspace's permissions, which `useAccess` read as that workspace's (#517).
 - `signedUrls(paths, { ttl })` signs many server paths in one request per 100 (`POST /api/session/links`) and answers a `Map` of each path's link.
 - `useUnsavedEdits` registers its form with `@jskit-ai/kernel/client`'s `registerUnsavedEdits` while its scope lives, so `pageHasUnsavedEdits()` is true while any form on the page holds unsaved edits.

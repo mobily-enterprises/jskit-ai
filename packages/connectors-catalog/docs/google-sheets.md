@@ -37,8 +37,8 @@ connection service/file store; the app authenticates each subject and owns its
 callback, consent, grants and authorization policy. For a shared connection the
 app administrator authorizes once; per-user connections require individual consent.
 Use `beginAuthorization` with `verificationInput: {}` for create-first, then
-`completeAuthorization`. [Connection composition](../patterns/api-key-connection/PATTERN.md)
-shows configuration/storage; substitute OAuth plus registrationRef for API-key auth.
+`completeAuthorization`. The [OAuth connection pattern](../patterns/oauth-connection/PATTERN.md)
+shows configuration, storage and the registrationRef.
 
 | Operation | Input and effect |
 | --- | --- |

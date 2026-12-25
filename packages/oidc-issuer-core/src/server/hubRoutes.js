@@ -1,3 +1,4 @@
+import { isLoopbackAddress } from "@jskit-ai/kernel/shared/support/loopback";
 import { AccountError, assertAcceptablePassword, isEmail, normalizeEmail } from "./accounts.js";
 import { DEV_AUTH_SECRET_HEADER } from "./config.js";
 import { constantEquals, randomToken } from "./crypto.js";
@@ -37,11 +38,6 @@ function appView(row) {
     approvedAt: row.approved_at,
     lastUsedAt: row.last_used_at
   };
-}
-
-function isLoopbackRequest(request) {
-  const ip = String(request.socket?.remoteAddress || "").replace(/^::ffff:/u, "");
-  return ip === "::1" || ip.startsWith("127.");
 }
 
 /** @typedef {ReturnType<typeof createHubRouteSupport>} HubRouteSupport */
@@ -676,7 +672,7 @@ function registerDevelopmentRoutes(app, hub, support) {
 
   app.post("/hub/api/dev/login-as", async (request, reply) => {
     const { enabled, secret } = hub.devAuth;
-    if (config.isStagingOrProduction || !enabled || !secret || !isLoopbackRequest(request)) {
+    if (config.isStagingOrProduction || !enabled || !secret || !isLoopbackAddress(request.socket?.remoteAddress)) {
       throw new HubError(404, "not_found", "Not found.");
     }
     if (!constantEquals(request.headers[DEV_AUTH_SECRET_HEADER], secret)) {

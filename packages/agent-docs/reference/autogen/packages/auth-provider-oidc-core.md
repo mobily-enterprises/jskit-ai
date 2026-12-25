@@ -22,7 +22,7 @@ Exports
 
 ### `src/server/lib/config.js`
 Exports
-- `isLoopbackHostname(hostname)`
+- `isLoopbackHostname`
 - `resolveOidcConfig({ env = {}, appRoot = process.cwd() } = {})`
 Local functions
 - `text(value)`

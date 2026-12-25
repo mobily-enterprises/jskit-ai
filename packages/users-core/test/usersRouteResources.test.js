@@ -8,7 +8,29 @@ import { resolveSchemaTransportSchemaDefinition } from "@jskit-ai/kernel/shared/
 import { userProfileContract, userProfileCrud } from "../src/shared/resources/userProfileResource.js";
 import { userSettingsContract, userSettingsCrud } from "../src/shared/resources/userSettingsResource.js";
 
-function assertContractShape(contract, label) {
+const USER_SETTINGS_BODY_FIELDS = [
+  "theme",
+  "locale",
+  "timeZone",
+  "dateFormat",
+  "numberFormat",
+  "currencyCode",
+  "avatarSize",
+  "productUpdates",
+  "accountActivity",
+  "securityAlerts"
+];
+
+// Each contract's required fields, as deriveResourceRequiredMetadata reads them from its create, replace and patch
+// bodies: a patch requires none, and a contract with no create or replace operation requires nothing for it.
+const EXPECTED_REQUIRED_METADATA = {
+  userProfile: { create: [], replace: [], patch: [] },
+  userSettings: { create: [], replace: [], patch: [] },
+  userProfileCrud: { create: ["displayName"], replace: ["displayName"], patch: [] },
+  userSettingsCrud: { create: USER_SETTINGS_BODY_FIELDS, replace: USER_SETTINGS_BODY_FIELDS, patch: [] }
+};
+
+function assertContractShape(contract, label, expectedRequiredMetadata) {
   assert.ok(contract, `${label} contract must exist.`);
   assert.equal(typeof contract, "object", `${label} contract must be an object.`);
   assert.equal(typeof contract.namespace, "string", `.namespace must be a string.`);
@@ -37,10 +59,11 @@ function assertContractShape(contract, label) {
     }
   }
 
-  const requiredMetadata = deriveResourceRequiredMetadata(contract);
-  assert.ok(Array.isArray(requiredMetadata.create), `${label}.derivedRequired.create must be an array.`);
-  assert.ok(Array.isArray(requiredMetadata.replace), `${label}.derivedRequired.replace must be an array.`);
-  assert.ok(Array.isArray(requiredMetadata.patch), `${label}.derivedRequired.patch must be an array.`);
+  assert.deepEqual(
+    { ...deriveResourceRequiredMetadata(contract) },
+    expectedRequiredMetadata,
+    `${label} must require exactly its expected create, replace and patch fields.`
+  );
 }
 
 test("account API contracts expose canonical validators for the operations they serve", () => {
@@ -50,7 +73,7 @@ test("account API contracts expose canonical validators for the operations they 
   };
 
   for (const [label, contract] of Object.entries(contractsByLabel)) {
-    assertContractShape(contract, label);
+    assertContractShape(contract, label, EXPECTED_REQUIRED_METADATA[label]);
   }
   assert.deepEqual(Object.keys(userProfileContract.operations), ["patch", "avatarUpload", "avatarDelete"]);
   assert.deepEqual(Object.keys(userSettingsContract.operations), [
@@ -73,7 +96,7 @@ test("account CRUD contracts keep their create, replace and patch bodies and the
   };
 
   for (const [label, contract] of Object.entries(contractsByLabel)) {
-    assertContractShape(contract, label);
+    assertContractShape(contract, label, EXPECTED_REQUIRED_METADATA[`${label}Crud`]);
     assert.deepEqual(Object.keys(contract.operations), ["view", "list", "create", "replace", "patch"]);
     assert.equal(contract.operations.view.method, "GET");
     assert.equal(contract.operations.list.method, "GET");
@@ -86,18 +109,7 @@ test("account CRUD contracts keep their create, replace and patch bodies and the
     assert.deepEqual(contract.operations.list.realtime.events, [`${label.toLowerCase()}.record.changed`]);
   }
   assert.deepEqual(Object.keys(userProfileCrud.operations.patch.body.schema.getFieldDefinitions()), ["displayName"]);
-  assert.deepEqual(Object.keys(userSettingsCrud.operations.patch.body.schema.getFieldDefinitions()), [
-    "theme",
-    "locale",
-    "timeZone",
-    "dateFormat",
-    "numberFormat",
-    "currencyCode",
-    "avatarSize",
-    "productUpdates",
-    "accountActivity",
-    "securityAlerts"
-  ]);
+  assert.deepEqual(Object.keys(userSettingsCrud.operations.patch.body.schema.getFieldDefinitions()), USER_SETTINGS_BODY_FIELDS);
   assert.equal(userSettingsCrud.operations.view.output.schema, userSettingsContract.operations.view.output.schema);
   assert.equal(userProfileCrud.operations.patch.body.schema, userProfileContract.operations.patch.body.schema);
 });

@@ -9,6 +9,12 @@
 - Apple reconciliation counts a purchase in the period it was made and a refund in the period it was refunded, as Apple's financial report does: a November sale refunded in December matches November's report and December's negative quantity. It reads two grouped counts and marks the matched products' rows with `patchWhere`, instead of reading every row of the period into the request. Run `npm run db:migrate` for the new `idx_store_purchase_ledger_refunds` index (`store_purchases_ledger_refunds.cjs`).
 - **Breaking:** `matchApple(totals, units)` (`@jskit-ai/store-purchases-core/server/reconcile`) takes the period's net units per store product, `[{ storeProductId, units }]`, and answers `{ matched, differences }`; passing ledger rows, as before, throws a `TypeError` naming the new argument.
 - `docs/reconciliation.md` says to download Apple's single all-countries-or-regions financial report: matching compares it with the ledger's purchases of every storefront.
+- `docs/reconciliation.md` says `--server` must be https, plain http only to localhost, 127.0.0.1 or [::1].
+
+## 0.1.52 - 2026-12-23
+
+Entries of the releases up to 0.1.52. Those releases did not date their entries, so they are not split by version.
+
 - **Security.** A forged or malformed App Store transaction or notification is refused instead of failing as a server error. Apple's library's `VerificationException` escaped `confirmAppleTransaction` and `receiveAppleNotification`, so anyone posting a forged notification got `500 internal_server_error` and showed up as a server fault in logs and alerts. A presented transaction that does not verify is now `400` with `storePurchases.purchase.unverified`, and a notification `401` with `storePurchases.notification.unverified`, as Google's unverified notifications already were. A check that could not run (Apple's revocation service unreachable, `RETRYABLE_VERIFICATION_FAILURE`) and the App Store Server API's own answer stay server faults. `appleVerify.test.js` proves both refusals.
 - Code that takes a clock (`now`, `clock`) reads `Date.now()` at each call by default instead of keeping the function it found when it was made, so node:test's mock timers, which replace `Date` later, reach objects made before the mock.
 - `@jskit-ai/payments-core` is an optional peer: an app that provides `store-purchases.billing` with its own money no longer gets payments-core installed, nor its migrations and providers. An app that grants into payments-core installs it itself.

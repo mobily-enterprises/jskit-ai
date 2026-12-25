@@ -18,11 +18,6 @@ import { userSettingsTableResource } from "../../src/shared/resources/userSettin
 // test keeps to its own users.
 const MIGRATIONS = [usersInitial, usersEmailVerified, usersUsername, usersUpdatedAt];
 
-// A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
-const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
-  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
-  : false;
-
 /**
  * users.profiles, users.settings and the projector on `knex`'s users tables, owned as UsersIdentityProvider owns
  * them; `rowPolicy` narrows the users table as an owner's row policy would.
@@ -106,7 +101,7 @@ function usersDatabase(suffix) {
 
 /**
  * The file's PostgreSQL schema in TEST_DB_NAME, used as usersDatabase() is. Its tests skip with
- * POSTGRES_ELSEWHERE on a run for another database.
+ * skipUnlessDialect("pg") on a run for another database.
  * @param {string} suffix A short name unique to the test file: the schema is named after TEST_DB_NAME, this suffix
  *   and the process id.
  */
@@ -114,4 +109,4 @@ function postgresUsersDatabase(suffix) {
   return fileDatabase(openPostgresSchema, suffix);
 }
 
-export { POSTGRES_ELSEWHERE, postgresUsersDatabase, usersDatabase };
+export { postgresUsersDatabase, usersDatabase };

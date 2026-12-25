@@ -381,7 +381,7 @@ test("BigQuery preserves exact SQL and typed nested results and does not replay 
     await assert.rejects(service.invoke({ ...input, operation: "jobs.getQueryResults", input: { jobId: "job_1" } }), { code: "connector_response_invalid" });
     state.response = old;
   }
-  for (const [status, code] of [[400, "connector_provider_failed"], [403, "connector_permission_denied"], [404, "connector_provider_failed"], [429, "connector_rate_limited"], [503, "connector_provider_failed"]]) {
+  for (const [status, code] of [[400, "connector_provider_failed"], [403, "connector_permission_denied"], [404, "connector_resource_not_found"], [429, "connector_rate_limited"], [503, "connector_provider_failed"]]) {
     state.status = status; state.response = { error: { message: "test-access-token private query" } };
     const count = requests.length;
     await assert.rejects(service.invoke({ ...input, operation: "jobs.cancel", input: { jobId: "job_1", location: "EU" } }), (error) => {

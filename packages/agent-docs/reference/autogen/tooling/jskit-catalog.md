@@ -733,6 +733,8 @@ Local functions
 - `timedWaits(line)`
 - `checkFixedWaits(file, text, report)`
 - `checkDatabaseNames(file, lines, { configFile }, report)`
+- `optionValue(line, at)`
+- `checkDataTestSkips(file, text, report)`
 - `lineOf(contents, needle, after = "")`
 - `jskitTestFiles(script)`
 - `selectsDefaultFiles(directory, files, defaults)`

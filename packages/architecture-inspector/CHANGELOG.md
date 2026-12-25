@@ -6,3 +6,8 @@
 - The call cache names cached calls by their index in the file's call order rather than their start offset, so calls that start together (`make().execute(first)`) keep their own call sites in a reused file. The cache schema is `jskit.architecture-calls-cache.v4`; an earlier cache means one cold run.
 - A `useCommand` whose `buildCommandOptions` returns a `method` that is not a literal matches any method, as the built method overrides `writeMethod` and POST at runtime, instead of being matched as POST.
 - `--api-base-path` (library option `apiBasePath`) no longer prefixes a `router.register` path built from `resolveScopedApiBasePath`, which already carries the API base path.
+- Node 22 is no longer supported: `engines.node` is now `^24.0.0 || ^26.0.0`, the Node versions the verify workflow runs.
+
+## 0.1.62 - 2026-12-23
+
+No entries were recorded for the releases up to 0.1.62.

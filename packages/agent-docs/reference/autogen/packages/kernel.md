@@ -99,6 +99,8 @@ Exports
 - `isRecord`
 - `pickOwnProperties`
 - `formatDateTime`
+- `isLoopbackAddress`
+- `isLoopbackHostname`
 - `appendQueryString`
 - `splitPathQueryAndHash`
 - `normalizePermissionList`
@@ -127,6 +129,13 @@ Exports
 Exports
 - `subscribeListener(listeners, listener)`
 - `createListenerSubscription(listeners)`
+
+### `shared/support/loopback.js`
+Exports
+- `isLoopbackAddress(address)`
+- `isLoopbackHostname(hostname)`
+Local functions
+- `bareHost(value)`
 
 ### `shared/support/mobileConfig.js`
 Exports
@@ -869,6 +878,8 @@ Exports
 - `createCachedResponseSerializerFactory`
 - `createActionRouteScope`
 - `createProcessRateLimits`
+- `normalizeRouteRateLimit`
+- `rateLimitRouteConfig`
 - `registerRedirectHosts`
 - `registerSecurityHeaders`
 - `resolveSecurityHeaders`
@@ -909,7 +920,7 @@ Local functions
 
 ### `server/http/lib/routeRateLimits.js`
 Exports
-- `normalizeRouteRateLimit(value, routeLabel)`
+- `normalizeRouteRateLimit(value, routeLabel, subject = `Route ${routeLabel} rateLimit`)`
 - `rateLimitRouteConfig(rateLimit)`
 - `registerRouteRateLimiter(fastify, routes, { rateLimits, sharedAddress })`
 Local functions
@@ -1334,3 +1345,11 @@ Local functions
 - `fileStamp(filePath)`
 - `stampsOf(filePaths)`
 - `walkInstalledPackages(normalizedAppRoot)`
+
+### test-support
+
+### `test-support/routeManifest.js`
+Exports
+- `assertRoutesMatchManifest(packageJson, registered)`
+- `createRouteRecorder()`
+- `recordFeatureRoutes(t, { providers, inputs = {} })`

@@ -4597,8 +4597,9 @@ Supply the already-configured shared isolation owner once as
 `conversationPreparation.isolation`; the run owner uses that same instance for
 compatibility checks and scoped create/resume/turn execution. The execution
 projection does not return another isolation reference. These preparation
-functions supply policy and application effects, not alternate native algorithms. The optional `helperThreads` ledger is described below and
-is not required for ordinary conversations or stable-account checks.
+functions supply policy and application effects, not alternate native algorithms. The `helperThreads` ledger is described below. It is
+required whenever the run owner is given `providerSessions` (the run owner
+refuses to start without it), and otherwise optional.
 
 For a bound Codex conversation, the application's existing `prepareInput`
 projects its final authorized actor into `actorContext`. The driver passes that
@@ -4650,8 +4651,8 @@ Legacy detached host operations use that same owner's `acquireDetachedThread`,
 `detachedThreadId` and `dispatchDetachedTurn`. The ID projection accepts the
 original native response shapes and requested-thread fallback after either
 ordinary acquisition or retained Helper preparation. Applications retain
-account/profile policy, bounds and result policy around those operations. The run owner's optional
-`helperThreads` facility owns durable native-thread identity, mutation/start and
+account/profile policy, bounds and result policy around those operations. The run owner's
+`helperThreads` facility (required with `providerSessions`) owns durable native-thread identity, mutation/start and
 cleanup coordination, provider retirement, queued restart restoration and
 isolated Helper inventory. Restoration revalidates the same ledger revision and
 native identity before attachment; failed retirement retains retryable records.

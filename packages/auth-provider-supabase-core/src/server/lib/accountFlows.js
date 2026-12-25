@@ -55,7 +55,8 @@ function createSupabaseAccountFlows({ config, clients, sessions, profileMirror, 
     try {
       return buildOtpLoginRedirectUrl({
         appPublicUrl: config.appPublicUrl,
-        returnTo
+        returnTo,
+        allowedOrigins: config.allowedReturnToOrigins
       });
     } catch {
       // Fall through to the pre-built URL fallback below.

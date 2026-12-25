@@ -350,13 +350,14 @@ Exports
 Exports
 - `addSignOutStep(step)`
 - `useSignOut({ currentSurface, goToEntry, authGuardRuntime = useRequiredAuthGuardRuntime(), returnTo, resolveReturnToPath })`
-- `createSignOutAction({ currentSurface, goToEntry, authGuardRuntime, returnTo = "", resolveReturnToPath = noReturnToPath })`
+- `createSignOutAction({ currentSurface, goToEntry, authGuardRuntime, returnTo = "", resolveReturnToPath = noReturnToPath, resolveAllowedOrigins = noAllowedOrigins })`
 - `performSignOutRequest({ authGuardRuntime })`
 Local functions
 - `readSessionState()`
 - `waitForSignedOutState({ attempts = 4, delayMs = 120 } = {})`
 - `createHttpLogoutApi()`
 - `noReturnToPath()`
+- `noAllowedOrigins()`
 
 ### `src/client/stores/useAuthStore.js`
 Exports
@@ -452,8 +453,6 @@ Exports
 - `DEFAULT_AUTH_RATE_LIMITS`
 - `formRouteRateLimitConfig(fastify, { name, route, rateLimit })`
 - `resolveAuthRateLimits(config)`
-Local functions
-- `assertRouteRateLimit(name, limit)`
 
 ### `src/server/authWeb.js`
 Exports
@@ -474,7 +473,7 @@ Exports
 
 ### `src/server/loopbackHostname.js`
 Exports
-- `isLoopbackHostname(hostname)`
+- `isLoopbackHostname`
 
 ### `src/server/managedPreviewIdentity.js`
 Exports

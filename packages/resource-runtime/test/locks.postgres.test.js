@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineTableResource } from "@jskit-ai/resource-core/shared/tableResource";
+import { skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import { retryLostInsertRace } from "@jskit-ai/database-runtime/shared";
 import { createPackageTestKnex, createTestResourceRuntime } from "../src/test/index.js";
 
@@ -9,7 +10,9 @@ import { createPackageTestKnex, createTestResourceRuntime } from "../src/test/in
 // a schema of its own in TEST_DB_NAME (createPackageTestKnex); the other data tests of this package run here too on a
 // DB_CLIENT=pg run, and the MySQL and MariaDB races are in manyRowWrites.mysql.test.js.
 
-const skip = process.env.DB_CLIENT === "pg" ? false : "a PostgreSQL test: it runs on a DB_CLIENT=pg run, with TEST_DB_NAME";
+// A PostgreSQL test: skipped on a run for another database, and on PostgreSQL on a run that names none.
+const skip = skipUnlessDialect("pg", process.env);
+const POSTGRES = Object.freeze({ ...process.env, DB_CLIENT: "pg" });
 const WORKSPACE = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "1" }) }) });
 const OTHER_WORKSPACE = Object.freeze({ context: Object.freeze({ workspace: Object.freeze({ id: "2" }) }) });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -41,7 +44,7 @@ const balanceResource = defineTableResource({
 });
 
 async function database(t) {
-  const knex = await createPackageTestKnex(t, { environment: process.env });
+  const knex = await createPackageTestKnex(t, { environment: POSTGRES });
   await knex.schema.createTable("slots", (table) => {
     table.increments("id");
     table.integer("workspace_id").nullable();

@@ -4,6 +4,10 @@
 
 - `withoutMarkup` takes out the foreign-script junk after every one of DeepSeek's leaked tokens in a reply. It tested each token's rest of line with a global regular expression, whose `test()` keeps its place between calls, so after one token's junk the next token's was searched from the wrong place and kept ("<｜a｜> ab 中文" then "<｜b｜>中" showed "中"). `test/checks.test.js` covers two tokens in one reply.
 
+## 0.1.14 - 2026-12-21
+
+Entries of the releases up to 0.1.14. Those releases did not date their entries, so they are not split by version.
+
 - A reply whose last step the output limit stopped while it was still thinking, before any words of its own (`finishReason: "length"` and no text), is `unfinished` ("my thinking ran past the most I write in one go") and resumable, so it ends with an account and can carry on by itself. Before, it read as an empty answer and was not resumable. A step the limit stopped after it had written its answer is still that answer. `test/loop.test.js` covers both.
 
 - A reply `runLoop` cut off before any step finished ends with the plain line ("I stopped before finishing, because …", or the pause line when it carries on) without asking the model to sum up. Given only the request and nothing done, the model said the request back as if it were a finding. With at least one finished step the summing-up is as before.

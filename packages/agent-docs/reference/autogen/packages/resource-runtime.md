@@ -136,6 +136,16 @@ Local functions
 - `linksPerRead(api)`
 - `lockedIncludes(resource, caller, include)`
 
+### `src/server/handleManyRowWrites.js`
+Exports
+- `createManyRowWrites({ api, name, resource, hooks, jsonRest, contextOf, hooked })`
+Local functions
+- `reportManyRow(resource, operation, rows, chunkSize)`
+- `statementShape(sql)`
+- `countedSelectionWrite(knex, operation, write)`
+- `reportSelectionWrite(resource, operation, rows, chunkSize, sent)`
+- `requireChunkSize(name, operation, chunkSize)`
+
 ### `src/server/handleRecords.js`
 Exports
 - `aggregateMeasures(measures)`
@@ -229,8 +239,6 @@ Exports
 - `MANY_ROW_CHANNEL`
 - `createResourceHandle({ api, resource, hooks, settings, resourceNamed, handleNamed })`
 Local functions
-- `reportManyRow(resource, operation, rows, chunkSize)`
-- `requireChunkSize(name, operation, chunkSize)`
 - `openTransaction(api, options, work)`
 - `formatSetting(options)`
 - `inTransaction(options)`

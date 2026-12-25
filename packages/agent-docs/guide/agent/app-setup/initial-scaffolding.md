@@ -183,7 +183,8 @@ export const config = {
 `referrerPolicy`, `strictTransportSecurity` and `apiCacheControl` also take their
 own header value. A directive's
 sources replace JSKIT's for that directive; framing is set only through
-`frameAncestors`. An invalid value stops the server from starting.
+`frameAncestors`. An invalid value stops the server from starting, and so does
+an unknown setting (a misspelt key, say).
 
 Two headers are off until the application sets them. `permissionsPolicy`, a
 header value such as `'camera=(self), geolocation=(), payment=(self "https://js.stripe.com")'`,

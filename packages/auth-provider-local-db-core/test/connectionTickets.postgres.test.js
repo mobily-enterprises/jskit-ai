@@ -1,4 +1,5 @@
 import { connectionTicketCases } from "./support/connectionTicketCases.js";
-import { POSTGRES_ELSEWHERE, openPostgresLocalAuth } from "./support/postgresLocalAuth.js";
+import { openPostgresLocalAuth } from "./support/postgresLocalAuth.js";
+import { skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 
-connectionTicketCases(openPostgresLocalAuth, { database: true, skip: POSTGRES_ELSEWHERE });
+connectionTicketCases(openPostgresLocalAuth, { database: true, skip: skipUnlessDialect("pg", process.env) });

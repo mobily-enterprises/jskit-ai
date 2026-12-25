@@ -19,7 +19,7 @@ import { normalizeOpaqueId } from "@jskit-ai/kernel/shared/support/normalize";
 import { countQueries } from "@jskit-ai/database-runtime/server/testDatabases";
 import { isLostDuplicateInsertRace } from "@jskit-ai/database-runtime/shared";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
-import { createPackageTestKnex, createTestResourceRuntime } from "../src/test/index.js";
+import { createPackageTestKnex, createTestResourceRuntime, expectFlatQueries } from "../src/test/index.js";
 
 // SQLite in memory, or on a DB_CLIENT=pg or mysql2 run a schema or database of its own (see createPackageTestKnex).
 const testKnex = (t) => createPackageTestKnex(t, { environment: process.env });
@@ -395,6 +395,34 @@ test("a many-row write refuses a chunk of fewer than 100 rows before any stateme
   const { count } = await countQueries(knex, () => notes.createMany(Array.from({ length: 250 }, (_, index) => ({ title: `c${index}` })), { ...options, chunkSize: 100 }));
   assert.ok(count >= 3, `250 rows in chunks of 100 are 3 inserts, in ${count} statements`);
   assert.equal((await knex("notes").pluck("id")).length, 251);
+});
+
+test("patchWhere and deleteWhere report the rows they write, so their later chunks are not taken for statements that grow with the rows", async (t) => {
+  const { notes, knex } = await createFixture(t);
+  let workspace = 10;
+  // Each size gets a workspace of its own, so the sizes stay apart.
+  const seed = async (size) => {
+    workspace += 1;
+    const options = { context: { workspace: { id: String(workspace) } } };
+    await notes.createMany(Array.from({ length: size }, (_, index) => ({ title: `n${index}` })), options);
+    return options;
+  };
+  const environment = { TEST_DB_NAME: "resource_runtime_test" };
+  for (const [operation, write] of [
+    ["patchWhere", (options) => notes.patchWhere({}, { title: "changed" }, { ...options, all: true, chunkSize: 100 })],
+    ["deleteWhere", (options) => notes.deleteWhere({}, { ...options, all: true, chunkSize: 100 })]
+  ]) {
+    const answers = [];
+    const run = async (options) => { answers.push(await write(options)); };
+    const counts = await expectFlatQueries({ knex, environment, sizes: [3, 250], seed, run });
+    // 250 rows in chunks of 100 are 2 chunks after the first, each sending what the first sends: one statement, or a
+    // locking read and the write where the database reads the rows it writes that way.
+    const [few, many] = counts;
+    assert.equal(few.chunkStatements, 0, operation);
+    assert.ok(many.chunkStatements > 0 && many.chunkStatements % 2 === 0, `${operation}: ${many.chunkStatements} later chunk statements`);
+    // The caller asked for nothing back and gets nothing, though the rows were counted to report them.
+    assert.deepEqual(answers, [undefined, undefined], operation);
+  }
 });
 
 test("a table keyed by a uuid or a string takes its ids as text without its own normalizeId", async (t) => {

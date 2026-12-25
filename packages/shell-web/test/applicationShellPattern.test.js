@@ -3,7 +3,10 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { createRenderer, h } from "vue";
+import { registerHooks } from "node:module";
+import { createRenderer, createSSRApp, h } from "vue";
+import { renderToString } from "vue/server-renderer";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { importSfcs } from "./support/importSfc.js";
 
 const patternRoot = new URL("../patterns/application-shell/", import.meta.url);
@@ -68,4 +71,43 @@ test("the application-shell pattern's link wrappers take a message-key label as 
     const props = url.endsWith("/TabLinkItem.vue") ? { label, shortLabel: label } : { label };
     assert.deepEqual(mountWarnings(component, props), [], url);
   }
+});
+
+// The home page a new app first shows, rendered at /home with a router and with Vuetify built as the foundations'
+// main.js builds it. It reads nothing itself: a read goes through http-web's composables, whose failures the app's
+// screens show with Retry, so its first screen is the product's empty state with the way to Settings.
+test("the application-shell home page shows the product's empty state and Settings and reads nothing itself", async () => {
+  const pageUrl = new URL("example/src/pages/home/index.vue", patternRoot);
+  const source = await readFile(pageUrl, "utf8");
+  assert.doesNotMatch(source, /\bappFetch\b|\bfetch\s*\(|useQuery/u, "the home page reads by itself");
+
+  const pathsStub = `data:text/javascript,${encodeURIComponent(
+    "export const usePaths = () => ({ page: (relativePath) => \"/home\" + relativePath });"
+  )}`;
+  const [page] = await importSfcs([pageUrl.href], (specifier) =>
+    specifier === "@jskit-ai/shell-web/client/navigation/usePaths" ? pathsStub : null);
+  // Vuetify's components import their stylesheets, which Node does not load: each is an empty module here.
+  const cssHooks = registerHooks({
+    load: (url, context, nextLoad) => (url.endsWith(".css")
+      ? { format: "module", source: "", shortCircuit: true }
+      : nextLoad(url, context))
+  });
+  let vuetify;
+  try {
+    const [{ createVuetify }, components, directives, { createMaterialVuetifyOptions }] = await Promise.all([
+      import("vuetify"), import("vuetify/components"), import("vuetify/directives"), import("@jskit-ai/material-web/client")
+    ]);
+    vuetify = createVuetify({ ...createMaterialVuetifyOptions(), components, directives });
+  } finally {
+    cssHooks.deregister();
+  }
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:path(.*)*", component: { render: () => null } }] });
+  await router.push("/home");
+  const app = createSSRApp({ render: () => h(page) });
+  app.use(router).use(vuetify);
+  const html = await renderToString(app);
+
+  assert.match(html, /will appear here once this app has data\./u);
+  assert.match(html, /class="v-icon /u, "Vuetify draws the empty state's icon");
+  assert.match(html, /<a[^>]*href="\/home\/settings"[^>]*>[\s\S]*Settings/u, "the home page leads to Settings");
 });

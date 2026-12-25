@@ -45,7 +45,7 @@ import { storyblokProvider } from "../src/server/storyblok.js";
 import { makeTestDirectory } from "../../../tooling/test-support/testDirectory.mjs";
 
 // The code connectors-core gives a provider's HTTP status that the provider does not map itself.
-const mappedCode = status => ({ 401: "connector_reconnect_required", 403: "connector_permission_denied", 429: "connector_rate_limited" })[status] ?? "connector_provider_failed";
+const mappedCode = status => ({ 401: "connector_reconnect_required", 403: "connector_permission_denied", 404: "connector_resource_not_found", 409: "connector_conflict", 429: "connector_rate_limited" })[status] ?? "connector_provider_failed";
 
 const cases = [
   { provider: clayProvider, check: "/public/v0/me", header: "clay-api-key", prefix: "",

@@ -232,6 +232,21 @@ test("Granola registers the host callback through the existing MCP registration 
   assert.equal(requests[0].body.token_endpoint_auth_method, "client_secret_post");
 });
 
+test("an MCP registration takes a plain-http callback on any loopback address, and refuses a DNS name that only starts with 127.", async () => {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    requests.push(JSON.parse(init.body));
+    return Response.json({ ...JSON.parse(init.body), client_id: "client", client_secret: "secret" });
+  };
+  for (const callbackUrl of ["http://127.0.0.2:4919/callback", "http://app.localhost:4919/callback", "http://[::1]:4919/callback"]) {
+    await registerGranolaClient({ clientName: "Fixture host", callbackUrl }, { fetchImpl });
+    assert.deepEqual(requests.at(-1).redirect_uris, [callbackUrl]);
+  }
+  await assert.rejects(registerGranolaClient({ clientName: "Fixture host", callbackUrl: "http://127.attacker.example/callback" }, { fetchImpl }),
+    { statusCode: 422 });
+  assert.equal(requests.length, 3);
+});
+
 test("Granola API keys cannot store OAuth identity scopes", () => {
   const configuration = { schemaVersion: 1, registrations: {}, integrations: { meetings: {
     provider: "granola", accountMode: "shared", scopes: ["openid"], authentication: { method: "api-key", secretRef: "env:GRANOLA_KEY" }

@@ -12,7 +12,7 @@ import { hostOnlyCookieName, normalizeEmail, normalizeReturnToPath } from "@jski
 import { throwUnsupportedAuthOperation } from "@jskit-ai/auth-core/server/unsupportedOperation";
 import { AUTH_TEXTS, authFieldErrorDetails, createAuthError } from "@jskit-ai/auth-core/server/authTexts";
 import { AUTH_OIDC_PROVIDER_ID, AUTH_OIDC_REDIRECT_PATH } from "../../shared/index.js";
-import { isLoopbackHostname } from "./config.js";
+import { isLoopbackAddress, isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 import {
   TRANSACTION_COOKIE,
   createTransactionSealer,
@@ -37,9 +37,7 @@ function firstHeader(value) {
 }
 
 function isLoopbackPeer(request) {
-  const address = String(request?.socket?.remoteAddress || request?.raw?.socket?.remoteAddress || "")
-    .toLowerCase().replace(/^::ffff:/u, "");
-  return address === "::1" || address.startsWith("127.");
+  return isLoopbackAddress(request?.socket?.remoteAddress || request?.raw?.socket?.remoteAddress);
 }
 
 function unauthenticated(clearSession = false) {

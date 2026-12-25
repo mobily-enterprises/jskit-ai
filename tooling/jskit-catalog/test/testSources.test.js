@@ -106,6 +106,31 @@ test("test/fixed-sleep names each fixed wait in an app's test files, and a fixed
   });
 });
 
+// A timer kept in a name so the test can clear it afterwards still waits its delay: the review of 2 Dec 2026 found
+// `new Promise(resolve => { const timer = setTimeout(resolve, 60); t.after(() => clearTimeout(timer)); })` unreported.
+test("test/fixed-sleep names a promise that resolves on a timer kept in a name", async () => {
+  await withProject({
+    "package.json": { name: "kept-timers", private: true },
+    "tests/server/timers.test.js": [
+      "import test from \"node:test\";",
+      "test(\"timers\", async (t) => {",
+      "  await new Promise(resolve => { const timer = setTimeout(resolve, 60); t.after(() => clearTimeout(timer)); });",
+      "  await new Promise((resolve) => { let handle = setTimeout(() => resolve(), 40); });",
+      "  await new Promise((resolve) => { const timer = setTimeout(resolve, 0); });",
+      "});",
+      ""
+    ].join("\n")
+  }, async (root) => {
+    assert.deepEqual(await findings(root), [
+      "tests/server/timers.test.js:3 test/fixed-sleep",
+      "tests/server/timers.test.js:4 test/fixed-sleep"
+    ]);
+    const result = await checkTestSources({ projectRoot: root });
+    assert.match(result.findings[0].message,
+      /^waits a fixed time \(new Promise\(resolve => \{ const timer = setTimeout\(resolve, 60\);/u);
+  });
+});
+
 // The dependents' runs of 0.2.117 (27 Nov 2026) named 308 poll-loop intervals and 4 timers racing another wait as fixed
 // waits: a wait that re-reads its condition each round, or bounds a wait for something else, waits for that condition.
 const POLLS = [
@@ -404,6 +429,51 @@ test("test/fixed-database-name leaves out a name in a thrown message's text, and
     ].join("\n")
   }, async (root) => {
     assert.deepEqual(await findings(root), [5, 6].map((line) => `tests/support/testDatabase.mjs:${line} test/fixed-database-name`));
+  });
+});
+
+// Ten JSKIT packages each wrote their own PostgreSQL skip, and some skipped on any run that named no database, so a run
+// without one passed what it never ran. A data test skips only through skipUnlessDialect(), which skips it on a run for
+// another explicit DB_CLIENT and fails it without TEST_DB_NAME.
+test("test/data-test-skip names a data test's own skip that reads the environment, and leaves skipUnlessDialect()'s and other skips", async () => {
+  await withProject({
+    "package.json": { name: "skips", private: true },
+    "test/orders.postgres.test.js": [
+      "import test from \"node:test\";",
+      "import { createPackageTestKnex, skipUnlessDialect } from \"@jskit-ai/database-runtime/server/testDatabases\";",
+      "test(\"reads\", { skip: !process.env.TEST_DB_NAME }, async () => {});",
+      "const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== \"pg\"",
+      "  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run` : false;",
+      "test(\"elsewhere\", { skip: POSTGRES_ELSEWHERE }, async () => {});",
+      "const skip = process.env.DB_CLIENT === \"pg\" ? false : \"a PostgreSQL test\";",
+      "test(\"shorthand\", { skip }, async () => {});",
+      "test(\"native\", { skip: !native && \"SQLite runs one transaction at a time\" }, async () => {});",
+      "const SHARED = skipUnlessDialect(\"pg\");",
+      "test(\"shared\", { skip: SHARED }, async () => {});",
+      "test(\"shared inline\", { skip: skipUnlessDialect(\"pg\") }, async () => {});",
+      "test(\"on CI only\", { skip: !process.env.CI }, async () => {});",
+      ""
+    ].join("\n"),
+    "test/turns.postgres.test.js": [
+      "import test from \"node:test\";",
+      "const OTHER = process.env.DB_CLIENT !== \"pg\" ? \"left to the PostgreSQL run\" : false;",
+      "test(\"turns\", { skip: OTHER }, async () => {});",
+      ""
+    ].join("\n"),
+    "test/platform.test.js": "import test from \"node:test\";\ntest(\"posix\", { skip: !process.env.CI }, () => {});\n"
+  }, async (root) => {
+    assert.deepEqual(await findings(root), [
+      "test/orders.postgres.test.js:3 test/data-test-skip",
+      "test/orders.postgres.test.js:6 test/data-test-skip",
+      "test/orders.postgres.test.js:8 test/data-test-skip",
+      "test/orders.postgres.test.js:13 test/data-test-skip",
+      "test/turns.postgres.test.js:3 test/data-test-skip"
+    ]);
+    const result = await checkTestSources({ projectRoot: root });
+    assert.equal(result.findings[0].message,
+      "skips a data test by its own reading of the environment (skip: !process.env.TEST_DB_NAME); a data test never skips " +
+      "for want of a database: use skipUnlessDialect(\"pg\" or \"mysql2\") from @jskit-ai/database-runtime/server/testDatabases, " +
+      "which skips it only on a run for another explicit DB_CLIENT and fails it without TEST_DB_NAME.");
   });
 });
 

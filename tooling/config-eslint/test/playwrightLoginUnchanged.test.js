@@ -126,8 +126,7 @@ test("JSKIT's own example Playwright configs pass their login on unchanged", asy
     "packages/agent-docs/patterns/minimal-foundation/example/playwright.config.mjs",
     "packages/agent-docs/patterns/shell-foundation/example/playwright.config.mjs",
     "packages/agent-docs/skills/jskit/references/patterns/app/minimal-foundation/example/playwright.config.mjs",
-    "packages/agent-docs/skills/jskit/references/patterns/app/shell-foundation/example/playwright.config.mjs",
-    "packages/connectors-web/test/playwright.config.js"
+    "packages/agent-docs/skills/jskit/references/patterns/app/shell-foundation/example/playwright.config.mjs"
   ]) {
     const file = new URL(`../../../${example}`, import.meta.url);
     const code = await readFile(file, "utf8");

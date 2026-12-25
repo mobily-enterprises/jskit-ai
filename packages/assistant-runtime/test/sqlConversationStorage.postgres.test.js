@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { requireTestDatabase, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import { verifyConversationStorageContract } from "@jskit-ai/assistant-core/testing/conversation-storage";
 import transcriptsMigration from "../migrations/assistant_transcripts_initial.cjs";
 import withdrawnDraftColumnMigration from "../migrations/assistant_transcripts_withdrawn_draft_column.cjs";
@@ -9,11 +9,6 @@ import summaryMigration from "../migrations/assistant_transcripts_summary.cjs";
 import { createSqlConversationStorage } from "../src/server/sqlConversationStorage.js";
 import { createTestAssistantStore } from "./support/assistantStore.js";
 import { largeWithdrawnDraft } from "./support/withdrawnDraft.js";
-
-// A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
-const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
-  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
-  : false;
 
 /**
  * The assistant's tables in a PostgreSQL schema of the test's own in TEST_DB_NAME, dropped after it. `connect()`
@@ -56,7 +51,7 @@ async function openPostgresAssistant(context) {
   return { ...first, connect, conversation };
 }
 
-test("the SQL conversation storage keeps its contract and its revisions on PostgreSQL", { skip: POSTGRES_ELSEWHERE }, async t => {
+test("the SQL conversation storage keeps its contract and its revisions on PostgreSQL", { skip: skipUnlessDialect("pg", process.env) }, async t => {
   const f = await openPostgresAssistant(t);
   const first = await f.conversation("1");
   const other = await f.conversation("2");
@@ -89,7 +84,7 @@ test("the SQL conversation storage keeps its contract and its revisions on Postg
     [["000001", { added: before, changed: before + 1 }, before], ["000002", { added: before, changed: before }, before + 2]]);
 });
 
-test("an answer keeps a 1 MiB multibyte withdrawn draft on PostgreSQL", { skip: POSTGRES_ELSEWHERE }, async t => {
+test("an answer keeps a 1 MiB multibyte withdrawn draft on PostgreSQL", { skip: skipUnlessDialect("pg", process.env) }, async t => {
   const f = await openPostgresAssistant(t);
   await largeWithdrawnDraft({ conversations: f.conversationsRepository, messages: f.messagesRepository });
 });

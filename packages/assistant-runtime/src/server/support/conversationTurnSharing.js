@@ -7,8 +7,8 @@ const CONVERSATIONS_STAGING_OR_PRODUCTION_ACK_ENV_KEY = "JSKIT_ASSISTANT_CONVERS
  * Stops a staging or production startup whose `assistant.conversations` keeps its conversations in a storage without
  * turn leases (`readTurnLease` and `writeTurnLease`, which assistant-core's conversation storage contract names), so
  * a conversation's running turn, its Stop and its steers would stay in the memory of the server running it, unless
- * the application says it runs as one server only. Development and test start, and so does a host that names no
- * APP_ENV; the log names the gap.
+ * the application says it runs as one server only. Development and test start; the log names the gap. Every host sets
+ * APP_ENV; one that has not is warned here, not refused, since nothing guesses it runs in staging or production.
  * @param {object} dependencies
  * @param {import("../types.js").ConversationRuntime} dependencies.conversationRuntime
  * @param {import("@jskit-ai/kernel/server/types").RuntimeEnv} dependencies.env
@@ -22,7 +22,9 @@ function assertConversationTurnsShared({ conversationRuntime, env, logger }) {
   const gap = `assistant.conversations keeps its conversations in a storage without ${missing.map(name => `${name}()`).join(" and ")}, ` +
     "so a conversation's running turn, its Stop and its steers stay in the memory of the server running it, and a request " +
     "that reaches another server does not find them.";
-  // A plain Fastify host (registerFastifyConversations) may name no APP_ENV, which only a JSKIT server's startup requires.
+  // Every host sets APP_ENV: a JSKIT server's startup and the security headers RealtimeProvider resolves refuse a missing
+  // one. This check does not guess one either: a plain Fastify host (registerFastifyConversations) that has not set it
+  // gets the warning, not the staging or production refusal.
   if (!String(env[APP_ENV_KEY] ?? "").trim() || !isStagingOrProduction(env)) {
     logger.warn({ missingTurnLeaseMethods: missing }, `${gap} Add them before running more than one server.`);
     return;

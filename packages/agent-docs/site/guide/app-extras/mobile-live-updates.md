@@ -121,7 +121,8 @@ Without it, no one may (`mobileLiveUpdates.notAllowed`). Publish refuses a manif
 version already on the channel (`mobileLiveUpdates.versionTaken`). The same command runs as a deploy step.
 
 - **Withdraw** (the kill switch): the bundle is never offered again, and devices running it move back on their next
-  check, to the newest active bundle below it or, with none, to the screens built into the app.
+  check, to the newest active bundle below it or, with none, to the screens built into the app. Withdrawing the
+  channel's pinned version also unpins the channel, so it offers its newest active bundle again.
 - **Pin**: the channel offers this version, and only it, until unpinned; devices on a newer one move back to it.
 - **Pause**: the channel offers nothing new until resumed; a withdrawal still moves devices back.
 - **Status**: the channel's settings and its newest bundles, with how many devices reported each applied or failed.

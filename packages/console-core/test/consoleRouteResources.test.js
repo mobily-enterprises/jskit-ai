@@ -26,7 +26,8 @@ test("the console settings API contract serves view and patch, with the methods 
     defaultMode: "patch"
   }), "object", "patch.body.schema must exist.");
   assert.equal(contract.operations.patch.body.mode, "patch");
-  assert.deepEqual(deriveResourceRequiredMetadata(contract).patch, []);
+  // The console settings body has no fields, and the contract has no create or replace operation: nothing is required.
+  assert.deepEqual({ ...deriveResourceRequiredMetadata(contract) }, { create: [], replace: [], patch: [] });
 });
 
 test("each console settings route uses its contract operation's method", () => {

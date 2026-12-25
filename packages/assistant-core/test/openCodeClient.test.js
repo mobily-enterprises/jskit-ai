@@ -34,6 +34,16 @@ test("OpenCode directory readiness uses the same authenticated directory as nati
   assert.equal(requests[1].signal, stopSignal);
 });
 
+test("OpenCode clients take a server on any loopback address, and refuse a DNS name that only starts with 127.", () => {
+  const fetchImpl = async () => jsonResponse(true);
+  for (const baseUrl of ["http://127.0.0.2:4096", "http://localhost:4096", "http://[::1]:4096"]) {
+    assert.doesNotThrow(() => createOpenCodeServerClient({ baseUrl, fetchImpl }), baseUrl);
+  }
+  for (const baseUrl of ["http://127.attacker.example:4096", "https://127.0.0.1:4096", "http://203.0.113.7:4096"]) {
+    assert.throws(() => createOpenCodeServerClient({ baseUrl, fetchImpl }), /OpenCode bridge clients require a loopback HTTP server/u, baseUrl);
+  }
+});
+
 test("OpenCode clients record the directories the server has loaded and reload one directory at a time", async () => {
   const requests = [];
   let duringDispose = null;

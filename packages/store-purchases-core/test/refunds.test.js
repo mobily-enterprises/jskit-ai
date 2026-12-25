@@ -24,6 +24,11 @@ test("a refund after the credits are spent leaves a negative balance, announced 
   const later = await storePurchases.createIntent({ productId: "credits-100", subjectId: "own-1" }, as(1));
   await storePurchases.confirmAppleTransaction({ signedTransaction: apple.issue({ transactionId: "2000000000000002", appAccountToken: later.appAccountToken }) });
   assert.equal(await balance("own-1"), 30, "the next purchase pays the deficit off first");
+
+  // The 70 credits spent were never paid for once both purchases are refunded: the deficit comes back.
+  const secondRefund = apple.notify("REFUND", { transactionId: "2000000000000002", appAccountToken: later.appAccountToken, revocationDate: Date.parse("2026-12-04T12:00:00Z"), revocationReason: 0 });
+  assert.equal((await storePurchases.receiveAppleNotification({ signedPayload: secondRefund })).status, "refunded");
+  assert.equal(await balance("own-1"), -70, "refunding the purchase that paid the deficit off brings the deficit back");
 });
 
 test("a refunded subscription loses its access and the renewal credits it granted", async (t) => {
@@ -38,4 +43,16 @@ test("a refunded subscription loses its access and the renewal credits it grante
   assert.deepEqual(await features("own-1"), []);
   assert.equal(await balance("own-1"), 0, "the plan's renewal credits go back with the refund");
   assert.deepEqual(published.filter((event) => event.type === "storePurchases.refunded").map((event) => [event.units, event.balanceAfter]), [[100, 0]]);
+});
+
+test("refunding a past subscription period leaves the renewal's credits, once the past period's credits expired", async (t) => {
+  const apple = createTestAppStore();
+  const { storePurchases, balance } = await startStore(t, { stores: { apple: apple.store, google: null } });
+  const intent = await storePurchases.createIntent({ productId: "pro-monthly", subjectId: "own-1" }, as(1));
+  const period = (transactionId, expiresDate) => ({ transactionId, originalTransactionId: "30", productId: "com.example.pro.monthly", type: "Auto-Renewable Subscription", expiresDate, appAccountToken: intent.appAccountToken });
+  await storePurchases.confirmAppleTransaction({ signedTransaction: apple.issue(period("30", Date.now() - 60_000)) });
+  await storePurchases.confirmAppleTransaction({ signedTransaction: apple.issue(period("31", Date.now() + 86_400_000)) });
+  assert.equal(await balance("own-1"), 100, "the first period's credits expired; the renewal's are unspent");
+  await storePurchases.receiveAppleNotification({ signedPayload: apple.notify("REFUND", { ...period("30", Date.now() - 60_000), revocationDate: Date.now(), revocationReason: 1 }) });
+  assert.equal(await balance("own-1"), 100, "the expired, unspent credits of the refunded period take nothing from the renewal's");
 });

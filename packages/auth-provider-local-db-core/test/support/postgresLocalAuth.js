@@ -6,11 +6,6 @@ import { LOCAL_AUTH_MIGRATIONS, startLocalAuthRecords } from "./localAuthRuntime
 // suffix and dropped after the test, with the provider started as an application starts it, as mysqlLocalAuth.js
 // does on MariaDB/MySQL.
 
-// A PostgreSQL test on a run for another database, such as CI's MariaDB run, is left to the PostgreSQL run.
-const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
-  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
-  : false;
-
 /**
  * @param {import("node:test").TestContext} context
  * @param {string} suffix
@@ -37,4 +32,4 @@ async function openPostgresLocalAuth(context, suffix) {
   return Object.freeze({ knex, ...(await startLocalAuthRecords(knex)) });
 }
 
-export { POSTGRES_ELSEWHERE, openPostgresLocalAuth };
+export { openPostgresLocalAuth };

@@ -6,6 +6,19 @@
 - **Fix.** A message longer than `MAX_INPUT_CHARS` (8000 characters) is refused whole: Send is off, `sendMessage` returns false and keeps the draft, and the surface says "A message holds at most {max} characters. Shorten it to send it." (`jskit.assistant.runtime.request.inputTooLong`). Before, its tail was cut off and the composer cleared. The words sent with files alone now follow the active language (`jskit.assistant.runtime.request.reviewAttachedFiles`). `useAssistantRuntime` exposes `state.inputTooLong` and `meta.maxInputCharacters`.
 - **Fix.** The surface reopens the conversation its tab had open by reading it by id, wherever it sits in the history. Before, it was checked against the history's first page only (20 conversations), so one older than that, or opened through "Load older conversations", was forgotten on reload and a new conversation opened instead. One the server no longer shows the person (404 or 403) is forgotten without an error. The toolbar names the open conversation from its own read when no loaded history page holds it (`state.activeConversation`), where it showed "New conversation", and a conversation longer than `restoreMessagesMaxEntries` says only its newest messages are shown (`state.olderMessagesHidden`, `jskit.assistant.runtime.surface.olderMessagesHidden`). `assistantRuntimeRestore.test.js` covers each.
 - **Fix.** Two first saves of one surface scope's settings at once (two admins, or one Save sent twice, on any servers) both succeed: `assistantConfigRepository.upsertByScope` inserts the scope's row ignoring a conflict on its unique key, then writes its prompt over the row kept. Before, the second insert failed on `uq_assistant_config_target_surface_scope` and the person's prompt was not saved. `repositories.mysql.test.js` runs both saves at once.
+- **Fix.** An application without a database (one that installs neither `@jskit-ai/database-runtime` nor `@jskit-ai/resource-runtime`) loads `@jskit-ai/assistant-runtime/server` again: `assistantConfigRepository.js` imports `isLostDuplicateInsertRace` from the optional peer `@jskit-ai/database-runtime/shared` only when a first save's insert fails, where before `./server` imported it statically and failed with `ERR_MODULE_NOT_FOUND`. `serverEntryOptionalPeers.test.js` runs `npm run check:runtime-deps`'s scan over the package.
+- **Docs.** Every host sets `APP_ENV`: a JSKIT server's startup and the security headers `RealtimeProvider` resolves refuse a missing one. `conversationTurnSharing.js` no longer says a plain Fastify host may leave it unset; such a host still gets the warning, not the staging or production refusal. The conversation subscription tests set `APP_ENV: "test"`.
+
+### New message keys (4)
+
+- `jskit.assistant.runtime.request.inputTooLong`
+- `jskit.assistant.runtime.request.reviewAttachedFiles`
+- `jskit.assistant.runtime.surface.olderMessagesHidden`
+- `jskit.assistant.runtime.memory.needsWorkspace`
+
+## 0.2.206 - 2026-12-23
+
+Entries of the releases after 0.2.0 up to 0.2.206. Those releases did not date their entries, so they are not split by version.
 
 - A steer's draft retry settles from its receipt too, once its turn has ended. A steer left uncertain puts its words back in the draft as a retry of that steer's id, and Send of that retry was refused (`retry.status !== "failed"`): it returned false, sent nothing and gave no `submitBlockedReason`. Now Send settles that retry like any unconfirmed message and answers only what the server reported. Accepted settles the retry with no send. Not-sent sends it once as itself. Cancelled leaves the message cancelled (gone from the chat, as its Cancel leaves it) and returns `{ ok: false, status: "cancelled" }` with `jskit.assistant.runtime.delivery.cancelled` ("This message was cancelled. Its words are back in the composer."); its words go back in the composer, so the next Send sends them once as a new message (before, the settled retry was reported delivered). Unknown, a state the runtime does not know, or a receipt naming another message stops the send with "Delivery is still unknown. Retry to check again.". `conversationDraftReturn.test.js` loses a steer's receipt, ends its turn and submits the draft retry for each receipt, and types the steer's words again for a cancelled and an unrecognised receipt.
 
@@ -95,7 +108,7 @@
 - Changing an assistant's instructions needs `assistant.settings.update` on a settings surface that requires neither a workspace nor the console owner (it needed only a signed-in user), still `workspace.settings.update` on a workspace surface and the console owner on a console-owner surface. `assistantServer.<surface>.settingsUpdatePermission` names another permission, or `{ require: "authenticated" }` to keep the old behaviour. A refusal is `assistant.runtime.settings.updateForbidden` (403).
 - An application gives the assistant stable facts about the person it is talking to by providing the optional `assistant.personContext` capability, `{ resolve({ targetSurfaceId, context, workspace }) }`, which returns text. The facts follow the saved instructions in their own section of the conversation's system prompt, headed as facts the model must not take instructions from, and never enter a turn's messages. Unchanged facts leave the configuration byte for byte, so the conversation is not reconfigured and the prompt cache holds; changed facts reconfigure it for the next turn. Text past 4,000 characters (`PERSON_CONTEXT_MAX_CHARACTERS`) is cut, with a warning logged once per conversation. A `resolve` that throws or returns a non-string fails the turn with `assistant.runtime.personContext.unavailable` (503), and an `AppError` it throws reaches the person as it is. A host that supplies its own `assistant.conversations` builds the same section with `createPersonContextPrompt({ personContext, logger }).compose(systemPrompt, { conversationId, targetSurfaceId, context, workspace })`.
 
-### New message keys (36)
+### New message keys (32)
 
 - `jskit.assistant.runtime.instructions.unavailable`
 - `jskit.assistant.runtime.instructions.tooLong`
@@ -104,14 +117,11 @@
 - `jskit.assistant.runtime.request.timeLimit`
 - `jskit.assistant.runtime.request.serverStopped`
 - `jskit.assistant.runtime.request.stopFailed`
-- `jskit.assistant.runtime.request.inputTooLong`
-- `jskit.assistant.runtime.request.reviewAttachedFiles`
 - `jskit.assistant.runtime.request.streamLost`
 - `jskit.assistant.runtime.subscription.ended`
 - `jskit.assistant.runtime.delivery.cancelled`
 - `jskit.assistant.runtime.delivery.waitingForTurn`
 - `jskit.assistant.runtime.goal.notStarted`
-- `jskit.assistant.runtime.surface.olderMessagesHidden`
 - `jskit.assistant.runtime.settings.updateForbidden`
 - `jskit.assistant.runtime.memory.open`
 - `jskit.assistant.runtime.memory.title`
@@ -128,7 +138,6 @@
 - `jskit.assistant.runtime.memory.tooLong`
 - `jskit.assistant.runtime.memory.loadFailed`
 - `jskit.assistant.runtime.memory.saveFailed`
-- `jskit.assistant.runtime.memory.needsWorkspace`
 - `jskit.assistant.memory.unavailable`
 - `jskit.assistant.memory.stale`
 - `jskit.errors.assistant_mcp_body_required`

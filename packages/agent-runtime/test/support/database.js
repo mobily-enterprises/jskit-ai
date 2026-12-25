@@ -1,18 +1,16 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import knexLib from "knex";
-import { requireTestDatabase } from "@jskit-ai/database-runtime/server/testDatabases";
+import { requireTestDatabase, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import { createTestResourceRuntime } from "@jskit-ai/resource-runtime/test";
 import { agentResources } from "../../src/server/index.js";
 
 // A disposable PostgreSQL schema with only this package's tables, in the test database TEST_DB_NAME
 // (with the usual DB_HOST, DB_PORT, DB_USER and DB_PASSWORD). A data test never skips: a run whose
 // DB_CLIENT names another database, such as CI's MariaDB run, leaves the PostgreSQL tests to the
-// PostgreSQL run (`{ skip: OTHER_DATABASE }`); any other run without TEST_DB_NAME fails them, as
-// testDatabase() calls requireTestDatabase().
-export const OTHER_DATABASE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
-  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run`
-  : false;
+// PostgreSQL run (`{ skip: OTHER_DATABASE }`, skipUnlessDialect's); any other run without TEST_DB_NAME
+// fails them. Only the PostgreSQL test files import this module.
+export const OTHER_DATABASE = skipUnlessDialect("pg", process.env);
 
 // The goal work each test database's tests left running in the background (createGoals' `background`).
 const backgroundWork = new WeakMap();

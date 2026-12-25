@@ -1,3 +1,4 @@
+import { normalizeRouteRateLimit } from "@jskit-ai/kernel/server/http";
 import { isRecord } from "@jskit-ai/kernel/shared/support/normalize";
 
 /**
@@ -38,31 +39,6 @@ const DEFAULT_AUTH_RATE_LIMITS = Object.freeze({
   emailChangeConfirm: Object.freeze({ max: 10, timeWindow: "1 minute" })
 });
 
-const RATE_LIMIT_FIELDS = Object.freeze(["max", "timeWindow"]);
-const TIME_WINDOW_PATTERN = /^(\d+)\s*(?:millisecond|second|minute|hour)s?$/u;
-
-/**
- * Checks a resolved limit as the kernel checks a route's `rateLimit` (routeRateLimits.js), since the form routes hand
- * theirs to the limiter directly: only `max`, a positive integer, and `timeWindow`, milliseconds or text such as
- * "1 minute". Any other field (the limiter's `allowList` or `keyGenerator`) would change whom the limit counts.
- * @param {string} name
- * @param {Record<string, unknown>} limit
- */
-function assertRouteRateLimit(name, limit) {
-  if (Object.keys(limit).some((field) => !RATE_LIMIT_FIELDS.includes(field))) {
-    throw new Error(`config.auth.rateLimits.${name} must be { max, timeWindow } or false.`);
-  }
-  if (!Number.isInteger(limit.max) || limit.max < 1) {
-    throw new Error(`config.auth.rateLimits.${name}.max must be a positive integer.`);
-  }
-  const { timeWindow } = limit;
-  const textCount = Number(TIME_WINDOW_PATTERN.exec(String(timeWindow ?? "").trim().toLowerCase())?.[1] ?? 0);
-  const validWindow = Number.isInteger(timeWindow) ? timeWindow > 0 : typeof timeWindow === "string" && textCount > 0;
-  if (!validWindow) {
-    throw new Error(`config.auth.rateLimits.${name}.timeWindow must be milliseconds or text such as "1 minute".`);
-  }
-}
-
 /**
  * Each auth route's rate limit: its default, with the fields the application's
  * `config.auth.rateLimits.<route>` gives over it, or none when that is false.
@@ -91,9 +67,12 @@ function resolveAuthRateLimits(config) {
       limits[name] = null;
     } else if (override === undefined) {
       limits[name] = defaultLimit;
-    } else if (isRecord(override)) {
+    } else if (isRecord(override) && Object.keys(override).every((field) => Object.hasOwn(defaultLimit, field))) {
+      // Checked as the kernel checks a route's rateLimit, since the form routes hand theirs to the limiter directly.
+      // An override sets only its default's fields: another (the limiter's allowList or keyGenerator) would change
+      // whom the limit counts.
       const limit = { ...defaultLimit, ...override };
-      assertRouteRateLimit(name, limit);
+      normalizeRouteRateLimit(limit, name, `config.auth.rateLimits.${name}`);
       limits[name] = Object.freeze(limit);
     } else {
       throw new Error(`config.auth.rateLimits.${name} must be { max, timeWindow } or false.`);

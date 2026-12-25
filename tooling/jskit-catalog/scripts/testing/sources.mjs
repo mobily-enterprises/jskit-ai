@@ -22,6 +22,12 @@ import { excusedWait, parameterAt, scanSource } from "./sources-scan.mjs";
 //   or its host names it, `jskit test --databases` gives each file its own copy, and browserTestConfig()'s prepare module
 //   derives each browser worker's. A name in a thrown error's message text names no database.
 // - test/test-database-is-app-database: a CI workflow gives TEST_DB_NAME or BROWSER_TEST_DB_NAME the value of its DB_NAME.
+// - test/data-test-skip: a data test skips by its own reading of the environment: a `skip:` (or `{ skip }`) whose value
+//   reads process.env, directly or through a name of the file declared from it, in a file that calls
+//   createPackageTestKnex or names TEST_DB_NAME, or that reads DB_CLIENT or TEST_DB_NAME wherever it is. A data test
+//   never skips for want of a database: skipUnlessDialect() (@jskit-ai/database-runtime/server/testDatabases) skips it
+//   only on a run for another explicit DB_CLIENT and fails it without TEST_DB_NAME. A name imported from another file
+//   is not followed.
 // - test/script-files: a script gives `jskit test` the files it takes given none anyway (node's default pattern, less
 //   the helpers and fixtures it sets apart), so `npm test -- <file>` runs every file and that one. While a tests/ file
 //   named as a test is one the pattern leaves out (x.integration.js), which jskit test given no files refuses, the
@@ -45,10 +51,12 @@ const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/u;
 const MARKER = /^\s*\/\/\s*jskit-test:\s*fixed-wait\b(.*)$/u;
 const MARKER_REASON = /^\s+-\s+\S/u;
 const WAIT_FOR_TIMEOUT = /(?:[\w$]+\.)*waitForTimeout\s*\([^)]*\)/u;
-// A promise that resolves on a timer, up to the timer's delay: `new Promise((resolve) => setTimeout(resolve, `, or
-// `new Promise((r) => { setTimeout(() => r(), `.
+// A promise that resolves on a timer, up to the timer's delay: `new Promise((resolve) => setTimeout(resolve, `,
+// `new Promise((r) => { setTimeout(() => r(), `, or one that keeps its timer in a name to clear it afterwards,
+// `new Promise((resolve) => { const timer = setTimeout(resolve, `.
 const PROMISE_SLEEP = new RegExp(
-  "\\bnew\\s+Promise\\s*\\(\\s*\\(?\\s*([A-Za-z_$][\\w$]*)\\s*\\)?\\s*=>\\s*\\{?\\s*setTimeout\\s*\\(\\s*" +
+  "\\bnew\\s+Promise\\s*\\(\\s*\\(?\\s*([A-Za-z_$][\\w$]*)\\s*\\)?\\s*=>\\s*\\{?\\s*" +
+  "(?:(?:(?:const|let|var)\\s+)?[A-Za-z_$][\\w$]*\\s*=\\s*)?setTimeout\\s*\\(\\s*" +
   "(?:\\1|\\(\\s*\\)\\s*=>\\s*\\{?\\s*\\1\\s*\\(\\s*\\)\\s*;?\\s*\\}?)\\s*,",
   "gu"
 );
@@ -89,6 +97,18 @@ const YAML_PAIR = new RegExp(`^\\s*-?\\s*["']?(${DATABASE_VARIABLE})["']?\\s*:\\
 const SHELL_PAIR = new RegExp(`(?:^|[\\s"'])(${DATABASE_VARIABLE})=([^\\s"';&|]+)`, "gu");
 const REFERS_TO_DB_NAME = /^(?:\$\{\{\s*env\.DB_NAME\s*\}\}|\$\{?DB_NAME\}?)$/u;
 const GENERATED_INTO_SRC = /\bdts\s*:\s*(["'`])((?:\.\/)?src\/[^"'`]+)\1/gu;
+// What makes a file a data test, and the variables that make a skip one wherever it is.
+const DATA_TEST = /\bcreatePackageTestKnex\b|\bTEST_DB_NAME\b/u;
+const DATABASE_SKIP_VARIABLE = /\b(?:DB_CLIENT|TEST_DB_NAME)\b/u;
+const ENVIRONMENT_READ = /\bprocess\.env\b/u;
+// A name declared to a value, the value running on over lines that go on with ?, :, && or ||, up to its `;`.
+const DECLARATION = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=(?!=)([^;\n]*(?:\n\s*(?:\?|:|&&|\|\|)[^;\n]*)*)/gu;
+// A test option's skip, `skip: <value>`, or its shorthand, `{ skip }`.
+const SKIP_OPTION = /(?<![\w$.'"`])skip:(?!:)|(?<=[{,]\s*)skip(?=\s*[,}])/gu;
+const SHARED_SKIP = /\bskipUnlessDialect\s*\(/u;
+const SKIP_FIX = "a data test never skips for want of a database: use skipUnlessDialect(\"pg\" or \"mysql2\") from " +
+  "@jskit-ai/database-runtime/server/testDatabases, which skips it only on a run for another explicit DB_CLIENT and " +
+  "fails it without TEST_DB_NAME.";
 
 const DATABASE_FIX = "the run's test-only env file or the host names the database, `jskit test --databases` gives each " +
   "test file its own copy of TEST_DB_NAME, and browserTestConfig()'s prepare module derives each worker's from " +
@@ -294,6 +314,48 @@ function checkDatabaseNames(file, lines, { configFile }, report) {
   });
 }
 
+/** The value of an option that starts at `at`, to its `,`, `}` or `)` at its own depth or the line's end. */
+function optionValue(line, at) {
+  let depth = 0;
+  for (let index = at; index < line.length; index += 1) {
+    const char = line[index];
+    if (QUOTES.includes(char)) {
+      index += 1;
+      while (index < line.length && line[index] !== char) index += line[index] === "\\" ? 2 : 1;
+    } else if ("([{".includes(char)) {
+      depth += 1;
+    } else if (")]}".includes(char) || char === ",") {
+      if (depth === 0) return line.slice(at, index).trim();
+      if (char !== ",") depth -= 1;
+    }
+  }
+  return line.slice(at).trim();
+}
+
+function checkDataTestSkips(file, text, report) {
+  const dataTest = DATA_TEST.test(text);
+  // The file's names declared from the environment, each with whether it reads a database variable.
+  const environmentNames = new Map();
+  for (const [, name, value] of text.matchAll(DECLARATION)) {
+    if (ENVIRONMENT_READ.test(value) && !SHARED_SKIP.test(value)) environmentNames.set(name, DATABASE_SKIP_VARIABLE.test(value));
+  }
+  text.split("\n").forEach((line, index) => {
+    if (COMMENT_LINE.test(line)) return;
+    for (const match of line.matchAll(SKIP_OPTION)) {
+      const shorthand = !match[0].endsWith(":");
+      const value = shorthand ? "skip" : optionValue(line, match.index + match[0].length);
+      if (!value || SHARED_SKIP.test(value)) continue;
+      const names = [...value.matchAll(DELAY_NAME)].map(([name]) => name).filter((name) => environmentNames.has(name));
+      const direct = ENVIRONMENT_READ.test(value);
+      if (!direct && names.length < 1) continue;
+      const database = (direct && DATABASE_SKIP_VARIABLE.test(value)) || names.some((name) => environmentNames.get(name));
+      if (!dataTest && !database) continue;
+      report({ file, line: index + 1, rule: "test/data-test-skip",
+        message: `skips a data test by its own reading of the environment (${shorthand ? "skip" : `skip: ${value}`}); ${SKIP_FIX}` });
+    }
+  });
+}
+
 function lineOf(contents, needle, after = "") {
   const text = String(contents);
   const offset = text.indexOf(needle, after ? Math.max(0, text.indexOf(after)) : 0);
@@ -437,6 +499,7 @@ async function checkTestSources({ projectRoot }) {
       testFiles += 1;
       checkFixedWaits(file, text, report);
       checkDatabaseNames(file, text.split("\n"), { configFile: false }, report);
+      checkDataTestSkips(file, text, report);
     }
   }
   findings.sort((left, right) => left.file.localeCompare(right.file) || left.line - right.line);

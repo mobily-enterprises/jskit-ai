@@ -1,5 +1,6 @@
 import { createSchema } from "json-rest-schema";
 import { validateSchemaPayload } from "@jskit-ai/kernel/shared/validators";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 
 function validateCanvaClientId(value) {
   try {
@@ -51,7 +52,7 @@ const metadataSchema = createSchema({
   callbackUrl: { type: "string", required: true, validator(value) {
     try {
       const url = new URL(value);
-      return (url.protocol === "https:" || url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) &&
+      return (url.protocol === "https:" || url.protocol === "http:" && isLoopbackHostname(url.hostname)) &&
         !url.username && !url.password && !url.search && !url.hash || "Use an HTTPS or loopback callback without credentials, query or fragment.";
     } catch { return "Enter the callback URL served by the assistant host."; }
   } }

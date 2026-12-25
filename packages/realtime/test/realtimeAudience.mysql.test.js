@@ -46,6 +46,7 @@ function membersService(db) {
   return createMembersService({
     workspaceMembershipsRepository: db.memberships,
     workspaceInvitesRepository: db.invites,
+    workspaceSettingsRepository: db.settings,
     inviteExpiresInMs: 86400000,
     roleCatalog: db.roleCatalog,
     workspaceInvitationsEnabled: true,
@@ -166,9 +167,10 @@ test("an invite's bootstrap audience reaches the event's scope room and the user
   assert.deepEqual((await targets({ kind: "user", id: reader.id })).rooms, [`user:${reader.id}`]);
   assert.deepEqual((await targets({ kind: "workspace_user", workspaceId: workspace.id, userId: owner.id })).rooms,
     [`workspace:${workspace.id}:user:${owner.id}`, `user:${reader.id}`]);
-  // Pinned as it is: the scope the read gets names the event's workspace, but the invite read does not narrow to it,
-  // so an event scoped to another workspace still reaches the invite's recipient.
-  assert.deepEqual((await targets({ kind: "workspace", id: other.id })).rooms, [`workspace:${other.id}`, `user:${reader.id}`]);
+  assert.deepEqual((await targets({ kind: "workspace", id: other.id })).rooms, [`workspace:${other.id}`],
+    "an event scoped to another workspace does not reach the invite's recipient");
+  assert.deepEqual((await targets({ kind: "workspace_user", workspaceId: other.id, userId: owner.id })).rooms,
+    [`workspace:${other.id}:user:${owner.id}`]);
   assert.deepEqual((await targets(null)).rooms, [`user:${reader.id}`], "an event without a scope reaches the recipient only");
   assert.deepEqual(warnings.map(({ message }) => message), ["Realtime event_scope audience has no deliverable scope."]);
 

@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { load as loadYaml } from "js-yaml";
 import { OPT_IN_TAGS, browserTestFiles, switchedOtherTestFiles } from "./test-browser.mjs";
+import { namedTestGroups, scriptsTestGroup, workspaceTestGroups } from "./test-packages.mjs";
 import { postgresTestFiles } from "./test-postgres.mjs";
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url);
@@ -197,6 +198,70 @@ function selectsTag({ tags, switches }, tag) {
   return (tags === "all" || tags.has(tag)) && (!Object.hasOwn(OPT_IN_TAGS, tag) || switches.has(OPT_IN_TAGS[tag]));
 }
 
+// A test-shaped file: one named as a Node test (`*.test.js`, `*.test.mjs`, a browser test's `*.browser.test.js`) or a
+// spec (`*.spec.js`), and a pattern example's test of any runner (`patterns/<name>/example/**`'s `*.test.js`,
+// `*.spec.ts`, `*.vitest.js`). Each runs only when some run selects it: test:packages (every workspace's `jskit test`
+// files, test:sqlite's and scripts/*.test.mjs), test:postgres or test:browser.
+const TEST_ROOTS = Object.freeze(["packages", "tooling", "scripts"]);
+const TEST_SHAPED = /\.(?:test\.m?js|spec\.js)$/u;
+const PATTERN_EXAMPLE_TEST = /(?:^|\/)patterns\/(?:[^/]+\/)+example\/(?:[^/]+\/)*[^/]+\.(?:test|spec|vitest)\.[cm]?[jt]s$/u;
+const isTestShaped = (file) => TEST_SHAPED.test(file) || PATTERN_EXAMPLE_TEST.test(file);
+
+// The test-shaped files no run selects on purpose, each with the reason, by a pattern of its path from the repository.
+const UNSELECTED_TEST_FILES = Object.freeze([
+  {
+    match: /^packages\/[^/]+\/(?:[^/]+\/)*patterns\/(?:[^/]+\/)+example\/tests\/(?:client|e2e)\//u,
+    reason: "a pattern example's Vitest and Playwright tests run in the application that copies the pattern, with that " +
+      "application's own runners; JSKIT has neither run"
+  },
+  {
+    match: /^packages\/agent-docs\/skills\/jskit\/references\/patterns\//u,
+    reason: "npm run agent-docs:build copies each pattern into the jskit skill's references as text for agents; the " +
+      "pattern's own copy is the one a run selects"
+  }
+]);
+
+/**
+ * Every test-shaped file under packages/, tooling/ and scripts/ (outside node_modules), from the repository, sorted, and
+ * the files test:packages, test:sqlite, test:postgres and test:browser select there, and an issue when test:packages
+ * cannot list its files (a workspace test script it cannot read, a glob that matches nothing).
+ */
+function repositoryTestSelection(repoRoot = REPO_ROOT) {
+  const testFiles = globSync(TEST_ROOTS.map((root) => `${root}/**/*.{js,mjs,cjs,ts,mts,cts}`), {
+    cwd: repoRoot,
+    exclude: (entry) => path.basename(String(entry)) === "node_modules"
+  }).map((file) => file.split(path.sep).join("/")).filter(isTestShaped).sort();
+  const issues = [];
+  let packagesFiles = [];
+  try {
+    packagesFiles = namedTestGroups(workspaceTestGroups(repoRoot), [], repoRoot).files;
+  } catch (error) {
+    issues.push(`test:packages cannot list its files, so no test file is known to run: ${error.message}`);
+  }
+  // test:packages' SQLite and scripts groups run from the repository, where jskit test's listing globs the whole tree
+  // twice, so their files come straight from what each group names: scripts/*.test.mjs here, and test:sqlite's files
+  // within postgresTestFiles(), which holds them.
+  const selectedFiles = new Set([
+    ...packagesFiles,
+    ...globSync(scriptsTestGroup(repoRoot).args, { cwd: repoRoot }),
+    ...postgresTestFiles(repoRoot),
+    ...browserTestFiles(repoRoot).map(({ file }) => file)
+  ].map((file) => file.split(path.sep).join("/")));
+  return { testFiles, selectedFiles, issues };
+}
+
+/** Each test-shaped file no run selects and no UNSELECTED_TEST_FILES entry excuses, as an issue naming it. */
+function unselectedTestFileIssues({ testFiles = [], selectedFiles = new Set(), issues = [] } = {}, allowlist = UNSELECTED_TEST_FILES) {
+  const unselected = testFiles.filter((file) => !selectedFiles.has(file) && !allowlist.some(({ match }) => match.test(file)));
+  return [
+    ...issues,
+    ...unselected.map((file) => `Test file "${file}" is selected by no run (test:packages, test:sqlite, test:postgres or ` +
+      "test:browser), so it never runs: name it as its package's `jskit test` script takes it (`test/<name>.test.js`), " +
+      "as a Playwright spec `test/<name>.browser.test.js`, or add it to UNSELECTED_TEST_FILES in " +
+      "scripts/check-ci-contract.mjs with the reason no run takes it.")
+  ];
+}
+
 async function collectCiContractIssues({
   packageJson,
   workflows,
@@ -214,7 +279,9 @@ async function collectCiContractIssues({
   browserTests = browserTestFiles(repoRoot),
   switchedOtherTests = switchedOtherTestFiles(repoRoot),
   // The workspace packages whose engines.node is checked against the matrix; main() passes every one.
-  workspacePackages = []
+  workspacePackages = [],
+  // The test-shaped files and the files the runs select (repositoryTestSelection()); main() passes the repository's.
+  testSelection = { testFiles: [], selectedFiles: new Set() }
 } = {}) {
   const issues = [];
   const scripts = packageJson?.scripts && typeof packageJson.scripts === "object"
@@ -291,6 +358,10 @@ async function collectCiContractIssues({
     );
   }
 
+  // Every test-shaped file runs in some run: a file none selects (a `.spec.js` beside a package's `test/*.test.js`
+  // script, a test in a folder no glob reaches) passes every check while testing nothing.
+  issues.push(...unselectedTestFileIssues(testSelection));
+
   const verifyWorkflow = workflows?.["verify.yml"] || workflows?.["verify.yaml"] || "";
   const supportedMajors = collectEngineMajors(packageJson?.engines?.node);
   const matrixMajors = collectMatrixMajors(verifyWorkflow);
@@ -341,7 +412,8 @@ async function loadWorkflows() {
 async function main() {
   const packageJson = JSON.parse(await readFile(path.join(REPO_ROOT, "package.json"), "utf8"));
   const workflows = await loadWorkflows();
-  const issues = await collectCiContractIssues({ packageJson, workflows, workspacePackages: workspacePackageEngines() });
+  const issues = await collectCiContractIssues({ packageJson, workflows, workspacePackages: workspacePackageEngines(),
+    testSelection: repositoryTestSelection() });
   if (issues.length > 0) {
     throw new Error(`CI contract verification failed:\n- ${issues.join("\n- ")}`);
   }
@@ -359,5 +431,7 @@ export {
   collectTestRuns,
   collectNpmScriptReferences,
   main,
+  repositoryTestSelection,
+  unselectedTestFileIssues,
   workspacePackageEngines
 };

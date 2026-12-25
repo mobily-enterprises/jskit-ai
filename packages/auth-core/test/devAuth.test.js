@@ -92,6 +92,13 @@ test("dev auth trusts only a direct loopback connection with a loopback Host", (
   })), false);
 });
 
+test("dev auth trusts any loopback address as Host and peer, and never a DNS name that only starts with 127.", () => {
+  assert.equal(isLocalDevAuthRequest(createRequest({ host: "127.0.0.2:4100", remoteAddress: "127.0.0.2" })), true);
+  assert.equal(isLocalDevAuthRequest(createRequest({ host: "[::1]:4100", remoteAddress: "::ffff:127.0.0.1" })), true);
+  assert.equal(isLocalDevAuthRequest(createRequest({ host: "127.attacker.example:4100" })), false);
+  assert.equal(isLocalDevAuthRequest(createRequest({ remoteAddress: "127.attacker.example" })), false);
+});
+
 test("dev auth runtime accepts native session checks without the exchange header", () => {
   assert.doesNotThrow(() => ensureDevAuthRuntimeAvailable(enabledPolicy(), createRequest()));
 });

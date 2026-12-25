@@ -10,6 +10,30 @@ import { workspacePendingInvitationsContract } from "../src/shared/resources/wor
 import { workspaceCrud } from "../src/shared/resources/workspaceResource.js";
 import { workspaceSettingsCrud } from "../src/shared/resources/workspaceSettingsResource.js";
 
+const WORKSPACE_SETTINGS_REQUIRED_FIELDS = [
+  "lightPrimaryColor",
+  "lightSecondaryColor",
+  "lightSurfaceColor",
+  "lightSurfaceVariantColor",
+  "darkPrimaryColor",
+  "darkSecondaryColor",
+  "darkSurfaceColor",
+  "darkSurfaceVariantColor",
+  "invitesEnabled"
+];
+
+// Each CRUD contract's required fields, as deriveResourceRequiredMetadata reads them from its create, replace and
+// patch bodies: a workspace needs its name (its slug is optional), its settings every colour and invitesEnabled
+// (invitesRequireSameEmail is optional), and a patch requires none.
+const EXPECTED_REQUIRED_METADATA = {
+  workspace: { create: ["name"], replace: ["name"], patch: [] },
+  workspaceSettings: {
+    create: WORKSPACE_SETTINGS_REQUIRED_FIELDS,
+    replace: WORKSPACE_SETTINGS_REQUIRED_FIELDS,
+    patch: []
+  }
+};
+
 function assertResourceShape(resource, label) {
   assert.ok(resource, `${label} resource must exist.`);
   assert.equal(typeof resource, "object", `${label} resource must be an object.`);
@@ -42,10 +66,11 @@ function assertResourceShape(resource, label) {
   assert.equal(typeof resource.operations.replace.body?.schema, "object", `${label}.operations.replace.body.schema is required.`);
   assert.equal(typeof resource.operations.patch.body?.schema, "object", `${label}.operations.patch.body.schema is required.`);
 
-  const requiredMetadata = deriveResourceRequiredMetadata(resource);
-  assert.ok(Array.isArray(requiredMetadata.create), `${label}.derivedRequired.create must be an array.`);
-  assert.ok(Array.isArray(requiredMetadata.replace), `${label}.derivedRequired.replace must be an array.`);
-  assert.ok(Array.isArray(requiredMetadata.patch), `${label}.derivedRequired.patch must be an array.`);
+  assert.deepEqual(
+    { ...deriveResourceRequiredMetadata(resource) },
+    EXPECTED_REQUIRED_METADATA[label],
+    `${label} must require exactly its expected create, replace and patch fields.`
+  );
 }
 
 test("workspace CRUD contracts expose canonical validators", () => {

@@ -23,8 +23,12 @@ Do not create a console merely to host one ordinary settings page.
 ## Invariants
 
 - Server policy authorizes console actions before product logic runs.
-- The surface definition and route pages use the same stable surface id.
-- The console switch appears only for authorized authenticated users.
+- The application owns the console's surface definition, in its own
+  `config.surfaceDefinitions` (the pattern does not contain one), and it and
+  the route pages use the same stable surface id.
+- The console switch appears only for authenticated console owners: the
+  server's bootstrap sets `surfaceAccess.consoleowner` to true for the person
+  who owns the console. Hiding the switch is not authorization.
 - Settings navigation uses semantic placements and topology.
 - Loading uses skeletons and preserves shell geometry.
 

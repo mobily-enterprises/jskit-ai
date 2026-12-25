@@ -1,4 +1,5 @@
 import { isStagingOrProduction } from "@jskit-ai/kernel/shared/support/appEnvironment";
+import { isLoopbackAddress, isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 import { AppError } from "@jskit-ai/kernel/server/runtime/errors";
 import { timingSafeEqual } from "node:crypto";
 import { parseBooleanFlag } from "./booleanFlag.js";
@@ -23,35 +24,9 @@ function normalizeRequestHostname(request) {
   }
 }
 
-function normalizeLoopbackIp(value) {
-  return String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/gu, "")
-    .replace(/^::ffff:/u, "");
-}
-
-function isLoopbackIp(value) {
-  const normalized = normalizeLoopbackIp(value);
-  return normalized === "::1" || normalized === "127.0.0.1" || normalized.startsWith("127.");
-}
-
-function isLoopbackHostname(value) {
-  const normalized = String(value || "")
-    .trim()
-    .toLowerCase()
-    .replace(/^\[|\]$/gu, "");
-  return normalized === "localhost" ||
-    normalized.endsWith(".localhost") ||
-    normalized === "::1" ||
-    normalized === "127.0.0.1";
-}
-
 function isLocalDevAuthRequest(request) {
-  const remoteAddress = String(
-    request?.socket?.remoteAddress || request?.raw?.socket?.remoteAddress || ""
-  ).trim();
-  return isLoopbackIp(remoteAddress) && isLoopbackHostname(normalizeRequestHostname(request));
+  const remoteAddress = request?.socket?.remoteAddress || request?.raw?.socket?.remoteAddress;
+  return isLoopbackAddress(remoteAddress) && isLoopbackHostname(normalizeRequestHostname(request));
 }
 
 /**

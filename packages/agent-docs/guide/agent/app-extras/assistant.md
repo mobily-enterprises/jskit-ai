@@ -130,7 +130,9 @@ npm run db:migrate
 
 The application registers `AssistantStoreFeature` (from
 `@jskit-ai/assistant-runtime/server`) in its server feature list. It owns the
-assistant's four tables as table resources and provides their repositories as
+assistant's six tables (`assistant_config`, `assistant_conversations`,
+`assistant_messages`, `assistant_turn_requests`, `assistant_turn_leases` and
+`assistant_memories`) as table resources and provides their repositories as
 `assistant.repositories`, which `AssistantFeature` uses; without it, or an
 `assistant.conversations` runtime, the assistant refuses to start. These
 migration instructions apply only to an application selecting the database
@@ -351,10 +353,15 @@ the default, never sees it).
   private thread: its prompts never include the note, its tools never include
   the memory tools, and the memory actions refuse it.
 - Each save publishes `assistant.memory.changed` (`all_workspace_users`,
-  `{ revision }`, never the text).
+  `{ revision }`, never the text). While the Memory dialog is open, that notice
+  makes it read the note again when the notice names a newer revision than
+  the one shown: an untouched draft shows the new note, and an edited draft is
+  kept, as after a refused save (Save then replaces the newer note, and Discard
+  shows it).
 - `"workspace"` on a surface without a workspace, or with an
   application-supplied `assistant.conversations`, stops the server at boot.
-  Deleting a workspace deletes its memory.
+  Deleting a workspace deletes its memory. On a page with no workspace, the
+  Memory dialog sends no request and says the memory needs a workspace.
 
 ### Existing SQL conversations
 
@@ -1256,8 +1263,16 @@ and at most 2,000 restored entries. Applications can set
 `assistant.restoreMessagesPageSize` up to 500 and
 `assistant.restoreMessagesMaxEntries` up to the hard 5,000-entry limit. Longer
 conversations restore the newest entries rather than expanding client memory
-without a bound. Each page has its own query-cache key and can be reused by a
-warm remount.
+without a bound, and the surface then says so above the transcript
+(`state.olderMessagesHidden` is true, shown as "Only this conversation's newest
+messages are shown; older ones are not."). Each page has its own query-cache key
+and can be reused by a warm remount.
+
+Each browser tab remembers its open conversation's id in session storage and
+reopens it by that id when the surface mounts again, keeping the draft. When
+that conversation was deleted since, or is no longer shown to this person (404
+or 403), the tab forgets it quietly, with no error; any other failure shows the
+load error.
 
 Restored tool calls without matching results, and live calls still pending when
 a stream ends, are shown as interrupted rather than remaining pending forever.
