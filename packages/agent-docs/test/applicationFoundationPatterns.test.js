@@ -361,6 +361,14 @@ test("both foundations' home pages render the product's empty state and read not
     if (patternName === "shell-foundation") {
       assert.match(html, /<a[^>]*href="\/home\/settings"[^>]*>[\s\S]*Settings/u, "the shell foundation's home page leads to Settings.");
     }
+
+    // The smoke spec an app copies with the page waits for the home page's text, so that text is one the page shows.
+    const smokeSource = await readFile(path.join(exampleRoot, "tests", "e2e", "base-shell.spec.ts"), "utf8");
+    const awaitedTexts = [...smokeSource.matchAll(/getByText\("([^"]+)"\)/gu)].map(([, text]) => text);
+    assert.ok(awaitedTexts.length > 0, `${patternName}'s base-shell spec waits for no text of the home page.`);
+    for (const text of awaitedTexts) {
+      assert.ok(html.includes(text), `${patternName}'s base-shell spec waits for "${text}", which its home page does not show.`);
+    }
   }
 });
 

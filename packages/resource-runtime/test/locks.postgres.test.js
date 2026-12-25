@@ -284,7 +284,7 @@ test("findOrCreate of one id at once, behind an uncommitted insert of it, answer
 });
 
 test("first uses of one id at once through lockOrCreate create one record and run every work once, one at a time", { skip }, async (t) => {
-  const { balances } = await database(t);
+  const { knex, balances } = await database(t);
   let works = 0;
   let inside = 0;
   let overlapped = false;
@@ -292,7 +292,9 @@ test("first uses of one id at once through lockOrCreate create one record and ru
     works += 1;
     inside += 1;
     overlapped ||= inside > 1;
-    await pause(20);
+    // Each work holds the lock until every work still to run waits behind it.
+    const { rows: [{ pid }] } = await txOptions.trx.raw("SELECT pg_backend_pid() AS pid");
+    await waitingBehind(knex, pid, 4 - works);
     await balances.patch(record.id, { amount: record.amount + 1 }, { ...txOptions, returning: "none" });
     inside -= 1;
   });

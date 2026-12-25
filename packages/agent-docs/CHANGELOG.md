@@ -9,6 +9,7 @@
 - The `shell-foundation` pattern names its own files (`package.json`, `packages/main/package.json`, `packages/main/src/client/index.js`, `packages/main/src/client/providers/MainClientProvider.js`, `tests/e2e/base-shell.spec.ts`), the ones neither shell-web's application shell nor the minimal foundation holds byte for byte.
 - The guide now states that `helperThreads` is required with `providerSessions`, the assistant's six tables, its older-messages notice, quiet reopen and memory dialog refresh, `APP_PUBLIC_URL` with `AUTH_OIDC_REGISTRATION_TOKEN`, the Apple rate limits, a route's own guard policy, unpin on withdrawal, back-channel logout scope, push sends in background work with their 10-second limit, the voice `authorize` result rule, `surfaceAccess.consoleowner`, unknown `securityHeaders` settings, and `permission.require`'s default; the data-access heuristic says a paged read is never the complete set.
 - Node 22 is no longer supported: `engines.node` is now `^24.0.0 || ^26.0.0`, the Node versions the verify workflow runs.
+- The `shell-foundation` pattern's home page is shell-web's application-shell page: the product's empty state and Settings, with no `/api/health` card read by the page's own `appFetch`. Its `tests/e2e/base-shell.spec.ts` waits for the empty state's text, as the minimal foundation's does, where it waited for "Service health", which the page no longer shows. `applicationFoundationPatterns.test.js` renders both foundations' home pages and checks the text each smoke spec waits for.
 
 ## 0.1.493 - 2026-12-23
 

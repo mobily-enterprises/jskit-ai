@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPackageTestKnex } from "@jskit-ai/database-runtime/server/testDatabases";
+import { createPackageTestKnex, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
 import {
   addMissingForeignKey,
   dropForeignKeyIfPresent,
@@ -11,7 +11,7 @@ import {
 const KEY = { tableName: "children", columnName: "parent_id", parentTable: "parents" };
 
 test("dropForeignKeyIfPresent drops a MySQL key by the name the database holds", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: skipUnlessDialect("mysql2", process.env)
 }, async (t) => {
   // A lettered copy of TEST_DB_NAME the test claims, empty, dropped after it.
   const db = await createPackageTestKnex(t, { environment: { ...process.env, DB_CLIENT: "mysql2" } });

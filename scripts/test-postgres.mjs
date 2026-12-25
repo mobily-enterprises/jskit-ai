@@ -19,20 +19,29 @@ function postgresTestFiles(rootDir = ROOT_DIR) {
   return [...packageTestFiles((entry) => POSTGRES_RUN.test(entry), rootDir), ...runKnexTestFiles(rootDir)].sort();
 }
 
-function main() {
-  const { DB_CLIENT, DB_NAME, TEST_DB_NAME } = process.env;
-  // The PostgreSQL tests skip off a pg run, and some unless DB_NAME is the test database: a run that would skip them
-  // is refused, since data tests never skip.
-  if (DB_CLIENT !== "pg" || !TEST_DB_NAME || DB_NAME !== TEST_DB_NAME) {
+/**
+ * The environment a PostgreSQL run gives its files: the caller's, with TEST_DB_NAME as DB_NAME too. The database-runtime
+ * PostgreSQL files run only where DB_NAME is the test database, and every file reaches TEST_DB_NAME and the databases
+ * named after it, never the database the caller's DB_NAME names. A run that is not on a PostgreSQL test database is
+ * refused, since data tests never skip.
+ * @param {Record<string, string | undefined>} environment
+ */
+function postgresRunEnvironment(environment) {
+  const { DB_CLIENT, TEST_DB_NAME } = environment;
+  if (DB_CLIENT !== "pg" || !TEST_DB_NAME) {
     throw new Error(
-      "test:postgres runs on a PostgreSQL test database: set DB_CLIENT=pg, TEST_DB_NAME, DB_NAME to the same name, " +
-      `and DB_HOST, DB_PORT, DB_USER and DB_PASSWORD (DB_CLIENT=${DB_CLIENT || "unset"}, ` +
-      `DB_NAME=${DB_NAME || "unset"}, TEST_DB_NAME=${TEST_DB_NAME || "unset"}).`
+      "test:postgres runs on a PostgreSQL test database: set DB_CLIENT=pg and TEST_DB_NAME, and DB_HOST, DB_PORT, " +
+      `DB_USER and DB_PASSWORD (DB_CLIENT=${DB_CLIENT || "unset"}, TEST_DB_NAME=${TEST_DB_NAME || "unset"}).`
     );
   }
+  return { ...environment, DB_NAME: TEST_DB_NAME };
+}
+
+function main() {
+  const env = postgresRunEnvironment(process.env);
   const files = postgresTestFiles();
-  process.stderr.write(`test:postgres: ${files.length} package test file(s) on PostgreSQL (TEST_DB_NAME=${TEST_DB_NAME}).\n`);
-  const run = spawnSync(process.execPath, [JSKIT_CLI, "test", ...files], { cwd: ROOT_DIR, stdio: "inherit" });
+  process.stderr.write(`test:postgres: ${files.length} package test file(s) on PostgreSQL (TEST_DB_NAME=${env.TEST_DB_NAME}).\n`);
+  const run = spawnSync(process.execPath, [JSKIT_CLI, "test", ...files], { cwd: ROOT_DIR, env, stdio: "inherit" });
   process.exitCode = run.status ?? 1;
 }
 
@@ -40,4 +49,4 @@ if (process.argv[1] && path.resolve(process.argv[1]) === SCRIPT_PATH) {
   main();
 }
 
-export { postgresTestFiles };
+export { postgresRunEnvironment, postgresTestFiles };

@@ -9,12 +9,14 @@ import {
   RUN_SETTINGS_FILE,
   claimTestDatabaseCopy,
   resetTestDatabase,
+  skipUnlessDialect,
   testDatabaseRun
 } from "@jskit-ai/database-runtime/server/testDatabases";
 
 // A file of a `jskit test --databases` run that needs more than its own TEST_DB_NAME copy (two tenants, a second
 // server) claims more databases holding the run's snapshot, each its own, dropped in the test's teardown.
-const SKIP = !process.env.TEST_DB_NAME || !process.env.DB_HOST;
+// A MySQL or MariaDB data test: skipped on a run for another DB_CLIENT, failed on a run without TEST_DB_NAME.
+const SKIP = skipUnlessDialect("mysql2", process.env);
 const BOOKS = `exports.up = async (knex) => {
   await knex.schema.createTable("books", (table) => { table.increments("id"); table.string("title"); });
   await knex("books").insert({ title: "Written by the migration" });

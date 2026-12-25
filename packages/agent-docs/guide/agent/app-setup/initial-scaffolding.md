@@ -95,8 +95,10 @@ their public runtime APIs; the application owns its product source.
 
 ## Loading and errors
 
-The adaptive example demonstrates structure-matching skeletons for visible
-loading. Do not replace them with generic spinners. Keep failures local when a
+The foundations' home page reads nothing, so it has no loading state of its
+own: it shows the product's empty state until the app adds its first screen.
+A screen that loads shows structure-matching skeletons, never generic
+spinners. Keep failures local when a
 resource cannot render; use shared toast/snackbar feedback for transient user
 commands so errors do not push the working page down.
 

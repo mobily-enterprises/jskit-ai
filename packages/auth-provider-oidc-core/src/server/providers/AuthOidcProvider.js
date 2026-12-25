@@ -1,3 +1,4 @@
+// readable-check: allow no-direct-knex - infrastructure: hands runtime.database to the OIDC relying party's protocol-state store (lib/store.js): the clients it registered at each issuer, the sessions their tokens opened and the back-channel logout token ids it has seen
 import {
   attachDeferredAuthService,
   createDeferredAuthService

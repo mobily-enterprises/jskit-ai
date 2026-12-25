@@ -28,10 +28,10 @@ JSKIT_SERVICE_KEY=svk_... npx jskit store-purchases reconcile \
 ```
 
 `--server` must be an `https` address; plain `http` is accepted only for `localhost`, `127.0.0.1` or `[::1]`, so the
-service key never crosses a network unencrypted. `--environment sandbox` reconciles license testers' purchases instead of production ones. Each matched row gets the
-report's figures (`reportTaxMilli`, `reportProceedsMilli`, Google's fee as the commission, the price when the ledger
-had none), its report and period, and `moneyStatus: "reconciled"`. The command prints each difference and exits 1 when
-there is any:
+service key never crosses a network unencrypted. `--environment sandbox` reconciles license testers' purchases instead
+of production ones. Each matched row gets the report's figures (`reportTaxMilli`, `reportProceedsMilli`, Google's fee
+as the commission, the price when the ledger had none), its report and period, and `moneyStatus: "reconciled"`. The
+command prints each difference and exits 1 when there is any:
 
 | Difference | Meaning |
 | --- | --- |

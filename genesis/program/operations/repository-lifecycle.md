@@ -9,6 +9,7 @@ and the continuous-integration workflows of the JSKIT repository.
 - `scripts/agent-docs-outputs.mjs`
 - `scripts/build-agent-docs.mjs`
 - `scripts/check-generated-files.mjs`
+- `scripts/check-ci-contract.mjs`
 - `.github/workflows/verify.yml`
 - `.github/workflows/publish-packages.yml`
 
@@ -18,7 +19,13 @@ and the continuous-integration workflows of the JSKIT repository.
 runtime dependency boundaries, CI declarations, package metadata, generated
 artifacts, and workspace tests. `npm run agent-docs:build` and
 `npm run catalog:build` write the generated documentation and catalogue paths,
-and `npm run generated:check` fails on a stale one. Releases run through the
+and `npm run generated:check` fails on a stale one, and on a package or tooling
+directory whose `package.json` version is newer than its newest `CHANGELOG.md`
+version heading while `## Unreleased` holds entries (entries a release left
+open). `npm run check:ci` also fails on a test-shaped file under `packages/`,
+`tooling/` or `scripts/` that neither `test:packages`, `test:sqlite`,
+`test:postgres` nor `test:browser` selects, unless the check's list of files left
+unselected on purpose names it with a reason. Releases run through the
 published `@jskit-ai/release` tool, explained in `release.md`; the root
 `package.json` `jskitRelease` field declares JSKIT's regeneration step and
 nested pattern/example manifests for it.

@@ -1,3 +1,4 @@
+// readable-check: allow no-direct-knex - infrastructure: provides runtime.http.rate-limits by handing runtime.database's Knex to the shared rate-limit counters of rateLimits.js
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { createDatabaseRateLimits } from "../rateLimits.js";
 

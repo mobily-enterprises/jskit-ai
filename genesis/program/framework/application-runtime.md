@@ -7,6 +7,8 @@ runtime primitives from which applications assemble their own behavior.
 
 - Main: `packages/kernel/server/features/index.js`
 - `packages/kernel/server/http/lib/actionRouteScope.js`
+- `packages/kernel/server/http/lib/routeRateLimits.js`
+- `packages/kernel/shared/support/loopback.js`
 - `packages/http-runtime/src/client/index.js`
 - `packages/storage-runtime/src/server/providers/StorageProvider.js`
 - `packages/realtime/src/server/runtime.js`
@@ -37,6 +39,24 @@ behavior. Static inspection recognises the routes when the scope options are
 string literals or imported constant strings, and each `actionRoute`'s method,
 suffix and `actionId` are literals, template literals or elements of an
 enclosing literal array's `.map` or `for...of`.
+
+A route's `rateLimit` is `{ max, timeWindow }`: a positive integer, and
+milliseconds or text such as "1 minute"; any other field stops registration.
+Each limited route counts each client address's requests on its own. A refusal
+is 429 `kernel.http.rateLimited`, worded in seconds for a short wait and, rounded
+up, in minutes from two minutes (`kernel.http.rateLimitedMinutes`) and in hours
+from two hours (`kernel.http.rateLimitedHours`); its params carry `count`,
+`unit` and `retryAfterSeconds`, the wait `Retry-After` also gives.
+`normalizeRouteRateLimit` and `rateLimitRouteConfig`, from
+`@jskit-ai/kernel/server/http`, check and apply a `rateLimit` the way the router
+does, for a route a package registers outside `runtime.http`'s router.
+
+`isLoopbackAddress` and `isLoopbackHostname`, from
+`@jskit-ai/kernel/shared/support` and `@jskit-ai/kernel/shared/support/loopback`,
+are the one check for "this machine": an IPv4 loopback address is `127.x.y.z`
+with four numbers of at most 255 (so `127.attacker.example` is not one), `::1`
+and an IPv4-mapped `::ffff:127.x.y.z` are too, and a hostname may also be
+`localhost` or a name under it.
 
 JSKIT's Vite plugin names each built HTML page's build in a
 `jskit-client-build` meta tag, a digest of the page's content-hashed script and

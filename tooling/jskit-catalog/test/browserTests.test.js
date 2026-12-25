@@ -560,8 +560,11 @@ test("a build lock its holder stopped touching is taken over, even when its proc
     await writeFiles(root, { "node_modules/.cache/jskit-browser-test-build.lock": String(process.pid) });
     const minuteAgo = new Date(Date.now() - 60_000);
     await utimes(lock, minuteAgo, minuteAgo);
-    const timedOut = new Promise((resolve) => setTimeout(resolve, 5_000, "still waiting")).finally(() => {});
-    assert.deepEqual(await Promise.race([buildFrontend({ appRoot: root, run }), timedOut]), { built: true });
+    const built = await Promise.race([
+      buildFrontend({ appRoot: root, run }),
+      new Promise((resolve) => setTimeout(resolve, 5_000, "still waiting"))
+    ]);
+    assert.deepEqual(built, { built: true });
     await assert.rejects(stat(lock), { code: "ENOENT" });
   });
 });
@@ -1078,11 +1081,11 @@ import { expect, test } from "@playwright/test";
 import { createKnexMigrationConfig } from ${JSON.stringify(KNEX_MIGRATION_CONFIG)};
 test("a row the spec writes through the app's knex reaches its own server", async ({ request }, testInfo) => {
   mkdirSync("started", { recursive: true });
-  writeFileSync(\`started/\${testInfo.parallelIndex}\`, "");
+  writeFileSync("started/" + testInfo.parallelIndex, "");
   for (let waited = 0; readdirSync("started").length < 2 && waited < 15_000; waited += 50) await delay(50);
   const { connection } = createKnexMigrationConfig({ client: "mysql2", environment: process.env });
   mkdirSync("rows", { recursive: true });
-  writeFileSync(\`rows/\${connection.database}.json\`, JSON.stringify({ worker: testInfo.parallelIndex }));
+  writeFileSync("rows/" + connection.database + ".json", JSON.stringify({ worker: testInfo.parallelIndex }));
   expect(await (await request.get("/api/rows")).json()).toEqual({ worker: testInfo.parallelIndex });
 });
 `;

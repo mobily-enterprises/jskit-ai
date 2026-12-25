@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { setTimeout as delay } from "node:timers/promises";
 import { REALTIME_SOCKET_KEY } from "@jskit-ai/realtime/client/composables/useRealtimeEvent";
 import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "@jskit-ai/shell-web/client/placement";
 import { mountComposable } from "../../shell-web/test/support/mountComposable.js";
@@ -38,7 +37,8 @@ function staleRefusal() {
 /**
  * The composable on the "assistant" surface of the workspace "team", over a server the test answers: `answers` in
  * order. `workspace: false` puts it on a surface without a workspace; `socket` is the realtime socket the
- * application provides, and `open` whether the dialog is open.
+ * application provides, and `open` whether the dialog is open. `answered()` resolves once every request the composable
+ * sent is answered and the composable has applied the answers.
  */
 function mountMemory(t, answers, { workspace = true, socket = null, open = true } = {}) {
   globalThis[APP_CONFIG_KEY] = workspace ? {
@@ -50,12 +50,18 @@ function mountMemory(t, answers, { workspace = true, socket = null, open = true 
   };
   t.after(() => { delete globalThis[APP_CONFIG_KEY]; });
   const calls = [];
-  async function request(url, options) {
+  const replies = [];
+  async function answer(url, options) {
     calls.push({ url, method: options.method, body: options.body });
-    const answer = answers.shift();
-    assert.ok(answer, `An answer for ${options.method} ${url}`);
-    if (answer instanceof Error) throw answer;
-    return answer;
+    const next = answers.shift();
+    assert.ok(next, `An answer for ${options.method} ${url}`);
+    if (next instanceof Error) throw next;
+    return next;
+  }
+  function request(url, options) {
+    const reply = answer(url, options);
+    replies.push(reply);
+    return reply;
   }
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: "/:path(.*)*", component: { render: () => null } }] });
   const { app, result } = mountComposable(() => useAssistantMemory({ surfaceId: "assistant", request, open: () => open }), {
@@ -65,7 +71,12 @@ function mountMemory(t, answers, { workspace = true, socket = null, open = true 
       ...(socket ? [[REALTIME_SOCKET_KEY, socket]] : [])]
   });
   t.after(() => app.unmount());
-  return { memory: result, calls };
+  async function answered() {
+    await Promise.allSettled(replies);
+    // What the composable does with an answer runs as promises, all settled by the event loop's next turn.
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  return { memory: result, calls, answered };
 }
 
 const note = (revision, text, updatedByName) => ({ revision, text, updatedAt: "2026-12-07T10:00:00.000Z", updatedByUserId: "2", updatedByName });
@@ -127,39 +138,39 @@ test("any other refusal is shown, and the draft is kept", async t => {
   assert.equal(memory.draft.value, "Changed.");
 });
 
-/** A realtime socket the test sends events through, as the realtime runtime's. */
+/** A realtime socket the test sends events through, as the realtime runtime's: it hands each event to its listener. */
 function createSocket() {
   const handlers = new Map();
   return {
     active: true, connected: true, connect() {}, disconnect() {}, emit() {}, timeout() { return this; }, onAny() {}, offAny() {},
     on(event, handler) { handlers.set(event, handler); },
     off(event) { handlers.delete(event); },
-    async send(event, payload) {
-      handlers.get(event)?.(payload);
-      await delay(5);
-    }
+    send(event, payload) { handlers.get(event)?.(payload); }
   };
 }
 
 test("while the dialog is open, a change notice reads the note again: an untouched draft shows it, an edited one keeps the edit", async t => {
   const socket = createSocket();
-  const { memory, calls } = mountMemory(t, [
+  const { memory, calls, answered } = mountMemory(t, [
     note(1, "First.", "Ava Moretti"),
     note(2, "Ben's.", "Ben Okafor"),
     note(3, "Cleo's.", "Cleo Park")
   ], { socket });
   await memory.load();
-  await socket.send("assistant.memory.changed", { revision: 1 });
+  socket.send("assistant.memory.changed", { revision: 1 });
+  await answered();
   assert.equal(calls.length, 1, "A notice of the revision already read reads nothing");
 
-  await socket.send("assistant.memory.changed", { revision: 2 });
+  socket.send("assistant.memory.changed", { revision: 2 });
+  await answered();
   assert.equal(calls.length, 2, "A newer revision is read");
   assert.equal(memory.draft.value, "Ben's.", "An untouched draft shows the new note");
   assert.equal(memory.memory.value.revision, 2);
   assert.equal(memory.conflict.value, null);
 
   memory.draft.value = "Mine.";
-  await socket.send("assistant.memory.changed", { revision: 3 });
+  socket.send("assistant.memory.changed", { revision: 3 });
+  await answered();
   assert.equal(memory.draft.value, "Mine.", "The person's edit is kept");
   assert.equal(memory.conflict.value.updatedByName, "Cleo Park", "and the dialog says someone else saved");
   assert.equal(memory.memory.value.revision, 3, "Save then replaces the newest note");
@@ -167,8 +178,9 @@ test("while the dialog is open, a change notice reads the note again: an untouch
 
 test("a closed dialog follows no change notices", async t => {
   const socket = createSocket();
-  const { calls } = mountMemory(t, [], { socket, open: false });
-  await socket.send("assistant.memory.changed", { revision: 4 });
+  const { calls, answered } = mountMemory(t, [], { socket, open: false });
+  socket.send("assistant.memory.changed", { revision: 4 });
+  await answered();
   assert.deepEqual(calls, []);
 });
 

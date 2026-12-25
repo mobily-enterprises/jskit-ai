@@ -1,0 +1,1927 @@
+{
+  "infrastructure": [
+    {
+      "file": "packages/auth-provider-local-db-core/src/server/lib/connectionTicketStore.js",
+      "rule": "no-direct-knex",
+      "reason": "a ticket is taken once across servers by one DELETE whose count of removed rows says which take won, which a table resource's delete (it reads the row first and answers it) does not say"
+    },
+    {
+      "file": "packages/auth-provider-local-db-core/src/server/lib/identityStore.js",
+      "rule": "no-direct-knex",
+      "reason": "the auth_local_identities links are keyed by provider and provider subject together, a composite key no table resource can name, so this module keeps them with Knex"
+    },
+    {
+      "file": "packages/auth-provider-local-db-core/src/server/lib/identityStore.js",
+      "rule": "no-transaction-reader",
+      "reason": "identity links are written in the transaction the local sign-in records' handles opened, which a call passes in its options"
+    },
+    {
+      "file": "packages/auth-provider-local-db-core/src/server/lib/loginEndings.js",
+      "rule": "no-transaction-reader",
+      "reason": "an ended login is announced when the transaction its write ran in ends, which only the transaction itself (options.trx, its executionPromise) tells"
+    },
+    {
+      "file": "packages/auth-provider-local-db-core/src/server/providers/AuthLocalDatabaseBackendProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "hands runtime.database to local sign-in's two Knex stores, the identity links (identityStore.js) and the connection tickets (connectionTicketStore.js); its other tables it owns through their handles"
+    },
+    {
+      "file": "packages/auth-provider-oidc-core/src/server/lib/localAccounts.js",
+      "rule": "no-direct-knex",
+      "reason": "an operator's one-off command, run with the app's knexfile and no running app, that exports local sign-in's accounts for an accounts hub and moves the adopted users rows to the hub's provider"
+    },
+    {
+      "file": "packages/auth-provider-oidc-core/src/server/lib/store.js",
+      "rule": "no-direct-knex",
+      "reason": "the OIDC relying party's protocol state (the clients it registered at each issuer, the sessions the issuer's tokens opened and the back-channel logout token ids it has seen) is kept with Knex, as the data-access spec keeps protocol state"
+    },
+    {
+      "file": "packages/auth-provider-oidc-core/src/server/providers/AuthOidcProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "hands runtime.database to the OIDC relying party's protocol-state store (lib/store.js): the clients it registered at each issuer, the sessions their tokens opened and the back-channel logout token ids it has seen"
+    },
+    {
+      "file": "packages/connectors-core/src/server/knexConnectionStore.js",
+      "rule": "no-direct-knex",
+      "reason": "a command-line script's connection store on the application's Knex"
+    },
+    {
+      "file": "packages/crud-core/src/server/crudContracts.js",
+      "rule": "no-direct-knex",
+      "reason": "the CRUD contract registry, which takes runtime.resources (optional) only to look up each contract's table resource as it seals at boot, and reads no row"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/server/providers/MysqlDatabaseDriverProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "provides runtime.database.driver for MySQL and MariaDB: the mysql2 dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/server/providers/MysqlDatabaseDriverProvider.js",
+      "rule": "no-transaction-reader",
+      "reason": "provides runtime.database.driver for MySQL and MariaDB: the mysql2 dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/server/providers/MysqlDatabaseDriverProvider.js",
+      "rule": "sql-literal",
+      "reason": "provides runtime.database.driver for MySQL and MariaDB: the mysql2 dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/server/providers/MysqlDatabaseDriverProvider.js",
+      "rule": "no-hand-scope",
+      "reason": "provides runtime.database.driver for MySQL and MariaDB: the mysql2 dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/server/providers/MysqlDatabaseDriverProvider.js",
+      "rule": "no-hand-context",
+      "reason": "provides runtime.database.driver for MySQL and MariaDB: the mysql2 dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/server/providers/MysqlDatabaseDriverProvider.js",
+      "rule": "knex-reason",
+      "reason": "provides runtime.database.driver for MySQL and MariaDB: the mysql2 dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/dialect.js",
+      "rule": "no-direct-knex",
+      "reason": "the MySQL and MariaDB dialect id, mysql2"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/dialect.js",
+      "rule": "no-transaction-reader",
+      "reason": "the MySQL and MariaDB dialect id, mysql2"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/dialect.js",
+      "rule": "sql-literal",
+      "reason": "the MySQL and MariaDB dialect id, mysql2"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/dialect.js",
+      "rule": "no-hand-scope",
+      "reason": "the MySQL and MariaDB dialect id, mysql2"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/dialect.js",
+      "rule": "no-hand-context",
+      "reason": "the MySQL and MariaDB dialect id, mysql2"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/dialect.js",
+      "rule": "knex-reason",
+      "reason": "the MySQL and MariaDB dialect id, mysql2"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/index.js",
+      "rule": "no-direct-knex",
+      "reason": "the MySQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/index.js",
+      "rule": "no-transaction-reader",
+      "reason": "the MySQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/index.js",
+      "rule": "sql-literal",
+      "reason": "the MySQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/index.js",
+      "rule": "no-hand-scope",
+      "reason": "the MySQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/index.js",
+      "rule": "no-hand-context",
+      "reason": "the MySQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-mysql/src/shared/index.js",
+      "rule": "knex-reason",
+      "reason": "the MySQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/server/providers/PostgresDatabaseDriverProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "provides runtime.database.driver for PostgreSQL: the pg dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/server/providers/PostgresDatabaseDriverProvider.js",
+      "rule": "no-transaction-reader",
+      "reason": "provides runtime.database.driver for PostgreSQL: the pg dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/server/providers/PostgresDatabaseDriverProvider.js",
+      "rule": "sql-literal",
+      "reason": "provides runtime.database.driver for PostgreSQL: the pg dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/server/providers/PostgresDatabaseDriverProvider.js",
+      "rule": "no-hand-scope",
+      "reason": "provides runtime.database.driver for PostgreSQL: the pg dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/server/providers/PostgresDatabaseDriverProvider.js",
+      "rule": "no-hand-context",
+      "reason": "provides runtime.database.driver for PostgreSQL: the pg dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/server/providers/PostgresDatabaseDriverProvider.js",
+      "rule": "knex-reason",
+      "reason": "provides runtime.database.driver for PostgreSQL: the pg dialect id the database runtime opens Knex with"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/dialect.js",
+      "rule": "no-direct-knex",
+      "reason": "the PostgreSQL dialect id, pg"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/dialect.js",
+      "rule": "no-transaction-reader",
+      "reason": "the PostgreSQL dialect id, pg"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/dialect.js",
+      "rule": "sql-literal",
+      "reason": "the PostgreSQL dialect id, pg"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/dialect.js",
+      "rule": "no-hand-scope",
+      "reason": "the PostgreSQL dialect id, pg"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/dialect.js",
+      "rule": "no-hand-context",
+      "reason": "the PostgreSQL dialect id, pg"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/dialect.js",
+      "rule": "knex-reason",
+      "reason": "the PostgreSQL dialect id, pg"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/index.js",
+      "rule": "no-direct-knex",
+      "reason": "the PostgreSQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/index.js",
+      "rule": "no-transaction-reader",
+      "reason": "the PostgreSQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/index.js",
+      "rule": "sql-literal",
+      "reason": "the PostgreSQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/index.js",
+      "rule": "no-hand-scope",
+      "reason": "the PostgreSQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/index.js",
+      "rule": "no-hand-context",
+      "reason": "the PostgreSQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime-postgres/src/shared/index.js",
+      "rule": "knex-reason",
+      "reason": "the PostgreSQL dialect package's shared entry, which re-exports its dialect id"
+    },
+    {
+      "file": "packages/database-runtime/src/server/database.js",
+      "rule": "no-direct-knex",
+      "reason": "creates the shared Knex client of runtime.database from the installed driver and the environment, publishes each statement on the jskit:database:query diagnostics channel, and refuses a database a test run did not give the process"
+    },
+    {
+      "file": "packages/database-runtime/src/server/database.js",
+      "rule": "no-transaction-reader",
+      "reason": "creates the shared Knex client of runtime.database from the installed driver and the environment, publishes each statement on the jskit:database:query diagnostics channel, and refuses a database a test run did not give the process"
+    },
+    {
+      "file": "packages/database-runtime/src/server/database.js",
+      "rule": "sql-literal",
+      "reason": "creates the shared Knex client of runtime.database from the installed driver and the environment, publishes each statement on the jskit:database:query diagnostics channel, and refuses a database a test run did not give the process"
+    },
+    {
+      "file": "packages/database-runtime/src/server/database.js",
+      "rule": "no-hand-scope",
+      "reason": "creates the shared Knex client of runtime.database from the installed driver and the environment, publishes each statement on the jskit:database:query diagnostics channel, and refuses a database a test run did not give the process"
+    },
+    {
+      "file": "packages/database-runtime/src/server/database.js",
+      "rule": "no-hand-context",
+      "reason": "creates the shared Knex client of runtime.database from the installed driver and the environment, publishes each statement on the jskit:database:query diagnostics channel, and refuses a database a test run did not give the process"
+    },
+    {
+      "file": "packages/database-runtime/src/server/database.js",
+      "rule": "knex-reason",
+      "reason": "creates the shared Knex client of runtime.database from the installed driver and the environment, publishes each statement on the jskit:database:query diagnostics channel, and refuses a database a test run did not give the process"
+    },
+    {
+      "file": "packages/database-runtime/src/server/databaseSetup.js",
+      "rule": "no-direct-knex",
+      "reason": "migrates the database an application's Knex reaches, then runs its seed in one transaction"
+    },
+    {
+      "file": "packages/database-runtime/src/server/databaseSetup.js",
+      "rule": "no-transaction-reader",
+      "reason": "migrates the database an application's Knex reaches, then runs its seed in one transaction"
+    },
+    {
+      "file": "packages/database-runtime/src/server/databaseSetup.js",
+      "rule": "sql-literal",
+      "reason": "migrates the database an application's Knex reaches, then runs its seed in one transaction"
+    },
+    {
+      "file": "packages/database-runtime/src/server/databaseSetup.js",
+      "rule": "no-hand-scope",
+      "reason": "migrates the database an application's Knex reaches, then runs its seed in one transaction"
+    },
+    {
+      "file": "packages/database-runtime/src/server/databaseSetup.js",
+      "rule": "no-hand-context",
+      "reason": "migrates the database an application's Knex reaches, then runs its seed in one transaction"
+    },
+    {
+      "file": "packages/database-runtime/src/server/databaseSetup.js",
+      "rule": "knex-reason",
+      "reason": "migrates the database an application's Knex reaches, then runs its seed in one transaction"
+    },
+    {
+      "file": "packages/database-runtime/src/server/foreignKeyMigrations.js",
+      "rule": "no-direct-knex",
+      "reason": "migration helpers that find, add and drop single-column foreign keys and list every foreign key, reading information_schema and each dialect's catalogue"
+    },
+    {
+      "file": "packages/database-runtime/src/server/foreignKeyMigrations.js",
+      "rule": "no-transaction-reader",
+      "reason": "migration helpers that find, add and drop single-column foreign keys and list every foreign key, reading information_schema and each dialect's catalogue"
+    },
+    {
+      "file": "packages/database-runtime/src/server/foreignKeyMigrations.js",
+      "rule": "sql-literal",
+      "reason": "migration helpers that find, add and drop single-column foreign keys and list every foreign key, reading information_schema and each dialect's catalogue"
+    },
+    {
+      "file": "packages/database-runtime/src/server/foreignKeyMigrations.js",
+      "rule": "no-hand-scope",
+      "reason": "migration helpers that find, add and drop single-column foreign keys and list every foreign key, reading information_schema and each dialect's catalogue"
+    },
+    {
+      "file": "packages/database-runtime/src/server/foreignKeyMigrations.js",
+      "rule": "no-hand-context",
+      "reason": "migration helpers that find, add and drop single-column foreign keys and list every foreign key, reading information_schema and each dialect's catalogue"
+    },
+    {
+      "file": "packages/database-runtime/src/server/foreignKeyMigrations.js",
+      "rule": "knex-reason",
+      "reason": "migration helpers that find, add and drop single-column foreign keys and list every foreign key, reading information_schema and each dialect's catalogue"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexFactory.js",
+      "rule": "no-direct-knex",
+      "reason": "loads the installed knex package's factory"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexFactory.js",
+      "rule": "no-transaction-reader",
+      "reason": "loads the installed knex package's factory"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexFactory.js",
+      "rule": "sql-literal",
+      "reason": "loads the installed knex package's factory"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexFactory.js",
+      "rule": "no-hand-scope",
+      "reason": "loads the installed knex package's factory"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexFactory.js",
+      "rule": "no-hand-context",
+      "reason": "loads the installed knex package's factory"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexFactory.js",
+      "rule": "knex-reason",
+      "reason": "loads the installed knex package's factory"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexMigrationConfig.js",
+      "rule": "no-direct-knex",
+      "reason": "builds the Knex migration configuration from the environment and orders the application's and installed packages' migration directories"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexMigrationConfig.js",
+      "rule": "no-transaction-reader",
+      "reason": "builds the Knex migration configuration from the environment and orders the application's and installed packages' migration directories"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexMigrationConfig.js",
+      "rule": "sql-literal",
+      "reason": "builds the Knex migration configuration from the environment and orders the application's and installed packages' migration directories"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexMigrationConfig.js",
+      "rule": "no-hand-scope",
+      "reason": "builds the Knex migration configuration from the environment and orders the application's and installed packages' migration directories"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexMigrationConfig.js",
+      "rule": "no-hand-context",
+      "reason": "builds the Knex migration configuration from the environment and orders the application's and installed packages' migration directories"
+    },
+    {
+      "file": "packages/database-runtime/src/server/knexMigrationConfig.js",
+      "rule": "knex-reason",
+      "reason": "builds the Knex migration configuration from the environment and orders the application's and installed packages' migration directories"
+    },
+    {
+      "file": "packages/database-runtime/src/server/mysqlPackageTestDatabase.js",
+      "rule": "no-direct-knex",
+      "reason": "claims a package data test's own MySQL or MariaDB database, one of TEST_DB_NAME's lettered copies, with a named lock on the database server, and recreates it empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/mysqlPackageTestDatabase.js",
+      "rule": "no-transaction-reader",
+      "reason": "claims a package data test's own MySQL or MariaDB database, one of TEST_DB_NAME's lettered copies, with a named lock on the database server, and recreates it empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/mysqlPackageTestDatabase.js",
+      "rule": "sql-literal",
+      "reason": "claims a package data test's own MySQL or MariaDB database, one of TEST_DB_NAME's lettered copies, with a named lock on the database server, and recreates it empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/mysqlPackageTestDatabase.js",
+      "rule": "no-hand-scope",
+      "reason": "claims a package data test's own MySQL or MariaDB database, one of TEST_DB_NAME's lettered copies, with a named lock on the database server, and recreates it empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/mysqlPackageTestDatabase.js",
+      "rule": "no-hand-context",
+      "reason": "claims a package data test's own MySQL or MariaDB database, one of TEST_DB_NAME's lettered copies, with a named lock on the database server, and recreates it empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/mysqlPackageTestDatabase.js",
+      "rule": "knex-reason",
+      "reason": "claims a package data test's own MySQL or MariaDB database, one of TEST_DB_NAME's lettered copies, with a named lock on the database server, and recreates it empty"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/DatabaseProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "provides runtime.database, registers its health check (select 1) and destroys the Knex client at shutdown"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/DatabaseProvider.js",
+      "rule": "no-transaction-reader",
+      "reason": "provides runtime.database, registers its health check (select 1) and destroys the Knex client at shutdown"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/DatabaseProvider.js",
+      "rule": "sql-literal",
+      "reason": "provides runtime.database, registers its health check (select 1) and destroys the Knex client at shutdown"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/DatabaseProvider.js",
+      "rule": "no-hand-scope",
+      "reason": "provides runtime.database, registers its health check (select 1) and destroys the Knex client at shutdown"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/DatabaseProvider.js",
+      "rule": "no-hand-context",
+      "reason": "provides runtime.database, registers its health check (select 1) and destroys the Knex client at shutdown"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/DatabaseProvider.js",
+      "rule": "knex-reason",
+      "reason": "provides runtime.database, registers its health check (select 1) and destroys the Knex client at shutdown"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/RateLimitsProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "provides runtime.http.rate-limits by handing runtime.database's Knex to the shared rate-limit counters of rateLimits.js"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/RateLimitsProvider.js",
+      "rule": "no-transaction-reader",
+      "reason": "provides runtime.http.rate-limits by handing runtime.database's Knex to the shared rate-limit counters of rateLimits.js"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/RateLimitsProvider.js",
+      "rule": "sql-literal",
+      "reason": "provides runtime.http.rate-limits by handing runtime.database's Knex to the shared rate-limit counters of rateLimits.js"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/RateLimitsProvider.js",
+      "rule": "no-hand-scope",
+      "reason": "provides runtime.http.rate-limits by handing runtime.database's Knex to the shared rate-limit counters of rateLimits.js"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/RateLimitsProvider.js",
+      "rule": "no-hand-context",
+      "reason": "provides runtime.http.rate-limits by handing runtime.database's Knex to the shared rate-limit counters of rateLimits.js"
+    },
+    {
+      "file": "packages/database-runtime/src/server/providers/RateLimitsProvider.js",
+      "rule": "knex-reason",
+      "reason": "provides runtime.http.rate-limits by handing runtime.database's Knex to the shared rate-limit counters of rateLimits.js"
+    },
+    {
+      "file": "packages/database-runtime/src/server/rateLimits.js",
+      "rule": "no-direct-knex",
+      "reason": "the shared rate-limit counters (http_rate_limits), each hit counted by one atomic upsert, and the periodic delete of windows that ended"
+    },
+    {
+      "file": "packages/database-runtime/src/server/rateLimits.js",
+      "rule": "no-transaction-reader",
+      "reason": "the shared rate-limit counters (http_rate_limits), each hit counted by one atomic upsert, and the periodic delete of windows that ended"
+    },
+    {
+      "file": "packages/database-runtime/src/server/rateLimits.js",
+      "rule": "sql-literal",
+      "reason": "the shared rate-limit counters (http_rate_limits), each hit counted by one atomic upsert, and the periodic delete of windows that ended"
+    },
+    {
+      "file": "packages/database-runtime/src/server/rateLimits.js",
+      "rule": "no-hand-scope",
+      "reason": "the shared rate-limit counters (http_rate_limits), each hit counted by one atomic upsert, and the periodic delete of windows that ended"
+    },
+    {
+      "file": "packages/database-runtime/src/server/rateLimits.js",
+      "rule": "no-hand-context",
+      "reason": "the shared rate-limit counters (http_rate_limits), each hit counted by one atomic upsert, and the periodic delete of windows that ended"
+    },
+    {
+      "file": "packages/database-runtime/src/server/rateLimits.js",
+      "rule": "knex-reason",
+      "reason": "the shared rate-limit counters (http_rate_limits), each hit counted by one atomic upsert, and the periodic delete of windows that ended"
+    },
+    {
+      "file": "packages/database-runtime/src/server/tableCollationMigrations.js",
+      "rule": "no-direct-knex",
+      "reason": "migration helpers that create a migration's tables in the collation of the MySQL or MariaDB tables already there, and repair tables the database's default collation left"
+    },
+    {
+      "file": "packages/database-runtime/src/server/tableCollationMigrations.js",
+      "rule": "no-transaction-reader",
+      "reason": "migration helpers that create a migration's tables in the collation of the MySQL or MariaDB tables already there, and repair tables the database's default collation left"
+    },
+    {
+      "file": "packages/database-runtime/src/server/tableCollationMigrations.js",
+      "rule": "sql-literal",
+      "reason": "migration helpers that create a migration's tables in the collation of the MySQL or MariaDB tables already there, and repair tables the database's default collation left"
+    },
+    {
+      "file": "packages/database-runtime/src/server/tableCollationMigrations.js",
+      "rule": "no-hand-scope",
+      "reason": "migration helpers that create a migration's tables in the collation of the MySQL or MariaDB tables already there, and repair tables the database's default collation left"
+    },
+    {
+      "file": "packages/database-runtime/src/server/tableCollationMigrations.js",
+      "rule": "no-hand-context",
+      "reason": "migration helpers that create a migration's tables in the collation of the MySQL or MariaDB tables already there, and repair tables the database's default collation left"
+    },
+    {
+      "file": "packages/database-runtime/src/server/tableCollationMigrations.js",
+      "rule": "knex-reason",
+      "reason": "migration helpers that create a migration's tables in the collation of the MySQL or MariaDB tables already there, and repair tables the database's default collation left"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseClaims.js",
+      "rule": "no-direct-knex",
+      "reason": "the lock and marker files a jskit test --databases run keeps for each of its databases in the run's directory, and the background restorer that clears them"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseClaims.js",
+      "rule": "no-transaction-reader",
+      "reason": "the lock and marker files a jskit test --databases run keeps for each of its databases in the run's directory, and the background restorer that clears them"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseClaims.js",
+      "rule": "sql-literal",
+      "reason": "the lock and marker files a jskit test --databases run keeps for each of its databases in the run's directory, and the background restorer that clears them"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseClaims.js",
+      "rule": "no-hand-scope",
+      "reason": "the lock and marker files a jskit test --databases run keeps for each of its databases in the run's directory, and the background restorer that clears them"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseClaims.js",
+      "rule": "no-hand-context",
+      "reason": "the lock and marker files a jskit test --databases run keeps for each of its databases in the run's directory, and the background restorer that clears them"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseClaims.js",
+      "rule": "knex-reason",
+      "reason": "the lock and marker files a jskit test --databases run keeps for each of its databases in the run's directory, and the background restorer that clears them"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseCopies.js",
+      "rule": "no-direct-knex",
+      "reason": "drops the numbered and lettered copies of a test database that no session uses any more, never the designated database or its snapshot"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseCopies.js",
+      "rule": "no-transaction-reader",
+      "reason": "drops the numbered and lettered copies of a test database that no session uses any more, never the designated database or its snapshot"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseCopies.js",
+      "rule": "sql-literal",
+      "reason": "drops the numbered and lettered copies of a test database that no session uses any more, never the designated database or its snapshot"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseCopies.js",
+      "rule": "no-hand-scope",
+      "reason": "drops the numbered and lettered copies of a test database that no session uses any more, never the designated database or its snapshot"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseCopies.js",
+      "rule": "no-hand-context",
+      "reason": "drops the numbered and lettered copies of a test database that no session uses any more, never the designated database or its snapshot"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseCopies.js",
+      "rule": "knex-reason",
+      "reason": "drops the numbered and lettered copies of a test database that no session uses any more, never the designated database or its snapshot"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseFile.js",
+      "rule": "no-direct-knex",
+      "reason": "preloaded into each file of a jskit test --databases run: claims one of the run's databases for the file and names it as DB_NAME and TEST_DB_NAME"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseFile.js",
+      "rule": "no-transaction-reader",
+      "reason": "preloaded into each file of a jskit test --databases run: claims one of the run's databases for the file and names it as DB_NAME and TEST_DB_NAME"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseFile.js",
+      "rule": "sql-literal",
+      "reason": "preloaded into each file of a jskit test --databases run: claims one of the run's databases for the file and names it as DB_NAME and TEST_DB_NAME"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseFile.js",
+      "rule": "no-hand-scope",
+      "reason": "preloaded into each file of a jskit test --databases run: claims one of the run's databases for the file and names it as DB_NAME and TEST_DB_NAME"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseFile.js",
+      "rule": "no-hand-context",
+      "reason": "preloaded into each file of a jskit test --databases run: claims one of the run's databases for the file and names it as DB_NAME and TEST_DB_NAME"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseFile.js",
+      "rule": "knex-reason",
+      "reason": "preloaded into each file of a jskit test --databases run: claims one of the run's databases for the file and names it as DB_NAME and TEST_DB_NAME"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseGuard.js",
+      "rule": "no-direct-knex",
+      "reason": "refuses, in a process a test run gave its databases, any database name that run did not give (JSKIT_TEST_DATABASE_GUARD)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseGuard.js",
+      "rule": "no-transaction-reader",
+      "reason": "refuses, in a process a test run gave its databases, any database name that run did not give (JSKIT_TEST_DATABASE_GUARD)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseGuard.js",
+      "rule": "sql-literal",
+      "reason": "refuses, in a process a test run gave its databases, any database name that run did not give (JSKIT_TEST_DATABASE_GUARD)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseGuard.js",
+      "rule": "no-hand-scope",
+      "reason": "refuses, in a process a test run gave its databases, any database name that run did not give (JSKIT_TEST_DATABASE_GUARD)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseGuard.js",
+      "rule": "no-hand-context",
+      "reason": "refuses, in a process a test run gave its databases, any database name that run did not give (JSKIT_TEST_DATABASE_GUARD)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseGuard.js",
+      "rule": "knex-reason",
+      "reason": "refuses, in a process a test run gave its databases, any database name that run did not give (JSKIT_TEST_DATABASE_GUARD)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseRunLock.js",
+      "rule": "no-direct-knex",
+      "reason": "the database-server lock a test database run holds from before it prepares its databases until it ends (GET_LOCK, or a PostgreSQL advisory lock)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseRunLock.js",
+      "rule": "no-transaction-reader",
+      "reason": "the database-server lock a test database run holds from before it prepares its databases until it ends (GET_LOCK, or a PostgreSQL advisory lock)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseRunLock.js",
+      "rule": "sql-literal",
+      "reason": "the database-server lock a test database run holds from before it prepares its databases until it ends (GET_LOCK, or a PostgreSQL advisory lock)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseRunLock.js",
+      "rule": "no-hand-scope",
+      "reason": "the database-server lock a test database run holds from before it prepares its databases until it ends (GET_LOCK, or a PostgreSQL advisory lock)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseRunLock.js",
+      "rule": "no-hand-context",
+      "reason": "the database-server lock a test database run holds from before it prepares its databases until it ends (GET_LOCK, or a PostgreSQL advisory lock)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseRunLock.js",
+      "rule": "knex-reason",
+      "reason": "the database-server lock a test database run holds from before it prepares its databases until it ends (GET_LOCK, or a PostgreSQL advisory lock)"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabases.js",
+      "rule": "no-direct-knex",
+      "reason": "prepares a run's disposable test databases from a stored schema snapshot, restores and drops them, proves the migration history, counts a path's statements, and gives package data tests their own databases"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabases.js",
+      "rule": "no-transaction-reader",
+      "reason": "prepares a run's disposable test databases from a stored schema snapshot, restores and drops them, proves the migration history, counts a path's statements, and gives package data tests their own databases"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabases.js",
+      "rule": "sql-literal",
+      "reason": "prepares a run's disposable test databases from a stored schema snapshot, restores and drops them, proves the migration history, counts a path's statements, and gives package data tests their own databases"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabases.js",
+      "rule": "no-hand-scope",
+      "reason": "prepares a run's disposable test databases from a stored schema snapshot, restores and drops them, proves the migration history, counts a path's statements, and gives package data tests their own databases"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabases.js",
+      "rule": "no-hand-context",
+      "reason": "prepares a run's disposable test databases from a stored schema snapshot, restores and drops them, proves the migration history, counts a path's statements, and gives package data tests their own databases"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabases.js",
+      "rule": "knex-reason",
+      "reason": "prepares a run's disposable test databases from a stored schema snapshot, restores and drops them, proves the migration history, counts a path's statements, and gives package data tests their own databases"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseSnapshots.js",
+      "rule": "no-direct-knex",
+      "reason": "each dialect's test schema snapshot and its restore: MySQL's and MariaDB's prepared _0 database copied table by table, PostgreSQL's _snapshot template database"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseSnapshots.js",
+      "rule": "no-transaction-reader",
+      "reason": "each dialect's test schema snapshot and its restore: MySQL's and MariaDB's prepared _0 database copied table by table, PostgreSQL's _snapshot template database"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseSnapshots.js",
+      "rule": "sql-literal",
+      "reason": "each dialect's test schema snapshot and its restore: MySQL's and MariaDB's prepared _0 database copied table by table, PostgreSQL's _snapshot template database"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseSnapshots.js",
+      "rule": "no-hand-scope",
+      "reason": "each dialect's test schema snapshot and its restore: MySQL's and MariaDB's prepared _0 database copied table by table, PostgreSQL's _snapshot template database"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseSnapshots.js",
+      "rule": "no-hand-context",
+      "reason": "each dialect's test schema snapshot and its restore: MySQL's and MariaDB's prepared _0 database copied table by table, PostgreSQL's _snapshot template database"
+    },
+    {
+      "file": "packages/database-runtime/src/server/testDatabaseSnapshots.js",
+      "rule": "knex-reason",
+      "reason": "each dialect's test schema snapshot and its restore: MySQL's and MariaDB's prepared _0 database copied table by table, PostgreSQL's _snapshot template database"
+    },
+    {
+      "file": "packages/database-runtime/src/server/types.js",
+      "rule": "no-direct-knex",
+      "reason": "the type definitions of the database capabilities: runtime.database, its Knex client and transaction, the rate limits and the driver"
+    },
+    {
+      "file": "packages/database-runtime/src/server/types.js",
+      "rule": "no-transaction-reader",
+      "reason": "the type definitions of the database capabilities: runtime.database, its Knex client and transaction, the rate limits and the driver"
+    },
+    {
+      "file": "packages/database-runtime/src/server/types.js",
+      "rule": "sql-literal",
+      "reason": "the type definitions of the database capabilities: runtime.database, its Knex client and transaction, the rate limits and the driver"
+    },
+    {
+      "file": "packages/database-runtime/src/server/types.js",
+      "rule": "no-hand-scope",
+      "reason": "the type definitions of the database capabilities: runtime.database, its Knex client and transaction, the rate limits and the driver"
+    },
+    {
+      "file": "packages/database-runtime/src/server/types.js",
+      "rule": "no-hand-context",
+      "reason": "the type definitions of the database capabilities: runtime.database, its Knex client and transaction, the rate limits and the driver"
+    },
+    {
+      "file": "packages/database-runtime/src/server/types.js",
+      "rule": "knex-reason",
+      "reason": "the type definitions of the database capabilities: runtime.database, its Knex client and transaction, the rate limits and the driver"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseClient.js",
+      "rule": "no-direct-knex",
+      "reason": "normalizes DB_CLIENT to the supported Knex client ids, mysql2 and pg"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseClient.js",
+      "rule": "no-transaction-reader",
+      "reason": "normalizes DB_CLIENT to the supported Knex client ids, mysql2 and pg"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseClient.js",
+      "rule": "sql-literal",
+      "reason": "normalizes DB_CLIENT to the supported Knex client ids, mysql2 and pg"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseClient.js",
+      "rule": "no-hand-scope",
+      "reason": "normalizes DB_CLIENT to the supported Knex client ids, mysql2 and pg"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseClient.js",
+      "rule": "no-hand-context",
+      "reason": "normalizes DB_CLIENT to the supported Knex client ids, mysql2 and pg"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseClient.js",
+      "rule": "knex-reason",
+      "reason": "normalizes DB_CLIENT to the supported Knex client ids, mysql2 and pg"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseConnection.js",
+      "rule": "no-direct-knex",
+      "reason": "reads the database connection, TLS settings and pool size from DB_* or DATABASE_URL for Knex"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseConnection.js",
+      "rule": "no-transaction-reader",
+      "reason": "reads the database connection, TLS settings and pool size from DB_* or DATABASE_URL for Knex"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseConnection.js",
+      "rule": "sql-literal",
+      "reason": "reads the database connection, TLS settings and pool size from DB_* or DATABASE_URL for Knex"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseConnection.js",
+      "rule": "no-hand-scope",
+      "reason": "reads the database connection, TLS settings and pool size from DB_* or DATABASE_URL for Knex"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseConnection.js",
+      "rule": "no-hand-context",
+      "reason": "reads the database connection, TLS settings and pool size from DB_* or DATABASE_URL for Knex"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/databaseConnection.js",
+      "rule": "knex-reason",
+      "reason": "reads the database connection, TLS settings and pool size from DB_* or DATABASE_URL for Knex"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dateUtils.js",
+      "rule": "no-direct-knex",
+      "reason": "converts dates and times between JavaScript, JSON and the database's UTC date-time text"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dateUtils.js",
+      "rule": "no-transaction-reader",
+      "reason": "converts dates and times between JavaScript, JSON and the database's UTC date-time text"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dateUtils.js",
+      "rule": "sql-literal",
+      "reason": "converts dates and times between JavaScript, JSON and the database's UTC date-time text"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dateUtils.js",
+      "rule": "no-hand-scope",
+      "reason": "converts dates and times between JavaScript, JSON and the database's UTC date-time text"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dateUtils.js",
+      "rule": "no-hand-context",
+      "reason": "converts dates and times between JavaScript, JSON and the database's UTC date-time text"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dateUtils.js",
+      "rule": "knex-reason",
+      "reason": "converts dates and times between JavaScript, JSON and the database's UTC date-time text"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dialect.js",
+      "rule": "no-direct-knex",
+      "reason": "tells a Knex client's dialect (mysql or postgres) from its configuration"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dialect.js",
+      "rule": "no-transaction-reader",
+      "reason": "tells a Knex client's dialect (mysql or postgres) from its configuration"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dialect.js",
+      "rule": "sql-literal",
+      "reason": "tells a Knex client's dialect (mysql or postgres) from its configuration"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dialect.js",
+      "rule": "no-hand-scope",
+      "reason": "tells a Knex client's dialect (mysql or postgres) from its configuration"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dialect.js",
+      "rule": "no-hand-context",
+      "reason": "tells a Knex client's dialect (mysql or postgres) from its configuration"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/dialect.js",
+      "rule": "knex-reason",
+      "reason": "tells a Knex client's dialect (mysql or postgres) from its configuration"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/duplicateEntry.js",
+      "rule": "no-direct-knex",
+      "reason": "recognises each driver's duplicate-key error (MySQL, PostgreSQL and SQLite) and a lost insert race"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/duplicateEntry.js",
+      "rule": "no-transaction-reader",
+      "reason": "recognises each driver's duplicate-key error (MySQL, PostgreSQL and SQLite) and a lost insert race"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/duplicateEntry.js",
+      "rule": "sql-literal",
+      "reason": "recognises each driver's duplicate-key error (MySQL, PostgreSQL and SQLite) and a lost insert race"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/duplicateEntry.js",
+      "rule": "no-hand-scope",
+      "reason": "recognises each driver's duplicate-key error (MySQL, PostgreSQL and SQLite) and a lost insert race"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/duplicateEntry.js",
+      "rule": "no-hand-context",
+      "reason": "recognises each driver's duplicate-key error (MySQL, PostgreSQL and SQLite) and a lost insert race"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/duplicateEntry.js",
+      "rule": "knex-reason",
+      "reason": "recognises each driver's duplicate-key error (MySQL, PostgreSQL and SQLite) and a lost insert race"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/index.js",
+      "rule": "no-direct-knex",
+      "reason": "the database runtime's shared entry, which re-exports its date, dialect, client, duplicate-key and repository helpers"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/index.js",
+      "rule": "no-transaction-reader",
+      "reason": "the database runtime's shared entry, which re-exports its date, dialect, client, duplicate-key and repository helpers"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/index.js",
+      "rule": "sql-literal",
+      "reason": "the database runtime's shared entry, which re-exports its date, dialect, client, duplicate-key and repository helpers"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/index.js",
+      "rule": "no-hand-scope",
+      "reason": "the database runtime's shared entry, which re-exports its date, dialect, client, duplicate-key and repository helpers"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/index.js",
+      "rule": "no-hand-context",
+      "reason": "the database runtime's shared entry, which re-exports its date, dialect, client, duplicate-key and repository helpers"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/index.js",
+      "rule": "knex-reason",
+      "reason": "the database runtime's shared entry, which re-exports its date, dialect, client, duplicate-key and repository helpers"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/repositoryOptions.js",
+      "rule": "no-direct-knex",
+      "reason": "repository value helpers (JSON columns, record ids, inserted ids) and the retry of a deadlocked or lost-race write"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/repositoryOptions.js",
+      "rule": "no-transaction-reader",
+      "reason": "repository value helpers (JSON columns, record ids, inserted ids) and the retry of a deadlocked or lost-race write"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/repositoryOptions.js",
+      "rule": "sql-literal",
+      "reason": "repository value helpers (JSON columns, record ids, inserted ids) and the retry of a deadlocked or lost-race write"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/repositoryOptions.js",
+      "rule": "no-hand-scope",
+      "reason": "repository value helpers (JSON columns, record ids, inserted ids) and the retry of a deadlocked or lost-race write"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/repositoryOptions.js",
+      "rule": "no-hand-context",
+      "reason": "repository value helpers (JSON columns, record ids, inserted ids) and the retry of a deadlocked or lost-race write"
+    },
+    {
+      "file": "packages/database-runtime/src/shared/repositoryOptions.js",
+      "rule": "knex-reason",
+      "reason": "repository value helpers (JSON columns, record ids, inserted ids) and the retry of a deadlocked or lost-race write"
+    },
+    {
+      "file": "packages/kernel/server/features/defineFeature.js",
+      "rule": "no-direct-knex",
+      "reason": "the kernel's feature definition, which requires runtime.resources for a feature that owns tables or declares a system scope, hands that feature its handles and system context factory, and refuses a feature that requires runtime.resources itself; it runs no query"
+    },
+    {
+      "file": "packages/kernel/server/features/defineFeature.js",
+      "rule": "no-hand-context",
+      "reason": "defineFeature turns a feature's declared systemScope into its systemContext through the resource runtime's declareSystemScope, the one place that call is made"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/accounts.js",
+      "rule": "no-direct-knex",
+      "reason": "the accounts hub's own sign-in accounts (oidc_issuer_accounts), the identity backend of its OpenID provider"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/adapter.js",
+      "rule": "no-direct-knex",
+      "reason": "node-oidc-provider's storage adapter, which keeps the provider's protocol models (interactions, sessions, grants, codes and tokens) in oidc_issuer_models through the library's adapter interface"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/clients.js",
+      "rule": "no-direct-knex",
+      "reason": "the OpenID provider's registered relying-party clients (oidc_issuer_clients) and the protocol models they own, the provider's protocol state"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/emailTokens.js",
+      "rule": "no-direct-knex",
+      "reason": "the accounts hub's single-use emailed link tokens (oidc_issuer_email_tokens), protocol state of its confirmation, recovery and Google-link flows"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/hub.js",
+      "rule": "no-direct-knex",
+      "reason": "the accounts hub, which hands the application's Knex to its own protocol stores"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/hubSessions.js",
+      "rule": "no-direct-knex",
+      "reason": "the accounts hub's own browser sessions and settings, kept as models in node-oidc-provider's oidc_issuer_models table beside the provider's protocol state"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/importAccounts.js",
+      "rule": "no-direct-knex",
+      "reason": "an operator's one-off import of accounts into the hub's own account table"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/issuer.js",
+      "rule": "no-direct-knex",
+      "reason": "the OpenID provider's entry, which hands the application's Knex to the hub"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/providers/OidcIssuerProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "hands the application's Knex to the accounts hub, the OpenID provider whose protocol state, signing keys, identity backend and rate limits the data-access spec keeps as infrastructure"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/rateLimits.js",
+      "rule": "no-direct-knex",
+      "reason": "the accounts hub's fixed-window rate-limit counters (oidc_issuer_rate_limits), each hit counted by one atomic upsert"
+    },
+    {
+      "file": "packages/oidc-issuer-core/src/server/signingKeys.js",
+      "rule": "no-direct-knex",
+      "reason": "the OpenID provider's encrypted ID token signing keys (oidc_issuer_signing_keys), rotated and published in its JWKS"
+    },
+    {
+      "file": "packages/realtime/src/server/realtimeFanout.js",
+      "rule": "no-direct-knex",
+      "reason": "the realtime_deliveries table is a short-lived queue between servers, read by id ranges a table resource does not express, and woken by PostgreSQL's LISTEN on a connection of its own"
+    },
+    {
+      "file": "packages/realtime/src/server/RealtimeProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "hands runtime.database, when the application has one, to realtimeFanout.js, the realtime_deliveries queue that carries events between servers when no Redis does"
+    },
+    {
+      "file": "packages/resource-core/src/shared/callOptions.js",
+      "rule": "no-transaction-reader",
+      "reason": "passedOn is the data-access runtime's own reader of a call's transaction, the one every handle and withTransaction use"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/anyapi.js",
+      "rule": "no-direct-knex",
+      "reason": "re-exports json-rest-api's AnyAPI storage objects, the runtime's own copy, for tables an application defines while it runs"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/anyapi.js",
+      "rule": "no-transaction-reader",
+      "reason": "re-exports json-rest-api's AnyAPI storage objects, the runtime's own copy, for tables an application defines while it runs"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/anyapi.js",
+      "rule": "sql-literal",
+      "reason": "re-exports json-rest-api's AnyAPI storage objects, the runtime's own copy, for tables an application defines while it runs"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/anyapi.js",
+      "rule": "no-hand-scope",
+      "reason": "re-exports json-rest-api's AnyAPI storage objects, the runtime's own copy, for tables an application defines while it runs"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/anyapi.js",
+      "rule": "no-hand-context",
+      "reason": "re-exports json-rest-api's AnyAPI storage objects, the runtime's own copy, for tables an application defines while it runs"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/anyapi.js",
+      "rule": "knex-reason",
+      "reason": "re-exports json-rest-api's AnyAPI storage objects, the runtime's own copy, for tables an application defines while it runs"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/changeHorizon.js",
+      "rule": "no-direct-knex",
+      "reason": "reads PostgreSQL's change horizon, the lowest transaction id that may still write this database, for a handle's changeHorizon()"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/changeHorizon.js",
+      "rule": "no-transaction-reader",
+      "reason": "reads PostgreSQL's change horizon, the lowest transaction id that may still write this database, for a handle's changeHorizon()"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/changeHorizon.js",
+      "rule": "sql-literal",
+      "reason": "reads PostgreSQL's change horizon, the lowest transaction id that may still write this database, for a handle's changeHorizon()"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/changeHorizon.js",
+      "rule": "no-hand-scope",
+      "reason": "reads PostgreSQL's change horizon, the lowest transaction id that may still write this database, for a handle's changeHorizon()"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/changeHorizon.js",
+      "rule": "no-hand-context",
+      "reason": "reads PostgreSQL's change horizon, the lowest transaction id that may still write this database, for a handle's changeHorizon()"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/changeHorizon.js",
+      "rule": "knex-reason",
+      "reason": "reads PostgreSQL's change horizon, the lowest transaction id that may still write this database, for a handle's changeHorizon()"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/contexts.js",
+      "rule": "no-direct-knex",
+      "reason": "the contexts a json-rest-api call works in: a copy of the caller's, the system context of work across every workspace and user, and background work's job context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/contexts.js",
+      "rule": "no-transaction-reader",
+      "reason": "the contexts a json-rest-api call works in: a copy of the caller's, the system context of work across every workspace and user, and background work's job context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/contexts.js",
+      "rule": "sql-literal",
+      "reason": "the contexts a json-rest-api call works in: a copy of the caller's, the system context of work across every workspace and user, and background work's job context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/contexts.js",
+      "rule": "no-hand-scope",
+      "reason": "the contexts a json-rest-api call works in: a copy of the caller's, the system context of work across every workspace and user, and background work's job context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/contexts.js",
+      "rule": "no-hand-context",
+      "reason": "the contexts a json-rest-api call works in: a copy of the caller's, the system context of work across every workspace and user, and background work's job context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/contexts.js",
+      "rule": "knex-reason",
+      "reason": "the contexts a json-rest-api call works in: a copy of the caller's, the system context of work across every workspace and user, and background work's job context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/errors.js",
+      "rule": "no-direct-knex",
+      "reason": "the resource runtime's own refusals: a missing scope, a system context required, a row, page or group limit, a stale record, a duplicate owner and an unsupported database"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/errors.js",
+      "rule": "no-transaction-reader",
+      "reason": "the resource runtime's own refusals: a missing scope, a system context required, a row, page or group limit, a stale record, a duplicate owner and an unsupported database"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/errors.js",
+      "rule": "sql-literal",
+      "reason": "the resource runtime's own refusals: a missing scope, a system context required, a row, page or group limit, a stale record, a duplicate owner and an unsupported database"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/errors.js",
+      "rule": "no-hand-scope",
+      "reason": "the resource runtime's own refusals: a missing scope, a system context required, a row, page or group limit, a stale record, a duplicate owner and an unsupported database"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/errors.js",
+      "rule": "no-hand-context",
+      "reason": "the resource runtime's own refusals: a missing scope, a system context required, a row, page or group limit, a stale record, a duplicate owner and an unsupported database"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/errors.js",
+      "rule": "knex-reason",
+      "reason": "the resource runtime's own refusals: a missing scope, a system context required, a row, page or group limit, a stale record, a duplicate owner and an unsupported database"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/filterJoinSources.js",
+      "rule": "no-direct-knex",
+      "reason": "builds the join sources a search filter reads other tables through, each the caller's scoped rows of that table, and carries a call's options in its json-rest-api context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/filterJoinSources.js",
+      "rule": "no-transaction-reader",
+      "reason": "builds the join sources a search filter reads other tables through, each the caller's scoped rows of that table, and carries a call's options in its json-rest-api context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/filterJoinSources.js",
+      "rule": "sql-literal",
+      "reason": "builds the join sources a search filter reads other tables through, each the caller's scoped rows of that table, and carries a call's options in its json-rest-api context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/filterJoinSources.js",
+      "rule": "no-hand-scope",
+      "reason": "builds the join sources a search filter reads other tables through, each the caller's scoped rows of that table, and carries a call's options in its json-rest-api context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/filterJoinSources.js",
+      "rule": "no-hand-context",
+      "reason": "builds the join sources a search filter reads other tables through, each the caller's scoped rows of that table, and carries a call's options in its json-rest-api context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/filterJoinSources.js",
+      "rule": "knex-reason",
+      "reason": "builds the join sources a search filter reads other tables through, each the caller's scoped rows of that table, and carries a call's options in its json-rest-api context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/foreignKeyCheck.js",
+      "rule": "no-direct-knex",
+      "reason": "compares the table resources' declared foreign keys with the keys the connected database holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/foreignKeyCheck.js",
+      "rule": "no-transaction-reader",
+      "reason": "compares the table resources' declared foreign keys with the keys the connected database holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/foreignKeyCheck.js",
+      "rule": "sql-literal",
+      "reason": "compares the table resources' declared foreign keys with the keys the connected database holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/foreignKeyCheck.js",
+      "rule": "no-hand-scope",
+      "reason": "compares the table resources' declared foreign keys with the keys the connected database holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/foreignKeyCheck.js",
+      "rule": "no-hand-context",
+      "reason": "compares the table resources' declared foreign keys with the keys the connected database holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/foreignKeyCheck.js",
+      "rule": "knex-reason",
+      "reason": "compares the table resources' declared foreign keys with the keys the connected database holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleBlobs.js",
+      "rule": "no-direct-knex",
+      "reason": "a handle's blob fields: checks their size before any statement, converts them to Buffers and limits the bytes one read holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleBlobs.js",
+      "rule": "no-transaction-reader",
+      "reason": "a handle's blob fields: checks their size before any statement, converts them to Buffers and limits the bytes one read holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleBlobs.js",
+      "rule": "sql-literal",
+      "reason": "a handle's blob fields: checks their size before any statement, converts them to Buffers and limits the bytes one read holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleBlobs.js",
+      "rule": "no-hand-scope",
+      "reason": "a handle's blob fields: checks their size before any statement, converts them to Buffers and limits the bytes one read holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleBlobs.js",
+      "rule": "no-hand-context",
+      "reason": "a handle's blob fields: checks their size before any statement, converts them to Buffers and limits the bytes one read holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleBlobs.js",
+      "rule": "knex-reason",
+      "reason": "a handle's blob fields: checks their size before any statement, converts them to Buffers and limits the bytes one read holds"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleDistinctValues.js",
+      "rule": "no-direct-knex",
+      "reason": "a handle's distinctValues(), json-rest-api's own, after the call's scope checks"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleDistinctValues.js",
+      "rule": "no-transaction-reader",
+      "reason": "a handle's distinctValues(), json-rest-api's own, after the call's scope checks"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleDistinctValues.js",
+      "rule": "sql-literal",
+      "reason": "a handle's distinctValues(), json-rest-api's own, after the call's scope checks"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleDistinctValues.js",
+      "rule": "no-hand-scope",
+      "reason": "a handle's distinctValues(), json-rest-api's own, after the call's scope checks"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleDistinctValues.js",
+      "rule": "no-hand-context",
+      "reason": "a handle's distinctValues(), json-rest-api's own, after the call's scope checks"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleDistinctValues.js",
+      "rule": "knex-reason",
+      "reason": "a handle's distinctValues(), json-rest-api's own, after the call's scope checks"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleEveryRow.js",
+      "rule": "no-direct-knex",
+      "reason": "a handle's queryAll and queryPages, which read every row the filters match in cursor pages within the request row limit"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleEveryRow.js",
+      "rule": "no-transaction-reader",
+      "reason": "a handle's queryAll and queryPages, which read every row the filters match in cursor pages within the request row limit"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleEveryRow.js",
+      "rule": "sql-literal",
+      "reason": "a handle's queryAll and queryPages, which read every row the filters match in cursor pages within the request row limit"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleEveryRow.js",
+      "rule": "no-hand-scope",
+      "reason": "a handle's queryAll and queryPages, which read every row the filters match in cursor pages within the request row limit"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleEveryRow.js",
+      "rule": "no-hand-context",
+      "reason": "a handle's queryAll and queryPages, which read every row the filters match in cursor pages within the request row limit"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleEveryRow.js",
+      "rule": "knex-reason",
+      "reason": "a handle's queryAll and queryPages, which read every row the filters match in cursor pages within the request row limit"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleGuards.js",
+      "rule": "no-direct-knex",
+      "reason": "the checks that keep a handle's calls inside the caller's scope: required owners, defined filter values, selections, upsert keys and option shapes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleGuards.js",
+      "rule": "no-transaction-reader",
+      "reason": "the checks that keep a handle's calls inside the caller's scope: required owners, defined filter values, selections, upsert keys and option shapes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleGuards.js",
+      "rule": "sql-literal",
+      "reason": "the checks that keep a handle's calls inside the caller's scope: required owners, defined filter values, selections, upsert keys and option shapes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleGuards.js",
+      "rule": "no-hand-scope",
+      "reason": "the checks that keep a handle's calls inside the caller's scope: required owners, defined filter values, selections, upsert keys and option shapes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleGuards.js",
+      "rule": "no-hand-context",
+      "reason": "the checks that keep a handle's calls inside the caller's scope: required owners, defined filter values, selections, upsert keys and option shapes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleGuards.js",
+      "rule": "knex-reason",
+      "reason": "the checks that keep a handle's calls inside the caller's scope: required owners, defined filter values, selections, upsert keys and option shapes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleHidden.js",
+      "rule": "no-direct-knex",
+      "reason": "a handle's reads of hidden fields for the table's owner and system work, and withoutHiddenFields, which hands another feature only the visible columns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleHidden.js",
+      "rule": "no-transaction-reader",
+      "reason": "a handle's reads of hidden fields for the table's owner and system work, and withoutHiddenFields, which hands another feature only the visible columns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleHidden.js",
+      "rule": "sql-literal",
+      "reason": "a handle's reads of hidden fields for the table's owner and system work, and withoutHiddenFields, which hands another feature only the visible columns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleHidden.js",
+      "rule": "no-hand-scope",
+      "reason": "a handle's reads of hidden fields for the table's owner and system work, and withoutHiddenFields, which hands another feature only the visible columns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleHidden.js",
+      "rule": "no-hand-context",
+      "reason": "a handle's reads of hidden fields for the table's owner and system work, and withoutHiddenFields, which hands another feature only the visible columns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleHidden.js",
+      "rule": "knex-reason",
+      "reason": "a handle's reads of hidden fields for the table's owner and system work, and withoutHiddenFields, which hands another feature only the visible columns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleLocks.js",
+      "rule": "no-direct-knex",
+      "reason": "a handle's locking reads (lock, lockMany, lockWhere, lockPages, a locking aggregate) and their lock modes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleLocks.js",
+      "rule": "no-transaction-reader",
+      "reason": "a handle's locking reads (lock, lockMany, lockWhere, lockPages, a locking aggregate) and their lock modes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleLocks.js",
+      "rule": "sql-literal",
+      "reason": "a handle's locking reads (lock, lockMany, lockWhere, lockPages, a locking aggregate) and their lock modes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleLocks.js",
+      "rule": "no-hand-scope",
+      "reason": "a handle's locking reads (lock, lockMany, lockWhere, lockPages, a locking aggregate) and their lock modes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleLocks.js",
+      "rule": "no-hand-context",
+      "reason": "a handle's locking reads (lock, lockMany, lockWhere, lockPages, a locking aggregate) and their lock modes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleLocks.js",
+      "rule": "knex-reason",
+      "reason": "a handle's locking reads (lock, lockMany, lockWhere, lockPages, a locking aggregate) and their lock modes"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleManyRowWrites.js",
+      "rule": "no-direct-knex",
+      "reason": "a handle's many-row writes (createMany, patchMany, patchWhere, deleteWhere) in chunks, reported on the many-row channel"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleManyRowWrites.js",
+      "rule": "no-transaction-reader",
+      "reason": "a handle's many-row writes (createMany, patchMany, patchWhere, deleteWhere) in chunks, reported on the many-row channel"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleManyRowWrites.js",
+      "rule": "sql-literal",
+      "reason": "a handle's many-row writes (createMany, patchMany, patchWhere, deleteWhere) in chunks, reported on the many-row channel"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleManyRowWrites.js",
+      "rule": "no-hand-scope",
+      "reason": "a handle's many-row writes (createMany, patchMany, patchWhere, deleteWhere) in chunks, reported on the many-row channel"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleManyRowWrites.js",
+      "rule": "no-hand-context",
+      "reason": "a handle's many-row writes (createMany, patchMany, patchWhere, deleteWhere) in chunks, reported on the many-row channel"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleManyRowWrites.js",
+      "rule": "knex-reason",
+      "reason": "a handle's many-row writes (createMany, patchMany, patchWhere, deleteWhere) in chunks, reported on the many-row channel"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleRecords.js",
+      "rule": "no-direct-knex",
+      "reason": "translates a handle's read parameters, write input and records to and from json-rest-api's terms"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleRecords.js",
+      "rule": "no-transaction-reader",
+      "reason": "translates a handle's read parameters, write input and records to and from json-rest-api's terms"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleRecords.js",
+      "rule": "sql-literal",
+      "reason": "translates a handle's read parameters, write input and records to and from json-rest-api's terms"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleRecords.js",
+      "rule": "no-hand-scope",
+      "reason": "translates a handle's read parameters, write input and records to and from json-rest-api's terms"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleRecords.js",
+      "rule": "no-hand-context",
+      "reason": "translates a handle's read parameters, write input and records to and from json-rest-api's terms"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleRecords.js",
+      "rule": "knex-reason",
+      "reason": "translates a handle's read parameters, write input and records to and from json-rest-api's terms"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleTransactions.js",
+      "rule": "no-direct-knex",
+      "reason": "tracks the transactions a handle's withTransaction opened, refuses any other transaction in a call's options, and gives a row policy's options the transaction its read runs in"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleTransactions.js",
+      "rule": "no-transaction-reader",
+      "reason": "tracks the transactions a handle's withTransaction opened, refuses any other transaction in a call's options, and gives a row policy's options the transaction its read runs in"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleTransactions.js",
+      "rule": "sql-literal",
+      "reason": "tracks the transactions a handle's withTransaction opened, refuses any other transaction in a call's options, and gives a row policy's options the transaction its read runs in"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleTransactions.js",
+      "rule": "no-hand-scope",
+      "reason": "tracks the transactions a handle's withTransaction opened, refuses any other transaction in a call's options, and gives a row policy's options the transaction its read runs in"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleTransactions.js",
+      "rule": "no-hand-context",
+      "reason": "tracks the transactions a handle's withTransaction opened, refuses any other transaction in a call's options, and gives a row policy's options the transaction its read runs in"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/handleTransactions.js",
+      "rule": "knex-reason",
+      "reason": "tracks the transactions a handle's withTransaction opened, refuses any other transaction in a call's options, and gives a row policy's options the transaction its read runs in"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/index.js",
+      "rule": "no-direct-knex",
+      "reason": "the resource runtime's server entry, which re-exports its provider, standalone resources, foreign key check, contexts and errors"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/index.js",
+      "rule": "no-transaction-reader",
+      "reason": "the resource runtime's server entry, which re-exports its provider, standalone resources, foreign key check, contexts and errors"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/index.js",
+      "rule": "sql-literal",
+      "reason": "the resource runtime's server entry, which re-exports its provider, standalone resources, foreign key check, contexts and errors"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/index.js",
+      "rule": "no-hand-scope",
+      "reason": "the resource runtime's server entry, which re-exports its provider, standalone resources, foreign key check, contexts and errors"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/index.js",
+      "rule": "no-hand-context",
+      "reason": "the resource runtime's server entry, which re-exports its provider, standalone resources, foreign key check, contexts and errors"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/index.js",
+      "rule": "knex-reason",
+      "reason": "the resource runtime's server entry, which re-exports its provider, standalone resources, foreign key check, contexts and errors"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/jsonRestValues.js",
+      "rule": "no-direct-knex",
+      "reason": "maps a table resource's collection fields to json-rest-api hasMany relationships"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/jsonRestValues.js",
+      "rule": "no-transaction-reader",
+      "reason": "maps a table resource's collection fields to json-rest-api hasMany relationships"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/jsonRestValues.js",
+      "rule": "sql-literal",
+      "reason": "maps a table resource's collection fields to json-rest-api hasMany relationships"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/jsonRestValues.js",
+      "rule": "no-hand-scope",
+      "reason": "maps a table resource's collection fields to json-rest-api hasMany relationships"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/jsonRestValues.js",
+      "rule": "no-hand-context",
+      "reason": "maps a table resource's collection fields to json-rest-api hasMany relationships"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/jsonRestValues.js",
+      "rule": "knex-reason",
+      "reason": "maps a table resource's collection fields to json-rest-api hasMany relationships"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/likeSearch.js",
+      "rule": "no-direct-knex",
+      "reason": "the case-insensitive LIKE filter every database runs the same way (ILIKE on PostgreSQL, lower() elsewhere)"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/likeSearch.js",
+      "rule": "no-transaction-reader",
+      "reason": "the case-insensitive LIKE filter every database runs the same way (ILIKE on PostgreSQL, lower() elsewhere)"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/likeSearch.js",
+      "rule": "sql-literal",
+      "reason": "the case-insensitive LIKE filter every database runs the same way (ILIKE on PostgreSQL, lower() elsewhere)"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/likeSearch.js",
+      "rule": "no-hand-scope",
+      "reason": "the case-insensitive LIKE filter every database runs the same way (ILIKE on PostgreSQL, lower() elsewhere)"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/likeSearch.js",
+      "rule": "no-hand-context",
+      "reason": "the case-insensitive LIKE filter every database runs the same way (ILIKE on PostgreSQL, lower() elsewhere)"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/likeSearch.js",
+      "rule": "knex-reason",
+      "reason": "the case-insensitive LIKE filter every database runs the same way (ILIKE on PostgreSQL, lower() elsewhere)"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/lockOrCreate.js",
+      "rule": "no-direct-knex",
+      "reason": "a handle's lockOrCreate and findOrCreateRecord: lock the record by id, creating it first when it is missing, in one transaction, retrying a lost insert race"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/lockOrCreate.js",
+      "rule": "no-transaction-reader",
+      "reason": "a handle's lockOrCreate and findOrCreateRecord: lock the record by id, creating it first when it is missing, in one transaction, retrying a lost insert race"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/lockOrCreate.js",
+      "rule": "sql-literal",
+      "reason": "a handle's lockOrCreate and findOrCreateRecord: lock the record by id, creating it first when it is missing, in one transaction, retrying a lost insert race"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/lockOrCreate.js",
+      "rule": "no-hand-scope",
+      "reason": "a handle's lockOrCreate and findOrCreateRecord: lock the record by id, creating it first when it is missing, in one transaction, retrying a lost insert race"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/lockOrCreate.js",
+      "rule": "no-hand-context",
+      "reason": "a handle's lockOrCreate and findOrCreateRecord: lock the record by id, creating it first when it is missing, in one transaction, retrying a lost insert race"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/lockOrCreate.js",
+      "rule": "knex-reason",
+      "reason": "a handle's lockOrCreate and findOrCreateRecord: lock the record by id, creating it first when it is missing, in one transaction, retrying a lost insert race"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/manyRowChannel.js",
+      "rule": "no-direct-knex",
+      "reason": "publishes the statements each page of queryPages() sends, for a flat-query check"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/manyRowChannel.js",
+      "rule": "no-transaction-reader",
+      "reason": "publishes the statements each page of queryPages() sends, for a flat-query check"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/manyRowChannel.js",
+      "rule": "sql-literal",
+      "reason": "publishes the statements each page of queryPages() sends, for a flat-query check"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/manyRowChannel.js",
+      "rule": "no-hand-scope",
+      "reason": "publishes the statements each page of queryPages() sends, for a flat-query check"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/manyRowChannel.js",
+      "rule": "no-hand-context",
+      "reason": "publishes the statements each page of queryPages() sends, for a flat-query check"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/manyRowChannel.js",
+      "rule": "knex-reason",
+      "reason": "publishes the statements each page of queryPages() sends, for a flat-query check"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/rawExpression.js",
+      "rule": "no-direct-knex",
+      "reason": "a Knex raw expression that works only as a value inside a scoped query or a write, never as a statement of its own"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/rawExpression.js",
+      "rule": "no-transaction-reader",
+      "reason": "a Knex raw expression that works only as a value inside a scoped query or a write, never as a statement of its own"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/rawExpression.js",
+      "rule": "sql-literal",
+      "reason": "a Knex raw expression that works only as a value inside a scoped query or a write, never as a statement of its own"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/rawExpression.js",
+      "rule": "no-hand-scope",
+      "reason": "a Knex raw expression that works only as a value inside a scoped query or a write, never as a statement of its own"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/rawExpression.js",
+      "rule": "no-hand-context",
+      "reason": "a Knex raw expression that works only as a value inside a scoped query or a write, never as a statement of its own"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/rawExpression.js",
+      "rule": "knex-reason",
+      "reason": "a Knex raw expression that works only as a value inside a scoped query or a write, never as a statement of its own"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHandle.js",
+      "rule": "no-direct-knex",
+      "reason": "one owned table's handle: every read, write, lock and transaction of the table, each applying ownership, the row policy and the caller's context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHandle.js",
+      "rule": "no-transaction-reader",
+      "reason": "one owned table's handle: every read, write, lock and transaction of the table, each applying ownership, the row policy and the caller's context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHandle.js",
+      "rule": "sql-literal",
+      "reason": "one owned table's handle: every read, write, lock and transaction of the table, each applying ownership, the row policy and the caller's context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHandle.js",
+      "rule": "no-hand-scope",
+      "reason": "one owned table's handle: every read, write, lock and transaction of the table, each applying ownership, the row policy and the caller's context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHandle.js",
+      "rule": "no-hand-context",
+      "reason": "one owned table's handle: every read, write, lock and transaction of the table, each applying ownership, the row policy and the caller's context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHandle.js",
+      "rule": "knex-reason",
+      "reason": "one owned table's handle: every read, write, lock and transaction of the table, each applying ownership, the row policy and the caller's context"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHost.js",
+      "rule": "no-direct-knex",
+      "reason": "the json-rest-api host on the application's Knex, with its plugins, every table resource registered on it, and the workspace and user scope a context names"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHost.js",
+      "rule": "no-transaction-reader",
+      "reason": "the json-rest-api host on the application's Knex, with its plugins, every table resource registered on it, and the workspace and user scope a context names"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHost.js",
+      "rule": "sql-literal",
+      "reason": "the json-rest-api host on the application's Knex, with its plugins, every table resource registered on it, and the workspace and user scope a context names"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHost.js",
+      "rule": "no-hand-scope",
+      "reason": "the json-rest-api host on the application's Knex, with its plugins, every table resource registered on it, and the workspace and user scope a context names"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHost.js",
+      "rule": "no-hand-context",
+      "reason": "the json-rest-api host on the application's Knex, with its plugins, every table resource registered on it, and the workspace and user scope a context names"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceHost.js",
+      "rule": "knex-reason",
+      "reason": "the json-rest-api host on the application's Knex, with its plugins, every table resource registered on it, and the workspace and user scope a context names"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceRuntime.js",
+      "rule": "no-direct-knex",
+      "reason": "the resource runtime behind runtime.resources: features own their tables and get their handles, declare system scopes, and apply row policies"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceRuntime.js",
+      "rule": "no-transaction-reader",
+      "reason": "the resource runtime behind runtime.resources: features own their tables and get their handles, declare system scopes, and apply row policies"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceRuntime.js",
+      "rule": "sql-literal",
+      "reason": "the resource runtime behind runtime.resources: features own their tables and get their handles, declare system scopes, and apply row policies"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceRuntime.js",
+      "rule": "no-hand-scope",
+      "reason": "the resource runtime behind runtime.resources: features own their tables and get their handles, declare system scopes, and apply row policies"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceRuntime.js",
+      "rule": "no-hand-context",
+      "reason": "the resource runtime behind runtime.resources: features own their tables and get their handles, declare system scopes, and apply row policies"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/resourceRuntime.js",
+      "rule": "knex-reason",
+      "reason": "the resource runtime behind runtime.resources: features own their tables and get their handles, declare system scopes, and apply row policies"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/ResourceRuntimeProvider.js",
+      "rule": "no-direct-knex",
+      "reason": "provides runtime.resources, the resource runtime on runtime.database's Knex that every table resource's handle runs on"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/ResourceRuntimeProvider.js",
+      "rule": "no-transaction-reader",
+      "reason": "provides runtime.resources, the resource runtime on runtime.database's Knex that every table resource's handle runs on"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/ResourceRuntimeProvider.js",
+      "rule": "sql-literal",
+      "reason": "provides runtime.resources, the resource runtime on runtime.database's Knex that every table resource's handle runs on"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/ResourceRuntimeProvider.js",
+      "rule": "no-hand-scope",
+      "reason": "provides runtime.resources, the resource runtime on runtime.database's Knex that every table resource's handle runs on"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/ResourceRuntimeProvider.js",
+      "rule": "no-hand-context",
+      "reason": "provides runtime.resources, the resource runtime on runtime.database's Knex that every table resource's handle runs on"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/ResourceRuntimeProvider.js",
+      "rule": "knex-reason",
+      "reason": "provides runtime.resources, the resource runtime on runtime.database's Knex that every table resource's handle runs on"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/standaloneResources.js",
+      "rule": "no-direct-knex",
+      "reason": "table resources owned outside a JSKIT server, such as by a command-line script, refusing a table one of the server's features owns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/standaloneResources.js",
+      "rule": "no-transaction-reader",
+      "reason": "table resources owned outside a JSKIT server, such as by a command-line script, refusing a table one of the server's features owns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/standaloneResources.js",
+      "rule": "sql-literal",
+      "reason": "table resources owned outside a JSKIT server, such as by a command-line script, refusing a table one of the server's features owns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/standaloneResources.js",
+      "rule": "no-hand-scope",
+      "reason": "table resources owned outside a JSKIT server, such as by a command-line script, refusing a table one of the server's features owns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/standaloneResources.js",
+      "rule": "no-hand-context",
+      "reason": "table resources owned outside a JSKIT server, such as by a command-line script, refusing a table one of the server's features owns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/standaloneResources.js",
+      "rule": "knex-reason",
+      "reason": "table resources owned outside a JSKIT server, such as by a command-line script, refusing a table one of the server's features owns"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/types.js",
+      "rule": "no-direct-knex",
+      "reason": "the type definitions of the resource runtime: runtime.resources, its handles and contexts"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/types.js",
+      "rule": "no-transaction-reader",
+      "reason": "the type definitions of the resource runtime: runtime.resources, its handles and contexts"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/types.js",
+      "rule": "sql-literal",
+      "reason": "the type definitions of the resource runtime: runtime.resources, its handles and contexts"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/types.js",
+      "rule": "no-hand-scope",
+      "reason": "the type definitions of the resource runtime: runtime.resources, its handles and contexts"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/types.js",
+      "rule": "no-hand-context",
+      "reason": "the type definitions of the resource runtime: runtime.resources, its handles and contexts"
+    },
+    {
+      "file": "packages/resource-runtime/src/server/types.js",
+      "rule": "knex-reason",
+      "reason": "the type definitions of the resource runtime: runtime.resources, its handles and contexts"
+    }
+  ],
+  "systemScopes": [
+    {
+      "feature": "assistant.store",
+      "systemScope": "the assistant reads and writes its rows by the actor, workspace and surface its own access checks resolved, and keeps global settings that every workspace shares"
+    },
+    {
+      "feature": "auth.local.database-backend",
+      "systemScope": "local sign-in keeps its own accounts, sessions and tokens, which no user owns"
+    },
+    {
+      "feature": "connectors.storage",
+      "systemScope": "connector rows are keyed by their owner's application and subject and their integration, which is their scope, not by a workspace or user"
+    },
+    {
+      "feature": "mobile-live-updates.core",
+      "systemScope": "offer the app's live bundles to every device, and record what operators and devices do with them"
+    },
+    {
+      "feature": "payments.store",
+      "systemScope": "payment rows are keyed by their merchant and billable subject, which is their scope, not by a workspace or user"
+    },
+    {
+      "feature": "push.core",
+      "systemScope": "send each notification to every device of the people it is for, and move a device to the person signed in on it"
+    },
+    {
+      "feature": "realtime.audience-scope",
+      "systemScope": "read the users a realtime event's audience reaches, scoped to the event's workspace or user"
+    },
+    {
+      "feature": "store-purchases.core",
+      "systemScope": "record and grant every store purchase, and take back the refunded ones, for whichever account it credits"
+    },
+    {
+      "feature": "workspaces.core",
+      "systemScope": "check, before an account is deleted, whether its person owns a workspace other people are in"
+    },
+    {
+      "file": "packages/assistant-runtime/src/server/AssistantProvider.js",
+      "capability": "assistant.repositories",
+      "systemScope": "the database-backed assistant keeps its conversations, messages, settings and memory through AssistantStoreFeature's repositories, reaching each row by the actor, workspace and surface its own access checks resolved"
+    },
+    {
+      "file": "packages/connectors-core/src/server/ConnectorsFeature.js",
+      "capability": "connectors.store",
+      "systemScope": "the connection service reads and changes a connection only for the owner (application and subject) and integration that the application's authorize() answered for the caller"
+    },
+    {
+      "file": "packages/realtime/src/server/RealtimeProvider.js",
+      "capability": "realtime.audience-scope",
+      "systemScope": "each realtime event's audience reads its users in the event's own workspace, user, or user in a workspace, through RealtimeAudienceScopeFeature's contexts"
+    }
+  ]
+}

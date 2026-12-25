@@ -50,6 +50,8 @@ function sendMessage(port, parts) {
     (async () => {
       for (const part of parts) {
         outgoing.write(part);
+        // The server reports nothing as it reads, so the pause is what makes it read the split character in two reads.
+        // jskit-test: fixed-wait - the network latency between body chunks this client simulates
         await delay(50);
       }
       outgoing.end();

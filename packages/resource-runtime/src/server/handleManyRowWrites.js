@@ -197,8 +197,8 @@ function createManyRowWrites({ api, name, resource, hooks, jsonRest, contextOf, 
 
   /**
    * The same changes to every record the filters select (the caller's own rows only): it reads the ids they select,
-   * then writes them one UPDATE per chunk, each carrying the scope and filters, so a row gone meanwhile is skipped. Empty filters change every
-   * row the caller owns, so they need `all: true`. `returning: "count"` answers how many changed. lockVersion is
+   * then writes them one UPDATE per chunk, each carrying the scope and filters, so a row gone meanwhile is skipped.
+   * Empty filters change every row the caller owns, so they need `all: true`. `returning: "count"` answers how many changed. lockVersion is
    * refused (see ONE_VERSION). `lockMode` is the row lock its selection takes before the write, as the locks take it
    * (see handleLocks.js).
    * @param {object} filters

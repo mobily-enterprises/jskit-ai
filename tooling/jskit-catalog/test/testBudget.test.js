@@ -176,6 +176,7 @@ test("a file with jskit check's fixed-wait marker runs, and an alone, network or
     "test/latency.test.js": "import test from \"node:test\";\n" +
       "// jskit-test: fixed-wait - the latency of the mail provider this stand-in simulates\nawait sleep(200);\n",
     "test/window.test.js": "// jskit-test: fixed-wait - the window in which the list must make no second read\n" +
+      // jskit-test: fixed-wait - text of a file this test has jskit test plan, never run, so never a wait it makes
       "await page.waitForTimeout(2000);\n"
   }, async (root) => {
     // No file is marked, so the one parallel run takes the default files, all three, named to node --test.
@@ -275,6 +276,7 @@ const TAKES = (name, ms) => `import { appendFileSync } from "node:fs";
 import test from "node:test";
 appendFileSync("runs.log", "start ${name} " + Date.now() + "\\n");
 test("${name} takes ${ms} ms", async () => {
+  // jskit-test: fixed-wait - the run time this stand-in file simulates, which the scheduling test measures
   await new Promise((resolve) => setTimeout(resolve, ${ms}));
   appendFileSync("runs.log", "end ${name} " + Date.now() + "\\n");
 });
@@ -758,6 +760,7 @@ test("jskit test stops a file still running past the linger bound after its last
     "test/quick.test.js": "import test from \"node:test\";\ntest(\"quick\", () => {});\n",
     // Its second test is declared after a top-level wait longer than the linger bound, so it is not stopped between.
     "test/declared-late.test.js": "import test from \"node:test\";\ntest(\"first\", () => {});\n" +
+      // jskit-test: fixed-wait - a window past the 1.5 s linger bound in which jskit test must not stop the file between its tests
       "await new Promise((resolve) => setTimeout(resolve, 2500));\ntest(\"declared late\", () => {});\n",
     "test/common.test.cjs": "const test = require(\"node:test\");\ntest(\"in a CommonJS file\", () => {});\n",
     // 1.5 s after its last test; each lingering file's own bound would stop it as a hang only at 10 s.
@@ -1025,13 +1028,13 @@ test("jskit test stops from outside a file whose after hook blocks past its ling
 
 test("jskit test runs a file whose stop record it cannot write with its own stop only, saying so, and never fails its hooks", { skip: process.getuid?.() === 0 && "root writes into a read-only directory" }, async () => {
   await withProject({
-    // Its first test makes the run's stop records unwritable; its second, declared after a wait, so that its start
-    // writes its record in a node:test hook, gives them back.
+    // Its first test makes the run's stop records unwritable; its second, declared once the root's after() hooks have
+    // begun (its tests so far having ended), so that its start writes its record in a node:test hook, gives them back.
     "test/unwritable.test.js": "import { chmodSync, readdirSync } from \"node:fs\";\nimport path from \"node:path\";\n" +
-      "import { test } from \"node:test\";\n" +
+      "import { after, test } from \"node:test\";\n" +
       "const records = path.join(process.env.TMPDIR, readdirSync(process.env.TMPDIR).find((name) => name.startsWith(\"jskit-test-times-\")));\n" +
       "test(\"makes its stop records unwritable\", () => chmodSync(records, 0o555));\n" +
-      "await new Promise((resolve) => setTimeout(resolve, 200));\n" +
+      "await new Promise((resolve) => after(() => resolve()));\n" +
       "test(\"gives them back\", () => chmodSync(records, 0o755));\n",
     "tmp/.keep": ""
   }, async (root) => {
@@ -1054,6 +1057,7 @@ test("jskit test starts the linger bound once a file's after hooks end, and stop
   await withProject({
     // Its after hook takes 1.2 s, then its process lives 1.2 s more: each within the 2 s bound, together past it.
     "test/teardown.test.js": "import { after, test } from \"node:test\";\ntest(\"passes, then tears down\", () => {});\n" +
+      // jskit-test: fixed-wait - the 1.2 s an after hook takes, the time the linger bound must start after
       "after(async () => {\n  await new Promise((resolve) => setTimeout(resolve, 1200));\n  setTimeout(() => {}, 1200);\n});\n",
     // Its after hook never ends, waiting while its interval holds the process open.
     "test/hung-teardown.test.js": "import { after, test } from \"node:test\";\ntest(\"passes, then its after hook hangs\", () => {});\n" +
@@ -1277,7 +1281,7 @@ test("jskit test ends at a SIGTERM: no later run starts, it exits 143 and record
   await withProject({
     "test/slow.test.js": "import { writeFileSync } from \"node:fs\";\nimport test from \"node:test\";\n" +
       "test(\"waits to be stopped\", async () => {\n  writeFileSync(\"slow.started\", \"\");\n" +
-      "  await new Promise((resolve) => setTimeout(resolve, 30_000));\n});\n",
+      "  await new Promise(() => setInterval(() => {}, 60_000));\n});\n",
     "test/shared.test.js": `${ALONE_LINE}\nimport { writeFileSync } from "node:fs";\nimport test from "node:test";\n` +
       "test(\"runs after the others\", () => writeFileSync(\"alone.ran\", \"\"));\n"
   }, async (root) => {

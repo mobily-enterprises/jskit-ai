@@ -1,0 +1,13 @@
+import test from "node:test";
+import { createPackageTestKnex, skipUnlessDialect } from "@jskit-ai/database-runtime/server/testDatabases";
+test("reads", { skip: !process.env.TEST_DB_NAME }, async () => {});
+const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== "pg"
+  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run` : false;
+test("elsewhere", { skip: POSTGRES_ELSEWHERE }, async () => {});
+const skip = process.env.DB_CLIENT === "pg" ? false : "a PostgreSQL test";
+test("shorthand", { skip }, async () => {});
+test("native", { skip: !native && "SQLite runs one transaction at a time" }, async () => {});
+const SHARED = skipUnlessDialect("pg", process.env);
+test("shared", { skip: SHARED }, async () => {});
+test("shared inline", { skip: skipUnlessDialect("pg", process.env) }, async () => {});
+test("on CI only", { skip: !process.env.CI }, async () => {});

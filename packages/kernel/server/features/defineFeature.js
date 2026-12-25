@@ -1,3 +1,4 @@
+// readable-check: allow no-direct-knex - infrastructure: the kernel's feature definition, which requires runtime.resources for a feature that owns tables or declares a system scope, hands that feature its handles and system context factory, and refuses a feature that requires runtime.resources itself; it runs no query
 import { isRecord } from "../../shared/support/normalize.js";
 import { capabilityKey, defineProvider } from "../../shared/capabilities/defineProvider.js";
 import { normalizeProviderOutputs } from "../../shared/capabilities/runtime.js";

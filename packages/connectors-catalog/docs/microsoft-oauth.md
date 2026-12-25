@@ -71,7 +71,7 @@ claim a provisioning script or live registration has been tested.
 ## CLI and application composition
 
 Use the imports and file-store composition from the
-[connection pattern](../patterns/api-key-connection/PATTERN.md), replacing the
+[OAuth connection pattern](../patterns/oauth-connection/PATTERN.md), with this
 provider and authentication configuration. For an Outlook slot:
 
 ```json

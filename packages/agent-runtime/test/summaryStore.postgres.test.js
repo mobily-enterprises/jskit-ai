@@ -60,13 +60,17 @@ test("long conversations are summarised in the background, once, and replies rea
   // Two servers try at once: one summarises.
   let release;
   const gate = new Promise((resolve) => (release = resolve));
+  let began;
+  const summarising = new Promise((resolve) => (began = resolve));
   summarizer = async ({ previous, text }) => {
+    began();
     await gate;
     summaries.push({ previous, text });
     return `SUMMARY ${summaries.length}`;
   };
   const first = store.runOne();
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  // The first server has claimed the conversation and is writing its summary.
+  await summarising;
   assert.equal(await store.runOne(), false, "the other server finds nothing to claim");
   // A message arriving while the summary is written stays word for word after it.
   await say(1, "user", "Arrived during the summary.");

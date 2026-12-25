@@ -327,5 +327,4 @@ function openPostgres(suffix) {
   };
 }
 
-
 export { indexesByUserCases, invitesByEmailCases, migrationOrderCases, openMysql, openPostgres, openSqlite };

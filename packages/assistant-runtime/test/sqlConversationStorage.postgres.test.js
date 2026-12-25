@@ -10,6 +10,8 @@ import { createSqlConversationStorage } from "../src/server/sqlConversationStora
 import { createTestAssistantStore } from "./support/assistantStore.js";
 import { largeWithdrawnDraft } from "./support/withdrawnDraft.js";
 
+const skip = skipUnlessDialect("pg", process.env);
+
 /**
  * The assistant's tables in a PostgreSQL schema of the test's own in TEST_DB_NAME, dropped after it. `connect()`
  * is one more server on them: its own Knex, store and storage, with nothing cached.
@@ -51,7 +53,7 @@ async function openPostgresAssistant(context) {
   return { ...first, connect, conversation };
 }
 
-test("the SQL conversation storage keeps its contract and its revisions on PostgreSQL", { skip: skipUnlessDialect("pg", process.env) }, async t => {
+test("the SQL conversation storage keeps its contract and its revisions on PostgreSQL", { skip }, async t => {
   const f = await openPostgresAssistant(t);
   const first = await f.conversation("1");
   const other = await f.conversation("2");
@@ -84,7 +86,7 @@ test("the SQL conversation storage keeps its contract and its revisions on Postg
     [["000001", { added: before, changed: before + 1 }, before], ["000002", { added: before, changed: before }, before + 2]]);
 });
 
-test("an answer keeps a 1 MiB multibyte withdrawn draft on PostgreSQL", { skip: skipUnlessDialect("pg", process.env) }, async t => {
+test("an answer keeps a 1 MiB multibyte withdrawn draft on PostgreSQL", { skip }, async t => {
   const f = await openPostgresAssistant(t);
   await largeWithdrawnDraft({ conversations: f.conversationsRepository, messages: f.messagesRepository });
 });

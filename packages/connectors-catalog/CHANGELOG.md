@@ -11,8 +11,9 @@
 - `createLogoDevImageUrl` refuses a lookup that names none or several of `domain`, `ticker` and `email` with `statusCode: 422`, and an email whose domain is not an ASCII domain with a 422 on `fieldErrors.email` (it had no status, and the email case named `domain`).
 - Resend `contacts.create` validates each `segments` item: it needs an `id` of letters, digits, `_` or `-` (at most 200 characters) and no other key, and refuses anything else with `connector_input_invalid` before a request. Items were passed to Resend unchecked.
 - Contentful's `assets.list`, `contentTypes.list` and `locales.list` default `limit` to 100 (Contentful's own page size) where they defaulted to 1, so a caller that omits `limit` no longer receives one item as if it were the whole list. `entries.list`, the verification read, still defaults to 1.
-- The AI catalogue names Vercel's `openai/gpt-5.2-pro` "GPT 5.2 Pro", not the snapshot's truncated "GPT 5.2 ".
-- The Google Sheets and Google Slides guides link the OAuth connection pattern instead of the API-key pattern.
+- The AI catalogue corrects five display names the snapshot has truncated or wrong: Vercel's `openai/gpt-5.2-pro` is "GPT 5.2 Pro" (not "GPT 5.2 "), Frogbot's `grok-code-fast-1` is "Grok Code Fast 1" (not "Grok 4.1 Fast (Reasoning)"), and Kilo's `openai/gpt-5.6-luna-pro`, `openai/gpt-5.6-sol-pro` and `openai/gpt-5.6-terra-pro` are "GPT-5.6 Luna Pro", "GPT-5.6 Sol Pro" and "GPT-5.6 Terra Pro" (not the names of the models without "Pro"). `test/sharedCatalogModels.test.js` covers them.
+- The Gmail, Google Docs, Google Drive, Google Search Console, Google Sheets, Google Slides and Microsoft OAuth guides link the OAuth connection pattern instead of the API-key pattern.
+- Chargebee's `redirect_url` and `cancel_url` accept a plain-http return URL on any loopback host (`127.0.0.2`, `[::1]`, `app.localhost`), where only `localhost` and `127.0.0.1` were; `127.attacker.example` is still refused. `test/chargebee.test.js` covers it.
 - MCP client registration (Granola and the other MCP providers) and Canva client metadata accept a plain-http callback on any loopback host (`127.0.0.2`, `app.localhost`), where only `localhost`, `127.0.0.1` and `[::1]` were; `127.attacker.example` is still refused. `test/granola.test.js` and `test/canva.test.js` cover it.
 
 ## 0.2.113 - 2026-12-23

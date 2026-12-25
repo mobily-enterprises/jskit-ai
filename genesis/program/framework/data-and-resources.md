@@ -36,6 +36,15 @@ disagree, a CA file without a certificate, a `PGSSLMODE` node-postgres would
 take for no TLS, or `verify-full` to a MySQL server reached by IP address)
 stops the start, named, and is never dropped.
 
+A data test without `TEST_DB_NAME` fails (`TestDatabaseMissingError`); it never
+skips. `skipUnlessDialect("pg" | "mysql2", environment)`, from
+`@jskit-ai/database-runtime/server/testDatabases`, is the one `skip` for a data
+test written for a single database: the test file passes its environment
+(`process.env`), and the test is skipped only on a run whose `DB_CLIENT` names
+another database; on its own database's run, or a run that names none, it fails
+without `TEST_DB_NAME`. `jskit check`'s `test/data-test-skip` rule names a data
+test whose `skip` reads the environment itself.
+
 A transaction the database aborts as a deadlock victim is rolled back in full
 and runs again, up to three more times, when JSKIT opens it as the outermost
 transaction. That covers a table resource handle's `withTransaction()` and the
@@ -58,3 +67,10 @@ hit is one atomic upsert of its bucket's row (the bucket's SHA-256), which
 starts a window at one, starts a new window when the last one ended, or adds
 one; each server deletes ended windows every five minutes, and windows are
 measured by each server's clock.
+
+## Implementation map
+
+- Table resource handles: `packages/resource-runtime/src/server/resourceHandle.js`;
+  their many-row writes (`createMany`, `patchMany`, `patchWhere`,
+  `deleteWhere`), chunking and the rows each reports to flat-query tests:
+  `handleManyRowWrites.js` in the same directory.

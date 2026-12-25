@@ -2,19 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+import { callKinds, fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { snapshotFiles } from "../src/npm-publication.mjs";
-
-// How many npm calls of each kind the fixture's npm logged: a pack of a directory ("pack"), a download of a published
-// tarball ("download"), a lookup ("view"), a lockfile refresh ("install").
-function callKinds(calls) {
-  const kinds = {};
-  for (const { args } of calls) {
-    const kind = args[0] === "pack" ? (args[1].startsWith("--") ? "pack" : "download") : args[0];
-    kinds[kind] = (kinds[kind] || 0) + 1;
-  }
-  return kinds;
-}
 
 // The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
 // to the first test).

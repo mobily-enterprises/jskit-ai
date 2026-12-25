@@ -1,3 +1,4 @@
+// readable-check: allow no-direct-knex - infrastructure: provides runtime.resources, the resource runtime on runtime.database's Knex that every table resource's handle runs on
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { changeHorizonScopeOf } from "./changeHorizon.js";
 import { createResourceHost } from "./resourceHost.js";

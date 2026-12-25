@@ -106,9 +106,9 @@ const DECLARATION = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=(?!=)([^;\n]*(?
 // A test option's skip, `skip: <value>`, or its shorthand, `{ skip }`.
 const SKIP_OPTION = /(?<![\w$.'"`])skip:(?!:)|(?<=[{,]\s*)skip(?=\s*[,}])/gu;
 const SHARED_SKIP = /\bskipUnlessDialect\s*\(/u;
-const SKIP_FIX = "a data test never skips for want of a database: use skipUnlessDialect(\"pg\" or \"mysql2\") from " +
-  "@jskit-ai/database-runtime/server/testDatabases, which skips it only on a run for another explicit DB_CLIENT and " +
-  "fails it without TEST_DB_NAME.";
+const SKIP_FIX = "a data test never skips for want of a database: use skipUnlessDialect(\"pg\" or \"mysql2\", " +
+  "process.env) from @jskit-ai/database-runtime/server/testDatabases, which skips it only on a run for another " +
+  "explicit DB_CLIENT and fails it without TEST_DB_NAME.";
 
 const DATABASE_FIX = "the run's test-only env file or the host names the database, `jskit test --databases` gives each " +
   "test file its own copy of TEST_DB_NAME, and browserTestConfig()'s prepare module derives each worker's from " +

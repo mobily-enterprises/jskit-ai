@@ -1,0 +1,1 @@
+skips a data test by its own reading of the environment (skip: !process.env.TEST_DB_NAME); a data test never skips for want of a database: use skipUnlessDialect("pg" or "mysql2", process.env) from @jskit-ai/database-runtime/server/testDatabases, which skips it only on a run for another explicit DB_CLIENT and fails it without TEST_DB_NAME.

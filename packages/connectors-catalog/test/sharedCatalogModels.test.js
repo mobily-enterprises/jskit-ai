@@ -20,10 +20,21 @@ test("the browser catalog carries the configurable AI providers without the fram
   assert.equal(aiCatalogue.providers.length, 213);
 });
 
-test("vercel's openai/gpt-5.2-pro keeps its full display name (corrected from the snapshot's truncated \"GPT 5.2 \")", async () => {
+// Display names the models.dev snapshot has truncated or wrong, corrected here (docs/ai.md lists them for a refresh).
+const correctedNames = [
+  ["vercel", "openai/gpt-5.2-pro", "GPT 5.2 Pro"],
+  ["frogbot", "grok-code-fast-1", "Grok Code Fast 1"],
+  ["kilo", "openai/gpt-5.6-luna-pro", "GPT-5.6 Luna Pro"],
+  ["kilo", "openai/gpt-5.6-sol-pro", "GPT-5.6 Sol Pro"],
+  ["kilo", "openai/gpt-5.6-terra-pro", "GPT-5.6 Terra Pro"]
+];
+
+test("the snapshot's truncated or wrong display names are corrected", async () => {
   const { aiCatalogue } = await import("../src/shared/english-ai.js");
-  const vercel = aiCatalogue.providers.find((provider) => provider.id === "vercel");
-  assert.equal(vercel.models.find((model) => model.id === "openai/gpt-5.2-pro").name, "GPT 5.2 Pro");
+  for (const [providerId, modelId, name] of correctedNames) {
+    const provider = aiCatalogue.providers.find((entry) => entry.id === providerId);
+    assert.equal(provider.models.find((model) => model.id === modelId).name, name, `${providerId} ${modelId}`);
+  }
 });
 
 // Display names that one provider uses for two or more models, exactly as the models.dev snapshot carries them.
@@ -57,12 +68,7 @@ const knownDuplicateNames = new Map([
   ["unorouter:GLM-5.2", "upstream: glm-5.2 and its :free variant"],
   ["unorouter:GPT-5.4", "upstream: gpt-5.4 and its :free variant"],
   ["unorouter:GPT-5.5", "upstream: gpt-5.5 and its :free variant"],
-  ["unorouter:MiniMax-M2.7", "upstream: minimax-m2.7 and its :free variant"],
-  // Truncated or wrong in the snapshot, not yet corrected here (the fix is recorded for the snapshot's owner).
-  ["frogbot:Grok 4.1 Fast (Reasoning)", "wrong: grok-code-fast-1 carries grok-4-1-fast-reasoning's name"],
-  ["kilo:GPT-5.6 Luna", "truncated: openai/gpt-5.6-luna-pro lost \"Pro\""],
-  ["kilo:GPT-5.6 Sol", "truncated: openai/gpt-5.6-sol-pro lost \"Pro\""],
-  ["kilo:GPT-5.6 Terra", "truncated: openai/gpt-5.6-terra-pro lost \"Pro\""]
+  ["unorouter:MiniMax-M2.7", "upstream: minimax-m2.7 and its :free variant"]
 ]);
 
 test("each provider gives every model its own display name, apart from the listed snapshot duplicates", async () => {

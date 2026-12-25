@@ -561,6 +561,8 @@ test("lost Claude steering acknowledgement is recovered without another native s
   let settled = false;
   const steering = f.conversation.send(input);
   steering.then(() => { settled = true; }, () => { settled = true; });
+  // The host publishes no event as a steer's window passes, so the test waits the window out.
+  // jskit-test: fixed-wait - the lost acknowledgement's admission window, through which the steer stays unsettled
   await new Promise(resolve => setTimeout(resolve, lostAcknowledgement.admissionTimeoutMs * 3));
   assert.equal(settled, false);
   assert.equal((await f.conversation.read()).status, "working");
@@ -582,6 +584,8 @@ test("a steer Claude never acknowledges is reported uncertain while its turn com
   const read = async () => (await f.trace()).some(row => row.frame?.message?.content === input.text);
   while (!await read()) await new Promise(resolve => setTimeout(resolve, 5));
   // Claude has read the steer; its window passes while the tool runs, then the tool returns and the turn ends.
+  // The host publishes no event as a steer's window passes, so the test waits the window out.
+  // jskit-test: fixed-wait - the lost acknowledgement's admission window, which passes as the tool runs without ending its turn
   await new Promise(resolve => setTimeout(resolve, lostAcknowledgement.admissionTimeoutMs * 3));
   await writeFile(path.join(f.directory, "claude", "release-deploy"), "");
   await assert.rejects(steering, { delivery: "uncertain" });

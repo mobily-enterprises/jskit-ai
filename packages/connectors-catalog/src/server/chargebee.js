@@ -1,5 +1,6 @@
 import { ConnectorError } from "@jskit-ai/connectors-core/server";
 import { createSchema } from "json-rest-schema";
+import { isLoopbackHostname } from "@jskit-ai/kernel/shared/support/loopback";
 import { chargebeeDefinition } from "../shared/chargebee.js";
 import { jsonOperation, validatedOperation } from "./jsonOperation.js";
 import { sideEffect } from "./sideEffect.js";
@@ -13,7 +14,7 @@ const itemList = { type: "array", required: true, items: { type: "object", schem
 }) }, validator: values => values.length > 0 && values.length <= 100 || "Choose between 1 and 100 item prices." };
 const customerFields = { email: { ...text, pattern: "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$" }, first_name: text, last_name: text, company: text };
 const returnUrl = { ...text, required: true, validator: value => {
-  try { const u = new URL(value); return !u.username && !u.password && (u.protocol === "https:" || u.protocol === "http:" && ["localhost", "127.0.0.1"].includes(u.hostname)) || "Use an HTTPS or localhost return URL."; }
+  try { const u = new URL(value); return !u.username && !u.password && (u.protocol === "https:" || u.protocol === "http:" && isLoopbackHostname(u.hostname)) || "Use an HTTPS or localhost return URL."; }
   catch { return "Use an absolute return URL."; }
 } };
 const record = key => result => typeof result?.[key]?.id === "string" && result[key].id.length > 0;

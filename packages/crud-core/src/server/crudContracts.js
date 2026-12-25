@@ -1,3 +1,4 @@
+// readable-check: allow no-direct-knex - infrastructure: the CRUD contract registry, which takes runtime.resources (optional) only to look up each contract's table resource as it seals at boot, and reads no row
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { resolveIncludedTypes } from "./jsonApiModule/service.js";
 

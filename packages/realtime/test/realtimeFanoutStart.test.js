@@ -16,15 +16,19 @@ function recordingLogger() {
     error: (...args) => lines.error.push(args.at(-1)) } };
 }
 
-/** A knex that throws as a database that refuses connections does, until `answer()`. */
+/** A knex that throws as a database that refuses connections does, until `answer()`; `refusals()` counts its refusals. */
 function unansweredDatabase(knex) {
   let answering = false;
+  let refusals = 0;
   const refused = Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:9"), { code: "ECONNREFUSED" });
   const proxy = Object.assign((...args) => {
-    if (!answering) throw refused;
+    if (!answering) {
+      refusals += 1;
+      throw refused;
+    }
     return knex(...args);
   }, { client: knex.client, raw: (...args) => knex.raw(...args) });
-  return { database: { knex: proxy }, answer: () => { answering = true; } };
+  return { database: { knex: proxy }, answer: () => { answering = true; }, refusals: () => refusals };
 }
 
 test("a database without the realtime_deliveries table refuses the start, naming the migrations", async (t) => {
@@ -67,10 +71,12 @@ test("a database that does not answer starts the server with one clear warning, 
 test("a server stopped while its database never answered stops at once", async (t) => {
   const knex = await createPackageTestKnex(t, { environment: { ...process.env, DB_CLIENT: "" } });
   const clock = { at: 1_000_000 };
-  const { database } = unansweredDatabase(knex);
+  const { database, refusals } = unansweredDatabase(knex);
   const server = createDatabaseFanout({ database, logger: recordingLogger().logger, now: () => clock.at });
   await server.start(async () => {});
   clock.at += 5_000;
-  await new Promise((resolve) => setTimeout(resolve, 600));
+  // The timer has tried the first read again, and the database refused it too.
+  for (let wait = 0; wait < 40 && refusals() < 2; wait += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(refusals(), 2, "the first read was tried again, once");
   await server.stop();
 });

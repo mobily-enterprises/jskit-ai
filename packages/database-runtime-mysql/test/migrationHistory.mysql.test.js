@@ -12,13 +12,15 @@ import { createKnexMigrationConfig } from "@jskit-ai/database-runtime/server/kne
 import {
   prepareTestDatabases,
   proveMigrationHistory,
-  restoreTestDatabase
+  restoreTestDatabase,
+  skipUnlessDialect
 } from "@jskit-ai/database-runtime/server/testDatabases";
 
 // The full-history migration proof on MySQL and MariaDB. Test runs restore TEST_DB_NAME and its copies from a stored
 // snapshot and never replay the migrations, so this is the one check that every migration still builds the schema
 // from empty on this server, and that the snapshot the tests run on is what they build.
-const SKIP = !process.env.TEST_DB_NAME || !process.env.DB_HOST;
+// A MySQL or MariaDB data test: skipped on a run for another DB_CLIENT, failed on a run without TEST_DB_NAME.
+const SKIP = skipUnlessDialect("mysql2", process.env);
 const execFileAsync = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const JSKIT_CLI = path.join(REPO_ROOT, "tooling", "jskit-catalog", "scripts", "jskit.mjs");
@@ -154,8 +156,9 @@ test("a migration history whose seed rows come from the clock (a column default,
     "FROM ??.console_settings", [name]))[0];
   const seeded = await settings();
   // The server's clock moves on to another second before the proof replays the history.
-  for (const deadline = Date.now() + 5000; Date.now() < deadline; await delay(50)) {
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
     if (Number((await admin.raw("SELECT UNIX_TIMESTAMP() AS now"))[0][0].now) > Number(built.created)) break;
+    await delay(50);
   }
   const proof = await proveMigrationHistory({ knexConfig, environment, appRoot });
   assert.match(proof.summary, /, the same tables, definitions and rows as the test snapshot \(4 tables\)$/u);

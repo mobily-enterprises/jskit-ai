@@ -48,9 +48,14 @@ the 2.2 MB snapshot. `./shared/ai` and `./server/ai` load both files and see the
 whole catalogue. When the snapshot is refreshed, keep each provider in the file
 that matches whether it is configurable.
 
-One display name differs from the extraction: Vercel's `openai/gpt-5.2-pro`
-is named "GPT 5.2 Pro", where the extraction has the truncated "GPT 5.2 ".
-When the snapshot is refreshed, keep that correction. Some providers in the
+Five display names differ from the extraction, which has them truncated or
+wrong: Vercel's `openai/gpt-5.2-pro` is "GPT 5.2 Pro" (the extraction has
+"GPT 5.2 "), Frogbot's `grok-code-fast-1` is "Grok Code Fast 1" (it has
+"Grok 4.1 Fast (Reasoning)"), and Kilo's `openai/gpt-5.6-luna-pro`,
+`openai/gpt-5.6-sol-pro` and `openai/gpt-5.6-terra-pro` are "GPT-5.6 Luna Pro",
+"GPT-5.6 Sol Pro" and "GPT-5.6 Terra Pro" (it drops "Pro"). When the snapshot
+is refreshed, keep these corrections; `test/sharedCatalogModels.test.js` checks
+each. Some providers in the
 extraction also give two models one display name; `test/sharedCatalogModels.test.js`
 lists each with its reason and fails when a refresh adds or removes one.
 

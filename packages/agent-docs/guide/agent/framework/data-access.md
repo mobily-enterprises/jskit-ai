@@ -2022,7 +2022,12 @@ context, `{ context: systemContext(reason).forWorkspace(workspaceId) }`. A row
 policy sees that context as `caller.kind` `"job"`, never as the member.
 
 A data test never skips: without `TEST_DB_NAME` it fails
-(`requireTestDatabase(process.env)`). Give `expectFlatQueries` the test's
+(`requireTestDatabase(process.env)`). A test written for one database alone
+takes `skip: skipUnlessDialect("pg", process.env)` (or `"mysql2"`) from
+`@jskit-ai/database-runtime/server/testDatabases`: it skips only on a run whose
+`DB_CLIENT` names another database, and otherwise fails without `TEST_DB_NAME`
+as every data test does (`jskit check`'s `test/data-test-skip` names a skip of
+its own). Give `expectFlatQueries` the test's
 `knex` whenever the features run on it (`startTestFeatures`,
 `createTestResourceRuntime`). Without `knex` it counts through a server the
 test booted (`countRuntimeQueries(work)` from

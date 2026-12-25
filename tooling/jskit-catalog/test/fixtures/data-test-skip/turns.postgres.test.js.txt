@@ -1,0 +1,3 @@
+import test from "node:test";
+const OTHER = process.env.DB_CLIENT !== "pg" ? "left to the PostgreSQL run" : false;
+test("turns", { skip: OTHER }, async () => {});

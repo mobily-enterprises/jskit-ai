@@ -31,8 +31,9 @@ const PROJECT = {
     import.meta.url))).href)};
 export default browserTestConfig({ testDir: "./tests/e2e" });
 `,
-  [SPEC]: `import { test } from "@playwright/test";
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  [SPEC]: "import { test } from \"@playwright/test\";\n" +
+    // jskit-test: fixed-wait - the work and hook times these stand-in tests simulate, which their budgets are checked against
+    `const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 test.describe("waits", () => {
   test("past its budget", async () => {
     await wait(${800});
@@ -45,8 +46,9 @@ test.describe("waits", () => {
   });
 });
 `,
-  [TEARDOWN_SPEC]: `import { test } from "@playwright/test";
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  [TEARDOWN_SPEC]: "import { test } from \"@playwright/test\";\n" +
+    // jskit-test: fixed-wait - the work and hook times these stand-in tests simulate, which their budgets are checked against
+    `const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 test.afterEach(async () => {
   await wait(${800});
 });
@@ -54,8 +56,9 @@ test("ends before its slow teardown", async () => {
   await wait(${50});
 });
 `,
-  [AFTER_ALL_SPEC]: `import { test } from "@playwright/test";
-const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  [AFTER_ALL_SPEC]: "import { test } from \"@playwright/test\";\n" +
+    // jskit-test: fixed-wait - the work and hook times these stand-in tests simulate, which their budgets are checked against
+    `const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 test.afterAll(async () => {
   await wait(${800});
 });

@@ -78,8 +78,9 @@ test("the outside stop leaves alone a process that is no longer the file's, ende
     try {
       // A thread of a running process, once node has started its threads: /proc answers its id as it answers a process's.
       let thread;
-      for (const until = Date.now() + 5000; !thread && Date.now() < until; await wait(50)) {
+      for (const until = Date.now() + 5000; !thread && Date.now() < until;) {
         thread = Number(readdirSync(`/proc/${threaded.child.pid}/task`).find((id) => Number(id) !== threaded.child.pid)) || undefined;
+        if (!thread) await wait(50);
       }
       assert.ok(thread, "the process has a thread besides its own");
       writeRunning(directory, { file: "test/dead.test.js", pid: dead.child.pid, start: deadStart });

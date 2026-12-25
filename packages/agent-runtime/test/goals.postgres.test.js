@@ -137,7 +137,7 @@ test("a job stops at its cost limit and says so", { skip: OTHER_DATABASE }, asyn
 
 test("a reply running in the conversation goes first; the round waits, and an error pauses the goal", { skip: OTHER_DATABASE }, async (context) => {
   let fail = false;
-  const { runs, goals, goalOf, prompts } = await setup(context, async (tools, prompt) => {
+  const { knex, runs, goals, goalOf, prompts } = await setup(context, async (tools, prompt) => {
     if (!prompt) return tools.createGoal.execute({ objective: "Wait your turn." });
     if (fail) throw new Error("the model is unavailable");
     return tools.updateGoal.execute({ action: "complete" });
@@ -149,9 +149,12 @@ test("a reply running in the conversation goes first; the round waits, and an er
   const waiting = await goalOf();
   assert.equal(waiting.rounds, 0, "no round while the reply runs");
   assert.ok(new Date(waiting.round_at) > new Date(Date.now() - 1000), "tried again shortly");
+  assert.ok(new Date(waiting.round_at) < new Date(Date.now() + 1000), "within the retry's time, not later");
   assert.equal(waiting.lease_until, null);
   await runs.release(1);
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  // The round falls due again by the database's clock, as claimDue reads it.
+  const due = () => knex("agent_goals").where({ conversation_id: 1 }).where("round_at", "<=", knex.fn.now()).first();
+  for (let waited = 0; !(await due()) && waited < 5000; waited += 25) await new Promise((resolve) => setTimeout(resolve, 25));
   await goals.runDue();
   assert.equal((await goalOf()).status, "complete");
   assert.equal(prompts.length, 1);
@@ -324,9 +327,12 @@ test("a goal loop asked to look while it scans looks again before it ends, so a 
 });
 
 test("goal work a test leaves running in the background ends before that test's database closes", { skip: OTHER_DATABASE }, async (context) => {
-  // The round answers 100 ms after it starts, and the loop's last look (its second claim) ends the work the turn left.
+  // The round answers once the turn's test has ended, so it is still running as that test's teardown begins, and the
+  // loop's last look (its second claim) ends the work the turn left.
   let looks = 0;
   let closedWhileRunning = null;
+  let endTurn = null;
+  const turnEnded = new Promise((resolve) => { endTurn = resolve; });
   await context.test("a turn that leaves its goal's round running", async (inner) => {
     const knex = await testDatabase(inner);
     // When the test's teardown closes its database, has the round's work ended?
@@ -349,7 +355,7 @@ test("goal work a test leaves running in the background ends before that test's 
       ...agent, resources: { ...agent.resources, agentGoals }, runs, limits: { ...GOAL_LIMITS, retryMs: 200 },
       find: async (goal) => ({ conversation_id: goal.conversation_id }),
       respond: async (row, options) => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await turnEnded;
         return goalTools(goals.operationsFor(row, { human: !options.goalTurn, ...options })).updateGoal.execute({ action: "complete" });
       },
       claim: (row) => runs.claim(row.conversation_id),
@@ -359,6 +365,7 @@ test("goal work a test leaves running in the background ends before that test's 
     await goals.operationsFor({ conversation_id: 9 }, { human: true }).create("Finish after the turn.");
     // The turn ends here; its round goes on in the background.
     await goals.afterTurn(9);
+    endTurn();
   });
   assert.equal(closedWhileRunning, false, "the test's database closed while the round its turn queued was still running");
   assert.equal(looks, 2, "the round ran, and the loop looked once more and found nothing due");

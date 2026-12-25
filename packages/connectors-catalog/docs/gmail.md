@@ -56,8 +56,8 @@ subscription level does not allocate a shared registration.
 
 ## AI/CLI wiring
 
-Use the file-store composition from the [connection pattern](../patterns/api-key-connection/PATTERN.md),
-replace the API-key authentication with `oauth2` plus a registrationRef, and
+Use the file-store composition from the [OAuth connection pattern](../patterns/oauth-connection/PATTERN.md),
+with `oauth2` authentication and a registrationRef, and
 register this provider. Use beginAuthorization / completeAuthorization instead
 of connectApiKey, with the verification input above. The existing application
 owns authenticated callback routes and its permission policy. Configuration,

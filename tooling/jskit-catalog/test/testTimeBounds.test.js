@@ -54,6 +54,7 @@ test("jskit test gives each test test-time-bounds.json's testMs as its timeout, 
     "test-time-bounds.json": { testMs: 500 },
     "test/slow.test.js": `import test from "node:test";
 test("takes ${ms} ms", async () => {
+  // jskit-test: fixed-wait - the run time this stand-in test simulates, past its 500 ms bound and within --test-timeout=5000
   await new Promise((resolve) => setTimeout(resolve, ${ms}));
 });
 `

@@ -37,17 +37,27 @@ entries need refreshing and before packing, then applies the changed files. A
 failed lockfile refresh applies nothing, and a stale lockfile under prepared
 versions is refreshed without another version bump. Matching source and
 lockfile are a no-op, and repeated preparation does not bump already unpublished
-versions. Installed development dependencies and registry
+versions. Preparation closes the `## Unreleased` section of each published
+package's `CHANGELOG.md` that holds entries as `## <version> - <date>` (the
+released version, today's UTC date) under a new empty `## Unreleased`; an empty
+section, a package without one, and a package the release does not publish are
+left as they are. Installed development dependencies and registry
 access are required. Metadata, verified published contents and unchanged packs
 are reused only within that invocation. Packing never runs in parallel: each
 pass packs, in one npm process, every package it needs a fresh tarball of; a
-package with its own pack command packs in a process of its own. Registry lookups and verified downloads run up
+package with its own pack command packs in a process of its own. A package
+whose only change since a pack that matched npm is a file the release rewrote
+(a dependency pin, or a file the prepare command regenerated) is bumped without
+packing it again, and a preparation that carries no tarballs to a publish does
+not pack the versions npm lacks. Registry lookups and verified downloads run up
 to eight at a time.
 
 `npm run npm-publish` (`jskit-release publish`) accepts
 only a clean checkout whose HEAD is `origin/main`, and a maintainer's publish
 refuses HEAD until every GitHub Actions run on push for that commit has passed
-(a repository with no workflows, or not on GitHub, has no CI to wait for). The
+(a repository with no workflows, or not on GitHub, has no CI to wait for), and
+takes CI as not green when GitHub has more runs on push for it than one request
+returned. The
 refusal names the CI state and the fix: wait for CI, or publish anyway with
 `--ci-override "<reason>"`, a reason of at least ten characters that is recorded
 as a Git note on HEAD (`refs/notes/release-overrides`, pushed to origin).

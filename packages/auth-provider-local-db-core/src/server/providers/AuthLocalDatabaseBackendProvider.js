@@ -1,3 +1,4 @@
+// readable-check: allow no-direct-knex - infrastructure: hands runtime.database to local sign-in's two Knex stores, the identity links (identityStore.js) and the connection tickets (connectionTicketStore.js); its other tables it owns through their handles
 import { defineFeature } from "@jskit-ai/kernel/server/features";
 import { connectionTicketStore } from "../lib/connectionTicketStore.js";
 import { createLocalDbBackend, createLocalDbOwners } from "../lib/dbBackend.js";

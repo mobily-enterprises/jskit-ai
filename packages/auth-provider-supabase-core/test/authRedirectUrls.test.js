@@ -4,6 +4,9 @@ import {
   buildOAuthLoginRedirectUrl,
   buildOtpLoginRedirectUrl
 } from "../src/server/lib/authRedirectUrls.js";
+import { createSupabaseAccountFlows } from "../src/server/lib/accountFlows.js";
+import { resolveSupabaseConfig } from "../src/server/lib/config.js";
+import { createSupabaseOAuthFlows } from "../src/server/lib/oauthFlows.js";
 
 test("buildOAuthLoginRedirectUrl targets /auth/login callback route", () => {
   const redirectTo = buildOAuthLoginRedirectUrl({
@@ -90,4 +93,64 @@ test("buildOAuthLoginRedirectUrl keeps an absolute returnTo on an allowed origin
     })
   );
   assert.equal(dropped.searchParams.get("oauthReturnTo"), "/");
+});
+
+// The flows hand the builders the app's allowed origins (APP_PUBLIC_URL's and each surface's), so a returnTo they
+// accepted reaches the redirect Supabase is given.
+function redirectFlowsFixture() {
+  const requests = [];
+  const auth = {
+    async signInWithOtp(input) {
+      requests.push(input.options.emailRedirectTo);
+      return { data: {}, error: null };
+    },
+    async signInWithOAuth(input) {
+      requests.push(input.options.redirectTo);
+      return { data: { url: "https://example.supabase.co/auth/v1/authorize" }, error: null };
+    },
+    async linkIdentity(input) {
+      requests.push(input.options.redirectTo);
+      return { data: { url: "https://example.supabase.co/auth/v1/authorize" }, error: null };
+    }
+  };
+  const dependencies = {
+    config: resolveSupabaseConfig({
+      config: {
+        auth: { oauth: { providers: ["google"] } },
+        surfaceDefinitions: { admin: { id: "admin", routeBase: "/", origin: "https://admin.example.com" } }
+      },
+      env: { APP_PUBLIC_URL: "https://app.example.com", APP_ENV: "development" }
+    }),
+    clients: { ensureConfigured() {}, createSupabaseClient: () => ({ auth }) },
+    sessions: { async setSessionFromRequestCookies() {} },
+    profileMirror: {},
+    securityStatus: {}
+  };
+  return {
+    accountFlows: createSupabaseAccountFlows(dependencies),
+    oauthFlows: createSupabaseOAuthFlows(dependencies),
+    requests
+  };
+}
+
+test("the one-time code's email link keeps an absolute returnTo on an allowed origin", async () => {
+  const { accountFlows, requests } = redirectFlowsFixture();
+  await accountFlows.requestOtpLogin({ email: "ada@example.com", returnTo: "https://admin.example.com/w/acme" });
+  await accountFlows.requestOtpLogin({ email: "ada@example.com", returnTo: "https://attacker.example/steal" });
+
+  assert.equal(new URL(requests[0]).searchParams.get("returnTo"), "https://admin.example.com/w/acme");
+  assert.equal(new URL(requests[1]).searchParams.has("returnTo"), false);
+});
+
+test("the OAuth sign-in and link redirects keep an absolute returnTo on an allowed origin", async () => {
+  const { oauthFlows, requests } = redirectFlowsFixture();
+  await oauthFlows.oauthStart({ provider: "google", returnTo: "https://admin.example.com/w/acme" });
+  await oauthFlows.startProviderLink({}, { provider: "google", returnTo: "https://admin.example.com/w/acme" });
+  await oauthFlows.oauthStart({ provider: "google", returnTo: "https://attacker.example/steal" });
+
+  assert.deepEqual(requests.map((redirectTo) => new URL(redirectTo).searchParams.get("oauthReturnTo")), [
+    "https://admin.example.com/w/acme",
+    "https://admin.example.com/w/acme",
+    "/"
+  ]);
 });

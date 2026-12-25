@@ -158,7 +158,11 @@ test("with every lettered copy held, a claim waits for one to come free, and ref
   for (const letter of LETTERS) assert.equal(Number((await holder.rows("SELECT GET_LOCK(?, 0) AS held", [`${base}_${letter}`]))[0].held), 1);
   await context.test("a claim waits for the copy another test gives up", async (t) => {
     const claim = createPackageTestKnex(t, { environment });
+    let settled = false;
+    claim.then(() => { settled = true; }, () => { settled = true; });
+    // jskit-test: fixed-wait - the window in which a claim, with every lettered copy held, must neither refuse nor take one
     await delay(600);
+    assert.equal(settled, false, "the claim waits while every lettered copy is held");
     await holder.raw("SELECT RELEASE_LOCK(?)", [`${base}_q`]);
     assert.equal((await databaseOf(await claim)).name, `${base}_q`);
   });

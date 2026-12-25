@@ -4,7 +4,7 @@ import test from "node:test";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { existsSync } from "node:fs";
-import { publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
+import { callKinds, publicationFixture, publicationTemplate, publishFixtureBaseline } from "./support/npm-publication-fixture.mjs";
 import { createPublicationInspection, planPublication, snapshotFiles } from "../src/npm-publication.mjs";
 
 // The fixture's template is made as the file loads, outside every test's time limit (Node bills a top-level before hook
@@ -176,17 +176,6 @@ async function catalogFixture(t) {
   f.git("commit", "-m", "Add the catalog and change a");
   f.git("push", "origin", "main");
   return f;
-}
-
-// How many npm calls of each kind the fixture's npm logged: a pack of a directory ("pack"), a download of a published
-// tarball ("download"), a lookup ("view"), and the others by their command.
-function callKinds(calls) {
-  const kinds = {};
-  for (const { args } of calls) {
-    const kind = args[0] === "pack" ? (args[1].startsWith("--") ? "pack" : "download") : args[0];
-    kinds[kind] = (kinds[kind] || 0) + 1;
-  }
-  return kinds;
 }
 
 function uploadsIn(calls) {

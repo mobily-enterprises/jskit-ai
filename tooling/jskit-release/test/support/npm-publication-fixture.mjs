@@ -480,4 +480,18 @@ async function fixtureVersions(f) {
   })));
 }
 
-export { copyFixtureTemplate, fixtureTemplate, fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline };
+// How many calls of each kind the fixture's npm logged (`f.calls()`): a pack of a directory ("pack"), a download of a
+// published tarball ("download"), and every other call by its command ("view" for a lookup, "install" for a lockfile
+// refresh), as its npm names them for RELEASE_TEST_DELAYED_CALLS.
+function callKinds(calls) {
+  const kinds = {};
+  for (const { args } of calls) {
+    const kind = args[0] === "pack" ? (args[1].startsWith("--") ? "pack" : "download") : args[0];
+    kinds[kind] = (kinds[kind] || 0) + 1;
+  }
+  return kinds;
+}
+
+export {
+  callKinds, copyFixtureTemplate, fixtureTemplate, fixtureVersions, publicationFixture, publicationTemplate, publishFixtureBaseline
+};

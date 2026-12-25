@@ -18,6 +18,8 @@ connector account management, and focused third-party operations.
 - `packages/assistant-voice-sherpa/src/index.js`
 - `packages/assistant-voice-sherpa/src/cli.js`
 - `packages/connectors-core/src/server/ConnectorsFeature.js`
+- `packages/connectors-core/src/server/errors.js`
+- `packages/connectors-core/src/server/connectionCredentials.js`
 - `packages/connectors-catalog/src/shared/definitions.js`
 
 ## Public contract
@@ -604,6 +606,18 @@ Shared acquisition and readiness propagate an expired health probe without
 stopping the server. Main and temporary conversations retain their ownership;
 a later readiness check can reuse the same process. Connection failures other
 than that probe deadline keep the verified-stop recovery.
+
+### Connector failures and callbacks
+
+`providerStatusError`, from `@jskit-ai/connectors-core/server`, is the default
+refusal for a provider's failed response that the provider does not map
+itself, without the provider's own text: 401 `connector_reconnect_required`,
+403 `connector_permission_denied`, 404 `connector_resource_not_found`, 409
+`connector_conflict`, 429 `connector_rate_limited`, and any other status 502
+`connector_provider_failed`. An OAuth callback URL must be https, or plain http
+on a loopback host as `isLoopbackHostname` reads one, with no user name,
+password, query or fragment; any other is refused with
+`connector_callback_invalid`.
 
 ### Voice
 

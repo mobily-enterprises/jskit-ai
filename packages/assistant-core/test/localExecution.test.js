@@ -530,11 +530,13 @@ test("a real process whose main thread called pthread_exit is stopped with its r
     processIdentity: await identity.capture({ commandHash, pid: child.pid, runtimeToken: token })
   };
   let fields = [];
-  for (const deadline = Date.now() + 5000; Date.now() < deadline; await delay(10)) {
+  // Polls the kernel's view until the leader is a zombie, re-reading it each round.
+  for (const deadline = Date.now() + 5000; Date.now() < deadline;) {
     fields = statFields(await readFile(`/proc/${child.pid}/stat`, "utf8"));
     if (fields[0] === "Z") {
       break;
     }
+    await delay(10);
   }
   // The kernel's view: the leader is Z, both threads counted, and the process is there to signal.
   assert.deepEqual([fields[0], fields[17]], ["Z", "2"]);

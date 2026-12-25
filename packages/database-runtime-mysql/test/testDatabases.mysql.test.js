@@ -25,6 +25,7 @@ import {
   prepareTestDatabases,
   resetTestDatabase,
   restoreTestDatabase,
+  skipUnlessDialect,
   testDatabaseRun
 } from "@jskit-ai/database-runtime/server/testDatabases";
 import { MysqlDatabaseDriverProvider } from "../src/server/providers/MysqlDatabaseDriverProvider.js";
@@ -37,10 +38,12 @@ const BOOKS = `exports.up = async (knex) => {
 exports.down = () => {};
 `;
 const execFileAsync = promisify(execFile);
+// A MySQL or MariaDB data test: skipped on a run for another DB_CLIENT, failed on a run without TEST_DB_NAME.
+const SKIP = skipUnlessDialect("mysql2", process.env);
 const SHELVES = "exports.up = (knex) => knex.schema.createTable(\"shelves\", (table) => table.increments(\"id\"));\nexports.down = () => {};\n";
 
 test("each test database is copied on the server from one snapshot database, TEST_DB_NAME_0, which npm ci keeps and a changed migration rebuilds", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
@@ -147,7 +150,7 @@ test("each test database is copied on the server from one snapshot database, TES
 });
 
 test("a restore replaces only the tables that differ from the snapshot: rows, a moved counter, a definition, a trigger, a table missing or added", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-partial-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
@@ -215,7 +218,7 @@ exports.down = () => {};
 `;
 
 test("a copy, a restore and a seed leave the planner the statistics of the rows they wrote, not an empty table's", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-statistics-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
@@ -309,14 +312,17 @@ async function sixTables(context, suffix) {
   const fillsWaiting = async (databases) => Number((await admin("information_schema.PROCESSLIST").whereIn("DB", databases)
     .where("INFO", "like", "INSERT INTO%").count({ count: "*" }))[0].count);
   const until = async (check, what) => {
-    for (const end = Date.now() + 30_000; Date.now() < end; await delay(50)) if (await check()) return;
+    for (const end = Date.now() + 30_000; Date.now() < end;) {
+      if (await check()) return;
+      await delay(50);
+    }
     throw new Error(`The server never held ${what}.`);
   };
   return { appRoot, name, environment, knexConfig, admin, lock, fillsWaiting, until };
 }
 
 test("a preparation's restores fill their tables on as many connections as they hold, none queued in a pool, where knex gives up after its acquireConnectionTimeout", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const { appRoot, environment, knexConfig, admin, lock, fillsWaiting, until } = await sixTables(context, "fill");
   const { databases } = await prepareTestDatabases({ knexConfig, environment, count: 5, appRoot });
@@ -330,6 +336,7 @@ test("a preparation's restores fill their tables on as many connections as they 
     prepared = prepareTestDatabases({ knexConfig: { ...knexConfig, acquireConnectionTimeout: 1000 }, environment, count: 5, appRoot });
     prepared.catch(() => {});
     await until(async () => (await fillsWaiting(databases)) >= 5, "a fill of each copy");
+    // jskit-test: fixed-wait - the window, past the 1 s acquireConnectionTimeout, in which no held copy's queued fill may give up
     await delay(2000);
   } finally {
     await unlock();
@@ -341,7 +348,7 @@ test("a preparation's restores fill their tables on as many connections as they 
 });
 
 test("a test file's restore fills on its share of eight connections by the run's files at once, so they never fill on more together", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const { appRoot, name, environment, knexConfig, admin, lock, fillsWaiting, until } = await sixTables(context, "share");
   // A run of four files at once: each file's restore fills on two connections.
@@ -356,7 +363,8 @@ test("a test file's restore fills on its share of eight connections by the run's
     reset = resetTestDatabase({ environment: { ...environment, TEST_DB_NAME: file,
       [RUN_SETTINGS_VARIABLE]: path.join(run.env.JSKIT_TEST_DATABASES, RUN_SETTINGS_FILE) } });
     reset.catch(() => {});
-    await until(async () => (await fillsWaiting([file])) >= 1, "a fill of the file's copy");
+    await until(async () => (await fillsWaiting([file])) >= 2, "two fills of the file's copy");
+    // jskit-test: fixed-wait - the window in which the file's restore must start no third fill beside its two
     await delay(500);
     held = await fillsWaiting([file]);
   } finally {
@@ -367,7 +375,7 @@ test("a test file's restore fills on its share of eight connections by the run's
 });
 
 test("a jskit test --databases run on MySQL or MariaDB drops its copies when it ends, whatever its count, and keeps TEST_DB_NAME and _0", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-mysql-run-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
@@ -430,7 +438,7 @@ const SHELF_COLOUR = "exports.up = (knex) => knex.schema.alterTable(\"shelves\",
   "exports.down = () => {};\n";
 
 test("an application whose migrations start from a baseline schema builds its snapshot with its own schema build", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-baseline-"));
   await mkdir(path.join(appRoot, "migrations", "constraints"), { recursive: true });
@@ -586,7 +594,7 @@ async function fixtureApplication(context, suffix, { tests, concurrency }) {
 }
 
 test("jskit test --databases gives each test file running at once its own restored copy, its connection and client, and nothing else of the .env", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const { appRoot, name, server, env } = await fixtureApplication(context, "cli", {
     tests: { "a.integration.test.js": FIXTURE_TEST("a", "b"), "b.integration.test.js": FIXTURE_TEST("b", "a") },
@@ -637,7 +645,7 @@ test("jskit test --databases gives each test file running at once its own restor
 });
 
 test("jskit test --databases gives a file that follows another on the same copy the snapshot again, rows and counters included", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   // Three files one at a time, on the run's database and its spare: at least one follows another on the same copy,
   // which the run or the file itself restored.
@@ -685,7 +693,7 @@ const seenBy = (appRoot, files) => Promise.all(files.map(async (file) =>
   JSON.parse(await readFile(path.join(appRoot, `seen-${file}.json`), "utf8"))));
 
 test("jskit test --databases keeps a spare database ready, so a file that follows another starts at once on one the run restored in the background", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   // One file at a time on the run's database and its spare: a and b each end once the other database is ready.
   const { appRoot, name, server, env } = await fixtureApplication(context, "spare", {
@@ -716,7 +724,7 @@ test("jskit test --databases keeps a spare database ready, so a file that follow
 });
 
 test("a jskit test --databases run whose file leaves its database in a state no restore takes fails, naming it", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   // a leaves a view in its database and ends once the spare is ready, which b takes: the files pass, the run does not.
   const { appRoot, name, env } = await fixtureApplication(context, "view", {
@@ -733,7 +741,7 @@ test("a jskit test --databases run whose file leaves its database in a state no 
 });
 
 test("a test file that finds no database of its run ready restores one itself, and records that it did", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const { appRoot, name, server, env } = await fixtureApplication(context, "own", {
     tests: { "a.integration.test.js": FIXTURE_SPARE_TEST("a") },
@@ -798,7 +806,7 @@ async function freePorts(count) {
 }
 
 test("a browser run's launcher, stopped by SIGTERM, stops its servers and drops its workers' copies within Playwright's grace, keeping BROWSER_TEST_DB_NAME and _0", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const appRoot = await mkdtemp(path.join(os.tmpdir(), "jskit-test-databases-browser-"));
   const name = `${process.env.TEST_DB_NAME}_browser`;
@@ -858,7 +866,7 @@ test("a browser run's launcher, stopped by SIGTERM, stops its servers and drops 
 });
 
 test("prepareTestDatabases() refuses a test database a test left a view in, naming it", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const { appRoot, name, server } = await fixtureApplication(context, "restore", { tests: {}, concurrency: 1 });
   const environment = { ...process.env, DB_NAME: `${name}_application`, DATABASE_URL: "", TEST_DB_NAME: name };
@@ -871,7 +879,7 @@ test("prepareTestDatabases() refuses a test database a test left a view in, nami
 });
 
 test("countQueries() counts a MySQL or MariaDB path's statements, its transactions' included", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const database = `${process.env.TEST_DB_NAME}_queries`;
   const environment = { ...process.env, DB_NAME: database, DATABASE_URL: "" };
@@ -897,7 +905,7 @@ test("countQueries() counts a MySQL or MariaDB path's statements, its transactio
 });
 
 test("createPackageTestKnex() on a mysql2 run gives each package test a lettered copy of TEST_DB_NAME of its own, dropped after it", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const environment = { ...process.env, DB_CLIENT: "mysql2" };
   const { connection } = createKnexMigrationConfig({ client: "mysql2", environment, appRoot: os.tmpdir() });
@@ -928,7 +936,7 @@ test("createPackageTestKnex() on a mysql2 run gives each package test a lettered
 });
 
 test("countRuntimeQueries() sees a route of a server booted in the test read per row, at 10 rows and at 200", {
-  skip: !process.env.TEST_DB_NAME || !process.env.DB_HOST
+  skip: SKIP
 }, async (context) => {
   const database = `${process.env.TEST_DB_NAME}_routes`;
   const environment = { ...process.env, DB_NAME: database, DATABASE_URL: "" };

@@ -193,3 +193,18 @@ test("Chargebee app billing uses indexed forms, explicit idempotency and verifie
   for (const status of [403, 409, 422, 429, 500]) { state.status = status; await assert.rejects(invoke("subscriptions.cancelAtTermEnd", cancel)); }
   state.status = 200; state.fail = true; const uncertain = requests.length; await assert.rejects(invoke("subscriptions.cancelAtTermEnd", cancel)); assert.equal(requests.length, uncertain + 1);
 });
+
+test("Chargebee takes a plain-http return URL on any loopback address, and refuses a DNS name that only starts with 127.", async t => {
+  const { service, requests, state } = await fixture(t);
+  await service.connectApiKey(input);
+  state.response = { portal_session: { id: "portal-1" } };
+  const portal = redirect_url => service.invoke({ ...input, operation: "portalSessions.create",
+    input: { customer: { id: "customer-1" }, redirect_url, idempotencyKey: "portal" } });
+  for (const redirectUrl of ["http://127.0.0.2:5173/billing/return", "http://[::1]:5173/billing/return", "http://app.localhost:5173/billing/return"]) {
+    await portal(redirectUrl);
+    assert.equal(new URLSearchParams(requests.at(-1).init.body).get("redirect_url"), redirectUrl);
+  }
+  const before = requests.length;
+  await assert.rejects(portal("http://127.attacker.example/billing/return"), { code: "connector_input_invalid" });
+  assert.equal(requests.length, before);
+});

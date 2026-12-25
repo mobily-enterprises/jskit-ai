@@ -427,7 +427,10 @@ for (const lifecycle of [true, false]) test(`steering queues behind the running 
 // A message sent while Claude works can be queued, read and answered by Claude Code after the host's admission window
 // on a busy machine. The window measures Claude, not the host: it starts once the prompt is written, an
 // acknowledgement counts as it arrives, and one uncertain steer never ends a running turn or stops its tools.
-async function steerWhileToolRuns({ timeoutMs, write = async () => {} }) {
+// The window runs on the test's fake clock: the steer is returned written with its window open, and passWindow()
+// moves the clock past it, so Claude's silence through the window is exact rather than a guess at a sleep.
+async function steerWhileToolRuns(t, { timeoutMs, write = async () => {} }) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { turn, send, client, events } = fixture();
   const first = claudeNativeMessageId("first");
   const followUp = claudeNativeMessageId("follow-up");
@@ -443,14 +446,22 @@ async function steerWhileToolRuns({ timeoutMs, write = async () => {} }) {
   let outcome = "pending";
   const steering = send("follow-up", { steer: true, timeoutMs, accept: async () => { accepted += 1; } })
     .then(() => { outcome = "delivered"; }, error => { outcome = error; });
-  return { turn, events, followUp, steering, accepted: () => accepted, outcome: () => outcome };
+  // The steer's write and the window it opens settle as promises: by the next turn of the event loop both are done.
+  await new Promise(resolve => setImmediate(resolve));
+  /** Claude's window passes unanswered: the clock moves past it and what its timer starts settles. */
+  async function passWindow() {
+    t.mock.timers.tick(timeoutMs);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(steeringUncertain(events), 1, "Claude's window passed without an acknowledgement");
+  }
+  return { turn, events, followUp, steering, passWindow, accepted: () => accepted, outcome: () => outcome };
 }
 
 const steeringUncertain = events => events.filter(event => event.type === "diagnostic" && event.stage === "steering_uncertain").length;
 
-test("a steer acknowledged after its window, while a tool runs, is delivered and never ends the turn", async () => {
-  const f = await steerWhileToolRuns({ timeoutMs: 20 });
-  await delay(60);
+test("a steer acknowledged after its window, while a tool runs, is delivered and never ends the turn", async t => {
+  const f = await steerWhileToolRuns(t, { timeoutMs: 20 });
+  await f.passWindow();
   assert.equal(f.outcome(), "pending", "An unanswered window marks the steer, it does not fail it");
   assert.equal(f.turn.read().active, true, "The running turn and its tool go on");
   assert.equal(f.turn.read().status, "inProgress");
@@ -466,9 +477,9 @@ test("a steer acknowledged after its window, while a tool runs, is delivered and
   assert.deepEqual([f.turn.read().active, f.turn.read().status], [false, "completed"]);
 });
 
-test("a steer Claude never acknowledges stays uncertain on its own; the turn still finishes and settles", async () => {
-  const f = await steerWhileToolRuns({ timeoutMs: 20 });
-  await delay(60);
+test("a steer Claude never acknowledges stays uncertain on its own; the turn still finishes and settles", async t => {
+  const f = await steerWhileToolRuns(t, { timeoutMs: 20 });
+  await f.passWindow();
   assert.equal(f.outcome(), "pending");
   await f.turn.receive({ type: "user", uuid: "tool-result", message: { content: [{ type: "tool_result", tool_use_id: "deploy", content: "Deployed" }] } });
   await f.turn.receive({ type: "assistant", uuid: "answer", message: { id: "answer-api", stop_reason: "end_turn",
@@ -481,22 +492,27 @@ test("a steer Claude never acknowledges stays uncertain on its own; the turn sti
   assert.equal(f.accepted(), 0);
 });
 
-test("the acknowledgement window starts once the prompt is written, so a slow write does not count", async () => {
-  let f;
-  f = await steerWhileToolRuns({ timeoutMs: 20, async write(input) {
-    await delay(60);
+test("the acknowledgement window starts once the prompt is written, so a slow write does not count", async t => {
+  const written = Promise.withResolvers();
+  const f = await steerWhileToolRuns(t, { timeoutMs: 20, async write(input) {
+    await written.promise;
     await f.turn.receive({ type: "command_lifecycle", command_uuid: input.messageId, state: "queued" });
   } });
+  // The write takes three windows' time before it returns.
+  t.mock.timers.tick(60);
+  written.resolve();
   await f.steering;
   assert.equal(f.outcome(), "delivered");
+  assert.equal(steeringUncertain(f.events), 0, "The slow write did not count against Claude's window");
 });
 
-test("an acknowledgement counts as it arrives, even while its frame waits behind slower ones", async () => {
-  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+test("an acknowledgement counts as it arrives, even while its frame waits behind slower ones", async t => {
+  const f = await steerWhileToolRuns(t, { timeoutMs: 20 });
   const queued = { type: "command_lifecycle", command_uuid: f.followUp, state: "queued" };
   // The client reads the frame at once; its processing waits behind earlier frames' store writes.
   f.turn.notice(queued);
-  await delay(60);
+  t.mock.timers.tick(60);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.outcome(), "pending");
   assert.equal(steeringUncertain(f.events), 0, "The window closed when the frame was read, not when it is processed");
   await f.turn.receive(queued);
@@ -506,15 +522,15 @@ test("an acknowledgement counts as it arrives, even while its frame waits behind
 
 // Frames are read (noticed) in stream order ahead of their processing. A late acknowledgement already read reclaims its
 // steer, so a settling frame read before it can neither retire the steer as uncertain nor settle the turn without it.
-test("a late acknowledgement already read keeps its steer from being retired by a settling frame processed before it", async () => {
-  const f = await steerWhileToolRuns({ timeoutMs: 20 });
-  await delay(60);
+test("a late acknowledgement already read keeps its steer from being retired by a settling frame processed before it", async t => {
+  const f = await steerWhileToolRuns(t, { timeoutMs: 20 });
+  await f.passWindow();
   const result = { type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed." };
   const queued = { type: "command_lifecycle", command_uuid: f.followUp, state: "queued" };
   f.turn.notice(result);
   f.turn.notice(queued);
   await f.turn.receive(result);
-  await delay(0);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.outcome(), "pending", "Claude has the steer: it is not retired as uncertain");
   assert.equal(f.turn.read().active, true, "The turn goes on to answer the steer");
   await f.turn.receive(queued);
@@ -526,24 +542,24 @@ test("a late acknowledgement already read keeps its steer from being retired by 
 
 // Claude acknowledges a prompt by its queued lifecycle or its user echo, the frames that settle its admission. A started
 // or completed lifecycle alone neither closes its window nor reclaims it, so the prompt is never left waiting forever.
-test("a steer Claude reports only as started and completed is retired as uncertain as its turn settles", async () => {
-  const f = await steerWhileToolRuns({ timeoutMs: 20 });
+test("a steer Claude reports only as started and completed is retired as uncertain as its turn settles", async t => {
+  const f = await steerWhileToolRuns(t, { timeoutMs: 20 });
   const started = { type: "command_lifecycle", command_uuid: f.followUp, state: "started" };
   const completed = { ...started, state: "completed" };
   f.turn.notice(started);
   f.turn.notice(completed);
-  await delay(60);
+  await f.passWindow();
   await f.turn.receive(started);
   await f.turn.receive(completed);
   await f.turn.receive({ type: "result", subtype: "success", terminal_reason: "completed", result: "Deployed." });
-  await delay(0);
+  await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.outcome().delivery, "uncertain");
   assert.deepEqual([f.turn.read().active, f.turn.read().status], [false, "completed"]);
 });
 
-test("Stop retires a steer already marked uncertain as uncertain, not as a plain turn failure", async () => {
-  const f = await steerWhileToolRuns({ timeoutMs: 20 });
-  await delay(60);
+test("Stop retires a steer already marked uncertain as uncertain, not as a plain turn failure", async t => {
+  const f = await steerWhileToolRuns(t, { timeoutMs: 20 });
+  await f.passWindow();
   f.turn.stop("Stopped.");
   await f.steering;
   assert.equal(f.outcome().code, "assistant_claude_admission_unknown");

@@ -1,3 +1,4 @@
+// readable-check: allow no-direct-knex - infrastructure: hands runtime.database, when the application has one, to realtimeFanout.js, the realtime_deliveries queue that carries events between servers when no Redis does
 import { resolveSecurityHeaders } from "@jskit-ai/kernel/server/http";
 import { defineProvider } from "@jskit-ai/kernel/shared/capabilities";
 import { normalizeText } from "@jskit-ai/kernel/shared/support/normalize";

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addSignOutStep, createSignOutAction, performSignOutRequest } from "../src/client/runtime/useSignOut.js";
+import { createRenderer, defineComponent } from "vue";
+import { SHELL_WEB_PLACEMENT_RUNTIME_KEY } from "@jskit-ai/shell-web/client/placement";
+import { addSignOutStep, createSignOutAction, performSignOutRequest, useSignOut } from "../src/client/runtime/useSignOut.js";
 
 function createJsonResponse(payload = {}, { status = 200 } = {}) {
   return {
@@ -165,6 +167,73 @@ test("a sign-out keeps an absolute returnTo on an allowed origin and drops one o
 
   assert.deepEqual(destinations, [
     `/auth/login?${new URLSearchParams({ returnTo: "https://admin.example.com/w/acme/settings?tab=team" })}`,
+    "/auth/login?returnTo=%2F"
+  ]);
+});
+
+function node(type) {
+  return { type, children: [], parent: null };
+}
+
+const renderer = createRenderer({
+  createElement: node,
+  createText: () => node("text"),
+  createComment: () => node("comment"),
+  setText() {},
+  setElementText() {},
+  patchProp() {},
+  parentNode: (item) => item.parent,
+  nextSibling: () => null,
+  insert(item, parent) {
+    item.parent = parent;
+    parent.children.push(item);
+  },
+  remove(item) {
+    item.parent?.children.splice(item.parent.children.indexOf(item), 1);
+  }
+});
+
+test("useSignOut keeps an absolute returnTo on a surface's origin from the placement context, and drops one on any other", async (t) => {
+  t.mock.method(globalThis, "fetch", async (url) =>
+    createJsonResponse(String(url) === "/api/session" ? { authenticated: false, csrfToken: "c" } : { ok: true }));
+  const placementContext = Object.freeze({
+    surfaceConfig: {
+      surfacesById: {
+        home: { id: "home", routeBase: "/" },
+        admin: { id: "admin", routeBase: "/", origin: "https://admin.example.com" }
+      }
+    }
+  });
+  const destinations = [];
+  const signOuts = [];
+  const app = renderer.createApp(
+    defineComponent({
+      setup() {
+        for (const returnTo of ["https://admin.example.com/w/acme/settings", "https://evil.example.net/phish"]) {
+          signOuts.push(useSignOut({
+            goToEntry: async ({ resolvedRoute }) => destinations.push(resolvedRoute),
+            authGuardRuntime: { async refresh() { return { authenticated: false }; } },
+            returnTo
+          }).signOut);
+        }
+        return () => null;
+      }
+    })
+  );
+  app.provide(SHELL_WEB_PLACEMENT_RUNTIME_KEY, {
+    getContext: () => placementContext,
+    setContext: () => placementContext,
+    getPlacements: () => [],
+    getRevision: () => 0,
+    subscribe: () => () => {}
+  });
+  app.mount(node("root"));
+  t.after(() => app.unmount());
+
+  for (const signOut of signOuts) await signOut();
+
+  assert.deepEqual(destinations, [
+    `/auth/login?${new URLSearchParams({ returnTo: "https://admin.example.com/w/acme/settings" })}`,
     "/auth/login?returnTo=%2F"
   ]);
 });

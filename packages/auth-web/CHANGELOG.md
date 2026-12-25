@@ -20,6 +20,7 @@
 
 - `loginAsExistingUser` and `loginRequestAsExistingUser` (`@jskit-ai/auth-web/test/playwright`) send the dev-auth secret only to a loopback address: `localhost` or a name under it, `127.x.y.z` (four numbers) or `::1`. Before, any hostname starting with `127.` counted as local, so a DNS name such as `127.attacker.example` was sent the secret. The managed preview identity command uses the same check.
 - **Behaviour change:** the `signOut` that `useSignOut()` returns keeps an absolute `returnTo` (from `returnTo`, `resolveReturnToPath` or `currentSurface`) when it is on this page's origin or any surface's origin, as the sign-out and sign-in pages do. Before, it dropped every absolute URL and sent the person back to `/`. `createSignOutAction()` takes a new optional `resolveAllowedOrigins: () => string[]` for the same; without it, only paths are kept, as before.
+- `config.auth.rateLimits.<route>` overrides are checked by the kernel's `normalizeRouteRateLimit`, the check a route's own `rateLimit` gets, in place of auth-web's copy. The messages are the same; a malformed override now stops startup with the kernel's `RouteDefinitionError` instead of a plain `Error`.
 
 ## 0.2.125 - 2026-12-23
 

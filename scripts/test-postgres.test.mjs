@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { postgresTestFiles } from "./test-postgres.mjs";
+import * as testPostgres from "./test-postgres.mjs";
 import { runKnexTestFiles } from "./test-sqlite.mjs";
 
 test("test:postgres runs every PostgreSQL test file and every package test file whose data tests take the run's Knex, and no MariaDB or browser one", () => {
-  const files = postgresTestFiles();
+  const files = testPostgres.postgresTestFiles();
   for (const file of [
     "packages/resource-runtime/test/locks.postgres.test.js",
     "packages/auth-provider-local-db-core/test/secondFactor.postgres.test.js",
@@ -25,7 +25,7 @@ test("test:postgres runs every PostgreSQL test file and every package test file 
   assert.deepEqual(files.filter((file) => /\.(?:mysql|browser)\.test\.js$/u.test(file)), []);
 });
 
-test("CI's PostgreSQL job runs npm run test:postgres, which npm run verify leaves to it", () => {
+test("CI's PostgreSQL job runs npm run test:postgres, which npm run verify leaves to it, with a test database and no DB_NAME", () => {
   const { scripts } = JSON.parse(readFileSync("package.json", "utf8"));
   assert.equal(scripts["test:postgres"], "node ./scripts/test-postgres.mjs");
   assert.doesNotMatch(scripts.verify, /test:postgres/u);
@@ -34,6 +34,9 @@ test("CI's PostgreSQL job runs npm run test:postgres, which npm run verify leave
   assert.match(job, /^ +DB_CLIENT: pg$/mu);
   assert.match(job, /^ +run: npm run test:postgres$/mu);
   assert.doesNotMatch(job, /jskit test/u);
+  // test:postgres names the test database as its files' DB_NAME itself, so the job's TEST_DB_NAME is no DB_NAME.
+  assert.match(job, /^ +TEST_DB_NAME: \w+$/mu);
+  assert.doesNotMatch(job, /^ +DB_NAME:/mu);
 });
 
 test("test:postgres refuses a run that is not on a PostgreSQL test database, naming what to set", () => {
@@ -44,11 +47,26 @@ test("test:postgres refuses a run that is not on a PostgreSQL test database, nam
   for (const environment of [
     { DB_CLIENT: "mysql2", DB_NAME: "jskit_test", TEST_DB_NAME: "jskit_test" },
     { DB_CLIENT: "pg", DB_NAME: "jskit_test" },
-    { DB_CLIENT: "pg", DB_NAME: "jskit_application", TEST_DB_NAME: "jskit_test" }
+    { TEST_DB_NAME: "jskit_test" }
   ]) {
     const { status, stderr } = run(environment);
     assert.notEqual(status, 0, JSON.stringify(environment));
-    assert.match(stderr, /test:postgres runs on a PostgreSQL test database: set DB_CLIENT=pg, TEST_DB_NAME, DB_NAME to the same name/u);
+    assert.match(stderr, /test:postgres runs on a PostgreSQL test database: set DB_CLIENT=pg and TEST_DB_NAME/u);
     assert.doesNotMatch(stderr, /test:postgres: \d+ package test file/u);
   }
+});
+
+test("test:postgres runs its files with TEST_DB_NAME as their DB_NAME, whatever DB_NAME the environment names", () => {
+  assert.equal(typeof testPostgres.postgresRunEnvironment, "function");
+  for (const environment of [
+    { DB_CLIENT: "pg", TEST_DB_NAME: "jskit_test" },
+    { DB_CLIENT: "pg", DB_NAME: "jskit_application", TEST_DB_NAME: "jskit_test" }
+  ]) {
+    const given = testPostgres.postgresRunEnvironment(environment);
+    assert.equal(given.DB_NAME, "jskit_test", JSON.stringify(environment));
+    assert.equal(given.TEST_DB_NAME, "jskit_test");
+    assert.equal(given.DB_CLIENT, "pg");
+  }
+  assert.throws(() => testPostgres.postgresRunEnvironment({ DB_CLIENT: "pg", DB_NAME: "jskit_test" }),
+    /set DB_CLIENT=pg and TEST_DB_NAME/u);
 });

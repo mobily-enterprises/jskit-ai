@@ -10,6 +10,8 @@ passes, account profiles, authenticated web routes, and workspace tenancy.
 - `packages/auth-web/src/server/AuthWebFeature.js`
 - `packages/users-core/src/server/UsersFeature.js`
 - `packages/workspaces-core/src/server/WorkspacesFeature.js`
+- `packages/workspaces-core/src/server/workspaceMembers/workspaceMembersService.js`
+- `packages/workspaces-core/src/server/common/support/realtimeServiceEvents.js`
 - `packages/auth-web/src/server/managedPreviewIdentity.js`
 - `packages/auth-provider-local-core/src/server/lib/oauth.js`
 - `packages/auth-provider-oidc-core/src/server/providers/AuthOidcProvider.js`
@@ -31,6 +33,14 @@ application session; it neither creates users nor grants roles, and does not run
 profile synchronization. An application that signs people in another way passes
 its own exchange, which returns the browser's cookies, in place of the
 development one.
+
+A workspace whose settings turn invitations off refuses a new invitation with
+403 `workspaces.invite.disabled` and saves none, through the route, the
+`workspace.invite.create` action and the members service alike; invitations
+already sent can still be listed, revoked and accepted. An invitation's
+`workspace.invitations.received.changed` event reaches its scope and the user
+whose email it names, once that person has signed up; an event scoped to a
+workspace reaches that user only for an invitation to that workspace.
 
 Local auth also signs people in through Apple, Google, Microsoft, and GitHub.
 Google, Microsoft and GitHub are offered when the application sets that

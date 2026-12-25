@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -38,13 +38,18 @@ const SPEC = [
   "import { expect, test } from \"@playwright/test\";",
   "test(\"lists\", async ({ page }) => {",
   "  await page.goto(\"/\");",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await page.waitForTimeout(500);",
   "  // jskit-test: fixed-wait - the window in which the list must make no second read",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await page.waitForTimeout(2000);",
   "  // jskit-test: fixed-wait",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await page.waitForTimeout(1000);",
   "  // jskit-test: fixed-wait -   ",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await page.waitForTimeout(1000);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  // a comment naming page.waitForTimeout(100) waits for nothing",
   "  await expect(page.getByRole(\"heading\")).toBeVisible();",
   "});",
@@ -55,14 +60,21 @@ const SERVER_TEST = [
   "import { setTimeout as sleep } from \"node:timers/promises\";",
   "import test from \"node:test\";",
   "test(\"jobs\", async () => {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((resolve) => setTimeout(resolve, 100));",
   "  await new Promise((resolve) => setTimeout(resolve, 0));",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(250);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await setTimeout(1_000);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((resolve) => setTimeout(() => resolve(), 50));",
   "  await Promise.race([work(), new Promise((_, reject) => setTimeout(() => reject(new Error(\"hung\")), 5000))]);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((r) => { setTimeout(r, 20); });",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await scheduler.wait(30);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await setTimeout(40, \"value\");",
   "});",
   ""
@@ -73,8 +85,11 @@ test("test/fixed-sleep names each fixed wait in an app's test files, and a fixed
     "package.json": { name: "waits", private: true },
     "tests/e2e/list.spec.ts": SPEC,
     "tests/server/jobs.test.js": SERVER_TEST,
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "packages/billing/test/retry.test.js": "await sleep(10);\n",
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "src/lib/backoff.js": "await sleep(100);\nawait page.waitForTimeout(100);\n",
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "node_modules/some-lib/test/a.test.js": "await page.waitForTimeout(100);\n"
   }, async (root) => {
     assert.deepEqual(await findings(root), [
@@ -93,6 +108,7 @@ test("test/fixed-sleep names each fixed wait in an app's test files, and a fixed
     const result = await checkTestSources({ projectRoot: root });
     const message = (file, line) => result.findings.find((finding) => finding.file === file && finding.line === line)?.message;
     assert.equal(message("tests/e2e/list.spec.ts", 4),
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "waits a fixed time (page.waitForTimeout(500)); wait for the condition instead: a web-first assertion " +
       "(await expect(locator).toBeVisible()), expect.poll(), the event itself, or a fake clock (mock.timers, " +
       "vi.useFakeTimers(), page.clock). A window that proves nothing happens, or the latency a stand-in simulates, " +
@@ -114,7 +130,9 @@ test("test/fixed-sleep names a promise that resolves on a timer kept in a name",
     "tests/server/timers.test.js": [
       "import test from \"node:test\";",
       "test(\"timers\", async (t) => {",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "  await new Promise(resolve => { const timer = setTimeout(resolve, 60); t.after(() => clearTimeout(timer)); });",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "  await new Promise((resolve) => { let handle = setTimeout(() => resolve(), 40); });",
       "  await new Promise((resolve) => { const timer = setTimeout(resolve, 0); });",
       "});",
@@ -140,12 +158,15 @@ const POLLS = [
   "// public Vibe64's serverShutdown: the handler's stop, at most 3.5 s.",
   "await Promise.race([",
   "  handler(\"SIGTERM\"),",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  new Promise((resolve) => setTimeout(resolve, 3500))",
   "]);",
   "while (processState(pid) !== state && Date.now() < deadline) {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((resolve) => setTimeout(resolve, 20));",
   "}",
   "while (running(run) && Date.now() < deadline) await sleep(50);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "while (!activeQueries.get(\"slow\")?.cancel) await new Promise((resolve) => setTimeout(resolve, 10));",
   "while (modelRequests < count) await sleep(10);",
   "for (let attempt = 0; attempt < 100 && log.length < 2; attempt += 1) await new Promise((resolve) => setTimeout(resolve, 10));",
@@ -153,22 +174,27 @@ const POLLS = [
   "  for (;;) {",
   "    const found = await read();",
   "    if (found.length > 0) return found;",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "    await sleep(20);",
   "  }",
   "}",
   "for (let attempt = 0; attempt < 100; attempt++) {",
   "  if (delivered.length === 2) break;",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(10);",
   "}",
   "for (let i = 0; i < 50; i += 1) {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  try { await fetch(base); break; } catch { await new Promise((r) => setTimeout(r, 100)); }",
   "}",
   "do {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(10);",
   "} while (!(await ready()));",
   "const program = `while (existsSync(${JSON.stringify(gate)})) await new Promise(resolve => setTimeout(resolve, 10));`;",
   "// mobilynet's hostdLockedApps: a function named of, and the in operator, in a loop's condition.",
   "for (let tries = 0; tries < 150 && of().length === 0; tries += 1) await sleep(20);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "while (\"slow\" in pending) await sleep(10);",
   ""
 ].join("\n");
@@ -178,29 +204,37 @@ const POLLS = [
 // condition.
 const KEPT = [
   "import { setTimeout as sleep } from \"node:timers/promises\";",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "await sleep(100);",
   "assert.equal(list.length, 1);",
   "for (let i = 0; i < 20; i += 1) {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((resolve) => setTimeout(resolve, 5));",
   "  await nextTick();",
   "}",
   "for (const name of names) {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((resolve) => setTimeout(resolve, 50));",
   "  assert.ok(items.some((item) => { return item.name === name; }));",
   "}",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "while (Date.now() < end) await sleep(10);",
   "let rounds = 0;",
   "while (rounds < 3) {",
   "  rounds += 1;",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(5);",
   "}",
   "while (!done) {",
   "  schedule(async () => {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "    await sleep(5);",
   "  });",
   "}",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "await Promise.all([work(), new Promise((resolve) => setTimeout(resolve, 100))]);",
   "for (let i = 0; i < 3; i++) {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(10);",
   "  break;",
   "}",
@@ -215,8 +249,10 @@ test("test/fixed-sleep leaves out a poll loop's interval and a timer racing anot
     "tests/e2e/toast.spec.ts": [
       "import { expect, test } from \"@playwright/test\";",
       "test(\"the toast\", async ({ page }) => {",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "  while (!(await page.getByRole(\"status\").isVisible())) await page.waitForTimeout(100);",
       "  const rows: Array<{ id: string }> = await page.evaluate(() => []);",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "  await page.waitForTimeout(500);",
       "});",
       ""
@@ -267,6 +303,7 @@ test("a stand-in's latency marker on a later line excuses its wait in jskit chec
       "import { setTimeout as sleep } from \"node:timers/promises\";",
       "export async function send() {",
       "  // jskit-test: fixed-wait - the latency of the mail provider this stand-in simulates",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "  await sleep(200);",
       "}",
       ""
@@ -287,11 +324,17 @@ test("test/fixed-sleep reads a member call named wait, or a sleep, delay or paus
     "tests/server/clock.test.js": [
       "await page.wait(60_000);",
       "await clock.wait(1000);",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "await timers.setTimeout(100);",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "await scheduler.wait(30);",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "await helpers.sleep(50);",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "await utils.delay(20);",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "await runner.pause(10);",
+      // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
       "await wait(100);",
       // Mercbot puts a bot's computer to sleep: an object's sleep, delay or pause waits only when given a number.
       "await computers.sleep(computer);",
@@ -315,20 +358,30 @@ const COMPUTED = [
   "const SETTLE_MS = 250;",
   "const TICK = SETTLE_MS / 5;",
   "const NONE = 0;",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));",
   "async function idle({ delayMs = 100 } = {}) {",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(delayMs);",
   "}",
   "test(\"jobs\", async () => {",
   "  const ms = 40;",
   "  let backoff = 100;",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((resolve) => setTimeout(resolve, ms * 2));",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(5 * 1000);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(SETTLE_MS);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await setTimeout(TICK + 1, \"value\");",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await sleep(timings.settle);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await delay(backoff);",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await new Promise((resolve) => { setTimeout(resolve, retryAfter(response)); });",
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   "  await scheduler.wait(Math.max(10, ms));",
   "  await sleep(NONE);",
   "  await sleep(0 * 1000);",
@@ -408,7 +461,8 @@ test("test/fixed-database-name names a test script, Playwright config or test so
     assert.equal(result.findings.find(({ line, file }) => file === "package.json" && line === 7).message,
       `scripts.test:e2e pins BROWSER_TEST_DB_NAME=shop_e2e; drop it: ${tail}`);
     assert.equal(result.findings.find(({ line, file }) => file === "tests/helpers/database.js" && line === 1).message,
-      `names the test database itself (process.env.TEST_DB_NAME || "shop_test"); drop the name and read the variable as the run gives it: ${tail}`);
+      "names the test database itself (process.env.TEST_DB_NAME || \"shop_test\"); drop the name and read the variable as " +
+      `the run gives it: ${tail}`);
   });
 });
 
@@ -432,35 +486,20 @@ test("test/fixed-database-name leaves out a name in a thrown message's text, and
   });
 });
 
+// The data-test-skip fixtures are text files: the test-source scan reads JavaScript sources, so the skips this test
+// feeds the rule are read only by the rule under test.
+const dataTestSkipFixture = (name) =>
+  readFile(fileURLToPath(new URL(`./fixtures/data-test-skip/${name}`, import.meta.url)), "utf8");
+
 // Ten JSKIT packages each wrote their own PostgreSQL skip, and some skipped on any run that named no database, so a run
 // without one passed what it never ran. A data test skips only through skipUnlessDialect(), which skips it on a run for
 // another explicit DB_CLIENT and fails it without TEST_DB_NAME.
 test("test/data-test-skip names a data test's own skip that reads the environment, and leaves skipUnlessDialect()'s and other skips", async () => {
   await withProject({
     "package.json": { name: "skips", private: true },
-    "test/orders.postgres.test.js": [
-      "import test from \"node:test\";",
-      "import { createPackageTestKnex, skipUnlessDialect } from \"@jskit-ai/database-runtime/server/testDatabases\";",
-      "test(\"reads\", { skip: !process.env.TEST_DB_NAME }, async () => {});",
-      "const POSTGRES_ELSEWHERE = process.env.DB_CLIENT && process.env.DB_CLIENT !== \"pg\"",
-      "  ? `a PostgreSQL test, on a ${process.env.DB_CLIENT} run` : false;",
-      "test(\"elsewhere\", { skip: POSTGRES_ELSEWHERE }, async () => {});",
-      "const skip = process.env.DB_CLIENT === \"pg\" ? false : \"a PostgreSQL test\";",
-      "test(\"shorthand\", { skip }, async () => {});",
-      "test(\"native\", { skip: !native && \"SQLite runs one transaction at a time\" }, async () => {});",
-      "const SHARED = skipUnlessDialect(\"pg\");",
-      "test(\"shared\", { skip: SHARED }, async () => {});",
-      "test(\"shared inline\", { skip: skipUnlessDialect(\"pg\") }, async () => {});",
-      "test(\"on CI only\", { skip: !process.env.CI }, async () => {});",
-      ""
-    ].join("\n"),
-    "test/turns.postgres.test.js": [
-      "import test from \"node:test\";",
-      "const OTHER = process.env.DB_CLIENT !== \"pg\" ? \"left to the PostgreSQL run\" : false;",
-      "test(\"turns\", { skip: OTHER }, async () => {});",
-      ""
-    ].join("\n"),
-    "test/platform.test.js": "import test from \"node:test\";\ntest(\"posix\", { skip: !process.env.CI }, () => {});\n"
+    "test/orders.postgres.test.js": await dataTestSkipFixture("orders.postgres.test.js.txt"),
+    "test/turns.postgres.test.js": await dataTestSkipFixture("turns.postgres.test.js.txt"),
+    "test/platform.test.js": await dataTestSkipFixture("platform.test.js.txt")
   }, async (root) => {
     assert.deepEqual(await findings(root), [
       "test/orders.postgres.test.js:3 test/data-test-skip",
@@ -470,10 +509,7 @@ test("test/data-test-skip names a data test's own skip that reads the environmen
       "test/turns.postgres.test.js:3 test/data-test-skip"
     ]);
     const result = await checkTestSources({ projectRoot: root });
-    assert.equal(result.findings[0].message,
-      "skips a data test by its own reading of the environment (skip: !process.env.TEST_DB_NAME); a data test never skips " +
-      "for want of a database: use skipUnlessDialect(\"pg\" or \"mysql2\") from @jskit-ai/database-runtime/server/testDatabases, " +
-      "which skips it only on a run for another explicit DB_CLIENT and fails it without TEST_DB_NAME.");
+    assert.equal(result.findings[0].message, (await dataTestSkipFixture("first-finding-message.txt")).trimEnd());
   });
 });
 
@@ -657,12 +693,17 @@ test("the test-source rules skip what the app's ESLint config ignores outside se
     "eslint.config.mjs": "export default [{ ignores: [\"V1/**\", \"mothballed/\", \"src/legacy/\"] }];\n",
     // A legacy app's mirror and retired code kept for reference, which no lint reads and the app may not change.
     "V1/package.json": { name: "legacy", scripts: { test: "TEST_DB_NAME=legacy_test mocha server/test" } },
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "V1/server/test/transaction-gst-browser.spec.js": "test(\"gst\", async () => {\n  await page.waitForTimeout(500);\n});\n",
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "mothballed/tests/old.test.js": "await sleep(100);\n",
     // Server code the config ignores is still the app's own, and read.
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "src/legacy/test/report.test.js": "await sleep(100);\n",
     // A folder the config lints is read, and so is a file type it has no config for (TypeScript here) but does not ignore.
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "vendor/test/retry.test.js": "await sleep(10);\n",
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "tests/e2e/list.spec.ts": "await page.waitForTimeout(500);\n"
   }, async (root) => {
     assert.deepEqual(await findings(root), [
@@ -685,6 +726,7 @@ test("jskit check passes an app whose one fixed wait is in a folder its ESLint c
     "package-lock.json": { name: "vendored", lockfileVersion: 3, packages: { "": { name: "vendored" } } },
     "eslint.config.mjs": `import { dataAccessConfig } from ${dataAccess};\nexport default [{ ignores: ["V1/**"] }, ...dataAccessConfig(["**"])];\n`,
     "tests/server/a.test.js": "import test from \"node:test\";\ntest(\"a\", async () => {});\n",
+    // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
     "V1/server/test/transaction-gst-browser.spec.js": "test(\"gst\", async () => {\n  await page.waitForTimeout(500);\n});\n"
   }, async (root) => {
     const run = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]).then(
@@ -709,6 +751,7 @@ test("jskit check fails on a test-source finding and names its rule, line and gu
     const { stdout } = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]);
     assert.match(stdout, /^JSKIT test sources: no fixed waits/mu);
   });
+  // jskit-test: fixed-wait - text this test feeds jskit check or expects back, never a wait it makes
   await withProject({ ...app, "tests/server/a.test.js": "test(\"a\", async () => {\n  await sleep(100);\n});\n" }, async (root) => {
     const failure = await execFileAsync(process.execPath, [CLI_PATH, "check", "--root", root]).then(() => null, (error) => error);
     assert.equal(failure?.code, 1);
