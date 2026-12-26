@@ -181,8 +181,21 @@ first, while one-person workspaces go with the account), and nothing is removed.
 were registered, and JSKIT's packages register before the application, so an application check that must run before
 every package's (to refuse in its own words, say) listens to `account.deletion-precheck` instead, which `users-core`
 publishes first with the same `{ userId, email }`. A refusal's text comes from its code's message key, so an app
-rewords `workspaces-core`'s refusal by defining `jskit.workspaces.owner.deletionRefused` in its own `en` messages
-([Translating a JSKIT app](/guide/framework/translation)). Then it publishes `account.deleting` (`{ userId, email }`), so every
+rewords `workspaces-core`'s refusal by defining `jskit.workspaces.owner.deletionRefused` in the `en` messages of the
+vue-i18n instance it gives the client bootstrap
+([Translating a JSKIT app](/guide/framework/translation#pass-the-app-s-vue-i18n-instance)); without that instance the
+person reads JSKIT's English. The refusal's `params` carry `workspace`, the name of one workspace the person owns that
+other people are in, so the app's words can name it; JSKIT's own English does not use it. The section's snackbar and
+`onRefused`'s `message` both show the app's words.
+
+```js
+// src/locales/en.json, given to createI18n as messages.en.
+{ "jskit": { "workspaces": { "owner": {
+  "deletionRefused": "You run {workspace}, which other people use. Give it to someone else before you go."
+} } } }
+```
+
+Then it publishes `account.deleting` (`{ userId, email }`), so every
 package and the application delete their own records of that user (`push-core` forgets the user's devices and
 settings), and deletes the user's profile and settings; then the provider deletes the sign-in account with its
 sessions, app tokens, identities and second factor, and the session's cookies are cleared. A refused proof deletes
