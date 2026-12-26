@@ -23,7 +23,7 @@
 
         <!-- Sign in and Register: a Material 3 segmented button, offered only when both are. -->
         <div
-          v-if="!isForgot && !isOtp && !isEmailConfirmationPending && !showRememberedAccount && canRegister"
+          v-if="showModeSwitch"
           class="mode-switch mb-5"
           role="radiogroup"
           :aria-label="t('jskit.auth.login.mode.label')"
@@ -429,12 +429,15 @@ const props = defineProps({
     default: () => ({}),
     validator: namesAuthFields
   },
-  // "hidden" draws the card's title visually hidden, for a screen that already names the mode (such as the Sign in and
-  // Create account switch); it stays the page's h1.
-  titleVisibility: { type: String, default: "visible", validator: (value) => ["visible", "hidden"].includes(value) }
+  // "hidden" draws the card's title visually hidden in every mode, and "hidden-with-switch" only while the Sign in and
+  // Create account switch shows, whose selected segment names the mode; it stays the page's h1.
+  titleVisibility: {
+    type: String,
+    default: "visible",
+    validator: (value) => ["visible", "hidden", "hidden-with-switch"].includes(value)
+  }
 });
 const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
-const titleHidden = computed(() => props.titleVisibility === "hidden");
 
 // Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
 const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });
@@ -507,6 +510,14 @@ const {
   signInPausedMinutes,
   oauthRetryProvider
 } = useLoginView({ fallbackReturnTo: props.fallbackReturnTo });
+
+// Sign in and Register as a segmented button, offered only when both are.
+const showModeSwitch = computed(
+  () => !isForgot.value && !isOtp.value && !isEmailConfirmationPending.value && !showRememberedAccount.value && canRegister.value
+);
+const titleHidden = computed(
+  () => props.titleVisibility === "hidden" || (props.titleVisibility === "hidden-with-switch" && showModeSwitch.value)
+);
 
 // Google's "G", its four parts in Google's colours (viewBox 0 0 48 48).
 const GOOGLE_MARK = Object.freeze([

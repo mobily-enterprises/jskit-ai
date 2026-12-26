@@ -1439,11 +1439,14 @@ keep JSKIT's (`<DefaultLoginView :field-icons="{ email: '$person' }">`, in
 the app's `LoginView.vue` wrapper). Both also take `titleVisibility`,
 `"visible"` by default; `"hidden"` keeps the card's title as the page's one
 `h1`, which screen readers still read, but draws it visually hidden (Vuetify's
-`d-sr-only`), with no space left where it was. It hides in every mode the view
-shows, so an app sets it when a title would only repeat what the screen says
-already, such as the Sign in or Create account segment of the switch
-(`<DefaultLoginView title-visibility="hidden">`, in the app's `LoginView.vue`
-wrapper).
+`d-sr-only`), with no space left where it was, in every mode the view shows.
+`DefaultLoginView` also takes `"hidden-with-switch"`, which hides the title
+that way only while the Sign in and Create account switch shows, whose selected
+segment already names the mode; forgot password, the one-time code, confirm
+your email and the remembered account keep their title visible. An app that
+finds the title repeats the switch uses `"hidden-with-switch"`
+(`<DefaultLoginView title-visibility="hidden-with-switch">`, in the app's
+`LoginView.vue` wrapper).
 
 A failed sign-out is titled "Sign-out didn't finish" and is one tonal error
 alert, `DefaultSignOutView`'s own: "This device may still be signed in" is its

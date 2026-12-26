@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { compileScript, parse } from "@vue/compiler-sfc";
-import { createSSRApp, defineComponent, h } from "vue";
+import { createSSRApp, defineComponent, h, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 
 // The Default views as an app renders them, each over a composable state the test gives: what the view draws for it,
@@ -81,9 +81,13 @@ const STAND_INS = Object.freeze({
   VProgressCircular: wrapper("progress-circular")
 });
 
-/** The view's HTML over `state`, with `props`. */
+/** The view's HTML over `state`, with `props`. Each value is a ref, as the composables return them, and a key the
+ * state leaves out an empty one; functions stay. */
 async function render(view, state, props = {}) {
-  globalThis.__authViewTest.state = state;
+  const refs = Object.fromEntries(
+    Object.entries(state).map(([key, value]) => [key, typeof value === "function" ? value : ref(value)])
+  );
+  globalThis.__authViewTest.state = new Proxy(refs, { get: (target, key) => (key in target ? target[key] : ref(undefined)) });
   const app = createSSRApp({ render: () => h(view, props) });
   for (const name of ["VCard", "VCardText", "VForm", "VBtn", "VCheckbox", "VIcon", "VAvatar", "VSheet"]) {
     app.component(name, wrapper("div"));
