@@ -12,16 +12,18 @@
       :rounded="isMobileViewport ? false : undefined"
     >
       <v-card-text class="auth-content" :class="{ 'auth-content--mobile': isMobileViewport }">
-        <div v-if="authTitle || authSubtitle" class="auth-header mb-5">
+        <!-- A hidden title is still the page's one h1, read by screen readers; the header keeps its space only for what
+             shows. -->
+        <div v-if="authTitle || authSubtitle" class="auth-header" :class="{ 'mb-5': !titleHidden || Boolean(authSubtitle) }">
           <div>
-            <h1 v-if="authTitle" class="auth-title" :class="text.title">{{ authTitle }}</h1>
+            <h1 v-if="authTitle" class="auth-title" :class="[text.title, { 'd-sr-only': titleHidden }]">{{ authTitle }}</h1>
             <p v-if="authSubtitle" class="on-surface-variant my-0" :class="text.body">{{ authSubtitle }}</p>
           </div>
         </div>
 
         <!-- Sign in and Register: a Material 3 segmented button, offered only when both are. -->
         <div
-          v-if="!isForgot && !isOtp && !isEmailConfirmationPending && !showRememberedAccount && canRegister"
+          v-if="showModeSwitch"
           class="mode-switch mb-5"
           role="radiogroup"
           :aria-label="t('jskit.auth.login.mode.label')"
@@ -426,6 +428,13 @@ const props = defineProps({
     type: /** @type {import("vue").PropType<import("../types.js").AuthFieldIcons>} */ (Object),
     default: () => ({}),
     validator: namesAuthFields
+  },
+  // "hidden" draws the card's title visually hidden in every mode, and "hidden-with-switch" only while the Sign in and
+  // Create account switch shows, whose selected segment names the mode; it stays the page's h1.
+  titleVisibility: {
+    type: String,
+    default: "visible",
+    validator: (value) => ["visible", "hidden", "hidden-with-switch"].includes(value)
   }
 });
 const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
@@ -501,6 +510,14 @@ const {
   signInPausedMinutes,
   oauthRetryProvider
 } = useLoginView({ fallbackReturnTo: props.fallbackReturnTo });
+
+// Sign in and Register as a segmented button, offered only when both are.
+const showModeSwitch = computed(
+  () => !isForgot.value && !isOtp.value && !isEmailConfirmationPending.value && !showRememberedAccount.value && canRegister.value
+);
+const titleHidden = computed(
+  () => props.titleVisibility === "hidden" || (props.titleVisibility === "hidden-with-switch" && showModeSwitch.value)
+);
 
 // Google's "G", its four parts in Google's colours (viewBox 0 0 48 48).
 const GOOGLE_MARK = Object.freeze([

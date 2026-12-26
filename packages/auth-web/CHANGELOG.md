@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `DefaultLoginView` and `DefaultResetPasswordView` take `titleVisibility` (`"visible"`, the default, or `"hidden"`). With `"hidden"` the card's title stays the page's one `h1`, read by screen readers, but is drawn visually hidden (Vuetify's `d-sr-only`) in every mode and leaves no space where it was. `DefaultLoginView` also takes `"hidden-with-switch"`, which hides the title that way only while the Sign in and Create account switch shows, whose selected segment already names the mode, and keeps it visible in forgot password, the one-time code, confirm your email and the remembered account: the value to use when the title repeats the switch. Before, the title always showed; an app that sets nothing sees it as before.
+
 - An auth route refused by its rate limit (`config.auth.rateLimits.<route>`) words a long wait in minutes or hours, through the kernel's `kernel.http.rateLimited` refusal: a `registerConfirmationResend` limit of `{ max: 1, timeWindow: "1 hour" }` says "Too many requests. Try again in 1 hour." (`messageCode` `kernel.http.rateLimitedHours`, `params` `{ count: 1, unit: "hour", retryAfterSeconds: 3600 }`), where every wait was in seconds ("Try again in 3540 seconds."). `test/authRateLimits.test.js` covers it.
 
 - **Behaviour change:** the account control (`AuthProfileWidget`) shows the person's initials when the avatar's picture (the shell context's `user.avatarUrl`) fails to load, and its compact name then begins with them, as without a picture. Before, it showed a broken image or, for users-core's Gravatar address, which now asks for `d=404`, the grey silhouette of a person without a Gravatar.

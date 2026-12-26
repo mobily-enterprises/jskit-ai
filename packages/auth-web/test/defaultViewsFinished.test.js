@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
 import { compileScript, parse } from "@vue/compiler-sfc";
-import { createSSRApp, defineComponent, h } from "vue";
+import { createSSRApp, defineComponent, h, ref } from "vue";
 import { renderToString } from "vue/server-renderer";
 
 // The Default views as an app renders them, each over a composable state the test gives: what the view draws for it,
@@ -81,9 +81,13 @@ const STAND_INS = Object.freeze({
   VProgressCircular: wrapper("progress-circular")
 });
 
-/** The view's HTML over `state`, with `props`. */
+/** The view's HTML over `state`, with `props`. Each value is a ref, as the composables return them, and a key the
+ * state leaves out an empty one; functions stay. */
 async function render(view, state, props = {}) {
-  globalThis.__authViewTest.state = state;
+  const refs = Object.fromEntries(
+    Object.entries(state).map(([key, value]) => [key, typeof value === "function" ? value : ref(value)])
+  );
+  globalThis.__authViewTest.state = new Proxy(refs, { get: (target, key) => (key in target ? target[key] : ref(undefined)) });
   const app = createSSRApp({ render: () => h(view, props) });
   for (const name of ["VCard", "VCardText", "VForm", "VBtn", "VCheckbox", "VIcon", "VAvatar", "VSheet"]) {
     app.component(name, wrapper("div"));
@@ -235,4 +239,101 @@ test("signing out shows Material's progress line, not a spinner", async () => {
   assert.match(html, /<h1[^>]*>jskit\.auth\.signOut\.title<\/h1>/u);
   assert.doesNotMatch(html, /<progress-circular>/u);
   assert.doesNotMatch(html, /<alert/u);
+});
+
+/** Each `h1` the view draws, as `{ classes, text }`. */
+function headings(html) {
+  return [...html.matchAll(/<h1 class="([^"]*)">([^<]*)<\/h1>/gu)].map(([, classes, text]) => ({ classes: classes.split(" "), text }));
+}
+
+/** The classes of the element with `className`. */
+function classesOf(html, className) {
+  const found = html.match(new RegExp(`class="([^"]*\\b${className}\\b[^"]*)"`, "u"));
+  return found ? found[1].split(" ") : null;
+}
+
+test("the sign-in title shows by default; titleVisibility hidden keeps it the page's one h1, read but not seen", async () => {
+  const DefaultLoginView = await importView("DefaultLoginView");
+  const titled = { ...SIGN_IN, authTitle: "jskit.auth.login.title.signIn", authSubtitle: "" };
+
+  const shown = await render(DefaultLoginView, titled);
+  assert.deepEqual(headings(shown).map(({ text }) => text), ["jskit.auth.login.title.signIn"]);
+  assert.ok(!headings(shown)[0].classes.includes("d-sr-only"), "visible by default");
+  assert.ok(classesOf(shown, "auth-header").includes("mb-5"));
+
+  const hidden = await render(DefaultLoginView, titled, { titleVisibility: "hidden" });
+  assert.deepEqual(headings(hidden).map(({ text }) => text), ["jskit.auth.login.title.signIn"]);
+  assert.ok(headings(hidden)[0].classes.includes("d-sr-only"), "visually hidden");
+  // Nothing visible is left in the header, so it leaves no gap above the switch.
+  assert.ok(!classesOf(hidden, "auth-header").includes("mb-5"));
+
+  // A subtitle still shows, spaced from the form as before.
+  const withSubtitle = await render(DefaultLoginView, { ...titled, authSubtitle: "the one sentence" }, { titleVisibility: "hidden" });
+  assert.ok(headings(withSubtitle)[0].classes.includes("d-sr-only"));
+  assert.ok(classesOf(withSubtitle, "auth-header").includes("mb-5"));
+  assert.match(withSubtitle, /the one sentence/u);
+
+  assert.equal(DefaultLoginView.props.titleVisibility.default, "visible");
+  assert.equal(DefaultLoginView.props.titleVisibility.validator("hidden"), true);
+  assert.equal(DefaultLoginView.props.titleVisibility.validator("none"), false);
+});
+
+test("the reset view's title shows by default; titleVisibility hidden keeps it the page's one h1, read but not seen", async () => {
+  const DefaultResetPasswordView = await importView("DefaultResetPasswordView");
+  const ready = { status: "ready", password: "", confirmPassword: "" };
+  const done = { status: "done", password: "", confirmPassword: "" };
+
+  const shown = await render(DefaultResetPasswordView, ready);
+  assert.deepEqual(headings(shown).map(({ text }) => text), ["jskit.auth.resetPassword.title"]);
+  assert.ok(!headings(shown)[0].classes.includes("d-sr-only"), "visible by default");
+  assert.ok(classesOf(shown, "reset-header").includes("mb-5"));
+
+  const hidden = await render(DefaultResetPasswordView, ready, { titleVisibility: "hidden" });
+  assert.deepEqual(headings(hidden).map(({ text }) => text), ["jskit.auth.resetPassword.title"]);
+  assert.ok(headings(hidden)[0].classes.includes("d-sr-only"), "visually hidden");
+  // The subtitle is the header's first visible line: no space above it for the title, and still spaced from the form.
+  assert.match(hidden, /<p class="on-surface-variant mb-0 text-body-medium">\s*jskit\.auth\.resetPassword\.subtitle/u);
+  assert.ok(classesOf(hidden, "reset-header").includes("mb-5"));
+
+  // Without the subtitle nothing visible is left in the header, so it leaves no gap.
+  const hiddenDone = await render(DefaultResetPasswordView, done, { titleVisibility: "hidden" });
+  assert.equal(headings(hiddenDone).length, 1);
+  assert.ok(!classesOf(hiddenDone, "reset-header").includes("mb-5"));
+
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.default, "visible");
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.validator("visible"), true);
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.validator(true), false);
+});
+
+test("titleVisibility hidden-with-switch hides the sign-in title only while the Sign in and Create account switch shows", async () => {
+  const DefaultLoginView = await importView("DefaultLoginView");
+  const DefaultResetPasswordView = await importView("DefaultResetPasswordView");
+  const props = { titleVisibility: "hidden-with-switch" };
+
+  // Sign in with registration on: the switch's selected segment names the mode, so the title is read but not seen.
+  const withSwitch = await render(DefaultLoginView, { ...SIGN_IN, authTitle: "jskit.auth.login.title.signIn" }, props);
+  assert.match(withSwitch, /data-testid="auth-mode-switch"/u);
+  assert.deepEqual(headings(withSwitch).map(({ text }) => text), ["jskit.auth.login.title.signIn"]);
+  assert.ok(headings(withSwitch)[0].classes.includes("d-sr-only"), "hidden while the switch shows");
+  assert.ok(!classesOf(withSwitch, "auth-header").includes("mb-5"));
+
+  // No switch (registration off, forgot password, a one-time code, confirm your email, a remembered account): the title shows.
+  const withoutSwitch = [
+    { ...SIGN_IN, canRegister: false },
+    FORGOT,
+    { isOtp: true, canUseOtp: true, canRegister: true },
+    waitingScreen("code"),
+    { ...SIGN_IN, showRememberedAccount: true }
+  ];
+  for (const state of withoutSwitch) {
+    const html = await render(DefaultLoginView, { authTitle: "the title", ...state }, props);
+    assert.doesNotMatch(html, /data-testid="auth-mode-switch"/u);
+    assert.equal(headings(html).length, 1);
+    assert.ok(!headings(html)[0].classes.includes("d-sr-only"), "visible without the switch");
+    assert.ok(classesOf(html, "auth-header").includes("mb-5"));
+  }
+
+  assert.equal(DefaultLoginView.props.titleVisibility.validator("hidden-with-switch"), true);
+  // The reset view has no switch, so it takes only visible and hidden.
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.validator("hidden-with-switch"), false);
 });
