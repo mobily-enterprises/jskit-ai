@@ -106,7 +106,8 @@ const token = computed(() => {
   const value = route.params?.token || route.query?.token || "";
   return String(Array.isArray(value) ? value[0] : value).trim();
 });
-const invitePath = computed(() => `/invite/${encodeURIComponent(token.value)}`);
+// Signing in comes back to this page as the application routes it (its own invitePath, or the token in the query).
+const invitePath = computed(() => route.fullPath);
 const inviteQuery = computed(() => ({ token: token.value }));
 
 const inviteResource = useEndpointResource({
