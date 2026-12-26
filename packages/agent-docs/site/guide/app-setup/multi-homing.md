@@ -440,7 +440,10 @@ configured; `locale` and `timeZone` are the recipient's saved settings, else
 `en` and `UTC`). Provide it from an application feature, as for the mailer;
 without it the built-in template renders the message, with the expiry written
 as a date in that locale and time zone. Invitation links use `/invite/:token` unless
-`workspaceInvitations.invitePath` names another path. The
+`workspaceInvitations.invitePath` names another path; the application routes the
+invitation page (`WorkspaceInviteLanding`) at that path. Its **Sign in**,
+**Create account** and **Use a different account** come back to the address the
+person opened, token and query included. The
 `workspaces/workspace-server` pattern includes an example renderer.
 
 ### Workspace colours
