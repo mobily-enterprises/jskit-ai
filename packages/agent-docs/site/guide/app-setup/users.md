@@ -52,12 +52,13 @@ config.users = {
 | `users.avatars` | Upload a picture | Gravatar | The avatar shows |
 | --- | --- | --- | --- |
 | `"upload"` (the default) | yes | yes | the uploaded picture, else the Gravatar |
+| `"upload-only"` | yes | no | the uploaded picture, else the person's initials |
 | `"gravatar"` | no | yes | the Gravatar |
 | `"none"` | no | no | the person's initials |
 
 `users-core` reads it once, when the server starts (`runtime.config`, which
 holds `config/public.js` and `config/server.js` together); any other value
-refuses to start, naming the three it takes. The screens never read the
+refuses to start, naming the four it takes. The screens never read the
 config: each settings and bootstrap answer carries it, as
 `profile.avatar.mode`.
 
@@ -68,12 +69,19 @@ config: each settings and bootstrap answer carries it, as
   names no uploaded picture (`uploadedUrl` and `version` are null,
   `hasUploadedAvatar` is false). A picture uploaded before stays in storage,
   untouched.
-- With `"none"`, `gravatarUrl` and `effectiveUrl` are null: no answer names
-  Gravatar or carries the hash of an email address, and the avatars show the
-  person's initials.
+- With `"upload-only"` or `"none"`, `gravatarUrl` is null: no answer names
+  Gravatar or carries the hash of an email address. With `"none"`, and with
+  `"upload-only"` until the person uploads a picture, `effectiveUrl` is null
+  and the avatars show the person's initials. Choose `"upload-only"` to keep
+  uploads while the app's pages never contact `gravatar.com`.
+- The Gravatar address asks for `d=404`: for an email address with no
+  Gravatar, Gravatar answers 404 rather than a stock picture. The account
+  control (`AuthProfileWidget`), the account settings' header and profile
+  section and `ProfileClientElement` show the person's initials when the
+  picture fails to load.
 - The account settings' profile section and `ProfileClientElement` show
   replacing and removing the picture only when `profile.avatar.mode` is
-  `"upload"`.
+  `"upload"` or `"upload-only"`.
 
 ## User administration
 

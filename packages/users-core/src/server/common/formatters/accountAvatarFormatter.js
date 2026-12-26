@@ -4,10 +4,12 @@ import { DEFAULT_USER_SETTINGS } from "../../../shared/settings.js";
 
 const ACCOUNT_AVATAR_FILE_PATH = "/api/settings/profile/avatar";
 
+// `d=404`: Gravatar answers 404 for an address without a picture, rather than a stock one, so the screens show the
+// person's initials instead.
 function buildGravatarUrl(email, size) {
   const normalizedEmail = normalizeLowerText(email);
   const hash = createHash("sha256").update(normalizedEmail).digest("hex");
-  return `https://www.gravatar.com/avatar/${hash}?d=mp&s=${Number(size) || 64}`;
+  return `https://www.gravatar.com/avatar/${hash}?d=404&s=${Number(size) || 64}`;
 }
 
 function buildUploadedAvatarUrl(profile) {
@@ -27,7 +29,7 @@ function buildUploadedAvatarUrl(profile) {
 /**
  * A profile's avatar under the app's `users.avatars`: an uploaded picture only while uploads are on (one stored before
  * stays in storage, unnamed), and a Gravatar address only while Gravatar is on. `effectiveUrl` is null when there is
- * neither, and the screens show initials.
+ * neither, and the screens show initials, as they do when the Gravatar address answers 404.
  * @param {object | null} profile
  * @param {object | null} settings
  * @param {import("../../types.js").AvatarPolicy} avatars

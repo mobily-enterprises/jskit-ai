@@ -28,7 +28,11 @@ import PatternSignOutPage from "../../patterns/auth-surface/example/src/pages/au
 // The shell's two runtimes as doubles; the auth client above them is the real one the provider builds.
 window.authFixture = { reports: [], bootstrapRefreshes: [], context: {} };
 
+// A test names the signed-in person's picture as `?avatarUrl=`, the shell context's `user.avatarUrl` the bootstrap
+// gives the account control.
+const fixtureAvatarUrl = new URLSearchParams(window.location.search).get("avatarUrl");
 let context = {
+  ...(fixtureAvatarUrl ? { user: { avatarUrl: fixtureAvatarUrl } } : {}),
   surfaceConfig: {
     tenancyMode: "none",
     defaultSurfaceId: "home",

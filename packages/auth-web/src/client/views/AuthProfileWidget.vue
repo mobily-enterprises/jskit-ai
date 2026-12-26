@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import ShellOutlet from "@jskit-ai/shell-web/client/components/ShellOutlet";
 import { useShellTopRightLabels } from "@jskit-ai/shell-web/client/composables/useShellTopRightLabels";
 import { useWebPlacementContext } from "@jskit-ai/shell-web/client/placement";
@@ -45,10 +45,19 @@ const avatarUrl = computed(() => {
   return value;
 });
 
+// A picture that fails to load (a Gravatar address answers 404 for an address without one) leaves the initials in
+// its place; another address tries again.
+const failedAvatarUrl = ref("");
+const shownAvatarUrl = computed(() => (avatarUrl.value === failedAvatarUrl.value ? "" : avatarUrl.value));
+
+function onAvatarError() {
+  failedAvatarUrl.value = avatarUrl.value;
+}
+
 // "G" (a guest) for no name.
 const initials = computed(() => personInitials(displayName.value) || "G");
 
-const compactName = computed(() => (avatarUrl.value ? displayName.value : `${initials.value} ${displayName.value}`));
+const compactName = computed(() => (shownAvatarUrl.value ? displayName.value : `${initials.value} ${displayName.value}`));
 
 const placementContext = computed(() => {
   return {
@@ -68,14 +77,14 @@ const placementContext = computed(() => {
         class="auth-profile-widget__activator text-none pl-1 pr-2"
       >
         <v-avatar size="32" color="primary" variant="tonal">
-          <v-img v-if="avatarUrl" alt="" :src="avatarUrl" cover />
+          <v-img v-if="shownAvatarUrl" alt="" :src="shownAvatarUrl" cover @error="onAvatarError" />
           <span v-else class="text-body-small font-weight-medium">{{ initials }}</span>
         </v-avatar>
         <span class="auth-profile-widget__name ml-2 text-body-medium">{{ displayName }}</span>
       </v-btn>
       <v-btn v-else v-bind="props" icon variant="text" class="auth-profile-widget__activator" :aria-label="compactName">
         <v-avatar size="32" color="primary" variant="tonal" aria-hidden="true">
-          <v-img v-if="avatarUrl" alt="" :src="avatarUrl" cover />
+          <v-img v-if="shownAvatarUrl" alt="" :src="shownAvatarUrl" cover @error="onAvatarError" />
           <span v-else class="text-body-small font-weight-medium">{{ initials }}</span>
         </v-avatar>
       </v-btn>

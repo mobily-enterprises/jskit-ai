@@ -1132,3 +1132,67 @@ test("ProfileClientElement offers no avatar upload or removal when the account's
   await expect(page.getByText("AD", { exact: true })).toBeVisible();
   await finish(api);
 });
+
+// An app whose users.avatars is "upload-only": people upload a picture and no Gravatar ever stands in for it.
+test("with users.avatars \"upload-only\" the profile section and ProfileClientElement offer the avatar upload", options, async ({ browser, vite }) => {
+  const uploaded = settings({
+    profile: {
+      ...settings().profile,
+      avatar: { mode: "upload-only", uploadedUrl: PICTURE, gravatarUrl: null, effectiveUrl: PICTURE, hasUploadedAvatar: true, size: 64, version: "1" }
+    }
+  });
+  const api = await openApp({ browser, vite }, { routes: { "GET /api/settings": document(uploaded) } });
+  const { page } = api;
+  await page.goto("/account/profile");
+  await expect(page.getByRole("button", { name: "Change avatar" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove avatar" })).toBeVisible();
+  await expect(page.locator(".account-settings-section .v-avatar img")).toHaveAttribute("src", PICTURE);
+  await finish(api);
+
+  const element = await openApp({ browser, vite });
+  await element.page.goto("/profile-element");
+  await element.page.evaluate(() => Object.assign(window.accountFixture.profileState.profileAvatar, { mode: "upload-only" }));
+  await expect(element.page.getByTestId("profile-avatar-replace-button")).toBeVisible();
+  await expect(element.page.getByTestId("profile-avatar-remove-button")).toBeVisible();
+  await finish(element);
+});
+
+// A Gravatar is asked for with d=404, so a person without one gets a 404 rather than a stock silhouette: every avatar
+// that fails to load its picture shows the person's initials instead of a broken image.
+const MISSING_GRAVATAR = "https://www.gravatar.com/avatar/0123456789abcdef?d=404&s=64";
+async function withoutGravatar(page) {
+  await page.route("https://www.gravatar.com/**", (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "" }));
+}
+
+test("an avatar whose picture fails to load shows the initials, in the profile section and beside the account's name", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite }, { routes: { "GET /api/settings": document(avatarSettings("upload", MISSING_GRAVATAR)) } });
+  const { page } = api;
+  await withoutGravatar(page);
+  const refused = page.waitForResponse(MISSING_GRAVATAR);
+  await page.goto("/account/profile");
+  await expect(page.getByLabel("Display name")).toHaveValue("Ada");
+  await refused;
+  const section = page.locator(".account-settings-section .v-avatar");
+  await expect(section).toHaveText("A");
+  await expect(section.locator("img")).toHaveCount(0);
+  const account = page.getByTestId("account-settings-account").locator(".v-avatar");
+  await expect(account).toHaveText("A");
+  await expect(account.locator("img")).toHaveCount(0);
+  await finish(api);
+});
+
+test("ProfileClientElement shows the initials when the avatar's picture fails to load", options, async ({ browser, vite }) => {
+  const api = await openApp({ browser, vite });
+  const { page } = api;
+  await withoutGravatar(page);
+  await page.goto("/profile-element");
+  await expect(page.getByTestId("profile-avatar-replace-button")).toBeVisible();
+  // The initials show before the picture is set, so the check waits for the picture's refusal first.
+  const refused = page.waitForResponse(MISSING_GRAVATAR);
+  await page.evaluate((url) => Object.assign(window.accountFixture.profileState.profileAvatar, { effectiveUrl: url, hasUploadedAvatar: false }), MISSING_GRAVATAR);
+  await refused;
+  const avatar = page.locator(".profile-client-avatar .v-avatar");
+  await expect(avatar).toHaveText("AD");
+  await expect(avatar.locator("img")).toHaveCount(0);
+  await finish(api);
+});

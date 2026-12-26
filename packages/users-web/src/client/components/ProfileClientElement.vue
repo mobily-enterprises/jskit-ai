@@ -19,7 +19,7 @@
           <!-- The avatar with its actions beside it, on one line, the fields under them. -->
           <div class="profile-client-avatar mb-4">
             <v-avatar :size="state.preferencesForm.avatarSize" color="surface-variant" rounded="circle">
-              <v-img v-if="state.profileAvatar.effectiveUrl" alt="" :src="state.profileAvatar.effectiveUrl" cover />
+              <v-img v-if="shownAvatarUrl" alt="" :src="shownAvatarUrl" cover @error="onAvatarError" />
               <span v-else class="text-title-large">{{ state.profileInitials }}</span>
             </v-avatar>
             <div v-if="uploadsAvatar" class="profile-client-avatar__actions">
@@ -89,7 +89,7 @@
 
 <script setup>
 import { useDefaults } from "vuetify";
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { createComponentInteractionEmitter } from "@jskit-ai/kernel/client";
 import {
   resolveProfileCopy,
@@ -151,8 +151,17 @@ const resolvedFeatures = computed(() => resolveProfileFeatures(props.features));
 const uiClasses = computed(() => resolveProfileUiClasses(props.ui));
 const uiTestIds = computed(() => resolveProfileUiTestIds(props.ui));
 const rootClasses = computed(() => resolveProfileRootClasses(resolvedVariant.value, uiClasses.value));
-// The app's users.avatars lets people upload a picture only in "upload" mode, which an absent mode means.
-const uploadsAvatar = computed(() => (state.profileAvatar.mode ?? "upload") === "upload");
+// The app's users.avatars lets people upload a picture only in "upload" mode, which an absent mode means, and in
+// "upload-only".
+const uploadsAvatar = computed(() => ["upload", "upload-only"].includes(state.profileAvatar.mode ?? "upload"));
+// A picture that fails to load (a Gravatar address answers 404 for an address without one) leaves the initials in
+// its place; another address tries again.
+const failedAvatarUrl = ref("");
+const shownAvatarUrl = computed(() => (state.profileAvatar.effectiveUrl === failedAvatarUrl.value ? "" : state.profileAvatar.effectiveUrl));
+
+function onAvatarError() {
+  failedAvatarUrl.value = state.profileAvatar.effectiveUrl;
+}
 
 async function onSubmitProfile() {
   const payload = {

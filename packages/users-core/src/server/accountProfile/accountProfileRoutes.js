@@ -167,7 +167,7 @@ function registerAvatarRoutes(router, { accountProfileService, uploads }) {
       actionId: "settings.profile.avatar.delete",
       meta: {
         tags: ["settings"],
-        summary: "Delete profile avatar and fallback to gravatar"
+        summary: "Delete the uploaded profile avatar"
       },
       ...createJsonApiResourceRouteContract({
         ...USER_SETTINGS_RESOURCE_TRANSPORT

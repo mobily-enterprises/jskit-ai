@@ -1189,6 +1189,28 @@ test("the account control's name holds the initials it shows on a phone and a ta
   }
 });
 
+// A Gravatar is asked for with d=404, so a person without one gets a 404 rather than a stock silhouette: the account
+// control's avatar then shows the initials, and its name begins with them as it does without a picture.
+test("the account control shows the initials when the avatar's picture fails to load", options, async ({ openApp }) => {
+  const missing = "https://www.gravatar.com/avatar/0123456789abcdef?d=404&s=64";
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    const at = `at ${viewport.width}px`;
+    const api = await openApp({ session: SIGNED_IN, viewport });
+    const { page } = api;
+    await page.route("https://www.gravatar.com/**", (route) => route.fulfill({ status: 404, contentType: "text/plain", body: "" }));
+    const refused = page.waitForResponse(missing);
+    await page.goto(`/home?avatarUrl=${encodeURIComponent(missing)}`);
+    await refused;
+    const avatar = page.locator(".auth-profile-widget__activator .v-avatar");
+    await expect(avatar, at).toHaveText("AL");
+    await expect(avatar.locator("img"), at).toHaveCount(0);
+    if (viewport.width < 960) {
+      await expect(page.getByRole("button", { name: "Ada Lovelace" }), at).toHaveAccessibleName("AL Ada Lovelace");
+    }
+    await finish(api);
+  }
+});
+
 // Material 3's segmented button: one outline, equal segments, the selected one on secondary-container with a check.
 // Create account has no "Sign in" link of its own: the Sign in segment is the way back. Both modes say "Create
 // account" for it, and neither adds a line under its title, so the segments stay where the pointer left them.

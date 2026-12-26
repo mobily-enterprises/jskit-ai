@@ -1,4 +1,5 @@
 <script setup>
+import { computed, ref } from "vue";
 import { useDefaults } from "vuetify";
 
 // Whose account the settings are: the avatar in a container colour, the name and the email, lined up with the list's
@@ -16,12 +17,20 @@ const definedProps = defineProps({
   emailClass: { type: String, default: "text-body-medium" }
 });
 const props = useDefaults(definedProps);
+// A picture that fails to load (a Gravatar address answers 404 for an address without one) leaves the initials in
+// its place; another address tries again.
+const failedAvatarUrl = ref("");
+const shownAvatarUrl = computed(() => (props.avatarUrl === failedAvatarUrl.value ? "" : props.avatarUrl));
+
+function onAvatarError() {
+  failedAvatarUrl.value = props.avatarUrl;
+}
 </script>
 
 <template>
   <div class="settings-account" data-testid="account-settings-account">
     <v-avatar color="primary-container" :size="props.avatarSize">
-      <v-img v-if="props.avatarUrl" alt="" :src="props.avatarUrl" cover />
+      <v-img v-if="shownAvatarUrl" alt="" :src="shownAvatarUrl" cover @error="onAvatarError" />
       <span v-else class="text-title-medium">{{ props.initials }}</span>
     </v-avatar>
     <div class="settings-account__names">
