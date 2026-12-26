@@ -148,4 +148,4 @@ function rateLimitRouteConfig(rateLimit) {
   return rateLimit ? { rateLimit: { max: rateLimit.max, timeWindow: rateLimit.timeWindowMs } } : {};
 }
 
-export { normalizeRouteRateLimit, rateLimitRouteConfig, registerRouteRateLimiter };
+export { buildRateLimitedError, normalizeRouteRateLimit, rateLimitRouteConfig, registerRouteRateLimiter };
