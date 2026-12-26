@@ -40,6 +40,10 @@ function createRefusingAuthService() {
     async inspectRegistrationConfirmation() {
       return { ok: true, status: "expired" };
     },
+    // Answers every resend as sent, as local auth does whether or not the address waits for one.
+    async resendRegisterConfirmation() {
+      return { ok: true };
+    },
     writeSessionCookies() {},
     clearSessionCookies() {}
   };
@@ -168,6 +172,29 @@ test("a waiting tab's status reads and a link's inspection are refused past thei
     const other = await app.inject({ method: "POST", url: path, remoteAddress: "198.51.100.11", payload });
     assert.deepEqual(other.json(), { ok: true, status: "expired" }, path);
   }
+});
+
+// Mercbot's resend limit of an hour said "Try again in 3540 seconds.": the route's refusal words an hour's wait in hours.
+test("a confirmation resend over an hour-long limit is refused with the wait in hours", async (t) => {
+  const app = await startAuthWeb(t, { auth: { rateLimits: { registerConfirmationResend: { max: 1, timeWindow: "1 hour" } } } });
+  const resend = () => app.inject({
+    method: "POST",
+    url: "/api/register/confirmation/resend",
+    remoteAddress: "203.0.113.13",
+    payload: { email: "ada@example.com" }
+  });
+  assert.notEqual((await resend()).statusCode, 429);
+  const refused = await resend();
+  assert.equal(refused.statusCode, 429);
+  assert.equal(refused.headers["retry-after"], "3600");
+  const { error, code, params, messageCode, messageParams } = refused.json();
+  assert.deepEqual({ error, code, params, messageCode, messageParams }, {
+    error: "Too many requests. Try again in 1 hour.",
+    code: "kernel.http.rateLimited",
+    params: { count: 1, unit: "hour", retryAfterSeconds: 3600 },
+    messageCode: "kernel.http.rateLimitedHours",
+    messageParams: { count: 1, unit: "hour", retryAfterSeconds: 3600 }
+  });
 });
 
 test("Sign in with Apple's callback and notifications are refused past their limit from one address", async (t) => {

@@ -12,7 +12,7 @@ import { defineFeature } from "../features/defineFeature.js";
 import { HttpProvider } from "./HttpProvider.js";
 import { createProcessRateLimits } from "./processRateLimits.js";
 import { createRouter } from "./lib/router.js";
-import { normalizeRouteRateLimit } from "./lib/routeRateLimits.js";
+import { buildRateLimitedError, normalizeRouteRateLimit } from "./lib/routeRateLimits.js";
 import { resolveTrustedProxies } from "./trustedProxies.js";
 import { resolveClientIpAddress } from "../runtime/requestUrl.js";
 
@@ -45,7 +45,7 @@ async function startRoutes(t, register, fastifyOptions = {}, env = null) {
 
 test("a route's declared rateLimit refuses the requests over it with a coded 429 and Retry-After", async (t) => {
   const app = await startRoutes(t, (router) => {
-    router.post("/api/limited", { rateLimit: { max: 2, timeWindow: "1 minute" } }, async () => ({ ok: true }));
+    router.post("/api/limited", { rateLimit: { max: 2, timeWindow: "30 seconds" } }, async () => ({ ok: true }));
     router.post("/api/unlimited", {}, async () => ({ ok: true }));
   });
 
@@ -54,7 +54,7 @@ test("a route's declared rateLimit refuses the requests over it with a coded 429
   const refused = await app.inject({ method: "POST", url: "/api/limited" });
   assert.equal(refused.statusCode, 429);
   const retryAfter = Number(refused.headers["retry-after"]);
-  assert.ok(retryAfter > 0 && retryAfter <= 60, `Retry-After ${refused.headers["retry-after"]}`);
+  assert.ok(retryAfter > 0 && retryAfter <= 30, `Retry-After ${refused.headers["retry-after"]}`);
   const payload = refused.json();
   assert.equal(payload.code, "kernel.http.rateLimited");
   assert.deepEqual(payload.params, { count: retryAfter, unit: "second", retryAfterSeconds: retryAfter });
@@ -98,6 +98,33 @@ test("a long wait is worded in minutes or hours, and its params give the unit an
     "Too many requests. Try again in 1 hour.");
   assert.equal(formatMessage(catalogMessage(english, "jskit.kernel.http.rateLimitedMinutes"), { count: 1 }),
     "Too many requests. Try again in 1 minute.");
+});
+
+// "Try again in 3540 seconds." for a resend limit of an hour: a wait under a minute is worded in seconds, one under an
+// hour in minutes and one of an hour or more in hours, each rounded up, never earlier than Retry-After.
+test("a wait is worded in seconds under a minute, in minutes under an hour and in hours from an hour", () => {
+  for (const [seconds, unit, count, messageCode, error] of [
+    [1, "second", 1, undefined, "Too many requests. Try again in 1 second."],
+    [59, "second", 59, undefined, "Too many requests. Try again in 59 seconds."],
+    [60, "minute", 1, "kernel.http.rateLimitedMinutes", "Too many requests. Try again in 1 minute."],
+    [61, "minute", 2, "kernel.http.rateLimitedMinutes", "Too many requests. Try again in 2 minutes."],
+    [3540, "minute", 59, "kernel.http.rateLimitedMinutes", "Too many requests. Try again in 59 minutes."],
+    [3599, "minute", 60, "kernel.http.rateLimitedMinutes", "Too many requests. Try again in 60 minutes."],
+    [3600, "hour", 1, "kernel.http.rateLimitedHours", "Too many requests. Try again in 1 hour."],
+    [3601, "hour", 2, "kernel.http.rateLimitedHours", "Too many requests. Try again in 2 hours."],
+    [7200, "hour", 2, "kernel.http.rateLimitedHours", "Too many requests. Try again in 2 hours."]
+  ]) {
+    // The limiter's ttl is the milliseconds left, which round up to the seconds Retry-After gives.
+    const refusal = buildRateLimitedError(null, { ttl: seconds * 1000 - 400 });
+    assert.equal(refusal.status, 429, `${seconds} s`);
+    assert.equal(refusal.code, "kernel.http.rateLimited", `${seconds} s`);
+    assert.equal(refusal.message, error, `${seconds} s`);
+    assert.deepEqual(refusal.params, { count, unit, retryAfterSeconds: seconds }, `${seconds} s`);
+    assert.equal(refusal.messageCode, messageCode, `${seconds} s`);
+    // An application's locale words it from the code its sentence is under: the messageCode, else the code.
+    const template = catalogMessage(english, messageKeyForCode(messageCode ?? refusal.code));
+    assert.equal(formatMessage(template, refusal.params), error, `${seconds} s`);
+  }
 });
 
 test("each client address has its own count", async (t) => {
