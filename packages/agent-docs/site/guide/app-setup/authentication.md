@@ -108,9 +108,10 @@ declares a `rateLimit`, which the kernel enforces for each client address. A
 request over it is refused with status 429, the code `kernel.http.rateLimited`
 and a `Retry-After` header. `params.count` is the wait in `params.unit`
 (`"second"`, `"minute"` or `"hour"`) and `params.retryAfterSeconds` the seconds
-to wait: a wait of 2 minutes or more is worded in minutes, and one of 2 hours or
-more in hours, rounded up, with the `messageCode` `kernel.http.rateLimitedMinutes`
-or `kernel.http.rateLimitedHours`. The
+to wait: a wait under a minute is worded in seconds, one under an hour in
+minutes, and one of an hour or more in hours, rounded up ("Too many requests.
+Try again in 1 hour."), with the `messageCode` `kernel.http.rateLimitedMinutes`
+or `kernel.http.rateLimitedHours` for minutes or hours. The
 defaults, per minute: `login`, `register`, `registerConfirm`,
 `loginOtpRequest`, `loginOtpVerify` and `emailChangeConfirm` 10;
 `registerConfirmationResend`, `passwordForgot` and `emailChange` 5;

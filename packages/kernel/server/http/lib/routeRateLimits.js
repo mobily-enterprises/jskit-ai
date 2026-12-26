@@ -58,16 +58,18 @@ function normalizeRouteRateLimit(value, routeLabel, subject = `Route ${routeLabe
   });
 }
 
-// The unit a wait is worded in: the first whose seconds the wait reaches, with the messageCode of its own sentence.
+// The unit a wait is worded in: the first whose seconds the wait reaches, with the messageCode of its own sentence. A
+// wait under a minute is in seconds, one under an hour in minutes, and a longer one in hours.
 const RATE_LIMIT_WAIT_UNITS = Object.freeze([
-  Object.freeze({ unit: "hour", fromSeconds: 7200, seconds: 3600, messageCode: "kernel.http.rateLimitedHours" }),
-  Object.freeze({ unit: "minute", fromSeconds: 120, seconds: 60, messageCode: "kernel.http.rateLimitedMinutes" }),
+  Object.freeze({ unit: "hour", fromSeconds: 3600, seconds: 3600, messageCode: "kernel.http.rateLimitedHours" }),
+  Object.freeze({ unit: "minute", fromSeconds: 60, seconds: 60, messageCode: "kernel.http.rateLimitedMinutes" }),
   Object.freeze({ unit: "second", fromSeconds: 0, seconds: 1, messageCode: "" })
 ]);
 
 /**
- * The refusal of a request over its route's limit, under the code `kernel.http.rateLimited`. A short wait is worded in
- * seconds; a longer one in minutes or hours, rounded up, with the messageCode of its own sentence. `params.count` is
+ * The refusal of a request over its route's limit, under the code `kernel.http.rateLimited`. A wait under a minute is
+ * worded in seconds; one under an hour in minutes and a longer one in hours, rounded up, so never earlier than
+ * Retry-After, each with the messageCode of its own sentence. `params.count` is
  * the wait in `params.unit` ("second", "minute" or "hour") and `params.retryAfterSeconds` the seconds to wait, which
  * the limiter also sends as the Retry-After header.
  * @param {unknown} _request
