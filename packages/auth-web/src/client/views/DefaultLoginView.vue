@@ -12,9 +12,11 @@
       :rounded="isMobileViewport ? false : undefined"
     >
       <v-card-text class="auth-content" :class="{ 'auth-content--mobile': isMobileViewport }">
-        <div v-if="authTitle || authSubtitle" class="auth-header mb-5">
+        <!-- A hidden title is still the page's one h1, read by screen readers; the header keeps its space only for what
+             shows. -->
+        <div v-if="authTitle || authSubtitle" class="auth-header" :class="{ 'mb-5': !titleHidden || Boolean(authSubtitle) }">
           <div>
-            <h1 v-if="authTitle" class="auth-title" :class="text.title">{{ authTitle }}</h1>
+            <h1 v-if="authTitle" class="auth-title" :class="[text.title, { 'd-sr-only': titleHidden }]">{{ authTitle }}</h1>
             <p v-if="authSubtitle" class="on-surface-variant my-0" :class="text.body">{{ authSubtitle }}</p>
           </div>
         </div>
@@ -426,9 +428,13 @@ const props = defineProps({
     type: /** @type {import("vue").PropType<import("../types.js").AuthFieldIcons>} */ (Object),
     default: () => ({}),
     validator: namesAuthFields
-  }
+  },
+  // "hidden" draws the card's title visually hidden, for a screen that already names the mode (such as the Sign in and
+  // Create account switch); it stays the page's h1.
+  titleVisibility: { type: String, default: "visible", validator: (value) => ["visible", "hidden"].includes(value) }
 });
 const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
+const titleHidden = computed(() => props.titleVisibility === "hidden");
 
 // Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
 const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });

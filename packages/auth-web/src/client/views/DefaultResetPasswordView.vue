@@ -10,9 +10,11 @@
       :rounded="isMobileViewport ? false : undefined"
     >
       <v-card-text class="reset-content" :class="{ 'reset-content--mobile': isMobileViewport }">
-        <div class="reset-header mb-5">
-          <h1 class="reset-title" :class="text.title">{{ t("jskit.auth.resetPassword.title") }}</h1>
-          <p v-if="status === 'ready'" class="on-surface-variant mt-2 mb-0" :class="text.body">
+        <!-- A hidden title is still the page's one h1, read by screen readers; the header keeps its space only for what
+             shows. -->
+        <div class="reset-header" :class="{ 'mb-5': !titleHidden || status === 'ready' }">
+          <h1 class="reset-title" :class="[text.title, { 'd-sr-only': titleHidden }]">{{ t("jskit.auth.resetPassword.title") }}</h1>
+          <p v-if="status === 'ready'" class="on-surface-variant mb-0" :class="[{ 'mt-2': !titleHidden }, text.body]">
             {{ t("jskit.auth.resetPassword.subtitle") }}
           </p>
         </div>
@@ -101,9 +103,13 @@ const props = defineProps({
     type: /** @type {import("vue").PropType<import("../types.js").AuthFieldIcons>} */ (Object),
     default: () => ({}),
     validator: namesAuthFields
-  }
+  },
+  // "hidden" draws the card's title visually hidden, for an app whose screen already says what it is for; it stays the
+  // page's h1.
+  titleVisibility: { type: String, default: "visible", validator: (value) => ["visible", "hidden"].includes(value) }
 });
 const icons = computed(() => resolveAuthFieldIcons(props.fieldIcons));
+const titleHidden = computed(() => props.titleVisibility === "hidden");
 
 // Under 600px (a phone) the card is the screen; wider, it is a card on the surface.
 const { mobile: isMobileViewport } = useDisplay({ mobileBreakpoint: 600 });
