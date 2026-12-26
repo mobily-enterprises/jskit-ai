@@ -236,3 +236,67 @@ test("signing out shows Material's progress line, not a spinner", async () => {
   assert.doesNotMatch(html, /<progress-circular>/u);
   assert.doesNotMatch(html, /<alert/u);
 });
+
+/** Each `h1` the view draws, as `{ classes, text }`. */
+function headings(html) {
+  return [...html.matchAll(/<h1 class="([^"]*)">([^<]*)<\/h1>/gu)].map(([, classes, text]) => ({ classes: classes.split(" "), text }));
+}
+
+/** The classes of the element with `className`. */
+function classesOf(html, className) {
+  const found = html.match(new RegExp(`class="([^"]*\\b${className}\\b[^"]*)"`, "u"));
+  return found ? found[1].split(" ") : null;
+}
+
+test("the sign-in title shows by default; titleVisibility hidden keeps it the page's one h1, read but not seen", async () => {
+  const DefaultLoginView = await importView("DefaultLoginView");
+  const titled = { ...SIGN_IN, authTitle: "jskit.auth.login.title.signIn", authSubtitle: "" };
+
+  const shown = await render(DefaultLoginView, titled);
+  assert.deepEqual(headings(shown).map(({ text }) => text), ["jskit.auth.login.title.signIn"]);
+  assert.ok(!headings(shown)[0].classes.includes("d-sr-only"), "visible by default");
+  assert.ok(classesOf(shown, "auth-header").includes("mb-5"));
+
+  const hidden = await render(DefaultLoginView, titled, { titleVisibility: "hidden" });
+  assert.deepEqual(headings(hidden).map(({ text }) => text), ["jskit.auth.login.title.signIn"]);
+  assert.ok(headings(hidden)[0].classes.includes("d-sr-only"), "visually hidden");
+  // Nothing visible is left in the header, so it leaves no gap above the switch.
+  assert.ok(!classesOf(hidden, "auth-header").includes("mb-5"));
+
+  // A subtitle still shows, spaced from the form as before.
+  const withSubtitle = await render(DefaultLoginView, { ...titled, authSubtitle: "the one sentence" }, { titleVisibility: "hidden" });
+  assert.ok(headings(withSubtitle)[0].classes.includes("d-sr-only"));
+  assert.ok(classesOf(withSubtitle, "auth-header").includes("mb-5"));
+  assert.match(withSubtitle, /the one sentence/u);
+
+  assert.equal(DefaultLoginView.props.titleVisibility.default, "visible");
+  assert.equal(DefaultLoginView.props.titleVisibility.validator("hidden"), true);
+  assert.equal(DefaultLoginView.props.titleVisibility.validator("none"), false);
+});
+
+test("the reset view's title shows by default; titleVisibility hidden keeps it the page's one h1, read but not seen", async () => {
+  const DefaultResetPasswordView = await importView("DefaultResetPasswordView");
+  const ready = { status: "ready", password: "", confirmPassword: "" };
+  const done = { status: "done", password: "", confirmPassword: "" };
+
+  const shown = await render(DefaultResetPasswordView, ready);
+  assert.deepEqual(headings(shown).map(({ text }) => text), ["jskit.auth.resetPassword.title"]);
+  assert.ok(!headings(shown)[0].classes.includes("d-sr-only"), "visible by default");
+  assert.ok(classesOf(shown, "reset-header").includes("mb-5"));
+
+  const hidden = await render(DefaultResetPasswordView, ready, { titleVisibility: "hidden" });
+  assert.deepEqual(headings(hidden).map(({ text }) => text), ["jskit.auth.resetPassword.title"]);
+  assert.ok(headings(hidden)[0].classes.includes("d-sr-only"), "visually hidden");
+  // The subtitle is the header's first visible line: no space above it for the title, and still spaced from the form.
+  assert.match(hidden, /<p class="on-surface-variant mb-0 text-body-medium">\s*jskit\.auth\.resetPassword\.subtitle/u);
+  assert.ok(classesOf(hidden, "reset-header").includes("mb-5"));
+
+  // Without the subtitle nothing visible is left in the header, so it leaves no gap.
+  const hiddenDone = await render(DefaultResetPasswordView, done, { titleVisibility: "hidden" });
+  assert.equal(headings(hiddenDone).length, 1);
+  assert.ok(!classesOf(hiddenDone, "reset-header").includes("mb-5"));
+
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.default, "visible");
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.validator("visible"), true);
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.validator(true), false);
+});
