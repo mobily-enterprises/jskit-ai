@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `CrudListScreen` takes a `#record-avatar` slot (slot props `record`, `records`, `index` and `row`, as `table-row`'s): what it renders leads the record's title on its card and fills a leading cell of its table row, under an empty header cell, so cards and table show the same avatar from one slot. The table cell right after it, the record's name, wraps instead of ending in an ellipsis, as the card's title already does. A list without the slot renders as before. Before, an avatar could go only in an app's own `table-row` cells and had no place on the cards.
 - An integer form field sends a typed fraction unchanged (`2.9` stays `2.9`), so the operation's input schema refuses it with a field error. `buildCrudFormPayload` truncated it (`2.9` saved as `2`) with no message.
 - A save whose record was written but whose `onSaveSuccess` failed (a cache refresh or navigation after it) now says "Saved, but what follows the save did not finish. Reload to see the latest." as a warning (`jskit.http.feedback.savedFollowUpFailed`). It showed "Unable to save.", so on a create form the person saved again and made a second record. A refused save still shows the save error.
 - A form lookup whose relation names no `valueKey` keys its options by `id`, as list labels, parent titles and filter lookups already did. It had no options at all.

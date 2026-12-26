@@ -85,6 +85,85 @@ test("every CRUD list create action retains its configured label and destination
   }
 });
 
+test("a CRUD list's record-avatar slot leads the same record's card and table row, and its name stays whole", async () => {
+  const componentUrl = new URL("../src/client/components/CrudListScreen.vue", import.meta.url).href;
+  const hooks = registerHooks({
+    load(url, context, nextLoad) {
+      if (!url.endsWith(".vue")) return nextLoad(url, context);
+      if (url !== componentUrl) {
+        return { format: "module", shortCircuit: true, source: "export default { render: () => null };" };
+      }
+      const { descriptor } = parse(readFileSync(new URL(url), "utf8"));
+      return {
+        format: "module", shortCircuit: true,
+        source: compileScript(descriptor, { id: "crud-list-record-avatar", inlineTemplate: true }).content
+      };
+    }
+  });
+  let CrudListScreen;
+  try {
+    ({ default: CrudListScreen } = await import(componentUrl));
+  } finally {
+    hooks.deregister();
+  }
+
+  const name = "Octavia Estelle Butler, author of Kindred and the Parable novels";
+  async function render(withAvatar) {
+    const screen = {
+      records: {},
+      bulkActions: { hasActions: false },
+      rowActions: { hasActions: false, hasVisibleActionsFor: () => false },
+      displayRows: [{ key: "1", recordKey: "1", index: 0, record: { name } }],
+      selectableRows: [],
+      resolveRecordTitle: (record) => record.name
+    };
+    const slots = {
+      "table-header": () => [h("th", "Name")],
+      "table-row": ({ record }) => [h("td", { class: "test-name-cell" }, record.name)],
+      ...(withAvatar ? { "record-avatar": ({ record }) => h("span", { class: "test-avatar" }, record.name[0]) } : {})
+    };
+    const app = createSSRApp({ render: () => h(CrudListScreen, { screen }, slots) });
+    const router = createRouter({
+      history: createMemoryHistory(), routes: [{ path: "/people", component: { render: () => null } }]
+    });
+    await router.push("/people");
+    app.use(router);
+    for (const component of ["VBtn", "VCard", "VTable", "VTextField", "VSkeletonLoader", "VCheckboxBtn", "VIcon", "VTooltip"]) {
+      app.component(component, defineComponent({ setup: (_props, { slots: inner }) => () => h("div", inner.default?.()) }));
+    }
+    // Without Vue's fragment and v-if comments, the markup reads as the browser lays it out.
+    const html = (await renderToString(app)).replace(/<!--[\s\S]*?-->/gu, "");
+    const tableStart = html.indexOf('class="crud-list-table"');
+    return { card: html.slice(html.indexOf('class="crud-list-cards"'), tableStart), table: html.slice(tableStart) };
+  }
+
+  const { card, table } = await render(true);
+  // The card: the avatar sits before the record's whole name, which is never given a truncating class.
+  assert.equal(card.match(/class="test-avatar"/gu)?.length, 1);
+  assert.match(card, /<div class="crud-list-card__avatar"><span class="test-avatar">O<\/span><\/div><div class="crud-list-card__heading">/u);
+  const cardTitle = card.match(/<div class="([^"]*crud-list-card__title[^"]*)">([^<]*)<\/div>/u);
+  assert.equal(cardTitle?.[2].trim(), name);
+  assert.doesNotMatch(cardTitle[1], /truncate|ellipsis/u);
+  // The table row: the same avatar in a leading cell, under an empty header cell, right before the name.
+  assert.match(table, /<th class="crud-list-table__avatar"><\/th><th>Name<\/th>/u);
+  assert.equal(table.match(/class="test-avatar"/gu)?.length, 1);
+  assert.match(
+    table,
+    new RegExp(`<td class="crud-list-table__avatar"><span class="test-avatar">O</span></td><td class="test-name-cell">${name}</td>`, "u")
+  );
+  // The cell beside the avatar, the record's name, wraps instead of ending in an ellipsis.
+  const listSource = await readComponent("CrudListScreen.vue");
+  assert.match(
+    listSource,
+    /\.crud-list-table :deep\(\.crud-list-table__avatar \+ td\)\s*\{[^}]*white-space: normal;[^}]*\}/u
+  );
+
+  const plain = await render(false);
+  assert.doesNotMatch(plain.card + plain.table, /avatar/u);
+  assert.match(plain.table, /<tr><th>Name<\/th><\/tr>/u);
+  assert.match(plain.card, /<div class="crud-list-card__header"><div class="crud-list-card__heading">/u);
+});
+
 test("a CRUD view whose record is not found or forbidden tells the shell, and no other failure does", async () => {
   const componentUrl = new URL("../src/client/components/CrudViewScreen.vue", import.meta.url).href;
   const navigationStub = "export function useShellNavigation() { return { pageUnavailable: () => globalThis.__crudViewUnavailable.push(true) }; }";

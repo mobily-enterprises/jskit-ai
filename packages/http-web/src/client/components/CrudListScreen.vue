@@ -245,6 +245,9 @@ function setSelectableRowsSelected(selected = true) {
                 class="crud-list-card__control"
                 @update:model-value="setBulkRowSelected(row, $event)"
               />
+              <div v-if="$slots['record-avatar']" class="crud-list-card__avatar">
+                <slot name="record-avatar" :record="row.record" :records="records" :index="row.index" :row="row" />
+              </div>
               <div class="crud-list-card__heading">
                 <RouterLink
                   v-if="resolveOpenLocation(row)"
@@ -294,6 +297,7 @@ function setSelectableRowsSelected(selected = true) {
                     @update:model-value="setSelectableRowsSelected($event)"
                   />
                 </th>
+                <th v-if="$slots['record-avatar']" class="crud-list-table__avatar" />
                 <slot name="table-header" />
                 <th
                   v-if="trailingActionCount > 0"
@@ -316,6 +320,9 @@ function setSelectableRowsSelected(selected = true) {
                     :aria-label="t('jskit.http.crud.list.selectRecord', { title: resolveListRecordTitle(row.record) })"
                     @update:model-value="setBulkRowSelected(row, $event)"
                   />
+                </td>
+                <td v-if="$slots['record-avatar']" class="crud-list-table__avatar">
+                  <slot name="record-avatar" :record="row.record" :records="records" :index="row.index" :row="row" />
                 </td>
                 <slot
                   name="table-row"
@@ -433,9 +440,18 @@ function setSelectableRowsSelected(selected = true) {
   gap: 12px;
 }
 
+/* A record's avatar (the record-avatar slot) leads its title, which wraps beside it rather than being cut. */
+.crud-list-card__avatar {
+  flex: 0 0 auto;
+}
+
 .crud-list-card__heading {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+.crud-list-card__avatar + .crud-list-card__heading {
+  align-self: center;
 }
 
 .crud-list-card__control {
@@ -505,6 +521,17 @@ function setSelectableRowsSelected(selected = true) {
 
 .crud-list-table__select {
   width: 56px;
+}
+
+/* The avatar's cell leads the row and its name cell follows it, 16px on, like one cell; the name wraps, never cut. */
+.crud-list-table .crud-list-table__avatar {
+  padding-inline-end: 0;
+  width: 56px;
+}
+
+.crud-list-table :deep(.crud-list-table__avatar + td) {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .crud-list-table .crud-list-table__actions {
