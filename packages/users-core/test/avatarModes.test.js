@@ -15,6 +15,7 @@ import { registerApiErrorHandler } from "../../kernel/server/http/errorHandling.
 import { UsersExtensionsProvider } from "../src/server/UsersExtensionsProvider.js";
 import { UsersFeature } from "../src/server/UsersFeature.js";
 import { UsersIdentityProvider } from "../src/server/UsersIdentityProvider.js";
+import { resolveAvatarPolicy } from "../src/shared/avatarPolicy.js";
 
 const AVATAR_ACTIONS = ["settings.profile.avatar.delete", "settings.profile.avatar.upload"];
 const AVATAR_ROUTES = ["DELETE /api/settings/profile/avatar", "GET /api/settings/profile/avatar", "POST /api/settings/profile/avatar"];
@@ -100,7 +101,7 @@ test("without users.avatars, profile pictures are uploaded and shown before Grav
   assert.equal(avatar.mode, "upload");
   assert.equal(avatar.uploadedUrl, "/api/settings/profile/avatar?v=1");
   assert.equal(avatar.effectiveUrl, avatar.uploadedUrl);
-  assert.match(avatar.gravatarUrl, /^https:\/\/www\.gravatar\.com\/avatar\/[0-9a-f]{64}\?d=mp&s=64$/u);
+  assert.match(avatar.gravatarUrl, /^https:\/\/www\.gravatar\.com\/avatar\/[0-9a-f]{64}\?d=404&s=64$/u);
   assert.equal(avatar.hasUploadedAvatar, true);
 });
 
@@ -123,11 +124,41 @@ test(`users.avatars "gravatar" shows Gravatar even where a picture was uploaded 
 
   const avatar = await readAvatar(app);
   assert.equal(avatar.mode, "gravatar");
-  assert.match(avatar.gravatarUrl, /^https:\/\/www\.gravatar\.com\/avatar\/[0-9a-f]{64}\?d=mp&s=64$/u);
+  assert.match(avatar.gravatarUrl, /^https:\/\/www\.gravatar\.com\/avatar\/[0-9a-f]{64}\?d=404&s=64$/u);
   assert.equal(avatar.effectiveUrl, avatar.gravatarUrl);
   assert.equal(avatar.uploadedUrl, null);
   assert.equal(avatar.hasUploadedAvatar, false);
   assert.equal(avatar.version, null);
+});
+
+test(`users.avatars "upload-only" keeps the profile picture upload and never names Gravatar`, async (t) => {
+  assert.deepEqual(resolveAvatarPolicy({ users: { avatars: "upload-only" } }), { mode: "upload-only", uploads: true, gravatar: false });
+  const { app, routes, actionIds } = await usersApp(t, { users: { avatars: "upload-only" } });
+
+  assert.deepEqual(AVATAR_ROUTES.filter((route) => routes.includes(route)), AVATAR_ROUTES);
+  assert.deepEqual(AVATAR_ACTIONS.filter((id) => actionIds.includes(id)), AVATAR_ACTIONS);
+  const response = await app.inject({ method: "GET", url: "/api/settings" });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(response.body.includes("gravatar.com"), false, response.body);
+  assert.deepEqual(response.json().data.attributes.profile.avatar, {
+    mode: "upload-only",
+    uploadedUrl: "/api/settings/profile/avatar?v=1",
+    gravatarUrl: null,
+    effectiveUrl: "/api/settings/profile/avatar?v=1",
+    hasUploadedAvatar: true,
+    size: 64,
+    version: "1"
+  });
+
+  // Once the picture is removed there is nothing to show: no Gravatar takes its place, and the screens show initials.
+  const removed = await app.inject({ method: "DELETE", url: "/api/settings/profile/avatar" });
+  assert.equal(removed.statusCode, 200, removed.body);
+  assert.equal(removed.body.includes("gravatar.com"), false, removed.body);
+  const avatar = await readAvatar(app);
+  assert.equal(avatar.uploadedUrl, null);
+  assert.equal(avatar.gravatarUrl, null);
+  assert.equal(avatar.effectiveUrl, null);
+  assert.equal(avatar.hasUploadedAvatar, false);
 });
 
 test(`users.avatars "none" names no picture and no Gravatar: the screens show initials`, async (t) => {
@@ -151,6 +182,6 @@ test(`users.avatars "none" names no picture and no Gravatar: the screens show in
 test("an unknown users.avatars refuses to start, naming the values it takes", async (t) => {
   await assert.rejects(
     usersApp(t, { users: { avatars: "gravatars" } }),
-    { message: 'config.users.avatars must be "upload", "gravatar" or "none". Received: "gravatars".' }
+    { message: 'config.users.avatars must be "upload", "upload-only", "gravatar" or "none". Received: "gravatars".' }
   );
 });
