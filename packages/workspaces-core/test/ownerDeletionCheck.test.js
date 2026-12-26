@@ -45,7 +45,8 @@ test("an owner whose workspace has other members can't delete their account; one
   await team(ada);
   await deleting(ada);
   const shared = await team(ada, [grace]);
-  await assert.rejects(deleting(ada), { status: 409, code: "workspaces.owner.deletionRefused" });
+  // The refusal names the shared workspace in its params, so an app's own words for it can say which one.
+  await assert.rejects(deleting(ada), { status: 409, code: "workspaces.owner.deletionRefused", params: { workspace: shared.name } });
   await deleting(grace);
 
   // Once the other member is gone, or the workspace has another owner, the owner may go.
