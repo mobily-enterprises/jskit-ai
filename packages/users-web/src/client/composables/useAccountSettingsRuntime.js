@@ -117,8 +117,9 @@ function useAccountSettingsRuntime() {
     securityAlerts: ACCOUNT_SETTINGS_DEFAULTS.notifications.securityAlerts
   });
 
-  // The account's avatar as the settings give it. `mode` is the app's users.avatars: only "upload" lets the person
-  // upload and remove a picture; with no picture and no Gravatar (`effectiveUrl` empty) the screens show initials.
+  // The account's avatar as the settings give it. `mode` is the app's users.avatars: only "upload" and "upload-only"
+  // let the person upload and remove a picture; with no picture and no Gravatar (`effectiveUrl` empty), or a picture
+  // that fails to load, the screens show initials.
   const profileAvatar = reactive({
     mode: "upload",
     uploadedUrl: null,

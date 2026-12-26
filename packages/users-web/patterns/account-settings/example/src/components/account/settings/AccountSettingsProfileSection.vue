@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import EditConflictNotice from "@jskit-ai/http-web/client/components/EditConflictNotice";
 import ShellPageAction from "@jskit-ai/shell-web/client/components/ShellPageAction";
 import ShellPageActions from "@jskit-ai/shell-web/client/components/ShellPageActions";
@@ -14,6 +14,17 @@ const props = defineProps({
 });
 
 const profile = props.runtime.profile;
+
+// The app's users.avatars lets people upload a picture in "upload" and "upload-only" modes.
+const uploadsAvatar = computed(() => ["upload", "upload-only"].includes(profile.avatar.mode));
+// A picture that fails to load (a Gravatar address answers 404 for an address without one) leaves the initials in
+// its place; another address tries again.
+const failedAvatarUrl = ref("");
+const shownAvatarUrl = computed(() => (profile.avatar.effectiveUrl === failedAvatarUrl.value ? "" : profile.avatar.effectiveUrl));
+
+function onAvatarError() {
+  failedAvatarUrl.value = profile.avatar.effectiveUrl;
+}
 
 // An edit form, as the guide's forms are: the app bar's Up arrow is its close (X), Cancel, which leaves for the list;
 // the settings ask first when the form has unsaved edits.
@@ -46,14 +57,15 @@ const conflictItems = computed(() =>
       </ShellPageActions>
       <v-form id="account-settings-profile-form" @submit.prevent="profile.submit" novalidate>
         <!-- The avatar in a container colour, at the size the person chose, with its actions beside it when the app's
-             users.avatars lets people upload a picture; without a picture or Gravatar it shows the initials. -->
+             users.avatars lets people upload a picture; without a picture or Gravatar, or when the picture fails to
+             load, it shows the initials. -->
         <div class="d-flex flex-wrap align-center ga-4 mb-6">
           <v-avatar :size="profile.avatar.size" color="primary-container" rounded="circle">
-            <v-img v-if="profile.avatar.effectiveUrl" alt="" :src="profile.avatar.effectiveUrl" cover />
+            <v-img v-if="shownAvatarUrl" alt="" :src="shownAvatarUrl" cover @error="onAvatarError" />
             <span v-else class="text-title-large">{{ profile.initials.value }}</span>
           </v-avatar>
 
-          <div v-if="profile.avatar.mode === 'upload'">
+          <div v-if="uploadsAvatar">
             <div class="d-flex flex-wrap ga-2">
               <v-btn
                 variant="flat"

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Behaviour change:** the account control (`AuthProfileWidget`) shows the person's initials when the avatar's picture (the shell context's `user.avatarUrl`) fails to load, and its compact name then begins with them, as without a picture. Before, it showed a broken image or, for users-core's Gravatar address, which now asks for `d=404`, the grey silhouette of a person without a Gravatar.
+
 - The `auth/own-design-sign-in` pattern's sign-in view, which apps copy, offers "Remember me on this device" with its hint wherever a sign-in or registration is offered (Create account and a provider-only sign-in included), gives the remembered account's card "Forget" (`forgetRememberedAccount`), and asks for the emailed confirmation code with a text keyboard in capitals (`inputmode="text"`, `autocapitalize="characters"`): before, Create account had no box, the card only hid the account for a visit, and a phone showed a numeric keypad that cannot type the code's letters. The pattern ships its own `src/components/AppBrand.vue` on the app's tokens; `auth/auth-surface`'s, which it used, is drawn with Vuetify theme variables that an app without Vuetify does not have, so its mark had no tile. An app that copied the pattern copies these three changes.
 
 - `jskit.metadata.server.routes` lists every route the feature registers (35, from 20), so the catalog shows the registration confirmation, app session, connection, frame, dev login-as and Sign in with Apple routes too.
