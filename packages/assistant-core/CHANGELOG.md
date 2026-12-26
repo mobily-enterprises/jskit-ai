@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Fix.** A Claude run whose events arrive faster than the host stores them (an `onEvent` of `createClaudeJsonClient` that falls behind, as on a busy host with many helpers) now holds Claude back instead of ending: once more than twice `CLAUDE_JSON_MAX_FRAME_BYTES` of events wait, the client reads no further until they drain, so Claude's writes wait in the pipe, and every event is still delivered once, in order. While a control request of the host's (an interrupt, for example) waits for its reply, the client reads on past the waiting events, so that reply is never stuck behind them. Before, the run ended with "Claude event processing exceeded its queue limit."
+
 - **Fix.** An API reply whose only step ends in a provider stream error (for example an OpenAI-compatible stream that ends without a finish reason) now fails the turn with that error, as a reply with nothing done yet always should, instead of ending complete with the engine's account of where it stopped. A step that ended in an error no longer counts as a completed step.
 
 - **Fix.** An OpenCode directory inventory (`client.listConversationsForDirectory`, the set of native conversations an OpenCode history retirement retires) reads every page of `/experimental/session`, 1,000 sessions at a time, following `x-next-cursor`, instead of one read refused past 1,000 sessions. A session sharing the last row's update time is not skipped. More than 10,000 sessions for one directory is refused with an error naming that bound.
