@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { Readable, Duplex, PassThrough } from "node:stream";
 import { test } from "node:test";
-import { createClaudeJsonClient, readClaudeJsonFrames } from "../src/server/conversation/claudeClient.js";
+import { CLAUDE_JSON_MAX_FRAME_BYTES, createClaudeJsonClient, readClaudeJsonFrames } from "../src/server/conversation/claudeClient.js";
 
 async function frames(chunks, options) {
   const result = [];
@@ -177,6 +177,79 @@ test("Claude's interrupt is the plain control and reports its receipt between th
     assert.deepEqual(observed, [1, 2]);
   } finally {
     client.close();
+  }
+});
+
+// Three frames just over a third of the frame limit each: more event bytes than the queue holds (twice that limit).
+const burstText = "x".repeat(Math.ceil((2 * CLAUDE_JSON_MAX_FRAME_BYTES) / 3));
+function pushEventBurst(stream) {
+  for (const number of [1, 2, 3]) stream.push(`${JSON.stringify({ type: "event", number, text: burstText })}\n`);
+}
+
+// A slow store holds Claude back instead of ending the run: the reader stops at the queue limit and reads on as it drains.
+test("Claude events beyond the queue limit wait for a slow consumer, in order and none lost", async () => {
+  const release = Promise.withResolvers();
+  const burstRead = Promise.withResolvers();
+  const read = [];
+  const observed = [];
+  const failures = [];
+  const stream = fakeStream(() => {});
+  const client = createClaudeJsonClient({
+    stream,
+    onFrameRead: frame => { read.push(frame.number); if (read.length === 3) burstRead.resolve(); },
+    onEvent: async frame => { await release.promise; observed.push(frame.number); },
+    onFailure: error => failures.push(error)
+  });
+  try {
+    pushEventBurst(stream);
+    stream.push('{"type":"event","number":4}\n');
+    await burstRead.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(read, [1, 2, 3], "The frame after the full queue waits unread");
+    release.resolve();
+    stream.push(null);
+    await client.completion;
+    assert.deepEqual(observed, [1, 2, 3, 4]);
+    assert.deepEqual(failures.map(error => error.code), ["assistant_claude_observation_lost"], "Only the stream's end fails it");
+  } finally {
+    release.resolve();
+    client.close();
+  }
+});
+
+// A reply to our own control can sit behind waiting events, so the reader reads on while one is outstanding.
+test("Claude control replies are read past a full event queue and incoming controls are answered after their events", async () => {
+  const release = Promise.withResolvers();
+  const burstRead = Promise.withResolvers();
+  const answered = Promise.withResolvers();
+  const read = [];
+  const observed = [];
+  let observedAtTool;
+  const stream = fakeStream((frame, socket) => {
+    if (frame.type === "control_response") answered.resolve(frame.response);
+    if (frame.type === "control_request") socket.push(`{"type":"event","number":4}\n${JSON.stringify({ type: "control_response",
+      response: { subtype: "success", request_id: frame.request_id, response: { still_queued: [] } } })}\n` +
+      '{"type":"control_request","request_id":"tool","request":{"subtype":"mcp_message"}}\n');
+  });
+  const client = createClaudeJsonClient({
+    stream,
+    onFrameRead: frame => { read.push(frame.number); if (read.length === 3) burstRead.resolve(); },
+    onEvent: async frame => { await release.promise; observed.push(frame.number); },
+    onControlRequest: async () => { observedAtTool = [...observed]; return { done: true }; }
+  });
+  try {
+    pushEventBurst(stream);
+    await burstRead.promise;
+    assert.deepEqual(await client.interrupt({ timeoutMs: 5_000 }), { still_queued: [] });
+    assert.deepEqual(read, [1, 2, 3, 4], "The event before the reply is read and kept in order");
+    assert.deepEqual(observed, []);
+    release.resolve();
+    assert.deepEqual(await answered.promise, { subtype: "success", request_id: "tool", response: { done: true } });
+    assert.deepEqual(observedAtTool, [1, 2, 3, 4], "Claude's control is admitted after the events before it");
+  } finally {
+    release.resolve();
+    client.close();
+    await client.completion;
   }
 });
 
