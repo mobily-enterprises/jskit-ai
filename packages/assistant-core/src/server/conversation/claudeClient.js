@@ -106,9 +106,17 @@ function createClaudeJsonClient({
   let events = Promise.resolve();
   let queuedEventBytes = 0;
   let queuedControlBytes = 0;
+  let wakeReader = null;
+
+  /** Lets a reader held back by waiting events check again whether it may read on. */
+  function wake() {
+    wakeReader?.();
+    wakeReader = null;
+  }
 
   function fail(error) {
     failure ||= error;
+    wake();
     for (const pending of requests.values()) pending.reject(failure);
     requests.clear();
     for (const pending of incoming.values()) pending.controller.abort(failure);
@@ -156,6 +164,7 @@ function createClaudeJsonClient({
       }, options.timeoutMs ?? timeoutMs);
       requests.set(requestId, { resolve, reject, received: () => progress("response_received"), respond: onResponse });
     });
+    wake(); // Its reply may be in the pipe behind events that wait.
     // Install both observers before a write can fail or an immediate reply arrives.
     try {
       progress("requested");
@@ -226,19 +235,25 @@ function createClaudeJsonClient({
           catch { /* Noticing a frame never changes the stream; onEvent still processes it. */ }
           const bytes = Buffer.byteLength(JSON.stringify(frame));
           queuedEventBytes += bytes;
-          if (queuedEventBytes > 2 * CLAUDE_JSON_MAX_FRAME_BYTES) {
-            throw claudeProtocolError("Claude event processing exceeded its queue limit.");
-          }
           // Persist events in order without blocking control replies behind
-          // disk writes or realtime subscribers. Bound the queued payload too.
+          // disk writes or realtime subscribers.
           events = events.then(async () => {
             try {
               if (!closed && !failure) await onEvent(frame);
             } finally {
               queuedEventBytes -= bytes;
+              if (queuedEventBytes <= 2 * CLAUDE_JSON_MAX_FRAME_BYTES) wake();
             }
           });
           void events.catch(fail);
+          // Bound the queued payload by reading no further until it drains: the
+          // rest stays in the pipe, which holds Claude's writes back, instead of
+          // ending the run. While a request of ours waits, read on, since its
+          // reply can be behind those events; its timeout bounds that read-ahead.
+          // Claude's own controls wait for the events before them anyway.
+          while (queuedEventBytes > 2 * CLAUDE_JSON_MAX_FRAME_BYTES && !requests.size && !failure && !closed) {
+            await new Promise(resolve => { wakeReader = resolve; });
+          }
         }
       }
       await events;
