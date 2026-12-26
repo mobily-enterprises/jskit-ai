@@ -60,6 +60,8 @@ Exports
 ### `src/client/components/AccountSettingsHeader.vue`
 Exports
 - None
+Local functions
+- `onAvatarError()`
 
 ### `src/client/components/AccountSettingsList.vue`
 Exports
@@ -73,6 +75,7 @@ Exports
 Exports
 - None
 Local functions
+- `onAvatarError()`
 - `onSubmitProfile()`
 - `onAvatarReplace()`
 - `onAvatarRemove()`
@@ -249,6 +252,8 @@ Exports
 ### `patterns/account-settings/example/src/components/account/settings/AccountSettingsProfileSection.vue`
 Exports
 - None
+Local functions
+- `onAvatarError()`
 
 ### `patterns/account-settings/example/src/components/account/settings/AccountSettingsSignInMethodsSection.vue`
 Exports

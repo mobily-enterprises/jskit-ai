@@ -920,12 +920,12 @@ Local functions
 
 ### `server/http/lib/routeRateLimits.js`
 Exports
+- `buildRateLimitedError(_request, { ttl })`
 - `normalizeRouteRateLimit(value, routeLabel, subject = `Route ${routeLabel} rateLimit`)`
 - `rateLimitRouteConfig(rateLimit)`
 - `registerRouteRateLimiter(fastify, routes, { rateLimits, sharedAddress })`
 Local functions
 - `toTimeWindowMs(timeWindow)`
-- `buildRateLimitedError(_request, { ttl })`
 - `countsNone()`
 - `buildRateLimitStore(rateLimits)`
 

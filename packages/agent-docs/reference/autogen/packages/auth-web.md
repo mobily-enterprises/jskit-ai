@@ -397,6 +397,8 @@ Local functions
 ### `src/client/views/AuthProfileWidget.vue`
 Exports
 - None
+Local functions
+- `onAvatarError()`
 
 ### `src/client/views/AuthScreen.vue`
 Exports

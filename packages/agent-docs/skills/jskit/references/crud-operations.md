@@ -219,6 +219,18 @@ When the same create action appears in more than one visible location, choose
 one visible action deliberately; do not relax the expected label to accept an
 unrelated fallback.
 
+A record's avatar (a picture, or initials or an icon when there is none) comes
+from one `#record-avatar` slot on `CrudListScreen`, with the same slot props as
+`table-row` (`record`, `records`, `index`, `row`). The screen places it before
+the title on each card and in a cell of its own that leads each table row, so
+both layouts show the same avatar from one place. The table cell after the
+avatar is taken to be the record's name, so put the name column first in
+`table-header` and `table-row`; that cell wraps a long name, where the table's
+other cells end in an ellipsis. A 40px `v-avatar` in a container colour fits
+both, for example
+`<v-avatar color="primary-container" :image="record.photoUrl || undefined" :text="record.initials" />`.
+Without the slot, the list renders as before.
+
 ## Browser tests verify validation and persistence
 
 Exercise rejected and accepted input through the same form. Check the rendered

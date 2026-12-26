@@ -54,12 +54,13 @@ config.users = {
 | `users.avatars` | Upload a picture | Gravatar | The avatar shows |
 | --- | --- | --- | --- |
 | `"upload"` (the default) | yes | yes | the uploaded picture, else the Gravatar |
+| `"upload-only"` | yes | no | the uploaded picture, else the person's initials |
 | `"gravatar"` | no | yes | the Gravatar |
 | `"none"` | no | no | the person's initials |
 
 `users-core` reads it once, when the server starts (`runtime.config`, which
 holds `config/public.js` and `config/server.js` together); any other value
-refuses to start, naming the three it takes. The screens never read the
+refuses to start, naming the four it takes. The screens never read the
 config: each settings and bootstrap answer carries it, as
 `profile.avatar.mode`.
 
@@ -70,12 +71,19 @@ config: each settings and bootstrap answer carries it, as
   names no uploaded picture (`uploadedUrl` and `version` are null,
   `hasUploadedAvatar` is false). A picture uploaded before stays in storage,
   untouched.
-- With `"none"`, `gravatarUrl` and `effectiveUrl` are null: no answer names
-  Gravatar or carries the hash of an email address, and the avatars show the
-  person's initials.
+- With `"upload-only"` or `"none"`, `gravatarUrl` is null: no answer names
+  Gravatar or carries the hash of an email address. With `"none"`, and with
+  `"upload-only"` until the person uploads a picture, `effectiveUrl` is null
+  and the avatars show the person's initials. Choose `"upload-only"` to keep
+  uploads while the app's pages never contact `gravatar.com`.
+- The Gravatar address asks for `d=404`: for an email address with no
+  Gravatar, Gravatar answers 404 rather than a stock picture. The account
+  control (`AuthProfileWidget`), the account settings' header and profile
+  section and `ProfileClientElement` show the person's initials when the
+  picture fails to load.
 - The account settings' profile section and `ProfileClientElement` show
   replacing and removing the picture only when `profile.avatar.mode` is
-  `"upload"`.
+  `"upload"` or `"upload-only"`.
 
 ## User administration
 
@@ -183,8 +191,21 @@ first, while one-person workspaces go with the account), and nothing is removed.
 were registered, and JSKIT's packages register before the application, so an application check that must run before
 every package's (to refuse in its own words, say) listens to `account.deletion-precheck` instead, which `users-core`
 publishes first with the same `{ userId, email }`. A refusal's text comes from its code's message key, so an app
-rewords `workspaces-core`'s refusal by defining `jskit.workspaces.owner.deletionRefused` in its own `en` messages
-([Translating a JSKIT app](/guide/framework/translation)). Then it publishes `account.deleting` (`{ userId, email }`), so every
+rewords `workspaces-core`'s refusal by defining `jskit.workspaces.owner.deletionRefused` in the `en` messages of the
+vue-i18n instance it gives the client bootstrap
+([Translating a JSKIT app](/guide/framework/translation#pass-the-app-s-vue-i18n-instance)); without that instance the
+person reads JSKIT's English. The refusal's `params` carry `workspace`, the name of one workspace the person owns that
+other people are in, so the app's words can name it; JSKIT's own English does not use it. The section's snackbar and
+`onRefused`'s `message` both show the app's words.
+
+```js
+// src/locales/en.json, given to createI18n as messages.en.
+{ "jskit": { "workspaces": { "owner": {
+  "deletionRefused": "You run {workspace}, which other people use. Give it to someone else before you go."
+} } } }
+```
+
+Then it publishes `account.deleting` (`{ userId, email }`), so every
 package and the application delete their own records of that user (`push-core` forgets the user's devices and
 settings), and deletes the user's profile and settings; then the provider deletes the sign-in account with its
 sessions, app tokens, identities and second factor, and the session's cookies are cleared. A refused proof deletes

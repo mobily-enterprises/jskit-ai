@@ -977,7 +977,11 @@ for anything that reads or writes the domain.**
   Summaries are sentences.
 - A route that repetition can abuse (sign-in, codes, sending email) declares
   `rateLimit: { max, timeWindow }`, which the kernel enforces per client
-  address and refuses with 429, `kernel.http.rateLimited` and `Retry-After`.
+  address and refuses with 429, `kernel.http.rateLimited` and `Retry-After`,
+  the wait worded in seconds under a minute, in minutes under an hour and in
+  hours from an hour, rounded up (`params.count` in `params.unit`, with the
+  `messageCode` `kernel.http.rateLimitedMinutes` or
+  `kernel.http.rateLimitedHours`; `params.retryAfterSeconds` the seconds).
   A limit worth changing per application is read from its config, as
   `config.auth.rateLimits` is.
 - A route's `body` is validated by the kernel, on every method, DELETE

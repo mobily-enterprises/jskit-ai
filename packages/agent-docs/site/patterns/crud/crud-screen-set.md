@@ -210,6 +210,25 @@ relation's `labelKey`, and what `fields.serviceId.output.includeFields` names.
 </template>
 ```
 
+### A record's avatar in a list
+
+A list whose records have a picture, or initials or an icon when they have
+none, gives `CrudListScreen` one `#record-avatar` slot. It takes the same slot
+props as `table-row` (`record`, `records`, `index`, `row`), and the screen
+places what it renders before the record's title on its card and in a cell of
+its own that leads the table row, under an empty header cell, so the two
+layouts always show the same avatar. The table cell right after the avatar is
+the record's name: put the name column first in `table-header` and
+`table-row`. That cell wraps a long name instead of ending it in an ellipsis,
+as the card's title does. Without the slot, neither the cards nor the table
+change.
+
+```vue
+<template #record-avatar="{ record }">
+  <v-avatar color="primary-container" :image="record.photoUrl || undefined" :text="record.initials" />
+</template>
+```
+
 ## Verification
 
 - Mount each route with a representative resource response.
