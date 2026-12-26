@@ -300,3 +300,36 @@ test("the reset view's title shows by default; titleVisibility hidden keeps it t
   assert.equal(DefaultResetPasswordView.props.titleVisibility.validator("visible"), true);
   assert.equal(DefaultResetPasswordView.props.titleVisibility.validator(true), false);
 });
+
+test("titleVisibility hidden-with-switch hides the sign-in title only while the Sign in and Create account switch shows", async () => {
+  const DefaultLoginView = await importView("DefaultLoginView");
+  const DefaultResetPasswordView = await importView("DefaultResetPasswordView");
+  const props = { titleVisibility: "hidden-with-switch" };
+
+  // Sign in with registration on: the switch's selected segment names the mode, so the title is read but not seen.
+  const withSwitch = await render(DefaultLoginView, { ...SIGN_IN, authTitle: "jskit.auth.login.title.signIn" }, props);
+  assert.match(withSwitch, /data-testid="auth-mode-switch"/u);
+  assert.deepEqual(headings(withSwitch).map(({ text }) => text), ["jskit.auth.login.title.signIn"]);
+  assert.ok(headings(withSwitch)[0].classes.includes("d-sr-only"), "hidden while the switch shows");
+  assert.ok(!classesOf(withSwitch, "auth-header").includes("mb-5"));
+
+  // No switch (registration off, forgot password, a one-time code, confirm your email, a remembered account): the title shows.
+  const withoutSwitch = [
+    { ...SIGN_IN, canRegister: false },
+    FORGOT,
+    { isOtp: true, canUseOtp: true, canRegister: true },
+    waitingScreen("code"),
+    { ...SIGN_IN, showRememberedAccount: true }
+  ];
+  for (const state of withoutSwitch) {
+    const html = await render(DefaultLoginView, { authTitle: "the title", ...state }, props);
+    assert.doesNotMatch(html, /data-testid="auth-mode-switch"/u);
+    assert.equal(headings(html).length, 1);
+    assert.ok(!headings(html)[0].classes.includes("d-sr-only"), "visible without the switch");
+    assert.ok(classesOf(html, "auth-header").includes("mb-5"));
+  }
+
+  assert.equal(DefaultLoginView.props.titleVisibility.validator("hidden-with-switch"), true);
+  // The reset view has no switch, so it takes only visible and hidden.
+  assert.equal(DefaultResetPasswordView.props.titleVisibility.validator("hidden-with-switch"), false);
+});
