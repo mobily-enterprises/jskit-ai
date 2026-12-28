@@ -51,7 +51,7 @@
 
 ## Test files
 
-- Files of `application`, listed with `--list`: `npm` `run` `test:packages`
+- Files of `application` matching `packages/**/*.test.js` `tooling/**/*.test.js` `tooling/**/*.test.mjs`: `npm` `run` `test:packages` `--`
 - Lint of `application`: `npm` `exec` `--no` `--` `eslint` `--max-warnings=0`
 
 ## Test locations
