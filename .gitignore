@@ -29,3 +29,4 @@ packages/agent-docs/site/.vitepress/dist/
 
 # Python bytecode caches
 __pycache__/
+/.genesis/call-web.json
