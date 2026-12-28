@@ -5,7 +5,7 @@ import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { testConcurrency } from "./testing/budget.mjs";
-import { readTestTimeBounds } from "./testing/time-report.mjs";
+import { ADVISORY_TIMES, readTestTimeBounds } from "./testing/time-report.mjs";
 
 // An application's Playwright configuration: `defineConfig(browserTestConfig({ ... }))`. A local run builds the
 // production frontend once (cached by its sources) and starts one app server per Playwright worker, each on its own port
@@ -18,10 +18,11 @@ import { readTestTimeBounds } from "./testing/time-report.mjs";
 // {workers}) lists them in PLAYWRIGHT_WORKER_TARGETS: one Playwright worker per server, each with its own signed-in
 // state. Each test has a time budget in the app's test-time-bounds.json (testing/time-report.mjs): browser.testMs, 30 s
 // unless the file says otherwise, or its own measured exception in browser.tests. Playwright's configuration has no
-// per-test timeout, so the run's timeout is the largest budget, which stops a test that hangs (and bounds each
-// beforeAll and afterAll hook and worker fixture, which Playwright gives the run's timeout), and the reporter
-// (browser-test-times.mjs) fails by name, after it ends, each test that went past its own budget; the global teardown
-// (browser-test-teardown.mjs) says when a --reporter on the command line left that reporter out.
+// per-test timeout, so the run's timeout is ADVISORY_TIMES the largest budget, which stops a test that hangs (and bounds
+// each beforeAll and afterAll hook and worker fixture, which Playwright gives the run's timeout), and the reporter
+// (browser-test-times.mjs), after a test ends, warns about one past its own budget and fails by name one at
+// ADVISORY_TIMES it or more; the global teardown (browser-test-teardown.mjs) says when a --reporter on the command line
+// left that reporter out.
 
 const SERVERS = fileURLToPath(new URL("./browser-test-servers.mjs", import.meta.url));
 const SLOWEST_TESTS = fileURLToPath(new URL("./browser-test-times.mjs", import.meta.url));
@@ -365,10 +366,11 @@ function browserTestConfig({
     ...(memory ? { memory } : {})
   };
 
-  // The largest of the tests' budgets (test-time-bounds.json's browser.testMs, 30 s unless it says otherwise, and each
-  // measured exception) stops a test that hangs; the reporter holds each test to its own.
+  // ADVISORY_TIMES the largest of the tests' budgets (test-time-bounds.json's browser.testMs, 30 s unless it says
+  // otherwise, and each measured exception) stops a test that hangs, so a test past its budget by less than that runs to
+  // its end, and passes with a warning; the reporter holds each test to its own.
   const { browser } = readTestTimeBounds(ownCwd ?? callerDirectory() ?? cwd);
-  const hangStop = Math.max(browser.testMs, ...Object.values(browser.tests).flatMap((tests) => Object.values(tests)));
+  const hangStop = ADVISORY_TIMES * Math.max(browser.testMs, ...Object.values(browser.tests).flatMap((tests) => Object.values(tests)));
   return {
     testDir,
     workers,

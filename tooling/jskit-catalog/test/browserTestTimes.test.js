@@ -21,10 +21,11 @@ const MANAGED = "http://127.0.0.1:9";
 // Where each run leaves its tests' times, which the next run and `jskit test-bounds record` read.
 const TIMES_FILE = path.join("node_modules", ".cache", "jskit-browser-tests", "test-times.json");
 
-// An app whose browser tests each get 0.5 s, but two with measured exceptions: "for its measured work" 5 s, which its
-// 0.8 s of work keeps within, and "past its measured work" 0.8 s, which its 1.2 s does not. A third test takes 0.8 s with
-// no exception, a fourth ends in 0.05 s before an afterEach hook of 0.8 s, and a fifth takes 0.8 s before an afterAll
-// hook of 0.8 s. A third entry names a test since renamed. A managed run (PLAYWRIGHT_BASE_URL) starts no servers, and no
+// An app whose browser tests each get 0.3 s, but two with measured exceptions: "for its measured work" 5 s, which its
+// 0.8 s of work keeps within, and "past its measured work" 0.4 s, which its 1.3 s goes past by more than 3 times. A
+// third test takes 1 s with no exception, a fourth ends in 0.05 s before an afterEach hook of 0.8 s, and a fifth takes
+// 1 s before an afterAll hook of 0.8 s; each test past its budget is past 3 times it, so it fails the run. A third entry
+// names a test since renamed. A managed run (PLAYWRIGHT_BASE_URL) starts no servers, and no
 // test opens a page.
 const PROJECT = {
   "playwright.config.mjs": `import { browserTestConfig } from ${JSON.stringify(pathToFileURL(fileURLToPath(new URL("../scripts/browser-tests.mjs",
@@ -36,13 +37,13 @@ export default browserTestConfig({ testDir: "./tests/e2e" });
     `const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 test.describe("waits", () => {
   test("past its budget", async () => {
-    await wait(${800});
+    await wait(${1000});
   });
   test("for its measured work", async () => {
     await wait(${800});
   });
   test("past its measured work", async () => {
-    await wait(${1200});
+    await wait(${1300});
   });
 });
 `,
@@ -63,7 +64,7 @@ test.afterAll(async () => {
   await wait(${800});
 });
 test("works before a slow afterAll", async () => {
-  await wait(${800});
+  await wait(${1000});
 });
 `,
   [TIMEOUT_SPEC]: `import { test } from "@playwright/test";
@@ -71,11 +72,11 @@ if (process.env.SHOW_TIMEOUT) test("says its timeout", () => console.log(\`its t
 `,
   "test-time-bounds.json": {
     browser: {
-      testMs: 500,
+      testMs: 300,
       tests: {
         [SPEC]: {
           "waits › for its measured work": { ms: 5000, measuredMs: 800, reason: "a stand-in's work" },
-          "waits › past its measured work": { ms: 800, measuredMs: 400, reason: "a stand-in's work, once shorter" },
+          "waits › past its measured work": { ms: 400, measuredMs: 200, reason: "a stand-in's work, once shorter" },
           "waits › since renamed": { ms: 5000, measuredMs: 900, reason: "a stand-in's work" }
         }
       }
@@ -127,32 +128,33 @@ after(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-test("a browser test past its budget fails the run by name, saying its time, its budget and how to fix it or record a measured exception", () => {
+test("a browser test at 3 times its budget or more fails the run by name, saying its time, its budget and how to fix it or record a measured exception", () => {
   assert.equal(first.code, 1, first.output);
   assert.match(first.output, /\[test-time\] 3 test\(s\) went past their time budget:/u);
-  assert.match(first.output, /\[test-time\] {3}tests\/e2e\/waits\.spec\.mjs:4 › waits › past its budget took 0\.\d s, past its 0\.5 s budget \(browser\.testMs, else JSKIT's 30 s, in test-time-bounds\.json\)\. Find what makes it slow and fix it .*Only when its work truly needs longer, record its measured time: run it with --timeout=0, then npx jskit test-bounds record --browser --reason "<why its work needs it>"\./u);
-  assert.match(first.output, /\[test-time\] {3}tests\/e2e\/waits\.spec\.mjs:10 › waits › past its measured work took 1\.\d s, past its 0\.8 s budget \(its own entry in test-time-bounds\.json\)\./u);
+  assert.match(first.output, /\[test-time\] {3}tests\/e2e\/waits\.spec\.mjs:4 › waits › past its budget took 1\.\d s, past 3 times its 0\.3 s budget \(browser\.testMs, else JSKIT's 30 s, in test-time-bounds\.json\)\. Find what makes it slow and fix it .*Only when its work truly needs longer, record its measured time: run it with --timeout=0, then npx jskit test-bounds record --browser --reason "<why its work needs it>"\./u);
+  assert.match(first.output, /\[test-time\] {3}tests\/e2e\/waits\.spec\.mjs:10 › waits › past its measured work took 1\.\d s, past 3 times its 0\.4 s budget \(its own entry in test-time-bounds\.json\)\./u);
   // Said again as the run ends, after the list reporter's count.
   assert.match(first.output.trim().split("\n").at(-1), /^\[test-time\] 3 test\(s\) went past their time budget \(above\), so this run failed\.$/u);
 });
 
-test("a browser test with its own measured exception is held to it, and passes where the same work without one fails; the run's timeout, the largest budget, only stops a test that hangs", () => {
+test("a browser test with its own measured exception is held to it, and passes where the same work without one fails; the run's timeout, 3 times the largest budget, only stops a test that hangs", () => {
   assert.match(first.output, /✓ +\d+ tests\/e2e\/waits\.spec\.mjs:7:\d+ › waits › for its measured work/u);
   assert.doesNotMatch(first.output, /for its measured work took/u);
   assert.match(first.output, /past its budget took/u);
-  assert.equal(browserTestConfig({ cwd: root, environment: { PLAYWRIGHT_BASE_URL: MANAGED } }).timeout, 5000);
+  // 3 times the largest budget, 5 s: a test past its budget by less than 3 times it runs to its end, and passes.
+  assert.equal(browserTestConfig({ cwd: root, environment: { PLAYWRIGHT_BASE_URL: MANAGED } }).timeout, 15_000);
 });
 
 test("a browser test is held to the time its timeout covers: not its afterEach hooks, and its body even when an afterAll hook follows", () => {
-  assert.match(first.output, /\[test-time\] {3}0\.\d s \/ 0\.5 s {2}tests\/e2e\/teardown\.spec\.mjs:6 ends before its slow teardown\n/u);
+  assert.match(first.output, /\[test-time\] {3}0\.\d s \/ 0\.3 s {2}tests\/e2e\/teardown\.spec\.mjs:6 ends before its slow teardown\n/u);
   assert.doesNotMatch(first.output, /ends before its slow teardown took/u);
-  assert.match(first.output, /\[test-time\] {3}tests\/e2e\/after-all\.spec\.mjs:6 › works before a slow afterAll took 0\.[89] s, past its 0\.5 s budget/u);
+  assert.match(first.output, /\[test-time\] {3}tests\/e2e\/after-all\.spec\.mjs:6 › works before a slow afterAll took 1\.\d s, past 3 times its 0\.3 s budget/u);
 });
 
 test("every browser run ends with its slowest tests, each time against its budget", () => {
-  assert.match(first.output, /\[test-time\] Slowest 5 of 5 tests, time \/ budget:\n\[test-time\] {3}1\.\d s \/ 0\.8 s {2}tests\/e2e\/waits\.spec\.mjs:10 waits › past its measured work\n/u);
+  assert.match(first.output, /\[test-time\] Slowest 5 of 5 tests, time \/ budget:\n\[test-time\] {3}1\.\d s \/ 0\.4 s {2}tests\/e2e\/waits\.spec\.mjs:10 waits › past its measured work\n/u);
   assert.match(first.output, /\[test-time\] {3}0\.\d s \/ 5\.0 s {2}tests\/e2e\/waits\.spec\.mjs:7 waits › for its measured work\n/u);
-  assert.match(first.output, /\[test-time\] {3}0\.\d s \/ 0\.5 s {2}tests\/e2e\/waits\.spec\.mjs:4 waits › past its budget\n/u);
+  assert.match(first.output, /\[test-time\] {3}1\.\d s \/ 0\.3 s {2}tests\/e2e\/waits\.spec\.mjs:4 waits › past its budget\n/u);
 });
 
 test("a run whose command line replaced JSKIT's reporter says so, loudly, naming how to keep it", async () => {
@@ -184,9 +186,9 @@ test("jskit test-bounds record --browser, after a --timeout=0 run, writes the me
     const { ms, measuredMs, reason } = browser.tests[SPEC][title];
     return { ms, measured: measuredMs >= work - 50 ? true : measuredMs, reason };
   };
-  assert.deepEqual(entry("waits › past its budget", 800), { ms: 5000, measured: true, reason: "it waits for a stand-in's work" });
-  // The test whose 0.8 s exception its work outgrew gets twice its time now, with the new reason.
-  assert.deepEqual(entry("waits › past its measured work", 1200), { ms: 5000, measured: true, reason: "it waits for a stand-in's work" });
+  assert.deepEqual(entry("waits › past its budget", 1000), { ms: 5000, measured: true, reason: "it waits for a stand-in's work" });
+  // The test whose 0.4 s exception its work outgrew gets twice its time now, with the new reason.
+  assert.deepEqual(entry("waits › past its measured work", 1300), { ms: 5000, measured: true, reason: "it waits for a stand-in's work" });
   // The entry already there allows twice its time, so it stays as it was.
   assert.deepEqual(browser.tests[SPEC]["waits › for its measured work"], { ms: 5000, measuredMs: 800, reason: "a stand-in's work" });
   // A run of every spec: its afterAll spec's test gets its exception, and the renamed test's entry is named, and kept.
@@ -233,9 +235,10 @@ test("a run from another working folder takes the config folder's budgets, its t
   const elsewhere = await run([path.join(PLAYWRIGHT, "cli.js"), "test", "-c", path.join(root, "playwright.config.mjs"), "timeout\\.spec"],
     { cwd: path.join(root, "tests"), more: { SHOW_TIMEOUT: "1" } });
   assert.equal(elsewhere.code, 0, elsewhere.output);
-  // The largest budget in the config folder's test-time-bounds.json, 5 s: from the tests folder there is none, 30 s.
-  assert.match(elsewhere.output, /its timeout: 5000 ms/u);
-  assert.match(elsewhere.output, /\[test-time\] {3}0\.\d s \/ 0\.5 s {2}tests\/e2e\/timeout\.spec\.mjs:2 says its timeout/u);
+  // 3 times the largest budget in the config folder's test-time-bounds.json, 5 s: from the tests folder there is none,
+  // so it would be 3 times 30 s.
+  assert.match(elsewhere.output, /its timeout: 15000 ms/u);
+  assert.match(elsewhere.output, /\[test-time\] {3}0\.\d s \/ 0\.3 s {2}tests\/e2e\/timeout\.spec\.mjs:2 says its timeout/u);
 });
 
 test("jskit test-bounds record --browser takes the longest of a test's times in the last run (its projects and repeats), never an earlier run's", async () => {
@@ -275,4 +278,35 @@ test("a browser run warns when its tests took noticeably longer than the last ti
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }
+});
+
+/** A reporter given one test of `ms` against a 1 s budget: what onEnd returned and what it printed. */
+async function reportOne(ms) {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "jskit-browser-limits-"));
+  try {
+    await writeProject(cwd, { "test-time-bounds.json": { browser: { testMs: 1000 } } });
+    let printed = "";
+    const reporter = new SlowestTests({ cwd, output: { write: (text) => { printed += text; } } });
+    reporter.onTestEnd({ id: "opens", title: "opens", parent: { type: "describe", title: "waits", parent: { type: "file", title: SPEC } },
+      location: { file: path.join(cwd, SPEC), line: 3 } }, { duration: ms, status: "passed", steps: [] });
+    const ended = reporter.onEnd({ status: "passed" });
+    await reporter.onExit();
+    return { ended, printed };
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
+}
+
+test("a browser test past its budget by less than 3 times it passes, with one warning line naming it, its time, its budget and how many times it", async () => {
+  const { ended, printed } = await reportOne(1500);
+  assert.equal(ended, undefined, printed);
+  assert.match(printed, /^\[test-time\] warning: tests\/e2e\/waits\.spec\.mjs:3 › waits › opens took 1\.5 s, past its 1\.0 s limit \(×1\.5\)$/mu);
+  assert.doesNotMatch(printed, /went past their time budget/u);
+});
+
+test("a browser test at 3 times its budget or more fails the run by name, saying it went past 3 times its budget", async () => {
+  const { ended, printed } = await reportOne(3100);
+  assert.deepEqual(ended, { status: "failed" });
+  assert.match(printed, /\[test-time\] 1 test\(s\) went past their time budget:\n\[test-time\] {3}tests\/e2e\/waits\.spec\.mjs:3 › waits › opens took 3\.1 s, past 3 times its 1\.0 s budget \(browser\.testMs/u);
+  assert.doesNotMatch(printed, /warning: /u);
 });

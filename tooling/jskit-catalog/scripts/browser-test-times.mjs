@@ -2,19 +2,21 @@ import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSyn
 import path from "node:path";
 import process from "node:process";
 import { toPosixPath } from "./files.mjs";
-import { BOUNDS_FILE, readTestTimeBounds, timeGrowth } from "./testing/time-report.mjs";
+import { ADVISORY_TIMES, BOUNDS_FILE, overLimit, readTestTimeBounds, timeGrowth, warningLine } from "./testing/time-report.mjs";
 
 // A Playwright reporter (browser-tests.mjs adds it beside "list"; `--reporter=list,${REPORTER}` keeps it on the command
 // line): every run ends with its slowest tests, their times and budgets, so a test that got slow shows instead of hiding
-// inside a longer run, and fails, naming each, a test that went past its budget: test-time-bounds.json's browser.testMs,
-// or its own measured exception in browser.tests. The run's own timeout is the largest budget, which only stops a test
-// that hangs; so a test is held to its budget here, after it ends, whatever timeout it ran under (its own
-// test.setTimeout() or test.slow(), or --timeout). A test is judged by the time Playwright's test timeout covers (its
-// beforeEach hooks, its test fixtures' setup and its body; not beforeAll or afterAll hooks, worker fixtures or a test
-// fixture with a timeout of its own, nor its afterEach hooks and fixture teardown, each of which Playwright times on
-// its own) on its last attempt: an earlier attempt that failed is Playwright's to report, as flaky. An interrupted or
-// timed-out run reports and keeps its own exit status, and records no time. Spec paths are relative to the config's
-// directory, as test-time-bounds.json's are.
+// inside a longer run. A test's budget is test-time-bounds.json's browser.testMs, or its own measured exception in
+// browser.tests. A test past its budget by less than ADVISORY_TIMES times it passes, with one warning line naming it,
+// its time, its budget and how many times its budget it took (a slower machine than the one the budget was measured on
+// must not fail a run); a test at ADVISORY_TIMES its budget or more fails the run, named, as clearly broken. The run's
+// own timeout is ADVISORY_TIMES the largest budget, which only stops a test that hangs; so a test is held to its budget
+// here, after it ends, whatever timeout it ran under (its own test.setTimeout() or test.slow(), or --timeout). A test
+// is judged by the time Playwright's test timeout covers (its beforeEach hooks, its test fixtures' setup and its body;
+// not beforeAll or afterAll hooks, worker fixtures or a test fixture with a timeout of its own, nor its afterEach hooks
+// and fixture teardown, each of which Playwright times on its own) on its last attempt: an earlier attempt that failed
+// is Playwright's to report, as flaky. An interrupted or timed-out run reports and keeps its own exit status, and
+// records no time. Spec paths are relative to the config's directory, as test-time-bounds.json's are.
 // TIMES_FILE keeps each test's time from the latest run that ran it (a run of some tests leaves the others' times as
 // they were), which run was the last, and when Playwright's own record of that run was written: a run warns when its
 // tests took noticeably longer in all than the last time each ran (timeGrowth), and `jskit test-bounds record
@@ -109,9 +111,12 @@ function lastRunFileOf(config) {
   return project?.outputDir ? path.join(project.outputDir, ".last-run.json") : null;
 }
 
-/** What a test past its budget is told: its time, its budget, and the fix or how to record a measured exception. */
+/**
+ * What a test at ADVISORY_TIMES its budget or more is told: its time, its budget, and the fix or how to record a measured
+ * exception.
+ */
 function overrunMessage({ file, line, title, ms, budget, own }) {
-  return `${file}:${line} › ${title} took ${seconds(ms)}, past its ${seconds(budget)} budget ` +
+  return `${file}:${line} › ${title} took ${seconds(ms)}, past ${ADVISORY_TIMES} times its ${seconds(budget)} budget ` +
     `(${own ? "its own entry in" : "browser.testMs, else JSKIT's 30 s, in"} ${BOUNDS_FILE}). Find what makes it slow and fix it ` +
     "(a wait for something that never comes, setup it repeats). Only when its work truly needs longer, record its " +
     "measured time: run it with --timeout=0, then npx jskit test-bounds record --browser --reason \"<why its work needs it>\".";
@@ -173,7 +178,11 @@ class SlowestTests {
     for (const { file, line, title, ms, budget, status } of slowest) {
       lines.push(`[test-time]   ${seconds(ms)} / ${seconds(budget)}  ${file}:${line} ${title}${status === "passed" ? "" : ` (${status})`}`);
     }
-    const overruns = times.filter((entry) => entry.status !== "skipped" && entry.status !== "interrupted" && entry.ms >= entry.budget);
+    const judged = times.filter((entry) => entry.status !== "skipped" && entry.status !== "interrupted")
+      .map((entry) => ({ entry, over: overLimit(entry.ms, entry.budget, { atLimit: true }) }));
+    const overruns = judged.filter(({ over }) => over === "failure").map(({ entry }) => entry);
+    lines.push(...judged.filter(({ over }) => over === "warning").map(({ entry }) =>
+      `[test-time] ${warningLine({ name: `${entry.file}:${entry.line} › ${entry.title}`, ms: entry.ms, limit: entry.budget })}`));
     const timesFile = path.join(this.cwd, TIMES_FILE);
     const previous = readBrowserTestTimes(timesFile);
     lines.push(...timeGrowth({ previous: passedTimes(previous.tests), current: passedTimes(times), what: "tests", prefix: "[test-time] ",

@@ -77,7 +77,8 @@ test("each local worker reaches its own server's port, and the run is bounded an
   assert.equal(config.testDir, "./tests/e2e");
   // 80 worker-minutes on 2 workers.
   assert.equal(config.globalTimeout, 40 * 60_000);
-  assert.equal(config.timeout, 30_000);
+  // 3 times the largest budget, JSKIT's 30 s: the reporter warns about a test past its budget, and fails one past 3 times it.
+  assert.equal(config.timeout, 90_000);
   assert.deepEqual(config.reporter, [["list"], [TIMES_REPORTER]]);
   // Its global teardown says when a --reporter on the command line left that reporter out.
   assert.equal(config.globalTeardown.length, 1);
@@ -168,7 +169,7 @@ test("with build: null the servers build what they serve: the run starts them wi
   // Everything else is an app's: a server per worker on the run's own ports, bounded and reported as an app's run is.
   assert.equal(config.workers, 2);
   assert.equal(config.use.baseURL, `http://127.0.0.1:${environment.PLAYWRIGHT_PORT}`);
-  assert.deepEqual([config.timeout, config.use.actionTimeout, config.use.navigationTimeout], [30_000, 15_000, 30_000]);
+  assert.deepEqual([config.timeout, config.use.actionTimeout, config.use.navigationTimeout], [90_000, 15_000, 30_000]);
 });
 
 // What a local run's largest app server peaked at, which the launcher records as its servers stop (Linux).

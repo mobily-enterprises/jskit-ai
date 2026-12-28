@@ -626,13 +626,14 @@ test("the time report lists the slowest files and tests and names each coarse bo
 
   const broken = checkTestTimes({
     bounds,
-    files: { "test/hang.test.js": 11 * 60_000, "test/import.test.js": 19 * 60_000 },
+    files: { "test/hang.test.js": 31 * 60_000, "test/import.test.js": 19 * 60_000 },
     tests: [],
-    wallMs: 50 * 60_000
+    wallMs: 140 * 60_000
   });
+  // A time limit fails at 3 times it; below, it warns (testTimeBounds.test.js).
   assert.deepEqual(broken.overruns, [
-    "test/hang.test.js took 11.0 min, past its 10.0 min bound.",
-    "The run took 50.0 min, past its 45.0 min bound."
+    "test/hang.test.js took 31.0 min, past 3 times its 10.0 min bound.",
+    "The run took 140.0 min, past 3 times its 45.0 min bound."
   ]);
   assert.match(broken.report, /past a time bound, so something is clearly broken/u);
 });
@@ -665,18 +666,18 @@ test("jskit test records each file's time and fails a run whose file went past t
     const failure = await execFileAsync(process.execPath, [CLI_PATH, "test"], { cwd: root, env }).then(() => null, (error) => error);
     assert.equal(failure?.code, 1);
     assert.match(failure.stdout, /pass 2\b/u);
-    assert.match(failure.stderr, /^ {2}test\/two\.test\.js took [\d.]+ s, past its 0\.0 s bound\.$/mu);
+    assert.match(failure.stderr, /^ {2}test\/two\.test\.js took [\d.]+ s, past 3 times its 0\.0 s bound\.$/mu);
     assert.doesNotMatch(failure.stderr, /test\/one\.test\.js took/u);
   });
 });
 
-test("a file still running is stopped at twice its bound, or sooner at ten times its recorded time, never too soon", () => {
-  assert.deepEqual(fileStop({ bound: 10 * 60_000 }), { ms: 20 * 60_000, reason: "past twice its 10.0 min bound" });
+test("a file still running is stopped at 3 times its bound, where it fails, or sooner at ten times its recorded time, never too soon", () => {
+  assert.deepEqual(fileStop({ bound: 10 * 60_000 }), { ms: 30 * 60_000, reason: "past 3 times its 10.0 min bound" });
   assert.deepEqual(fileStop({ bound: 10 * 60_000, recorded: 30_000 }), { ms: 5 * 60_000, reason: "past ten times its last time of 30.0 s" });
   // A quick file on a loaded machine or with a cold compile cache gets two minutes, and an absurd bound two seconds.
   assert.deepEqual(fileStop({ bound: 10 * 60_000, recorded: 50 }), { ms: 2 * 60_000, reason: "past ten times its last time of 0.1 s" });
-  assert.deepEqual(fileStop({ bound: 60_000, recorded: 50_000 }), { ms: 2 * 60_000, reason: "past twice its 1.0 min bound" });
-  assert.deepEqual(fileStop({ bound: 1, recorded: 50 }), { ms: 2000, reason: "past twice its 0.0 s bound" });
+  assert.deepEqual(fileStop({ bound: 60_000, recorded: 50_000 }), { ms: 3 * 60_000, reason: "past 3 times its 1.0 min bound" });
+  assert.deepEqual(fileStop({ bound: 1, recorded: 50 }), { ms: 2000, reason: "past 3 times its 0.0 s bound" });
 });
 
 test("every file gets the linger bound, 10 s unless test-time-bounds.json sets lingerMs, a positive number like the others", async () => {
@@ -739,7 +740,7 @@ test("jskit test stops a file that never finishes, fails it by name and still ru
     assert.match(failure.stdout, /^✖ test\/hang\.test\.js \(/mu);
     // The stopped file never reported its own time: the report counts the two that finished.
     assert.match(failure.stderr, /^jskit test: 2 test file\(s\) in [\d.]+ s/mu);
-    assert.match(failure.stderr, /^ {2}test\/hang\.test\.js was stopped after 2\.\d s, past twice its 0\.5 s bound: it did not finish\.$/mu);
+    assert.match(failure.stderr, /^ {2}test\/hang\.test\.js was stopped after 2\.\d s, past 3 times its 0\.5 s bound: it did not finish\.$/mu);
     // Only a file that finished without skipping a test has its time recorded: the next stop is reckoned from it.
     const recorded = JSON.parse(await readFile(path.join(root, FILE_TIMES), "utf8"));
     assert.deepEqual(Object.keys(recorded), ["test/quick.test.js"]);
@@ -834,7 +835,7 @@ const SPIN = "const until = Date.now() + 30_000;\n";
 
 test("jskit test stops from outside a file whose process never yields past its stop time, names it, and leaves the other files alone", async () => {
   await withProject({
-    // Each test keeps its process busy past the file's stop at twice its 2 s bound: a synchronous loop, a microtask loop.
+    // Each test keeps its process busy past the file's stop at 3 times its 2 s bound: a synchronous loop, a microtask loop.
     "test/spins.test.js": `import test from "node:test";\ntest("spins", () => {\n  ${SPIN}  while (Date.now() < until);\n});\n`,
     "test/microtasks.test.js": `import test from "node:test";\ntest("loops in microtasks", async () => {\n  ${SPIN}  while (Date.now() < until) await null;\n});\n`,
     // Its test passes, then work its after hook starts keeps its process busy past the 1 s linger bound.
@@ -856,11 +857,11 @@ test("jskit test stops from outside a file whose process never yields past its s
     assert.ok(elapsed < 20_000, said);
     for (const file of ["test/spins.test.js", "test/microtasks.test.js"]) {
       const name = file.replaceAll(".", "\\.");
-      const stopped = new RegExp(`^ {2}${name} was stopped after ([\\d.]+) s, past twice its 2\\.0 s bound, not yielding to its event ` +
+      const stopped = new RegExp(`^ {2}${name} was stopped after ([\\d.]+) s, past 3 times its 2\\.0 s bound, not yielding to its event ` +
         "loop: it did not finish\\. Find what keeps its process busy without yielding \\(a synchronous loop, a microtask loop, a blocking " +
         "call such as execSync or spawnSync\\), which no timeout can interrupt, and make it end or yield\\.$", "mu").exec(outcome.stderr);
-      assert.ok(stopped && Number(stopped[1]) >= 4 && Number(stopped[1]) < 8, said);
-      assert.match(outcome.stderr, new RegExp(`^jskit test: stopped ${name} after [\\d.]+ s, past twice its 2\\.0 s bound, not yielding to ` +
+      assert.ok(stopped && Number(stopped[1]) >= 6 && Number(stopped[1]) < 10, said);
+      assert.match(outcome.stderr, new RegExp(`^jskit test: stopped ${name} after [\\d.]+ s, past 3 times its 2\\.0 s bound, not yielding to ` +
         "its event loop\\.$", "mu"), said);
       assert.match(outcome.stdout, new RegExp(`^✖ ${name} \\(`, "mu"), said);
     }
@@ -878,7 +879,7 @@ test("jskit test stops from outside a file whose process never yields past its s
 
 test("jskit test stops from outside the processes a stopped file started, so a command it waits on ends and a pipe they share does not hold the run", async () => {
   await withProject({
-    // Its test waits on a command that outlives its stop at twice its 1 s bound and shares its stdout.
+    // Its test waits on a command that outlives its stop at 3 times its 1 s bound and shares its stdout.
     "test/blocked.test.js": "import { spawnSync } from \"node:child_process\";\nimport test from \"node:test\";\n" +
       "test(\"waits on a command\", () => {\n  spawnSync(\"sh\", [\"-c\", \"echo $$ > blocked.pid; exec sleep 30\"], { stdio: [\"ignore\", \"inherit\", \"inherit\"] });\n});\n",
     "test-time-bounds.json": { files: { "test/blocked.test.js": 1000 } }
@@ -894,7 +895,7 @@ test("jskit test stops from outside the processes a stopped file started, so a c
     // The run ends about a second after the file's stop, not when the command would have.
     assert.ok(elapsed < 15_000, said);
     const command = Number(await readFile(path.join(root, "blocked.pid"), "utf8"));
-    assert.match(outcome.stderr, /^ {2}test\/blocked\.test\.js was stopped after [\d.]+ s, past twice its 1\.0 s bound, not yielding to its event loop: it did not finish\./mu, said);
+    assert.match(outcome.stderr, /^ {2}test\/blocked\.test\.js was stopped after [\d.]+ s, past 3 times its 1\.0 s bound, not yielding to its event loop: it did not finish\./mu, said);
     assert.match(outcome.stderr, new RegExp(`^jskit test: also stopped the process test/blocked\\.test\\.js started \\(${command}\\)\\.$`, "mu"), said);
     assert.throws(() => process.kill(command, 0), { code: "ESRCH" }, said);
   });
@@ -971,7 +972,7 @@ test("jskit test leaves a file writing coverage to finish its exit past the ling
 
 test("a file's own hang stop ends the processes it started too, so one that shares its stdout does not hold the run", async () => {
   await withProject({
-    // Its test starts a process sharing its stdout, then never ends, past its stop at twice its 1 s bound.
+    // Its test starts a process sharing its stdout, then never ends, past its stop at 3 times its 1 s bound.
     "test/hangs-serving.test.js": "import { spawn } from \"node:child_process\";\nimport test from \"node:test\";\n" +
       "test(\"starts a server, then waits for ever\", () => {\n" +
       "  spawn(\"sh\", [\"-c\", \"echo $$ > server.pid; exec sleep 30\"], { stdio: [\"ignore\", \"inherit\", \"inherit\"] });\n" +
@@ -989,7 +990,7 @@ test("a file's own hang stop ends the processes it started too, so one that shar
     assert.equal(outcome.code, 1, said);
     assert.ok(elapsed < 9000, said);
     const server = Number(await readFile(path.join(root, "server.pid"), "utf8"));
-    assert.match(outcome.stdout, /^jskit test: stopped test\/hangs-serving\.test\.js after [\d.]+ s, past twice its 1\.0 s bound\.$/mu, said);
+    assert.match(outcome.stdout, /^jskit test: stopped test\/hangs-serving\.test\.js after [\d.]+ s, past 3 times its 1\.0 s bound\.$/mu, said);
     assert.match(outcome.stdout, new RegExp(`^jskit test: also stopped the process test/hangs-serving\\.test\\.js started \\(${server}\\)\\.$`, "mu"), said);
     assert.throws(() => process.kill(server, 0), { code: "ESRCH" }, said);
   });

@@ -167,7 +167,7 @@ test("runTestPool fails a file that declares no tests, and one still running pas
 test("runTestPool stops from outside a file whose process never yields past its stop time, named by its group", async () => {
   await withProject({
     "a/test/real.test.js": "import test from \"node:test\";\ntest(\"real\", () => {});\n",
-    // Its test keeps its process busy for 30 s without a turn of its event loop, past its stop at twice its 1 s bound.
+    // Its test keeps its process busy for 30 s without a turn of its event loop, past its stop at 3 times its 1 s bound.
     "b/test/spins.test.js": "import test from \"node:test\";\n" +
       "test(\"spins\", () => {\n  const until = Date.now() + 30_000;\n  while (Date.now() < until);\n});\n",
     "b/test-time-bounds.json": { files: { "test/spins.test.js": 1000 } }
@@ -178,12 +178,28 @@ test("runTestPool stops from outside a file whose process never yields past its 
     const said = `after ${Math.round(performance.now() - started)} ms\n${stdout}\n${stderr}`;
     assert.equal(code, 1, said);
     assert.ok(performance.now() - started < 20_000, said);
-    const stopped = /^ {2}b: test\/spins\.test\.js was stopped after ([\d.]+) s, past twice its 1\.0 s bound, not yielding to its event loop: it did not finish\. Find what keeps its process busy/mu
+    const stopped = /^ {2}b: test\/spins\.test\.js was stopped after ([\d.]+) s, past 3 times its 1\.0 s bound, not yielding to its event loop: it did not finish\. Find what keeps its process busy/mu
       .exec(stderr);
-    assert.ok(stopped && Number(stopped[1]) >= 2 && Number(stopped[1]) < 6, said);
+    assert.ok(stopped && Number(stopped[1]) >= 3 && Number(stopped[1]) < 7, said);
     // Said as it is stopped, named as the pool names it.
-    assert.match(stderr, /^jskit test: stopped b: test\/spins\.test\.js after [\d.]+ s, past twice its 1\.0 s bound, not yielding to its event loop\.$/mu, said);
+    assert.match(stderr, /^jskit test: stopped b: test\/spins\.test\.js after [\d.]+ s, past 3 times its 1\.0 s bound, not yielding to its event loop\.$/mu, said);
     assert.match(stdout, /^✔ real \(/mu, said);
+  });
+});
+
+test("runTestPool gives each test 3 times its group's testMs, and warns of one past testMs itself, which passes", async () => {
+  await withProject({
+    "a/test-time-bounds.json": { testMs: 500 },
+    "a/test/slow.test.js": `import test from "node:test";
+test("takes 750 ms", async () => {
+  // jskit-test: fixed-wait - the run time this stand-in test simulates against its group's 500 ms testMs
+  await new Promise((resolve) => setTimeout(resolve, 750));
+});
+`
+  }, async (root) => {
+    const { code, stdout, stderr } = await runPool(root, [{ name: "a", cwd: path.join(root, "a") }], 1);
+    assert.equal(code, 0, `${stdout}${stderr}`);
+    assert.match(stderr, /^jskit test: warning: a: test\/slow\.test\.js: takes 750 ms took 0\.[78] s, past its 0\.5 s limit \(×1\.[5-9]\)$/mu);
   });
 });
 

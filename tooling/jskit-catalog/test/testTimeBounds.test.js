@@ -48,25 +48,45 @@ async function testRunsFindings(root) {
   return { result, report: formatTestRunsReport(result) };
 }
 
-test("jskit test gives each test test-time-bounds.json's testMs as its timeout, unless the command passes --test-timeout", async () => {
-  const ms = 1500;
-  await withProject({
-    "test-time-bounds.json": { testMs: 500 },
-    "test/slow.test.js": `import test from "node:test";
+// A test that sleeps `ms`, as a stand-in for one whose work takes that long.
+const SLEEPS = (ms) => `import test from "node:test";
 test("takes ${ms} ms", async () => {
-  // jskit-test: fixed-wait - the run time this stand-in test simulates, past its 500 ms bound and within --test-timeout=5000
+  // jskit-test: fixed-wait - the run time this stand-in test simulates against its 500 ms testMs, within --test-timeout=5000
   await new Promise((resolve) => setTimeout(resolve, ${ms}));
 });
-`
-  }, async (root) => {
+`;
+
+test("jskit test gives each test 3 times test-time-bounds.json's testMs, warning of one past testMs, unless the command passes --test-timeout", async () => {
+  await withProject({ "test-time-bounds.json": { testMs: 500 }, "test/slow.test.js": SLEEPS(750) }, async (root) => {
     assert.equal(readTestTimeBounds(path.join(root, "test")).testMs, 10_000, "JSKIT's default: low");
     assert.equal(readTestTimeBounds(root).testMs, 500);
-    const bounded = await jskitTest(root);
-    assert.equal(bounded.code, 1, bounded.output);
-    assert.match(bounded.output, /test timed out after 500ms/u);
+    // 1.5 times testMs: a warning line, and the run passes.
+    const warned = await jskitTest(root);
+    assert.equal(warned.code, 0, warned.output);
+    assert.match(warned.output, /^jskit test: warning: test\/slow\.test\.js: takes 750 ms took 0\.[78] s, past its 0\.5 s limit \(×1\.[5-9]\)$/mu);
+    // 3.1 times testMs: its timeout, 3 times testMs, fails it.
+    await writeFile(path.join(root, "test/slow.test.js"), SLEEPS(1550));
+    const failed = await jskitTest(root);
+    assert.equal(failed.code, 1, failed.output);
+    assert.match(failed.output, /test timed out after 1500ms/u);
     const own = await jskitTest(root, ["--test-timeout=5000"]);
     assert.equal(own.code, 0, own.output);
+    assert.doesNotMatch(own.output, /warning: test\/slow/u);
   });
+});
+
+test("a file or the run past its bound warns below 3 times it and passes, and fails at 3 times it", () => {
+  const bounds = { runMs: 10_000, fileMs: 60_000, files: { "test/a.test.js": 1000 } };
+  const warned = checkTestTimes({ bounds, files: { "test/a.test.js": 1500 }, tests: [], wallMs: 15_000 });
+  assert.deepEqual(warned.overruns, []);
+  assert.match(warned.report, /^jskit test: warning: test\/a\.test\.js took 1\.5 s, past its 1\.0 s limit \(×1\.5\)$/mu);
+  assert.match(warned.report, /^jskit test: warning: the run took 15\.0 s, past its 10\.0 s limit \(×1\.5\)$/mu);
+  const failed = checkTestTimes({ bounds, files: { "test/a.test.js": 3100 }, tests: [], wallMs: 31_000 });
+  assert.deepEqual(failed.overruns, [
+    "test/a.test.js took 3.1 s, past 3 times its 1.0 s bound.",
+    "The run took 31.0 s, past 3 times its 10.0 s bound."
+  ]);
+  assert.doesNotMatch(failed.report, /warning:/u);
 });
 
 test("jskit check refuses a time bound added or raised since the checkout's base without a reason of its own, and keeps lowering, tightening and moving free", async () => {

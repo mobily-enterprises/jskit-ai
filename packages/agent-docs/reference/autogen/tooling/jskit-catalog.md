@@ -747,21 +747,24 @@ Local functions
 
 ### `scripts/testing/time-report.mjs`
 Exports
+- `ADVISORY_TIMES`
 - `BOUNDS_FILE`
 - `BROWSER_TEST_MS`
 - `FILE_TIMES`
 - `boundEntries(own)`
 - `boundOf(entry)`
-- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [], previous = {}, finished = {} })`
+- `checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [], previous = {}, finished = {}, testMs })`
 - `fileStop({ bound, recorded })`
+- `overLimit(ms, limit, { atLimit = false } = {})`
 - `readRecordedTimes(cwd)`
 - `readTestTimeBounds(cwd)`
 - `resolveTestTimeBounds(own)`
 - `timeGrowth({ previous, current, what, prefix, indent = " " })`
 - `unexplainedBounds(previous, current, { exists = () => false } = {})`
 - `recordTestTimes({ cwd, collected, directory, filtered = false })`
-- `reportTestTimes({ cwd, collected, directory, wallMs, filtered = false })`
+- `reportTestTimes({ cwd, collected, directory, wallMs, filtered = false, testMs })`
 - `testTimesOf`
+- `warningLine({ name, ms, limit })`
 - `writeFileStops({ cwd, files, directory })`
 Local functions
 - `seconds(ms)`

@@ -13,6 +13,7 @@ import { useTestAppEnvironment } from "./environment.mjs";
 import { networkGuardEnvironment, withoutNetworkGuard } from "./network-guard.mjs";
 import { STOPS_VARIABLE, watchFileStops } from "./file-stop.mjs";
 import {
+  ADVISORY_TIMES,
   checkTestTimes,
   readRecordedTimes,
   readTestTimeBounds,
@@ -37,7 +38,8 @@ import {
 // src/test/ and the browser test files (`<name>.browser.test.js`, Playwright specs), names them to node --test, and fails instead of leaving out a file under tests/ named as a test that
 // node's default misses, or when it finds no test file at all, before preparing any test database; the run's report
 // fails a file it takes that declares no tests.
-// Each test gets the command's --test-timeout, else test-time-bounds.json's testMs (time-report.mjs's default: 10 s).
+// Each test gets the command's --test-timeout, else 3 times test-time-bounds.json's testMs (time-report.mjs's default:
+// 10 s): a test past testMs itself prints a warning line and passes, one past 3 times it fails (ADVISORY_TIMES).
 // Every run also reports to time-report.mjs, which times the command's files against coarse bounds, and preloads
 // file-stop.mjs, which stops a file still running at a generous multiple of its time, or at the linger bound
 // after its last test and after hooks, naming what its process still has open; this process stops from outside, by
@@ -528,8 +530,10 @@ async function runTests(args) {
   const timesDirectory = mkdtempSync(path.join(os.tmpdir(), TEST_RUN_PREFIX));
   const stops = writeFileStops({ cwd: process.cwd(), files: plan.paths, directory: timesDirectory });
   const collected = plan.runs.map((_run, index) => path.join(timesDirectory, `run-${index}.json`));
-  // Each test's timeout: the command's --test-timeout, else test-time-bounds.json's testMs.
+  // Each test's timeout: the command's --test-timeout, else ADVISORY_TIMES test-time-bounds.json's testMs, past which
+  // the report warns.
   const { testMs } = readTestTimeBounds(process.cwd());
+  const ownTimeout = nodeArgs.some((argument) => /^--test-timeout(?:=|$)/u.test(argument));
   const started = performance.now();
   let exitCode = 0;
   let interrupted = false;
@@ -559,7 +563,7 @@ async function runTests(args) {
       const timed = withTimeReporter(run, collected[index]);
       const { nodeOptions, settings } = runnerInvocation(timed.slice(0, timed.length - files.length));
       const settingsFile = path.join(timesDirectory, `run-${index}.settings.json`);
-      writeFileSync(settingsFile, JSON.stringify({ timeout: testMs, ...settings, files }));
+      writeFileSync(settingsFile, JSON.stringify({ timeout: ADVISORY_TIMES * testMs, ...settings, files }));
       const { code, signal } = await runNode([...preload, ...nodeOptions, RUN_FILES, settingsFile], env);
       if (exitCode === 0) exitCode = code;
       // An interrupted run ends the whole command.
@@ -574,7 +578,7 @@ async function runTests(args) {
     const times = interrupted
       ? null
       : reportTestTimes({ cwd: process.cwd(), collected, directory: timesDirectory, wallMs: performance.now() - started,
-        filtered: nodeArgs.some((argument) => TEST_FILTER.test(argument)) });
+        filtered: nodeArgs.some((argument) => TEST_FILTER.test(argument)), testMs: ownTimeout ? undefined : testMs });
     if (times) process.stderr.write(times.report);
     if ((times?.overruns.length > 0 || times?.empty.length > 0) && exitCode === 0) exitCode = 1;
     if (shortfall && !interrupted) {
@@ -627,8 +631,9 @@ function planTestPool(groups, { concurrency = testConcurrency() } = {}) {
 
 /**
  * Records each group's file times where `jskit test` in its directory reads them, and checks them all as one run: each
- * file against its own group's bound, the whole pool against the bound of this process's directory; a file stopped
- * past its linger bound, and one that declares no tests, are named by their group and path, as `jskit test` names them.
+ * file against its own group's bound and each test against its group's testMs, the whole pool against the bound of this
+ * process's directory; a file stopped past its linger bound, and one that declares no tests, are named by their group
+ * and path, as `jskit test` names them.
  */
 function reportPoolTimes(groups, wallMs) {
   const files = {};
@@ -653,7 +658,7 @@ function reportPoolTimes(groups, wallMs) {
     }
     for (const [file, ms] of Object.entries(times.finished)) finished[name(file)] = ms;
     for (const [file, ms] of Object.entries(times.previous)) previous[name(file)] = ms;
-    tests.push(...times.tests.map(named));
+    tests.push(...times.tests.map((entry) => ({ ...named(entry), limit: bounds.testMs })));
     stopped.push(...times.stopped.map(named));
     lingered.push(...times.lingered.map(named));
     exited.push(...times.exited.map(named));
@@ -753,8 +758,8 @@ async function runTestPool(groups) {
       cwd: group.cwd,
       env,
       concurrency: 1,
-      // Each test's timeout, its group's test-time-bounds.json testMs, as `jskit test` there gives it.
-      timeout: run.testMs,
+      // Each test's timeout, ADVISORY_TIMES its group's test-time-bounds.json testMs, as `jskit test` there gives it.
+      timeout: ADVISORY_TIMES * run.testMs,
       execArgv: ["--import", FILE_STOP],
       signal: abort.signal
     }));

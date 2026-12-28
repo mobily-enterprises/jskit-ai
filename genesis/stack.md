@@ -52,6 +52,7 @@
 ## Test files
 
 - Files of `application`, listed with `--list`: `npm` `run` `test:packages`
+- Lint of `application`: `npm` `exec` `--no` `--` `eslint` `--max-warnings=0`
 
 ## Deployment
 

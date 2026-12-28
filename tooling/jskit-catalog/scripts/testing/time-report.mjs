@@ -25,10 +25,16 @@ import { EXIT_TOOK_PREFIX, EXITED_PREFIX, GRACE_MIN_MS, GRACE_MS, LINGERED_PREFI
 // still exiting `lingerMs` after it began to, whose exit then has a line of its own; that works on Linux, and on macOS
 // by ps, not yet verified on a Mac. The report also says the longest any file's exit took.
 const SHOWN = 10;
-// Stops a file at twice its bound (at least two seconds, well past any file's start-up), or at ten times its recorded
-// time (at least two minutes, more than a cold compile cache or a loaded machine needs), whichever comes first. A file
-// with its own bound in test-time-bounds.json is stopped at twice that bound.
-const STOP_BOUND_TIMES = 2;
+// A time limit (a test's testMs, a file's bound, the run's runMs, a browser test's budget) is advisory up to
+// ADVISORY_TIMES of it: a test, file or run that goes past it prints one warning line (its name, time, limit and how
+// many times the limit it took) and passes; one that takes ADVISORY_TIMES its limit or more fails. A limit is measured
+// on one machine and held on others, such as a test machine's 2-CPU slot running one file at a time, which take longer
+// for the same work; a hang or real slowness still fails. lingerMs and graceMs time how a file's process ends, not its
+// work, and hold as they are.
+const ADVISORY_TIMES = 3;
+// Stops a file at ADVISORY_TIMES its bound, where it fails (at least two seconds, well past any file's start-up), or at
+// ten times its recorded time (at least two minutes, more than a cold compile cache or a loaded machine needs),
+// whichever comes first. A file with its own bound in test-time-bounds.json is stopped at ADVISORY_TIMES that bound.
 const STOP_BOUND_MIN_MS = 2000;
 const STOP_RECORDED_TIMES = 10;
 const STOP_RECORDED_MIN_MS = 2 * 60_000;
@@ -158,6 +164,24 @@ function boundEntries(own) {
 }
 
 /**
+ * How a time counts against its limit: null within it (`ms` above `limit` is past it, or at it too with `atLimit`);
+ * "warning" past it by less than ADVISORY_TIMES; "failure" at ADVISORY_TIMES or more.
+ * @param {number} ms
+ * @param {number} limit
+ * @param {{ atLimit?: boolean }} [options]
+ * @returns {"warning" | "failure" | null}
+ */
+function overLimit(ms, limit, { atLimit = false } = {}) {
+  if (!(atLimit ? ms >= limit : ms > limit)) return null;
+  return ms < ADVISORY_TIMES * limit ? "warning" : "failure";
+}
+
+/** The one line a time past its limit, short of failing, prints: "warning: <name> took 0.8 s, past its 0.5 s limit (×1.5)". */
+function warningLine({ name, ms, limit }) {
+  return `warning: ${name} took ${seconds(ms)}, past its ${seconds(limit)} limit (×${(ms / limit).toFixed(1)})`;
+}
+
+/**
  * The application's bounds over JSKIT's defaults, each a positive number of milliseconds: `files` by path, and
  * `browser.tests` by spec path and test title (its describe titles and its own, joined by " › ").
  * @param {object} own the bounds file's JSON
@@ -260,16 +284,17 @@ function timeGrowth({ previous, current, what, prefix, indent = "  " }) {
 }
 
 /**
- * When a file still running is stopped, and why: twice its bound, or ten times its recorded time when that comes first.
+ * When a file still running is stopped, and why: ADVISORY_TIMES its bound, or ten times its recorded time when that
+ * comes first.
  * @param {{ bound: number, recorded?: number }} times milliseconds; `recorded` is the file's last time, if any
  * @returns {{ ms: number, reason: string }}
  */
 function fileStop({ bound, recorded }) {
-  const byBound = Math.max(STOP_BOUND_MIN_MS, STOP_BOUND_TIMES * bound);
+  const byBound = Math.max(STOP_BOUND_MIN_MS, ADVISORY_TIMES * bound);
   const byRecorded = recorded > 0 ? Math.max(STOP_RECORDED_MIN_MS, STOP_RECORDED_TIMES * recorded) : Infinity;
   return byRecorded < byBound
     ? { ms: byRecorded, reason: `past ten times its last time of ${seconds(recorded)}` }
-    : { ms: byBound, reason: `past twice its ${seconds(bound)} bound` };
+    : { ms: byBound, reason: `past ${ADVISORY_TIMES} times its ${seconds(bound)} bound` };
 }
 
 /**
@@ -297,8 +322,9 @@ function writeFileStops({ cwd, files, directory }) {
 }
 
 /**
- * The slowest files and tests of a `jskit test` command against its bounds, the bounds it went past, and the files it
- * took that declare no tests.
+ * The slowest files and tests of a `jskit test` command against its bounds, the bounds it went ADVISORY_TIMES past, and
+ * the files it took that declare no tests; a file, the run, or a test (against its own `limit`, else `testMs`, the
+ * timeout node gave it being ADVISORY_TIMES that) past its limit by less prints its warning line.
  * @param {{ bounds: { runMs: number, fileMs: number, lingerMs?: number, files: Record<string, number> },
  *   files: Record<string, number>, tests: Array<{ file: string, name: string, ms: number }>, wallMs: number,
  *   stopped?: Array<{ file: string, ms: number, reason: string, outside?: boolean }>,
@@ -316,7 +342,7 @@ function writeFileStops({ cwd, files, directory }) {
  *   run's files that finished all their tests, which the report warns about when they grew noticeably (timeGrowth)
  */
 function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered = [], exited = [], exitTook = [], empty = [],
-  previous = {}, finished = {} }) {
+  previous = {}, finished = {}, testMs }) {
   const rows = Object.entries(files).map(([name, ms]) => ({ name, ms, bound: bounds.files[name] ?? bounds.fileMs }));
   const ended = new Set([...stopped, ...lingered].map((stop) => stop.file));
   const lingerMs = bounds.lingerMs ?? LINGER_MS;
@@ -335,10 +361,19 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
     // Its stop never got a turn: the process was still working when the bound passed, then ended with nothing open.
     ...exited.filter((exit) => exit.ms > lingerMs).map((exit) => `${exit.file} ended ${seconds(exit.ms)} after its last ` +
       `test and after hooks, past its ${seconds(lingerMs)} linger bound: busy, not held open. ${FINISH_THE_WORK}`),
-    ...rows.filter((row) => row.ms > row.bound && !ended.has(row.name))
-      .map((row) => `${row.name} took ${seconds(row.ms)}, past its ${seconds(row.bound)} bound.`)
+    ...rows.filter((row) => overLimit(row.ms, row.bound) === "failure" && !ended.has(row.name))
+      .map((row) => `${row.name} took ${seconds(row.ms)}, past ${ADVISORY_TIMES} times its ${seconds(row.bound)} bound.`)
   ];
-  if (wallMs > bounds.runMs) overruns.push(`The run took ${seconds(wallMs)}, past its ${seconds(bounds.runMs)} bound.`);
+  if (overLimit(wallMs, bounds.runMs) === "failure") {
+    overruns.push(`The run took ${seconds(wallMs)}, past ${ADVISORY_TIMES} times its ${seconds(bounds.runMs)} bound.`);
+  }
+  const warnings = [
+    ...tests.map((entry) => ({ entry, limit: entry.limit ?? testMs })).filter(({ entry, limit }) => overLimit(entry.ms, limit) === "warning")
+      .map(({ entry, limit }) => ({ name: `${entry.file}: ${entry.name.slice(0, 120)}`, ms: entry.ms, limit })),
+    ...rows.filter((row) => overLimit(row.ms, row.bound) === "warning" && !ended.has(row.name))
+      .map((row) => ({ name: row.name, ms: row.ms, limit: row.bound })),
+    ...(overLimit(wallMs, bounds.runMs) === "warning" ? [{ name: "the run", ms: wallMs, limit: bounds.runMs }] : [])
+  ];
   const lines = [
     `jskit test: ${rows.length} test file(s) in ${seconds(wallMs)} (bound ${seconds(bounds.runMs)}); the slowest, time / bound:`,
     ...rows.sort((a, b) => b.ms - a.ms).slice(0, SHOWN).map((row) => `  ${seconds(row.ms)} / ${seconds(row.bound)}  ${row.name}`),
@@ -364,6 +399,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
       ...empty.map((file) => `  ${file}`)
     );
   }
+  lines.push(...warnings.map((warning) => `jskit test: ${warningLine(warning)}`));
   if (overruns.length > 0) {
     lines.push(
       "jskit test: past a time bound, so something is clearly broken:",
@@ -371,7 +407,7 @@ function checkTestTimes({ bounds, files, tests, wallMs, stopped = [], lingered =
       `Find what got slow and fix it; raise a bound in ${BOUNDS_FILE} only when the work itself grew, with the measurement.`
     );
   }
-  return { overruns, empty, report: `${lines.join("\n")}\n` };
+  return { overruns, empty, warnings, report: `${lines.join("\n")}\n` };
 }
 
 /**
@@ -416,16 +452,19 @@ function recordTestTimes({ cwd, collected, directory, filtered = false }) {
 }
 
 /**
- * Records the run's times (recordTestTimes) and checks them against the bounds in `cwd`.
- * @param {{ cwd: string, collected: string[], directory: string, wallMs: number, filtered?: boolean }} options
- * @returns {{ overruns: string[], empty: string[], report: string } | null}
+ * Records the run's times (recordTestTimes) and checks them against the bounds in `cwd`, each test against `testMs`
+ * (none when the command gave its own --test-timeout).
+ * @param {{ cwd: string, collected: string[], directory: string, wallMs: number, filtered?: boolean, testMs?: number }} options
+ * @returns {{ overruns: string[], empty: string[], warnings: Array<{ name: string, ms: number, limit: number }>,
+ *   report: string } | null}
  */
-function reportTestTimes({ cwd, collected, directory, wallMs, filtered = false }) {
+function reportTestTimes({ cwd, collected, directory, wallMs, filtered = false, testMs }) {
   const times = recordTestTimes({ cwd, collected, directory, filtered });
-  return times && checkTestTimes({ bounds: readTestTimeBounds(cwd), ...times, wallMs });
+  return times && checkTestTimes({ bounds: readTestTimeBounds(cwd), ...times, wallMs, testMs });
 }
 
 export {
+  ADVISORY_TIMES,
   BOUNDS_FILE,
   BROWSER_TEST_MS,
   FILE_TIMES,
@@ -433,6 +472,7 @@ export {
   boundOf,
   checkTestTimes,
   fileStop,
+  overLimit,
   readRecordedTimes,
   readTestTimeBounds,
   resolveTestTimeBounds,
@@ -441,5 +481,6 @@ export {
   recordTestTimes,
   reportTestTimes,
   testTimesOf,
+  warningLine,
   writeFileStops
 };

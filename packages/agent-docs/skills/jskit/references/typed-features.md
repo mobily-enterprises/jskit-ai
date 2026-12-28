@@ -1283,15 +1283,16 @@ the last run's largest app server reached.**
   browser tests in one app's six green CI runs, 749 took under 20 s), or the
   test's own measured exception in `browser.tests`, by spec path and title
   (its describe titles and its own, joined by ` › `, as Playwright prints
-  them). The run's Playwright timeout is the largest budget, which stops a
-  test that hangs; when a test ends, the run's reporter holds it to its own
-  budget, whatever timeout it ran under (`test.setTimeout()`, `test.slow()`,
-  `--timeout`), and fails the run naming each test past it, with its time,
-  its budget and the fix:
-  `tests/e2e/x.spec.ts:12 › opens › signs in took 31.2 s, past its 30.0 s budget (…)`.
+  them). The run's Playwright timeout is 3 times the largest budget, which
+  stops a test that hangs; when a test ends, the run's reporter holds it to
+  its own budget, whatever timeout it ran under (`test.setTimeout()`,
+  `test.slow()`, `--timeout`): a test past it warns, and the run fails naming
+  each test at 3 times its budget or more, with its time, its budget and the
+  fix:
+  `tests/e2e/x.spec.ts:12 › opens › signs in took 91.2 s, past 3 times its 30.0 s budget (…)`.
   The budget lives in `test-time-bounds.json`, not in the spec. A test that
-  hangs runs until its Playwright timeout: the largest budget, or the longer
-  one it set itself. A test is judged by the time Playwright's test timeout
+  hangs runs until its Playwright timeout: 3 times the largest budget, or the
+  longer one it set itself. A test is judged by the time Playwright's test timeout
   covers (its beforeEach hooks, its test fixtures' setup and its body; not
   beforeAll or afterAll hooks, worker fixtures or a test fixture with a
   timeout of its own, nor afterEach hooks and fixture teardown, each timed on
@@ -1353,8 +1354,9 @@ the last run's largest app server reached.**
   then `installNetworkGuard({ command: "npm run test:client" })`, where
   `command` names the run in the refusal.
 - `jskit test` gives each test and each hook the command's
-  `--test-timeout`, else `testMs` in `test-time-bounds.json` (10 s unless the
-  file says otherwise), so a test that hangs fails by name in seconds. Every
+  `--test-timeout`, else 3 times `testMs` in `test-time-bounds.json` (10 s
+  unless the file says otherwise; a test past `testMs` itself warns, below),
+  so a test that hangs fails by name in seconds. Every
   hook, top-level or in a `describe` (`before`, `after`, `beforeEach`,
   `afterEach`), gets it on its own, and a test with its subtests together; a
   file's `before` hook's time shows as its first test's. A test or hook that
@@ -1367,15 +1369,29 @@ the last run's largest app server reached.**
   `"testMs": { "ms": 600000, "reason": "<the measurement, and that it comes down>" }`,
   and lowers it as the tests get their own.
 - `jskit test` ends with its 10 slowest test files and tests, records each
-  file's time in `node_modules/.cache/jskit-test/file-times.json`, and fails
-  when a file takes more than 10 minutes or the whole command more than 45:
-  bounds only a clearly broken suite reaches, such as a file waiting out its
+  file's time in `node_modules/.cache/jskit-test/file-times.json`, and warns
+  when a file takes more than 10 minutes or the whole command more than 45,
+  failing at 3 times them: bounds only a clearly broken suite reaches, such as a file waiting out its
   timeouts. A suite whose measured work needs more sets `runMs`, `fileMs` or a
   file's own bound in `test-time-bounds.json`, with the measurement in the
   commit that raises it; a file that got slow is fixed instead. A run whose
   files took more than 20% and 30 s longer in all than the last time each
   ran warns, naming the five that grew most (a browser run does
   the same for its tests); it does not fail.
+- A time limit warns before it fails. A test, file or run that takes longer
+  than its limit (a test's `testMs`, a file's own bound or `fileMs`, the
+  run's `runMs`, a browser test's budget) prints one warning line with its
+  name, its time, its limit and how many times the limit it took
+  (`jskit test: warning: test/x.test.js took 1.5 s, past its 1.0 s limit (×1.5)`)
+  and passes; at 3 times its limit or more it fails, by name. A limit is
+  measured on one machine and held on others, such as a test machine's 2-CPU
+  slot running one file at a time, so a little over is a warning for a later
+  Speed pass to work from, while a hang or real slowness still fails. So a
+  test can reach 3 times its limit, `jskit test` gives each test 3 times
+  `testMs` as its timeout and stops a file at 3 times its bound, and
+  `browserTestConfig()`'s Playwright timeout is 3 times the largest budget.
+  `lingerMs` and `graceMs`, which time how a file's process ends, hold as
+  they are.
 - `test-time-bounds.json`'s bounds only shrink without a stated reason. Each
   bound may be a number of milliseconds or `{ "ms": …, "reason": "…" }`
   (a browser test's entry also keeps its `measuredMs`), and plain
@@ -1395,13 +1411,13 @@ the last run's largest app server reached.**
   before this release refuses a file entry, `runMs`, `fileMs` or `lingerMs`
   written as an object: write one only after the app moves to it; the new
   `testMs` and `browser` keys it ignores. A file still
-  running at twice its bound, or sooner at ten times the time it last finished
+  running at 3 times its bound, or sooner at ten times the time it last finished
   all its tests in (at least two minutes; a run filtered by
   `--test-name-pattern`, `--test-skip-pattern` or `--test-only` records no
   time), is stopped and fails the run by name, so the other
   files still finish and report: look for what it leaves open (a server, child
   process, timer or socket) or a test without a timeout. A file with its own
-  bound is stopped at twice that bound. A file whose process never yields to
+  bound is stopped at 3 times that bound. A file whose process never yields to
   its event loop (a synchronous loop, a microtask loop, a blocking call such
   as `execSync`), which then runs neither node's `--test-timeout` nor any
   timer of its own, is stopped from outside it a second later (`graceMs`, at
@@ -1805,7 +1821,7 @@ process quiet far longer than its work needs has stalled: stop it by the
 process id you started, never by name, find out why and report what its log
 showed; never wait on it. Stopping by name can end
 another run on the same machine. `jskit test` stops a stalled file itself
-only late, at twice its bound or ten times the time it last took, at least two
+only late, at 3 times its bound or ten times the time it last took, at least two
 minutes ([Test files run in parallel](#test-files-run-in-parallel)), long after
 its log went quiet; other commands may never stop one.
 
